@@ -136,7 +136,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Open: c.fileOpener(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), CheckProject: c.checkProjectFor})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -388,6 +388,15 @@ func closeQuietly(c io.Closer) {
 	}
 }
 
+// fileOpener is serve's Config.Open: on one's own computer the app opens
+// an artifact's file; in a container it downloads it.
+func (c *cli) fileOpener() func(string, bool) error {
+	if c.inContainer() {
+		return nil
+	}
+	return openFile
+}
+
 // appFiles is the app's folder, when serve.app names one: it must hold
 // the app's index.html.
 func appFiles(dir string) (fs.FS, error) {
@@ -429,7 +438,16 @@ func (c *cli) appLink(ctx *orpheus.Context, srv *serve.Server, addr string) {
 		return
 	}
 	terminal := c.logIsTerminal()
-	link := "http://" + loopbackOf(addr) + srv.SignInPath()
+	base := "http://" + loopbackOf(addr)
+	if !c.inContainer() { // one's own computer: the app needs no sign-in, its address is enough
+		if c.wantsBrowser(ctx, terminal) && c.openURL(base+"/") == nil {
+			c.note("app: opened in the browser (" + base + "/)")
+		} else {
+			c.note("app: " + base + "/")
+		}
+		return
+	}
+	link := base + srv.SignInPath()
 	switch {
 	case c.wantsBrowser(ctx, terminal) && c.openURL(link) == nil:
 		c.note("app: opened in the browser; if it did not appear: " + link + " (once, within 10 minutes)")

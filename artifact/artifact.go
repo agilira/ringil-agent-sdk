@@ -1,31 +1,33 @@
-// artifact.go: durable results agents make, version by version
+// artifact.go: the files an agent made for the user, and where they are
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-// Package artifact keeps what agents make for the user to see and keep —
-// a document, a page, a diagram, a component, a piece of code, a file —
-// apart from the conversation, as an app shows it beside the chat. An
-// artifact has a name within a scope (a conversation, chosen by the host)
-// and versions: creating it is version 1, each edit or rewrite adds one,
-// and none is ever overwritten. Every version is stored by the SHA-256 of
-// its bytes, checked on every read.
+// Package artifact keeps track of what agents make for the user — a
+// document, a page, an image, a spreadsheet, an app — so that the user
+// finds it in an app and an agent finds it again in another
+// conversation. What the user asked for is a real file, written where
+// they want it (the working folder, or the folder they named) by the
+// agent's file tools under their rules; an artifact is an anchor to that
+// file: its path, its title, the conversation it was made in (the scope,
+// chosen by the host), its size and SHA-256 when it was added. Nothing is
+// copied: the file is the user's and stays where it is; one moved or
+// deleted is reported as missing, one changed since as changed.
 //
-// Its kind says how an app shows it: markdown, html (a page, shown in a
-// sandboxed frame), svg, mermaid, react (a component), code (with its
-// language), text, or file (bytes of a media type, such as a spreadsheet
-// the agent wrote).
+// Its kind, from the file's name and media type, says how an app shows
+// it: markdown, html (a page, in a sandboxed frame), svg, mermaid, image,
+// pdf, code (with its language), text, or file (anything else: opened
+// with the computer's own program).
 //
-// The model works on a store through Tools: it creates an artifact, edits
-// it by replacing exact passages (as with a file), rewrites it whole,
-// reads and lists them. The host gives the scope of a run with WithScope
-// and learns of each new version with WithPublished: a server streams it
-// to the app as it happens. Contents are data, never instructions.
+// The model works through Tools: add_artifact adds a file it made,
+// list_artifacts finds the ones made before. The host gives the scope of
+// a run with WithScope and learns of each one added with WithPublished:
+// a server streams it to the app as it happens.
 package artifact
 
 import (
 	"context"
-	"regexp"
+	"path/filepath"
 	"strings"
 	"time"
 	"unicode"
@@ -38,8 +40,7 @@ import (
 const (
 	ErrInput    errors.ErrorCode = "ARTIFACT_INPUT"
 	ErrNotFound errors.ErrorCode = "ARTIFACT_NOT_FOUND"
-	ErrExists   errors.ErrorCode = "ARTIFACT_EXISTS"
-	ErrConflict errors.ErrorCode = "ARTIFACT_CONFLICT"
+	ErrMissing  errors.ErrorCode = "ARTIFACT_MISSING"
 	ErrIO       errors.ErrorCode = "ARTIFACT_IO"
 	ErrDamaged  errors.ErrorCode = "ARTIFACT_DAMAGED"
 )
@@ -50,133 +51,117 @@ const (
 	HTML     = "html"
 	SVG      = "svg"
 	Mermaid  = "mermaid"
-	React    = "react"
+	Image    = "image"
+	PDF      = "pdf"
 	Code     = "code"
 	Text     = "text"
 	File     = "file"
 )
 
-// kindTypes are the media types of the kinds written as text; a file has
-// its own.
-var kindTypes = map[string]string{
-	Markdown: "text/markdown",
-	HTML:     "text/html",
-	SVG:      "image/svg+xml",
-	Mermaid:  "text/vnd.mermaid",
-	React:    "text/jsx",
-	Code:     "text/plain",
-	Text:     "text/plain",
+// Artifact is a file an agent made for the user.
+type Artifact struct {
+	// ID names it in the store: the same file added again in the same
+	// scope keeps it.
+	ID string `json:"id"`
+	// Path is the file's real path, absolute.
+	Path  string `json:"path"`
+	Title string `json:"title"`
+	Kind  string `json:"kind"`
+	// Language is a code file's, from its extension: go, python...
+	Language  string `json:"language,omitempty"`
+	MediaType string `json:"media_type"`
+	// Scope is where it was made: a conversation, a project.
+	Scope string `json:"scope"`
+	// Size and SHA256 are the file's when it was last added.
+	Size    int64     `json:"size"`
+	SHA256  string    `json:"sha256"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	// By names who added it: the agent, a worker.
+	By string `json:"by,omitempty"`
 }
 
-// MediaType is the media type of kind; "" for a file, whose type is its
-// own, or a kind that is none of these.
-func MediaType(kind string) string { return kindTypes[kind] }
-
-// Textual says whether kind is written as text (all but file).
-func Textual(kind string) bool { return kindTypes[kind] != "" }
-
-// Meta is what describes an artifact beside its content.
-type Meta struct {
-	// Title is what an app shows; default the name.
-	Title string
-	// Kind is one of the kinds above; default text.
-	Kind string
-	// Language is a code artifact's language, such as go or python.
-	Language string
-	// MediaType is a file's media type; for the other kinds it is the
-	// kind's.
-	MediaType string
-	// By names who made this version: a run, a worker, the user.
-	By string
-	// Base is the version this one follows, checked under the store's
-	// lock: a change made on a version that is no longer the latest is
-	// refused (ErrConflict) instead of silently undoing the one between.
-	// 0 checks nothing; NoBase means the name must not exist yet.
-	Base int
-}
-
-// NoBase is Meta.Base for a new artifact.
-const NoBase = -1
-
-// Info describes one version of an artifact.
-type Info struct {
-	Name      string    `json:"name"`
-	Version   int       `json:"version"`
-	Title     string    `json:"title"`
-	Kind      string    `json:"kind"`
-	Language  string    `json:"language,omitempty"`
-	MediaType string    `json:"media_type"`
-	Size      int64     `json:"size"`
-	SHA256    string    `json:"sha256"`
-	Created   time.Time `json:"created"`
-	By        string    `json:"by,omitempty"`
-}
-
-// Store keeps artifacts by scope.
+// Store keeps the artifacts.
 type Store interface {
-	// Put adds a version of name to scope and returns its description.
-	Put(ctx context.Context, scope, name string, meta Meta, data []byte) (Info, error)
-	// Get returns a version of name; version 0 is the latest.
-	Get(ctx context.Context, scope, name string, version int) (Info, []byte, error)
-	// List returns the latest version of every artifact of scope, by name.
-	List(ctx context.Context, scope string) ([]Info, error)
-	// Versions returns every version of name kept, oldest first.
-	Versions(ctx context.Context, scope, name string) ([]Info, error)
-	// Delete removes every version of name.
-	Delete(ctx context.Context, scope, name string) error
-	// DeleteScope removes every artifact of scope (a conversation gone).
-	DeleteScope(ctx context.Context, scope string) error
+	// Add keeps a, by its scope and path: added again, it replaces the
+	// one before (its ID and Created stay). It returns what it kept.
+	Add(ctx context.Context, a Artifact) (Artifact, error)
+	// List returns the artifacts of scope, every scope's for "", the
+	// latest updated first.
+	List(ctx context.Context, scope string) ([]Artifact, error)
+	// Get returns the artifact id names.
+	Get(ctx context.Context, id string) (Artifact, error)
+	// Remove forgets one artifact; its file stays.
+	Remove(ctx context.Context, id string) error
+	// RemoveScope forgets every artifact of scope (a conversation gone);
+	// their files stay.
+	RemoveScope(ctx context.Context, scope string) error
 }
 
-var (
-	validName  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
-	validScope = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}$`)
-	validMedia = regexp.MustCompile(`^[a-z0-9]+/[a-z0-9.+-]+$`)
-	validLang  = regexp.MustCompile(`^[a-z0-9][a-z0-9+#._-]{0,31}$`)
-)
+// kinds are the kinds known by extension.
+var kinds = map[string]string{
+	".md": Markdown, ".markdown": Markdown,
+	".html": HTML, ".htm": HTML,
+	".svg": SVG,
+	".mmd": Mermaid, ".mermaid": Mermaid,
+	".pdf": PDF,
+	".txt": Text, ".log": Text, ".csv": Text, ".tsv": Text,
+}
 
-// ValidScope says whether scope can name a scope: a conversation's ID can.
-func ValidScope(scope string) bool { return validScope.MatchString(scope) }
+// languages are the code files known by extension, with their language.
+var languages = map[string]string{
+	".go": "go", ".py": "python", ".js": "javascript", ".mjs": "javascript",
+	".ts": "typescript", ".tsx": "tsx", ".jsx": "jsx", ".java": "java",
+	".c": "c", ".h": "c", ".cpp": "cpp", ".cc": "cpp", ".hpp": "cpp",
+	".cs": "csharp", ".rs": "rust", ".rb": "ruby", ".php": "php",
+	".swift": "swift", ".kt": "kotlin", ".sh": "bash", ".bash": "bash",
+	".sql": "sql", ".json": "json", ".yaml": "yaml", ".yml": "yaml",
+	".toml": "toml", ".xml": "xml", ".css": "css", ".lua": "lua",
+	".r": "r", ".dart": "dart", ".scala": "scala", ".ps1": "powershell",
+}
 
-func check(scope, name string) error {
-	switch {
-	case !validScope.MatchString(scope):
-		return errors.New(ErrInput, "scopes are 1-100 letters, digits, . _ -, not starting with a dot")
-	case !validName.MatchString(name):
-		return errors.New(ErrInput, "artifact names are 1-100 letters, digits, . _ -, starting with a letter or digit").WithUserMessage("Artifact names are 1-100 letters, digits, . _ -, such as report.md or chart.")
+// inline are the media types a browser shows as themselves: the images
+// it draws, and PDF.
+var inline = map[string]bool{
+	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
+	"image/avif": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
+	"application/pdf": true,
+}
+
+// Inline says whether a browser shows a file of this media type as
+// itself: an image it draws, or a PDF.
+func Inline(mediaType string) bool { return inline[mediaType] }
+
+// KindOf is how an app shows a file of this name and media type, and its
+// language when it is code.
+func KindOf(name, mediaType string) (kind, language string) {
+	ext := strings.ToLower(filepath.Ext(name))
+	if k, ok := kinds[ext]; ok {
+		return k, ""
 	}
-	return nil
+	if l, ok := languages[ext]; ok {
+		return Code, l
+	}
+	switch {
+	case strings.HasPrefix(mediaType, "image/") && inline[mediaType]:
+		return Image, ""
+	case strings.HasPrefix(mediaType, "text/"):
+		return Text, ""
+	}
+	return File, ""
+}
+
+// Textual says whether kind is read as text (an app shows its content).
+func Textual(kind string) bool {
+	switch kind {
+	case Markdown, HTML, SVG, Mermaid, Code, Text:
+		return true
+	}
+	return false
 }
 
 // maxTitle bounds a title, in bytes.
 const maxTitle = 200
-
-// normalize is meta as stored: a known kind, its media type, a title.
-func normalize(name string, meta Meta) (Meta, error) {
-	if meta.Kind == "" {
-		meta.Kind = Text
-	}
-	switch {
-	case meta.Kind == File:
-		if !validMedia.MatchString(meta.MediaType) {
-			meta.MediaType = "application/octet-stream"
-		}
-	case Textual(meta.Kind):
-		meta.MediaType = MediaType(meta.Kind)
-	default:
-		return Meta{}, errors.New(ErrInput, "unknown kind "+meta.Kind).WithUserMessage("The kind is one of markdown, html, svg, mermaid, react, code, text, file.")
-	}
-	if meta.Kind != Code {
-		meta.Language = ""
-	} else if meta.Language != "" && !validLang.MatchString(meta.Language) {
-		return Meta{}, errors.New(ErrInput, "bad language").WithUserMessage("The language is a short lowercase name, such as go, python or typescript.")
-	}
-	meta.Title = cleanTitle(meta.Title)
-	if meta.Title == "" {
-		meta.Title = name
-	}
-	return meta, nil
-}
 
 // cleanTitle is one line of at most maxTitle bytes, without control
 // characters.
@@ -203,10 +188,10 @@ type (
 	publishedKey struct{}
 )
 
-// WithScope makes scope the only scope of the tools' calls under ctx,
-// over Access.Scope and Access.Read: a server gives each run its
-// conversation's, workers included. "" means none: a run without a
-// conversation has no artifacts.
+// WithScope makes scope the scope of the artifacts the tools add under
+// ctx, over Access.Scope: a server gives each run its conversation's,
+// workers included. "" means none: a run without a conversation adds no
+// artifacts.
 func WithScope(ctx context.Context, scope string) context.Context {
 	return context.WithValue(ctx, scopeKey{}, scope)
 }
@@ -217,14 +202,14 @@ func ScopeOf(ctx context.Context) (string, bool) {
 	return s, ok
 }
 
-// WithPublished has fn called with each version the tools under ctx add:
+// WithPublished has fn called with each artifact the tools under ctx add:
 // a server streams it to the app. fn must not block.
-func WithPublished(ctx context.Context, fn func(Info)) context.Context {
+func WithPublished(ctx context.Context, fn func(Artifact)) context.Context {
 	return context.WithValue(ctx, publishedKey{}, fn)
 }
 
-func published(ctx context.Context, info Info) {
-	if fn, ok := ctx.Value(publishedKey{}).(func(Info)); ok && fn != nil {
-		fn(info)
+func published(ctx context.Context, a Artifact) {
+	if fn, ok := ctx.Value(publishedKey{}).(func(Artifact)); ok && fn != nil {
+		fn(a)
 	}
 }

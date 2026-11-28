@@ -8,6 +8,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 
@@ -37,4 +38,74 @@ func openBrowser(link string) error {
 	}
 	go func() { _ = cmd.Wait() }() // the opener ends by itself; nothing is left behind
 	return nil
+}
+
+// documents are the files opened with the computer's program: what one
+// reads, looks at or edits (text, pages, images, PDFs, office files,
+// sound and video). Anything else (a program, a script, a shortcut, a
+// disk image, a system setting) is only shown in its folder, so that a
+// click in the app never runs what an agent wrote.
+var documents = map[string]bool{
+	".md": true, ".markdown": true, ".txt": true, ".csv": true, ".tsv": true, ".log": true, ".json": true,
+	".html": true, ".htm": true, ".svg": true, ".pdf": true, ".epub": true, ".rtf": true,
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".avif": true, ".bmp": true, ".tif": true, ".tiff": true,
+	".docx": true, ".doc": true, ".xlsx": true, ".xls": true, ".pptx": true, ".ppt": true,
+	".odt": true, ".ods": true, ".odp": true, ".pages": true, ".numbers": true, ".key": true,
+	".mp3": true, ".wav": true, ".ogg": true, ".flac": true, ".m4a": true,
+	".mp4": true, ".webm": true, ".mov": true, ".mkv": true,
+}
+
+// opens says whether the file at path is opened with the computer's
+// program: a document by its name, a regular file, not executable.
+func opens(path string) bool {
+	if !documents[strings.ToLower(filepath.Ext(path))] {
+		return false
+	}
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode().Perm()&0o111 == 0)
+}
+
+// openFile opens an artifact's file with the computer's own program, or
+// shows it in its folder: serve's Config.Open on one's own computer.
+func openFile(path string, folder bool) error {
+	if !folder && !opens(path) {
+		return errors.New(ErrUsage, "this kind of file is not opened from here: open it from its folder")
+	}
+	cmd, err := opener(path, folder)
+	if err != nil {
+		return err
+	}
+	if err := cmd.Start(); err != nil {
+		return errors.Wrap(err, ErrUsage, "it could not be opened")
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
+}
+
+// opener is the system's command that opens path, or shows it in its
+// folder.
+func opener(path string, folder bool) (*exec.Cmd, error) {
+	var args []string
+	switch runtime.GOOS {
+	case "darwin":
+		args = pick(folder, []string{"open", "-R", path}, []string{"open", path})
+	case "windows":
+		if folder {
+			return explorerSelect(path), nil
+		}
+		args = []string{"rundll32", "url.dll,FileProtocolHandler", path}
+	default:
+		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+			return nil, errors.New(ErrUsage, "no graphical session to open it in")
+		}
+		args = pick(folder, []string{"xdg-open", filepath.Dir(path)}, []string{"xdg-open", path})
+	}
+	return exec.Command(args[0], args[1:]...), nil // #nosec G204 -- the system's opener on an artifact's own path, no shell; only a document (opens)
+}
+
+func pick(folder bool, inFolder, file []string) []string {
+	if folder {
+		return inFolder
+	}
+	return file
 }

@@ -96,7 +96,7 @@ type cli struct {
 	// readTools are the file reading tools, for read-only workers.
 	readTools []agent.Tool
 	// ws is the file tools' workspace, once made: what the agent may read,
-	// for the tools that take a file it made (save_file_artifact).
+	// for the tools that take a file it made (add_artifact).
 	ws files.Workspace
 	// imports is the import the app asked for, applied when serve ends;
 	// restart starts the process again after it (a test's does not).
@@ -349,10 +349,8 @@ func (c *cli) app() *orpheus.App {
 		AddSubcommand(orpheus.NewCommand("resolve", "Record the checked outcome of an uncertain step, from standard input").SetHandler(c.withConfig(c.cmdWorkflowResolve)).SetUsage("workflow resolve <id> <step>")).
 		AddSubcommand(orpheus.NewCommand("retry", "Let resume run an uncertain step again").SetHandler(c.withConfig(c.cmdWorkflowRetry)).SetUsage("workflow retry <id> <step>")).
 		AddSubcommand(orpheus.NewCommand("rm", "Delete workflows' journals").SetHandler(c.withConfig(c.cmdWorkflowRemove)).SetUsage("workflow rm <id...>")))
-	app.AddCommand(orpheus.NewCommand("artifact", "List this project's artifacts").SetHandler(c.withConfig(c.cmdArtifacts)).
-		AddSubcommand(orpheus.NewCommand("show", "Print an artifact (control characters removed; --raw for the exact bytes)").SetHandler(c.withConfig(c.cmdArtifactShow)).SetUsage("artifact show <name>").
-			AddBoolFlag("raw", "", false, "write the exact bytes, for redirecting to a file")).
-		AddSubcommand(orpheus.NewCommand("rm", "Delete artifacts").SetHandler(c.withConfig(c.cmdArtifactRemove)).SetUsage("artifact rm <name...>")))
+	app.AddCommand(orpheus.NewCommand("artifact", "List the files the agent made for this project").SetHandler(c.withConfig(c.cmdArtifacts)).
+		AddSubcommand(orpheus.NewCommand("rm", "Take artifacts off the list (their files stay)").SetHandler(c.withConfig(c.cmdArtifactRemove)).SetUsage("artifact rm <id...>")))
 	app.AddCommand(orpheus.NewCommand("state", "Export the agent's state, check an archive, import one").SetHandler(c.cmdStateHelp).
 		AddSubcommand(orpheus.NewCommand("export", "Save the agent's state to a new archive").SetHandler(c.withConfig(c.cmdStateExport)).SetUsage("state export <file.tar.gz>")).
 		AddSubcommand(orpheus.NewCommand("verify", "Check an archive without extracting it").SetHandler(c.cmdStateVerify).SetUsage("state verify <file.tar.gz>")).
@@ -696,7 +694,7 @@ func (c *cli) cmdRules(*orpheus.Context) error {
 
 // extraTools: memory and skill tools, when there is something to use.
 func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
-	extra := append([]agent.Tool{todo.Tool()}, c.artifactTools(false)...)
+	extra := append([]agent.Tool{todo.Tool()}, c.artifactTools(false, true)...)
 	if c.notes != nil {
 		extra = append(extra, c.notes.Tool())
 	}

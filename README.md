@@ -311,32 +311,31 @@ CLI: il piano compare con i passaggi e chiede conferma; `ringil workflow`,
 
 ## Artifact
 
-`artifact` tiene ciò che gli agenti fanno per l'utente, a parte dalla conversazione, come
-un'app lo mostra accanto alla chat: un documento (`markdown`), una pagina (`html`, in un
-frame isolato), un diagramma (`svg`, `mermaid`), un componente (`react`), del codice (`code`
-con il linguaggio), del testo, un file (`file`, con il suo tipo: un foglio, un'immagine, un
-PDF). Un artifact ha un nome nel suo scope e delle versioni: crearlo è la 1, ogni modifica ne
-aggiunge una, nessuna si sovrascrive. Ogni versione è salvata per SHA-256 e controllata a
-ogni lettura.
+Quello che l'utente chiede (un documento, una pagina, un'immagine, un foglio, un'app) è un
+file vero, scritto dove lo vuole lui (la cartella di lavoro, o quella che ha indicato) dagli
+strumenti dei file, con le loro approvazioni. `artifact` ne tiene l'ancora: percorso, titolo,
+conversazione in cui è nato, dimensione e SHA-256 al momento in cui è stato aggiunto. Niente
+copie e niente versioni: il file è dell'utente; uno spostato o cancellato risulta mancante,
+uno cambiato risulta cambiato. Il tipo (`markdown`, `html`, `svg`, `mermaid`, `image`, `pdf`,
+`code` con il linguaggio, `text`, `file`) viene dal nome e dice come un'app lo mostra.
 
 ```go
 store, _ := artifact.NewLocal(dir)
-tools := artifact.Tools(store, artifact.Access{Write: true, Files: ws.ReadFile})
-ctx = artifact.WithScope(ctx, conversationID)          // lo scope dell'esecuzione
-ctx = artifact.WithPublished(ctx, func(i artifact.Info) { /* all'app */ })
+tools := artifact.Tools(store, artifact.Access{Files: readMade}) // readMade: ws.ReadFile → artifact.Made
+ctx = artifact.WithScope(ctx, conversationID)                    // la conversazione dell'esecuzione
+ctx = artifact.WithPublished(ctx, func(a artifact.Artifact) { /* all'app */ })
 ```
 
-Il modello ha `create_artifact`, `edit_artifact` (sostituisce passaggi esatti, ognuno
-presente una volta sola: tutte le modifiche o nessuna), `rewrite_artifact`, `read_artifact`
-(anche una versione precedente; un'immagine o un PDF arrivano al modello come tali),
-`list_artifacts` e, con `Files`, `save_file_artifact` per un file che ha prodotto.
-`serve` con `Config.Artifacts`: ogni esecuzione lavora nello scope della sua conversazione,
-ogni nuova versione è un evento `artifact` dello stream, e l'app li legge sotto
-`/v1/conversations/{id}/artifacts`; il contenuto torna come testo, un'immagine come tale,
-un file da scaricare, mai come pagina della nostra origine. Cancellare la conversazione
-cancella i suoi artifact.
-CLI: nel terminale lo scope è il progetto della cartella di lancio; `ringil artifact`,
-`artifact show <nome>`, `artifact rm <nome>`.
+Il modello ha `add_artifact` (dopo aver scritto il file: lo aggiunge senza chiedere, il file
+era già passato per l'approvazione) e `list_artifacts` (quelli fatti prima, anche in altre
+conversazioni, con dove stanno: li rilegge con gli strumenti dei file).
+`serve` con `Config.Artifacts`: ogni file aggiunto è un evento `artifact`, l'app li elenca
+sotto `/v1/artifacts` e li mostra (una pagina in un frame isolato di nessuna origine, mai come
+pagina della nostra); con `Config.Open` (sul proprio computer) l'app li apre con il programma
+del computer o ne mostra la cartella, in un container li scarica. Cancellare la conversazione
+li toglie dall'elenco; i file restano.
+CLI: nel terminale lo scope è il progetto della cartella di lancio; `ringil artifact` li
+elenca, `artifact rm <id>` li toglie dall'elenco.
 
 ## Esporta e importa
 

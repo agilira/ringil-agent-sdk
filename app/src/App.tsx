@@ -1,40 +1,28 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, enc, message } from "./api";
-import type { Conversation, Profile, Project, Message } from "./types";
+import type { Conversation, Profile, Project, Message, Run } from "./types";
 import { I18n, translate, type Language, type Key } from "./i18n";
 import { Chat } from "./Chat";
-import { Settings, Setup, settingsTabs } from "./Settings";
+import { Settings, settingsTabs, type SettingsTab } from "./Settings";
+import { Setup } from "./Setup";
+import { SignedOut } from "./SignedOut";
+import { Breadcrumb } from "./Breadcrumb";
+import { Sidebar } from "./Sidebar";
+import {
+  parseRoute,
+  routePath,
+  type Page,
+  type PathSetter,
+  type Screen,
+  agentTitle,
+} from "./state";
+import { ArtifactsPage } from "./Artifacts";
 import { Projects } from "./Projects";
 import { Connections } from "./Connections";
 import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { ErrorBox, Confirm } from "./ui";
-import {
-  Logo,
-  NewChatIcon,
-  PlugIcon,
-  ClockIcon,
-  WorkflowIcon,
-  FolderIcon,
-  BotIcon,
-  SettingsIcon,
-  PanelIcon,
-  MoreIcon,
-  PinIcon,
-  BackIcon,
-  ModelsIcon,
-  KeyIcon,
-  WalletIcon,
-  InstructionsIcon,
-  MicIcon,
-  MemoryIcon,
-  ChannelsIcon,
-  ComposioIcon,
-  HooksIcon,
-  ArchiveIcon,
-  PaletteIcon,
-} from "./icons";
 export function App() {
   const [language, setLanguage] = useState<Language>(
     (localStorage.getItem("ringil.language") ||
@@ -46,22 +34,52 @@ export function App() {
   const [theme, setTheme] = useState(
     localStorage.getItem("ringil.theme") || "system",
   );
-  const [collapsed, setCollapsed] = useState(false);
-  const [screen, setScreen] = useState<Key>("newChat");
+  // The sidebar folded or not is remembered, as the theme is.
+  const [collapsed, setCollapsed] = useState(
+    localStorage.getItem("ringil.collapsed") === "1",
+  );
+  useEffect(() => {
+    localStorage.setItem("ringil.collapsed", collapsed ? "1" : "0");
+  }, [collapsed]);
+  // The page opened is the address's (a reload keeps it).
+  const [start] = useState(() =>
+    parseRoute(window.location.pathname, settingsTabs),
+  );
+  const [screen, setScreen] = useState<Page>(start.screen);
   // Settings has its own sidebar view; back returns to the screen it was
   // opened from.
-  const [settingsTab, setSettingsTab] = useState<Key>("models");
-  const [back, setBack] = useState<Key>("newChat");
-  const [conversation, setConversation] = useState("");
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>(
+    start.tab ?? "models",
+  );
+  const [back, setBack] = useState<Page>("newChat");
+  const [conversation, setConversation] = useState(start.conversation ?? "");
+  // sub is what is open inside a screen (an agent, a project and its tab).
+  const [sub, setSub] = useState<string[]>(start.sub ?? []);
+  // replaceNext: the next address replaces the current one in the history
+  // (an item that is no longer there: back must not return to it).
+  const replaceNext = useRef(false);
+  const onPath: PathSetter = (next, opts) => {
+    if (opts?.replace) replaceNext.current = true;
+    setSub(next);
+  };
+  function go(next: Page, inside: string[] = []) {
+    setScreen(next);
+    setSub(inside);
+  }
   const [chatKey, setChatKey] = useState(0);
   const [initialMessage, setInitialMessage] = useState<{
     id: string;
     message: Message;
+    run: Run;
   }>();
   const [chatProject, setChatProject] = useState("");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  // artifactTitles are the artifacts screen's titles, for its breadcrumb.
+  const [artifactTitles, setArtifactTitles] = useState<Record<string, string>>(
+    {},
+  );
   const [signedout, setSignedout] = useState(false);
   const [setup, setSetup] = useState<boolean | null>(null);
   const [error, setError] = useState("");
@@ -98,6 +116,92 @@ export function App() {
       .catch((e) => setError(message(e)));
     return () => window.removeEventListener("signedout", handler);
   }, []);
+  // The address follows the page: a new chat's first message replaces
+  // "/", and a path the app does not know is replaced; every other move
+  // is a step the browser's back returns from.
+  useEffect(() => {
+    const path = routePath({ screen, tab: settingsTab, conversation, sub });
+    // replaceNext is taken by the change it was asked for, not by a run of
+    // this effect where the address did not change (a child's effect asks
+    // it in the same commit, before this one runs).
+    if (path === window.location.pathname) return;
+    const replace = replaceNext.current;
+    replaceNext.current = false;
+    const here = window.location.pathname;
+    const unknown = routePath(parseRoute(here, settingsTabs)) !== here;
+    if (replace || unknown) window.history.replaceState(null, "", path);
+    else window.history.pushState(null, "", path);
+  }, [screen, settingsTab, conversation, sub]);
+  // A new page takes the focus, so that the keyboard and screen readers go
+  // with it: its title (read out as where one is), or in a chat the
+  // message field. Not at the first load: the page is where one starts.
+  const routeKey = [screen, settingsTab, conversation, ...sub].join("/");
+  // The browser's tab says what is open: the page's title (followed as it
+  // changes, e.g. a project's name once loaded), or in a chat its title.
+  useEffect(() => {
+    const set = (name?: string) =>
+      (document.title = name ? `${name} · Ringil` : "Ringil");
+    if (screen === "newChat") {
+      set(
+        conversations.find((c) => c.id === conversation)?.title || t("newChat"),
+      );
+      return;
+    }
+    const main = document.querySelector("main");
+    const update = () =>
+      set(main?.querySelector("h1")?.textContent?.trim() || undefined);
+    update();
+    const watch = new MutationObserver(update);
+    if (main)
+      watch.observe(main, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    return () => watch.disconnect();
+  }, [routeKey, conversations, language]);
+  // Not when the focus is already in the page: a change made there (a
+  // project's tab by arrows, a card opening its form) keeps it.
+  const lastRoute = useRef(routeKey);
+  useEffect(() => {
+    if (lastRoute.current === routeKey) return; // the first load (twice in dev)
+    lastRoute.current = routeKey;
+    requestAnimationFrame(() => {
+      const now = document.activeElement;
+      const main = document.querySelector("main");
+      if (main && now && now !== main && main.contains(now)) return;
+      const target =
+        screen === "newChat"
+          ? document.querySelector<HTMLElement>("main textarea")
+          : document.querySelector<HTMLElement>("main h1");
+      if (!target) return;
+      if (target.tagName === "H1") target.tabIndex = -1;
+      target.focus();
+    });
+  }, [routeKey]);
+  useEffect(() => {
+    const onPop = () => {
+      const r = parseRoute(window.location.pathname, settingsTabs);
+      setInitialMessage(undefined);
+      setScreen(r.screen);
+      setSub(r.sub ?? []);
+      if (r.tab) setSettingsTab(r.tab);
+      setConversation((c) => {
+        const next = r.conversation ?? "";
+        if (next !== c) setChatKey((k) => k + 1);
+        return next;
+      });
+      setChatProject(""); // the conversation's own, from the list
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  // A conversation opened from the address takes its project from the list.
+  useEffect(() => {
+    if (!conversation || chatProject) return;
+    const c = conversations.find((c) => c.id === conversation);
+    if (c?.project) setChatProject(c.project);
+  }, [conversations, conversation, chatProject]);
   useEffect(() => {
     document.documentElement.lang = language;
     localStorage.setItem("ringil.language", language);
@@ -113,49 +217,63 @@ export function App() {
     return () => mq.removeEventListener("change", apply);
   }, [theme]);
   function openChat(id = "", project = "") {
+    setInitialMessage(undefined); // a chat opened follows its runs as they are
     setChatKey((k) => k + 1);
     setConversation(id);
     setChatProject(project);
-    setScreen("newChat");
+    go("newChat");
   }
-  const sections: Key[] = [
-    "connections",
-    "automations",
-    "workflows",
-    "projects",
-    "agents",
-  ];
-  const icons = [
-    <PlugIcon key="c" />,
-    <ClockIcon key="a" />,
-    <WorkflowIcon key="w" />,
-    <FolderIcon key="p" />,
-    <BotIcon key="g" />,
-  ];
-  const settingsIcons = [
-    <ModelsIcon key="models" />,
-    <KeyIcon key="keys" />,
-    <WalletIcon key="limits" />,
-    <InstructionsIcon key="instructions" />,
-    <MicIcon key="voice" />,
-    <MemoryIcon key="memory" />,
-    <ChannelsIcon key="channels" />,
-    <ComposioIcon key="composio" />,
-    <HooksIcon key="hooks" />,
-    <ArchiveIcon key="state" />,
-    <PaletteIcon key="appearance" />,
-  ];
+  // Each screen's page: one in screens without its page does not compile.
+  const pages: Record<Screen, () => ReactNode> = {
+    connections: () => <Connections />,
+    automations: () => (
+      <Automations
+        path={sub}
+        onPath={onPath}
+        profiles={profiles}
+        onChat={openChat}
+      />
+    ),
+    workflows: () => (
+      <Workflows path={sub} onPath={onPath} profiles={profiles} />
+    ),
+    projects: () => (
+      <Projects
+        path={sub}
+        onPath={onPath}
+        profiles={profiles}
+        onChat={openChat}
+        onRefresh={refresh}
+      />
+    ),
+    artifacts: () => (
+      <ArtifactsPage
+        path={sub}
+        onPath={onPath}
+        onChat={(id) =>
+          openChat(id, conversations.find((c) => c.id === id)?.project)
+        }
+        onList={(list) =>
+          setArtifactTitles(
+            Object.fromEntries(list.map((a) => [a.id, a.title])),
+          )
+        }
+      />
+    ),
+    agents: () => <Agents path={sub} onPath={onPath} onRefresh={refresh} />,
+  };
+  // The name of an item in the breadcrumb, by its screen; the id for
+  // the screens without names.
+  const itemNames: Partial<Record<Screen, (id: string) => string>> = {
+    agents: (id) =>
+      agentTitle(profiles.find((p) => p.name === id) ?? { name: id }, t),
+    projects: (id) => projects.find((p) => p.id === id)?.name ?? id,
+    artifacts: (id) => artifactTitles[id] ?? id,
+  };
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
-        <main className="signin">
-          <div className="sigil">
-            <Logo size={40} />
-          </div>
-          <h1>{t("signedout")}</h1>
-          <p>{t("signedoutText")}</p>
-          <pre>ringil serve link</pre>
-        </main>
+        <SignedOut />
       ) : setup === true ? (
         <Setup
           onReady={() => {
@@ -165,146 +283,34 @@ export function App() {
         />
       ) : (
         <div className={"shell " + (collapsed ? "collapsed" : "")}>
-          <aside className="sidebar">
-            <header>
-              <span className="brand">
-                <Logo size={22} />
-                <span className="wordmark nav-label">Ringil Agent</span>
-              </span>
-              <button
-                className="quiet icon-button"
-                aria-label={t("collapse")}
-                title={t("collapse")}
-                onClick={() => setCollapsed((c) => !c)}
-              >
-                <PanelIcon />
-              </button>
-            </header>
-            {screen === "settings" ? (
-              <>
-                <button
-                  className="new-chat"
-                  aria-label={t("back")}
-                  title={t("back")}
-                  onClick={() => setScreen(back)}
-                >
-                  <BackIcon />
-                  <span className="nav-label">{t("back")}</span>
-                </button>
-                <nav aria-label={t("settings")}>
-                  {settingsTabs.map((k, i) => (
-                    <button
-                      key={k}
-                      aria-label={t(k)}
-                      title={t(k)}
-                      aria-current={settingsTab === k ? "page" : undefined}
-                      className={settingsTab === k ? "selected" : ""}
-                      onClick={() => setSettingsTab(k)}
-                    >
-                      {settingsIcons[i]}
-                      <span className="nav-label">{t(k)}</span>
-                    </button>
-                  ))}
-                </nav>
-              </>
-            ) : (
-              <>
-                <button
-                  className="new-chat"
-                  aria-label={t("newChat")}
-                  onClick={() => openChat()}
-                  title={t("newChat")}
-                >
-                  <NewChatIcon />
-                  <span className="nav-label">{t("newChat")}</span>
-                </button>
-                <nav aria-label="Ringil">
-                  {sections.map((s, i) => (
-                    <button
-                      key={s}
-                      aria-label={t(s)}
-                      title={t(s)}
-                      className={screen === s ? "selected" : ""}
-                      onClick={() => setScreen(s)}
-                    >
-                      {icons[i]}
-                      <span className="nav-label">{t(s)}</span>
-                    </button>
-                  ))}
-                </nav>
-                <div className="conversation-list">
-                  <h2 className="nav-label">{t("conversations")}</h2>
-                  {conversations.map((c) => (
-                    <div
-                      key={c.id}
-                      className={
-                        "conversation-row " +
-                        (conversation === c.id && screen === "newChat"
-                          ? "selected"
-                          : "")
-                      }
-                    >
-                      <button
-                        aria-label={c.title || c.id}
-                        title={c.title || c.id}
-                        onClick={() => openChat(c.id, c.project)}
-                      >
-                        <span className="nav-label">{c.title || c.id}</span>
-                        {c.pinned && (
-                          <span className="pin nav-label">
-                            <PinIcon size={14} />
-                          </span>
-                        )}
-                      </button>
-                      <details className="conversation-menu">
-                        <summary aria-label={t("edit")} title={t("edit")}>
-                          <MoreIcon size={16} />
-                        </summary>
-                        <div className="menu">
-                          <button
-                            onClick={() => {
-                              setEditing(c);
-                              setEditTitle(c.title || "");
-                              setMoveProject(c.project || "");
-                            }}
-                          >
-                            {t("rename")} / {t("moveProject")}
-                          </button>
-                          <button
-                            onClick={() =>
-                              api(`/v1/conversations/${enc(c.id)}`, "PATCH", {
-                                pinned: !c.pinned,
-                              })
-                                .then(refresh)
-                                .catch((e) => setError(message(e)))
-                            }
-                          >
-                            {t(c.pinned ? "unpin" : "pin")}
-                          </button>
-                          <button onClick={() => setDeleting(c.id)}>
-                            {t("delete")}
-                          </button>
-                        </div>
-                      </details>
-                    </div>
-                  ))}
-                </div>
-                <button
-                  className="settings-nav"
-                  aria-label={t("settings")}
-                  title={t("settings")}
-                  onClick={() => {
-                    setBack(screen);
-                    setScreen("settings");
-                  }}
-                >
-                  <SettingsIcon />
-                  <span className="nav-label">{t("settings")}</span>
-                </button>
-              </>
-            )}
-          </aside>
-          <main className="main">
+          <a className="skip" href="#main">
+            {t("skipToContent")}
+          </a>
+          <Sidebar
+            collapsed={collapsed}
+            onToggle={() => setCollapsed((c) => !c)}
+            screen={screen}
+            onGo={go}
+            settingsTab={settingsTab}
+            onSettingsTab={setSettingsTab}
+            onBack={() => go(back)}
+            onSettings={() => {
+              setBack(screen);
+              go("settings");
+            }}
+            conversations={conversations}
+            conversation={conversation}
+            onOpenChat={openChat}
+            onEdit={(c) => {
+              setEditing(c);
+              setEditTitle(c.title || "");
+              setMoveProject(c.project || "");
+            }}
+            onDelete={setDeleting}
+            onChanged={refresh}
+            onError={setError}
+          />
+          <main className="main" id="main" tabIndex={-1}>
             <ErrorBox error={error} />
             {deleting && (
               <Confirm
@@ -313,7 +319,10 @@ export function App() {
                 onConfirm={() =>
                   api(`/v1/conversations/${enc(deleting)}`, "DELETE")
                     .then(() => {
-                      if (conversation === deleting) openChat();
+                      if (conversation === deleting) {
+                        replaceNext.current = true; // back never to it
+                        openChat();
+                      }
                       setDeleting("");
                       refresh();
                     })
@@ -340,6 +349,7 @@ export function App() {
                 <label>
                   {t("title")}
                   <input
+                    autoFocus
                     value={editTitle}
                     onChange={(e) => setEditTitle(e.target.value)}
                   />
@@ -358,7 +368,7 @@ export function App() {
                     ))}
                   </select>
                 </label>
-                <button>{t("save")}</button>
+                <button className="primary">{t("save")}</button>
                 <button type="button" onClick={() => setEditing(null)}>
                   {t("cancel")}
                 </button>
@@ -375,39 +385,52 @@ export function App() {
                     ? initialMessage.message
                     : undefined
                 }
-                onCreated={(id, m) => {
-                  setInitialMessage({ id, message: m });
+                profileOf={
+                  conversations.find((c) => c.id === conversation)?.profile
+                }
+                title={conversations.find((c) => c.id === conversation)?.title}
+                initialRun={
+                  initialMessage?.id === conversation
+                    ? initialMessage.run
+                    : undefined
+                }
+                onCreated={(id, m, run) => {
+                  replaceNext.current = true; // "/" becomes the chat made
+                  setInitialMessage({ id, message: m, run });
                   setConversation(id);
                 }}
                 onRefresh={refresh}
               />
             ) : (
-              <div className="page">
-                {screen === "settings" ? (
-                  <Settings
-                    tab={settingsTab}
-                    language={language}
-                    theme={theme}
-                    onLanguage={setLanguage}
-                    onTheme={setTheme}
-                    onRefresh={refresh}
-                  />
-                ) : screen === "projects" ? (
-                  <Projects
-                    profiles={profiles}
-                    onChat={openChat}
-                    onRefresh={refresh}
-                  />
-                ) : screen === "connections" ? (
-                  <Connections />
-                ) : screen === "automations" ? (
-                  <Automations profiles={profiles} onChat={openChat} />
-                ) : screen === "agents" ? (
-                  <Agents onRefresh={refresh} />
-                ) : screen === "workflows" ? (
-                  <Workflows profiles={profiles} />
-                ) : null}
-              </div>
+              <>
+                {/* the bar at the top, as the chat's: the way back inside an
+                    item, empty in a list (the title does not move) */}
+                <header className="page-bar">
+                  {screen !== "settings" && (
+                    <Breadcrumb
+                      screen={screen}
+                      path={sub}
+                      onPath={onPath}
+                      named={(s, id) => itemNames[s as Screen]?.(id) ?? id}
+                    />
+                  )}
+                </header>
+                <div className="page">
+                  {screen === "settings" ? (
+                    <Settings
+                      tab={settingsTab}
+                      profiles={profiles}
+                      language={language}
+                      theme={theme}
+                      onLanguage={setLanguage}
+                      onTheme={setTheme}
+                      onRefresh={refresh}
+                    />
+                  ) : (
+                    pages[screen]()
+                  )}
+                </div>
+              </>
             )}
           </main>
         </div>

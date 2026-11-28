@@ -273,8 +273,10 @@ func (c *cli) putMemorySettings(w http.ResponseWriter, r *http.Request) {
 // headerName is an HTTP header's name (RFC 9110's token).
 var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
 
-// isReference: v names a secret, ${NAME}, and holds nothing else.
+// isReference: v names a secret (${NAME}, or Bearer ${NAME}), and holds
+// no literal secret.
 func isReference(v string) bool {
+	v, _ = strings.CutPrefix(v, "Bearer ")
 	name, ok := strings.CutPrefix(v, "${")
 	if !ok {
 		return false

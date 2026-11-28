@@ -84,7 +84,7 @@ export function WorkflowGraph({ steps }: { steps: GraphStep[] }) {
                 width="180"
                 height="70"
                 rx="10"
-                fill="var(--accent-soft)"
+                fill="var(--strong-soft)"
                 stroke="var(--line)"
               />
               <text x="12" y="27" fill="var(--text)" fontSize="14">

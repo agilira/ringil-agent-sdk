@@ -318,3 +318,27 @@ func TestConversationMovedToAProject(t *testing.T) {
 	}
 	a.onlyConversation("?project=", "c1")
 }
+
+// While a run is waiting on a conversation, History answers its prior
+// messages and the run's input without opening the locked session file.
+func TestHistoryWhileRunWaiting(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var srv *Server
+	ran := false
+	p := approvalProfile(t, &srv, &ran, fake.Reply("first answer"), fake.Call("delete_file", `{}`), fake.Reply("done"))
+	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
+	srv = a.srv
+	a.ran("chat-live", "hello")
+	run := a.start(`{"profile":"default","conversation":"chat-live","input":"write it"}`)
+	snap := a.until(run.ID, func(s Snapshot) bool { return s.State == Waiting })
+	var h History
+	a.json("GET", "/v1/conversations/chat-live/messages", http.StatusOK, &h)
+	if h.Total != 3 || h.Messages[2].Text != "write it" {
+		t.Fatalf("live history: %+v", h)
+	}
+	a.do("POST", "/v1/runs/"+run.ID+"/approvals/"+snap.Pending[0].ID, `{"allow":true}`)
+	a.until(run.ID, func(s Snapshot) bool { return s.State == Completed })
+}

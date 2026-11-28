@@ -2,10 +2,11 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Settings } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox, RestartControl } from "./ui";
+import { ErrorBox, RestartControl, useConfirm } from "./ui";
 import { RemoteAgents } from "./RemoteAgents";
 export function Connections() {
   const { t } = useI18n();
+  const [confirmDialog, , remove] = useConfirm();
   const [data, setData] = useState<Settings>();
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -21,6 +22,7 @@ export function Connections() {
   useEffect(reload, []);
   return (
     <>
+      {confirmDialog}
       <h1>{t("connections")}</h1>
       <ErrorBox error={error} />
       <p role="status">{notice}</p>
@@ -37,12 +39,13 @@ export function Connections() {
               </p>
             </div>
             <button
-              onClick={() => {
-                if (confirm(t("deleteConfirm")))
-                  api(`/v1/settings/mcp_servers/${enc(s.name)}`, "DELETE")
-                    .then(reload)
-                    .catch((e) => setError(message(e)));
-              }}
+              onClick={() =>
+                remove(
+                  `/v1/settings/mcp_servers/${enc(s.name)}`,
+                  reload,
+                  setError,
+                )
+              }
             >
               {t("delete")}
             </button>
@@ -53,14 +56,17 @@ export function Connections() {
           onSubmit={(e) => {
             e.preventDefault();
             setError("");
+            const trimmedUrl = url.trim();
+            const args = command
+              .split("\n")
+              .map((s) => s.trim())
+              .filter(Boolean);
             api<{ warning?: string; missing?: string[]; tools?: string[] }>(
               "/v1/settings/mcp_servers",
               "POST",
               {
                 name,
-                ...(url
-                  ? { url }
-                  : { command: command.split("\n").filter(Boolean) }),
+                ...(trimmedUrl ? { url: trimmedUrl } : { command: args }),
               },
             )
               .then((r) => {
@@ -82,6 +88,7 @@ export function Connections() {
             <input
               required
               pattern="[A-Za-z0-9_-]+"
+              title={t("nameRule")}
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -97,12 +104,13 @@ export function Connections() {
           <label>
             {t("command")}
             <textarea
-              disabled={!!url}
+              required={!url.trim()}
+              disabled={!!url.trim()}
               value={command}
               onChange={(e) => setCommand(e.target.value)}
             />
           </label>
-          <button>{t("create")}</button>
+          <button className="primary">{t("create")}</button>
         </form>
       </section>
       <section className="surface">
@@ -114,12 +122,9 @@ export function Connections() {
               <p>{s.description}</p>
             </div>
             <button
-              onClick={() => {
-                if (confirm(t("deleteConfirm")))
-                  api(`/v1/settings/skills/${enc(s.name)}`, "DELETE")
-                    .then(reload)
-                    .catch((e) => setError(message(e)));
-              }}
+              onClick={() =>
+                remove(`/v1/settings/skills/${enc(s.name)}`, reload, setError)
+              }
             >
               {t("delete")}
             </button>
@@ -146,11 +151,15 @@ export function Connections() {
               onChange={(e) => setSkill(e.target.value)}
             />
           </label>
-          <button>{t("install")}</button>
+          <button className="primary">{t("install")}</button>
         </form>
       </section>
       <RemoteAgents />
-      <p className="muted">{t("restartHelp")}</p>
+      <p className="muted">
+        {data?.restart
+          ? `${t("restartHelp")} (${data.restart})`
+          : t("restartHelp")}
+      </p>
       <RestartControl onRestart={reload} />
     </>
   );

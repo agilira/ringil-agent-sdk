@@ -2,13 +2,24 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Profile, Obj } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox, Markdown } from "./ui";
-import { agentTitle, agentID } from "./state";
+import { ErrorBox, Markdown, useOpened, useConfirm } from "./ui";
+import { agentTitle, agentID, newItem, type PathSetter } from "./state";
+import { BotIcon, InfoIcon } from "./icons";
 // Agents lists the user's agents, the main one first; one opened is edited
 // in place: its name, description and instructions, and for the others
-// their models, tools and memory under Advanced.
-export function Agents({ onRefresh }: { onRefresh: () => void }) {
+// their models, tools and memory under Advanced. Which one is open is the
+// address's: path [id], or [~new] for a new one.
+export function Agents({
+  path,
+  onPath,
+  onRefresh,
+}: {
+  path: string[];
+  onPath: PathSetter;
+  onRefresh: () => void;
+}) {
   const { t } = useI18n();
+  const [confirmDialog, , remove] = useConfirm();
   const [items, setItems] = useState<Profile[]>([]);
   // open is the agent being edited: null for none, {} for a new one.
   const [open, setOpen] = useState<Profile | null>(null);
@@ -22,12 +33,25 @@ export function Agents({ onRefresh }: { onRefresh: () => void }) {
   const [extra, setExtra] = useState<Obj>({});
   const [preview, setPreview] = useState(false);
   const [error, setError] = useState("");
+  const [loaded, setLoaded] = useState(false);
   function reload() {
     api<Profile[]>("/v1/settings/profiles")
-      .then((p) => setItems(p ?? []))
+      .then((p) => {
+        setItems(p ?? []);
+        setLoaded(true);
+      })
       .catch((e) => setError(message(e)));
   }
   useEffect(reload, []);
+  useOpened(
+    path[0] ?? "",
+    items,
+    loaded,
+    (p) => p.name,
+    (p) => edit(p ?? ({} as Profile)),
+    () => setOpen(null),
+    () => onPath([], { replace: true }), // an agent no longer there
+  );
   function edit(p: Profile | null) {
     setOpen(p);
     setError("");
@@ -54,7 +78,7 @@ export function Agents({ onRefresh }: { onRefresh: () => void }) {
     setExtra(rest);
   }
   function done() {
-    setOpen(null);
+    onPath([]);
     reload();
     onRefresh();
   }
@@ -68,6 +92,7 @@ export function Agents({ onRefresh }: { onRefresh: () => void }) {
       );
     return (
       <>
+        {confirmDialog}
         <div className="page-header">
           <h1>{open.name ? agentTitle(open, t) : t("newAgent")}</h1>
         </div>
@@ -85,12 +110,20 @@ export function Agents({ onRefresh }: { onRefresh: () => void }) {
                     ...extra,
                     title: title.trim(),
                     description,
-                    models: models.split("\n").filter(Boolean),
+                    models: models
+                      .split("\n")
+                      .map((s) => s.trim())
+                      .filter(Boolean),
                     instructions,
                     ...(noTools
                       ? { tools: [] }
                       : tools.trim()
-                        ? { tools: tools.split("\n").filter(Boolean) }
+                        ? {
+                            tools: tools
+                              .split("\n")
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          }
                         : {}),
                     ...(memory ? { memory } : {}),
                   },
@@ -178,18 +211,19 @@ export function Agents({ onRefresh }: { onRefresh: () => void }) {
           )}
           <div className="actions">
             <button className="primary">{t("save")}</button>
-            <button type="button" onClick={() => setOpen(null)}>
+            <button type="button" onClick={() => onPath([])}>
               {t("cancel")}
             </button>
             {open.name && !main && (
               <button
                 type="button"
-                onClick={() => {
-                  if (confirm(t("deleteConfirm")))
-                    api(`/v1/settings/profiles/${enc(open.name)}`, "DELETE")
-                      .then(done)
-                      .catch((e) => setError(message(e)));
-                }}
+                onClick={() =>
+                  remove(
+                    `/v1/settings/profiles/${enc(open.name)}`,
+                    done,
+                    setError,
+                  )
+                }
               >
                 {t("delete")}
               </button>
@@ -201,18 +235,40 @@ export function Agents({ onRefresh }: { onRefresh: () => void }) {
   }
   return (
     <>
+      {confirmDialog}
       <div className="page-header">
         <h1>{t("agents")}</h1>
-        <button className="primary" onClick={() => edit({} as Profile)}>
+        <button className="primary" onClick={() => onPath([newItem])}>
           {t("create")}
         </button>
       </div>
       <ErrorBox error={error} />
-      <div className="agent-list">
+      <div className="card-list">
         {items.map((p) => (
-          <button key={p.name} className="agent-card" onClick={() => edit(p)}>
+          <button
+            key={p.name}
+            className="item-card agent"
+            onClick={() => onPath([p.name])}
+            // Esc hides the tooltip until the pointer or the focus leaves
+            onKeyDown={(e) => {
+              if (e.key === "Escape") e.currentTarget.classList.add("tip-off");
+            }}
+            onBlur={(e) => e.currentTarget.classList.remove("tip-off")}
+            onMouseLeave={(e) => e.currentTarget.classList.remove("tip-off")}
+            aria-describedby={p.description ? `agent-${p.name}` : undefined}
+          >
+            <BotIcon />
             <strong>{agentTitle(p, t)}</strong>
-            {p.description && <span className="muted">{p.description}</span>}
+            {p.description && (
+              // aria-hidden: out of the card's name (read once, as its
+              // description, through aria-describedby)
+              <span className="item-card-info" aria-hidden="true">
+                <InfoIcon />
+                <span role="tooltip" id={`agent-${p.name}`}>
+                  {p.description}
+                </span>
+              </span>
+            )}
           </button>
         ))}
       </div>

@@ -144,6 +144,9 @@ type job struct {
 	bytes   int
 	dropped int
 	changed chan struct{} // closed and replaced on every change
+	ready   chan struct{} // closed once history is set or the run ends
+	opened  bool
+	history []HistoryMessage
 	cancel  context.CancelFunc
 	waiting map[string]*pending // by approval ID
 	asked   int                 // approvals so far, for their IDs
@@ -151,7 +154,21 @@ type job struct {
 
 func newJob(id, profile, conversation string, s *Server) *job {
 	return &job{id: id, profile: profile, conversation: conversation, srv: s, state: Running,
-		started: s.now(), next: 1, changed: make(chan struct{}), waiting: map[string]*pending{}}
+		started: s.now(), next: 1, changed: make(chan struct{}), ready: make(chan struct{}), waiting: map[string]*pending{}}
+}
+
+func (j *job) setHistory(stored []agent.Message, input agent.Message) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.history = make([]HistoryMessage, 0, len(stored)+1)
+	for i, m := range stored {
+		j.history = append(j.history, historyMessage(i, m))
+	}
+	j.history = append(j.history, historyMessage(len(stored), input))
+	if !j.opened {
+		j.opened = true
+		close(j.ready)
+	}
 }
 
 func (j *job) cancelRun() {
@@ -218,6 +235,11 @@ func (j *job) end(err error) {
 		close(p.decide)
 	}
 	j.waiting = map[string]*pending{}
+	j.history = nil
+	if !j.opened {
+		j.opened = true
+		close(j.ready)
+	}
 	j.append(wireEvent{Kind: "run_end", State: string(j.state)})
 }
 
@@ -463,14 +485,14 @@ type Decision struct {
 	Message string `json:"message,omitzero"`
 }
 
-// artifact records a new version an artifact tool made in the run.
-// One made after the run ended (by a background task the run did not
-// wait for) is not an event: the stream is over; the app lists it.
-func (j *job) artifact(info artifact.Info) {
+// artifact records a file an artifact tool added in the run. One added
+// after the run ended (by a background task the run did not wait for) is
+// not an event: the stream is over; the app lists it.
+func (j *job) artifact(a artifact.Artifact) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if !j.ended.IsZero() {
 		return
 	}
-	j.append(wireEvent{Kind: "artifact", Artifact: &info})
+	j.append(wireEvent{Kind: "artifact", Artifact: &a})
 }

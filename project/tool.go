@@ -115,7 +115,7 @@ type cardIn struct {
 	Title  *string `json:"title,omitempty"`
 	Text   *string `json:"text,omitempty" desc:"What the work is and what done means"`
 	Column *string `json:"column,omitempty" desc:"The column it goes to"`
-	Index  *int    `json:"index,omitempty" desc:"Its place in the column, from 0; none: last"`
+	Index  *int    `json:"index,omitempty" desc:"Its place in the column, from 0; none: last in a column it moves to, its place in its own"`
 	Agent  *string `json:"agent,omitempty" desc:"The agent it is for, by name; empty: none"`
 	Person *string `json:"person,omitempty" desc:"The person it is for; empty: none"`
 }

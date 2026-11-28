@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Obj } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox } from "./ui";
+import { ErrorBox, useConfirm } from "./ui";
 // RemoteAgents are the agents of other servers this one calls over A2A,
 // and whether it offers its own agent there.
 export function RemoteAgents() {
   const { t } = useI18n();
+  const [confirmDialog, , remove] = useConfirm();
   const [remote, setRemote] = useState<({ name: string; url: string } & Obj)[]>(
     [],
   );
@@ -17,9 +18,27 @@ export function RemoteAgents() {
   const [remoteHeaders, setRemoteHeaders] = useState("{}");
   const [remoteExtra, setRemoteExtra] = useState<Obj>({});
   const [remoteKey, setRemoteKey] = useState("");
+  // editing is the name of the remote agent in the form, "" for a new one:
+  // its name is not changed (PUT makes or replaces: a rename would copy).
+  const [editing, setEditing] = useState("");
+  function clear() {
+    setEditing("");
+    setRemoteName("");
+    setRemoteUrl("");
+    setRemoteHeaders("{}");
+    setRemoteExtra({});
+    setRemoteKey("");
+  }
   async function saveRemote() {
+    setError("");
+    if (!editing && remote.some((a) => a.name === remoteName)) {
+      setError(t("nameTaken"));
+      return;
+    }
     try {
-      const headers = JSON.parse(remoteHeaders) as Record<string, string>;
+      const headers = {
+        ...(JSON.parse(remoteHeaders) as Record<string, string>),
+      };
       if (remoteKey) {
         const secretName =
           "RINGIL_REMOTE_" +
@@ -28,18 +47,16 @@ export function RemoteAgents() {
         await api(`/v1/settings/secrets/${enc(secretName)}`, "PUT", {
           value: remoteKey,
         });
-        setRemoteKey("");
         headers.Authorization = "Bearer ${" + secretName + "}";
+        setRemoteHeaders(JSON.stringify(headers, null, 2));
+        setRemoteKey("");
       }
       await api(`/v1/settings/remote_agents/${enc(remoteName)}`, "PUT", {
         ...remoteExtra,
         url: remoteUrl,
         headers,
       });
-      setRemoteName("");
-      setRemoteUrl("");
-      setRemoteHeaders("{}");
-      setRemoteExtra({});
+      clear();
       reload();
     } catch (e) {
       setError(message(e));
@@ -59,6 +76,7 @@ export function RemoteAgents() {
   useEffect(reload, []);
   return (
     <section className="surface">
+      {confirmDialog}
       <h2>{t("remote")}</h2>
       <ErrorBox error={error} />
       {remote.map((a) => (
@@ -72,6 +90,7 @@ export function RemoteAgents() {
             <button
               onClick={() => {
                 const { name, url, headers, ...rest } = a;
+                setEditing(name);
                 setRemoteName(name);
                 setRemoteUrl(url);
                 setRemoteHeaders(JSON.stringify(headers ?? {}, null, 2));
@@ -94,12 +113,13 @@ export function RemoteAgents() {
               {t(a.disabled ? "resume" : "pause")}
             </button>
             <button
-              onClick={() => {
-                if (confirm(t("deleteConfirm")))
-                  api(`/v1/settings/remote_agents/${enc(a.name)}`, "DELETE")
-                    .then(reload)
-                    .catch((e) => setError(message(e)));
-              }}
+              onClick={() =>
+                remove(
+                  `/v1/settings/remote_agents/${enc(a.name)}`,
+                  reload,
+                  setError,
+                )
+              }
             >
               {t("delete")}
             </button>
@@ -117,6 +137,7 @@ export function RemoteAgents() {
           {t("name")}
           <input
             required
+            readOnly={editing !== ""}
             value={remoteName}
             onChange={(e) => setRemoteName(e.target.value)}
           />
@@ -150,7 +171,14 @@ export function RemoteAgents() {
             />
           </label>
         </details>
-        <button>{t("save")}</button>
+        <div className="actions">
+          <button className="primary">{t("save")}</button>
+          {editing && (
+            <button type="button" onClick={clear}>
+              {t("cancel")}
+            </button>
+          )}
+        </div>
       </form>
       <label>
         <input

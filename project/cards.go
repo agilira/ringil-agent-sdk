@@ -42,7 +42,9 @@ type Change struct {
 	Agent  *string `json:"agent,omitempty"`
 	Person *string `json:"person,omitempty"`
 	// Column and Index move it: to that column (its own when empty), at
-	// that position among its cards (-1 or past the end: last).
+	// that position among its cards (-1 or past the end: last). Without
+	// Index, a card left in its column keeps its place: an edit of its
+	// words or people does not move it.
 	Column *string `json:"column,omitempty"`
 	Index  *int    `json:"index,omitempty"`
 	// Conversation adds a conversation the card was worked on.
@@ -186,7 +188,11 @@ func (s *Store) ChangeCard(id, card, actor string, ch Change) (Card, []Event, er
 		if err := next.check(p); err != nil {
 			return err
 		}
-		cards = place(slices.Delete(cards, i, i+1), next, ch.Index)
+		if ch.Index == nil && strings.EqualFold(was.Column, next.Column) {
+			cards[i] = next
+		} else {
+			cards = place(slices.Delete(cards, i, i+1), next, ch.Index)
+		}
 		if err := s.write(id, cardsFile, cards); err != nil {
 			return err
 		}

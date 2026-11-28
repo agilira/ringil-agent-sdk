@@ -20,6 +20,8 @@ export default defineConfig({
     url: "http://127.0.0.1:18765/health",
     reuseExistingServer: false,
     timeout: 120000,
+    // a signal, not a kill: server.mjs then deletes its state in /tmp
+    gracefulShutdown: { signal: "SIGTERM", timeout: 5000 },
   },
   reporter: "list",
 });

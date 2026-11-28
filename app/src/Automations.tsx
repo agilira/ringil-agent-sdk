@@ -1,9 +1,16 @@
 import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Obj, Profile, Run } from "./types";
-import { useI18n, type Key } from "./i18n";
-import { Copy, ErrorBox, Markdown } from "./ui";
-import { agentTitle } from "./state";
+import { useI18n, tOr } from "./i18n";
+import {
+  Copy,
+  ErrorBox,
+  Markdown,
+  useOpened,
+  useConfirm,
+  usePolling,
+} from "./ui";
+import { agentTitle, newItem, type PathSetter } from "./state";
 interface Trigger extends Obj {
   name: string;
   kind: string;
@@ -16,7 +23,7 @@ interface Trigger extends Obj {
   status?: { last_run?: string; last_error?: string; last_text?: string };
   has_secret?: boolean;
 }
-export function schedule(value: string) {
+function schedule(value: string) {
   let m = value
     .toLowerCase()
     .trim()
@@ -36,14 +43,21 @@ export function schedule(value: string) {
   if (m) return `@every ${m[1]}m`;
   return value.trim();
 }
+// Automations: the list, with the form of the one the address names
+// ([name], or [~new] for a new one).
 export function Automations({
+  path,
+  onPath,
   profiles,
   onChat,
 }: {
+  path: string[];
+  onPath: PathSetter;
   profiles: Profile[];
   onChat: (id: string) => void;
 }) {
   const { t } = useI18n();
+  const [confirmDialog, ask] = useConfirm();
   const [items, setItems] = useState<Trigger[]>([]);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState("");
@@ -55,8 +69,23 @@ export function Automations({
     time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
   const [error, setError] = useState("");
-  const [secret, setSecret] = useState("");
+  const [secret, setSecret] = useState<{
+    secret: string;
+    url?: string;
+    path?: string;
+    signature_header?: string;
+  } | null>(null);
   const [advanced, setAdvanced] = useState("");
+  // runsOther: the advanced JSON names a workflow or a skill, which the
+  // run follows instead of a prompt.
+  const runsOther = (() => {
+    try {
+      const x = JSON.parse(advanced || "{}") as Obj;
+      return Boolean(x.workflow || x.skill);
+    } catch {
+      return false;
+    }
+  })();
   const [lastRun, setLastRun] = useState<Run>();
   useEffect(() => {
     if (!lastRun || !["running", "waiting"].includes(lastRun.state)) return;
@@ -69,18 +98,26 @@ export function Automations({
     );
     return () => clearInterval(timer);
   }, [lastRun?.id, lastRun?.state]);
+  const [loaded, setLoaded] = useState(false);
   function reload() {
     api<Trigger[]>("/v1/triggers")
-      .then((x) => setItems(x ?? []))
+      .then((x) => {
+        setItems(x ?? []);
+        setLoaded(true);
+      })
       .catch((e) => setError(message(e)));
   }
-  useEffect(() => {
-    reload();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") reload();
-    }, 8000);
-    return () => clearInterval(timer);
-  }, []);
+  useOpened(
+    path[0] ?? "",
+    items,
+    loaded,
+    (i) => i.name,
+    edit,
+    () => setEditing(false),
+    () => onPath([], { replace: true }), // one no longer there
+  );
+  useEffect(reload, []);
+  usePolling(reload, 8000, []);
   async function action(name: string, action: string) {
     try {
       await api(
@@ -123,9 +160,15 @@ export function Automations({
   }
   return (
     <>
+      {confirmDialog}
       <div className="page-header">
-        <h1>{t("automations")}</h1>
-        <button className="primary" onClick={() => edit()}>
+        {/* the title is what is open: the automation, a new one, or the list */}
+        <h1>
+          {path[0] === newItem
+            ? t("newAutomation")
+            : path[0] || t("automations")}
+        </h1>
+        <button className="primary" onClick={() => onPath([newItem])}>
           {t("create")}
         </button>
       </div>
@@ -133,9 +176,15 @@ export function Automations({
       {secret && (
         <section className="approval">
           <p>{t("secretOnce")}</p>
-          <pre>{secret}</pre>
-          <Copy text={secret} />
-          <button onClick={() => setSecret("")}>{t("close")}</button>
+          {(secret.url || secret.path) && (
+            <p className="muted">
+              <code>{secret.url || secret.path}</code>
+              {secret.signature_header ? ` · ${secret.signature_header}` : ""}
+            </p>
+          )}
+          <pre>{secret.secret}</pre>
+          <Copy text={secret.secret} />
+          <button onClick={() => setSecret(null)}>{t("close")}</button>
         </section>
       )}
       {editing && (
@@ -144,16 +193,39 @@ export function Automations({
           onSubmit={(e) => {
             e.preventDefault();
             setError("");
+            // PUT makes or replaces: a new one never takes a name in use.
+            if (path[0] === newItem && items.some((i) => i.name === name)) {
+              setError(t("nameTaken"));
+              return;
+            }
             try {
               const extra = JSON.parse(advanced) as Obj;
-              api<{ secret?: string }>(`/v1/triggers/${enc(name)}`, "PUT", {
+              const sent: Obj = {
                 ...extra,
                 ...body,
                 ...(body.when ? { when: schedule(String(body.when)) } : {}),
-              })
+              };
+              for (const k of ["when", "time_zone", "tool", "path", "chat"])
+                if (!String(sent[k] ?? "").trim()) delete sent[k];
+              // A workflow's steps name their agents: it takes no profile.
+              // With a workflow or a skill the prompt may be left empty.
+              if (extra.workflow) delete sent.profile;
+              if (!String(sent.prompt ?? "").trim()) delete sent.prompt;
+              api<{
+                secret?: string;
+                url?: string;
+                path?: string;
+                signature_header?: string;
+              }>(`/v1/triggers/${enc(name)}`, "PUT", sent)
                 .then((r) => {
-                  if (r?.secret) setSecret(r.secret);
-                  setEditing(false);
+                  if (r?.secret)
+                    setSecret({
+                      secret: r.secret,
+                      url: r.url,
+                      path: r.path,
+                      signature_header: r.signature_header,
+                    });
+                  onPath([]);
                   reload();
                 })
                 .catch((e) => setError(message(e)));
@@ -167,6 +239,8 @@ export function Automations({
             <input
               required
               pattern="[A-Za-z0-9_-]{1,48}"
+              title={t("nameRule")}
+              readOnly={path[0] !== newItem} // a rename would make a copy
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -176,12 +250,12 @@ export function Automations({
             <select
               value={String(body.kind ?? "time")}
               onChange={(e) => {
-                const next: Obj = { ...body, kind: e.target.value };
-                if (
-                  e.target.value === "webhook" ||
-                  e.target.value === "message"
-                )
-                  delete next.when;
+                const k = e.target.value;
+                const next: Obj = { ...body, kind: k };
+                if (k === "webhook" || k === "message") delete next.when;
+                if (k !== "file") delete next.path;
+                if (k !== "tool") delete next.tool;
+                if (k !== "message") delete next.chat;
                 setBody(next);
               }}
             >
@@ -264,7 +338,7 @@ export function Automations({
           <label>
             {t("prompt")}
             <textarea
-              required
+              required={!runsOther}
               value={String(body.prompt ?? "")}
               onChange={(e) => setBody({ ...body, prompt: e.target.value })}
             />
@@ -281,8 +355,8 @@ export function Automations({
             </label>
           </details>
           <div className="actions">
-            <button>{t("save")}</button>
-            <button type="button" onClick={() => setEditing(false)}>
+            <button className="primary">{t("save")}</button>
+            <button type="button" onClick={() => onPath([])}>
               {t("cancel")}
             </button>
           </div>
@@ -305,7 +379,7 @@ export function Automations({
           )}
           <p>{item.status?.last_text}</p>
           <div className="actions">
-            <button onClick={() => edit(item)}>{t("edit")}</button>
+            <button onClick={() => onPath([item.name])}>{t("edit")}</button>
             <button
               disabled={item.running}
               onClick={() => action(item.name, "run")}
@@ -320,8 +394,8 @@ export function Automations({
               {t(item.paused ? "resume" : "pause")}
             </button>
             <button
-              onClick={() => {
-                if (confirm(t("deleteConfirm"))) void action(item.name, "");
+              onClick={async () => {
+                if (await ask(t("deleteConfirm"))) void action(item.name, "");
               }}
             >
               {t("delete")}
@@ -349,7 +423,7 @@ export function Automations({
             <h2>{t("lastRun")}</h2>
             <button onClick={() => setLastRun(undefined)}>{t("close")}</button>
           </div>
-          <p>{t(lastRun.state as Key) || lastRun.state}</p>
+          <p>{tOr(t, lastRun.state)}</p>
           <ErrorBox error={lastRun.error?.message ?? ""} />
           {lastRun.text && <Markdown text={lastRun.text} />}
         </section>

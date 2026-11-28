@@ -25,12 +25,34 @@ export function ApprovalDetails({ approval }: { approval: Approval }) {
       : typeof input.new_text === "string"
         ? input.new_text
         : undefined;
+  const url = typeof input.url === "string" ? input.url : undefined;
   let domain = "";
   try {
-    if (typeof input.url === "string") domain = new URL(input.url).host;
+    if (url) domain = new URL(url).host;
   } catch {
-    /* show original input instead */
+    /* the whole address is shown anyway */
   }
+  // Every argument the summary above does not show is shown, open: an
+  // approval must never hide what the call carries (a body, headers, an
+  // environment) behind the parts that look harmless.
+  const summarised = new Set(
+    [
+      command !== undefined && "command",
+      reason !== undefined &&
+        (typeof input.description === "string" ? "description" : "reason"),
+      path !== undefined && "path",
+      url !== undefined && "url",
+      before !== undefined &&
+        after !== undefined &&
+        (typeof input.old_string === "string" ? "old_string" : "old_text"),
+      before !== undefined &&
+        after !== undefined &&
+        (typeof input.new_string === "string" ? "new_string" : "new_text"),
+    ].filter(Boolean) as string[],
+  );
+  const rest = Object.fromEntries(
+    Object.entries(input).filter(([k]) => !summarised.has(k)),
+  );
   return (
     <>
       {path && (
@@ -38,19 +60,29 @@ export function ApprovalDetails({ approval }: { approval: Approval }) {
           <strong>{path}</strong>
         </p>
       )}
-      {reason && <p>{reason}</p>}
+      {reason && (
+        <p>
+          <span className="muted">{t("agentSays")}</span> {reason}
+        </p>
+      )}
       {command && (
         <pre>
           <code>{command}</code>
         </pre>
       )}
-      {domain && (
+      {url && (
         <p>
-          {t("domain")}: <strong>{domain}</strong>
+          {domain && (
+            <>
+              {t("domain")}: <strong>{domain}</strong>
+              <br />
+            </>
+          )}
+          <code>{url}</code>
         </p>
       )}
       {before !== undefined && after !== undefined && (
-        <div className="diff" aria-label={t("changes")}>
+        <div className="diff" role="group" aria-label={t("changes")}>
           <pre className="removed">
             {before
               .split("\n")
@@ -65,10 +97,16 @@ export function ApprovalDetails({ approval }: { approval: Approval }) {
           </pre>
         </div>
       )}
-      <details open={!command && !domain && before === undefined}>
-        <summary>{t("details")}</summary>
+      {summarised.size === 0 ? (
         <pre>{JSON.stringify(input, null, 2)}</pre>
-      </details>
+      ) : (
+        Object.keys(rest).length > 0 && (
+          <div role="group" aria-label={t("otherArguments")}>
+            <p className="muted">{t("otherArguments")}</p>
+            <pre>{JSON.stringify(rest, null, 2)}</pre>
+          </div>
+        )
+      )}
     </>
   );
 }

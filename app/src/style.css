@@ -9,7 +9,8 @@
     sans-serif;
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
-  /* Neutral greys only: the colour is in the content, not in the chrome. */
+  /* Neutral greys, and one accent for the primary buttons only: the
+     colour is in the content, not in the chrome. */
   --bg: #ffffff;
   --sidebar: #fafafa;
   --panel: #f4f4f4;
@@ -19,9 +20,11 @@
   --line: #e5e5e5;
   --hover: #ececec;
   --selected: #e6e6e6;
-  --accent: #1a1a1a;
-  --accent-text: #fafafa;
-  --accent-soft: #f0f0f0;
+  --strong: #1a1a1a;
+  --strong-soft: #f0f0f0;
+  --accent: #2c67c5;
+  --accent-hover: #2558ab;
+  --accent-text: #ffffff;
   --focus: #1a1a1a;
   --danger: #b42318;
   --shadow: 0 8px 24px #0000000f, 0 1px 2px #0000000a;
@@ -39,9 +42,11 @@
   --line: #2e2e2e;
   --hover: #262626;
   --selected: #2c2c2c;
-  --accent: #ececec;
-  --accent-text: #1a1a1a;
-  --accent-soft: #242424;
+  --strong: #ececec;
+  --strong-soft: #242424;
+  --accent: #2c67c5;
+  --accent-hover: #3a74d1;
+  --accent-text: #ffffff;
   --focus: #ececec;
   --danger: #ff8a80;
   --shadow: 0 8px 24px #00000066, 0 1px 2px #00000040;
@@ -102,14 +107,16 @@ button:disabled {
 button:disabled:hover {
   background: var(--surface);
 }
-button.primary {
+button.primary,
+.button.primary {
   background: var(--accent);
   color: var(--accent-text);
   border-color: var(--accent);
 }
-button.primary:hover {
-  background: var(--accent);
-  opacity: 0.86;
+button.primary:hover,
+.button.primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
 }
 .ico {
   flex: none;
@@ -123,11 +130,6 @@ button.primary:hover {
 .icon-button:hover {
   color: var(--text);
 }
-@media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
-  }
-}
 input,
 textarea,
 select {
@@ -140,9 +142,6 @@ select {
 input:not([type="checkbox"]),
 textarea {
   width: 100%;
-}
-select {
-  max-width: 100%;
 }
 textarea {
   resize: vertical;
@@ -163,7 +162,7 @@ input[type="checkbox"] {
   min-height: 20px;
 }
 a {
-  color: var(--accent);
+  color: var(--strong);
 }
 button:focus-visible,
 a:focus-visible,
@@ -231,7 +230,7 @@ summary {
 }
 .banner {
   padding: 0.75rem;
-  background: var(--accent-soft);
+  background: var(--strong-soft);
   text-align: center;
 }
 .shell {
@@ -301,8 +300,9 @@ summary {
 .conversation-row:hover {
   background: var(--hover);
 }
+/* The current entry has the hover's background, nothing more (no bold). */
 .selected {
-  background: var(--selected) !important;
+  background: var(--hover) !important;
 }
 .selected .ico {
   color: var(--text) !important;
@@ -357,7 +357,6 @@ summary {
   padding-right: 0.25rem;
 }
 .conversation-row:hover .conversation-menu,
-.conversation-row.selected .conversation-menu,
 .conversation-menu[open],
 .conversation-menu:focus-within {
   opacity: 1;
@@ -414,7 +413,6 @@ summary {
   display: none;
 }
 .collapsed .sidebar {
-  padding: 0.75rem 0.5rem;
   align-items: stretch;
 }
 .collapsed .sidebar header {
@@ -445,7 +443,7 @@ summary {
   min-width: 0;
   height: 100%;
 }
-.chat-header {
+.page-bar {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -453,22 +451,134 @@ summary {
   border-bottom: 1px solid transparent;
   min-height: 80px;
 }
+/* The chat's agent, beside the send button: a name, or a button that opens
+   the list of agents above it. */
 .agent-picker {
-  flex-direction: row;
-  align-items: center;
+  position: relative;
   color: var(--muted);
-  gap: 0.7rem;
+  font-size: 0.9rem;
+  white-space: nowrap;
 }
-.agent-picker select {
-  background: transparent;
-  border-color: transparent;
-  font-weight: 600;
+span.agent-picker {
+  padding: 0 0.5rem;
+}
+.agent-picker > button {
+  gap: 0.3rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+.agent-picker > button:hover:not(:disabled) {
   color: var(--text);
+}
+.agent-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(320px, 80vw);
+  max-height: 50vh;
+  overflow: auto;
+  padding: 0.35rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.agent-menu button {
+  justify-content: space-between;
+  gap: 0.75rem;
+  width: 100%;
+  height: auto;
+  padding: 0.5rem 0.6rem;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  font-weight: 400;
+  text-align: left;
+  white-space: normal;
+}
+.agent-menu button:hover,
+.agent-menu button:focus-visible {
+  background: var(--hover);
+}
+.agent-menu-text,
+.item-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 0;
+}
+.agent-menu-text .muted,
+.item-card-text .muted {
+  font-size: 0.85rem;
+}
+.item-card-text strong,
+.item-card-text .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* An artifact: its title and where the file is, what to do with it
+   (open it, its folder; or download it), then the file itself. */
+.artifact-head {
+  min-width: 0;
+}
+.artifact-head h1,
+.artifact-head h2 {
+  margin: 0;
+}
+.artifact-path {
+  margin: 0.2rem 0 0;
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+}
+.artifact-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.segmented button {
+  min-height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted);
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--hover);
+  color: var(--text);
+}
+.artifact-frame {
+  width: 100%;
+  height: min(70vh, 720px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+.artifact-image {
+  display: block;
+  max-width: 100%;
+}
+.item-card.artifact-card {
+  width: min(360px, 100%);
+  margin: 0.5rem 0;
 }
 .chat-scroll {
   flex: 1;
   overflow: auto;
-  padding: 0 2rem;
+  padding: 1.5rem 2rem 0;
   scroll-behavior: smooth;
 }
 .welcome {
@@ -480,11 +590,6 @@ summary {
   color: var(--text);
   line-height: 0;
   margin-bottom: 1.25rem;
-}
-.eyebrow {
-  font-size: 0.85rem;
-  color: var(--muted);
-  margin: 0.7rem 0;
 }
 .welcome h1 {
   font-size: clamp(2rem, 4vw, 3rem);
@@ -524,14 +629,6 @@ summary {
   padding: 1rem 1.3rem;
   margin-left: 12%;
 }
-.speaker {
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  font-size: 0.75rem;
-  font-weight: 650;
-  color: var(--muted);
-  margin-bottom: 0.6rem;
-}
 .markdown {
   line-height: 1.8;
 }
@@ -542,9 +639,6 @@ summary {
   font-size: 1.6rem;
 }
 .markdown img,
-.artifacts img {
-  max-width: 100%;
-}
 .markdown table {
   border-collapse: collapse;
   display: block;
@@ -569,15 +663,15 @@ summary {
 }
 .hljs-keyword,
 .hljs-selector-tag {
-  color: var(--accent);
+  color: var(--strong);
 }
 .hljs-string,
 .hljs-number {
   color: var(--muted);
 }
 .approval {
-  border: 1px solid var(--accent);
-  background: var(--accent-soft);
+  border: 1px solid var(--strong);
+  background: var(--strong-soft);
   border-radius: 12px;
   padding: 1.2rem;
   margin: 1rem 0;
@@ -668,15 +762,16 @@ summary {
 .artifacts header {
   display: flex;
   justify-content: space-between;
-  align-items: center;
+  align-items: flex-start;
+  gap: 0.75rem;
   margin-bottom: 1rem;
 }
-.artifacts select {
-  margin: 0 0.5rem 1rem 0;
+.artifacts h2 {
+  font-size: 1.1rem;
 }
 .page {
   max-width: 1200px;
-  padding: 2.5rem 3rem;
+  padding: 0 3rem 2.5rem; /* the bar above is its top */
   margin: auto;
 }
 .page-header {
@@ -707,13 +802,6 @@ form.stack,
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 1rem;
 }
-.field {
-  display: grid;
-  gap: 0.5rem;
-}
-.field > label {
-  font-size: 0.9rem;
-}
 .json {
   min-height: 250px;
   font-family: monospace;
@@ -729,8 +817,8 @@ form.stack,
   border-color: transparent;
 }
 .tabs button[aria-selected="true"] {
-  background: var(--accent-soft);
-  color: var(--accent);
+  background: var(--strong-soft);
+  color: var(--strong);
 }
 .list-row {
   display: flex;
@@ -753,11 +841,16 @@ form.stack,
   text-align: center;
 }
 .confirm {
-  border: 1px solid var(--danger);
-  padding: 1.2rem;
-  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 1.25rem;
+  background: var(--bg);
+  color: var(--text);
   border-radius: 10px;
-  margin: 1rem;
+  box-shadow: var(--shadow);
+  max-width: min(420px, 90vw);
+}
+.confirm::backdrop {
+  background: #0000004d;
 }
 .danger {
   color: var(--danger);
@@ -796,6 +889,7 @@ form.stack,
   margin-top: 0.8rem;
 }
 .card h3 {
+  font-size: 1rem;
   margin-bottom: 0.5rem;
 }
 .card .actions button {
@@ -805,27 +899,25 @@ form.stack,
 .timeline {
   border-left: 1px solid var(--line);
   padding-left: 1.5rem;
+  padding-right: 1rem;
+  max-height: 65vh;
+  overflow: auto;
+  scrollbar-gutter: stable;
 }
 .timeline article {
   margin: 1.2rem 0;
 }
 .workflow-graph {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 1rem;
-}
-.workflow-step {
-  border: 1px solid var(--accent);
-  border-radius: 9px;
-  padding: 1rem;
-  background: var(--accent-soft);
+  display: block;
+  overflow: auto;
+  margin: 1rem 0;
 }
 .diagram {
   width: 100%;
 }
 @media (max-width: 900px) {
   .page {
-    padding: 1.5rem;
+    padding: 0 1.5rem 1.5rem;
   }
   .shell {
     grid-template-columns: 210px minmax(0, 1fr);
@@ -837,15 +929,16 @@ form.stack,
     z-index: 8;
     box-shadow: var(--shadow);
   }
-  .chat-header {
+  .page-bar {
     padding: 1rem;
   }
   .chat-scroll {
-    padding: 0 1rem;
+    padding: 1rem 1rem 0;
   }
   .composer-wrap {
     padding: 0.7rem 1rem;
   }
+  /* again here: the .shell above, for this width, comes later */
   .collapsed {
     grid-template-columns: 56px minmax(0, 1fr);
   }
@@ -878,25 +971,22 @@ form.stack,
     padding: 0;
   }
   .page {
-    padding: 1rem;
+    padding: 0 1rem 1rem;
   }
   .page-header {
     flex-wrap: wrap;
   }
-  .chat-header {
+  .page-bar {
     padding: 0.5rem;
     min-height: 64px;
   }
-  .chat-header > button {
-    font-size: 0.8rem;
-  }
   .agent-picker {
-    gap: 0.2rem;
     font-size: 0.8rem;
   }
-  .agent-picker select {
-    max-width: 120px;
-    padding: 0.4rem;
+  .agent-picker > button {
+    max-width: 140px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .composer-wrap {
     padding: 0.6rem;
@@ -930,12 +1020,6 @@ form.stack,
     scroll-behavior: auto !important;
   }
 }
-.timeline {
-  max-height: 65vh;
-  overflow: auto;
-  padding-right: 1rem;
-  scrollbar-gutter: stable;
-}
 .diff pre {
   padding: 0.75rem;
   border-radius: 8px;
@@ -944,27 +1028,36 @@ form.stack,
   border-left: 3px solid var(--danger);
 }
 .diff .added {
-  border-left: 3px solid var(--accent);
+  border-left: 3px solid var(--strong);
 }
 .project-tile {
+  position: relative;
   display: block;
   text-align: left;
   width: 100%;
 }
-.workflow-graph {
-  margin: 1rem 0;
+.project-tile:hover {
+  background: var(--hover);
 }
-.card h3 {
-  font-size: 1rem;
+/* The tile's link: its title, stretched over the whole tile. */
+.tile-link {
+  all: unset;
+  cursor: pointer;
 }
-.card > button:first-child {
+.tile-link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.tile-link:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.card > h3 > button {
   padding: 0;
   justify-content: flex-start;
   text-align: left;
-}
-.workflow-graph {
-  display: block;
-  overflow: auto;
 }
 .workflow-graph svg {
   max-width: none;
@@ -983,31 +1076,140 @@ select {
   background-repeat: no-repeat;
 }
 
-.agent-list {
+.card-list {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.75rem;
 }
-.agent-card {
+.item-card {
+  position: relative;
   display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.75rem;
   width: 100%;
+  height: 72px;
+  padding: 0 1rem;
   white-space: normal;
-  gap: 0.25rem;
-  justify-items: start;
-  justify-content: stretch;
-  align-content: start;
   text-align: left;
-  height: auto;
-  min-height: 72px;
-  padding: 0.9rem 1rem;
   border: 1px solid var(--line);
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--sidebar);
   font-weight: 400;
 }
-.agent-card:hover {
+.item-card:hover {
   background: var(--hover);
 }
-.agent-card .muted {
-  font-size: 0.85rem;
+.item-card.agent > .ico {
+  color: var(--muted);
+  /* the robot's body sits low in its box (the antenna above): centred by
+     eye on the text, not by its box */
+  transform: translateY(-2px);
+}
+.item-card strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* The description: an (i) with a tooltip where there is a mouse; on touch
+   it is in the agent's page. Screen readers read it from the card. */
+.item-card-info {
+  display: none;
+  color: var(--muted);
+}
+.item-card-info [role="tooltip"] {
+  display: none;
+  position: absolute;
+  right: 0.5rem;
+  bottom: calc(100% + 6px);
+  z-index: 5;
+  max-width: min(320px, 90%);
+  padding: 0.5rem 0.65rem;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+@media (hover: hover) and (pointer: fine) {
+  .item-card-info {
+    display: inline-flex;
+  }
+  .item-card-info:hover [role="tooltip"],
+  .item-card:focus-visible .item-card-info [role="tooltip"] {
+    display: block;
+  }
+  .item-card.tip-off .item-card-info [role="tooltip"] {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  .card-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* Skip to content: the first stop of the keyboard, seen only when it is. */
+.skip {
+  position: absolute;
+  left: 0.5rem;
+  top: -3rem;
+  z-index: 20;
+  padding: 0.4rem 0.75rem;
+  border-radius: 6px;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+.skip:focus {
+  top: 0.5rem;
+}
+.main:focus {
+  outline: none;
+}
+.diagram-figure {
+  margin: 0;
+}
+/* Without a pointer that hovers (touch), the menu is shown: it cannot be
+   found by hovering. */
+@media (hover: none) {
+  .conversation-menu {
+    opacity: 1;
+  }
+}
+/* The breadcrumb: small and grey, above the page's title, only inside an
+   item; each step but the last goes back to its place. */
+.breadcrumb ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem; /* as the chat's «Agent» in the same bar */
+  color: var(--muted);
+}
+.breadcrumb li + li::before {
+  content: "›";
+  margin-right: 0.35rem;
+}
+.breadcrumb .crumb {
+  height: auto;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 400;
+  line-height: normal;
+}
+.breadcrumb .crumb:hover {
+  color: var(--text);
+  background: none;
+}
+.breadcrumb [aria-current="page"] {
+  color: var(--text);
+  font-weight: 600; /* as the chat's agent name */
 }

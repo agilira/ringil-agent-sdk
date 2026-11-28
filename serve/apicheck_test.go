@@ -28,7 +28,7 @@ import (
 // sign the browser out.
 func TestSessionsOutliveARestart(t *testing.T) {
 	file := filepath.Join(t.TempDir(), "state", "app-sessions.json")
-	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file}
+	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file, Container: true}
 	a := newAPI(t, cfg)
 	cookie := a.signedIn()
 	b := newAPI(t, cfg) // the server started again
@@ -136,7 +136,7 @@ func TestSessionsRefuseOpenDir(t *testing.T) {
 	}
 	dir := filepath.Join(t.TempDir(), "state")
 	file := filepath.Join(dir, "app-sessions.json")
-	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file}
+	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file, Container: true}
 	a := newAPI(t, cfg)
 	cookie := a.signedIn()
 	if err := os.Chmod(dir, 0o777); err != nil { // #nosec G302 -- intentional test for open-directory refusal
@@ -149,7 +149,7 @@ func TestSessionsRefuseOpenDir(t *testing.T) {
 }
 
 func sessionsCfg(t *testing.T, file string) Config {
-	return Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file}
+	return Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file, Container: true}
 }
 
 func (a *api) withCookie(cookie string) int {

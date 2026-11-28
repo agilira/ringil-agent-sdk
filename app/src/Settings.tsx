@@ -1,141 +1,13 @@
 import { waitForServer } from "./restart";
 import { Channels } from "./Channels";
-import { useEffect, useState, type FormEvent } from "react";
+import { Composio, Voice } from "./SettingsSections";
+import { useEffect, useState } from "react";
 import { api, enc, message, response } from "./api";
-import type { Settings as SettingsData, Provider, Obj } from "./types";
+import type { Settings as SettingsData, Profile } from "./types";
 import { useI18n, type Key, type Language } from "./i18n";
-import { Logo } from "./icons";
-import { ErrorBox, JsonEditor } from "./ui";
-export function Setup({ onReady }: { onReady: () => void }) {
-  const { t } = useI18n();
-  const [settings, setSettings] = useState<SettingsData>();
-  const [provider, setProvider] = useState("");
-  const [key, setKey] = useState("");
-  const [model, setModel] = useState("");
-  const [models, setModels] = useState<string[]>([]);
-  const [instructions, setInstructions] = useState("");
-  const [step, setStep] = useState(0);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    api<SettingsData>("/v1/settings")
-      .then((s) => {
-        setSettings(s);
-        setProvider(s.models?.[0]?.split(":")[0] || s.providers[0]?.name || "");
-      })
-      .catch((e) => setError(message(e)));
-  }, []);
-  async function next(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    try {
-      if (step === 0) {
-        const p = settings?.providers.find((p) => p.name === provider);
-        if (key && p?.key_env) {
-          await api(`/v1/settings/secrets/${enc(p.key_env)}`, "PUT", {
-            value: key,
-          });
-          setKey("");
-        }
-        const data = await api<{ models: string[] }>(
-          `/v1/settings/providers/${enc(provider)}/models`,
-        );
-        setModels(data.models ?? []);
-        setModel(data.models?.[0] || "");
-        setStep(1);
-      } else if (step === 1) {
-        await api("/v1/settings/models", "PUT", {
-          models: [`${provider}:${model}`],
-        });
-        setStep(2);
-      } else {
-        if (instructions.trim())
-          await api("/v1/settings/instructions", "PUT", { text: instructions });
-        onReady();
-      }
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  return (
-    <main className="signin">
-      <div className="sigil">
-        <Logo size={40} />
-      </div>
-      <h1>{t("setup")}</h1>
-      <p>{t("setupText")}</p>
-      <form className="stack" onSubmit={next}>
-        {step === 0 ? (
-          <>
-            <label>
-              {t("provider")}
-              <select
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-              >
-                {settings?.providers.map((p) => (
-                  <option key={p.name}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-            {provider === "chatgpt" ? (
-              <p>{t("chatgptTerminal")}</p>
-            ) : (
-              settings?.providers.find((p) => p.name === provider)?.key_env && (
-                <label>
-                  {t("key")}
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
-                  />
-                </label>
-              )
-            )}
-          </>
-        ) : step === 1 ? (
-          <label>
-            {t("model")}
-            <input
-              required
-              list="setup-models"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
-            <datalist id="setup-models">
-              {models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </datalist>
-          </label>
-        ) : (
-          <label>
-            {t("instructions")}
-            <textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-            />
-          </label>
-        )}
-        <ErrorBox error={error} />
-        <button className="primary" disabled={busy}>
-          {t(step === 2 ? "save" : "continue")}
-        </button>
-        {step === 2 && (
-          <button type="button" onClick={onReady}>
-            {t("skip")}
-          </button>
-        )}
-      </form>
-    </main>
-  );
-}
+import { ErrorBox, JsonEditor, useConfirm, RestartControl } from "./ui";
 // The settings sections, in the order the sidebar lists them.
-export const settingsTabs: Key[] = [
+export const settingsTabs = [
   "models",
   "keys",
   "limits",
@@ -147,16 +19,19 @@ export const settingsTabs: Key[] = [
   "hooks",
   "state",
   "appearance",
-];
+] as const satisfies readonly Key[];
+export type SettingsTab = (typeof settingsTabs)[number];
 export function Settings({
   tab,
+  profiles,
   language,
   theme,
   onLanguage,
   onTheme,
   onRefresh,
 }: {
-  tab: Key;
+  tab: SettingsTab;
+  profiles: Profile[];
   language: Language;
   theme: string;
   onLanguage: (l: Language) => void;
@@ -164,6 +39,13 @@ export function Settings({
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
+  const [confirmDialog, ask] = useConfirm();
+  const [automatic, setAutomatic] = useState<boolean>();
+  useEffect(() => {
+    api<{ needed: boolean }>("/v1/signin")
+      .then((x) => setAutomatic(!x.needed))
+      .catch(() => setAutomatic(false));
+  }, []);
   const [data, setData] = useState<SettingsData>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -205,7 +87,9 @@ export function Settings({
         .catch((e) => setError(message(e)));
     if (tab === "memory") search();
   }, [tab]);
-  async function save(path: string, body: unknown) {
+  // save says whether it saved: what follows a save (a field emptied) is
+  // done only then.
+  async function save(path: string, body: unknown): Promise<boolean> {
     setError("");
     setSaved(false);
     try {
@@ -213,22 +97,10 @@ export function Settings({
       setSaved(true);
       onRefresh();
       reload();
+      return true;
     } catch (e) {
       setError(message(e));
-    }
-  }
-  async function restart() {
-    setRestarting(true);
-    setError("");
-    try {
-      await api("/v1/restart", "POST");
-      await waitForServer(t("serverTimeout"));
-      onRefresh();
-      setSaved(true);
-    } catch (e) {
-      setError(message(e));
-    } finally {
-      setRestarting(false);
+      return false;
     }
   }
   async function exportState() {
@@ -245,7 +117,7 @@ export function Settings({
     }
   }
   async function importState(file: File) {
-    if (!confirm(t("importConfirm"))) return;
+    if (!(await ask(t("importConfirm"), t("import")))) return;
     setRestarting(true);
     try {
       await response("/v1/state/import", {
@@ -270,17 +142,22 @@ export function Settings({
   const p = data?.providers.find((p) => p.name === provider);
   return (
     <>
+      {confirmDialog}
       <div className="page-header">
         <h1>{t(tab)}</h1>
-        <button
-          onClick={() =>
-            api("/v1/signout", "POST")
-              .then(() => window.dispatchEvent(new Event("signedout")))
-              .catch((e) => setError(message(e)))
-          }
-        >
-          {t("signout")}
-        </button>
+        {/* on one's own computer there is no sign-in, so nothing to sign
+            out of: only in a container */}
+        {automatic === false && (
+          <button
+            onClick={() =>
+              api("/v1/signout", "POST")
+                .then(() => window.dispatchEvent(new Event("signedout")))
+                .catch((e) => setError(message(e)))
+            }
+          >
+            {t("signout")}
+          </button>
+        )}
       </div>
       <ErrorBox error={error} />
       <p role="status">
@@ -331,7 +208,7 @@ export function Settings({
                 onChange={(e) => setModels(e.target.value)}
               />
             </label>
-            <button>{t("save")}</button>
+            <button className="primary">{t("save")}</button>
           </form>
         ) : tab === "keys" ? (
           <form
@@ -341,7 +218,7 @@ export function Settings({
               if (p?.key_env)
                 void save(`/v1/settings/secrets/${enc(p.key_env)}`, {
                   value: key,
-                }).then(() => setKey(""));
+                }).then((ok) => ok && setKey(""));
             }}
           >
             <label>
@@ -371,7 +248,7 @@ export function Settings({
                       onChange={(e) => setKey(e.target.value)}
                     />
                   </label>
-                  <button>{t("save")}</button>
+                  <button className="primary">{t("save")}</button>
                   <button
                     type="button"
                     onClick={() =>
@@ -417,7 +294,7 @@ export function Settings({
                 onChange={(e) => setWorkflow(Number(e.target.value))}
               />
             </label>
-            <button>{t("save")}</button>
+            <button className="primary">{t("save")}</button>
           </form>
         ) : tab === "instructions" ? (
           <form
@@ -435,7 +312,7 @@ export function Settings({
                 onChange={(e) => setInstructions(e.target.value)}
               />
             </label>
-            <button>{t("save")}</button>
+            <button className="primary">{t("save")}</button>
           </form>
         ) : tab === "voice" ? (
           <Voice data={data} save={save} />
@@ -455,7 +332,7 @@ export function Settings({
                   onChange={(e) => setQuery(e.target.value)}
                 />
               </label>
-              <button>{t("search")}</button>
+              <button className="primary">{t("search")}</button>
             </form>
             <form
               className="surface stack"
@@ -477,7 +354,7 @@ export function Settings({
                   onChange={(e) => setMemory(e.target.value)}
                 />
               </label>
-              <button>{t("create")}</button>
+              <button className="primary">{t("create")}</button>
               {memories.map((m) => (
                 <div className="list-row" key={m.id}>
                   <p>{m.content}</p>
@@ -497,7 +374,7 @@ export function Settings({
             <JsonEditor path="/v1/settings/memory" title={t("memoryStore")} />
           </>
         ) : tab === "channels" ? (
-          <Channels />
+          <Channels profiles={profiles} />
         ) : tab === "hooks" ? (
           <JsonEditor
             path="/v1/settings/hooks"
@@ -524,120 +401,18 @@ export function Settings({
         ) : null}
       </section>
       <div className="surface">
-        <p>{t("restartHelp")}</p>
-        <button disabled={restarting} onClick={restart}>
-          {t("restart")}
-        </button>
+        <p>
+          {data?.restart
+            ? `${t("restartHelp")} (${data.restart})`
+            : t("restartHelp")}
+        </p>
+        <RestartControl
+          onRestart={() => {
+            onRefresh();
+            reload();
+          }}
+        />
       </div>
     </>
-  );
-}
-function Voice({
-  data,
-  save,
-}: {
-  data?: SettingsData;
-  save: (path: string, body: unknown) => Promise<void>;
-}) {
-  const { t } = useI18n();
-  const [transcribe, setTranscribe] = useState("");
-  const [speech, setSpeech] = useState("");
-  const [voice, setVoice] = useState("");
-  useEffect(() => {
-    if (data) {
-      setTranscribe(
-        data.transcribe.model
-          ? `${data.transcribe.provider}:${data.transcribe.model}`
-          : "",
-      );
-      setSpeech(
-        data.speech.model ? `${data.speech.provider}:${data.speech.model}` : "",
-      );
-      setVoice(String(data.speech.voice ?? ""));
-    }
-  }, [data]);
-  function model(s: string) {
-    const i = s.indexOf(":");
-    return i < 0 ? {} : { provider: s.slice(0, i), model: s.slice(i + 1) };
-  }
-  return (
-    <form
-      className="surface stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save("/v1/settings/voice", {
-          transcribe: model(transcribe),
-          speech: speech
-            ? { ...model(speech), ...(voice ? { voice } : {}) }
-            : {},
-        });
-      }}
-    >
-      <label>
-        {t("mic")} (provider:model)
-        <input
-          value={transcribe}
-          onChange={(e) => setTranscribe(e.target.value)}
-        />
-      </label>
-      <label>
-        {t("read")} (provider:model)
-        <input value={speech} onChange={(e) => setSpeech(e.target.value)} />
-      </label>
-      <label>
-        {t("voice")}
-        <input value={voice} onChange={(e) => setVoice(e.target.value)} />
-      </label>
-      <button>{t("save")}</button>
-    </form>
-  );
-}
-function Composio() {
-  const { t } = useI18n();
-  const [key, setKey] = useState("");
-  const [set, setSet] = useState(false);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    api<{ key_set: boolean }>("/v1/settings/composio")
-      .then((x) => setSet(x.key_set))
-      .catch((e) => setError(message(e)));
-  }, []);
-  return (
-    <form
-      className="surface stack"
-      onSubmit={(e) => {
-        e.preventDefault();
-        api("/v1/settings/composio", "PUT", { key })
-          .then(() => {
-            setKey("");
-            setSet(true);
-          })
-          .catch((e) => setError(message(e)));
-      }}
-    >
-      <p>{t(set ? "keySet" : "keyMissing")}</p>
-      <label>
-        {t("key")}
-        <input
-          type="password"
-          autoComplete="off"
-          required
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-        />
-      </label>
-      <ErrorBox error={error} />
-      <button>{t("save")}</button>
-      <button
-        type="button"
-        onClick={() =>
-          api("/v1/settings/composio", "DELETE")
-            .then(() => setSet(false))
-            .catch((e) => setError(message(e)))
-        }
-      >
-        {t("delete")}
-      </button>
-    </form>
   );
 }

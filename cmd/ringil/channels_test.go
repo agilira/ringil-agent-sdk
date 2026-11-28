@@ -9,6 +9,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -137,10 +138,20 @@ func TestServeArtifactsApart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := term.Put(t.Context(), "proj-1", "p.md", artifact.Meta{}, []byte("terminal's")); err != nil {
+	if _, err := term.Add(t.Context(), artifact.Artifact{Path: filepath.Join(t.TempDir(), "p.md"), Scope: "proj-1", SHA256: strings.Repeat("0", 64)}); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ := app.List(t.Context(), "proj-1"); len(list) != 0 {
 		t.Fatal("the app's store sees the terminal's")
+	}
+}
+
+func TestReadOnlyWorkerDoesNotGetAddArtifact(t *testing.T) {
+	h := newHarness(t, "")
+	if got := h.c.artifactTools(true, false); len(got) != 1 || got[0].Spec().Name != "list_artifacts" {
+		t.Fatalf("explore worker tools: %+v", got)
+	}
+	if got := h.c.artifactTools(true, true); len(got) != 2 {
+		t.Fatalf("general worker tools: %+v", got)
 	}
 }

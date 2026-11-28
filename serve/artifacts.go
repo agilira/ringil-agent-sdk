@@ -1,4 +1,4 @@
-// artifacts.go: what the agents made, for the app beside the chat
+// artifacts.go: the files the agents made, for the app
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -6,118 +6,209 @@
 package serve
 
 import (
+	"context"
 	"net/http"
-	"strconv"
+	"net/url"
 	"strings"
 
 	"github.com/agilira/go-errors"
 
-	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
-// ArtifactVersions is an artifact with every version kept.
-type ArtifactVersions struct {
-	Latest   artifact.Info   `json:"latest"`
-	Versions []artifact.Info `json:"versions"`
+// Artifact is a file an agent made, as the app lists it: where it was
+// made and whether it is still there as it was (artifact.Present,
+// Changed, Missing).
+type Artifact struct {
+	artifact.Artifact
+	// ConversationTitle is the title of the conversation it was made in
+	// (its Scope), "" without one.
+	ConversationTitle string `json:"conversation_title,omitzero"`
+	State             string `json:"state"`
 }
 
-// inlineImages are the images whose bytes are shown as themselves: they
-// run nothing. Everything else is text (shown by the app, an HTML page in
-// a sandboxed frame of its own) or a download.
-var inlineImages = map[string]bool{"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true}
-
-// artifactScope checks a conversation's ID as the scope of its artifacts.
-func (s *Server) artifactScope(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id := r.PathValue("id")
-	switch {
-	case s.cfg.Artifacts == nil:
-		failure(w, http.StatusNotFound, fail(ErrNotFound, "the server keeps no artifacts"))
-	case agent.ValidateSessionID(id) != nil || !artifact.ValidScope(id):
-		failure(w, http.StatusBadRequest, fail(ErrInput, "a conversation ID is 1-64 letters, digits, - and _"))
-	case s.cfg.Store != nil && !s.exists(r.Context(), id):
-		failure(w, http.StatusNotFound, fail(ErrNotFound, "no conversation "+id))
-	default:
-		return id, true
-	}
-	return "", false
+// Artifacts is a list of them, and whether this computer opens them
+// (Config.Open): on one's own, the app opens a file and shows its
+// folder; in a container it downloads it instead.
+type Artifacts struct {
+	Open      bool       `json:"open"`
+	Artifacts []Artifact `json:"artifacts"`
 }
 
-func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
-	scope, ok := s.artifactScope(w, r)
-	if !ok {
-		return
+// maxShown bounds a file the app shows or downloads.
+const maxShown = 256 << 20
+
+// pageCSP is a page's when the app shows it: a sandbox of no origin,
+// running its own scripts and styles but reaching nothing, not even this
+// server.
+const (
+	pageCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
+	svgCSP  = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+)
+
+// ListArtifacts lists the artifacts of a conversation, every one's for
+// "", the latest first.
+func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifacts, error) {
+	out := Artifacts{Open: s.cfg.Open != nil, Artifacts: []Artifact{}}
+	if s.cfg.Artifacts == nil {
+		return out, nil
 	}
-	list, err := s.cfg.Artifacts.List(r.Context(), scope)
+	list, err := s.cfg.Artifacts.List(ctx, conversation)
+	if err != nil {
+		return out, err
+	}
+	titles := map[string]string{}
+	if convs, err := s.Conversations(ctx); err == nil {
+		for _, c := range convs {
+			titles[c.ID] = c.Title
+		}
+	}
+	for _, a := range list {
+		out.Artifacts = append(out.Artifacts, Artifact{Artifact: a, ConversationTitle: titles[a.Scope], State: artifact.StateOf(a)})
+	}
+	return out, nil
+}
+
+func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
+	list, err := s.ListArtifacts(r.Context(), "")
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
-	}
-	if list == nil {
-		list = []artifact.Info{}
 	}
 	respond(w, http.StatusOK, list)
 }
 
-func (s *Server) artifactVersions(w http.ResponseWriter, r *http.Request) {
-	scope, ok := s.artifactScope(w, r)
-	if !ok {
+func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if s.cfg.Store != nil && !s.exists(r.Context(), id) {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "no conversation "+id))
 		return
 	}
-	versions, err := s.cfg.Artifacts.Versions(r.Context(), scope, r.PathValue("name"))
+	list, err := s.ListArtifacts(r.Context(), id)
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
-	if len(versions) == 0 {
-		failure(w, http.StatusNotFound, fail(ErrNotFound, "no such artifact"))
-		return
-	}
-	respond(w, http.StatusOK, ArtifactVersions{Latest: versions[len(versions)-1], Versions: versions})
+	respond(w, http.StatusOK, list)
 }
 
-// artifactContent answers a version's bytes: an image as itself, text as
-// plain text, any other file as a download; never as a page of this
-// origin (the sandbox makes even a direct visit a page of no origin).
+// anchored is the artifact the path names.
+func (s *Server) anchored(w http.ResponseWriter, r *http.Request) (artifact.Artifact, bool) {
+	if s.cfg.Artifacts == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the server keeps no artifacts"))
+		return artifact.Artifact{}, false
+	}
+	a, err := s.cfg.Artifacts.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return artifact.Artifact{}, false
+	}
+	return a, true
+}
+
+// artifactContent answers the file's bytes, never as a page of this
+// origin: an image or a PDF as itself, a page (?view) in a sandbox of no
+// origin, other text as plain text, anything else (or ?download) as a
+// download.
 func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
-	scope, ok := s.artifactScope(w, r)
+	a, ok := s.anchored(w, r)
 	if !ok {
 		return
 	}
-	version := 0
-	if v := r.URL.Query().Get("version"); v != "" {
-		n, err := strconv.Atoi(v)
-		if err != nil || n < 1 {
-			failure(w, http.StatusBadRequest, fail(ErrInput, "version is a number from 1"))
-			return
-		}
-		version = n
-	}
-	info, data, err := s.cfg.Artifacts.Get(r.Context(), scope, r.PathValue("name"), version)
+	data, changed, err := artifact.Read(a, maxShown)
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	h := w.Header()
+	if changed {
+		h.Set("X-Artifact-Changed", "1")
+	}
+	contentHeaders(h, a, r.URL.Query())
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) // #nosec G705 -- never a page of this origin: a sandbox CSP of no origin, nosniff
+}
+
+// contentHeaders say how the browser takes a's bytes.
+func contentHeaders(h http.Header, a artifact.Artifact, q url.Values) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	h.Set("X-Artifact-Version", strconv.Itoa(info.Version))
 	switch {
-	case inlineImages[info.MediaType]:
-		h.Set("Content-Type", info.MediaType)
-	case artifact.Textual(info.Kind):
+	case q.Has("download"):
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", `attachment; filename="`+downloadName(a.Path)+`"`)
+	case artifact.Inline(a.MediaType): // an image or a PDF: they run nothing of this origin
+		h.Set("Content-Type", a.MediaType)
+		if a.MediaType == "application/pdf" {
+			h.Del("Content-Security-Policy") // the browser's viewer does not open in a sandbox; a PDF runs nothing of this origin
+		}
+	case q.Has("view") && viewHeaders(h, a.Kind):
+	case artifact.Textual(a.Kind):
 		h.Set("Content-Type", "text/plain; charset=utf-8")
 	default:
 		h.Set("Content-Type", "application/octet-stream")
-		h.Set("Content-Disposition", `attachment; filename="`+downloadName(info.Name)+`"`)
+		h.Set("Content-Disposition", `attachment; filename="`+downloadName(a.Path)+`"`)
 	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data) // #nosec G705 -- never a page: text/plain, a raster image or a download, nosniff, and a sandbox CSP
 }
 
-// downloadName is name as a header carries it: artifact names are
-// letters, digits, . _ - already; anything else goes.
-func downloadName(name string) string {
+func viewHeaders(h http.Header, kind string) bool {
+	switch kind {
+	case artifact.HTML:
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", pageCSP)
+		return true
+	case artifact.SVG:
+		h.Set("Content-Type", "image/svg+xml")
+		h.Set("Content-Security-Policy", svgCSP)
+		return true
+	}
+	return false
+}
+
+// openArtifact opens the file with the computer's own program, or its
+// folder ({"folder": true}): only where the host opens files (Config.Open).
+func (s *Server) openArtifact(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Open == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "this server opens no files: download it"))
+		return
+	}
+	var in struct {
+		Folder bool `json:"folder"`
+	}
+	if !readOptionalJSON(w, r, &in, 1<<10) {
+		return
+	}
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	if artifact.StateOf(a) == artifact.Missing { // gone, or its path now leads elsewhere
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the file is no longer there"))
+		return
+	}
+	if err := s.cfg.Open(a.Path, in.Folder); err != nil {
+		failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// forgetArtifact removes an artifact from the list; its file stays.
+func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	if err := s.cfg.Artifacts.Remove(r.Context(), a.ID); err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// downloadName is the file's name as a header carries it.
+func downloadName(path string) string {
+	name := path[strings.LastIndexAny(path, `/\`)+1:]
 	return strings.Map(func(r rune) rune {
 		if r < 0x20 || r == '"' || r == '\\' || r > 0x7e {
 			return '_'
@@ -126,21 +217,9 @@ func downloadName(name string) string {
 	}, name)
 }
 
-func (s *Server) deleteArtifact(w http.ResponseWriter, r *http.Request) {
-	scope, ok := s.artifactScope(w, r)
-	if !ok {
-		return
-	}
-	if err := s.cfg.Artifacts.Delete(r.Context(), scope, r.PathValue("name")); err != nil {
-		failure(w, artifactStatus(err), err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
 func artifactStatus(err error) int {
 	switch {
-	case errors.HasCode(err, artifact.ErrNotFound):
+	case errors.HasCode(err, artifact.ErrNotFound), errors.HasCode(err, artifact.ErrMissing):
 		return http.StatusNotFound
 	case errors.HasCode(err, artifact.ErrInput):
 		return http.StatusBadRequest

@@ -31,7 +31,12 @@ export function decisionBody(
   remember?: "session" | "always",
   message?: string,
 ) {
-  if (remember && (!allow || !approval.rule))
+  if (
+    remember &&
+    (!allow ||
+      !approval.rule ||
+      (remember === "session" && approval.session === false))
+  )
     throw new Error("This approval cannot remember a rule");
   return {
     allow,
@@ -64,4 +69,114 @@ export function agentID(title: string, taken: string[]) {
   let id = base;
   for (let i = 2; used.has(id); i++) id = `${base}-${i}`;
   return id;
+}
+
+// A route is the page the address names, so that a reload or the
+// browser's back and forward keep it, at every depth: /, /chat/<id>,
+// /settings/<section>, /<screen>/<what is open in it>... A segment that is
+// not an item starts with ~ (~new, ~run): no name of an item holds it.
+// A page is one of the screens, the chat, or the settings.
+export type Page = Screen | "newChat" | "settings";
+export interface Route<Tab extends string = string> {
+  screen: Page;
+  tab?: Tab;
+  conversation?: string;
+  sub?: string[];
+}
+// screens are the app's screens besides the chat and the settings, in the
+// sidebar's order: the one list the sidebar and the addresses both take, so
+// that a screen added here has its entry and its address.
+export const screens = [
+  "connections",
+  "automations",
+  "workflows",
+  "projects",
+  "artifacts",
+  "agents",
+] as const;
+export type Screen = (typeof screens)[number];
+const isScreen = (s: string): s is Screen =>
+  (screens as readonly string[]).includes(s);
+export const newItem = "~new";
+// PathSetter opens what a screen names (its part of the address); replace
+// for one that is not there any more, so that back does not return to it.
+export type PathSetter = (path: string[], opts?: { replace?: boolean }) => void;
+export function routePath(r: Route) {
+  if (r.screen === "settings") return "/settings/" + (r.tab ?? "");
+  if (r.screen === "newChat")
+    return r.conversation ? "/chat/" + encodeURIComponent(r.conversation) : "/";
+  return ["", r.screen, ...(r.sub ?? []).map(encodeURIComponent)].join("/");
+}
+// parseRoute reads a path; anything it does not know is the new chat, an
+// unknown settings section the first of tabs.
+export function parseRoute<Tab extends string>(
+  path: string,
+  tabs: readonly Tab[],
+): Route<Tab> {
+  let parts: string[];
+  try {
+    parts = path.split("/").filter(Boolean).map(decodeURIComponent);
+  } catch {
+    return { screen: "newChat" };
+  }
+  const [first = "", second = ""] = parts;
+  if (first === "settings")
+    return {
+      screen: "settings",
+      tab: tabs.find((tab) => tab === second) ?? tabs[0],
+    };
+  if (first === "chat" && second)
+    return { screen: "newChat", conversation: second };
+  if (isScreen(first))
+    return parts.length > 1
+      ? { screen: first, sub: parts.slice(1) }
+      : { screen: first };
+  return { screen: "newChat" };
+}
+
+// splitModel reads provider:model; null without the provider.
+export function splitModel(s: string) {
+  const i = s.indexOf(":");
+  return i < 0 ? null : { provider: s.slice(0, i), model: s.slice(i + 1) };
+}
+
+// A crumb is a step of the breadcrumb: its label, and the path it opens
+// in its screen (null for the last: where one is).
+export interface Crumb {
+  label: string;
+  to: string[] | null;
+}
+// crumbs is the way from a screen's list to what its address opens: the
+// screen, the item (by the name named gives it; new for ~new), and in a
+// project its tab and note. Empty in a screen's own list.
+export function crumbs(
+  screen: string,
+  sub: string[],
+  label: (key: string) => string,
+  named: (screen: string, id: string) => string,
+): Crumb[] {
+  if (!sub.length) return [];
+  const [item, ...rest] = sub;
+  const news: Record<string, string> = {
+    agents: "newAgent",
+    projects: "newProject",
+    automations: "newAutomation",
+    workflows: "newWorkflow",
+  };
+  const out: Crumb[] = [{ label: label(screen), to: [] }];
+  if (item === newItem)
+    out.push({ label: label(news[screen] ?? "create"), to: [item] });
+  else if (item === "~run")
+    out.push({ label: `${label("run")} ${rest[0] ?? ""}`.trim(), to: sub });
+  else out.push({ label: named(screen, item), to: [item] });
+  if (screen === "projects" && item !== newItem && rest[0]) {
+    out.push({ label: label(rest[0]), to: [item, rest[0]] });
+    if (rest[0] === "notes" && rest.length > 1)
+      out.push({
+        label: rest[1] === newItem ? label("newNote") : rest.slice(1).join("/"),
+        to: sub,
+      });
+  }
+  out[out.length - 1].to = null;
+  return out;
 }

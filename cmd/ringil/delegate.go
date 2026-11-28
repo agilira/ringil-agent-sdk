@@ -55,8 +55,8 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 			Loop:         agent.Loop{Action: agent.LoopWarn},
 		},
 		Workers: []delegate.Worker{
-			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole, Tools: explore, Prepare: c.prepareWorker},
-			{Name: "general", Description: "does a self-contained task with the same tools as you, except delegating and your own notes, task list and memory", Role: generalRole, Tools: general, Prepare: c.prepareWorker},
+			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole, Tools: explore, Prepare: c.prepareWorker(false)},
+			{Name: "general", Description: "does a self-contained task with the same tools as you, except delegating and your own notes, task list and memory", Role: generalRole, Tools: general, Prepare: c.prepareWorker(true)},
 		},
 	})
 	if err != nil {
@@ -91,28 +91,31 @@ func sharedTools(parent agent.Registry) (agent.Registry, error) {
 }
 
 // prepareWorker gives a task its own scratchpad, the project notes read
-// only, and the project rules.
-func (c *cli) prepareWorker(context.Context, string) (delegate.Setup, error) {
-	dir, err := os.MkdirTemp("", "ringil-worker-")
-	if err != nil {
-		return delegate.Setup{}, err
-	}
-	scopes := []notes.Scope{{Name: "scratchpad", Dir: filepath.Join(dir, "scratch")}}
-	if c.projectNotes != "" {
-		scopes = append(scopes, notes.Scope{Name: "project", Dir: c.projectNotes, ReadOnly: true})
-	}
-	nb, err := notes.New(scopes...)
-	if err != nil {
-		if rerr := os.RemoveAll(dir); rerr != nil {
-			return delegate.Setup{}, rerr
+// only, and the project rules. Only writable workers (general) may add
+// artifacts.
+func (c *cli) prepareWorker(canAdd bool) func(context.Context, string) (delegate.Setup, error) {
+	return func(context.Context, string) (delegate.Setup, error) {
+		dir, err := os.MkdirTemp("", "ringil-worker-")
+		if err != nil {
+			return delegate.Setup{}, err
 		}
-		return delegate.Setup{}, err
+		scopes := []notes.Scope{{Name: "scratchpad", Dir: filepath.Join(dir, "scratch")}}
+		if c.projectNotes != "" {
+			scopes = append(scopes, notes.Scope{Name: "project", Dir: c.projectNotes, ReadOnly: true})
+		}
+		nb, err := notes.New(scopes...)
+		if err != nil {
+			if rerr := os.RemoveAll(dir); rerr != nil {
+				return delegate.Setup{}, rerr
+			}
+			return delegate.Setup{}, err
+		}
+		return delegate.Setup{
+			Tools:   append([]agent.Tool{nb.Tool(), todo.Tool()}, c.artifactTools(true, canAdd)...),
+			Context: c.runContext(nb, true), // workers exist only for unrestricted roles
+			Done:    func() error { return os.RemoveAll(dir) },
+		}, nil
 	}
-	return delegate.Setup{
-		Tools:   append([]agent.Tool{nb.Tool(), todo.Tool()}, c.artifactTools(true)...),
-		Context: c.runContext(nb, true), // workers exist only for unrestricted roles
-		Done:    func() error { return os.RemoveAll(dir) },
-	}, nil
 }
 
 // showWorker prints what a worker does, indented under the parent's call.

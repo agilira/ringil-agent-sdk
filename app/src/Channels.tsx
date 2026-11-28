@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import { useI18n } from "./i18n";
 import type { Obj, Profile } from "./types";
-import { ErrorBox } from "./ui";
+import { ErrorBox, ListInput } from "./ui";
 import { agentTitle } from "./state";
 type Channel = {
   owners: string[];
@@ -18,22 +18,16 @@ interface ChannelsData extends Obj {
   member_profile?: string;
   public_profile?: string;
 }
-export function Channels() {
+// Channels: the chat apps; profiles are the agents App already has.
+export function Channels({ profiles }: { profiles: Profile[] }) {
   const { t } = useI18n();
   const [data, setData] = useState<ChannelsData>();
-  const [profiles, setProfiles] = useState<Profile[]>([]);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
   const [tokens, setTokens] = useState<Record<string, string>>({});
   function load() {
-    Promise.all([
-      api<ChannelsData>("/v1/settings/channels"),
-      api<Profile[]>("/v1/profiles"),
-    ])
-      .then(([d, p]) => {
-        setData(d);
-        setProfiles(p);
-      })
+    api<ChannelsData>("/v1/settings/channels")
+      .then(setData)
       .catch((e) => setError(message(e)));
   }
   useEffect(load, []);
@@ -83,15 +77,13 @@ export function Channels() {
               {(["owners", "members"] as const).map((field) => (
                 <label key={field}>
                   {t(field)}
-                  <textarea
-                    value={data[kind][field].join("\n")}
-                    onChange={(e) => {
+                  <ListInput
+                    lines
+                    value={data[kind][field]}
+                    onChange={(list) => {
                       setData({
                         ...data,
-                        [kind]: {
-                          ...data[kind],
-                          [field]: e.target.value.split("\n").filter(Boolean),
-                        },
+                        [kind]: { ...data[kind], [field]: list },
                       });
                       setSaved(false);
                     }}
@@ -138,7 +130,7 @@ export function Channels() {
               </label>
             ))}
           </section>
-          <button>{t("save")}</button>
+          <button className="primary">{t("save")}</button>
           <p role="status">{saved ? t("saved") : ""}</p>
           <p className="muted">{t("restartHelp")}</p>
         </>

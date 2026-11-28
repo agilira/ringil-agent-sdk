@@ -6,7 +6,7 @@ import { join } from "node:path";
 test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   await signin(page);
   const prompt =
-    "Use write_file to create acceptance.txt in the current working directory containing exactly hello. Then use create_artifact to make a Markdown artifact named welcome.md containing a short greeting. Call the actual tools; do not just show code.";
+    "Use write_file to create welcome.md in the current working directory containing a short greeting in Markdown. Then call add_artifact with path welcome.md and title Welcome. Call the actual tools; do not just show code.";
   const yes = page.getByRole("button", { name: "Yes", exact: true });
   for (let attempt = 0; attempt < 3; attempt++) {
     await page
@@ -53,13 +53,12 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
     page.getByRole("button", { name: "Stop", exact: true }),
   ).toBeHidden({ timeout: 180000 });
   await expect(page.locator(".activity")).toContainText("write_file");
-  if (
-    !(await page.getByRole("complementary", { name: "Artifacts" }).isVisible())
-  )
-    await page.getByRole("button", { name: "Artifacts", exact: true }).click();
-  await expect(
-    page.getByRole("complementary", { name: "Artifacts" }),
-  ).toContainText("welcome.md");
+  // the panel opens by itself when the file is added; its card reopens it
+  const panel = page.locator("aside.artifacts");
+  if (!(await panel.isVisible()))
+    await page.locator(".artifact-card").first().click();
+  await expect(panel).toContainText("welcome.md");
+  await expect(panel.getByRole("button", { name: "Open" })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole("button", { name: "Close", exact: true }).click();
 });
@@ -138,6 +137,10 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     .locator(".card")
     .getByRole("combobox", { name: "Column", exact: true })
     .selectOption("Review");
+  // the select only chooses; the button moves (an arrow does not move it)
+  await page
+    .getByRole("button", { name: "Move: Confirm the handoff", exact: true })
+    .click();
   await expect(
     page.getByRole("region", { name: "Review", exact: true }).locator(".card"),
   ).toContainText("Confirm the handoff");
@@ -147,7 +150,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
   });
   await page
     .locator(".timeline")
-    .getByRole("button", { name: "Conversations", exact: true })
+    .getByRole("button", { name: /^Conversations: / })
     .first()
     .click();
   await settle(page);
@@ -156,10 +159,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     .first()
     .click();
   await page
-    .getByRole("button", {
-      name: "Acceptance " + unique + " Test the board with a real agent.",
-      exact: true,
-    })
+    .getByRole("button", { name: "Acceptance " + unique, exact: true })
     .click();
   await page.getByRole("tab", { name: "Timeline", exact: true }).click();
   await expect(page.locator(".timeline")).toContainText("run ended", {
@@ -196,7 +196,14 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
 
 async function signin(page: import("@playwright/test").Page) {
   await page.goto("/");
-  await expect(page.getByText("Open a new sign-in link")).toBeVisible();
+  const welcome = page.getByRole("heading", { name: "What shall we work on?" });
+  const ended = page.getByRole("heading", { name: "Your session has ended" });
+  await expect(welcome.or(ended)).toBeVisible();
+  // where the server knows the user's own browser (Linux), no sign-in
+  if (await welcome.isVisible()) {
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    return;
+  }
   const state = readFileSync(".e2e-state", "utf8");
   const link = spawnSync(join(state, "ringil"), ["serve", "link"], {
     env: {

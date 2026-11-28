@@ -27,8 +27,8 @@ func TestReadFileForHost(t *testing.T) {
 	}
 	ctx := context.Background()
 	for name, want := range map[string]string{"out/sheet.xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "out/blob": "image/png"} {
-		if data, media, err := w.ReadFile(ctx, filepath.Join(dir, name), 1<<20); err != nil || len(data) == 0 || media != want {
-			t.Fatalf("%s: %q %v", name, media, err)
+		if c, err := w.ReadFile(ctx, filepath.Join(dir, name), 1<<20); err != nil || len(c.Data) == 0 || c.MediaType != want || !filepath.IsAbs(c.Path) {
+			t.Fatalf("%s: %+v %v", name, c.MediaType, err)
 		}
 	}
 	checkReadFileRefusals(t, w, dir, outside)
@@ -38,20 +38,28 @@ func checkReadFileRefusals(t *testing.T, w Workspace, dir, outside string) {
 	t.Helper()
 	ctx := context.Background()
 	for name, p := range map[string]string{"excluded": filepath.Join(dir, ".env"), "outside": outside, "directory": filepath.Join(dir, "out")} {
-		if _, _, err := w.ReadFile(ctx, p, 1<<20); err == nil {
+		if _, err := w.ReadFile(ctx, p, 1<<20); err == nil {
 			t.Errorf("%s read", name)
 		}
 	}
-	if _, _, err := w.ReadFile(ctx, filepath.Join(dir, "out/sheet.xlsx"), 4); !errors.HasCode(err, ErrInput) || !strings.Contains(err.Error(), "4 bytes") {
+	if _, err := w.ReadFile(ctx, filepath.Join(dir, "out/sheet.xlsx"), 4); !errors.HasCode(err, ErrInput) || !strings.Contains(err.Error(), "4 bytes") {
 		t.Fatalf("over the bound: %v", err)
 	}
-	if _, _, err := w.ReadFile(ctx, filepath.Join(dir, "out/sheet.xlsx"), 0); !errors.HasCode(err, ErrInput) {
+	if _, err := w.ReadFile(ctx, filepath.Join(dir, "out/sheet.xlsx"), 0); !errors.HasCode(err, ErrInput) {
 		t.Fatalf("non-positive max: %v", err)
 	}
+	checkReadFileLink(t, w, dir)
+}
+
+// A link reads its target, typed by the link's name, at the target's
+// real path.
+func checkReadFileLink(t *testing.T, w Workspace, dir string) {
+	t.Helper()
+	ctx := context.Background()
 	if err := os.Symlink(filepath.Join("out", "blob"), filepath.Join(dir, "link.xlsx")); err != nil {
 		t.Skip(err)
 	}
-	if _, media, err := w.ReadFile(ctx, "link.xlsx", 1<<20); err != nil || media != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" {
-		t.Fatalf("symlink media type: %q %v", media, err)
+	if c, err := w.ReadFile(ctx, "link.xlsx", 1<<20); err != nil || c.MediaType != "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" || filepath.Base(c.Path) == "link.xlsx" {
+		t.Fatalf("symlink: %q %q %v", c.MediaType, c.Path, err)
 	}
 }

@@ -16,7 +16,6 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
-	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 // Bounds of a page of history.
@@ -111,8 +110,9 @@ type Attachment struct {
 }
 
 // History returns limit messages of a conversation from index from (from
-// < 0: the last limit). A conversation with a run going is busy: its
-// messages come with the run's events.
+// < 0: the last limit). While a run is going on the conversation, History
+// returns the stored messages before the run plus the run's input; the
+// run's new turns stream over its events until it ends.
 func (s *Server) History(ctx context.Context, id string, from, limit int) (History, error) {
 	if s.cfg.Store == nil {
 		return History{}, fail(ErrNotFound, "the server keeps no conversations")
@@ -120,6 +120,13 @@ func (s *Server) History(ctx context.Context, id string, from, limit int) (Histo
 	if err := agent.ValidateSessionID(id); err != nil {
 		return History{}, err
 	}
+	if h, ok, err := s.runningHistory(ctx, id, from, limit); ok || err != nil {
+		return h, err
+	}
+	return s.storedHistory(ctx, id, from, limit)
+}
+
+func (s *Server) storedHistory(ctx context.Context, id string, from, limit int) (History, error) {
 	release, err := s.hold(id, holdRead)
 	if err != nil {
 		return History{}, err
@@ -140,6 +147,38 @@ func (s *Server) History(ctx context.Context, id string, from, limit int) (Histo
 		out.Messages = append(out.Messages, historyMessage(i, msgs[i]))
 	}
 	return out, nil
+}
+
+func (s *Server) runningJob(conversation string) *job {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, j := range s.runs {
+		if conversation != "" && strings.EqualFold(j.conversation, conversation) && !j.finished() {
+			return j
+		}
+	}
+	return nil
+}
+
+func (s *Server) runningHistory(ctx context.Context, id string, from, limit int) (History, bool, error) {
+	j := s.runningJob(id)
+	if j == nil {
+		return History{}, false, nil
+	}
+	select {
+	case <-j.ready:
+	case <-ctx.Done():
+		return History{}, false, ctx.Err()
+	}
+	j.mu.Lock()
+	msgs := j.history
+	active := j.ended.IsZero() && msgs != nil
+	j.mu.Unlock()
+	if !active {
+		return History{}, false, nil
+	}
+	from, end := page(len(msgs), from, limit)
+	return History{From: from, Total: len(msgs), Messages: slices.Clone(msgs[from:end])}, true, nil
 }
 
 // page is the range of a page of limit of total messages from from
@@ -258,10 +297,10 @@ func (s *Server) DeleteConversation(ctx context.Context, id string) error {
 	if err := s.cfg.Store.Delete(ctx, id); err != nil {
 		return err
 	}
-	if s.cfg.Artifacts != nil && artifact.ValidScope(id) {
-		// Its artifacts go with it; the conversation is gone whatever
-		// happens here, and a scope left over is empty to the app.
-		_ = s.cfg.Artifacts.DeleteScope(ctx, id)
+	if s.cfg.Artifacts != nil {
+		// Its artifacts leave the list (their files stay); the
+		// conversation is gone whatever happens here.
+		_ = s.cfg.Artifacts.RemoveScope(ctx, id)
 	}
 	return nil
 }

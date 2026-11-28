@@ -51,16 +51,18 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/messages       a page of its messages (?from=&limit=; the last 200 by default)
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?} rename it, pin or unpin it, move it to a project ("" out of one)
 //	DELETE /v1/conversations/{id}                delete it
-//	GET    /v1/conversations/{id}/artifacts      the latest version of each artifact of the conversation
-//	GET    /v1/conversations/{id}/artifacts/{name}  {"latest","versions"}
-//	GET    /v1/conversations/{id}/artifacts/{name}/content?version=N  its bytes: an image as itself, text as text/plain, a file as a download
-//	DELETE /v1/conversations/{id}/artifacts/{name}  every version
+//	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest first, each with its conversation and state (present, changed, missing); open: this server opens them (else the app downloads)
+//	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
+//	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
+//	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open)
+//	DELETE /v1/artifacts/{id}                    take it off the list; the file stays
 //	GET    /v1/audio                             {"transcribe","speech"} which halves of the voice are on
 //	POST   /v1/audio/transcriptions              the recording as the body (audio/webm, ogg, mpeg, wav, mp4) → {"text"}
 //	POST   /v1/audio/speech                      {"text"} → the audio, its type in Content-Type
 //	POST   /v1/signin-links                      {"path"} a new sign-in link of the app (with Config.App)
 //	POST   /v1/signout                           end the browser's session
 //	GET    /signin?code=                         the app's sign-in: a session cookie, then the app; no token needed
+//	GET    /v1/signin                            {"needed"}: the app signs in here (in a container) or is the person's (own computer)
 //	GET    /...                                  the app's files (with Config.App); no token needed
 //	GET    /health                               {"status":"ok"}, or 503 {"status":"closing"}; no token needed
 //
@@ -82,10 +84,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", s.history)
 	mux.HandleFunc("PATCH /v1/conversations/{id}", s.changeConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
-	mux.HandleFunc("GET /v1/conversations/{id}/artifacts", s.listArtifacts)
-	mux.HandleFunc("GET /v1/conversations/{id}/artifacts/{name}", s.artifactVersions)
-	mux.HandleFunc("GET /v1/conversations/{id}/artifacts/{name}/content", s.artifactContent)
-	mux.HandleFunc("DELETE /v1/conversations/{id}/artifacts/{name}", s.deleteArtifact)
+	mux.HandleFunc("GET /v1/artifacts", s.allArtifacts)
+	mux.HandleFunc("GET /v1/conversations/{id}/artifacts", s.conversationArtifacts)
+	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
+	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
+	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
 	mux.HandleFunc("GET /v1/audio", s.audioInfo)
 	mux.HandleFunc("POST /v1/audio/transcriptions", s.transcribe)
 	mux.HandleFunc("POST /v1/audio/speech", s.speak)
@@ -154,6 +157,8 @@ func (s *Server) withApp(mounts *http.ServeMux, guarded http.Handler) http.Handl
 			failure(w, http.StatusForbidden, fail("SERVE_HOST", "requests must name the loopback host"))
 		case r.URL.Path == "/signin":
 			s.signIn(w, r)
+		case r.URL.Path == "/v1/signin": // asked before any session
+			s.signInNeeded(w, r)
 		case !strings.HasPrefix(r.URL.Path, "/v1/") && !s.mounted(mounts, r):
 			app.ServeHTTP(w, r)
 		default:
@@ -550,16 +555,51 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 
 // readJSONLimit is readJSON with a body of at most limit bytes.
 func readJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	if !jsonMediaType(w, r) {
+		return false
+	}
+	data, ok := readUTF8Body(w, r, limit)
+	if !ok {
+		return false
+	}
+	return decodeObject(w, data, v)
+}
+
+// readOptionalJSON decodes an optional JSON object body: an empty body
+// (including chunked with no bytes) leaves v untouched.
+func readOptionalJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	data, ok := readUTF8Body(w, r, limit)
+	if !ok {
+		return false
+	}
+	if len(bytes.TrimSpace(data)) == 0 {
+		return true
+	}
+	if !jsonMediaType(w, r) {
+		return false
+	}
+	return decodeObject(w, data, v)
+}
+
+func jsonMediaType(w http.ResponseWriter, r *http.Request) bool {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		failure(w, http.StatusUnsupportedMediaType, fail(ErrInput, "send application/json"))
 		return false
 	}
+	return true
+}
+
+func readUTF8Body(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
 	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 	if err != nil || !utf8.Valid(data) {
 		failure(w, http.StatusBadRequest, fail(ErrInput, "the body is too large or not UTF-8"))
-		return false
+		return nil, false
 	}
+	return data, true
+}
+
+func decodeObject(w http.ResponseWriter, data []byte, v any) bool {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(v); err != nil || dec.More() {

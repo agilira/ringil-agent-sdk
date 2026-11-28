@@ -30,9 +30,15 @@ import (
 const (
 	sessionCookie = "ringil_session"
 	codeLife      = 10 * time.Minute
-	sessionLife   = 7 * 24 * time.Hour
-	maxSessions   = 64
-	maxCodes      = 16
+	// sessionLife is how long a session lasts unused: each use carries it
+	// on (renewed at most every renewEvery, the file written then).
+	sessionLife = 7 * 24 * time.Hour
+	renewEvery  = time.Hour
+	// sessionMax bounds a session however much it is used: a cookie taken
+	// does not live for ever by being used once a week.
+	sessionMax  = 30 * 24 * time.Hour
+	maxSessions = 64
+	maxCodes    = 16
 )
 
 // appAuth holds the sign-in codes and the sessions they opened, by their
@@ -40,39 +46,74 @@ const (
 type appAuth struct {
 	mu       sync.Mutex
 	codes    map[[32]byte]time.Time // until
-	sessions map[[32]byte]time.Time // until
-	file     string                 // where the sessions are kept, "" for none
-	gone     map[[32]byte]bool      // signed out here: kept out of the file
-	saved    map[[32]byte]bool      // what this server last read or wrote of the file
+	sessions map[[32]byte]session
+	file     string            // where the sessions are kept, "" for none
+	gone     map[[32]byte]bool // signed out here: kept out of the file
+	saved    map[[32]byte]bool // what this server last read or wrote of the file
+	// clock is the server's (its now): the file is judged by the same time
+	// as the requests.
+	clock func() time.Time
 }
 
-func newAppAuth(file string) *appAuth {
-	a := &appAuth{codes: map[[32]byte]time.Time{}, sessions: map[[32]byte]time.Time{}, file: file, gone: map[[32]byte]bool{}, saved: map[[32]byte]bool{}}
+// session is a session's end (carried on by use) and its sign-in (which
+// bounds it to sessionMax).
+type session struct {
+	until, issued time.Time
+}
+
+// renew carries a session used at now on: sessionLife from now, to
+// sessionMax from its sign-in; at most every renewEvery, when the file is
+// written. The caller holds mu.
+func (a *appAuth) renew(h [32]byte, ses session, now time.Time) {
+	if ses.until.Sub(now) >= sessionLife-renewEvery {
+		return
+	}
+	was := ses.until
+	ses.until = now.Add(sessionLife)
+	if end := ses.issued.Add(sessionMax); ses.until.After(end) {
+		ses.until = end
+	}
+	if ses.until.Equal(was) { // already at its cap: nothing to write
+		return
+	}
+	a.sessions[h] = ses
+	_ = a.save() // not kept: it ends a little sooner after a restart, nothing more
+}
+
+// good: the session is still on at now: sessionLife unused, sessionMax
+// after its sign-in.
+func (s session) good(now time.Time) bool {
+	return now.Before(s.until) && now.Sub(s.issued) < sessionMax
+}
+
+func newAppAuth(file string, clock func() time.Time) *appAuth {
+	a := &appAuth{clock: clock, codes: map[[32]byte]time.Time{}, sessions: map[[32]byte]session{}, file: file, gone: map[[32]byte]bool{}, saved: map[[32]byte]bool{}}
 	a.load()
 	return a
 }
 
 // savedSession is a session as its file keeps it.
 type savedSession struct {
-	Hash  string    `json:"hash"`
-	Until time.Time `json:"until"`
+	Hash   string    `json:"hash"`
+	Until  time.Time `json:"until"`
+	Issued time.Time `json:"issued"`
 }
 
 // load reads the sessions kept, if any: a file private to the user,
 // each session at most sessionLife ahead. A file that cannot be read
 // signs everyone out, nothing more.
 func (a *appAuth) load() {
-	for h, until := range a.kept() {
+	for h, ses := range a.kept() {
 		if len(a.sessions) < maxSessions {
-			a.sessions[h] = until
+			a.sessions[h] = ses
 			a.saved[h] = true
 		}
 	}
 }
 
 // kept are the sessions the file holds that are still good.
-func (a *appAuth) kept() map[[32]byte]time.Time {
-	out := map[[32]byte]time.Time{}
+func (a *appAuth) kept() map[[32]byte]session {
+	out := map[[32]byte]session{}
 	if a.file == "" {
 		return out
 	}
@@ -84,17 +125,26 @@ func (a *appAuth) kept() map[[32]byte]time.Time {
 	if json.Unmarshal(data, &list) != nil {
 		return out
 	}
-	now := time.Now()
+	now := a.clock()
 	for _, s := range list {
-		b, err := hex.DecodeString(s.Hash)
-		if err != nil || len(b) != 32 || !now.Before(s.Until) || s.Until.After(now.Add(sessionLife)) {
-			continue // a session no sign-in made (planted, or from a clock gone wrong)
+		if h, ses, ok := s.read(now); ok {
+			out[h] = ses
 		}
-		var h [32]byte
-		copy(h[:], b)
-		out[h] = s.Until
 	}
 	return out
+}
+
+// read is a saved session still good at now; not one ended, nor one no
+// sign-in made (planted, or from a clock gone wrong).
+func (s savedSession) read(now time.Time) ([32]byte, session, bool) {
+	var h [32]byte
+	b, err := hex.DecodeString(s.Hash)
+	ses := session{s.Until, s.Issued}
+	if err != nil || len(b) != 32 || !ses.good(now) || s.Until.After(now.Add(sessionLife)) || s.Issued.After(now) {
+		return h, ses, false
+	}
+	copy(h[:], b)
+	return h, ses, true
 }
 
 // save writes the sessions, when they are kept: those of the file (another
@@ -119,8 +169,8 @@ func (a *appAuth) save() error {
 		a.saved[h] = true
 	}
 	list := make([]savedSession, 0, len(all))
-	for h, until := range all {
-		list = append(list, savedSession{Hash: hex.EncodeToString(h[:]), Until: until})
+	for h, ses := range all {
+		list = append(list, savedSession{Hash: hex.EncodeToString(h[:]), Until: ses.until, Issued: ses.issued})
 	}
 	data, err := json.Marshal(list)
 	if err != nil {
@@ -142,7 +192,6 @@ func (s *Server) SignInPath() string {
 	if s.cfg.App == nil {
 		return ""
 	}
-	code := secret()
 	a := s.app
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -150,8 +199,16 @@ func (s *Server) SignInPath() string {
 	if len(a.codes) >= maxCodes {
 		clear(a.codes) // an earlier link no longer works: ask a new one
 	}
-	a.codes[sha256.Sum256([]byte(code))] = s.now().Add(codeLife)
-	return "/signin?code=" + code
+	_, path := a.newCode(s.now())
+	return path
+}
+
+// newCode adds a sign-in code; the caller holds mu.
+func (a *appAuth) newCode(now time.Time) ([32]byte, string) {
+	code := secret()
+	key := sha256.Sum256([]byte(code))
+	a.codes[key] = now.Add(codeLife)
+	return key, "/signin?code=" + code
 }
 
 // prune drops what has expired.
@@ -161,8 +218,8 @@ func (a *appAuth) prune(now time.Time) {
 			delete(a.codes, k)
 		}
 	}
-	for k, until := range a.sessions {
-		if now.After(until) {
+	for k, ses := range a.sessions {
+		if !ses.good(now) {
 			delete(a.sessions, k)
 		}
 	}
@@ -190,7 +247,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 			a.dropOldest()
 		}
 		token = secret()
-		a.sessions[sha256.Sum256([]byte(token))] = now.Add(sessionLife)
+		a.sessions[sha256.Sum256([]byte(token))] = session{until: now.Add(sessionLife), issued: now}
 		_ = a.save() // a session not kept is a sign-in again after a restart, nothing more
 	}
 	a.mu.Unlock()
@@ -200,17 +257,19 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	}
 	// #nosec G124 -- loopback over plain HTTP, where Safari refuses a Secure cookie; HttpOnly, SameSite=Strict and the origin check (signedIn) guard it
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionLife / time.Second)})
+		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionMax / time.Second)})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }
 
-// dropOldest ends the session that would expire first.
+// dropOldest ends the session that would expire first: the one used
+// longest ago, since each use carries a session on (never the one in use,
+// found 28/11: sixty-four sign-ins ended the session of the person at work).
 func (a *appAuth) dropOldest() {
 	var oldest [32]byte
 	var at time.Time
-	for k, until := range a.sessions {
-		if at.IsZero() || until.Before(at) {
-			oldest, at = k, until
+	for k, ses := range a.sessions {
+		if at.IsZero() || ses.until.Before(at) {
+			oldest, at = k, ses.until
 		}
 	}
 	delete(a.sessions, oldest)
@@ -235,28 +294,45 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// signedIn says whether r comes from the app's own page with a live
-// session. The cookie alone is not enough: for a browser another port of
-// the same address is the same site, so it gets the cookie too; the
-// request must come from this very origin. Every cookie of the name is
-// tried: a page on another port can set one of its own, which the
-// browser sends first.
+// signedIn says whether r comes from the app's own page, and may use the
+// API. On the person's own computer there is no sign-in (no login on
+// one's own machine, as the local tools of its kind): the browser's own
+// word that the request comes from the app's page is enough, which no
+// other site's page can give. In a container (Config.Container: a browser
+// on another machine) it needs a session too, made by a sign-in link. The
+// cookie alone is not enough: for a browser another port of the same
+// address is the same site, so it gets the cookie too; the request must
+// come from this very origin. Every cookie of the name is tried: a page on
+// another port can set one of its own, which the browser sends first.
 func (s *Server) signedIn(r *http.Request) bool {
-	if s.cfg.App == nil || !sameOrigin(r) {
+	if s.cfg.App == nil {
+		return false
+	}
+	if !s.cfg.Container {
+		return r.Header.Get("Sec-Fetch-Site") == "same-origin" // a browser's word, not an Origin any client writes
+	}
+	if !sameOrigin(r) {
 		return false
 	}
 	cookies := r.CookiesNamed(sessionCookie)
 	if len(cookies) > 32 { // the browser's own bound is near: a page cannot push ours past it
 		cookies = cookies[:32]
 	}
-	now := s.now()
-	s.app.mu.Lock()
-	defer s.app.mu.Unlock()
+	return s.app.anySession(cookies, s.now())
+}
+
+// anySession: one of cookies is a session still good at now (carried on
+// by this use).
+func (a *appAuth) anySession(cookies []*http.Cookie, now time.Time) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
 	for _, c := range cookies {
 		if c.Value == "" {
 			continue
 		}
-		if until, ok := s.app.sessions[sha256.Sum256([]byte(c.Value))]; ok && now.Before(until) {
+		h := sha256.Sum256([]byte(c.Value))
+		if ses, ok := a.sessions[h]; ok && ses.good(now) {
+			a.renew(h, ses, now)
 			return true
 		}
 	}
@@ -291,7 +367,7 @@ func (s *Server) appFiles() http.Handler {
 			return
 		}
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; media-src 'self' blob:; frame-src 'self' blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
@@ -367,4 +443,17 @@ func usedLink(w http.ResponseWriter) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	w.WriteHeader(http.StatusForbidden)
 	_, _ = io.WriteString(w, usedLinkPage)
+}
+
+// signInNeeded tells the app's page whether it signs in here (in a
+// container) or is simply the person's (on their own computer): there it
+// has no sign-out either.
+func (s *Server) signInNeeded(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		failure(w, http.StatusMethodNotAllowed, fail("SERVE_METHOD", "GET only"))
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respond(w, http.StatusOK, map[string]bool{"needed": s.cfg.Container})
 }

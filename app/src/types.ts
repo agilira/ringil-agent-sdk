@@ -33,16 +33,29 @@ export interface Approval {
   input: unknown;
   worker?: string;
   rule?: string;
+  session?: boolean;
   explain?: boolean;
 }
+// Artifact is a file an agent made for the user, where it is
+// (/v1/artifacts): state says whether it is still there as it was.
 export interface Artifact {
-  name: string;
-  version: number;
+  id: string;
+  path: string;
   title: string;
   kind: string;
   language?: string;
   media_type: string;
+  scope: string;
   size: number;
+  updated: string;
+  conversation_title?: string;
+  state?: "present" | "changed" | "missing";
+}
+// Artifacts are a list of them, and whether this computer opens them
+// (else they are downloaded: the server runs in a container).
+export interface Artifacts {
+  open: boolean;
+  artifacts: Artifact[];
 }
 export interface Run {
   id: string;

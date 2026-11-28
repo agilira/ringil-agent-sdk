@@ -1,10 +1,19 @@
 import { WorkflowGraph } from "./WorkflowGraph";
 import { useEffect, useState } from "react";
-import { api, enc, message } from "./api";
+import { api, ApiError, enc, message } from "./api";
 import type { Profile, Obj } from "./types";
-import { useI18n, type Key } from "./i18n";
-import { ErrorBox, Markdown } from "./ui";
-import { agentTitle } from "./state";
+import { useI18n, tOr } from "./i18n";
+import {
+  ErrorBox,
+  ListInput,
+  Markdown,
+  useOpened,
+  useConfirm,
+  usePolling,
+} from "./ui";
+import { agentTitle, newItem, type PathSetter } from "./state";
+// runItem opens a run: [~run, id] in the address.
+const runItem = "~run";
 interface Step {
   name: string;
   worker: string;
@@ -27,8 +36,19 @@ interface WorkflowRun {
   steps?: Record<string, { status: string; report?: string }>;
   spent?: { usage?: { cost?: number } };
 }
-export function Workflows({ profiles }: { profiles: Profile[] }) {
+// Workflows: the list, with the form of the one the address names ([name],
+// or [~new] for a new one) or a run of them ([~run, id]).
+export function Workflows({
+  path,
+  onPath,
+  profiles,
+}: {
+  path: string[];
+  onPath: PathSetter;
+  profiles: Profile[];
+}) {
   const { t } = useI18n();
+  const [confirmDialog, , remove] = useConfirm();
   const [items, setItems] = useState<Saved[]>([]);
   const [runs, setRuns] = useState<WorkflowRun[]>([]);
   const [run, setRun] = useState<WorkflowRun>();
@@ -41,6 +61,36 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
   const [error, setError] = useState("");
   const [report, setReport] = useState("");
   const [resolve, setResolve] = useState("");
+  const [loaded, setLoaded] = useState(false);
+  const runID = path[0] === runItem ? (path[1] ?? "") : "";
+  useOpened(
+    path[0] === runItem ? "" : (path[0] ?? ""),
+    items,
+    loaded,
+    (w) => w.name,
+    edit,
+    () => setEditing(false),
+    () => onPath([], { replace: true }), // one no longer there
+  );
+  // The run the address names, read again when it changes.
+  useEffect(() => {
+    if (!runID) {
+      setRun(undefined);
+      return;
+    }
+    let live = true; // an answer for a run asked before is dropped
+    api<WorkflowRun>(`/v1/workflow-runs/${enc(runID)}`)
+      .then((r) => live && setRun(r))
+      .catch((e) => {
+        if (!live) return;
+        if (e instanceof ApiError && e.status === 404)
+          onPath([], { replace: true }); // a run no longer there
+        else setError(message(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [runID]);
   function reload() {
     Promise.all([
       api<Saved[]>("/v1/workflows"),
@@ -49,26 +99,23 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
       .then(([w, r]) => {
         setItems(w ?? []);
         setRuns(r ?? []);
+        setLoaded(true);
       })
       .catch((e) => setError(message(e)));
   }
-  useEffect(() => {
-    reload();
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible") reload();
-    }, 8000);
-    return () => clearInterval(timer);
-  }, []);
-  useEffect(() => {
-    if (!run) return;
-    const timer = setInterval(() => {
-      if (document.visibilityState === "visible")
+  useEffect(reload, []);
+  usePolling(reload, 8000, []);
+  // the run open, followed until closed
+  usePolling(
+    () => {
+      if (run)
         api<WorkflowRun>(`/v1/workflow-runs/${enc(run.id)}`)
           .then(setRun)
           .catch((e) => setError(message(e)));
-    }, 5000);
-    return () => clearInterval(timer);
-  }, [run?.id]);
+    },
+    5000,
+    [run?.id],
+  );
   function edit(w?: Saved) {
     setEditing(true);
     setName(w?.name ?? "");
@@ -92,9 +139,18 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
   }
   return (
     <>
+      {confirmDialog}
       <div className="page-header">
-        <h1>{t("workflows")}</h1>
-        <button className="primary" onClick={() => edit()}>
+        {/* the title is what is open: a run, the workflow, a new one, or the
+            list */}
+        <h1>
+          {runID
+            ? `${t("run")} ${runID}`
+            : path[0] === newItem
+              ? t("newWorkflow")
+              : path[0] || t("workflows")}
+        </h1>
+        <button className="primary" onClick={() => onPath([newItem])}>
           {t("create")}
         </button>
       </div>
@@ -104,13 +160,18 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
           className="surface stack"
           onSubmit={(e) => {
             e.preventDefault();
+            // PUT makes or replaces: a new one never takes a name in use.
+            if (path[0] === newItem && items.some((w) => w.name === name)) {
+              setError(t("nameTaken"));
+              return;
+            }
             api(`/v1/workflows/${enc(name)}`, "PUT", {
               description,
               brief,
               plan: { steps, output: output || steps.at(-1)?.name },
             })
               .then(() => {
-                setEditing(false);
+                onPath([]);
                 reload();
               })
               .catch((e) => setError(message(e)));
@@ -121,6 +182,8 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
             <input
               required
               pattern="[A-Za-z0-9][A-Za-z0-9_-]{0,39}"
+              title={t("nameRule")}
+              readOnly={path[0] !== newItem} // a rename would make a copy
               value={name}
               onChange={(e) => setName(e.target.value)}
             />
@@ -149,8 +212,13 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
                 <input
                   required
                   pattern="[a-z0-9][a-z0-9_-]{0,63}"
+                  title={t("lowerNameRule")}
                   value={s.name}
-                  onChange={(e) => update(i, { name: e.target.value })}
+                  onChange={(e) => {
+                    const nextName = e.target.value;
+                    if (output === s.name) setOutput(nextName);
+                    update(i, { name: nextName });
+                  }}
                 />
               </label>
               <label>
@@ -185,16 +253,9 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
               </label>
               <label>
                 {t("needs")}
-                <input
-                  value={s.needs?.join(", ") ?? ""}
-                  onChange={(e) =>
-                    update(i, {
-                      needs: e.target.value
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                    })
-                  }
+                <ListInput
+                  value={s.needs ?? []}
+                  onChange={(needs) => update(i, { needs })}
                 />
               </label>
               <button
@@ -228,8 +289,8 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
             </select>
           </label>
           <div className="actions">
-            <button>{t("save")}</button>
-            <button type="button" onClick={() => setEditing(false)}>
+            <button className="primary">{t("save")}</button>
+            <button type="button" onClick={() => onPath([])}>
               {t("cancel")}
             </button>
           </div>
@@ -248,10 +309,8 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
                   "POST",
                   {},
                 )
-                  .then(async (r) => {
-                    setRun(
-                      await api<WorkflowRun>(`/v1/workflow-runs/${enc(r.id)}`),
-                    );
+                  .then((r) => {
+                    onPath([runItem, r.id]);
                     reload();
                   })
                   .catch((e) => setError(message(e)))
@@ -259,14 +318,11 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
             >
               {t("runNow")}
             </button>
-            <button onClick={() => edit(w)}>{t("edit")}</button>
+            <button onClick={() => onPath([w.name])}>{t("edit")}</button>
             <button
-              onClick={() => {
-                if (confirm(t("deleteConfirm")))
-                  api(`/v1/workflows/${enc(w.name)}`, "DELETE")
-                    .then(reload)
-                    .catch((e) => setError(message(e)));
-              }}
+              onClick={() =>
+                remove(`/v1/workflows/${enc(w.name)}`, reload, setError)
+              }
             >
               {t("delete")}
             </button>
@@ -278,27 +334,19 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
         {runs.length === 0 && <p className="muted">{t("empty")}</p>}
         {runs.map((r) => (
           <div className="list-row" key={r.id}>
-            <button
-              className="quiet"
-              onClick={() =>
-                api<WorkflowRun>(`/v1/workflow-runs/${enc(r.id)}`)
-                  .then(setRun)
-                  .catch((e) => setError(message(e)))
-              }
-            >
+            <button className="quiet" onClick={() => onPath([runItem, r.id])}>
               {r.id}
             </button>
-            <span>{t(r.state as Key) || r.state}</span>
+            <span>{tOr(t, r.state)}</span>
           </div>
         ))}
       </div>
       {run && (
         <section className="surface">
           <div className="page-header">
-            <h2>{run.id}</h2>
-            <button onClick={() => setRun(undefined)}>{t("close")}</button>
+            <h2>{tOr(t, run.state)}</h2>
+            <button onClick={() => onPath([])}>{t("close")}</button>
           </div>
-          <p>{t(run.state as Key) || run.state}</p>
           <ErrorBox error={run.error ?? ""} />
           {run.output && <Markdown text={run.output} />}{" "}
           {run.plan?.steps?.map((s) => (
@@ -346,12 +394,30 @@ export function Workflows({ profiles }: { profiles: Profile[] }) {
                   onChange={(e) => setReport(e.target.value)}
                 />
               </label>
-              <button>{t("save")}</button>
+              <button className="primary">{t("save")}</button>
             </form>
           )}
-          {run.state !== "running" && (
-            <button onClick={() => action("resume")}>{t("resume")}</button>
-          )}
+          <div className="actions">
+            {run.state === "failed" && (
+              <button onClick={() => action("resume")}>{t("resume")}</button>
+            )}
+            {run.state !== "running" && (
+              <button
+                onClick={() =>
+                  remove(
+                    `/v1/workflow-runs/${enc(run.id)}`,
+                    () => {
+                      onPath([], { replace: true });
+                      reload();
+                    },
+                    setError,
+                  )
+                }
+              >
+                {t("delete")}
+              </button>
+            )}
+          </div>
         </section>
       )}
     </>

@@ -1,5 +1,6 @@
 import { waitForServer } from "./restart";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { newItem } from "./state";
 import ReactMarkdown from "react-markdown";
 import sanitize from "rehype-sanitize";
 import highlight from "rehype-highlight";
@@ -11,23 +12,6 @@ export function ErrorBox({ error }: { error: string }) {
       {error}
     </div>
   ) : null;
-}
-export function Field({
-  label,
-  children,
-}: {
-  label: string;
-  children: ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div className="field">
-      <label id={id}>{label}</label>
-      <div className="control" aria-labelledby={id}>
-        {children}
-      </div>
-    </div>
-  );
 }
 export function Copy({ text }: { text: string }) {
   const { t } = useI18n();
@@ -61,15 +45,23 @@ export function Markdown({ text }: { text: string }) {
         components={{
           img: ({ src, alt }) => {
             if (!src) return null;
+            if (/^data:image\/(png|jpe?g|gif|webp);/i.test(src))
+              return <img src={src} alt={alt ?? ""} />;
             try {
+              // Only the app's own API/static images: no external sites, no
+              // data: SVG (a page of its own), and no bare relative paths that
+              // appFiles() would answer with index.html.
               const url = new URL(src, window.location.origin);
               if (
-                url.origin !== window.location.origin &&
-                !["data:", "blob:"].includes(url.protocol)
+                url.origin !== window.location.origin ||
+                (!src.startsWith("/") &&
+                  !src.startsWith(window.location.origin)) ||
+                (!url.pathname.startsWith("/v1/") &&
+                  !/\.(png|jpe?g|gif|webp|svg|ico)$/i.test(url.pathname))
               )
-                return <span>{alt}</span>;
+                return <span>{alt || src}</span>;
             } catch {
-              return <span>{alt}</span>;
+              return <span>{alt || src}</span>;
             }
             return <img src={src} alt={alt ?? ""} />;
           },
@@ -98,9 +90,29 @@ function extract(node: ReactNode): string {
     return extract((node.props as { children: ReactNode }).children);
   return "";
 }
+// themeNow is the theme the page shows ("dark" or "light"), and
+// useTheme follows it as it changes.
+const themeNow = () =>
+  document.documentElement.dataset.theme === "dark" ? "dark" : "light";
+function useTheme() {
+  const [theme, setTheme] = useState(themeNow);
+  useEffect(() => {
+    const watch = new MutationObserver(() => setTheme(themeNow()));
+    watch.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+    return () => watch.disconnect();
+  }, []);
+  return theme;
+}
+// Mermaid draws a diagram for the page's theme (drawn again when it
+// changes); screen readers read "Diagram", and the source is one click away.
 export function Mermaid({ text }: { text: string }) {
+  const { t } = useI18n();
   const [svg, setSvg] = useState("");
   const [error, setError] = useState("");
+  const theme = useTheme();
   useEffect(() => {
     let active = true;
     import("mermaid")
@@ -108,7 +120,7 @@ export function Mermaid({ text }: { text: string }) {
         m.initialize({
           startOnLoad: false,
           securityLevel: "strict",
-          theme: "neutral",
+          theme: theme === "dark" ? "dark" : "neutral",
         });
         const { svg } = await m.render("diagram-" + crypto.randomUUID(), text);
         if (active) setSvg(svg);
@@ -117,18 +129,24 @@ export function Mermaid({ text }: { text: string }) {
     return () => {
       active = false;
     };
-  }, [text]);
+  }, [text, theme]);
   return error ? (
     <>
       <ErrorBox error={error} />
       <pre>{text}</pre>
     </>
   ) : (
-    <img
-      className="diagram"
-      alt={text}
-      src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
-    />
+    <figure className="diagram-figure">
+      <img
+        className="diagram"
+        alt={t("diagram")}
+        src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`}
+      />
+      <details>
+        <summary>{t("diagramSource")}</summary>
+        <pre>{text}</pre>
+      </details>
+    </figure>
   );
 }
 export function JsonEditor({
@@ -170,6 +188,7 @@ export function JsonEditor({
       </label>
       <ErrorBox error={error} />
       <button
+        className="primary"
         onClick={() => {
           setError("");
           try {
@@ -188,29 +207,92 @@ export function JsonEditor({
     </section>
   );
 }
+// useConfirm is Confirm for a handler: ask(text) shows it and resolves
+// true for the action, false for Cancel or Esc; dialog is placed in the
+// page (anywhere: it is modal).
+export function useConfirm() {
+  const { t } = useI18n();
+  const [asked, setAsked] = useState<{
+    text: string;
+    action?: string;
+    answer: (yes: boolean) => void;
+  } | null>(null);
+  const ask = (text: string, action?: string) =>
+    new Promise<boolean>((answer) => setAsked({ text, action, answer }));
+  const reply = (yes: boolean) => {
+    asked?.answer(yes);
+    setAsked(null);
+  };
+  const dialog = asked && (
+    <Confirm
+      text={asked.text}
+      action={asked.action}
+      onConfirm={() => reply(true)}
+      onCancel={() => reply(false)}
+    />
+  );
+  // remove asks, then deletes path: done after it, fail with why not.
+  const remove = async (
+    path: string,
+    done: () => void,
+    fail: (why: string) => void,
+  ) => {
+    if (!(await ask(t("deleteConfirm")))) return;
+    api(path, "DELETE")
+      .then(done)
+      .catch((e) => fail(message(e)));
+  };
+  return [dialog, ask, remove] as const;
+}
+// Confirm asks before something that cannot be undone, as a modal dialog:
+// it takes the focus (on Cancel, the safe answer), keeps it, and Esc
+// cancels; closing it gives the focus back to where it was.
 export function Confirm({
   text,
+  action,
   onConfirm,
   onCancel,
 }: {
   text: string;
+  // action names what is confirmed (Delete, unless told)
+  action?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
   const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const d = dialog.current;
+    const back = document.activeElement as HTMLElement | null;
+    d?.showModal(); // it focuses its first button: Cancel is the one
+    cancel.current?.focus();
+    return () => {
+      d?.close();
+      back?.focus();
+    };
+  }, []);
   return (
-    <div
+    <dialog
+      ref={dialog}
       className="confirm"
       role="alertdialog"
-      aria-modal="false"
-      aria-label={t("delete")}
+      aria-label={action ?? t("delete")}
+      onCancel={(e) => {
+        e.preventDefault();
+        onCancel();
+      }}
     >
       <p>{text}</p>
-      <button className="danger" onClick={onConfirm}>
-        {t("delete")}
-      </button>
-      <button onClick={onCancel}>{t("cancel")}</button>
-    </div>
+      <div className="actions">
+        <button className="danger" onClick={onConfirm}>
+          {action ?? t("delete")}
+        </button>
+        <button ref={cancel} onClick={onCancel}>
+          {t("cancel")}
+        </button>
+      </div>
+    </dialog>
   );
 }
 
@@ -269,4 +351,88 @@ export function RestartControl({ onRestart }: { onRestart: () => void }) {
       <ErrorBox error={error} />
     </>
   );
+}
+// useOpened keeps a screen's form on the item its address names (key: its
+// name, newItem for a new one, "" for none): open fills the form, once per
+// key, so that a reload of the list does not reset what is being typed;
+// close empties it; gone is called for a name no longer in the list.
+export function useOpened<T>(
+  key: string,
+  items: T[],
+  loaded: boolean,
+  nameOf: (item: T) => string,
+  open: (item?: T) => void,
+  close: () => void,
+  gone: () => void,
+) {
+  const shown = useRef("");
+  useEffect(() => {
+    if (!key) {
+      if (shown.current) close();
+      shown.current = "";
+      return;
+    }
+    if (key === shown.current) return;
+    if (key === newItem) {
+      shown.current = key;
+      open();
+      return;
+    }
+    if (!loaded) return;
+    const item = items.find((i) => nameOf(i) === key);
+    if (item) {
+      shown.current = key;
+      open(item);
+    } else gone();
+  }, [key, items, loaded]);
+}
+// ListInput edits a list as text, one item per line (lines) or between
+// commas: it keeps the text as typed, so that the separator being typed
+// stays, and gives the list without empty items. A list changed from
+// outside (another item opened) replaces the text.
+export function ListInput({
+  value,
+  onChange,
+  lines = false,
+}: {
+  value: string[];
+  onChange: (list: string[]) => void;
+  lines?: boolean;
+}) {
+  const join = lines ? "\n" : ", ";
+  const [text, setText] = useState(value.join(join));
+  const given = useRef(value);
+  useEffect(() => {
+    if (value.join("\n") !== given.current.join("\n")) {
+      given.current = value;
+      setText(value.join(join));
+    }
+  }, [value]);
+  const change = (next: string) => {
+    setText(next);
+    const list = next
+      .split(lines ? "\n" : ",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    given.current = list;
+    onChange(list);
+  };
+  return lines ? (
+    <textarea value={text} onChange={(e) => change(e.target.value)} />
+  ) : (
+    <input value={text} onChange={(e) => change(e.target.value)} />
+  );
+}
+// usePolling calls poll every so often while the page is seen (not in a
+// hidden tab), restarted when deps change; poll is always the latest
+// (no interval keeps an old closure).
+export function usePolling(poll: () => void, every: number, deps: unknown[]) {
+  const latest = useRef(poll);
+  latest.current = poll;
+  useEffect(() => {
+    const timer = setInterval(() => {
+      if (document.visibilityState === "visible") latest.current();
+    }, every);
+    return () => clearInterval(timer);
+  }, deps);
 }

@@ -31,11 +31,7 @@ export function ApprovalCard({
     }
   }
   return (
-    <section
-      className="approval"
-      aria-label={t("approval")}
-      aria-live="assertive"
-    >
+    <section className="approval" aria-label={t("approval")}>
       <h3>
         {t("approval")} · {a.tool}
       </h3>
@@ -59,7 +55,7 @@ export function ApprovalCard({
         <button disabled={busy} onClick={() => decide(true)}>
           {t("yes")}
         </button>
-        {a.rule && (
+        {a.rule && a.session !== false && (
           <button disabled={busy} onClick={() => decide(true, "session")}>
             {t("yesSession")}
           </button>

@@ -36,12 +36,12 @@ type wireEvent struct {
 	Stop   agent.StopReason `json:"stop,omitzero"`
 	// Model is the model that answered (a model event; with fallback, the
 	// one that stood in).
-	Model    string         `json:"model,omitzero"`
-	Turns    int            `json:"turns,omitzero"`
-	State    string         `json:"state,omitzero"`
-	Approval *Approval      `json:"approval,omitzero"`
-	Decision *Decision      `json:"decision,omitzero"`
-	Artifact *artifact.Info `json:"artifact,omitzero"`
+	Model    string             `json:"model,omitzero"`
+	Turns    int                `json:"turns,omitzero"`
+	State    string             `json:"state,omitzero"`
+	Approval *Approval          `json:"approval,omitzero"`
+	Decision *Decision          `json:"decision,omitzero"`
+	Artifact *artifact.Artifact `json:"artifact,omitzero"`
 }
 
 type wireCall struct {

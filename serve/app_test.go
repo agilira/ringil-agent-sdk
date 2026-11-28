@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -23,9 +25,11 @@ var appFS = fstest.MapFS{
 	"assets/app.js": {Data: []byte("console.log(1)")},
 }
 
+// appAPI serves the app as in a container, where it signs in with links
+// (on one's own computer it needs none: TestAppOwnComputerNeedsNoSignIn).
 func appAPI(t *testing.T) *api {
 	t.Helper()
-	return newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS})
+	return newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Container: true})
 }
 
 // raw sends a request with exactly the headers given: no token unless
@@ -221,5 +225,135 @@ func usedLinkIsAPage(t *testing.T, a *api) {
 	resp := a.raw("GET", "/signin?code=guess")
 	if resp.StatusCode != http.StatusForbidden || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") || !strings.Contains(body(resp), "ringil serve link") {
 		t.Fatalf("guessed %d", resp.StatusCode)
+	}
+}
+
+// In a container a session lasts sessionLife from its last use, not from
+// its sign-in; unused that long, it ends.
+func TestAppSessionCarriedOnByUse(t *testing.T) {
+	a := appAPI(t)
+	start := time.Now()
+	cookie := a.signedIn()
+	at := func(d time.Duration) int {
+		a.srv.now = func() time.Time { return start.Add(d) }
+		return a.raw("GET", "/v1/profiles", "Cookie", cookie, "Sec-Fetch-Site", "same-origin").StatusCode
+	}
+	for _, day := range []int{6, 12, 18} { // used every six days: still in
+		if code := at(time.Duration(day) * 24 * time.Hour); code != http.StatusOK {
+			t.Fatalf("used on day %d: %d", day, code)
+		}
+	}
+	if code := at(18*24*time.Hour + sessionLife + time.Minute); code != http.StatusUnauthorized {
+		t.Fatalf("unused for longer than a session lasts: %d", code)
+	}
+}
+
+// With the sessions full, a sign-in ends the session used longest ago,
+// never the one in use (found 28/11: test sign-ins ended the person's).
+func TestAppEndsTheLeastUsedSession(t *testing.T) {
+	a := appAPI(t)
+	start := time.Now()
+	a.srv.now = func() time.Time { return start }
+	mine := a.signedIn() // the first: by age alone, the first to go
+	a.srv.now = func() time.Time { return start.Add(time.Minute) }
+	others := []string{}
+	for range maxSessions - 1 {
+		others = append(others, a.signedIn())
+	}
+	use := func(c string) int {
+		return a.raw("GET", "/v1/profiles", "Cookie", c, "Sec-Fetch-Site", "same-origin").StatusCode
+	}
+	a.srv.now = func() time.Time { return start.Add(2 * renewEvery) }
+	if use(mine) != http.StatusOK {
+		t.Fatal("mine before the others")
+	}
+	for range 8 {
+		a.signedIn()
+	}
+	if use(mine) != http.StatusOK {
+		t.Fatal("the session in use was ended for new ones")
+	}
+	ended := 0
+	for _, c := range others {
+		if use(c) == http.StatusUnauthorized {
+			ended++
+		}
+	}
+	if ended != 8 {
+		t.Fatalf("%d unused sessions ended for 8 sign-ins", ended)
+	}
+}
+
+// At its 30-day cap a session used again is not written again.
+func TestAppSessionAtItsCapNotRewritten(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "sessions.json")
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS, Sessions: file, Container: true})
+	start := time.Now()
+	cookie := a.signedIn()
+	use := func(d time.Duration) {
+		a.srv.now = func() time.Time { return start.Add(d) }
+		if code := a.raw("GET", "/v1/profiles", "Cookie", cookie, "Sec-Fetch-Site", "same-origin").StatusCode; code != http.StatusOK {
+			t.Fatalf("day %v: %d", d/(24*time.Hour), code)
+		}
+	}
+	for d := 6 * 24 * time.Hour; d < sessionMax-3*24*time.Hour; d += 6 * 24 * time.Hour {
+		use(d) // used every six days
+	}
+	use(sessionMax - 3*24*time.Hour) // carried on to its cap
+	before, err := os.Stat(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(20 * time.Millisecond)
+	use(sessionMax - 3*24*time.Hour + 2*renewEvery)
+	after, _ := os.Stat(file)
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Fatal("a session at its cap was written again")
+	}
+}
+
+// However much it is used, a session ends sessionMax after its sign-in:
+// a cookie taken does not live for ever.
+func TestAppSessionCapped(t *testing.T) {
+	a := appAPI(t)
+	start := time.Now()
+	cookie := a.signedIn()
+	code := 0
+	for d := 6 * 24 * time.Hour; d < sessionMax+7*24*time.Hour; d += 6 * 24 * time.Hour {
+		a.srv.now = func() time.Time { return start.Add(d) }
+		code = a.raw("GET", "/v1/profiles", "Cookie", cookie, "Sec-Fetch-Site", "same-origin").StatusCode
+		if d < sessionMax && code != http.StatusOK {
+			t.Fatalf("used on day %v: %d", d/(24*time.Hour), code)
+		}
+	}
+	if code != http.StatusUnauthorized {
+		t.Fatalf("past sessionMax: %d", code)
+	}
+}
+
+// On one's own computer the app needs no sign-in: the browser's word that
+// a request comes from the app's page is enough, and no other site's page
+// can give it; an Origin alone, as any client can write it, is not.
+func TestAppOwnComputerNeedsNoSignIn(t *testing.T) {
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS})
+	for _, c := range []struct {
+		headers []string
+		want    int
+	}{
+		{[]string{"Sec-Fetch-Site", "same-origin"}, http.StatusOK},
+		{[]string{"Sec-Fetch-Site", "cross-site"}, http.StatusUnauthorized},
+		{[]string{"Sec-Fetch-Site", "same-site"}, http.StatusUnauthorized},
+		{[]string{"Origin", a.url}, http.StatusUnauthorized},
+		{nil, http.StatusUnauthorized},
+	} {
+		if code := a.raw("GET", "/v1/profiles", c.headers...).StatusCode; code != c.want {
+			t.Errorf("%v: %d, want %d", c.headers, code, c.want)
+		}
+	}
+	if got := body(a.raw("GET", "/v1/signin")); !strings.Contains(got, `"needed":false`) {
+		t.Fatalf("on one's own computer: %s", got)
+	}
+	if got := body(appAPI(t).raw("GET", "/v1/signin")); !strings.Contains(got, `"needed":true`) {
+		t.Fatalf("in a container: %s", got)
 	}
 }

@@ -166,17 +166,22 @@ FEATURES
       deletes of a conversation hold runs off (reads share); large bodies
       read MaxRuns at once; a voice model that cannot be set up is 500;
       renaming without titles is 404.
-  - artifact, as an app shows them beside the chat: kinds (markdown, html,
-    svg, mermaid, react, code with its language, text, file), titles,
-    versions (Versions), DeleteScope; tools create_artifact, edit_artifact
-    (exact passages, all or none), rewrite_artifact, read_artifact (an
-    image or a PDF reaches the model as itself), list_artifacts and, with
-    Access.Files, save_file_artifact; WithScope gives a run its scope,
-    WithPublished announces each version; ToolNames. publish_artifact is
-    gone. serve: Config.Artifacts, the "artifact" event, the routes under
-    /v1/conversations/{id}/artifacts (content never served as a page of
-    its origin), a conversation deleted takes its artifacts.
-    files.Workspace.ReadFile: a whole file under read_file's rules.
+  - artifact: the files agents make for the user, kept as anchors to
+    the real files (written where the user wants them by the file tools,
+    never copied): path, title, the conversation (scope), size and
+    SHA-256 when added; kinds from the file's name (markdown, html, svg,
+    mermaid, image, pdf, code with its language, text, file); StateOf
+    (present, changed, missing) and Read (only the very file added, no
+    link). Tools add_artifact (no approval: the file already had its
+    own) and list_artifacts (every conversation's, with where they are);
+    WithScope gives a run its scope, WithPublished announces each one;
+    ToolNames. serve: Config.Artifacts, the "artifact" event,
+    GET /v1/artifacts, a conversation's list, the content (a page with
+    ?view in a sandbox of no origin), POST .../open with Config.Open
+    (one's own computer: the file with its program, or its folder; never
+    a file that runs as a program), DELETE takes one off the list; a
+    conversation deleted takes its artifacts off. files.Workspace.ReadFile:
+    a whole file under read_file's rules, with its real path.
   - backup: export and import. Sources are directories or files
     (Source); Import replaces the state with an archive's, all or
     nothing: staged beside each place and synced, the manifest's sources
@@ -275,6 +280,17 @@ FEATURES
     Session, Explain say which answers apply. agent.RuleFor learns no
     rule from a path holding a pattern.
   - Compaction starts at 75% of the context window by default (was 80%).
+  - serve: on one's own computer the app needs no sign-in, as the local
+    tools of its kind: a request from its own page (the browser's
+    Sec-Fetch-Site: same-origin, which no other site can give) uses the
+    API; GET /v1/signin says so to the app, which then has no sign-out.
+    With Config.Container (a browser on another machine) it signs in with
+    links, and a session lasts 7 days from its last use, 30 at most from
+    its sign-in; with the sessions full, the one used longest ago ends (it
+    was the first signed in, the one in use). ringil serve opens the app's
+    address, a sign-in link only in a container.
+  - project: an edit of a card without Index that leaves it in its
+    column keeps its place (it went to the column's end).
   - ringil lives in this repository, at cmd/ringil, a module of its own
     with its history: the SDK and the CLI change in one commit, the CI
     tests both.

@@ -10,3 +10,7 @@ export const I18n = createContext<{
 export const useI18n = () => useContext(I18n);
 export const translate = (language: Language, key: Key) =>
   (language === "it" ? it : en)[key];
+// tOr translates a word that may be no key (a state or kind the server
+// adds later): its translation, else the word itself.
+export const tOr = (t: (key: Key) => string, word: string) =>
+  t(word as Key) || word;

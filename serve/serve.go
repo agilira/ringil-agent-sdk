@@ -126,13 +126,17 @@ type Config struct {
 	// Voice gives the app speech to text and text to speech; zero, the
 	// voice routes say it is off.
 	Voice Voice
-	// Artifacts is where the profiles' artifact tools keep what they make
-	// (artifact.Tools, on this same store): each run works in its
-	// conversation's scope only, its workers too (a run without one has
-	// none), each new version is an "artifact" event, and the app reads
-	// them under /v1/conversations/{id}/artifacts. A store of its own:
-	// every scope in it is a conversation's.
+	// Artifacts is where the profiles' artifact tools keep the files they
+	// made for the user (artifact.Tools, on this same store): each run adds
+	// them to its conversation, its workers too (a run without one adds
+	// none), each one added is an "artifact" event, and the app lists them
+	// under /v1/artifacts. A store of its own: every scope in it is a
+	// conversation's.
 	Artifacts artifact.Store
+	// Open opens an artifact's file with the computer's own program, or
+	// its folder: set it on one's own computer (the app then opens files
+	// instead of downloading them), never in a container.
+	Open func(path string, folder bool) error
 	// Container says the server runs in a container, whose network is its
 	// own: it may listen on every interface, as the container's port must
 	// be reached from the host. Then a request is answered only from the
@@ -191,7 +195,8 @@ func New(cfg Config) (*Server, error) {
 	}
 	cfg.Peers = slices.Clone(cfg.Peers)
 	ctx, stop := context.WithCancel(context.Background())
-	s := &Server{cfg: cfg, profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now, app: newAppAuth(cfg.Sessions)}
+	s := &Server{cfg: cfg, profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
+	s.app = newAppAuth(cfg.Sessions, func() time.Time { return s.now() })
 	s.uploads = make(chan struct{}, s.maxRuns())
 	return s, nil
 }
@@ -503,6 +508,7 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 	if err := s.labelRun(ctx, j.conversation, p.Name, j.project, conv, input); err != nil {
 		return err
 	}
+	j.setHistory(conv.Messages(), input)
 	return turns(ctx, j, inst, conv, input)
 }
 

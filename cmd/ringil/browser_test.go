@@ -1,0 +1,50 @@
+// browser_test.go: what the app may open on this computer
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"runtime"
+	"testing"
+)
+
+// Only a document is opened with the computer's program; a program, a
+// script, a shortcut, a disk image, an executable or a file gone is only
+// shown in its folder.
+func TestSecurityOpenNeverRunsAProgram(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name string, mode os.FileMode) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("x"), mode); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	for _, p := range []string{write("setup.EXE", 0o600), write("run.sh", 0o600), write("app.desktop", 0o600), write("x.js", 0o600),
+		write("a.settingcontent-ms", 0o600), write("b.scf", 0o600), write("c.iso", 0o600), write("d.fileloc", 0o600), write("e.chm", 0o600),
+		filepath.Join(dir, "gone.md")} {
+		if opens(p) {
+			t.Errorf("%s would be opened", filepath.Base(p))
+		}
+		if err := openFile(p, false); err == nil {
+			t.Errorf("%s opened", filepath.Base(p))
+		}
+	}
+	checkDocumentsOpen(t, write)
+}
+
+// checkDocumentsOpen: documents open, an executable one (outside
+// Windows) does not.
+func checkDocumentsOpen(t *testing.T, write func(string, os.FileMode) string) {
+	t.Helper()
+	if !opens(write("report.md", 0o600)) || !opens(write("page.HTML", 0o644)) || !opens(write("sheet.xlsx", 0o600)) {
+		t.Error("a document not opened")
+	}
+	if runtime.GOOS != "windows" && opens(write("tool.pdf", 0o700)) {
+		t.Error("an executable file would be opened")
+	}
+}

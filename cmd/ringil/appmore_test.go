@@ -78,7 +78,7 @@ func TestAppComposioRemoteRestart(t *testing.T) {
 		must(t, call, "PUT", "/v1/settings/remote_agents/warehouse", `{"url":"file:///etc"}`, http.StatusBadRequest)
 		must(t, call, "PUT", "/v1/settings/remote_agents/warehouse", `{"url":"https://a.example","headers":{"Authorization":"Bearer x"}}`, http.StatusBadRequest)
 		must(t, call, "PUT", "/v1/settings/remote_agents/warehouse", `{"url":"http://127.0.0.1:1/a2a"}`, http.StatusBadGateway) // nobody answers
-		must(t, call, "PUT", "/v1/settings/remote_agents/warehouse", `{"url":"https://a.example/a2a","disabled":true}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/remote_agents/warehouse", `{"url":"https://a.example/a2a","headers":{"Authorization":"Bearer ${WAREHOUSE_TOKEN}"},"disabled":true}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/a2a", `{"expose":true}`, http.StatusNoContent)
 		fileHas(t, filepath.Join(h.dir, "ringil", "ringil.yaml"), "warehouse:", "disabled: true", "a2a: true")
 		waitFor(t, func() bool { return h.c.conf().Serve.A2A })

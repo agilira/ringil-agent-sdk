@@ -141,6 +141,34 @@ func TestCardChanges(t *testing.T) {
 	wantCode(t, s.RemoveCard(p.ID, a.ID, "user"), ErrNotFound, "removed twice")
 }
 
+// An edit of a card's words or people leaves it where it is in its
+// column (audit 28/11: it went to the column's end); one with Index, or
+// to another column, moves it.
+func TestCardEditKeepsPlace(t *testing.T) {
+	s := open(t)
+	p := get(s.Create(Project{Name: "order"}, "user"))(t)
+	var ids []string
+	for _, title := range []string{"a", "b", "c"} {
+		c, _, _ := s.AddCard(p.ID, "user", Card{Title: title})
+		ids = append(ids, c.ID)
+	}
+	order := func() string {
+		cards, err := s.Cards(p.ID)
+		ok(t, err == nil, "%v", err)
+		var out []string
+		for _, c := range cards {
+			out = append(out, c.Title)
+		}
+		return strings.Join(out, ",")
+	}
+	title, todo := "A", "To do"
+	_, _, err := s.ChangeCard(p.ID, ids[0], "user", Change{Title: &title, Column: &todo})
+	ok(t, err == nil && order() == "A,b,c", "an edit moved it: %v %s", err, order())
+	end := -1
+	_, _, err = s.ChangeCard(p.ID, ids[0], "user", Change{Index: &end})
+	ok(t, err == nil && order() == "b,c,A", "a move to the end: %v %s", err, order())
+}
+
 // A card with an agent that enters an Auto column is handed to it.
 func TestStarts(t *testing.T) {
 	s := open(t)

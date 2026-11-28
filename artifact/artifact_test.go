@@ -1,4 +1,4 @@
-// artifact_test.go: versions, digests, scopes and tools
+// artifact_test.go: anchors kept, found and forgotten
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -7,167 +7,234 @@ package artifact
 
 import (
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
+	"time"
 
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 )
 
-var bg = context.Background()
-
-func store(t *testing.T) (*Local, string) {
+func newStore(t *testing.T) *Local {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "artifacts")
-	s, err := NewLocal(dir)
+	s, err := NewLocal(filepath.Join(t.TempDir(), "artifacts"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return s, dir
+	clock := time.Date(2026, 11, 28, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { clock = clock.Add(time.Minute); return clock }
+	return s
 }
 
-func TestVersionsAndDigest(t *testing.T) {
-	s, dir := store(t)
-	a, err := s.Put(bg, "proj", "report.md", Meta{Kind: Markdown, By: "task 1"}, []byte("first"))
-	if err != nil || a.Version != 1 {
-		t.Fatalf("put %+v %v", a, err)
-	}
-	if b, err := s.Put(bg, "proj", "report.md", Meta{Kind: Markdown, By: "task 2"}, []byte("second")); err != nil || b.Version != 2 {
-		t.Fatalf("second %+v %v", b, err)
-	}
-	if _, data, err := s.Get(bg, "proj", "report.md", 0); err != nil || string(data) != "second" {
-		t.Fatalf("latest %q %v", data, err)
-	}
-	if _, data, err := s.Get(bg, "proj", "report.md", 1); err != nil || string(data) != "first" {
-		t.Fatalf("v1 %q %v", data, err)
-	}
-	checkTamperAndDelete(t, s, dir, a)
-}
-
-// checkTamperAndDelete: a content changed on disk is refused; delete
-// removes every version.
-func checkTamperAndDelete(t *testing.T, s *Local, dir string, a Info) {
+// made writes a file and returns its artifact in scope.
+func made(t *testing.T, dir, name, content, scope string) Artifact {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "proj", blobDir, a.SHA256), []byte("tampered"), 0o600); err != nil {
+	p := filepath.Join(dir, name)
+	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err := s.Get(bg, "proj", "report.md", 1); !errors.HasCode(err, ErrDamaged) {
-		t.Fatalf("tampered read: %v", err)
-	}
-	if err := s.Delete(bg, "proj", "report.md"); err != nil {
-		t.Fatal(err)
-	}
-	if list, err := s.List(bg, "proj"); err != nil || len(list) != 0 {
-		t.Fatalf("after delete %v %v", list, err)
-	}
-}
-
-func TestBadNamesAndConcurrentPuts(t *testing.T) {
-	s, _ := store(t)
-	for _, n := range []string{"../x", ".hidden", "a/b", ""} {
-		if _, err := s.Put(bg, "p", n, Meta{}, []byte("x")); !errors.HasCode(err, ErrInput) {
-			t.Errorf("%q accepted", n)
-		}
-	}
-	var wg sync.WaitGroup
-	for range 20 {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			if _, err := s.Put(bg, "p", "log.txt", Meta{}, []byte("x")); err != nil {
-				t.Error(err)
-			}
-		}()
-	}
-	wg.Wait()
-	if info, _, err := s.Get(bg, "p", "log.txt", 0); err != nil || info.Version != 20 {
-		t.Fatalf("versions %d %v", info.Version, err)
-	}
-}
-
-func call(t *testing.T, tool agent.Tool, in any) (string, error) {
-	t.Helper()
-	raw, err := json.Marshal(in)
+	real, err := filepath.EvalSymlinks(p)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := tool.Call(bg, raw)
-	return out.Content, err
+	sum := sha256.Sum256([]byte(content))
+	kind, lang := KindOf(name, "")
+	return Artifact{Path: real, Kind: kind, Language: lang, Scope: scope, Size: int64(len(content)), SHA256: hex.EncodeToString(sum[:])}
 }
 
-func TestToolsRespectScopes(t *testing.T) {
-	s, _ := store(t)
-	if _, err := s.Put(bg, "project", "spec.md", Meta{Kind: Markdown, Title: "Spec"}, []byte("the spec")); err != nil {
-		t.Fatal(err)
+// The same file added again keeps its ID and its first date.
+func TestAddAgainKeepsTheAnchor(t *testing.T) {
+	s, dir, ctx := newStore(t), t.TempDir(), context.Background()
+	first, err := s.Add(ctx, made(t, dir, "report.md", "# Q3", "chat1"))
+	expect(t, err == nil && first.Title == "report.md" && first.Kind == Markdown, "first: %+v %v", first, err)
+	again, err := s.Add(ctx, Artifact{Path: first.Path, Title: "Report\nQ3", Scope: "chat1", Size: 9, SHA256: first.SHA256})
+	expect(t, err == nil && again.ID == first.ID && again.Created.Equal(first.Created), "again: %+v %v", again, err)
+	expect(t, again.Updated.After(first.Updated) && again.Title == "Report Q3", "again: %+v", again)
+	untitled, _ := s.Add(ctx, Artifact{Path: first.Path, Scope: "chat1", Size: 9, SHA256: first.SHA256})
+	expect(t, untitled.Title == "Report Q3", "untitled: %+v", untitled)
+}
+
+// A folder of its path swapped for a link: the file is missing, and
+// reads nothing.
+func TestLinkedFolderIsMissing(t *testing.T) {
+	root := t.TempDir()
+	expect(t, os.Mkdir(filepath.Join(root, "out"), 0o700) == nil, "mkdir")
+	a := made(t, filepath.Join(root, "out"), "x.md", "x", "chat")
+	other := t.TempDir()
+	expect(t, os.WriteFile(filepath.Join(other, "x.md"), []byte("x"), 0o600) == nil, "other")
+	expect(t, os.Rename(filepath.Join(root, "out"), filepath.Join(root, "was")) == nil, "move")
+	if err := os.Symlink(other, filepath.Join(root, "out")); err != nil {
+		t.Skip(err)
 	}
-	if _, err := s.Put(bg, "secret", "keys.txt", Meta{}, []byte("no")); err != nil {
-		t.Fatal(err)
-	}
-	byName := index2(Tools(s, Access{Scope: "task-1", By: "worker", Write: true, Read: []string{"project"}}))
-	if out, err := call(t, byName["create_artifact"], createIn{Name: "out.md", Title: "Out", Kind: Markdown, Content: "done"}); err != nil || !strings.Contains(out, "v1") {
-		t.Fatalf("create %q %v", out, err)
-	}
-	if out, err := call(t, byName["read_artifact"], readIn{Name: "spec.md", Scope: "project"}); err != nil || out != "[spec.md v1, markdown, \"Spec\"]\nthe spec" {
-		t.Fatalf("read project %q %v", out, err)
-	}
-	if _, err := call(t, byName["read_artifact"], readIn{Name: "keys.txt", Scope: "secret"}); err == nil {
-		t.Fatal("read an ungranted scope")
-	}
-	if ro := Tools(s, Access{Scope: "x"}); len(ro) != 2 {
-		t.Fatalf("writing without the grant: %d tools", len(ro))
+	expect(t, StateOf(a) == Missing, "state %s", StateOf(a))
+}
+
+// List is the latest first, of one scope or of all; Remove and
+// RemoveScope forget the anchors, never the files.
+func TestListAndRemove(t *testing.T) {
+	s, dir, ctx := newStore(t), t.TempDir(), context.Background()
+	report, _ := s.Add(ctx, made(t, dir, "report.md", "# Q3", "chat1"))
+	page, _ := s.Add(ctx, made(t, dir, "page.html", "<h1>Hi</h1>", "chat2"))
+	all, _ := s.List(ctx, "")
+	expect(t, len(all) == 2 && all[0].ID == page.ID, "all: %+v", all)
+	one, _ := s.List(ctx, "chat1")
+	expect(t, len(one) == 1 && one[0].ID == report.ID, "chat1: %+v", one)
+	got, err := s.Get(ctx, page.ID)
+	expect(t, err == nil && got.Path == page.Path, "get: %+v %v", got, err)
+	expect(t, s.RemoveScope(ctx, "chat2") == nil, "RemoveScope")
+	_, err = s.Get(ctx, page.ID)
+	expect(t, errors.HasCode(err, ErrNotFound), "after RemoveScope: %v", err)
+	expect(t, s.Remove(ctx, report.ID) == nil && s.Remove(ctx, report.ID) != nil, "remove twice")
+	for _, name := range []string{"report.md", "page.html"} {
+		_, err := os.Stat(filepath.Join(dir, name))
+		expect(t, err == nil, "%s gone with its anchor", name)
 	}
 }
 
-func index2(ts []agent.Tool) map[string]agent.Tool {
-	m := map[string]agent.Tool{}
-	for _, tl := range ts {
-		m[tl.Spec().Name] = tl
+func expect(t *testing.T, ok bool, format string, args ...any) {
+	t.Helper()
+	if !ok {
+		t.Fatalf(format, args...)
 	}
-	return m
 }
 
-// Audit 18/11: scopes from project keys starting with - or _ were refused;
-// the version cap drops the oldest; Delete saves the index before
-// removing contents; a damaged content is rewritten by a new publish.
-func TestAuditRegressions(t *testing.T) {
-	s, dir := store(t)
-	s.MaxVersions = 3
-	for i := range 5 {
-		if _, err := s.Put(bg, "-dotfiles-1a2b", "log.txt", Meta{}, []byte{byte('a' + i)}); err != nil {
+// Past MaxArtifacts the one updated longest ago is forgotten.
+func TestBoundForgetsTheOldest(t *testing.T) {
+	s, dir, ctx := newStore(t), t.TempDir(), context.Background()
+	s.MaxArtifacts = 2
+	for _, n := range []string{"a.txt", "b.txt", "c.txt"} {
+		if _, err := s.Add(ctx, made(t, dir, n, n, "chat")); err != nil {
 			t.Fatal(err)
 		}
 	}
-	info, data, err := s.Get(bg, "-dotfiles-1a2b", "log.txt", 0)
-	if err != nil || info.Version != 5 || string(data) != "e" {
-		t.Fatalf("latest %+v %q %v", info, data, err)
-	}
-	if _, _, err := s.Get(bg, "-dotfiles-1a2b", "log.txt", 1); err == nil {
-		t.Fatal("version 1 should be gone")
-	}
-	blobs, err := os.ReadDir(filepath.Join(dir, "-dotfiles-1a2b", blobDir))
-	if err != nil || len(blobs) != 3 {
-		t.Fatalf("%d contents kept, want 3: %v", len(blobs), err)
+	all, _ := s.List(ctx, "")
+	if len(all) != 2 || filepath.Base(all[0].Path) != "c.txt" || filepath.Base(all[1].Path) != "b.txt" {
+		t.Fatalf("%+v", all)
 	}
 }
 
-func TestDamagedContentHealedByPublish(t *testing.T) {
-	s, dir := store(t)
-	a, err := s.Put(bg, "p", "x.txt", Meta{}, []byte("same"))
+func TestKindOf(t *testing.T) {
+	for name, want := range map[string]string{
+		"a.md": Markdown, "A.HTML": HTML, "logo.svg": SVG, "flow.mmd": Mermaid,
+		"photo.png": Image, "brief.pdf": PDF, "scan.tiff": File, "main.go": Code, "notes.txt": Text,
+		"sheet.xlsx": File, "README": File,
+	} {
+		media := ""
+		switch name {
+		case "photo.png":
+			media = "image/png"
+		case "scan.tiff":
+			media = "image/tiff"
+		}
+		if got, _ := KindOf(name, media); got != want {
+			t.Errorf("%s: %s, want %s", name, got, want)
+		}
+	}
+	if _, lang := KindOf("app.tsx", ""); lang != "tsx" {
+		t.Errorf("language %q", lang)
+	}
+}
+
+// Read gives the file as it is now and says when it changed.
+func TestReadAndChanged(t *testing.T) {
+	a := made(t, t.TempDir(), "notes.md", "one", "chat")
+	data, changed, err := Read(a, 1<<20)
+	expect(t, err == nil && string(data) == "one" && !changed && StateOf(a) == Present, "%q %v %v", data, changed, err)
+	expect(t, os.WriteFile(a.Path, []byte("two"), 0o600) == nil, "same-size write")
+	_, changed, err = Read(a, 1<<20)
+	expect(t, err == nil && changed && StateOf(a) == Changed, "same-size changed: %v %v", changed, err)
+	expect(t, os.WriteFile(a.Path, []byte("three"), 0o600) == nil, "write")
+	_, changed, err = Read(a, 1<<20)
+	expect(t, err == nil && changed && StateOf(a) == Changed, "changed: %v %v", changed, err)
+	_, _, err = Read(a, 2)
+	expect(t, errors.HasCode(err, ErrInput), "over the bound: %v", err)
+}
+
+// Read reads nothing once the file is gone or a link stands in its place.
+func TestReadMissingOrLinked(t *testing.T) {
+	a := made(t, t.TempDir(), "notes.md", "one", "chat")
+	secret := filepath.Join(t.TempDir(), "secret")
+	expect(t, os.WriteFile(secret, []byte("key"), 0o600) == nil && os.Remove(a.Path) == nil, "setup")
+	_, _, err := Read(a, 1<<20)
+	expect(t, errors.HasCode(err, ErrMissing) && StateOf(a) == Missing, "missing: %v", err)
+	if err := os.Symlink(secret, a.Path); err != nil {
+		t.Skip(err)
+	}
+	data, _, err := Read(a, 1<<20)
+	expect(t, errors.HasCode(err, ErrMissing) && len(data) == 0, "through a link: %q %v", data, err)
+}
+
+// planTools are the tools over an empty store whose host reads plan.md
+// only, and that file.
+func planTools(t *testing.T) (map[string]agent.Tool, Artifact) {
+	t.Helper()
+	file := made(t, t.TempDir(), "plan.md", "# Plan", "x")
+	reads := func(_ context.Context, p string) (Made, error) {
+		if p != "plan.md" {
+			return Made{}, agent.ToolError(ErrInput, "not readable")
+		}
+		return Made{Data: []byte("# Plan"), MediaType: "text/markdown", Path: file.Path}, nil
+	}
+	return byName(Tools(newStore(t), Access{Files: reads})), file
+}
+
+// add_artifact anchors the file the host's rules read, in the run's
+// scope, without asking, and the host hears of it; never without a
+// conversation, nor a file the host does not read.
+func TestAddArtifact(t *testing.T) {
+	reg, file := planTools(t)
+	var heard []Artifact
+	ctx := WithPublished(WithScope(context.Background(), "chat1"), func(a Artifact) { heard = append(heard, a) })
+	expect(t, reg["add_artifact"].Spec().Annotations.Internal, "add_artifact asks")
+	out := call(t, ctx, reg, "add_artifact", `{"path":"plan.md","title":"The plan"}`)
+	expect(t, strings.Contains(out, file.Path) && len(heard) == 1, "%s %+v", out, heard)
+	expect(t, heard[0].Scope == "chat1" && heard[0].SHA256 == file.SHA256 && heard[0].Kind == Markdown, "%+v", heard[0])
+	_, err := reg["add_artifact"].Call(ctx, []byte(`{"path":"../etc/passwd"}`))
+	expect(t, err != nil, "added a file the host does not read")
+	_, err = reg["add_artifact"].Call(WithScope(context.Background(), ""), []byte(`{"path":"plan.md"}`))
+	expect(t, err != nil, "added without a conversation")
+}
+
+// list_artifacts finds them from any conversation, or this one's, and
+// says when a file is gone.
+func TestListArtifacts(t *testing.T) {
+	reg, file := planTools(t)
+	ctx := WithScope(context.Background(), "chat1")
+	call(t, ctx, reg, "add_artifact", `{"path":"plan.md","title":"The plan"}`)
+	other := WithScope(context.Background(), "chat2")
+	out := call(t, other, reg, "list_artifacts", `{}`)
+	expect(t, strings.Contains(out, `"The plan"`) && !strings.Contains(out, "this conversation"), "from another chat: %s", out)
+	expect(t, call(t, other, reg, "list_artifacts", `{"here":true}`) == "No artifacts yet.", "here")
+	expect(t, os.Remove(file.Path) == nil, "remove")
+	out = call(t, ctx, reg, "list_artifacts", `{}`)
+	expect(t, strings.Contains(out, "no longer there") && strings.Contains(out, "this conversation"), "gone: %s", out)
+}
+
+// Without Files there is only list_artifacts.
+func TestToolsWithoutFiles(t *testing.T) {
+	if tools := Tools(newStore(t), Access{}); len(tools) != 1 || tools[0].Spec().Name != "list_artifacts" {
+		t.Fatalf("%d tools", len(tools))
+	}
+}
+
+func byName(tools []agent.Tool) map[string]agent.Tool {
+	out := map[string]agent.Tool{}
+	for _, t := range tools {
+		out[t.Spec().Name] = t
+	}
+	return out
+}
+
+func call(t *testing.T, ctx context.Context, reg map[string]agent.Tool, name, input string) string {
+	t.Helper()
+	out, err := reg[name].Call(ctx, []byte(input))
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%s: %v", name, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "p", blobDir, a.SHA256), []byte("bad"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Put(bg, "p", "x.txt", Meta{}, []byte("same")); err != nil {
-		t.Fatal(err)
-	}
-	if _, data, err := s.Get(bg, "p", "x.txt", 0); err != nil || string(data) != "same" {
-		t.Fatalf("not healed: %q %v", data, err)
-	}
+	return out.Content
 }

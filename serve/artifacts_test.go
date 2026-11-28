@@ -1,4 +1,4 @@
-// artifacts_test.go: what agents make, as the app sees it
+// artifacts_test.go: the files agents make, as the app sees them
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -20,8 +21,17 @@ import (
 	"github.com/agilira/ringil-agent-sdk/session/file"
 )
 
-// artifactAPI is a server whose agent makes a page in its first turn.
-func artifactAPI(t *testing.T) (*api, *artifact.Local) {
+// artifactServer is a server whose agent, in its first turn, adds
+// page.html of dir (the only folder its host reads) as an artifact;
+// opened records what Config.Open was asked.
+type artifactServer struct {
+	*api
+	arts   *artifact.Local
+	dir    string
+	opened []string
+}
+
+func artifactAPI(t *testing.T, opens bool) *artifactServer {
 	t.Helper()
 	store, err := file.New(t.TempDir())
 	if err != nil {
@@ -31,108 +41,216 @@ func artifactAPI(t *testing.T) (*api, *artifact.Local) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	tools, err := agent.NewRegistry(artifact.Tools(arts, artifact.Access{Write: true})...)
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	if err := os.WriteFile(filepath.Join(dir, "page.html"), []byte("<script>alert(1)</script><h1>Hi</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	reads := func(_ context.Context, p string) (artifact.Made, error) {
+		at := filepath.Join(dir, filepath.Base(p))
+		data, err := os.ReadFile(at)
+		return artifact.Made{Data: data, MediaType: "text/html", Path: at}, err
+	}
+	tools, err := agent.NewRegistry(artifact.Tools(arts, artifact.Access{Files: reads})...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	input, _ := json.Marshal(map[string]string{"name": "page", "title": "Landing", "kind": "html", "content": "<script>alert(1)</script><h1>Hi</h1>"})
-	model := fake.New(fake.Step{Calls: []agent.ToolCall{{Name: "create_artifact", Input: input}}}, fake.Reply("made it"))
-	cfg := agent.Config{Provider: model, Tools: tools, Approve: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Decision, error) {
-		return agent.Allow(), nil
-	}}
-	return newAPI(t, Config{Profiles: []Profile{profile(t, "default", cfg)}, Store: store, Artifacts: arts}), arts
+	input, _ := json.Marshal(map[string]string{"path": "page.html", "title": "Landing"})
+	model := fake.New(fake.Step{Calls: []agent.ToolCall{{Name: "add_artifact", Input: input}}}, fake.Reply("made it"))
+	s := &artifactServer{arts: arts, dir: dir}
+	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model, Tools: tools})}, Store: store, Artifacts: arts}
+	if opens {
+		cfg.Open = func(path string, folder bool) error {
+			if folder {
+				path += " (folder)"
+			}
+			s.opened = append(s.opened, path)
+			return nil
+		}
+	}
+	s.api = newAPI(t, cfg)
+	return s
 }
 
-// A run's artifact lands in its conversation, is an event of the run,
-// and reads back as text, never as a page of this origin.
+// list is GET path's artifacts.
+func (s *artifactServer) list(path string) Artifacts {
+	var out Artifacts
+	s.json("GET", path, http.StatusOK, &out)
+	return out
+}
+
+// A run's file is an event of the run and an artifact of its
+// conversation, present, with the conversation's title; the agent asks
+// nobody to add it.
 func TestArtifactsOfAConversation(t *testing.T) {
-	a, arts := artifactAPI(t)
+	s := artifactAPI(t, false)
 	body, _ := json.Marshal(map[string]string{"profile": "default", "conversation": "chat1", "input": "make a page"})
-	run := a.start(string(body))
-	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
-	if kinds, _ := a.events(run.ID); !slices.Contains(kinds, "artifact") {
+	run := s.start(string(body))
+	s.until(run.ID, func(x Snapshot) bool { return x.State != Running && x.State != Waiting })
+	if kinds, _ := s.events(run.ID); !slices.Contains(kinds, "artifact") {
 		t.Fatalf("no artifact event in %v", kinds)
 	}
-	checkPageRead(t, a)
-	var versions ArtifactVersions
-	a.json("GET", "/v1/conversations/chat1/artifacts/page", http.StatusOK, &versions)
-	if versions.Latest.Version != 1 || len(versions.Versions) != 1 {
-		t.Fatalf("%+v", versions)
-	}
-	a.json("DELETE", "/v1/conversations/chat1", http.StatusNoContent, nil)
-	if left, _ := arts.List(t.Context(), "chat1"); len(left) != 0 {
-		t.Fatal("the conversation's artifacts stayed")
-	}
+	checkListed(t, s)
 }
 
-// A file the agent saved is a download; a raster image is shown as
-// itself; a version that does not exist is 404.
-func TestArtifactDownloads(t *testing.T) {
-	a, arts := artifactAPI(t)
-	a.ran("chat2", "make a page")
-	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
-	for _, c := range []struct {
-		name, ctype, disposition string
-		meta                     artifact.Meta
-	}{
-		{"chart.png", "image/png", "", artifact.Meta{Kind: artifact.File, MediaType: "image/png"}},
-		{"sheet.xlsx", "application/octet-stream", `attachment; filename="sheet.xlsx"`, artifact.Meta{Kind: artifact.File, MediaType: "application/vnd.ms-excel"}},
-		{"page.svg", "text/plain; charset=utf-8", "", artifact.Meta{Kind: artifact.SVG}},
-	} {
-		if _, err := arts.Put(t.Context(), "chat2", c.name, c.meta, png); err != nil {
-			t.Fatal(err)
-		}
-		resp := a.raw("GET", "/v1/conversations/chat2/artifacts/"+c.name+"/content", "Authorization", "Bearer "+token)
-		if resp.StatusCode != http.StatusOK || resp.Header.Get("Content-Type") != c.ctype || resp.Header.Get("Content-Disposition") != c.disposition {
-			t.Errorf("%s: %d %q %q", c.name, resp.StatusCode, resp.Header.Get("Content-Type"), resp.Header.Get("Content-Disposition"))
-		}
-	}
-	checkArtifactRefusals(t, a)
-}
-
-func checkArtifactRefusals(t *testing.T, a *api) {
+// checkListed: chat1's page is listed, everywhere and in chat1, and only
+// with the token.
+func checkListed(t *testing.T, s *artifactServer) {
 	t.Helper()
-	for path, code := range map[string]int{
-		"/v1/conversations/chat2/artifacts/chart.png/content?version=9": http.StatusNotFound,
-		"/v1/conversations/chat2/artifacts/chart.png/content?version=x": http.StatusBadRequest,
-		"/v1/conversations/chat2/artifacts/nope":                        http.StatusNotFound,
-		"/v1/conversations/bad.id/artifacts":                            http.StatusBadRequest,
-		"/v1/conversations/nobody/artifacts":                            http.StatusNotFound,
-	} {
-		if got, out := a.do("GET", path, ""); got != code {
-			t.Errorf("%s: %d %s", path, got, out)
-		}
+	all := s.list("/v1/artifacts")
+	if all.Open || len(all.Artifacts) != 1 {
+		t.Fatalf("%+v", all)
 	}
-	if code, _ := a.do("GET", "/v1/conversations/chat2/artifacts", "", "Authorization", ""); code != http.StatusUnauthorized {
+	a := all.Artifacts[0]
+	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present}
+	want.Title, want.Kind, want.Scope, want.Path = "Landing", artifact.HTML, "chat1", filepath.Join(s.dir, "page.html")
+	if a != want {
+		t.Fatalf("%+v", a)
+	}
+	if mine := s.list("/v1/conversations/chat1/artifacts"); len(mine.Artifacts) != 1 {
+		t.Fatalf("of chat1: %+v", mine)
+	}
+	if code, _ := s.do("GET", "/v1/artifacts", "", "Authorization", ""); code != http.StatusUnauthorized {
 		t.Errorf("without the token: %d", code)
 	}
 }
 
-// checkPageRead: the page is listed, and reads back as text.
-func checkPageRead(t *testing.T, a *api) {
-	t.Helper()
-	var list []artifact.Info
-	a.json("GET", "/v1/conversations/chat1/artifacts", http.StatusOK, &list)
-	if len(list) != 1 || list[0].Name != "page" || list[0].Kind != artifact.HTML || list[0].Title != "Landing" {
-		t.Fatalf("%+v", list)
+// The file reads back never as a page of this origin: a page as text,
+// or with ?view in a sandbox of no origin that reaches nothing; with
+// ?download as a download.
+func TestArtifactContent(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	id := s.list("/v1/artifacts").Artifacts[0].ID
+	for query, want := range map[string]string{
+		"":          "text/plain; charset=utf-8",
+		"?view":     "text/html; charset=utf-8",
+		"?download": "application/octet-stream",
+	} {
+		resp := s.raw("GET", "/v1/artifacts/"+id+"/content"+query, "Authorization", "Bearer "+token)
+		got, csp := body(resp), resp.Header.Get("Content-Security-Policy")
+		if resp.Header.Get("Content-Type") != want || !strings.HasPrefix(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(got, "<h1>Hi</h1>") {
+			t.Errorf("%q: %q %q %q", query, resp.Header.Get("Content-Type"), csp, got)
+		}
 	}
-	resp := a.raw("GET", "/v1/conversations/chat1/artifacts/page/content", "Authorization", "Bearer "+token)
-	got := body(resp)
-	if ct := resp.Header.Get("Content-Type"); ct != "text/plain; charset=utf-8" || resp.Header.Get("Cache-Control") != "no-store" || !strings.Contains(resp.Header.Get("Content-Security-Policy"), "sandbox") || !strings.Contains(got, "<h1>Hi</h1>") {
-		t.Fatalf("%s cc=%q %q %q", ct, resp.Header.Get("Cache-Control"), resp.Header.Get("Content-Security-Policy"), got)
+	resp := s.raw("GET", "/v1/artifacts/"+id+"/content?view", "Authorization", "Bearer "+token)
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "connect-src") {
+		t.Errorf("the page reaches out: %q", csp)
 	}
 }
 
-// A run without a conversation has no artifacts: the tool says so, and
-// nothing is kept.
+// Taking an artifact off the list leaves its file.
+func TestArtifactForgotten(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	a := s.list("/v1/artifacts").Artifacts[0]
+	s.json("DELETE", "/v1/artifacts/"+a.ID, http.StatusNoContent, nil)
+	if _, err := os.Stat(a.Path); err != nil {
+		t.Fatal("the file went with its anchor")
+	}
+	if code, _ := s.do("GET", "/v1/artifacts/"+a.ID+"/content", ""); code != http.StatusNotFound {
+		t.Errorf("forgotten: %d", code)
+	}
+}
+
+// A file gone is missing in the list and reads nothing; deleting the
+// conversation takes its artifacts off the list.
+func TestArtifactGone(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	a := s.list("/v1/artifacts").Artifacts[0]
+	if err := os.Remove(a.Path); err != nil {
+		t.Fatal(err)
+	}
+	if again := s.list("/v1/artifacts").Artifacts[0]; again.State != artifact.Missing {
+		t.Fatalf("%+v", again)
+	}
+	if code, _ := s.do("GET", "/v1/artifacts/"+a.ID+"/content", ""); code != http.StatusNotFound {
+		t.Errorf("missing: %d", code)
+	}
+	s.json("DELETE", "/v1/conversations/chat1", http.StatusNoContent, nil)
+	if left := s.list("/v1/artifacts"); len(left.Artifacts) != 0 {
+		t.Fatalf("left: %+v", left)
+	}
+}
+
+// Open asks the host to open the file or its folder, and not a file
+// gone.
+func TestArtifactOpen(t *testing.T) {
+	s := artifactAPI(t, true)
+	s.ran("chat1", "make a page")
+	all := s.list("/v1/artifacts")
+	id := all.Artifacts[0].ID
+	s.json("POST", "/v1/artifacts/"+id+"/open", http.StatusNoContent, nil)
+	if code, out := s.do("POST", "/v1/artifacts/"+id+"/open", `{"folder":true}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	page := filepath.Join(s.dir, "page.html")
+	if !all.Open || !slices.Equal(s.opened, []string{page, page + " (folder)"}) {
+		t.Fatalf("%v %v", all.Open, s.opened)
+	}
+	_ = os.Remove(page)
+	if code, _ := s.do("POST", "/v1/artifacts/"+id+"/open", ""); code != http.StatusNotFound || len(s.opened) != 2 {
+		t.Errorf("a file gone opened: %d", code)
+	}
+}
+
+func TestArtifactSVGViewAndStrictOpenBody(t *testing.T) {
+	s := artifactAPI(t, true)
+	svgPath := filepath.Join(s.dir, "chart.svg")
+	svg := `<svg xmlns="http://www.w3.org/2000/svg"><circle r="5"/></svg>`
+	if err := os.WriteFile(svgPath, []byte(svg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.arts.Add(t.Context(), artifact.Artifact{Path: svgPath, Kind: artifact.SVG, MediaType: "image/svg+xml", Scope: "chat1", Size: int64(len(svg)), SHA256: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := s.raw("GET", "/v1/artifacts/"+a.ID+"/content?view", "Authorization", "Bearer "+token)
+	if resp.Header.Get("Content-Type") != "image/svg+xml" || !strings.HasPrefix(resp.Header.Get("Content-Security-Policy"), "sandbox;") || strings.Contains(resp.Header.Get("Content-Security-Policy"), "allow-scripts") {
+		t.Fatalf("svg ?view: ct=%q csp=%q", resp.Header.Get("Content-Type"), resp.Header.Get("Content-Security-Policy"))
+	}
+	if code, _ := s.do("POST", "/v1/artifacts/"+a.ID+"/open", `{"open_folder":true}`); code != http.StatusBadRequest {
+		t.Fatalf("unknown field accepted: %d", code)
+	}
+	checkChunkedEmptyOpen(t, s, a.ID)
+}
+
+func checkChunkedEmptyOpen(t *testing.T, s *artifactServer, id string) {
+	t.Helper()
+	req, err := http.NewRequest("POST", s.url+"/v1/artifacts/"+id+"/open", strings.NewReader(""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.ContentLength = -1
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("chunked empty open: %d", resp.StatusCode)
+	}
+}
+
+// A server without Config.Open (a container) opens nothing.
+func TestArtifactNotOpenedInAContainer(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	if code, _ := s.do("POST", "/v1/artifacts/"+s.list("/v1/artifacts").Artifacts[0].ID+"/open", ""); code != http.StatusNotFound {
+		t.Errorf("opened without Config.Open: %d", code)
+	}
+}
+
+// A run without a conversation adds no artifacts.
 func TestArtifactsNeedAConversation(t *testing.T) {
-	a, arts := artifactAPI(t)
-	run := a.start(`{"profile":"default","input":"make a page"}`)
-	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
-	if kinds, _ := a.events(run.ID); slices.Contains(kinds, "artifact") {
+	s := artifactAPI(t, false)
+	run := s.start(`{"profile":"default","input":"make a page"}`)
+	s.until(run.ID, func(x Snapshot) bool { return x.State != Running && x.State != Waiting })
+	if kinds, _ := s.events(run.ID); slices.Contains(kinds, "artifact") {
 		t.Fatal("an artifact without a conversation")
 	}
-	if list, _ := arts.List(t.Context(), "run-"+run.ID); len(list) != 0 {
+	if list, _ := s.arts.List(t.Context(), ""); len(list) != 0 {
 		t.Fatal("kept somewhere")
 	}
 }

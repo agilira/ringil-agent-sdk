@@ -17,34 +17,42 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 )
 
+// Content is a whole file ReadFile read.
+type Content struct {
+	Data      []byte
+	MediaType string
+	// Path is where the file really is: absolute, links resolved.
+	Path string
+}
+
 // ReadFile implements Workspace.
-func (w *workspace) ReadFile(ctx context.Context, p string, max int64) ([]byte, string, error) {
+func (w *workspace) ReadFile(ctx context.Context, p string, max int64) (Content, error) {
 	if max <= 0 {
-		return nil, "", agent.ToolError(ErrInput, "The size bound must be positive.")
+		return Content{}, agent.ToolError(ErrInput, "The size bound must be positive.")
 	}
 	abs, err := w.resolve(ctx, p)
 	if err != nil {
-		return nil, "", err
+		return Content{}, err
 	}
 	o, err := w.open(abs)
 	if err != nil {
-		return nil, "", err
+		return Content{}, err
 	}
 	defer func() { _ = o.close() }()
 	switch {
 	case o.info.IsDir():
-		return nil, "", agent.ToolError(ErrInput, "That is a directory, not a file.")
+		return Content{}, agent.ToolError(ErrInput, "That is a directory, not a file.")
 	case o.info.Size() > max:
-		return nil, "", agent.ToolError(ErrInput, "The file is larger than "+formatLimit(max)+".")
+		return Content{}, agent.ToolError(ErrInput, "The file is larger than "+formatLimit(max)+".")
 	}
 	data, err := io.ReadAll(io.LimitReader(o.f, max+1))
 	if err != nil {
-		return nil, "", statError(err)
+		return Content{}, statError(err)
 	}
 	if int64(len(data)) > max {
-		return nil, "", agent.ToolError(ErrInput, "The file grew past "+formatLimit(max)+" while it was read.")
+		return Content{}, agent.ToolError(ErrInput, "The file grew past "+formatLimit(max)+" while it was read.")
 	}
-	return data, mediaTypeFor(o.real, p, data), nil
+	return Content{Data: data, MediaType: mediaTypeFor(o.real, p, data), Path: o.real}, nil
 }
 
 func formatLimit(n int64) string {
