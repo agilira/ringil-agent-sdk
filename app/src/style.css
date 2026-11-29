@@ -1866,3 +1866,21 @@ select {
   color: var(--text);
   font-weight: 600; /* as the chat's agent name */
 }
+/* The files folder in the settings: its path in full, on as many lines
+   as it needs. */
+.folders h2 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+.folders p {
+  margin: 0;
+}
+.folder-path {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.folders .grow {
+  flex: 1;
+  min-width: 240px;
+}

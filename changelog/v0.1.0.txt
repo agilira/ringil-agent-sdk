@@ -310,6 +310,13 @@ FEATURES
     to where it will be (a dangling link out of the jail is outside), and
     refuses a loop or a part it cannot see; it replaces the copies in the
     files tools and ringil. A drive's current folder (C:x) is refused.
+  - The app's settings have Folders: the folder the chats' files go to,
+    chosen with the system's own dialog, which serve opens on the
+    person's computer (a browser never gives a page a folder's path):
+    Windows' folder dialog, macOS choose folder, zenity or kdialog; the
+    path written where there is none. GET/PUT /v1/settings/workdir keep
+    serve.workdir in ringil.yaml, through pathsec and argus; in force at
+    serve's next start; fixed in a container and with --workspace.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

@@ -213,6 +213,7 @@ export function Sidebar({
     keys: <KeyIcon size={16} />,
     limits: <WalletIcon size={16} />,
     instructions: <InstructionsIcon size={16} />,
+    folders: <FolderIcon size={16} />,
     voice: <MicIcon size={16} />,
     memory: <MemoryIcon size={16} />,
     channels: <ChannelsIcon size={16} />,

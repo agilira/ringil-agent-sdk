@@ -106,6 +106,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       "API keys",
       "Spending limits (USD)",
       "About you / instructions",
+      "Folders",
       "Voice mode",
       "Memory",
       "Chat apps",

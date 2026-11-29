@@ -267,5 +267,16 @@
   "cat_code": "Codice",
   "cat_data": "Dati",
   "cat_media": "Media",
-  "cat_other": "File"
+  "cat_other": "File",
+  "folders": "Cartelle",
+  "workdirTitle": "Cartella dei file",
+  "workdirHelp": "Qui l'agente crea i file delle chat. Quelli già creati restano dove sono.",
+  "workdirNext": "Dal prossimo riavvio:",
+  "workdirChoose": "Scegli…",
+  "workdirChoosing": "Scegli nella finestra…",
+  "workdirDefault": "Ripristina predefinita",
+  "workdirPath": "Percorso della cartella",
+  "workdirFixedContainer": "In un container la cartella è quella che il container monta.",
+  "workdirFixedFlag": "Ringil è stato avviato con --workspace, che vale sulle impostazioni.",
+  "workdirType": "Scrivi il percorso"
 }

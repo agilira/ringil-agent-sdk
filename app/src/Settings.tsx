@@ -1,6 +1,6 @@
 import { waitForServer } from "./restart";
 import { Channels } from "./Channels";
-import { Composio, Voice } from "./SettingsSections";
+import { Composio, Folders, Voice } from "./SettingsSections";
 import { useEffect, useState } from "react";
 import { api, enc, message, response } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
@@ -12,6 +12,7 @@ export const settingsTabs = [
   "keys",
   "limits",
   "instructions",
+  "folders",
   "voice",
   "memory",
   "channels",
@@ -381,6 +382,8 @@ export function Settings({
             title={t("hooks")}
             heading={false}
           />
+        ) : tab === "folders" ? (
+          <Folders onChanged={reload} />
         ) : tab === "composio" ? (
           <Composio />
         ) : tab === "state" ? (

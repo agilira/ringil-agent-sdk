@@ -267,5 +267,16 @@
   "cat_code": "Code",
   "cat_data": "Data",
   "cat_media": "Media",
-  "cat_other": "File"
+  "cat_other": "File",
+  "folders": "Folders",
+  "workdirTitle": "Files folder",
+  "workdirHelp": "The agent makes the chats' files here. Those already made stay where they are.",
+  "workdirNext": "From the next restart:",
+  "workdirChoose": "Choose…",
+  "workdirChoosing": "Choose in the window…",
+  "workdirDefault": "Back to the default",
+  "workdirPath": "The folder's path",
+  "workdirFixedContainer": "In a container the folder is the one the container mounts.",
+  "workdirFixedFlag": "Ringil was started with --workspace, which wins over the settings.",
+  "workdirType": "Write the path"
 }

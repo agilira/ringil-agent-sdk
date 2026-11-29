@@ -141,6 +141,12 @@ type cli struct {
 	// documents is the user's Documents folder (serve works in Ringil
 	// there).
 	documents func() (string, error)
+	// pickFolder shows the system's folder dialog (serve, for the app);
+	// canPick says whether the system has one. Tests replace them.
+	pickFolder func(ctx context.Context, start, title string) (string, error)
+	canPick    func() bool
+	// picking: one folder dialog at a time.
+	picking sync.Mutex
 	// scanner reads the terminal; see readLine.
 	scanner *bufio.Scanner
 	scanErr error
@@ -275,6 +281,8 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		cwd:         os.Getwd,
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,
+		pickFolder:  pickFolder,
+		canPick:     canPick,
 		traces:      &tracing{},
 		traceWarned: &atomic.Bool{},
 	}
