@@ -289,6 +289,10 @@ FEATURES
     (GET /v1/settings/chat_mode says so: "fixed"). A new chat starts with
     the last mode chosen, kept in ringil.yaml (permissions.chat_mode),
     Auto the first time.
+  - serve: the app's page and routes are sent with Cache-Control:
+    no-cache, so an update is seen at the next load (a browser kept the old
+    page by its own guess); files the build named by their content
+    (assets/name-hash.ext) are kept for good.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

@@ -1,5 +1,5 @@
 import { waitForServer } from "./restart";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { newItem } from "./state";
 import ReactMarkdown from "react-markdown";
 import sanitize from "rehype-sanitize";
@@ -37,11 +37,20 @@ export function Copy({ text }: { text: string }) {
     </>
   );
 }
-export function Markdown({ text }: { text: string }) {
+// Markdown is made again only when its text changes (a finished part of
+// an answer being written is not).
+export const Markdown = memo(function Markdown({
+  text,
+  plain,
+}: {
+  text: string;
+  // plain: no colours for code (a block still being written)
+  plain?: boolean;
+}) {
   return (
     <div className="markdown">
       <ReactMarkdown
-        rehypePlugins={[sanitize, highlight]}
+        rehypePlugins={plain ? [sanitize] : [sanitize, highlight]}
         components={{
           img: ({ src, alt }) => {
             if (!src) return null;
@@ -72,8 +81,11 @@ export function Markdown({ text }: { text: string }) {
           ),
           pre: ({ children }) => (
             <div className="code-block">
+              <div className="code-head">
+                <span>{language(children)}</span>
+                <Copy text={extract(children)} />
+              </div>
               <pre>{children}</pre>
-              <Copy text={extract(children)} />
             </div>
           ),
         }}
@@ -82,6 +94,14 @@ export function Markdown({ text }: { text: string }) {
       </ReactMarkdown>
     </div>
   );
+});
+// language is a block's, from its code's class (language-go): "" none.
+function language(node: ReactNode): string {
+  const code = (Array.isArray(node) ? node[0] : node) as {
+    props?: { className?: string };
+  } | null;
+  const m = /(?:^|\s)language-([\w+#.-]+)/.exec(code?.props?.className ?? "");
+  return m ? m[1] : "";
 }
 function extract(node: ReactNode): string {
   if (typeof node === "string") return node;

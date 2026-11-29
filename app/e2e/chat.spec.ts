@@ -54,7 +54,9 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Stop", exact: true }),
   ).toBeHidden({ timeout: 180000 });
-  await expect(page.locator(".messages")).toContainText("write_file");
+  // the steps line, opened, names the file written
+  await page.locator(".steps-line").last().click();
+  await expect(page.locator(".steps-box").last()).toContainText("welcome.md");
   // the panel opens by itself when the file is added; its card reopens it
   const panel = page.locator("aside.artifacts");
   if (!(await panel.isVisible()))
@@ -232,8 +234,7 @@ async function settle(page: import("@playwright/test").Page) {
   await expect
     .poll(
       async () =>
-        (await stop.isVisible()) ||
-        (await page.locator(".message.assistant").count()) > 0,
+        (await stop.isVisible()) || (await page.locator(".answer").count()) > 0,
     )
     .toBeTruthy();
   const end = Date.now() + 150000;

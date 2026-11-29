@@ -1,0 +1,358 @@
+import { useState, type ReactNode } from "react";
+import type { Call, Message } from "./types";
+import { useI18n, type Key } from "./i18n";
+import { Markdown } from "./ui";
+import { splitStable, useSmoothText } from "./smooth";
+import { ChevronRightIcon, CopyIcon, CheckIcon, SpeakerIcon } from "./icons";
+
+// A step is what the agent did between the question and the answer: a
+// tool's call with its answer, or what it said on the way.
+export type Step =
+  | {
+      kind: "call";
+      call: Call;
+      result?: { content: string; is_error?: boolean };
+      running?: boolean;
+      worker?: string;
+    }
+  | { kind: "note"; text: string };
+
+// A turn is a question and all that answered it, as the assistants show
+// it: the person's bubble, one line of steps, the answer.
+export type Turn = {
+  user?: Message;
+  steps: Step[];
+  answer?: string;
+  // calls are every call of the turn, for the cards of what it added.
+  calls: Call[];
+};
+
+// turns groups a conversation's messages: each user message opens one;
+// the agent's text before its last call is a step, the text after it
+// the answer.
+export function turns(messages: Message[]): Turn[] {
+  const out: Turn[] = [];
+  let turn: Turn | undefined;
+  const results = new Map(
+    messages.filter((m) => m.result).map((m) => [m.result!.call_id, m.result!]),
+  );
+  for (const m of messages) {
+    if (m.role === "user") {
+      turn = { user: m, steps: [], calls: [] };
+      out.push(turn);
+      continue;
+    }
+    if (!turn) {
+      turn = { steps: [], calls: [] }; // a page that starts mid-turn
+      out.push(turn);
+    }
+    if (m.role !== "assistant") continue; // tool results go with their calls
+    if (m.text) {
+      // a text seen before is a step: there was more after it
+      if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
+      turn.answer = m.text;
+    }
+    if (m.calls?.length) {
+      if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
+      turn.answer = undefined;
+      for (const c of m.calls) {
+        turn.steps.push({ kind: "call", call: c, result: results.get(c.id) });
+        turn.calls.push(c);
+      }
+    }
+  }
+  return out;
+}
+
+// verbs: what a tool did, as a person says it; its object is the input's
+// file, command, address or search, and its noun what the closed line
+// counts. Any other tool: "Used" and its name.
+type Noun = "file" | "folder" | "command" | "search" | "page" | "tool";
+const verbs: Record<
+  string,
+  { verb: Key; summary?: Key; noun: Noun; object?: string[]; empty?: string }
+> = {
+  read_file: { verb: "stepRead", noun: "file", object: ["path"] },
+  read_document: { verb: "stepRead", noun: "file", object: ["path"] },
+  write_file: { verb: "stepCreated", noun: "file", object: ["path"] },
+  edit_file: { verb: "stepEdited", noun: "file", object: ["path"] },
+  list_directory: {
+    verb: "stepListed",
+    noun: "folder",
+    object: ["path"],
+    empty: ".",
+  },
+  grep: {
+    verb: "stepSearched",
+    summary: "stepRan",
+    noun: "search",
+    object: ["pattern", "query"],
+  },
+  glob: {
+    verb: "stepSearched",
+    summary: "stepRan",
+    noun: "search",
+    object: ["pattern"],
+  },
+  bash: { verb: "stepRan", noun: "command", object: ["command"] },
+  add_artifact: { verb: "stepShared", noun: "file", object: ["title", "path"] },
+  web_fetch: { verb: "stepRead", noun: "page", object: ["url"] },
+  web_search: {
+    verb: "stepSearched",
+    summary: "stepRan",
+    noun: "search",
+    object: ["query"],
+  },
+};
+
+// stepWords are a call's verb and object.
+export function stepWords(
+  call: Call,
+  t: (k: Key) => string,
+): { verb: string; object: string } {
+  const v = verbs[call.name];
+  const input = (call.input ?? {}) as Record<string, unknown>;
+  const object =
+    v?.object
+      ?.map((k) => input[k])
+      .find((x): x is string => typeof x === "string" && x !== "") ?? v?.empty;
+  if (!v || !object) return { verb: t("stepUsed"), object: call.name };
+  // a long command or path: its start, on one line
+  const line = object.split("\n")[0];
+  return {
+    verb: t(v.verb),
+    object: line.length > 80 ? line.slice(0, 79) + "…" : line,
+  };
+}
+
+// summary is the closed line, as a person says it: "Created a file,
+// shared a file", each verb with how many of what, in the order done.
+export function summary(steps: Step[], t: (k: Key) => string) {
+  const counts = new Map<string, { verb: string; noun: Noun; n: number }>();
+  // what failed did not happen: counted only when nothing else did
+  const calls = steps.filter((s) => s.kind === "call");
+  const done = calls.filter((s) => !s.running && !s.result?.is_error);
+  for (const s of done.length ? done : calls) {
+    if (s.kind !== "call") continue;
+    const v = verbs[s.call.name];
+    const verb = t(v?.summary ?? v?.verb ?? "stepUsed");
+    const noun = v?.noun ?? "tool";
+    const key = verb + noun;
+    const c = counts.get(key) ?? { verb, noun, n: 0 };
+    c.n++;
+    counts.set(key, c);
+  }
+  if (!counts.size) return t("stepThought");
+  return [...counts.values()]
+    .map((c, i) => {
+      const verb = i === 0 ? c.verb : c.verb.toLowerCase();
+      const what =
+        c.n === 1
+          ? t(`noun_${c.noun}_1` as Key)
+          : t(`noun_${c.noun}_n` as Key).replace("{n}", String(c.n));
+      return `${verb} ${what}`;
+    })
+    .join(", ");
+}
+
+// StepsLine is the turn's steps on one grey line with a small chevron;
+// open, a box with a row for each. While the run goes, its dots and the
+// step it is on.
+export function StepsLine({
+  steps,
+  running,
+  paused = false,
+}: {
+  steps: Step[];
+  running: boolean;
+  paused?: boolean;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  // while the run goes: the call going on, else it is thinking
+  const going = steps.find((s) => s.kind === "call" && s.running);
+  const label = running
+    ? going?.kind === "call"
+      ? (() => {
+          const w = stepWords(going.call, t);
+          return `${w.verb} ${w.object}…`;
+        })()
+      : t("thinkingNow")
+    : summary(steps, t);
+  return (
+    <div className="steps">
+      <button
+        type="button"
+        className="steps-line"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        {running && !paused && (
+          <span className="dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
+        <span className="steps-label">{label}</span>
+        <ChevronRightIcon size={12} />
+      </button>
+      {open && (
+        <ol className="steps-box">
+          {steps.map((s, i) =>
+            s.kind === "note" ? (
+              <li key={i} className="step-note">
+                {s.text}
+              </li>
+            ) : (
+              <StepRow key={s.call.id} step={s} />
+            ),
+          )}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+// StepRow is one call on one line, as a person says it: its verb grey,
+// its object (the file, the command) dark; an error said so.
+function StepRow({ step }: { step: Extract<Step, { kind: "call" }> }) {
+  const { t } = useI18n();
+  const w = stepWords(step.call, t);
+  return (
+    <li className={"step" + (step.result?.is_error ? " failed" : "")}>
+      {step.worker && <span className="step-verb">{step.worker} · </span>}
+      <span className="step-verb">{w.verb}</span>{" "}
+      <span className="step-object">{w.object}</span>
+      {step.running && <span className="step-verb"> …</span>}
+      {step.result?.is_error && (
+        <span className="step-verb"> · {t("stepFailed")}</span>
+      )}
+    </li>
+  );
+}
+
+// Thinking is the line shown as soon as a message is sent, before the
+// agent has said or done anything (reference 03).
+export function Thinking() {
+  const { t } = useI18n();
+  return (
+    <div className="steps" role="status">
+      <span className="steps-line thinking">
+        <span className="dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="steps-label">{t("thinkingNow")}</span>
+      </span>
+    </div>
+  );
+}
+
+// UserBubble is the person's message, right, in a grey bubble; copy under
+// it on hover.
+export function UserBubble({
+  text,
+  who,
+  children,
+}: {
+  text: string;
+  // who says it, for screen readers (the eye sees the bubble)
+  who: string;
+  children?: ReactNode;
+}) {
+  return (
+    <div className="user-turn">
+      <div className="bubble">
+        <p className="sr-only">{who}</p>
+        <Markdown text={text} />
+        {children}
+      </div>
+      <div className="turn-actions">
+        <CopyAction text={text} />
+      </div>
+    </div>
+  );
+}
+
+// Answer is the agent's answer, no bubble, and its actions under it.
+export function Answer({
+  text,
+  who,
+  live,
+  onSpeak,
+  extra,
+}: {
+  text: string;
+  // who answers, for screen readers
+  who: string;
+  // live: still being written; copied or read aloud once it is whole
+  live: boolean;
+  onSpeak?: () => void;
+  extra?: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="answer">
+      <p className="sr-only">{who}</p>
+      {live ? <LiveMarkdown text={text} /> : <Markdown text={text} />}
+      <div className="turn-actions answer-actions">
+        {!live && <CopyAction text={text} />}
+        {!live && onSpeak && (
+          <button
+            type="button"
+            className="action"
+            aria-label={t("read")}
+            title={t("read")}
+            onClick={onSpeak}
+          >
+            <SpeakerIcon size={14} />
+          </button>
+        )}
+        {extra}
+      </div>
+    </div>
+  );
+}
+
+// LiveMarkdown is an answer being written: its finished blocks, made
+// once, then the block still growing.
+// It alone renders at each frame of the reveal. The code still being
+// written is shown plain, coloured once its block is finished.
+function LiveMarkdown({ text }: { text: string }) {
+  const shown = useSmoothText(text);
+  const { head, tail, open } = splitStable(shown);
+  return (
+    <>
+      {head && <Markdown text={head} />}
+      <Markdown text={tail} plain={open} />
+    </>
+  );
+}
+
+// CopyAction copies text, and says so for a moment.
+function CopyAction({ text }: { text: string }) {
+  const { t } = useI18n();
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      className="action"
+      aria-label={t(done ? "copied" : "copy")}
+      title={t(done ? "copied" : "copy")}
+      onClick={
+        () =>
+          navigator.clipboard
+            .writeText(text)
+            .then(() => {
+              setDone(true);
+              setTimeout(() => setDone(false), 1500);
+            })
+            .catch(() => {}) // no clipboard (not a secure page): nothing to say
+      }
+    >
+      {done ? <CheckIcon size={14} /> : <CopyIcon size={14} />}
+    </button>
+  );
+}

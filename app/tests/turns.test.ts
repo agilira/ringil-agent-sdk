@@ -1,0 +1,109 @@
+import { describe, expect, it } from "vitest";
+import { turns, summary, stepWords } from "../src/Turns";
+import type { Message } from "../src/types";
+import it_ from "../src/locales/it.json";
+
+const t = (k: string) => (it_ as Record<string, string>)[k] ?? k;
+const call = (id: string, name: string, input: unknown) => ({
+  id,
+  name,
+  input,
+});
+
+describe("turns", () => {
+  it("groups a question, the steps on the way and the answer", () => {
+    const m: Message[] = [
+      { role: "user", text: "fammi un file" },
+      {
+        role: "assistant",
+        text: "Lo scrivo.",
+        calls: [call("a", "write_file", { path: "x.md" })],
+      },
+      { role: "tool", result: { call_id: "a", content: "ok" } },
+      { role: "assistant", text: "Fatto." },
+      { role: "user", text: "grazie" },
+      { role: "assistant", text: "Prego." },
+    ];
+    const [one, two] = turns(m);
+    expect(one.user?.text).toBe("fammi un file");
+    expect(one.steps).toEqual([
+      { kind: "note", text: "Lo scrivo." },
+      {
+        kind: "call",
+        call: m[1].calls![0],
+        result: { call_id: "a", content: "ok" },
+      },
+    ]);
+    expect(one.answer).toBe("Fatto.");
+    expect(two.steps).toEqual([]);
+    expect(two.answer).toBe("Prego.");
+  });
+  it("leaves no answer when the last thing done is a call", () => {
+    const [one] = turns([
+      { role: "user", text: "q" },
+      { role: "assistant", calls: [call("a", "bash", { command: "ls" })] },
+    ]);
+    expect(one.answer).toBeUndefined();
+    expect(one.steps).toHaveLength(1);
+  });
+  it("starts a turn without a question for a page cut mid-turn", () => {
+    const [one] = turns([{ role: "assistant", text: "fine" }]);
+    expect(one.user).toBeUndefined();
+    expect(one.answer).toBe("fine");
+  });
+});
+
+describe("summary", () => {
+  it("says each verb with how many of what, in order", () => {
+    const steps = [
+      { kind: "call" as const, call: call("1", "write_file", { path: "a" }) },
+      { kind: "call" as const, call: call("2", "add_artifact", { path: "a" }) },
+      { kind: "call" as const, call: call("3", "add_artifact", { path: "b" }) },
+      { kind: "call" as const, call: call("4", "grep", { pattern: "TODO" }) },
+      { kind: "call" as const, call: call("5", "list_directory", {}) },
+      { kind: "call" as const, call: call("6", "mystery", {}) },
+    ];
+    expect(summary(steps, t as never)).toBe(
+      "Creato un file, condiviso 2 file, eseguito una ricerca, elencato una cartella, usato uno strumento",
+    );
+  });
+  it("leaves out what failed, unless nothing else was done", () => {
+    const failed = {
+      kind: "call" as const,
+      call: call("1", "write_file", { path: "a" }),
+      result: { content: "no", is_error: true },
+    };
+    const ok = {
+      kind: "call" as const,
+      call: call("2", "read_file", { path: "a" }),
+    };
+    expect(summary([failed, ok], t as never)).toBe("Letto un file");
+    expect(summary([failed], t as never)).toBe("Creato un file");
+  });
+  it("is thinking when there was no call", () => {
+    expect(summary([{ kind: "note", text: "x" }], t as never)).toBe(
+      "Ragionamento",
+    );
+  });
+});
+
+describe("stepWords", () => {
+  it("shows a command's first line, shortened", () => {
+    const w = stepWords(
+      call("1", "bash", { command: "a".repeat(100) + "\nls" }),
+      t as never,
+    );
+    expect(w.verb).toBe("Eseguito");
+    expect(w.object).toHaveLength(80);
+  });
+  it("falls back to . for list_directory without path, else the tool's name", () => {
+    expect(stepWords(call("1", "list_directory", {}), t as never)).toEqual({
+      verb: "Elencato",
+      object: ".",
+    });
+    expect(stepWords(call("2", "custom", { x: 1 }), t as never)).toEqual({
+      verb: "Usato",
+      object: "custom",
+    });
+  });
+});

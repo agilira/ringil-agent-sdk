@@ -18,6 +18,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -378,9 +379,26 @@ func (s *Server) appFiles() http.Handler {
 		if info, err := fs.Stat(s.cfg.App, name); err != nil || (name != "." && info.IsDir()) {
 			r = r.Clone(r.Context())
 			r.URL.Path = "/" // the app's router takes it from there
+			name = "."
 		}
+		h.Set("Cache-Control", appCache(name))
 		files.ServeHTTP(w, r)
 	})
+}
+
+// hashedAsset is a file the app's build named by its content
+// (assets/index-Bk7WjCEi.js): a new build gives it a new name.
+var hashedAsset = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8,}\.[A-Za-z0-9]+$`)
+
+// appCache is how long a browser may keep one of the app's files: one
+// named by its content for good; the page and everything else is asked
+// again each time (an update of the app is seen at the next load, never
+// an old page with old code).
+func appCache(name string) string {
+	if hashedAsset.MatchString(name) {
+		return "public, max-age=31536000, immutable"
+	}
+	return "no-cache"
 }
 
 // readPrivateFile reads a file of the server's own, not through a link.

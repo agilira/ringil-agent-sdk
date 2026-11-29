@@ -1,5 +1,11 @@
 import { ApprovalCard } from "./ApprovalCard";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { useVoice } from "./voice";
 import { api, ApiError, enc, message } from "./api";
 import { streamRun } from "./stream";
@@ -14,23 +20,45 @@ import type {
   RunEvent,
 } from "./types";
 import { useI18n } from "./i18n";
-import { Logo, PlusIcon, XIcon } from "./icons";
-import { ErrorBox, Markdown } from "./ui";
+import {
+  Logo,
+  PlusIcon,
+  XIcon,
+  MicIcon,
+  ArrowUpIcon,
+  ArrowDownIcon,
+  AudioLinesIcon,
+  StopIcon,
+} from "./icons";
+import { ErrorBox } from "./ui";
+import {
+  turns,
+  StepsLine,
+  UserBubble,
+  Answer,
+  Thinking,
+  type Step,
+} from "./Turns";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
 import { AgentPicker, ModePicker, modeAuto, modeManual } from "./AgentPicker";
-type Activity = {
-  call: Call;
-  output?: string;
-  ms?: number;
-  error?: boolean;
-  worker?: string;
-};
+// Activity is the run going on, as it streams: the tools' calls, and what
+// the agent said before each (a step, not the answer).
+type Activity =
+  | {
+      call: Call;
+      output?: string;
+      ms?: number;
+      error?: boolean;
+      worker?: string;
+    }
+  | { note: string };
 export function Chat({
   conversation,
   project,
   profiles,
   onCreated,
   onRefresh,
+  onSetUpVoice,
   initialMessage,
   initialRun,
   profileOf,
@@ -42,6 +70,9 @@ export function Chat({
   profiles: Profile[];
   onCreated: (id: string, message: Message, run: Run) => void;
   onRefresh: () => void;
+  // onSetUpVoice opens the voice's settings, for the mic and voice mode
+  // when no voice is set up.
+  onSetUpVoice: () => void;
   initialMessage?: Message;
   // initialRun is the first run of a conversation just made: followed at
   // once, even when it has already ended (a key missing fails at once).
@@ -56,6 +87,8 @@ export function Chat({
   const { t } = useI18n();
   const [messages, setMessages] = useState<Message[]>([]);
   const [from, setFrom] = useState(0);
+  // text is the answer being written, as it has come (its answer shows it
+  // at an even pace)
   const [text, setText] = useState("");
   const [draft, setDraft] = useState("");
   const [profile, setProfile] = useState("default");
@@ -81,6 +114,8 @@ export function Chat({
   const input = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   const scroller = useRef<HTMLDivElement>(null);
+  // below: the chat is scrolled up from its end; a round button goes back.
+  const [below, setBelow] = useState(false);
   const active = !!run && ["running", "waiting"].includes(run.state);
   // announce is read by screen readers from one region always in the page
   // (one mounted with its text is often not read): an approval asked, a
@@ -131,10 +166,6 @@ export function Chat({
       return undefined;
     return arts.artifacts.find((a) => answer.content.includes(`(${a.path})`));
   }
-  // answers are the tools' answers in the conversation, by call.
-  const answers = new Map(
-    messages.filter((m) => m.result).map((m) => [m.result!.call_id, m.result!]),
-  );
   async function load(id: string, older = false) {
     const page = await api<{ messages: Message[]; from: number }>(
       `/v1/conversations/${enc(id)}/messages${older ? `?from=${Math.max(0, from - 200)}&limit=${Math.min(200, from)}` : ""}`,
@@ -162,15 +193,23 @@ export function Chat({
           final += e.text ?? "";
           setText(final);
         }
-        if (e.kind === "tool_start" && e.call)
+        if (e.kind === "tool_start" && e.call) {
+          // what it said until now was on the way: a step
+          const said = e.parent ? "" : final.trim();
+          if (!e.parent) {
+            final = "";
+            setText("");
+          }
           setActivity((a) => [
-            ...a.filter((x) => x.call.id !== e.call!.id),
+            ...a.filter((x) => !("call" in x) || x.call.id !== e.call!.id),
+            ...(said ? [{ note: said }] : []),
             { call: e.call!, worker: e.worker },
           ]);
+        }
         if (e.kind === "tool_end" && e.call)
           setActivity((a) =>
             a.map((x) =>
-              x.call.id === e.call!.id
+              "call" in x && x.call.id === e.call!.id
                 ? {
                     ...x,
                     output:
@@ -205,7 +244,8 @@ export function Chat({
                     throw err;
                   },
                 );
-                if (loaded) {
+                // a newer run started meanwhile: its activity is its own
+                if (loaded && !controller.signal.aborted) {
                   setActivity([]);
                   setText("");
                 }
@@ -320,18 +360,29 @@ export function Chat({
           setError(message(e));
         });
   }
-  useEffect(() => {
+  // The chat follows its end while the person is there: whatever grows
+  // it (a piece of the answer, a step, a card), it stays at the bottom;
+  // scrolled up, it stays where the person put it.
+  const stick = useRef(true);
+  const followList = useCallback((list: HTMLDivElement | null) => {
     const el = scroller.current;
-    if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 250)
-      el.scrollTop = el.scrollHeight;
-  }, [text, activity, approvals, messages]);
+    if (!el || !list) return;
+    const follow = () => {
+      if (stick.current) el.scrollTop = el.scrollHeight;
+    };
+    follow();
+    const watch = new ResizeObserver(follow);
+    watch.observe(list);
+    return () => watch.disconnect();
+  }, []);
   useEffect(() => {
     if (input.current) {
       input.current.style.height = "auto";
       input.current.style.height =
         Math.min(input.current.scrollHeight, 220) + "px";
     }
-  }, [draft]);
+    // again when the home becomes a chat: the box changes its height
+  }, [draft, messages.length === 0 && !active && !sending]);
   function addFiles(incoming: File[]) {
     const valid = incoming.every(
       (f) =>
@@ -351,6 +402,7 @@ export function Chat({
     setFiles((f) => [...f, ...incoming]);
   }
   async function send(event?: FormEvent, spoken?: string) {
+    stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
     const value = spoken ?? draft;
     if (active || sending || (!value.trim() && !files.length)) return;
@@ -425,9 +477,124 @@ export function Chat({
       }
     }
   }
+  // view is the conversation as turns, the run going on in the last one:
+  // its calls and what it said on the way as steps, its text as the
+  // answer being written.
+  const view = turns(messages);
+  if (activity.length || text) {
+    if (!view.length) view.push({ steps: [], calls: [] });
+    const turn = view[view.length - 1];
+    if (turn.answer && activity.length) {
+      turn.steps.push({ kind: "note", text: turn.answer });
+      turn.answer = undefined;
+    }
+    for (const a of activity) {
+      if ("note" in a) {
+        turn.steps.push({ kind: "note", text: a.note });
+        continue;
+      }
+      const step: Step = {
+        kind: "call",
+        call: a.call,
+        worker: a.worker,
+        running: a.output === undefined && !a.error,
+        result: a.error
+          ? { content: a.output ?? "", is_error: true }
+          : a.output === undefined
+            ? undefined
+            : { content: a.output, is_error: a.error },
+      };
+      turn.steps.push(step);
+      turn.calls.push(a.call);
+    }
+    if (text) turn.answer = text;
+  }
   // home: nothing said yet, so the greeting and the box stand together in
   // the middle, as people know it from the other assistants.
-  const home = messages.length === 0 && !active && !sending;
+  const home =
+    messages.length === 0 &&
+    !active &&
+    !sending &&
+    !activity.length &&
+    !text &&
+    !approvals.length;
+  // The composer's controls, placed by the home and the chat (reference 01
+  // and 18). Icons, no words: the names are for screen readers. Without a
+  // voice set up, the mic and voice mode open its settings.
+  const voiceReady = voice.audio.transcribe && voice.audio.speech;
+  const plusButton = (
+    <button
+      type="button"
+      className="composer-icon"
+      aria-label={t("attach")}
+      title={t("attach")}
+      onClick={() => fileInput.current?.click()}
+    >
+      <PlusIcon size={18} />
+    </button>
+  );
+  const micName = t(
+    !voice.audio.transcribe
+      ? "voiceSetUp"
+      : voice.recording
+        ? "recording"
+        : "mic",
+  );
+  const micButton = (
+    <button
+      type="button"
+      className="composer-icon"
+      aria-label={micName}
+      title={micName}
+      aria-pressed={voice.audio.transcribe ? voice.recording : undefined}
+      onClick={voice.audio.transcribe ? voice.toggleRecording : onSetUpVoice}
+    >
+      <MicIcon size={16} />
+    </button>
+  );
+  const voiceName = t(voiceReady ? "voice" : "voiceSetUp");
+  const voiceButton = (
+    <button
+      type="button"
+      className={"composer-icon" + (voice.on ? " on" : "")}
+      aria-label={voiceName}
+      title={voiceName}
+      aria-pressed={voiceReady ? voice.on : undefined}
+      onClick={voiceReady ? voice.toggle : onSetUpVoice}
+    >
+      <AudioLinesIcon size={16} />
+    </button>
+  );
+  const written = !!draft.trim() || files.length > 0;
+  // sendSlot: stop while a run goes; else send, an arrow up, in the blue;
+  // on the home with nothing written it is voice mode, as everywhere.
+  const sendSlot = active ? (
+    <button
+      type="button"
+      className="round"
+      aria-label={t("stop")}
+      title={t("stop")}
+      onClick={() =>
+        api(`/v1/runs/${run!.id}/cancel`, "POST").catch((e) =>
+          setError(message(e)),
+        )
+      }
+    >
+      <StopIcon size={16} />
+    </button>
+  ) : home && !written && !sending ? (
+    voiceButton
+  ) : (
+    <button
+      className="round"
+      type="submit"
+      aria-label={t(sending ? "sending" : "send")}
+      title={t(sending ? "sending" : "send")}
+      disabled={sending || !written}
+    >
+      <ArrowUpIcon size={16} />
+    </button>
+  );
   return (
     <div className="chat-layout">
       <section className={"chat" + (home ? " home" : "")}>
@@ -435,7 +602,16 @@ export function Chat({
           {announce}
         </p>
         {lost && <div className="banner">{t("reconnecting")}</div>}
-        <div className="chat-scroll" ref={scroller}>
+        <div
+          className="chat-scroll"
+          ref={scroller}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            const left = el.scrollHeight - el.scrollTop - el.clientHeight;
+            stick.current = left < 8;
+            setBelow(left > 250);
+          }}
+        >
           {/* a chat going on is the page's title, for screen readers (the
               welcome has its own) */}
           {(messages.length > 0 || active || sending) && (
@@ -464,103 +640,126 @@ export function Chat({
               </h1>
             </div>
           ) : (
-            <div className="messages">
-              {messages.map((m, i) => (
-                <article key={i} className={"message " + m.role}>
-                  {/* who speaks: the bubble says it to the eye, this to
-                      screen readers */}
-                  <p className="sr-only">
-                    {m.role === "user"
-                      ? t("you")
-                      : m.role === "tool"
-                        ? t("activity")
-                        : name}
-                  </p>
-                  {m.text && <Markdown text={m.text} />}
-                  {m.attachments?.map((a, j) => (
-                    <span key={j} className="chip">
-                      {a.mime} · {Math.round(a.bytes / 1024)} KB
-                    </span>
-                  ))}
-                  {m.calls?.map((c) => {
-                    const a = artifactOf(c, answers.get(c.id));
-                    return a ? (
+            <div className="messages" ref={followList}>
+              {view.map((turn, i) => {
+                const last = i === view.length - 1;
+                // one card for each artifact, however many times added
+                const made = [
+                  ...new Map(
+                    turn.steps.flatMap((st) => {
+                      if (st.kind !== "call") return [];
+                      const a = artifactOf(st.call, st.result);
+                      return a ? [[a.id, a] as const] : [];
+                    }),
+                  ).values(),
+                ];
+                // the turn going on: its answer is still being written
+                const live = last && active;
+                const waiting = approvals.length > 0;
+                const stepGoing = turn.steps.some(
+                  (st) => st.kind === "call" && st.running,
+                );
+                const costLine =
+                  last && cost !== undefined && !active ? (
+                    <span className="cost">${cost.toFixed(4)}</span>
+                  ) : undefined;
+                // a turn's key is its question's place in the history (an
+                // older page put before does not move it), else its first
+                // call's; the question just sent has no place yet: it keeps
+                // one key while its run goes (a card being clicked must
+                // not be made again under the pointer)
+                const key =
+                  turn.user?.index !== undefined
+                    ? `u${turn.user.index}`
+                    : turn.user
+                      ? "sent"
+                      : turn.calls[0]
+                        ? `c${turn.calls[0].id}`
+                        : `t${i}`;
+                return (
+                  <section key={key} className="turn">
+                    {turn.user && (
+                      <UserBubble text={turn.user.text ?? ""} who={t("you")}>
+                        {turn.user.attachments?.map((a, j) => (
+                          <span key={j} className="chip">
+                            {a.mime} · {Math.round(a.bytes / 1024)} KB
+                          </span>
+                        ))}
+                      </UserBubble>
+                    )}
+                    {live && !waiting && !turn.steps.length && !turn.answer && (
+                      <Thinking />
+                    )}
+                    {turn.steps.length > 0 && (
+                      <StepsLine
+                        steps={turn.steps}
+                        running={
+                          last && active && !text && (!waiting || stepGoing)
+                        }
+                        paused={waiting}
+                      />
+                    )}
+                    {last &&
+                      approvals.map((a) => (
+                        <ApprovalCard
+                          key={a.id}
+                          approval={a}
+                          onDecide={decide}
+                        />
+                      ))}
+                    {turn.answer && (
+                      <Answer
+                        text={turn.answer}
+                        who={name}
+                        live={live}
+                        onSpeak={
+                          voice.audio.speech
+                            ? () => voice.speak(turn.answer!)
+                            : undefined
+                        }
+                        extra={costLine}
+                      />
+                    )}
+                    {!turn.answer && costLine && (
+                      <div className="turn-actions">{costLine}</div>
+                    )}
+                    {made.map((a) => (
                       <ArtifactCard
-                        key={c.id}
+                        key={a.id}
                         a={a}
                         onOpen={() => setShown(a.id)}
                       />
-                    ) : (
-                      <details key={c.id}>
-                        <summary>{c.name}</summary>
-                        <pre>{JSON.stringify(c.input, null, 2)}</pre>
-                      </details>
-                    );
-                  })}
-                  {m.result && (
-                    <details>
-                      <summary>
-                        {m.result.is_error ? t("error") : t("activity")}
-                      </summary>
-                      <pre>{m.result.content}</pre>
-                    </details>
-                  )}
-                  {voice.audio.speech && m.role === "assistant" && m.text && (
-                    <button
-                      className="quiet"
-                      onClick={() => voice.speak(m.text!)}
-                    >
-                      {t("read")}
-                    </button>
-                  )}
-                </article>
-              ))}
-              {activity.length > 0 && (
-                <div className="activity">
-                  {activity.map((a) => {
-                    const made = artifactOf(
-                      a.call,
-                      a.output === undefined
-                        ? undefined
-                        : { content: a.output, is_error: a.error },
-                    );
-                    return made ? (
-                      <ArtifactCard
-                        key={a.call.id}
-                        a={made}
-                        onOpen={() => setShown(made.id)}
-                      />
-                    ) : (
-                      <details key={a.call.id}>
-                        <summary>
-                          {a.worker && `${a.worker} · `}
-                          {a.call.name}{" "}
-                          <span className="muted">
-                            {a.ms === undefined ? "…" : `${a.ms} ms`}
-                            {a.error ? " !" : ""}
-                          </span>
-                        </summary>
-                        <pre>{JSON.stringify(a.call.input, null, 2)}</pre>
-                        {a.output && <pre>{a.output}</pre>}
-                      </details>
-                    );
-                  })}
-                </div>
-              )}
-              {text && (
-                <article className="message assistant">
-                  <p className="sr-only">{name}</p>
-                  <Markdown text={text} />
-                </article>
-              )}
-              {approvals.map((a) => (
-                <ApprovalCard key={a.id} approval={a} onDecide={decide} />
-              ))}
-              {cost !== undefined && <p className="cost">${cost.toFixed(4)}</p>}
+                    ))}
+                  </section>
+                );
+              })}
+              {/* asked before anything of the run is shown */}
+              {view.length === 0 &&
+                approvals.map((a) => (
+                  <ApprovalCard key={a.id} approval={a} onDecide={decide} />
+                ))}
             </div>
           )}
         </div>
         <div className="composer-wrap">
+          {below && !home && (
+            <button
+              type="button"
+              className="to-end"
+              aria-label={t("toEnd")}
+              title={t("toEnd")}
+              onClick={() => {
+                stick.current = true;
+                setBelow(false);
+                scroller.current?.scrollTo({
+                  top: scroller.current.scrollHeight,
+                  behavior: active ? "auto" : "smooth",
+                });
+              }}
+            >
+              <ArrowDownIcon size={18} />
+            </button>
+          )}
           <ErrorBox error={error} />
           <form
             className="composer"
@@ -571,6 +770,17 @@ export function Chat({
               addFiles(Array.from(e.dataTransfer.files));
             }}
           >
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/gif,image/webp,application/pdf"
+              multiple
+              hidden
+              onChange={(e) => {
+                addFiles(Array.from(e.target.files ?? []));
+                e.target.value = "";
+              }}
+            />
             {files.length > 0 && (
               <div className="attachments">
                 {files.map((f, i) => (
@@ -589,44 +799,50 @@ export function Chat({
                 ))}
               </div>
             )}
-            <textarea
-              ref={input}
-              aria-label={t("input")}
-              placeholder={t("input")}
-              value={draft}
-              onChange={(e) => setDraft(e.target.value)}
-              onKeyDown={(e) => {
-                if (
-                  e.key === "Enter" &&
-                  !e.shiftKey &&
-                  !e.nativeEvent.isComposing
-                ) {
-                  e.preventDefault();
-                  void send();
-                }
-              }}
-            />
-            <div className="composer-actions">
-              <input
-                ref={fileInput}
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp,application/pdf"
-                multiple
-                hidden
-                onChange={(e) => {
-                  addFiles(Array.from(e.target.files ?? []));
-                  e.target.value = "";
+            <div className="composer-row">
+              <textarea
+                ref={input}
+                aria-label={t("input")}
+                placeholder={t(home ? "input" : "reply")}
+                rows={1}
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing
+                  ) {
+                    e.preventDefault();
+                    void send();
+                  }
                 }}
               />
-              <button
-                type="button"
-                className="icon"
-                aria-label={t("attach")}
-                onClick={() => fileInput.current?.click()}
-              >
-                <PlusIcon />
-              </button>
-              <div className="spacer" />
+              {!home && sendSlot}
+            </div>
+            {home && (
+              <div className="composer-actions">
+                {plusButton}
+                <div className="spacer" />
+                {micButton}
+                {sendSlot}
+              </div>
+            )}
+          </form>
+          {/* Under the box: in a chat the attachment, dictation and voice
+              at the left and the notice; the choices at the right. */}
+          <div className="composer-under">
+            {!home && (
+              <span className="under-tools">
+                {plusButton}
+                {micButton}
+                {voiceButton}
+              </span>
+            )}
+            {!home && (
+              <p className="composer-caption">Ringil · {t("localAgent")}</p>
+            )}
+            <span className="under-choices">
               <AgentPicker
                 profiles={profiles}
                 value={profile}
@@ -634,47 +850,8 @@ export function Chat({
                 onChange={setProfile}
               />
               {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
-              {voice.audio.transcribe && (
-                <button
-                  type="button"
-                  aria-pressed={voice.recording}
-                  onClick={voice.toggleRecording}
-                >
-                  {t(voice.recording ? "recording" : "mic")}
-                </button>
-              )}
-              {voice.audio.transcribe && voice.audio.speech && (
-                <button
-                  type="button"
-                  aria-pressed={voice.on}
-                  onClick={voice.toggle}
-                >
-                  {t("voice")}
-                </button>
-              )}
-              {active ? (
-                <button
-                  type="button"
-                  onClick={() =>
-                    api(`/v1/runs/${run.id}/cancel`, "POST").catch((e) =>
-                      setError(message(e)),
-                    )
-                  }
-                >
-                  {t("stop")}
-                </button>
-              ) : (
-                <button
-                  className="primary"
-                  type="submit"
-                  disabled={sending || (!draft.trim() && !files.length)}
-                >
-                  {sending ? t("sending") : t("send")}
-                </button>
-              )}
-            </div>
-          </form>
-          <p className="composer-caption">Ringil · {t("localAgent")}</p>
+            </span>
+          </div>
         </div>
         {home && (
           <div className="suggestions">

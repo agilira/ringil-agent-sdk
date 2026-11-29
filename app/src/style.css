@@ -15,7 +15,7 @@
   --sidebar: #fafafa;
   --panel: #f4f4f4;
   --surface: #ffffff;
-  --text: #1a1a1a;
+  --text: #1f1f1f;
   --muted: #6b6b6b;
   --line: #e5e5e5;
   --hover: #ececec;
@@ -38,6 +38,13 @@
   --nav-selected: #e0e0e0;
   --check: #267ee0;
   --menu-line: #d7d7d7;
+  --composer-focus: #858585; /* 3.7:1 on white */
+  --composer-line: #d9d9d9;
+  --bubble: #f3f3f3;
+  --card-hover: #ececec;
+  --soft-line: #ebebeb;
+  --code-label: #6f6f7f;
+  --step: #676767;
   color: var(--text);
   background: var(--bg);
   color-scheme: light;
@@ -47,7 +54,7 @@
   --sidebar: #1f1f1f;
   --panel: #151515;
   --surface: #222222;
-  --text: #ececec;
+  --text: #f0f0f0;
   --muted: #a0a0a0;
   --line: #2e2e2e;
   --hover: #262626;
@@ -69,6 +76,13 @@
   --nav-selected: #404040;
   --check: #5a9cf0;
   --menu-line: #404040;
+  --composer-focus: #8a8a8a; /* 4.6:1 on the box */
+  --composer-line: #404040;
+  --bubble: #242424;
+  --card-hover: #2a2a2a;
+  --soft-line: #303030;
+  --code-label: #9a9aa8;
+  --step: #9a9a9a;
   color-scheme: dark;
 }
 * {
@@ -713,15 +727,117 @@ span.picker {
   display: block;
   max-width: 100%;
 }
-.item-card.artifact-card {
-  width: min(360px, 100%);
-  margin: 0.5rem 0;
+/* An artifact in the chat (reference 07): 75% of the column, 64 px, a
+   grey card with no border; its category's icon on a pastel square,
+   the title, and what it is under it. */
+.artifact-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 75%;
+  height: 64px;
+  min-height: 64px;
+  margin: 16px 0 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--bubble);
+  color: var(--text);
+  text-align: left;
+  justify-content: flex-start;
+  font-weight: 400;
+}
+.artifact-card:hover {
+  background: var(--card-hover);
+}
+.artifact-card + .artifact-card {
+  margin-top: 8px;
+}
+.artifact-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.artifact-card-title {
+  font-size: 15px;
+  line-height: 20px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-card-kind {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--nav-muted);
+}
+/* A category's icon on its pastel square: the colour only there, the card
+   neutral. Icon on square at least 5:1 in both themes. */
+.kind-tile {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  background: var(--tile-bg);
+  color: var(--tile-fg);
+}
+.kind-document {
+  --tile-bg: #dfeafb;
+  --tile-fg: #1f5fae;
+}
+.kind-web {
+  --tile-bg: #f0e7d5;
+  --tile-fg: #805301;
+}
+.kind-code {
+  --tile-bg: #e8e8e8;
+  --tile-fg: #1f1f1f;
+}
+.kind-data {
+  --tile-bg: #dcefe2;
+  --tile-fg: #1d6b38;
+}
+.kind-media {
+  --tile-bg: #ebe3f7;
+  --tile-fg: #5b3a9b;
+}
+.kind-other {
+  --tile-bg: #ece8e3;
+  --tile-fg: #5c5248;
+}
+:root[data-theme="dark"] .kind-document {
+  --tile-bg: #1f2b3d;
+  --tile-fg: #8fb5ea;
+}
+:root[data-theme="dark"] .kind-web {
+  --tile-bg: #33291a;
+  --tile-fg: #e0b46a;
+}
+:root[data-theme="dark"] .kind-code {
+  --tile-bg: #2c2c2c;
+  --tile-fg: #d0d0d0;
+}
+:root[data-theme="dark"] .kind-data {
+  --tile-bg: #1d3326;
+  --tile-fg: #86c79c;
+}
+:root[data-theme="dark"] .kind-media {
+  --tile-bg: #2c2440;
+  --tile-fg: #b9a2e6;
+}
+:root[data-theme="dark"] .kind-other {
+  --tile-bg: #2f2b27;
+  --tile-fg: #c2b6a8;
 }
 .chat-scroll {
   flex: 1;
   overflow: auto;
-  padding: 1.5rem 2rem 0;
-  scroll-behavior: smooth;
+  padding: 0 32px;
+  /* no smooth scrolling: the chat follows the answer as it is written,
+     and an animation started at each piece would stutter */
 }
 /* The home: the greeting and the box together in the middle (a little
    above it), the box right under the greeting, as Claude, ChatGPT and
@@ -781,28 +897,199 @@ span.picker {
   text-align: left;
   background: transparent;
 }
+/* The chat, measured on the reference (docs/app-reference.md §2): a
+   732 px column; the person's words in a grey bubble at the right, the
+   agent's with no bubble from the left edge; between them one grey line
+   of steps. */
 .messages {
-  max-width: 790px;
-  margin: 1rem auto 2rem;
+  max-width: 732px;
+  margin: 32px auto 48px;
 }
-.message {
-  margin: 1.8rem 0;
+.turn {
+  display: flow-root;
   overflow-wrap: anywhere;
 }
-.message.user {
-  background: var(--panel);
-  border-radius: 16px;
-  padding: 1rem 1.3rem;
-  margin-left: 12%;
+.turn + .turn {
+  margin-top: 24px;
+}
+.user-turn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.bubble {
+  max-width: 620px;
+  background: var(--bubble);
+  color: var(--text);
+  border-radius: 12px;
+  padding: 10px 16px;
+}
+.bubble .markdown p:last-child {
+  margin-bottom: 0;
+}
+.turn-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 28px;
+  margin-top: 4px;
+  color: var(--nav-muted);
+  font-size: 11px;
+}
+.user-turn .turn-actions {
+  opacity: 0;
+}
+.user-turn:hover .turn-actions,
+.user-turn:focus-within .turn-actions {
+  opacity: 1;
+}
+.action {
+  width: 28px;
+  min-height: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.action:hover {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
+.turn-actions .cost {
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--nav-muted);
+}
+.steps {
+  margin: 6px 0 16px;
+}
+.steps-line.thinking {
+  display: inline-flex;
+  align-items: center;
+  cursor: default;
+}
+.steps-line {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 21px;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 400;
+  color: var(--step);
+  white-space: normal;
+  text-align: left;
+}
+.steps-line:hover,
+.steps-line:active {
+  background: transparent;
+  color: var(--step);
+}
+.steps-line[aria-expanded="true"] .ico {
+  transform: rotate(90deg);
+}
+.dots {
+  display: inline-flex;
+  gap: 3px;
+}
+.dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: dot 1.2s infinite ease-in-out;
+}
+.dots i:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.dots i:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes dot {
+  0%,
+  80%,
+  100% {
+    opacity: 0.25;
+  }
+  40% {
+    opacity: 1;
+  }
+}
+.steps-box {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0 12px;
+  border: 1px solid var(--soft-line);
+  border-radius: 12px;
+}
+.steps-box > li + li {
+  border-top: 1px solid var(--soft-line);
+}
+.step,
+.step-note {
+  padding: 8px 0;
+  font-size: 14px;
+  line-height: 21px;
+}
+.step-verb,
+.step-note {
+  color: var(--step);
+}
+.step-object {
+  color: var(--text);
+}
+.step.failed .step-object {
+  color: var(--danger);
+}
+.answer {
+  margin-top: 16px;
+}
+.steps + .answer {
+  margin-top: 0;
+}
+.answer .turn-actions {
+  margin-top: 6px;
 }
 .markdown {
-  line-height: 1.8;
+  font-size: 15px;
+  line-height: 21px;
+}
+.markdown > :first-child {
+  margin-top: 0;
 }
 .markdown p {
-  margin-bottom: 1rem;
+  margin: 0 0 14px;
+  line-height: inherit;
 }
-.markdown h1 {
-  font-size: 1.6rem;
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+/* in a chat the headings are bold text, not bigger (a document in the
+   panel or a page keeps its sizes) */
+.turn .markdown h1,
+.turn .markdown h2,
+.turn .markdown h3,
+.turn .markdown h4 {
+  font-size: 15px;
+  line-height: 21px;
+  font-weight: 600;
+  margin: 18px 0 8px;
+}
+.markdown ul,
+.markdown ol {
+  margin: 0 0 14px;
+  padding-left: 34px;
+}
+.markdown li + li {
+  margin-top: 4px;
+}
+.markdown :not(pre) > code {
+  background: var(--bubble);
+  border-radius: 4px;
+  padding: 1px 4px;
+  font-size: 0.9em;
 }
 .markdown img,
 .markdown table {
@@ -815,17 +1102,38 @@ span.picker {
   border: 1px solid var(--line);
   padding: 0.5rem;
 }
+/* A block of code (reference 11): a light border, its language at the
+   top left and Copy at the right, the code never wrapped. */
 .code-block {
-  position: relative;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 1rem;
+  margin: 0 0 14px;
+  border: 1px solid var(--soft-line);
+  border-radius: 12px;
+  background: var(--bg);
+  overflow: hidden;
 }
-.code-block > button {
+.code-head {
   display: flex;
-  margin-left: auto;
-  font-size: 0.8rem;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px 0 14px;
+  font-size: 12px;
+  color: var(--code-label);
+  min-height: 32px;
+}
+.code-head button {
+  min-height: 26px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--nav-muted);
+}
+.code-block pre {
+  margin: 0;
+  padding: 6px 14px 14px;
+  overflow-x: auto;
+  white-space: pre;
+  overflow-wrap: normal;
+  font-size: 14px;
+  line-height: 23px;
 }
 .hljs-keyword,
 .hljs-selector-tag {
@@ -847,35 +1155,102 @@ span.picker {
   gap: 0.6rem;
   flex-wrap: wrap;
 }
-.activity {
-  border-left: 2px solid var(--line);
-  padding-left: 1rem;
-  margin: 1.5rem 0;
-}
-.cost {
-  text-align: right;
-}
+/* The box to write in (reference 18 in a chat, 01 on the home): in a
+   chat one line, 768 px, send inside at the right, the rest under it; on
+   the home taller, its tools inside. */
 .composer-wrap {
-  padding: 1rem 2rem 0.6rem;
+  padding: 8px 32px 6px;
   width: 100%;
-  max-width: 860px;
+  max-width: 832px; /* the box 768 px */
   margin: 0 auto;
 }
 .composer {
-  border: 1px solid var(--line);
-  border-radius: 18px;
+  border: 1px solid var(--composer-line);
+  border-radius: 12px;
   background: var(--surface);
-  padding: 0.8rem;
-  box-shadow: var(--shadow);
+  padding: 6px 6px 6px 14px;
+  box-shadow: 0 4px 12px #0000000d;
+}
+/* Back to the end (reference §2): a round white button over the box. */
+.composer-wrap {
+  position: relative;
+}
+.to-end {
+  position: absolute;
+  left: 50%;
+  top: -58px;
+  transform: translateX(-50%);
+  width: 50px;
+  height: 50px;
+  min-height: 50px;
+  padding: 0;
+  border: 1px solid var(--soft-line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--nav-text);
+  box-shadow: 0 4px 12px #00000014;
+}
+.to-end:hover {
+  background: var(--surface);
+  color: var(--text);
+}
+.composer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.composer-row textarea {
+  flex: 1;
+}
+.chat.home .composer {
+  border-radius: 16px;
+  padding: 10px 10px 8px 16px;
+}
+.composer-under {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 2px 2px 0;
+}
+.under-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.composer-under .composer-caption {
+  flex: 1;
+  margin: 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--nav-muted);
+}
+.under-choices {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+/* The focus is the whole box's (its border), not a ring inside it. */
+.composer textarea:focus,
+.composer textarea:focus-visible {
+  outline: none;
+}
+.composer:focus-within {
+  border-color: var(--composer-focus);
 }
 .composer textarea {
   border: 0;
   resize: none;
-  min-height: 54px;
+  min-height: 32px;
   max-height: 220px;
   background: transparent;
-  outline-offset: 0;
-  padding: 0.5rem;
+  padding: 6px 0;
+  font-size: 15px;
+  line-height: 20px;
+}
+.chat.home .composer textarea {
+  min-height: 54px;
 }
 .composer-actions {
   display: flex;
@@ -885,17 +1260,48 @@ span.picker {
 .spacer {
   flex: 1;
 }
+/* The composer's icons (reference 01/02): plain grey 16 px icons, and
+   one round 32 px button in the accent, for send and stop. */
+.composer-icon {
+  width: 32px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.composer-icon:hover,
+.composer-icon[aria-pressed="true"],
+.composer-icon.on {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
+.round {
+  width: 32px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+.round:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+.round:disabled,
+.round:disabled:hover {
+  background: var(--accent);
+  opacity: 0.4;
+}
 .icon {
   font-size: 1.5rem;
   width: 40px;
   padding: 0;
   background: transparent;
   border-color: transparent;
-}
-.composer-caption {
-  text-align: center;
-  font-size: 0.75rem;
-  margin: 0.5rem 0 0;
 }
 .chip {
   display: inline-flex;
@@ -1122,6 +1528,16 @@ form.stack,
   .topbar {
     padding-left: 158px;
   }
+  .artifact-card {
+    width: 100%;
+  }
+  /* under the box: the choices on a line of their own, no notice */
+  .composer-under {
+    flex-wrap: wrap;
+  }
+  .composer-under .composer-caption {
+    display: none;
+  }
   .backdrop {
     display: block;
     position: absolute;
@@ -1161,9 +1577,6 @@ form.stack,
   }
   .suggestions button {
     max-width: none;
-  }
-  .message.user {
-    margin-left: 4%;
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1329,7 +1742,8 @@ select {
 /* Without a pointer that hovers (touch), the menu is shown: it cannot be
    found by hovering. */
 @media (hover: none) {
-  .conversation-menu {
+  .conversation-menu,
+  .user-turn .turn-actions {
     opacity: 1;
   }
 }

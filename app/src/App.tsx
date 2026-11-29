@@ -522,6 +522,11 @@ export function App() {
                     setConversation(id);
                   }}
                   onRefresh={refresh}
+                  onSetUpVoice={() => {
+                    setBack(screen);
+                    setSettingsTab("voice");
+                    go("settings");
+                  }}
                 />
               ) : (
                 <div className="page">

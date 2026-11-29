@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { api, enc, message, response } from "./api";
-import { LayersIcon, XIcon } from "./icons";
-import { useI18n, type Key } from "./i18n";
+import { XIcon } from "./icons";
+import { KindTile, categoryOf, kindLine } from "./category";
+import { useI18n } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
 import { Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
 import type { PathSetter } from "./state";
@@ -19,11 +20,6 @@ const maxPreview = 2 << 20;
 // previewed are the kinds shown as themselves, with their code beside.
 const previewed = new Set(["markdown", "html", "svg", "mermaid"]);
 
-// kindLabel is what a kind is called in the app.
-export function kindLabel(kind: string, t: (k: Key) => string) {
-  return t(("kind_" + kind) as Key) || kind;
-}
-
 // ArtifactCard is an artifact in the chat, where the agent made it: it
 // opens the panel beside the chat.
 export function ArtifactCard({
@@ -35,11 +31,11 @@ export function ArtifactCard({
 }) {
   const { t } = useI18n();
   return (
-    <button className="item-card artifact-card" onClick={onOpen}>
-      <LayersIcon />
-      <span className="item-card-text">
-        <strong>{a.title}</strong>
-        <span className="muted">{kindLabel(a.kind, t)}</span>
+    <button className="artifact-card" onClick={onOpen}>
+      <KindTile category={categoryOf(a)} />
+      <span className="artifact-card-text">
+        <span className="artifact-card-title">{a.title}</span>
+        <span className="artifact-card-kind">{kindLine(a, t)}</span>
       </span>
     </button>
   );
@@ -172,11 +168,11 @@ export function ArtifactsPage({
             className="item-card"
             onClick={() => onPath([a.id])}
           >
-            <LayersIcon />
+            <KindTile category={categoryOf(a)} />
             <span className="item-card-text">
               <strong>{a.title}</strong>
               <span className="muted">
-                {kindLabel(a.kind, t)} · {a.conversation_title || a.scope}
+                {kindLine(a, t)} · {a.conversation_title || a.scope}
               </span>
             </span>
           </button>

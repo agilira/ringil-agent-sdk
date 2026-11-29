@@ -93,6 +93,28 @@ func TestAppFiles(t *testing.T) {
 	}
 }
 
+// The page is asked again at each load (an update is seen at once); only
+// a file named by its content is kept for good.
+func TestAppCache(t *testing.T) {
+	a := appAPI(t)
+	for path, want := range map[string]string{"/": "no-cache", "/chat/abc": "no-cache", "/assets/app.js": "no-cache"} {
+		if got := a.raw("GET", path).Header.Get("Cache-Control"); got != want {
+			t.Errorf("%s: Cache-Control %q", path, got)
+		}
+	}
+	for name, want := range map[string]string{
+		"assets/index-Bk7WjCEi.js":  "public, max-age=31536000, immutable",
+		"assets/style-a1B2c3D4.css": "public, max-age=31536000, immutable",
+		"assets/app.js":             "no-cache",
+		"index.html":                "no-cache",
+		"assets/x-short.js":         "no-cache",
+	} {
+		if got := appCache(name); got != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 // A link signs in once, within its time; the session lets the app's own
 // page call the API, and signing out ends it.
 func TestAppSignIn(t *testing.T) {
