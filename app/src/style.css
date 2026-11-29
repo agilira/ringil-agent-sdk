@@ -333,6 +333,8 @@ summary {
   display: grid;
   gap: 2px;
   padding: 8px 8px 0;
+  overflow-y: auto;
+  min-height: 0;
 }
 .nav-item,
 .conversation-row {
@@ -462,12 +464,21 @@ summary {
   color: var(--nav-text);
 }
 .sidebar footer {
+  margin-top: auto;
   border-top: 1px solid var(--footer-line);
   height: 47px;
   flex: none;
-  display: grid;
+  display: flex;
   align-items: center;
+  gap: 8px;
   padding: 0 8px 5px;
+}
+.sidebar footer .nav-item {
+  flex: 1;
+  min-width: 0;
+}
+.sidebar footer .theme-pill {
+  margin-left: auto;
 }
 .menu {
   position: absolute;
@@ -514,6 +525,10 @@ summary {
 }
 .topbar.bordered {
   border-bottom-color: var(--bar-line);
+}
+/* its right end lines up with the artifact panel's bar (8 px) */
+.topbar {
+  padding-right: 8px;
 }
 .collapsed .topbar {
   padding-left: 158px;
@@ -1893,4 +1908,88 @@ select {
   border-radius: 8px;
   background: var(--warn-bg);
   color: var(--warn-text);
+}
+/* The bell at the top right with what the person should know, and the
+   theme as three icons in a pill at the foot of the sidebar. */
+.topbar-tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+}
+/* the theme in force plainly marked: a filled square, its icon dark */
+.theme-pill {
+  display: inline-flex;
+  gap: 2px;
+  padding: 1px;
+  border: 1px solid var(--soft-line);
+  border-radius: 8px;
+}
+.theme-pill button {
+  width: 28px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--nav-muted);
+}
+.theme-pill button:hover {
+  background: var(--bubble);
+  color: var(--nav-text);
+}
+.theme-pill button[aria-pressed="true"],
+.theme-pill button[aria-pressed="true"]:hover {
+  background: var(--nav-selected);
+  color: var(--text);
+}
+.bell {
+  position: relative;
+}
+.bell-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+.bell-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(340px, 90vw);
+  padding: 6px;
+  border: 1px solid var(--menu-line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #0000001a;
+  font-size: 14px;
+}
+.bell-item {
+  display: grid;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+}
+.bell-item + .bell-item {
+  border-top: 1px solid var(--soft-line);
+}
+.bell-item p,
+.bell-empty {
+  margin: 0;
+  line-height: 20px;
+  color: var(--text);
+}
+.bell-empty {
+  padding: 8px 10px;
+  color: var(--nav-muted);
+}
+.bell-item button {
+  justify-self: start;
 }

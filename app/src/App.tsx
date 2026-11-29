@@ -7,6 +7,8 @@ import { Settings, settingsTabs, type SettingsTab } from "./Settings";
 import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
+import { ThemePill, Bell } from "./TopTools";
+import { restarted } from "./restart";
 import {
   Sidebar,
   FrameControls,
@@ -155,6 +157,11 @@ export function App() {
       })
       .catch((e) => setError(message(e)));
   }
+  // a restart from anywhere: the lists read again from the new server
+  useEffect(() => {
+    window.addEventListener(restarted, refresh);
+    return () => window.removeEventListener(restarted, refresh);
+  }, []);
   useEffect(() => {
     const handler = () => setSignedout(true);
     window.addEventListener("signedout", handler);
@@ -366,6 +373,7 @@ export function App() {
           )}
           {!folded && (
             <Sidebar
+              themePill={<ThemePill theme={theme} onTheme={setTheme} />}
               screen={screen}
               onGo={go}
               settingsTab={settingsTab}
@@ -425,6 +433,16 @@ export function App() {
                       named={(s, id) => itemNames[s as Screen]?.(id) ?? id}
                     />
                   )}
+              {/* at the right: what the person should know */}
+              <div className="topbar-tools">
+                <Bell
+                  onFolders={() => {
+                    setBack(screen === "settings" ? back : screen);
+                    setSettingsTab("folders");
+                    go("settings");
+                  }}
+                />
+              </div>
             </header>
             <div className="main-body">
               <ErrorBox error={error} />
@@ -536,9 +554,7 @@ export function App() {
                       tab={settingsTab}
                       profiles={profiles}
                       language={language}
-                      theme={theme}
                       onLanguage={setLanguage}
-                      onTheme={setTheme}
                       onRefresh={refresh}
                     />
                   ) : (

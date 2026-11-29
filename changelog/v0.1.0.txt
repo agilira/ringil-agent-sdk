@@ -327,6 +327,12 @@ FEATURES
     plugged in is a folder there, but without it, so it is missing too.
     The marker is written through a Root (never through a link) and is
     only that: no folder is searched for or trusted by it.
+  - The app's top bar has a bell with what the person should know now,
+    each with what to do (GET /v1/notifications: the folder chosen not
+    there, or back and waiting for a restart; a change waiting for a
+    restart), read again every minute, when the window comes back and
+    after every restart, from anywhere; and the theme (system, light, dark) as a
+    pill of three icons, no longer in the settings.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

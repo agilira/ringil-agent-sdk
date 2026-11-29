@@ -1,8 +1,8 @@
-import { waitForServer } from "./restart";
+import { waitForServer, restarted } from "./restart";
 import { Channels } from "./Channels";
 import { Composio, Folders, Voice } from "./SettingsSections";
 import { useEffect, useState } from "react";
-import { api, enc, message, response } from "./api";
+import { api, enc, message, response, settingsChanged } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
 import { useI18n, type Key, type Language } from "./i18n";
 import { ErrorBox, JsonEditor, useConfirm, RestartControl } from "./ui";
@@ -26,17 +26,13 @@ export function Settings({
   tab,
   profiles,
   language,
-  theme,
   onLanguage,
-  onTheme,
   onRefresh,
 }: {
   tab: SettingsTab;
   profiles: Profile[];
   language: Language;
-  theme: string;
   onLanguage: (l: Language) => void;
-  onTheme: (s: string) => void;
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
@@ -58,6 +54,19 @@ export function Settings({
   const [key, setKey] = useState("");
   const [restarting, setRestarting] = useState(false);
   const [restarts, setRestarts] = useState(0);
+  // a restart from anywhere (the bell too), or a setting saved: read again
+  useEffect(() => {
+    const again = () => {
+      setRestarts((n) => n + 1);
+      reload();
+    };
+    window.addEventListener(restarted, again);
+    window.addEventListener(settingsChanged, reload);
+    return () => {
+      window.removeEventListener(restarted, again);
+      window.removeEventListener(settingsChanged, reload);
+    };
+  }, []);
   const [memories, setMemories] = useState<
     { id: string; content: string; created: string }[]
   >([]);
@@ -98,7 +107,6 @@ export function Settings({
       await api(path, "PUT", body);
       setSaved(true);
       onRefresh();
-      reload();
       return true;
     } catch (e) {
       setError(message(e));
@@ -132,8 +140,6 @@ export function Settings({
         "/v1/state/import",
       );
       if (!result.ok) throw new Error(result.error || t("error"));
-      reload();
-      onRefresh();
       setSaved(true);
     } catch (e) {
       setError(message(e));
@@ -176,16 +182,6 @@ export function Settings({
               >
                 <option value="en">English</option>
                 <option value="it">Italiano</option>
-              </select>
-            </label>
-            <label>
-              {t("theme")}
-              <select value={theme} onChange={(e) => onTheme(e.target.value)}>
-                {(["light", "dark", "system"] as const).map((k) => (
-                  <option value={k} key={k}>
-                    {t(k)}
-                  </option>
-                ))}
               </select>
             </label>
           </div>
@@ -384,7 +380,7 @@ export function Settings({
             heading={false}
           />
         ) : tab === "folders" ? (
-          <Folders key={restarts} onChanged={reload} />
+          <Folders key={restarts} />
         ) : tab === "composio" ? (
           <Composio />
         ) : tab === "state" ? (
@@ -410,13 +406,7 @@ export function Settings({
             ? `${t("restartHelp")} (${data.restart})`
             : t("restartHelp")}
         </p>
-        <RestartControl
-          onRestart={() => {
-            setRestarts((n) => n + 1);
-            onRefresh();
-            reload();
-          }}
-        />
+        <RestartControl />
       </div>
     </>
   );

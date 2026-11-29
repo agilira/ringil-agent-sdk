@@ -280,5 +280,11 @@
   "workdirFixedFlag": "Ringil was started with --workspace, which wins over the settings.",
   "workdirType": "Write the path",
   "workdirMissing": "The folder chosen is not there:",
-  "workdirMissingHelp": "For now the files go to the default one. Plug it back and restart Ringil, or choose another."
+  "workdirMissingHelp": "For now the files go to the default one. Plug it back and restart Ringil, or choose another.",
+  "notifications": "Notifications",
+  "noNotifications": "Nothing to tell.",
+  "notice_workdir_missing": "The folder chosen for the files is not there; for now the files go to the default one:",
+  "notice_restart": "A change to the settings is in force from the next restart.",
+  "openFolders": "Open Folders",
+  "notice_workdir_back": "The folder chosen is back: restart to use it again."
 }

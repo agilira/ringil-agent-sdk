@@ -78,12 +78,11 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
 test("accessible screens, project handoff and automation", async ({ page }) => {
   await signin(page);
   for (const theme of ["Light", "Dark"]) {
-    await page.getByRole("button", { name: "Settings", exact: true }).click();
-    await page.getByRole("button", { name: "Appearance", exact: true }).click();
+    // the theme is the pill at the foot of the sidebar
     await page
-      .getByRole("combobox", { name: "Theme", exact: true })
-      .selectOption(theme.toLowerCase());
-    await page.getByRole("button", { name: "Back", exact: true }).click();
+      .getByRole("group", { name: "Theme", exact: true })
+      .getByRole("button", { name: theme, exact: true })
+      .click();
     for (const screen of [
       "Connections",
       "Automations",

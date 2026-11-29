@@ -25,6 +25,8 @@ export async function response(path: string, init: RequestInit = {}) {
   }
   return r;
 }
+// settingsChanged is the window's event when a setting is saved.
+export const settingsChanged = "ringil:settings";
 export async function api<T = void>(
   path: string,
   method = "GET",
@@ -42,6 +44,14 @@ export async function api<T = void>(
         }),
   });
   const text = await r.text();
+  if (
+    typeof window !== "undefined" &&
+    method !== "GET" &&
+    path.startsWith("/v1/settings") &&
+    !path.endsWith("/pick")
+  ) {
+    window.dispatchEvent(new Event(settingsChanged));
+  }
   return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }
 export const enc = encodeURIComponent;

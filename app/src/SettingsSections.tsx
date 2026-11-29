@@ -134,7 +134,7 @@ type Workdir = {
 // the system's own dialog to choose another (or its path, where the
 // system has none) and back to the default. A change is taken at
 // Ringil's next start; the files made stay where they are.
-export function Folders({ onChanged }: { onChanged: () => void }) {
+export function Folders({ onChanged }: { onChanged?: () => void }) {
   const { t } = useI18n();
   const [w, setW] = useState<Workdir>();
   const [typed, setTyped] = useState("");
@@ -155,7 +155,7 @@ export function Folders({ onChanged }: { onChanged: () => void }) {
       setTyped("");
       setTyping(false);
       load();
-      onChanged(); // the restart it needs
+      onChanged?.(); // the restart it needs
     } catch (e) {
       setError(message(e));
     }

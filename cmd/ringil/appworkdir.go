@@ -197,12 +197,19 @@ func readyWorkdir(dir string) bool {
 	return isDir(dir) && marked(dir)
 }
 
+// missingWorkdir is the folder chosen that serve did not find at its
+// start, while it still is not there and no other is chosen; "" none.
+func (c *cli) missingWorkdir() string {
+	if m := c.workdirMissing; m != "" && c.conf().Serve.Workdir == m && !readyWorkdir(m) {
+		return m
+	}
+	return ""
+}
+
 // workdirNow is where serve works, and what the app may do about it.
 func (c *cli) workdirNow(octx *orpheus.Context) workdirIO {
 	out := workdirIO{Fixed: c.workdirFixed(octx)}
-	if m := c.workdirMissing; m != "" && c.conf().Serve.Workdir == m && !readyWorkdir(m) {
-		out.Missing = m // until it is back or another is chosen
-	}
+	out.Missing = c.missingWorkdir()
 	out.Dir, _ = c.cwd()
 	if out.Fixed == "" { // fixed, the file's folder is not the next start's
 		out.Set = c.conf().Serve.Workdir

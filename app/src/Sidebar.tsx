@@ -181,6 +181,7 @@ export function Sidebar({
   onDelete,
   onChanged,
   onError,
+  themePill,
 }: {
   screen: Page;
   onGo: (page: Page) => void;
@@ -195,6 +196,8 @@ export function Sidebar({
   onDelete: (id: string) => void;
   onChanged: () => void;
   onError: (why: string) => void;
+  // themePill is the theme's, at the foot beside Settings.
+  themePill: ReactNode;
 }) {
   const { t } = useI18n();
   const [recents, setRecents] = useState(true);
@@ -242,6 +245,7 @@ export function Sidebar({
             />
           ))}
         </nav>
+        <footer>{themePill}</footer>
       </aside>
     );
   const inChat = (id: string) => conversation === id && screen === "newChat";
@@ -314,6 +318,8 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
+        {/* beside the settings: the theme, changed seldom */}
+        {themePill}
       </footer>
     </aside>
   );

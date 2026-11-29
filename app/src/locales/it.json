@@ -280,5 +280,11 @@
   "workdirFixedFlag": "Ringil è stato avviato con --workspace, che vale sulle impostazioni.",
   "workdirType": "Scrivi il percorso",
   "workdirMissing": "La cartella scelta non si trova:",
-  "workdirMissingHelp": "Per ora i file vanno in quella predefinita. Ricollegala e riavvia Ringil, oppure scegline un'altra."
+  "workdirMissingHelp": "Per ora i file vanno in quella predefinita. Ricollegala e riavvia Ringil, oppure scegline un'altra.",
+  "notifications": "Notifiche",
+  "noNotifications": "Niente da segnalare.",
+  "notice_workdir_missing": "La cartella scelta per i file non si trova; per ora i file vanno in quella predefinita:",
+  "notice_restart": "Una modifica alle impostazioni vale dal prossimo riavvio.",
+  "openFolders": "Apri Cartelle",
+  "notice_workdir_back": "La cartella scelta è tornata: riavvia per usarla di nuovo."
 }

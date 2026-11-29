@@ -343,7 +343,7 @@ export function tabKeys(event: import("react").KeyboardEvent<HTMLDivElement>) {
   tabs[next]?.click();
 }
 
-export function RestartControl({ onRestart }: { onRestart: () => void }) {
+export function RestartControl({ onRestart }: { onRestart?: () => void }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -357,7 +357,7 @@ export function RestartControl({ onRestart }: { onRestart: () => void }) {
           try {
             await api("/v1/restart", "POST");
             await waitForServer(t("serverTimeout"));
-            onRestart();
+            onRestart?.();
           } catch (e) {
             setError(message(e));
           } finally {
