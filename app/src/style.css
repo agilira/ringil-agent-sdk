@@ -678,49 +678,130 @@ span.picker {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* An artifact: its title and where the file is, what to do with it
-   (open it, its folder; or download it), then the file itself. */
-.artifact-head {
+/* An artifact with its bar (reference 08 and 15): 44 px, preview/code
+   as two icons in a grey pill, the file's name and what it is, icons at
+   the right; the file under it edge to edge. */
+.artifact-view {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+.artifact-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 45px;
+  padding: 0 8px 0 12px;
+  border-bottom: 1px solid var(--bar-line);
+  font-size: 14px;
   min-width: 0;
 }
-.artifact-head h1,
-.artifact-head h2 {
-  margin: 0;
+.artifact-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.artifact-path {
-  margin: 0.2rem 0 0;
-  font-size: 0.85rem;
-  overflow-wrap: anywhere;
+.artifact-file {
+  color: var(--text);
 }
-.artifact-actions {
+.artifact-what {
+  color: var(--step);
+}
+.bar-tools {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: 0.5rem;
-  margin-bottom: 1rem;
+  gap: 8px;
+}
+.bar-button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.bar-button:hover {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
+.bar-count {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 7px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
 }
 .segmented {
+  flex: none;
   display: inline-flex;
+  gap: 2px;
   padding: 2px;
-  border: 1px solid var(--line);
   border-radius: 8px;
+  background: var(--bubble);
 }
 .segmented button {
+  width: 28px;
+  height: 28px;
   min-height: 28px;
+  padding: 0;
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--muted);
+  color: var(--nav-muted);
 }
 .segmented button[aria-pressed="true"] {
-  background: var(--hover);
+  background: var(--bg);
   color: var(--text);
+  box-shadow: 0 1px 2px #0000001a;
+}
+.artifact-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.artifact-body > .markdown {
+  padding: 20px 24px;
+}
+/* the code of a file: no card of its own, its Copy is in the bar (the
+   code in a document shown keeps its own) */
+.artifact-code {
+  padding: 8px 4px;
+}
+.artifact-code .code-block {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+.artifact-code .code-head {
+  display: none;
+}
+.artifact-note {
+  margin: 0;
+  padding: 12px 16px;
 }
 .artifact-frame {
+  display: block;
   width: 100%;
-  height: min(70vh, 720px);
-  border: 1px solid var(--line);
-  border-radius: 8px;
+  height: 100%;
+  border: 0;
   background: #fff;
 }
 .artifact-image {
@@ -974,9 +1055,10 @@ span.picker {
   border: 0;
   background: transparent;
   padding: 0;
-  min-height: 21px;
+  min-height: 26px;
   gap: 6px;
-  font-size: 15px;
+  font-size: 16px;
+  letter-spacing: 0.01em;
   font-weight: 400;
   color: var(--step);
   white-space: normal;
@@ -1052,15 +1134,18 @@ span.picker {
 .answer .turn-actions {
   margin-top: 6px;
 }
+/* Reading text: 16 px on 26 (1.625, as ChatGPT), a hair of tracking.
+   Measured side by side on a long answer: 15 on 21 was cramped. */
 .markdown {
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 26px;
+  letter-spacing: 0.01em;
 }
 .markdown > :first-child {
   margin-top: 0;
 }
 .markdown p {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   line-height: inherit;
 }
 .markdown > :last-child {
@@ -1072,18 +1157,18 @@ span.picker {
 .turn .markdown h2,
 .turn .markdown h3,
 .turn .markdown h4 {
-  font-size: 15px;
-  line-height: 21px;
+  font-size: 16px;
+  line-height: 26px;
   font-weight: 600;
-  margin: 18px 0 8px;
+  margin: 24px 0 8px;
 }
 .markdown ul,
 .markdown ol {
-  margin: 0 0 14px;
+  margin: 0 0 16px;
   padding-left: 34px;
 }
 .markdown li + li {
-  margin-top: 4px;
+  margin-top: 6px;
 }
 .markdown :not(pre) > code {
   background: var(--bubble);
@@ -1246,7 +1331,7 @@ span.picker {
   max-height: 220px;
   background: transparent;
   padding: 6px 0;
-  font-size: 15px;
+  font-size: 16px;
   line-height: 20px;
 }
 .chat.home .composer textarea {
@@ -1323,23 +1408,22 @@ span.picker {
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+/* The panel beside the chat: half the main area (reference 08). */
 .artifacts {
-  width: 39%;
-  min-width: 300px;
-  border-left: 1px solid var(--line);
-  padding: 1.4rem;
-  background: var(--surface);
-  overflow: auto;
-}
-.artifacts header {
+  width: 50%;
+  min-width: 320px;
+  border-left: 1px solid var(--frame-line);
+  background: var(--bg);
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
+  flex-direction: column;
+  min-height: 0;
 }
-.artifacts h2 {
-  font-size: 1.1rem;
+/* On the Artifacts page: the same view in a framed box. */
+.artifact-page {
+  height: min(72vh, 760px);
+  border: 1px solid var(--soft-line);
+  border-radius: 12px;
+  overflow: hidden;
 }
 .page {
   max-width: 1200px;

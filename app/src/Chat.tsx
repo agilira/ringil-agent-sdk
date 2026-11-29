@@ -59,6 +59,7 @@ export function Chat({
   onCreated,
   onRefresh,
   onSetUpVoice,
+  onArtifacts,
   initialMessage,
   initialRun,
   profileOf,
@@ -73,6 +74,8 @@ export function Chat({
   // onSetUpVoice opens the voice's settings, for the mic and voice mode
   // when no voice is set up.
   onSetUpVoice: () => void;
+  // onArtifacts opens the Artifacts page.
+  onArtifacts: () => void;
   initialMessage?: Message;
   // initialRun is the first run of a conversation just made: followed at
   // once, even when it has already ended (a key missing fails at once).
@@ -876,6 +879,8 @@ export function Chat({
             <ArtifactPanel
               a={a}
               open={arts.open}
+              count={arts.artifacts.length}
+              onArtifacts={onArtifacts}
               onClose={() => {
                 setShown("");
                 input.current?.focus(); // back to the message being written

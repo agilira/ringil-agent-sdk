@@ -1,8 +1,19 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, enc, message, response } from "./api";
-import { XIcon } from "./icons";
+import {
+  XIcon,
+  LayersIcon,
+  EyeIcon,
+  CodeIcon,
+  FolderOpenIcon,
+  ExternalLinkIcon,
+  DownloadIcon,
+  MessageIcon,
+  CopyIcon,
+  CheckIcon,
+} from "./icons";
 import { KindTile, categoryOf, kindLine } from "./category";
-import { useI18n } from "./i18n";
+import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
 import { Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
 import type { PathSetter } from "./state";
@@ -41,50 +52,97 @@ export function ArtifactCard({
   );
 }
 
-// ArtifactPanel is an artifact beside the chat; Esc or × closes it.
+// ArtifactPanel is an artifact beside the chat, half of it (reference
+// 08): its bar on top, the file under it edge to edge. Esc or × closes
+// it; the bar's last but one goes to the Artifacts page, with how many
+// the conversation has.
 export function ArtifactPanel({
   a,
   open,
+  count,
   onClose,
   onForget,
+  onArtifacts,
 }: {
   a: Artifact;
   open: boolean;
+  count: number;
   onClose: () => void;
   onForget: () => void;
+  onArtifacts: () => void;
 }) {
   const { t } = useI18n();
+  // the panel takes the focus when an artifact opens in it (over the chat
+  // on a narrow screen): once, not when the file changes under a run
+  // (the person may be writing)
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    panel.current?.querySelector<HTMLElement>(".bar-close")?.focus();
+  }, [a.id]);
   return (
     <aside
+      ref={panel}
       className="artifacts"
       aria-label={a.title}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
       }}
     >
-      <header>
-        <div className="artifact-head">
-          <h2>{a.title}</h2>
-          <p className="muted artifact-path">{a.path}</p>
-        </div>
-        {/* the panel takes the focus when it opens (over the chat on a
-            narrow screen); Esc closes it */}
-        <button
-          className="icon"
-          autoFocus
-          onClick={onClose}
-          aria-label={t("close")}
-        >
-          <XIcon />
-        </button>
-      </header>
-      <ArtifactBody
+      <ArtifactView
         key={a.id + a.updated}
         a={a}
         open={open}
         onForget={onForget}
+        extra={
+          <>
+            <BarButton
+              label={`${t("artifacts")}: ${count}`}
+              onClick={onArtifacts}
+            >
+              <LayersIcon size={16} />
+              {count > 0 && (
+                <span className="bar-count" aria-hidden="true">
+                  {count}
+                </span>
+              )}
+            </BarButton>
+            <BarButton
+              label={t("close")}
+              onClick={onClose}
+              className="bar-close"
+            >
+              <XIcon size={16} />
+            </BarButton>
+          </>
+        }
       />
     </aside>
+  );
+}
+
+// BarButton is an icon of an artifact's bar: its name is for screen
+// readers and the tooltip.
+function BarButton({
+  label,
+  onClick,
+  className = "",
+  children,
+}: {
+  label: string;
+  onClick: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      className={"bar-button " + className}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }
 
@@ -130,24 +188,27 @@ export function ArtifactsPage({
     return (
       <>
         <div className="page-header">
-          <div className="artifact-head">
-            <h1>{shown.title}</h1>
-            <p className="muted artifact-path">{shown.path}</p>
-          </div>
-          <button onClick={() => onChat(shown.scope)}>{t("openChat")}</button>
+          <h1>{shown.title}</h1>
         </div>
-        <div className="surface artifact-page">
-          <ArtifactBody
+        <div className="artifact-page">
+          <ArtifactView
             key={shown.id + shown.updated}
             a={shown}
             open={list.open}
             onForget={() => {
-              setList((l) => ({
-                ...l,
-                artifacts: l.artifacts.filter((x) => x.id !== shown.id),
-              }));
+              const rest = list.artifacts.filter((x) => x.id !== shown.id);
+              setList({ ...list, artifacts: rest });
+              onList(rest);
               onPath([], { replace: true });
             }}
+            extra={
+              <BarButton
+                label={t("openChat")}
+                onClick={() => onChat(shown.scope)}
+              >
+                <MessageIcon size={16} />
+              </BarButton>
+            }
           />
         </div>
       </>
@@ -182,81 +243,152 @@ export function ArtifactsPage({
   );
 }
 
-// ArtifactBody is what to do with an artifact (open it, show its folder,
-// or download it) and the file shown: as itself, or its code.
-function ArtifactBody({
+// ArtifactView is an artifact with its bar (reference 08 and 15): at the
+// left preview or code, the file's name and what it is; at the right
+// icons only, its folder and open it (on one's own computer) or download
+// it (in a container), then what the place adds (extra). The file
+// under it, edge to edge; its full path in the name's tooltip.
+function ArtifactView({
   a,
   open,
   onForget,
+  extra,
 }: {
   a: Artifact;
   open: boolean;
   onForget: () => void;
+  extra?: ReactNode;
 }) {
   const { t } = useI18n();
   const [error, setError] = useState("");
   const [code, setCode] = useState(false);
+  // text is the file's, once read: Copy in the bar while its code is shown
+  const [text, setText] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   function ask(folder: boolean) {
     setError("");
     api(`/v1/artifacts/${enc(a.id)}/open`, "POST", { folder }).catch((e) =>
       setError(message(e)),
     );
   }
-  // a file gone: say so, and take it off the list (nothing else is lost)
-  if (a.state === "missing")
-    return (
-      <>
-        <p className="muted">{t("artifactGone")}</p>
-        <ErrorBox error={error} />
-        <button
-          onClick={() =>
-            api(`/v1/artifacts/${enc(a.id)}`, "DELETE")
-              .then(onForget)
-              .catch((e) => setError(message(e)))
-          }
-        >
-          {t("removeFromList")}
-        </button>
-      </>
-    );
+  const missing = a.state === "missing";
   return (
-    <>
-      {a.state === "changed" && <p className="muted">{t("artifactChanged")}</p>}
-      <div className="artifact-actions">
-        {previewed.has(a.kind) && (
+    <div className="artifact-view">
+      <div className="artifact-bar">
+        {previewed.has(a.kind) && !missing && (
           <div className="segmented" role="group" aria-label={t("view")}>
-            <button aria-pressed={!code} onClick={() => setCode(false)}>
-              {t("preview")}
+            <button
+              aria-pressed={!code}
+              aria-label={t("preview")}
+              title={t("preview")}
+              onClick={() => setCode(false)}
+            >
+              <EyeIcon size={16} />
             </button>
-            <button aria-pressed={code} onClick={() => setCode(true)}>
-              {t("code")}
+            <button
+              aria-pressed={code}
+              aria-label={t("code")}
+              title={t("code")}
+              onClick={() => setCode(true)}
+            >
+              <CodeIcon size={16} />
             </button>
           </div>
         )}
-        <div className="spacer" />
-        {open ? (
-          <>
-            <button onClick={() => ask(true)}>{t("showInFolder")}</button>
-            <button className="primary" onClick={() => ask(false)}>
-              {t("open")}
-            </button>
-          </>
-        ) : (
-          <a className="button primary" href={content(a) + "?download"}>
-            {t("download")}
-          </a>
-        )}
+        <span className="artifact-name" title={a.path}>
+          <span className="artifact-file">{fileName(a.path)}</span>
+          <span className="artifact-what">
+            {" "}
+            · {t(("cat_" + categoryOf(a)) as Key)}
+          </span>
+        </span>
+        <span className="bar-tools">
+          {(code || !previewed.has(a.kind)) && text !== null && (
+            <BarButton
+              label={t(copied ? "copied" : "copy")}
+              onClick={() =>
+                navigator.clipboard
+                  .writeText(text)
+                  .then(() => {
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1500);
+                  })
+                  .catch((e) => setError(message(e)))
+              }
+            >
+              {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+            </BarButton>
+          )}
+          {!missing &&
+            (open ? (
+              <>
+                <BarButton label={t("showInFolder")} onClick={() => ask(true)}>
+                  <FolderOpenIcon size={16} />
+                </BarButton>
+                <BarButton label={t("open")} onClick={() => ask(false)}>
+                  <ExternalLinkIcon size={16} />
+                </BarButton>
+              </>
+            ) : (
+              <a
+                className="bar-button"
+                href={content(a) + "?download"}
+                aria-label={t("download")}
+                title={t("download")}
+              >
+                <DownloadIcon size={16} />
+              </a>
+            ))}
+          {extra}
+        </span>
       </div>
       <ErrorBox error={error} />
-      <Preview a={a} code={code} />
-    </>
+      <div className="artifact-body">
+        {missing ? (
+          // a file gone: say so, and take it off the list (nothing else is lost)
+          <div className="artifact-note">
+            <p className="muted">{t("artifactGone")}</p>
+            <button
+              onClick={() =>
+                api(`/v1/artifacts/${enc(a.id)}`, "DELETE")
+                  .then(onForget)
+                  .catch((e) => setError(message(e)))
+              }
+            >
+              {t("removeFromList")}
+            </button>
+          </div>
+        ) : (
+          <>
+            {a.state === "changed" && (
+              <p className="muted artifact-note">{t("artifactChanged")}</p>
+            )}
+            <Preview a={a} code={code} onText={setText} />
+          </>
+        )}
+      </div>
+    </div>
   );
+}
+
+// fileName is a path's last part, on any system.
+function fileName(path: string) {
+  return path.split(/[\\/]/).pop() || path;
 }
 
 // Preview shows the file: a page in a sandbox of no origin, an image or
 // a PDF as itself, Markdown, Mermaid and SVG drawn, any other text as
 // code; with code, the text of what is drawn.
-function Preview({ a, code }: { a: Artifact; code: boolean }) {
+function Preview({
+  a,
+  code,
+  onText,
+}: {
+  a: Artifact;
+  code: boolean;
+  // onText hands the text read to the view (its Copy)
+  onText: (text: string) => void;
+}) {
   const { t } = useI18n();
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -269,21 +401,31 @@ function Preview({ a, code }: { a: Artifact; code: boolean }) {
     const abort = new AbortController();
     response(content(a), { signal: abort.signal })
       .then((r) => r.text())
-      .then(setText)
+      .then((x) => {
+        setText(x);
+        onText(x);
+      })
       .catch((e) => {
         if (!abort.signal.aborted) setError(message(e));
       });
     return () => abort.abort();
   }, [a.id, textual]);
-  if (error) return <ErrorBox error={error} />;
+  if (error)
+    return (
+      <div className="artifact-note">
+        <ErrorBox error={error} />
+      </div>
+    );
   if (a.kind === "image")
     return <img className="artifact-image" src={content(a)} alt={a.title} />;
   if (a.kind === "pdf")
     return (
       <iframe className="artifact-frame" src={content(a)} title={a.title} />
     );
-  if (a.kind === "file") return <p className="muted">{t("noPreview")}</p>;
-  if (large) return <p className="muted">{t("tooLargeToShow")}</p>;
+  if (a.kind === "file")
+    return <p className="muted artifact-note">{t("noPreview")}</p>;
+  if (large)
+    return <p className="muted artifact-note">{t("tooLargeToShow")}</p>;
   if (a.kind === "html" && !code)
     return (
       <iframe
@@ -293,9 +435,14 @@ function Preview({ a, code }: { a: Artifact; code: boolean }) {
         title={a.title}
       />
     );
-  if (text === null) return <p className="muted">{t("loading")}</p>;
+  if (text === null)
+    return <p className="muted artifact-note">{t("loading")}</p>;
   if (code || !previewed.has(a.kind))
-    return <Markdown text={fenced(text, a.language || codeLanguage(a.kind))} />;
+    return (
+      <div className="artifact-code">
+        <Markdown text={fenced(text, a.language || codeLanguage(a.kind))} />
+      </div>
+    );
   if (a.kind === "markdown") return <Markdown text={text} />;
   if (a.kind === "mermaid") return <Mermaid text={text} />;
   return (

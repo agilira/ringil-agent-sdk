@@ -522,6 +522,7 @@ export function App() {
                     setConversation(id);
                   }}
                   onRefresh={refresh}
+                  onArtifacts={() => go("artifacts")}
                   onSetUpVoice={() => {
                     setBack(screen);
                     setSettingsTab("voice");

@@ -34,6 +34,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/a2a"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
 	"github.com/agilira/ringil-agent-sdk/metrics"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -55,6 +56,11 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 	}
 	defer closeQuietly(l) // a start that fails after it leaves no port taken; Serve closes it too
 	c.serveBoard()
+	work, err := c.serveWork(ctx)
+	if err != nil {
+		return err
+	}
+	c.cwd = func() (string, error) { return work, nil }
 	srv, where, err := c.newServer(ctx)
 	if err != nil {
 		return err
@@ -80,8 +86,79 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 	if c.inContainer() {
 		c.note("  * in a container: listening on every interface of its network, answering the loopback and the host (" + c.peersText() + ") only")
 	}
+	c.note("working in " + work)
 	c.appLink(ctx, srv, l.Addr().String())
 	return srv.Serve(run, l)
+}
+
+// serveWork is where serve works: the first --workspace when given on the
+// command line, else workspace().
+func (c *cli) serveWork(ctx *orpheus.Context) (string, error) {
+	if ws := ctx.GetFlagStringSlice("workspace"); len(ws) > 0 {
+		dir, err := filepath.Abs(ws[0])
+		if err != nil {
+			return "", errors.Wrap(err, ErrUsage, "cannot read --workspace "+ws[0])
+		}
+		return dir, c.notOwn(dir, "--workspace")
+	}
+	return c.workspace()
+}
+
+// workspace is where serve's chats work and leave their files, made when
+// missing, so an install and every update find it and keep it:
+// serve.workdir, else Ringil in the user's Documents (the files people
+// open and send, never in the program's or the agent's own places). In a
+// container, the directory serve started in, which the container mounts.
+func (c *cli) workspace() (string, error) {
+	set := c.conf().Serve.Workdir
+	if c.inContainer() {
+		if set != "" {
+			c.note("  * in a container serve works in the directory it started in: serve.workdir is not used")
+		}
+		return c.cwd()
+	}
+	dir, what, err := c.workdir(set)
+	if err != nil {
+		return "", err
+	}
+	if err := c.notOwn(dir, what); err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", errors.Wrap(err, ErrUsage, "cannot make serve's working directory "+dir)
+	}
+	return dir, nil
+}
+
+// workdir is the working directory asked (serve.workdir) or Ringil in
+// the user's Documents, and how to name it in an error.
+func (c *cli) workdir(set string) (dir, what string, err error) {
+	if set != "" {
+		return set, "serve.workdir", nil
+	}
+	docs, err := c.documents()
+	if err != nil {
+		return "", "", errors.Wrap(err, ErrUsage, "no Documents folder for serve's work: set serve.workdir")
+	}
+	dir = filepath.Join(docs, "Ringil")
+	return dir, "serve's working directory " + dir, nil
+}
+
+// notOwn: dir neither holds nor is inside ringil's own directories, its
+// configuration and its data, by their real paths (a link into them is
+// no way round).
+func (c *cli) notOwn(dir, what string) error {
+	own := c.ownDirs()
+	if data, err := c.dataDir(); err == nil {
+		own = append(own, data)
+	}
+	for _, o := range own {
+		d, r := resolved(dir), resolved(o)
+		if dirs.Within(d, r) || dirs.Within(r, d) {
+			return errors.New(ErrUsage, what+" cannot hold or be inside ringil's own directory "+o+": set serve.workdir elsewhere")
+		}
+	}
+	return nil
 }
 
 // startBackground starts what works beside the API: the triggers (unless
@@ -251,7 +328,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 func (c *cli) forRun() *cli {
 	return &cli{in: strings.NewReader(""), out: io.Discard, errOut: io.Discard, log: c.log, getenv: c.getenv,
 		newProvider: c.newProvider, newAnthropic: c.newAnthropic, turnContext: c.turnContext, configDir: c.configDir, dataDir: c.dataDir, newEmbedder: c.newEmbedder,
-		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, server: c.server, remote: c.remote, shared: true, events: c.events,
+		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
 		traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife,

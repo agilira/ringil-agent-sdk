@@ -40,7 +40,7 @@ writeFileSync(
 );
 writeFileSync(
   join(state, "config", "ringil", "ringil.yaml"),
-  `models: [nvidia:nvidia/nemotron-3.5-lightning-30b-a3b]\ninstructions: instructions.md\nmax_turns: 8\nserve:\n  listen: 127.0.0.1:18765\n  app: ${join(root, "app", "dist")}\n`,
+  `models: [nvidia:nvidia/nemotron-3.5-lightning-30b-a3b]\ninstructions: instructions.md\nmax_turns: 8\nserve:\n  listen: 127.0.0.1:18765\n  app: ${JSON.stringify(join(root, "app", "dist"))}\n  workdir: ${JSON.stringify(join(state, "work"))}\n`,
 );
 writeFileSync(join(root, "app", ".e2e-state"), state, { mode: 0o600 });
 const proc = spawn(join(state, "ringil"), ["serve", "--no-browser"], {

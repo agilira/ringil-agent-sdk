@@ -134,3 +134,53 @@ func TestMkdirAllIsPrivate(t *testing.T) {
 		}
 	}
 }
+
+// The Documents folder of XDG: from $HOME or absolute, in its own
+// language; the home itself, a relative one or no file mean ~/Documents.
+func TestXDGDocuments(t *testing.T) {
+	home := t.TempDir()
+	file := filepath.Join(home, "user-dirs.dirs")
+	for content, want := range map[string]string{
+		"# xdg\nXDG_DESKTOP_DIR=\"$HOME/Scrivania\"\nXDG_DOCUMENTS_DIR=\"$HOME/Documenti\"\n": filepath.Join(home, "Documenti"),
+		"XDG_DOCUMENTS_DIR=\"" + filepath.Join(home, "elsewhere") + "\"\n":                    filepath.Join(home, "elsewhere"),
+		"XDG_DOCUMENTS_DIR=\"$HOME/\"\n":                                                      filepath.Join(home, "Documents"),
+		"XDG_DOCUMENTS_DIR=\"docs\"\n":                                                        filepath.Join(home, "Documents"),
+		"nothing here\n":                                                                      filepath.Join(home, "Documents"),
+	} {
+		if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := xdgDocuments(file, home); got != want {
+			t.Errorf("%q: %q, want %q", content, got, want)
+		}
+	}
+	if got := xdgDocuments(filepath.Join(home, "none"), home); got != filepath.Join(home, "Documents") {
+		t.Errorf("no file: %q", got)
+	}
+	if d, err := Documents(); err != nil || !filepath.IsAbs(d) {
+		t.Fatalf("Documents: %q %v", d, err)
+	}
+}
+
+// A line of user-dirs.dirs as a shell reads it: ${HOME} too, the text
+// between the quotes only, $HOMEfoo is no folder of the home, the last
+// one set wins.
+func TestXDGDocumentsLines(t *testing.T) {
+	home := t.TempDir()
+	file := filepath.Join(home, "user-dirs.dirs")
+	cases := []struct{ content, want string }{
+		{"XDG_DOCUMENTS_DIR=\"${HOME}/Docs\"\n", filepath.Join(home, "Docs")},
+		{"XDG_DOCUMENTS_DIR=\"$HOME/Docs\" # mine\n", filepath.Join(home, "Docs")},
+		{"XDG_DOCUMENTS_DIR=\"$HOMEfoo\"\n", filepath.Join(home, "Documents")},
+		{"XDG_DOCUMENTS_DIR=\"$HOME/A\"\nXDG_DOCUMENTS_DIR=\"$HOME/B\"\n", filepath.Join(home, "B")},
+		{"XDG_DOCUMENTS_DIR=\"$HOME/open\n", filepath.Join(home, "Documents")},
+	}
+	for _, c := range cases {
+		if err := os.WriteFile(file, []byte(c.content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := xdgDocuments(file, home); got != c.want {
+			t.Errorf("%q: %q, want %q", c.content, got, c.want)
+		}
+	}
+}

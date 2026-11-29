@@ -293,6 +293,12 @@ FEATURES
     no-cache, so an update is seen at the next load (a browser kept the old
     page by its own guess); files the build named by their content
     (assets/name-hash.ext) are kept for good.
+  - ringil serve works in its own folder, Ringil in the user's Documents
+    (dirs.Documents: Windows' known folder, macOS ~/Documents, XDG's
+    user-dirs.dirs in its own language), made when missing so an install
+    and every update keep it; serve.workdir moves it (absolute, never in
+    ringil's own directory). In a container, the directory serve started
+    in. The chats' files go there unless the person names another place.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

@@ -32,6 +32,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/delegate"
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/later"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/metrics"
@@ -137,6 +138,9 @@ type cli struct {
 	// replace them.
 	cwd  func() (string, error)
 	home func() (string, error)
+	// documents is the user's Documents folder (serve works in Ringil
+	// there).
+	documents func() (string, error)
 	// scanner reads the terminal; see readLine.
 	scanner *bufio.Scanner
 	scanErr error
@@ -270,6 +274,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		newSandbox:  sandbox.New,
 		cwd:         os.Getwd,
 		home:        os.UserHomeDir,
+		documents:   dirs.Documents,
 		traces:      &tracing{},
 		traceWarned: &atomic.Bool{},
 	}

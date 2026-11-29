@@ -192,6 +192,10 @@ type serveConfig struct {
 	// Peers are the networks (CIDR) serve answers in a container besides
 	// the loopback; default the container's gateway, which is the host.
 	Peers []string `argus:"peers"`
+	// Workdir is where serve's chats work and leave their files, an
+	// absolute path; default Ringil in the user's Documents. Created when
+	// missing. In a container, the directory serve started in.
+	Workdir string `argus:"workdir"`
 }
 
 // slackConfig is who the Slack app talks with, by member ID (U…); its
@@ -368,6 +372,8 @@ func (s serveConfig) check() error {
 		return errors.New(ErrUsage, "serve.max_runs cannot be negative")
 	case s.NoTriggers && s.Webhooks != "":
 		return errors.New(ErrUsage, "serve.webhooks sets off triggers: it does not go with serve.no_triggers")
+	case s.Workdir != "" && !filepath.IsAbs(s.Workdir):
+		return errors.New(ErrUsage, "serve.workdir is an absolute path")
 	}
 	_, err := newAfter(s.newAfter())
 	return err
