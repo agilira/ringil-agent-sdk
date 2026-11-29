@@ -126,6 +126,7 @@ type Workdir = {
   default?: string;
   set?: string;
   pick?: boolean;
+  missing?: string;
   fixed?: "container" | "flag";
 };
 
@@ -189,7 +190,14 @@ export function Folders({ onChanged }: { onChanged: () => void }) {
       <p className="folder-path" title={w.dir}>
         {w.dir}
       </p>
-      {!w.fixed && next !== w.dir && (
+      {w.missing && (
+        <p className="folder-missing" role="status">
+          {t("workdirMissing")} <span className="folder-path">{w.missing}</span>
+          {". "}
+          {t("workdirMissingHelp")}
+        </p>
+      )}
+      {!w.fixed && !w.missing && next !== w.dir && (
         <p className="muted">
           {t("workdirNext")} <span className="folder-path">{next}</span>
         </p>

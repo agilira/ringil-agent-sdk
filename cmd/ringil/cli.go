@@ -145,6 +145,9 @@ type cli struct {
 	// canPick says whether the system has one. Tests replace them.
 	pickFolder func(ctx context.Context, start, title string) (string, error)
 	canPick    func() bool
+	// workdirMissing is the folder chosen for the chats' files when serve
+	// found it not there at its start, and works in the default instead.
+	workdirMissing string
 	// picking: one folder dialog at a time.
 	picking sync.Mutex
 	// scanner reads the terminal; see readLine.

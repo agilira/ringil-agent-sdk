@@ -25,6 +25,9 @@ type workdirIO struct {
 	Set string `json:"set,omitzero"`
 	// Pick: the system has a folder dialog serve can show.
 	Pick bool `json:"pick,omitzero"`
+	// Missing is the folder chosen, not there at serve's start: serve works
+	// in the default until it is back (at the next start).
+	Missing string `json:"missing,omitzero"`
 	// Fixed says why the app cannot change it: "container" (the mounts
 	// decide) or "flag" (--workspace given to ringil serve).
 	Fixed string `json:"fixed,omitzero"`
@@ -32,7 +35,7 @@ type workdirIO struct {
 
 // The working folder's API, mounted with the settings:
 //
-//	GET  /v1/settings/workdir        {"dir","default"?,"set"?,"pick"?,"fixed"?} where the chats work and leave their files
+//	GET  /v1/settings/workdir        {"dir","default"?,"set"?,"missing"?,"pick"?,"fixed"?} where the chats work and leave their files; missing: the folder set, not there at serve's start (it works in the default)
 //	PUT  /v1/settings/workdir        {"dir"} keep it in ringil.yaml (serve.workdir), "" for the default; in force at serve's next start
 //	POST /v1/settings/workdir/pick   {"dir"} the system's folder dialog on the person's computer: the folder chosen, "" if closed
 func (c *cli) mountWorkdir(octx *orpheus.Context, srv interface {
@@ -143,21 +146,63 @@ func usableFolder(dir string) error {
 	if dir == "" {
 		return nil
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return errors.Wrap(err, ErrUsage, "the folder cannot be made: "+dir)
+	// only the folder itself is made, in a folder there: a path on a drive
+	// not plugged in would make its whole chain on the main disk
+	if !isDir(dir) {
+		if parent := filepath.Dir(dir); !isDir(parent) {
+			return errors.New(ErrUsage, "the folder that would hold it is not there: "+parent)
+		}
+		if err := os.Mkdir(dir, 0o700); err != nil {
+			return errors.Wrap(err, ErrUsage, "the folder cannot be made: "+dir)
+		}
 	}
-	f, err := os.CreateTemp(dir, ".ringil-check-*")
-	if err != nil {
+	if err := markWorkdir(dir); err != nil { // and serve can write there
 		return errors.Wrap(err, ErrUsage, "the folder cannot be written in: "+dir)
 	}
-	name := f.Name()
-	_ = f.Close()
-	return os.Remove(name)
+	return nil
+}
+
+// workdirMarker marks the folder chosen for the chats' files as the one
+// chosen: a mount point left empty while its drive is not plugged in is
+// a folder there, but not this one.
+const workdirMarker = ".ringil-a"
+
+// markWorkdir puts the marker in dir, through a Root: a link at its name
+// never writes it elsewhere.
+func markWorkdir(dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.OpenFile(workdirMarker, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.WriteString("Ringil keeps the chats' files in this folder. Leave this file: without it Ringil takes the folder for missing (a drive not plugged in).\n")
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// marked: dir holds the marker, a file of its own (not a link).
+func marked(dir string) bool {
+	info, err := os.Lstat(filepath.Join(dir, workdirMarker))
+	return err == nil && info.Mode().IsRegular()
+}
+
+// readyWorkdir: dir is there on disk with its marker.
+func readyWorkdir(dir string) bool {
+	return isDir(dir) && marked(dir)
 }
 
 // workdirNow is where serve works, and what the app may do about it.
 func (c *cli) workdirNow(octx *orpheus.Context) workdirIO {
 	out := workdirIO{Fixed: c.workdirFixed(octx)}
+	if m := c.workdirMissing; m != "" && c.conf().Serve.Workdir == m && !readyWorkdir(m) {
+		out.Missing = m // until it is back or another is chosen
+	}
 	out.Dir, _ = c.cwd()
 	if out.Fixed == "" { // fixed, the file's folder is not the next start's
 		out.Set = c.conf().Serve.Workdir

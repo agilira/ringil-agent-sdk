@@ -317,6 +317,16 @@ FEATURES
     path written where there is none. GET/PUT /v1/settings/workdir keep
     serve.workdir in ringil.yaml, through pathsec and argus; in force at
     serve's next start; fixed in a container and with --workspace.
+    A folder chosen that is not there at serve's start (a drive not
+    plugged in, moved, deleted) is never made again in silence, where the
+    files would go unseen: serve works in the default for that start, the
+    app says so (missing), and the folder is taken again at the next start
+    that finds it. A folder written by hand is made only in a folder there.
+    The folder chosen holds .ringil-a, written when it is chosen (and in
+    the default): a drive's mount point left empty while the drive is not
+    plugged in is a folder there, but without it, so it is missing too.
+    The marker is written through a Root (never through a link) and is
+    only that: no folder is searched for or trusted by it.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

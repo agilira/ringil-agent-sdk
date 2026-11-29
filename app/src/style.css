@@ -42,6 +42,8 @@
   --composer-line: #d9d9d9;
   --bubble: #f3f3f3;
   --card-hover: #ececec;
+  --warn-bg: #fdf3dc;
+  --warn-text: #6b4a00;
   --soft-line: #ebebeb;
   --code-label: #6f6f7f;
   --step: #676767;
@@ -80,6 +82,8 @@
   --composer-line: #404040;
   --bubble: #242424;
   --card-hover: #2a2a2a;
+  --warn-bg: #3a2f14;
+  --warn-text: #f0d58c;
   --soft-line: #303030;
   --code-label: #9a9aa8;
   --step: #9a9a9a;
@@ -1883,4 +1887,10 @@ select {
 .folders .grow {
   flex: 1;
   min-width: 240px;
+}
+.folder-missing {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
 }

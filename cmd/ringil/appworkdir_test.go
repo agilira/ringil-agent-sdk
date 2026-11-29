@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -186,7 +187,9 @@ func TestWorkdirOnePickAtATime(t *testing.T) {
 
 // Fixed, the file's folder is not what the next start takes: not told.
 func TestWorkdirFixedHidesSet(t *testing.T) {
-	appAPIFlags(t, nil, "models: [openai:m]\nserve: {container: true, workdir: /srv/x}\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+	// an absolute path on every system, quoted for Windows' backslashes
+	set := strconv.Quote(filepath.Join(t.TempDir(), "x"))
+	appAPIFlags(t, nil, "models: [openai:m]\nserve: {container: true, workdir: "+set+"}\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
 		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"set"`) {
 			t.Fatalf("GET: %s", got)
 		}
@@ -202,6 +205,36 @@ func TestWorkdirNoSideEffectWithoutFile(t *testing.T) {
 		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusConflict)
 		if _, err := os.Stat(missing); !os.IsNotExist(err) {
 			t.Fatalf("folder made without a settings file: %v", err)
+		}
+	})
+}
+
+// A path whose holding folder is not there (a drive not plugged in) is
+// refused and makes nothing; the folder missing at start is no longer
+// told once another is chosen.
+func TestWorkdirMissingDriveAndNewChoice(t *testing.T) {
+	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		gone := filepath.Join(t.TempDir(), "usb", "Ringil")
+		body, _ := json.Marshal(map[string]string{"dir": gone})
+		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusBadRequest)
+		if _, err := os.Stat(filepath.Dir(gone)); err == nil {
+			t.Fatal("a missing drive's path was made on this disk")
+		}
+		h.c.workdirMissing = gone
+		h.c.settings.current.Load().Serve.Workdir = gone // as serve found it at its start
+		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); !strings.Contains(got, `"missing"`) {
+			t.Fatalf("not told missing: %s", got)
+		}
+		other := filepath.Join(t.TempDir(), "Altra")
+		body, _ = json.Marshal(map[string]string{"dir": other})
+		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusNoContent)
+		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"missing"`) {
+			t.Fatalf("still missing after another was chosen: %s", got)
+		}
+		h.c.settings.current.Load().Serve.Workdir = gone
+		plugBack(t, gone)
+		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"missing"`) {
+			t.Fatalf("still missing once plugged back: %s", got)
 		}
 	})
 }

@@ -57,6 +57,7 @@ export function Settings({
   const [provider, setProvider] = useState("");
   const [key, setKey] = useState("");
   const [restarting, setRestarting] = useState(false);
+  const [restarts, setRestarts] = useState(0);
   const [memories, setMemories] = useState<
     { id: string; content: string; created: string }[]
   >([]);
@@ -383,7 +384,7 @@ export function Settings({
             heading={false}
           />
         ) : tab === "folders" ? (
-          <Folders onChanged={reload} />
+          <Folders key={restarts} onChanged={reload} />
         ) : tab === "composio" ? (
           <Composio />
         ) : tab === "state" ? (
@@ -411,6 +412,7 @@ export function Settings({
         </p>
         <RestartControl
           onRestart={() => {
+            setRestarts((n) => n + 1);
             onRefresh();
             reload();
           }}

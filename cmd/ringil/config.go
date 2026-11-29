@@ -193,8 +193,9 @@ type serveConfig struct {
 	// the loopback; default the container's gateway, which is the host.
 	Peers []string `argus:"peers"`
 	// Workdir is where serve's chats work and leave their files, an
-	// absolute path; default Ringil in the user's Documents. Created when
-	// missing. In a container, the directory serve started in.
+	// absolute path chosen in the app; default Ringil in the user's
+	// Documents. When missing at start, serve works in the default until
+	// it is back. In a container, the directory serve started in.
 	Workdir string `argus:"workdir"`
 }
 

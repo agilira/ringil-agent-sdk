@@ -131,6 +131,10 @@ func (c *cli) workspace() (string, error) {
 		}
 		return c.cwd()
 	}
+	set, err := c.chosenWorkdir(set)
+	if err != nil {
+		return "", err
+	}
 	dir, what, err := c.workdir(set)
 	if err != nil {
 		return "", err
@@ -138,10 +142,55 @@ func (c *cli) workspace() (string, error) {
 	if err := c.notOwn(dir, what); err != nil {
 		return "", err
 	}
+	return dir, c.makeWorkdir(dir, set == "")
+}
+
+// makeWorkdir makes dir when missing; the default, always this install's,
+// is marked as the folder chosen.
+func (c *cli) makeWorkdir(dir string, isDefault bool) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot make serve's working directory "+dir)
+		return errors.Wrap(err, ErrUsage, "cannot make serve's working directory "+dir)
 	}
-	return dir, nil
+	if isDefault && !marked(dir) {
+		if err := markWorkdir(dir); err != nil {
+			c.note("  * cannot mark " + dir + ": " + describe(err))
+		}
+	}
+	return nil
+}
+
+// chosenWorkdir is set (serve.workdir) when serve may work there now: a
+// folder in ringil's own is a mistake in the file, there or not; one not
+// there (a drive not plugged in, moved, deleted) is never made again in
+// silence, where the files would go unseen (on the main disk under the
+// drive's path): "", the default for this start, and the app is told.
+func (c *cli) chosenWorkdir(set string) (string, error) {
+	c.workdirMissing = ""
+	if set == "" {
+		return "", nil
+	}
+	if err := c.notOwn(set, "serve.workdir"); err != nil {
+		return "", err
+	}
+	if !readyWorkdir(set) {
+		c.workdirMissing = set
+		why := "is not there"
+		switch info, err := os.Stat(set); {
+		case err == nil && !info.IsDir():
+			why = "is a file, not a folder"
+		case err == nil:
+			why = "has no " + workdirMarker + " (a drive not plugged in, its mount point left empty?)"
+		}
+		c.note("  * the folder chosen for the chats' files " + why + ": " + set + "; working in the default one until it is back")
+		return "", nil
+	}
+	return set, nil
+}
+
+// isDir: p is a folder there now.
+func isDir(p string) bool {
+	info, err := os.Stat(p)
+	return err == nil && info.IsDir()
 }
 
 // workdir is the working directory asked (serve.workdir) or Ringil in
@@ -152,7 +201,7 @@ func (c *cli) workdir(set string) (dir, what string, err error) {
 	}
 	docs, err := c.documents()
 	if err != nil {
-		return "", "", errors.Wrap(err, ErrUsage, "no Documents folder for serve's work: set serve.workdir")
+		return "", "", errors.Wrap(err, ErrUsage, "no Documents folder for serve's work: pass --workspace")
 	}
 	dir = filepath.Join(docs, "Ringil")
 	return dir, "serve's working directory " + dir, nil

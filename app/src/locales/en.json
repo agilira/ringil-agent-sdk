@@ -278,5 +278,7 @@
   "workdirPath": "The folder's path",
   "workdirFixedContainer": "In a container the folder is the one the container mounts.",
   "workdirFixedFlag": "Ringil was started with --workspace, which wins over the settings.",
-  "workdirType": "Write the path"
+  "workdirType": "Write the path",
+  "workdirMissing": "The folder chosen is not there:",
+  "workdirMissingHelp": "For now the files go to the default one. Plug it back and restart Ringil, or choose another."
 }

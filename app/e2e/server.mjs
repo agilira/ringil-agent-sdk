@@ -26,6 +26,7 @@ if (!key)
 const state = mkdtempSync(join(tmpdir(), "ringil-app-"));
 mkdirSync(join(state, "config", "ringil"), { recursive: true });
 mkdirSync(join(state, "work"));
+writeFileSync(join(state, "work", ".ringil-a"), "Ringil e2e\n");
 const result = spawnSync("go", ["build", "-o", join(state, "ringil"), "."], {
   cwd: join(root, "cmd/ringil"),
   stdio: ["ignore", "ignore", "pipe"],

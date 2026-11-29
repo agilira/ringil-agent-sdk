@@ -278,5 +278,7 @@
   "workdirPath": "Percorso della cartella",
   "workdirFixedContainer": "In un container la cartella è quella che il container monta.",
   "workdirFixedFlag": "Ringil è stato avviato con --workspace, che vale sulle impostazioni.",
-  "workdirType": "Scrivi il percorso"
+  "workdirType": "Scrivi il percorso",
+  "workdirMissing": "La cartella scelta non si trova:",
+  "workdirMissingHelp": "Per ora i file vanno in quella predefinita. Ricollegala e riavvia Ringil, oppure scegline un'altra."
 }
