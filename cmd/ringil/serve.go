@@ -37,6 +37,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
 	"github.com/agilira/ringil-agent-sdk/metrics"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -92,16 +93,29 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 }
 
 // serveWork is where serve works: the first --workspace when given on the
-// command line, else workspace().
+// command line (every one checked), else workspace().
 func (c *cli) serveWork(ctx *orpheus.Context) (string, error) {
-	if ws := ctx.GetFlagStringSlice("workspace"); len(ws) > 0 {
-		dir, err := filepath.Abs(ws[0])
-		if err != nil {
-			return "", errors.Wrap(err, ErrUsage, "cannot read --workspace "+ws[0])
-		}
-		return dir, c.notOwn(dir, "--workspace")
+	ws := ctx.GetFlagStringSlice("workspace")
+	if len(ws) == 0 {
+		return c.workspace()
 	}
-	return c.workspace()
+	var first string
+	for i, raw := range ws {
+		if err := gatePath("--workspace", raw); err != nil {
+			return "", err
+		}
+		dir, err := filepath.Abs(raw)
+		if err != nil {
+			return "", errors.Wrap(err, ErrUsage, "cannot read --workspace "+raw)
+		}
+		if err := c.notOwn(dir, "--workspace"); err != nil {
+			return "", err
+		}
+		if i == 0 {
+			first = dir
+		}
+	}
+	return first, nil
 }
 
 // workspace is where serve's chats work and leave their files, made when
@@ -153,7 +167,7 @@ func (c *cli) notOwn(dir, what string) error {
 		own = append(own, data)
 	}
 	for _, o := range own {
-		d, r := resolved(dir), resolved(o)
+		d, r := pathsec.Real(dir), pathsec.Real(o)
 		if dirs.Within(d, r) || dirs.Within(r, d) {
 			return errors.New(ErrUsage, what+" cannot hold or be inside ringil's own directory "+o+": set serve.workdir elsewhere")
 		}
@@ -201,7 +215,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 		return nil, "", err
 	}
 	profiles := c.profilesFor(ctx, c.conf())
-	app, err := appFiles(c.conf().Serve.App)
+	app, err := c.openApp(c.conf().Serve.App)
 	if err != nil {
 		return nil, "", err
 	}
@@ -475,16 +489,31 @@ func (c *cli) fileOpener() func(string, bool) error {
 	return openFile
 }
 
+func (c *cli) openApp(dir string) (fs.FS, error) {
+	app, root, err := appFiles(dir)
+	if root != nil {
+		c.addCloser(root.Close)
+	}
+	return app, err
+}
+
 // appFiles is the app's folder, when serve.app names one: it must hold
-// the app's index.html.
-func appFiles(dir string) (fs.FS, error) {
+// the app's index.html. The Root stays open until closed.
+func appFiles(dir string) (fs.FS, io.Closer, error) {
 	if dir == "" {
-		return nil, nil
+		return nil, nil, nil
 	}
-	if info, err := os.Stat(filepath.Join(dir, "index.html")); err != nil || !info.Mode().IsRegular() {
-		return nil, errors.New(ErrUsage, "serve.app: "+dir+" holds no index.html (the app's build)")
+	// through a Root, the check as the serving: a link in the app's
+	// folder never serves a file out of it. Open while serve runs.
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, nil, errors.Wrap(err, ErrUsage, "serve.app: cannot open "+dir)
 	}
-	return os.DirFS(dir), nil
+	if info, err := root.Stat("index.html"); err != nil || !info.Mode().IsRegular() {
+		_ = root.Close()
+		return nil, nil, errors.New(ErrUsage, "serve.app: "+dir+" holds no index.html of its own (the app's build)")
+	}
+	return root.FS(), root, nil
 }
 
 // voice is the app's speech to text and text to speech: the models of

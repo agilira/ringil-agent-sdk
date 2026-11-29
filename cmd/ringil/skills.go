@@ -19,6 +19,8 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/skills"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
@@ -173,7 +175,7 @@ func allowedPrefix(prefix, home string) bool {
 	if home == "" {
 		return true
 	}
-	if inside(home, prefix) {
+	if dirs.Within(home, prefix) {
 		return false // the home itself, or above it
 	}
 	rel, err := filepath.Rel(home, prefix)
@@ -199,8 +201,8 @@ func (c *cli) startMount(home, config string) (sandbox.Mount, bool) {
 	if err != nil || sandbox.Reserved(filepath.ToSlash(given)) {
 		return sandbox.Mount{}, false
 	}
-	cwd := resolved(given)
-	if cwd == home || (home != "" && inside(home, cwd)) || sandbox.Reserved(filepath.ToSlash(cwd)) || overlaps(config, cwd) {
+	cwd := pathsec.Real(given)
+	if cwd == home || (home != "" && dirs.Within(home, cwd)) || sandbox.Reserved(filepath.ToSlash(cwd)) || overlaps(config, cwd) {
 		return sandbox.Mount{}, false
 	}
 	return maskedMount(cwd)
@@ -211,28 +213,8 @@ func overlaps(config, dir string) bool {
 	if config == "" {
 		return false
 	}
-	config = resolved(config)
-	return inside(config, dir) || inside(dir, config)
-}
-
-// resolved is p with links resolved, as far as it exists: comparisons
-// must not depend on /tmp being /private/tmp (macOS) or on short names
-// (Windows).
-func resolved(p string) string {
-	if real, err := filepath.EvalSymlinks(p); err == nil {
-		return real
-	}
-	parent := filepath.Dir(p)
-	if parent == p {
-		return p
-	}
-	return filepath.Join(resolved(parent), filepath.Base(p))
-}
-
-// inside reports whether p is dir or below it.
-func inside(p, dir string) bool {
-	rel, err := filepath.Rel(dir, p)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+	config = pathsec.Real(config)
+	return dirs.Within(config, dir) || dirs.Within(dir, config)
 }
 
 // pythonVersion is the directory name of the python3 that scripts run

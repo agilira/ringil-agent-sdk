@@ -21,6 +21,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
 // Write error codes the model may see.
@@ -219,7 +220,7 @@ func (w *workspace) target(ctx context.Context, path string, create bool) (*targ
 		return nil, err
 	}
 	// Checked before anything is created: where the file would really be.
-	confirmed, err := w.vet(ctx, prospective(abs))
+	confirmed, err := w.vet(ctx, pathsec.Real(abs))
 	if err != nil {
 		return nil, err
 	}
@@ -233,21 +234,6 @@ func (w *workspace) target(ctx context.Context, path string, create bool) (*targ
 		return nil, err
 	}
 	return t, nil
-}
-
-// prospective is where abs would really be: its deepest existing
-// ancestor with links resolved, and the rest of the path after it.
-func prospective(abs string) string {
-	rest := ""
-	for p := abs; ; p = filepath.Dir(p) {
-		if real, err := filepath.EvalSymlinks(p); err == nil {
-			return filepath.Join(real, rest)
-		}
-		if filepath.Dir(p) == p {
-			return abs
-		}
-		rest = filepath.Join(filepath.Base(p), rest)
-	}
 }
 
 // vet refuses an excluded path and confirms a protected one; it reports

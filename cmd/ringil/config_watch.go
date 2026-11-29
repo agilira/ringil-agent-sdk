@@ -175,6 +175,9 @@ func (c *cli) newSettings(ctx *orpheus.Context, path string) (*settings, error) 
 	}, wake: make(chan struct{}, 1), stop: make(chan struct{}), done: make(chan struct{}),
 		push: make(chan chan error)}
 	if p := ctx.GetGlobalFlagString("instructions"); p != "" {
+		if err := gatePath("--instructions", p); err != nil {
+			return nil, err
+		}
 		abs, err := filepath.Abs(p)
 		if err != nil {
 			return nil, errors.Wrap(err, ErrUsage, "cannot find "+p)

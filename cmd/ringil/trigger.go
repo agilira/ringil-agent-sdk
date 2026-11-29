@@ -25,6 +25,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"github.com/agilira/ringil-agent-sdk/trigger"
@@ -152,10 +153,7 @@ func (c *cli) cmdTriggerAdd(ctx *orpheus.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := c.checkTriggerProfile(t.Profile); err != nil {
-		return err
-	}
-	if err := c.checkTriggerWorkflow(t.Workflow); err != nil {
+	if err := c.checkTriggerFromFlags(t); err != nil {
 		return err
 	}
 	store, err := c.triggerStore()
@@ -202,6 +200,27 @@ func triggerFromFlags(ctx *orpheus.Context, name, prompt string) (trigger.Trigge
 	}
 	_, err := t.Check()
 	return t, err
+}
+
+// watchable: a trigger may still watch p, at each look; it may have
+// become a link to a place no trigger watches since it was made.
+func (c *cli) watchable(p string) error {
+	if c.forbiddenTriggerPath(p) {
+		return errors.New(ErrUsage, p+" holds credentials, the agent's own state, or no file")
+	}
+	return nil
+}
+
+// checkTriggerFromFlags: what the app's and the agent's triggers are
+// checked for, the path too; then its profile and its workflow.
+func (c *cli) checkTriggerFromFlags(t trigger.Trigger) error {
+	if c.forbiddenTriggerPath(t.Path) {
+		return errors.New(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
+	}
+	if err := c.checkTriggerProfile(t.Profile); err != nil {
+		return err
+	}
+	return c.checkTriggerWorkflow(t.Workflow)
 }
 
 // kindFromFlags is --kind, else what the flags given say: --tool, --path,
@@ -304,7 +323,8 @@ func (c *cli) startTriggers(octx *orpheus.Context, ctx context.Context, srv *ser
 		return nil, err
 	}
 	before, after := c.automationHooks()
-	runner, err := trigger.New(trigger.Config{Store: store, Run: c.triggerRun(octx, srv), Call: c.triggerCall(octx), OnEvent: c.triggerEvent, BeforeRun: before, AfterRun: after})
+	runner, err := trigger.New(trigger.Config{Store: store, Run: c.triggerRun(octx, srv), Call: c.triggerCall(octx), OnEvent: c.triggerEvent, BeforeRun: before, AfterRun: after,
+		Watchable: c.watchable})
 	if err != nil {
 		closeQuietly(store)
 		return nil, err
@@ -656,7 +676,7 @@ func (c *cli) checkTrigger(_ context.Context, t trigger.Trigger) error {
 		}
 	}
 	if c.forbiddenTriggerPath(t.Path) {
-		return agent.ToolError(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials or the agent's own state")
+		return agent.ToolError(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
 	}
 	return nil
 }
@@ -667,7 +687,8 @@ func (c *cli) forbiddenTriggerPath(p string) bool {
 	if p == "" {
 		return false
 	}
-	return files.Excluded(filepath.Clean(p), ownStateExcluded) || files.Excluded(realPath(p), ownStateExcluded) || c.inOwnState(p)
+	return gatePath("a trigger's path", p) != nil || files.Excluded(filepath.Clean(p), ownStateExcluded) ||
+		files.Excluded(absReal(p), ownStateExcluded) || c.inOwnState(p)
 }
 
 // checkLookTool: the tool a trigger asks, if any, is there and only reads.
@@ -691,37 +712,11 @@ func (c *cli) inOwnState(path string) bool {
 	if err != nil {
 		return true
 	}
-	state := realPath(filepath.Join(base, "ringil"))
-	path = realPath(path)
+	state := absReal(filepath.Join(base, "ringil"))
+	path = absReal(path)
 	// Inside it, or above it: a directory above lists the state's names
 	// (audit 27/11, through a link too).
-	return within(state, path) || within(path, state)
-}
-
-// realPath is path with the links of the part that exists followed, the
-// rest as written: a path not made yet below a link (macOS's /var, a
-// Windows short name) is compared where it would be.
-func realPath(path string) string {
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return path
-	}
-	rest := ""
-	for dir := abs; ; dir = filepath.Dir(dir) {
-		if real, err := filepath.EvalSymlinks(dir); err == nil {
-			return filepath.Join(real, rest)
-		}
-		if filepath.Dir(dir) == dir {
-			return abs
-		}
-		rest = filepath.Join(filepath.Base(dir), rest)
-	}
-}
-
-// within: path is dir or inside it.
-func within(dir, path string) bool {
-	rel, err := filepath.Rel(dir, path)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !filepath.IsAbs(rel)
+	return dirs.Within(path, state) || dirs.Within(state, path)
 }
 
 // triggerDefaults fills what the agent left out of a trigger it makes.

@@ -533,6 +533,11 @@ var protectedPatterns = append(append([]string(nil), files.DefaultProtected...),
 // run's chat.
 func (c *cli) workspaceDirs(ctx *orpheus.Context) ([]string, error) {
 	dirs := slices.Clone(ctx.GetFlagStringSlice("workspace"))
+	for _, d := range dirs {
+		if err := gatePath("--workspace", d); err != nil {
+			return nil, err
+		}
+	}
 	if len(dirs) == 0 {
 		var err error
 		if dirs, err = c.defaultDirs(); err != nil {

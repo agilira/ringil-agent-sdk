@@ -257,7 +257,7 @@ func (c *cli) checkTriggerPath(t *trigger.Trigger) error {
 	}
 	t.Path = abs
 	if c.forbiddenTriggerPath(t.Path) {
-		return errors.New(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials or the agent's own state")
+		return errors.New(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
 	}
 	return nil
 }

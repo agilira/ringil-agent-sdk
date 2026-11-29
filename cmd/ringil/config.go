@@ -271,6 +271,11 @@ func (f *config) checkPaths() error {
 			return errors.New(ErrUsage, "audit_file is not a path ringil writes: "+f.AuditFile)
 		}
 	}
+	for what, p := range map[string]string{"audit_file": f.AuditFile, "sessions_dir": f.SessionsDir, "serve.app": f.Serve.App, "serve.workdir": f.Serve.Workdir} {
+		if err := gatePath(what, p); err != nil {
+			return err
+		}
+	}
 	paths := []string{f.Instructions, f.Agent.Instructions}
 	for _, name := range names(f.Profiles) {
 		paths = append(paths, f.Profiles[name].Instructions)
@@ -292,7 +297,7 @@ func checkInstructionsPath(p string) error {
 			return errors.New(ErrUsage, "an instructions file's path is not one ringil reads: "+p)
 		}
 	}
-	return nil
+	return gatePath("an instructions file", p)
 }
 
 // shortDigest names the revision in a log line.

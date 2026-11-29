@@ -34,7 +34,15 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
       );
     await page.waitForTimeout(30000);
   }
-  await yes.first().click();
+  // each click waits for its answer to reach the server: a card still on
+  // screen while its answer is on the way is disabled, and a second click
+  // on it would wait for a button that never comes back
+  await Promise.all([
+    page.waitForResponse(
+      (r) => r.url().includes("/approvals/") && r.request().method() === "POST",
+    ),
+    yes.first().click(),
+  ]);
   const deadline = Date.now() + 180000;
   while (
     Date.now() < deadline &&

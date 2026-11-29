@@ -87,6 +87,11 @@ func (s *Runner) lookTool(ctx context.Context, t Trigger) (digest, detail string
 type snapshot map[string]string
 
 func (s *Runner) lookFile(t Trigger) (digest, detail string, err error) {
+	if s.cfg.Watchable != nil {
+		if err := s.cfg.Watchable(t.Path); err != nil {
+			return "", "", errors.Wrap(err, ErrLook, "may not look at "+t.Path)
+		}
+	}
 	now, err := take(t.Path)
 	if err != nil {
 		return "", "", err

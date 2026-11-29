@@ -136,6 +136,10 @@ type Config struct {
 	// the status is written and the Finished or Failed event goes out; a
 	// panic in it is ignored.
 	AfterRun func(ctx context.Context, t Trigger, f Fired, out Outcome, err error)
+	// Watchable, when set, is asked before each look at a File trigger's
+	// path: an error refuses the look. A path checked when the trigger was
+	// made may since have become a link to a place it may not watch.
+	Watchable func(path string) error
 	// Poll is how often the triggers are re-read; default 30s.
 	Poll  time.Duration
 	Clock Clock

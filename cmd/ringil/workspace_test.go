@@ -96,10 +96,10 @@ func TestServeWorkspaceFlag(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(h.dir, "Documents", "Ringil")); err == nil {
 		t.Fatal("Documents/Ringil was made when --workspace was given")
 	}
-	if err := app.Run([]string{"serve", "--workspace", filepath.Join(h.dir, "ringil")}); err != nil {
+	if err := app.Run([]string{"serve", "--workspace", given, "--workspace", filepath.Join(h.dir, "ringil")}); err != nil {
 		t.Fatal(err)
 	}
 	if gotErr == nil {
-		t.Fatal("--workspace inside ringil's own directory was taken")
+		t.Fatal("a second --workspace inside ringil's own directory was taken")
 	}
 }

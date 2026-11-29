@@ -299,6 +299,17 @@ FEATURES
     and every update keep it; serve.workdir moves it (absolute, never in
     ringil's own directory). In a container, the directory serve started
     in. The chats' files go there unless the person names another place.
+  - pathsec: the one gate for paths from outside (a configuration, a
+    flag, an app, a model): Resolver keeps them inside the folders
+    allowed after ~, .. and links; Validate refuses NUL and control
+    characters, over 4096 bytes, /dev /proc /sys; Windows' rules, tested
+    on every system: device names in any part (CON, NUL.txt, CONIN$,
+    COM¹, trailing dots and spaces), streams, shares and \\?\ or \\.\
+    volumes; the jail ignores case where the file system does. Real
+    follows links as far as a path exists, a link to what is not there yet
+    to where it will be (a dangling link out of the jail is outside), and
+    refuses a loop or a part it cannot see; it replaces the copies in the
+    files tools and ringil. A drive's current folder (C:x) is refused.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's
@@ -316,6 +327,18 @@ FEATURES
     tests both.
 
 SECURITY
+  - ringil: every path from outside goes through pathsec: instructions,
+    audit_file, sessions_dir, serve.app and serve.workdir in ringil.yaml;
+    --instructions, --sessions-dir and --workspace; a trigger's path from
+    the command line (which skipped the checks of the app's and the
+    agent's), the app and the agent, its links followed; and again at each
+    look (trigger.Config.Watchable): a folder that became a link to a
+    place no trigger watches is not looked at. serve.app is checked and
+    served through one os.Root: a link in it, index.html too, never
+    serves a file out of it. Then argus (v1.10.3, which reads the system
+    places by the path's parts: a project's dev folder is no device) on
+    where the path leads: ~/.ssh, /etc/shadow, System32, Program Files
+    are no place for a path from outside.
 
   - HTTPS required except towards loopback; AllowHTTP for LAN and pods.
   - Redirects never followed, so the key and the prompt cannot be sent to

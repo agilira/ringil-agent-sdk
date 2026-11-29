@@ -26,6 +26,9 @@ func (c *cli) store(ctx *orpheus.Context) (agent.Store, error) {
 
 func (c *cli) sessionsDir(ctx *orpheus.Context) (string, error) {
 	if dir := c.flagString(ctx, "sessions-dir"); dir != "" {
+		if err := gatePath("--sessions-dir", dir); err != nil {
+			return "", err
+		}
 		return filepath.Abs(dir)
 	}
 	base, err := c.configDir()

@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/tools/bash"
 )
 
@@ -51,10 +52,10 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 
 func bashProtected(dir string, extra []string) []string {
 	out := slices.Clone(protectedPatterns)
-	base := realPath(dir)
+	base := absReal(dir)
 	for _, p := range extra {
-		target := realPath(p)
-		if !within(base, target) {
+		target := absReal(p)
+		if !dirs.Within(target, base) {
 			continue
 		}
 		if rel, err := filepath.Rel(base, target); err == nil && rel != "." {
