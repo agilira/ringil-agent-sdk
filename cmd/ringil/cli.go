@@ -792,7 +792,7 @@ func (c *cli) triggerDecision(p *agent.Policy, call agent.ToolCall, spec agent.T
 // notesReadInPlan: plan mode reads, so only notes views run there; a deny
 // or ask rule on them still holds. Triggers never bypass triggerDecision.
 func (c *cli) notesReadInPlan(_ context.Context, p *agent.Policy, call agent.ToolCall, spec agent.ToolSpec) bool {
-	if c.inTrigger || call.Name != notes.DefaultName || c.mode() != agent.ModePlan || !isNotesView(call.Input) || p.AskedByRule(call, spec) {
+	if c.inTrigger || call.Name != notes.DefaultName || p.Mode != agent.ModePlan || !isNotesView(call.Input) || p.AskedByRule(call, spec) {
 		return false
 	}
 	return (&agent.Policy{Rules: p.Rules}).Effect(call, spec) != agent.EffectDeny // the rules alone, without the mode

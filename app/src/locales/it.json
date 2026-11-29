@@ -234,5 +234,15 @@
   "view": "Vista",
   "removeFromList": "Togli dall'elenco",
   "artifactChanged": "Il file è cambiato dopo che l'agente l'ha aggiunto.",
-  "tooLargeToShow": "Troppo grande per mostrarlo qui: aprilo o scaricalo."
+  "tooLargeToShow": "Troppo grande per mostrarlo qui: aprilo o scaricalo.",
+  "goBack": "Indietro nella cronologia",
+  "goForward": "Avanti nella cronologia",
+  "recents": "Recenti",
+  "conversationMenu": "Menu della conversazione",
+  "home": "Home",
+  "modeHeading": "Modalità autorizzazione",
+  "modeManual": "Manuale",
+  "modeManualText": "L'agente chiede il permesso prima di modificare file, usare nuovi strumenti o contattare l'esterno.",
+  "modeAuto": "Auto",
+  "modeAutoText": "L'agente opera autonomamente e si mette in pausa per chiedere conferma se qualcosa sembra non sicuro."
 }

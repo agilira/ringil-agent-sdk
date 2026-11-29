@@ -18,6 +18,9 @@ export interface Conversation {
   pinned?: boolean;
   project?: string;
   profile?: string;
+  // mode is the approvals chosen for it: "accept-edits" (Auto),
+  // "default" (Manual); none, the host's own.
+  mode?: string;
   updated: string;
   running?: boolean;
 }

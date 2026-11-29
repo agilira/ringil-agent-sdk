@@ -17,7 +17,7 @@ import { useI18n } from "./i18n";
 import { Logo, PlusIcon, XIcon } from "./icons";
 import { ErrorBox, Markdown } from "./ui";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
-import { AgentPicker } from "./AgentPicker";
+import { AgentPicker, ModePicker, modeAuto, modeManual } from "./AgentPicker";
 type Activity = {
   call: Call;
   output?: string;
@@ -34,6 +34,7 @@ export function Chat({
   initialMessage,
   initialRun,
   profileOf,
+  modeOf,
   title,
 }: {
   conversation: string;
@@ -47,6 +48,8 @@ export function Chat({
   initialRun?: Run;
   // profileOf is the agent of the conversation, from App's list.
   profileOf?: string;
+  // modeOf is its approvals, from App's list.
+  modeOf?: string;
   // title is the conversation's, from App's list.
   title?: string;
 }) {
@@ -271,6 +274,52 @@ export function Chat({
   useEffect(() => {
     if (conversation && profileOf) setProfile(profileOf);
   }, [conversation, profileOf]);
+  // The approvals: a conversation's own (none kept: the host's, Manual);
+  // a new one starts with the last chosen, kept by the server in
+  // ringil.yaml (Auto the first time), so a restart or an update keeps it.
+  const [mode, setMode] = useState(modeAuto);
+  const [hostMode, setHostMode] = useState(modeManual);
+  // fixed: the host runs every chat in plan or bypass; there is no choice
+  const [fixed, setFixed] = useState("");
+  const chosen = useRef(false); // a choice made before the server answers wins
+  // Whether there is a choice (the host's plan or bypass leaves none), and
+  // a new chat's starting mode. The chat is made again for each
+  // conversation opened (App's key), so once is enough.
+  useEffect(() => {
+    api<{ mode: string; host?: string; fixed?: string }>(
+      "/v1/settings/chat_mode",
+    )
+      .then((m) => {
+        setFixed(m.fixed ?? "");
+        if (m.host) setHostMode(m.host);
+        if (!conversation && !chosen.current) setMode(m.mode);
+      })
+      .catch((e) => setError(message(e)));
+  }, []);
+  useEffect(() => {
+    if (conversation && modeOf !== undefined && !initialRun)
+      setMode(modeOf || hostMode);
+  }, [conversation, modeOf, hostMode]);
+  function chooseMode(next: string) {
+    const before = mode;
+    chosen.current = true;
+    setMode(next);
+    // the next new chat starts with it; a server without ringil.yaml
+    // keeps it for this chat only
+    api("/v1/settings/chat_mode", "PUT", { mode: next }).catch((e) => {
+      if (!(e instanceof ApiError && e.code === "SETTINGS_NO_FILE"))
+        setError(message(e));
+    });
+    // a conversation going on takes it at once (a run, from its next
+    // call); a new one with its first message
+    if (conversation)
+      api(`/v1/conversations/${enc(conversation)}`, "PATCH", { mode: next })
+        .then(onRefresh)
+        .catch((e) => {
+          setMode(before);
+          setError(message(e));
+        });
+  }
   useEffect(() => {
     const el = scroller.current;
     if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 250)
@@ -326,6 +375,9 @@ export function Chat({
         profile,
         input: value,
         conversation: id,
+        // the approvals are a new conversation's: one going on keeps its
+        // own (changed with PATCH), so a stale page cannot put one back
+        ...(!conversation ? { mode } : {}),
         // The project is a new conversation's: one going on keeps its own
         // (a stale one would move it, or be refused).
         ...(project && !conversation ? { project } : {}),
@@ -373,9 +425,12 @@ export function Chat({
       }
     }
   }
+  // home: nothing said yet, so the greeting and the box stand together in
+  // the middle, as people know it from the other assistants.
+  const home = messages.length === 0 && !active && !sending;
   return (
     <div className="chat-layout">
-      <section className="chat">
+      <section className={"chat" + (home ? " home" : "")}>
         <p className="sr-only" role="status">
           {announce}
         </p>
@@ -399,26 +454,14 @@ export function Chat({
               {t("history")}
             </button>
           )}
-          {messages.length === 0 && !active && !sending ? (
+          {home ? (
             <div className="welcome">
-              <div className="sigil" aria-hidden="true">
-                <Logo size={40} />
-              </div>
-              <h1>{t("welcome")}</h1>
-              <p>{t("welcomeText")}</p>
-              <div className="suggestions">
-                {(["suggest1", "suggest2", "suggest3"] as const).map((k) => (
-                  <button
-                    key={k}
-                    onClick={() => {
-                      setDraft(t(k));
-                      input.current?.focus();
-                    }}
-                  >
-                    {t(k)}
-                  </button>
-                ))}
-              </div>
+              <h1>
+                <span className="sigil" aria-hidden="true">
+                  <Logo size={32} />
+                </span>
+                {t("welcome")}
+              </h1>
             </div>
           ) : (
             <div className="messages">
@@ -590,6 +633,7 @@ export function Chat({
                 disabled={active}
                 onChange={setProfile}
               />
+              {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
               {voice.audio.transcribe && (
                 <button
                   type="button"
@@ -632,6 +676,21 @@ export function Chat({
           </form>
           <p className="composer-caption">Ringil · {t("localAgent")}</p>
         </div>
+        {home && (
+          <div className="suggestions">
+            {(["suggest1", "suggest2", "suggest3"] as const).map((k) => (
+              <button
+                key={k}
+                onClick={() => {
+                  setDraft(t(k));
+                  input.current?.focus();
+                }}
+              >
+                {t(k)}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
       {(() => {
         const a = arts.artifacts.find((x) => x.id === shown);

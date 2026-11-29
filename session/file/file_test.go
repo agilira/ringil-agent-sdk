@@ -518,6 +518,31 @@ func TestLabels(t *testing.T) {
 	}
 }
 
+// A conversation's mode is on disk: a store opened again on the folder
+// (a restart, an update of the program) reads it; one written by hand as
+// bypass is not taken.
+func TestLabelsModeOutlivesTheStore(t *testing.T) {
+	ts, dir := titled(t)
+	label(t, ts, func(l *agent.Labels) { l.Mode = agent.ModeAcceptEdits })
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := again.List(context.Background())
+	if len(list) != 1 || list[0].Mode != agent.ModeAcceptEdits {
+		t.Fatalf("the mode did not outlive the store: %+v", list)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.labels"), []byte(`{"title":"x","project":"q1","allowed":{"":["read_file"]},"mode":"bypass"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := again.(agent.LabelStore).Labels(context.Background(), "a"); l.Mode != "" || l.Project != "q1" || len(l.Allowed[""]) != 1 {
+		t.Fatalf("a bypass written by hand was taken, or cost the rest: %+v", l)
+	}
+	if err := ts.Label(context.Background(), "a", func(l *agent.Labels) { l.Mode = agent.ModeBypass }); !errors.HasCode(err, agent.ErrSessionInput) {
+		t.Fatalf("bypass was kept: %v", err)
+	}
+}
+
 // All zero, the labels' file goes; it goes with its session too.
 func TestLabelsGo(t *testing.T) {
 	ts, dir := titled(t)

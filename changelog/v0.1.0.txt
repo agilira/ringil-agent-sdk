@@ -279,6 +279,16 @@ FEATURES
     Policy's Ask, Server.Confirm a tool's own yes or no; Approval.Rule,
     Session, Explain say which answers apply. agent.RuleFor learns no
     rule from a path holding a pattern.
+  - serve: a conversation's approvals are the person's choice, Auto or
+    Manual in the app: agent.Labels.Mode (accept-edits or default; never
+    bypass, from the API or a label edited by hand), set with a new
+    conversation's first message (POST /v1/runs "mode") or later (PATCH
+    /v1/conversations/{id} "mode"), listed with it. ringil reads it at
+    every call, so a change takes the next one; triggers and the chats of
+    channels ignore it, and a host in plan or bypass keeps its own
+    (GET /v1/settings/chat_mode says so: "fixed"). A new chat starts with
+    the last mode chosen, kept in ringil.yaml (permissions.chat_mode),
+    Auto the first time.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

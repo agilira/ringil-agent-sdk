@@ -6,6 +6,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
@@ -32,9 +33,12 @@ type ConversationInfo struct {
 	// Project is the project it works on, the host's name for it.
 	Project string `json:"project,omitzero"`
 	// Profile is the agent that answered it last.
-	Profile string    `json:"profile,omitzero"`
-	Updated time.Time `json:"updated"`
-	Size    int64     `json:"size"`
+	Profile string `json:"profile,omitzero"`
+	// Mode is the person's choice of approvals for it (Labels.Mode): ""
+	// the host's own.
+	Mode    agent.Mode `json:"mode,omitzero"`
+	Updated time.Time  `json:"updated"`
+	Size    int64      `json:"size"`
 	// Running: a run of it is going; its messages are read from its events
 	// until it ends.
 	Running bool `json:"running,omitzero"`
@@ -51,10 +55,13 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 	if err != nil {
 		return nil, err
 	}
+	seen := make(map[string]bool, len(infos))
 	out := make([]ConversationInfo, 0, len(infos))
 	for _, i := range infos {
-		out = append(out, ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Updated: i.Updated, Size: i.Size, Running: s.running(i.ID)})
+		seen[strings.ToLower(i.ID)] = true
+		out = append(out, pendingInfo(i, s.runningJob(i.ID)))
 	}
+	out = append(out, s.unlistedRunning(seen)...)
 	slices.SortStableFunc(out, func(a, b ConversationInfo) int {
 		switch {
 		case a.Pinned == b.Pinned:
@@ -67,11 +74,28 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 	return out, nil
 }
 
-// running says whether a run of the conversation is going.
-func (s *Server) running(conversation string) bool {
+func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Updated: i.Updated, Size: i.Size, Running: j != nil}
+	if j != nil && !j.isOpened() {
+		c.Title = cmp.Or(c.Title, j.title)
+		c.Profile = cmp.Or(c.Profile, j.profile)
+		c.Project = cmp.Or(c.Project, j.project)
+		c.Mode = cmp.Or(c.Mode, j.mode)
+	}
+	return c
+}
+
+func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.runningLocked(conversation)
+	var out []ConversationInfo
+	for _, j := range s.runs {
+		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
+			seen[strings.ToLower(j.conversation)] = true
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Updated: j.started, Running: true})
+		}
+	}
+	return out
 }
 
 // History is a page of a conversation's messages.
@@ -224,9 +248,12 @@ type ConversationChange struct {
 	Pinned *bool   `json:"pinned,omitempty"`
 	// Project moves it to a project (the host's name), or out of one ("").
 	Project *string `json:"project,omitempty"`
+	// Mode sets how much its runs do without asking (Labels.Mode), ""
+	// the host's own; a run going takes it from its next call.
+	Mode *agent.Mode `json:"mode,omitempty"`
 }
 
-// ChangeConversation changes a conversation's title or pin.
+// ChangeConversation changes a conversation's title, pin, project or mode.
 func (s *Server) ChangeConversation(ctx context.Context, id string, c ConversationChange) error {
 	if err := agent.ValidateSessionID(id); err != nil {
 		return err
@@ -257,8 +284,10 @@ func (s *Server) ChangeConversation(ctx context.Context, id string, c Conversati
 // check: c changes something, and its project is a name.
 func (c ConversationChange) check() error {
 	switch {
-	case c.Title == nil && c.Pinned == nil && c.Project == nil:
-		return fail(ErrInput, "nothing to change: give a title, pinned or project")
+	case c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil:
+		return fail(ErrInput, "nothing to change: give a title, pinned, project or mode")
+	case c.Mode != nil && !agent.LabelMode(*c.Mode):
+		return fail(ErrInput, "bad mode: default, accept-edits or none")
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
 		return fail(ErrInput, "bad project name")
 	}
@@ -275,6 +304,9 @@ func (c ConversationChange) apply(l *agent.Labels) {
 	}
 	if c.Project != nil {
 		l.Project = *c.Project
+	}
+	if c.Mode != nil {
+		l.Mode = *c.Mode
 	}
 }
 
@@ -326,7 +358,7 @@ func (s *Server) exists(ctx context.Context, id string) bool {
 // the user wrote, or what they attached. A new one starts with no answer
 // kept (Allowed): labels a conversation of the same id left are not its.
 // Only that is worth failing the run for.
-func (s *Server) labelRun(ctx context.Context, id, profile, project string, conv agent.Conversation, input agent.Message) error {
+func (s *Server) labelRun(ctx context.Context, id, profile, project string, mode agent.Mode, conv agent.Conversation, input agent.Message) error {
 	ls, ok := s.cfg.Store.(agent.LabelStore)
 	if !ok || id == "" {
 		return nil
@@ -336,22 +368,29 @@ func (s *Server) labelRun(ctx context.Context, id, profile, project string, conv
 	if fresh {
 		title = firstTitle(input)
 	}
-	err := ls.Label(ctx, id, func(l *agent.Labels) {
-		l.Profile = profile
-		if project != "" {
-			l.Project = project
-		}
-		if l.Title == "" {
-			l.Title = title
-		}
-		if fresh {
-			l.Allowed = nil
-		}
-	})
+	err := ls.Label(ctx, id, func(l *agent.Labels) { runLabels(l, fresh, title, profile, project, mode) })
 	if err != nil && fresh {
 		return fail(ErrInput, "cannot start the conversation's labels: "+userMessage(err))
 	}
 	return nil
+}
+
+// runLabels marks l for a run: its agent, the project asked if any; a
+// new conversation's title and mode, and no answer kept from before. A
+// conversation going on changes its mode with ChangeConversation only.
+func runLabels(l *agent.Labels, fresh bool, title, profile, project string, mode agent.Mode) {
+	l.Profile = profile
+	if project != "" {
+		l.Project = project
+	}
+	if l.Title == "" {
+		l.Title = title
+	}
+	if fresh {
+		// labels a conversation of the same id left are not its; its mode
+		// is the one asked with its first message, else the host's
+		l.Allowed, l.Mode = nil, mode
+	}
 }
 
 // projectOf is the project of a run: the one asked, which must be the

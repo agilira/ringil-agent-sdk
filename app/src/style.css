@@ -28,13 +28,23 @@
   --focus: #1a1a1a;
   --danger: #b42318;
   --shadow: 0 8px 24px #0000000f, 0 1px 2px #0000000a;
+  /* the frame's, from the reference */
+  --frame-line: #e5e5e5;
+  --bar-line: #e0e0e0;
+  --footer-line: #dbdbdb;
+  --frame-text: #1f1f1f;
+  --nav-text: #191919;
+  --nav-muted: #656565;
+  --nav-selected: #e0e0e0;
+  --check: #267ee0;
+  --menu-line: #d7d7d7;
   color: var(--text);
   background: var(--bg);
   color-scheme: light;
 }
 :root[data-theme="dark"] {
-  --bg: #1f1f1f;
-  --sidebar: #1a1a1a;
+  --bg: #191919;
+  --sidebar: #1f1f1f;
   --panel: #151515;
   --surface: #222222;
   --text: #ececec;
@@ -50,6 +60,15 @@
   --focus: #ececec;
   --danger: #ff8a80;
   --shadow: 0 8px 24px #00000066, 0 1px 2px #00000040;
+  --frame-line: #303030;
+  --bar-line: #343434;
+  --footer-line: #3a3a3a;
+  --frame-text: #eaeaea;
+  --nav-text: #eaeaea;
+  --nav-muted: #9d9d9d;
+  --nav-selected: #404040;
+  --check: #5a9cf0;
+  --menu-line: #404040;
   color-scheme: dark;
 }
 * {
@@ -233,156 +252,209 @@ summary {
   background: var(--strong-soft);
   text-align: center;
 }
+/* The frame, measured on the reference (docs/app-reference.md §1): the
+   sidebar full height, 279 px and its line; the four controls at the top
+   left stay when it is closed; above the content a 44 px bar, with a line
+   under it only in a conversation. */
 .shell {
   height: 100dvh;
   display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
+  grid-template-columns: 280px minmax(0, 1fr);
+  position: relative;
+}
+.collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.frame-controls {
+  position: absolute;
+  z-index: 6;
+  top: 0;
+  left: 12px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--frame-text);
+}
+.frame-mark,
+.frame-button {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+}
+.frame-button:hover:not(:disabled) {
+  background: var(--nav-selected);
+}
+.frame-button:disabled,
+.frame-button:disabled:hover {
+  background: transparent;
+  opacity: 0.35;
+}
+.frame-button:last-child {
+  margin-left: -2px;
 }
 .sidebar {
   background: var(--sidebar);
-  padding: 0.75rem 0.5rem;
+  border-right: 1px solid var(--frame-line);
+  padding-top: 44px;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  border-right: 1px solid var(--line);
   min-height: 0;
-  font-size: 0.875rem;
-}
-.sidebar header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 0.25rem 0 0.5rem;
-  margin-bottom: 0.75rem;
-  height: 48px;
-  flex: none;
-}
-.brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  color: var(--text);
-}
-.wordmark {
-  font-size: 0.95rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
+  font-size: 14px;
+  color: var(--nav-text);
 }
 .sidebar nav {
   display: grid;
   gap: 2px;
+  padding: 8px 8px 0;
 }
-.new-chat,
-.sidebar nav button,
-.settings-nav {
+.nav-item,
+.conversation-row {
+  height: 32px;
+  border-radius: 8px;
+}
+.nav-item {
   border: 0;
   background: transparent;
   justify-content: flex-start;
   justify-self: stretch;
-  gap: 0.65rem;
-  padding: 0 0.5rem;
+  gap: 10px;
+  padding: 0 10px;
   min-height: 32px;
-  border-radius: 6px;
+  font-size: 14px;
   font-weight: 400;
-  color: var(--text);
+  color: var(--nav-text);
 }
-.new-chat {
-  margin-bottom: 2px;
+.nav-item .ico {
+  color: var(--nav-text);
 }
-.new-chat .ico,
-.sidebar nav button .ico,
-.settings-nav .ico {
-  color: var(--muted);
-}
-.new-chat:hover,
-.sidebar nav button:hover,
-.settings-nav:hover,
-.conversation-row:hover {
-  background: var(--hover);
-}
-/* The current entry has the hover's background, nothing more (no bold). */
+.nav-item:hover,
+.conversation-row:hover,
 .selected {
-  background: var(--hover) !important;
+  background: var(--nav-selected);
 }
-.selected .ico {
-  color: var(--text) !important;
+.nav-item:active {
+  background: var(--nav-selected);
 }
-.conversation-list {
+.recents {
   flex: 1;
   overflow-y: auto;
   overflow-x: clip;
   min-height: 0;
-  padding-top: 1.25rem;
+  padding: 24px 8px 8px;
+  display: grid;
+  align-content: start;
+  gap: 2px;
 }
-.conversation-list h2 {
-  font-size: 0.75rem;
-  font-weight: 500;
-  color: var(--muted);
-  padding: 0 0.5rem;
-  margin-bottom: 0.25rem;
+.recents h2 {
+  margin: 0 0 4px;
+  font: inherit;
+}
+.recents-toggle {
+  border: 0;
+  background: transparent;
+  min-height: 20px;
+  padding: 0 10px;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--nav-muted);
+}
+.recents-toggle:hover {
+  background: transparent;
+  color: var(--nav-text);
+}
+.recents-toggle[aria-expanded="false"] .ico {
+  transform: rotate(-90deg);
 }
 .conversation-row {
   display: flex;
   align-items: center;
   position: relative;
-  border-radius: 6px;
   min-width: 0;
 }
 .conversation-row > button {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 0.4rem;
+  gap: 6px;
   background: transparent;
   border: 0;
   text-align: left;
   flex: 1;
   min-width: 0;
   min-height: 32px;
+  height: 32px;
+  font-size: 14px;
   font-weight: 400;
-  padding: 0 0.5rem;
+  padding: 0 10px;
+  color: var(--nav-text);
 }
-.conversation-row > button .nav-label:first-child {
+.conversation-row > button:hover,
+.conversation-row > button:active {
+  background: transparent;
+}
+.row-title {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
 }
 .conversation-row .pin {
-  color: var(--muted);
+  color: var(--nav-muted);
   display: inline-flex;
 }
-.conversation-menu {
+.conversation-row .conversation-menu {
   opacity: 0;
-  padding-right: 0.25rem;
+  padding-right: 4px;
 }
 .conversation-row:hover .conversation-menu,
+.conversation-row.selected .conversation-menu,
 .conversation-menu[open],
 .conversation-menu:focus-within {
   opacity: 1;
+}
+.conversation-menu {
+  position: relative;
 }
 .conversation-menu summary {
   list-style: none;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
+  min-width: 24px;
   height: 24px;
   padding: 0;
-  border-radius: 4px;
-  color: var(--muted);
+  border-radius: 6px;
+  color: var(--nav-muted);
+  cursor: pointer;
 }
 .conversation-menu summary::-webkit-details-marker {
   display: none;
 }
 .conversation-menu summary:hover {
-  color: var(--text);
-  background: var(--selected);
+  color: var(--nav-text);
+}
+.sidebar footer {
+  border-top: 1px solid var(--footer-line);
+  height: 47px;
+  flex: none;
+  display: grid;
+  align-items: center;
+  padding: 0 8px 5px;
 }
 .menu {
   position: absolute;
   z-index: 5;
-  top: 34px;
+  top: 30px;
   right: 0;
   min-width: 200px;
   display: grid;
@@ -400,36 +472,80 @@ summary {
   border-radius: 6px;
   background: transparent;
 }
-.collapsed {
-  grid-template-columns: 56px minmax(0, 1fr);
-}
-.collapsed .nav-label,
-.collapsed .conversation-menu,
-.collapsed .conversation-list h2 {
-  display: none;
-}
-.collapsed .brand,
-.collapsed .conversation-row {
-  display: none;
-}
-.collapsed .sidebar {
-  align-items: stretch;
-}
-.collapsed .sidebar header {
-  justify-content: center;
-  padding: 0;
-}
-.collapsed .new-chat,
-.collapsed .sidebar nav button,
-.collapsed .settings-nav,
-.collapsed .conversation-row > button {
-  justify-content: center;
-  padding: 0;
-}
 .main {
   min-width: 0;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.main-body {
+  flex: 1;
+  min-height: 0;
   overflow: auto;
+}
+.topbar {
+  flex: none;
+  height: 45px;
+  display: flex;
+  align-items: center;
+  padding: 0 20px 6px;
+  border-bottom: 1px solid transparent;
+  font-size: 14px;
+  color: var(--nav-text);
+  min-width: 0;
+}
+.topbar.bordered {
+  border-bottom-color: var(--bar-line);
+}
+.collapsed .topbar {
+  padding-left: 158px;
+}
+.topbar .conversation-menu summary {
+  height: 28px;
+  gap: 12px;
+  padding: 0;
+  color: var(--nav-text);
+  justify-content: flex-start;
+}
+.topbar .conversation-menu summary .ico {
+  color: var(--nav-muted);
+}
+.topbar .conversation-menu,
+.topbar .conversation-menu summary {
+  min-width: 0;
+  max-width: 100%;
+}
+.topbar-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+/* in the bar the way back stays on one line: the last step shortens */
+.topbar .breadcrumb,
+.topbar .breadcrumb ol {
+  min-width: 0;
+}
+.topbar .breadcrumb ol {
+  flex-wrap: nowrap;
+}
+.topbar .breadcrumb li {
+  flex: none;
+}
+.topbar .breadcrumb li:last-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.backdrop {
+  display: none;
+}
+.topbar .menu {
+  right: auto;
+  left: 0;
 }
 .chat-layout {
   height: 100%;
@@ -443,34 +559,26 @@ summary {
   min-width: 0;
   height: 100%;
 }
-.page-bar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 1rem 1.7rem;
-  border-bottom: 1px solid transparent;
-  min-height: 80px;
-}
 /* The chat's agent, beside the send button: a name, or a button that opens
    the list of agents above it. */
-.agent-picker {
+.picker {
   position: relative;
   color: var(--muted);
   font-size: 0.9rem;
   white-space: nowrap;
 }
-span.agent-picker {
+span.picker {
   padding: 0 0.5rem;
 }
-.agent-picker > button {
+.picker > button {
   gap: 0.3rem;
   color: var(--muted);
   font-weight: 400;
 }
-.agent-picker > button:hover:not(:disabled) {
+.picker > button:hover:not(:disabled) {
   color: var(--text);
 }
-.agent-menu {
+.picker-menu {
   position: absolute;
   right: 0;
   bottom: calc(100% + 6px);
@@ -481,13 +589,13 @@ span.agent-picker {
   width: min(320px, 80vw);
   max-height: 50vh;
   overflow: auto;
-  padding: 0.35rem;
-  border: 1px solid var(--line);
-  border-radius: 10px;
+  padding: 6px;
+  border: 1px solid var(--menu-line);
+  border-radius: 12px;
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: 0 8px 24px #0000001a;
 }
-.agent-menu button {
+.picker-menu button {
   justify-content: space-between;
   gap: 0.75rem;
   width: 100%;
@@ -501,18 +609,52 @@ span.agent-picker {
   text-align: left;
   white-space: normal;
 }
-.agent-menu button:hover,
-.agent-menu button:focus-visible {
+.picker-menu button:hover,
+.picker-menu button:focus-visible {
   background: var(--hover);
 }
-.agent-menu-text,
+/* The menu's look, measured on the reference (02): heading 12 px grey,
+   title 14 px, description 13 px grey, the chosen one checked in blue. */
+.picker-heading {
+  margin: 4px 10px 6px;
+  font-size: 12px;
+  color: var(--nav-muted);
+}
+.picker-title {
+  font-size: 14px;
+  color: var(--nav-text);
+}
+.picker-description {
+  font-size: 13px;
+  line-height: 1.3;
+  color: var(--nav-muted);
+  white-space: normal;
+}
+.picker-menu .ico {
+  color: var(--check);
+  flex: none;
+}
+.mode-picker .picker-menu {
+  width: 290px;
+}
+.picker-menu button[role="menuitemradio"] {
+  align-items: flex-start;
+}
+.picker-menu button .ico {
+  margin-top: 2px;
+}
+/* on the home the box is in the middle: the menus open under it */
+.chat.home .picker-menu {
+  bottom: auto;
+  top: calc(100% + 6px);
+}
+.picker-text,
 .item-card-text {
   display: flex;
   flex-direction: column;
   gap: 0.1rem;
   min-width: 0;
 }
-.agent-menu-text .muted,
 .item-card-text .muted {
   font-size: 0.85rem;
 }
@@ -581,28 +723,52 @@ span.agent-picker {
   padding: 1.5rem 2rem 0;
   scroll-behavior: smooth;
 }
+/* The home: the greeting and the box together in the middle (a little
+   above it), the box right under the greeting, as Claude, ChatGPT and
+   Gemini have it (docs/app-reference.md §4). */
+.chat.home {
+  justify-content: center;
+  padding-bottom: 8vh;
+}
+.chat.home .chat-scroll {
+  flex: none;
+  overflow: visible;
+  padding-top: 0;
+}
+.chat.home .composer-wrap {
+  max-width: 724px; /* the box 660 px */
+}
+.chat.home .composer-caption {
+  display: none;
+}
 .welcome {
   max-width: 750px;
-  margin: clamp(2rem, 12vh, 8rem) auto 3rem;
+  margin: 0 auto 24px;
   text-align: center;
 }
 .sigil {
   color: var(--text);
   line-height: 0;
-  margin-bottom: 1.25rem;
+  display: inline-flex;
 }
 .welcome h1 {
-  font-size: clamp(2rem, 4vw, 3rem);
-  margin-bottom: 0.8rem;
-}
-.welcome > p:not(.eyebrow) {
-  color: var(--muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0;
+  font-family: ui-serif, Georgia, "Times New Roman", serif;
+  font-size: 36px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  color: var(--text);
 }
 .suggestions {
   display: flex;
   gap: 0.7rem;
   justify-content: center;
-  margin-top: 2.5rem;
+  margin-top: 12px;
+  padding: 0 2rem;
   flex-wrap: wrap;
 }
 .suggestions button {
@@ -771,7 +937,7 @@ span.agent-picker {
 }
 .page {
   max-width: 1200px;
-  padding: 0 3rem 2.5rem; /* the bar above is its top */
+  padding: 36px 3rem 2.5rem;
   margin: auto;
 }
 .page-header {
@@ -917,10 +1083,10 @@ form.stack,
 }
 @media (max-width: 900px) {
   .page {
-    padding: 0 1.5rem 1.5rem;
+    padding: 24px 1.5rem 1.5rem;
   }
   .shell {
-    grid-template-columns: 210px minmax(0, 1fr);
+    grid-template-columns: 240px minmax(0, 1fr);
   }
   .artifacts {
     position: absolute;
@@ -928,9 +1094,6 @@ form.stack,
     width: min(90vw, 500px);
     z-index: 8;
     box-shadow: var(--shadow);
-  }
-  .page-bar {
-    padding: 1rem;
   }
   .chat-scroll {
     padding: 1rem 1rem 0;
@@ -940,50 +1103,42 @@ form.stack,
   }
   /* again here: the .shell above, for this width, comes later */
   .collapsed {
-    grid-template-columns: 56px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 @media (max-width: 600px) {
-  .shell {
-    grid-template-columns: 56px minmax(0, 1fr);
-  }
-  .nav-label,
-  .conversation-menu {
-    display: none;
-  }
-  .brand,
-  .conversation-row,
-  .conversation-list h2 {
-    display: none;
+  /* the sidebar, open, goes over the page instead of beside it */
+  .shell,
+  .collapsed {
+    grid-template-columns: minmax(0, 1fr);
   }
   .sidebar {
-    padding: 0.5rem;
+    position: absolute;
+    z-index: 5;
+    inset: 0 auto 0 0;
+    width: min(280px, 85vw);
+    box-shadow: var(--shadow);
   }
-  .sidebar header {
-    justify-content: center;
-    padding: 0;
+  .topbar {
+    padding-left: 158px;
   }
-  .new-chat,
-  .sidebar nav button,
-  .settings-nav,
-  .conversation-row > button {
-    justify-content: center;
-    padding: 0;
+  .backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    background: #00000033;
   }
   .page {
-    padding: 0 1rem 1rem;
+    padding: 16px 1rem 1rem;
   }
   .page-header {
     flex-wrap: wrap;
   }
-  .page-bar {
-    padding: 0.5rem;
-    min-height: 64px;
-  }
-  .agent-picker {
+  .picker {
     font-size: 0.8rem;
   }
-  .agent-picker > button {
+  .picker > button {
     max-width: 140px;
     overflow: hidden;
     text-overflow: ellipsis;

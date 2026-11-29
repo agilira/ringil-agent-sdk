@@ -65,12 +65,13 @@ type SessionInfo struct {
 	ID      string
 	Updated time.Time
 	Size    int64
-	// Title, Pinned and Profile are the session's Labels, set by the host
+	// Title, Pinned, Profile, Project and Mode are the session's Labels, set by the host
 	// (LabelStore): zero when none were.
 	Title   string
 	Pinned  bool
 	Profile string
 	Project string
+	Mode    Mode
 }
 
 // Labels are what a host keeps of a session beside its history, for a
@@ -91,6 +92,11 @@ type Labels struct {
 	// a worker's name. They go with the session: deleted, exported and
 	// imported with it.
 	Allowed map[string][]string `json:"allowed,omitempty"`
+	// Mode is how much runs of this session do without asking (the
+	// person's choice in a chat): "" the host's own, else default
+	// (Manual) or accept-edits (Auto). Never bypass: a label cannot turn
+	// the approvals off.
+	Mode Mode `json:"mode,omitempty"`
 }
 
 // Bounds of Labels.Allowed: at most MaxAllowedRules rules of MaxAllowedRule
@@ -104,7 +110,7 @@ const (
 
 // IsZero: no label at all (a store keeps no file for it).
 func (l Labels) IsZero() bool {
-	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0
+	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.Mode == ""
 }
 
 // Check validates labels as a store keeps them.
@@ -115,7 +121,20 @@ func (l Labels) Check() error {
 	if !validProject.MatchString(l.Project) {
 		return inputError("a session's project is 1-80 letters, digits, . _ -, from a letter or digit, or none")
 	}
+	if !LabelMode(l.Mode) {
+		return inputError("a session's mode is default, accept-edits or none")
+	}
 	return checkAllowed(l.Allowed)
+}
+
+// LabelMode: m may be a session's Mode ("" the host's, default,
+// accept-edits; never bypass).
+func LabelMode(m Mode) bool {
+	switch m {
+	case "", ModeDefault, ModeAcceptEdits:
+		return true
+	}
+	return false
 }
 
 func checkAllowed(allowed map[string][]string) error {

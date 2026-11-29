@@ -7,7 +7,13 @@ import { Settings, settingsTabs, type SettingsTab } from "./Settings";
 import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
-import { Sidebar } from "./Sidebar";
+import {
+  Sidebar,
+  FrameControls,
+  ConversationMenu,
+  useCloseMenus,
+} from "./Sidebar";
+import { ChevronDownIcon } from "./icons";
 import {
   parseRoute,
   routePath,
@@ -24,6 +30,7 @@ import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { ErrorBox, Confirm } from "./ui";
 export function App() {
+  useCloseMenus();
   const [language, setLanguage] = useState<Language>(
     (localStorage.getItem("ringil.language") ||
       navigator.language.slice(0, 2)) === "it"
@@ -41,6 +48,46 @@ export function App() {
   useEffect(() => {
     localStorage.setItem("ringil.collapsed", collapsed ? "1" : "0");
   }, [collapsed]);
+  // On a phone the sidebar goes over the page: closed at the start and
+  // after every choice, and the choice is not remembered.
+  const [narrow, setNarrow] = useState(
+    () => matchMedia("(max-width: 600px)").matches,
+  );
+  const [phoneOpen, setPhoneOpen] = useState(false);
+  useEffect(() => {
+    const mq = matchMedia("(max-width: 600px)");
+    const on = () => setNarrow(mq.matches);
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  const folded = narrow ? !phoneOpen : collapsed;
+  // Escape closes it, and the focus goes back to what opened it.
+  useEffect(() => {
+    if (!narrow || !phoneOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setPhoneOpen(false);
+      document.querySelector<HTMLElement>(".frame-toggle")?.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [narrow, phoneOpen]);
+  // The app's place in the browser's history, so that its back and
+  // forward never leave the app: each entry it pushes carries its index;
+  // the furthest reached is kept for the tab's life.
+  const [place, setPlace] = useState(() => {
+    const i = (window.history.state as { ringil?: number } | null)?.ringil;
+    if (typeof i === "number")
+      return {
+        i,
+        max: Math.max(i, Number(sessionStorage.getItem("ringil.max")) || 0),
+      };
+    window.history.replaceState({ ringil: 0 }, "", window.location.href);
+    return { i: 0, max: 0 };
+  });
+  useEffect(() => {
+    sessionStorage.setItem("ringil.max", String(place.max));
+  }, [place.max]);
   // The page opened is the address's (a reload keeps it).
   const [start] = useState(() =>
     parseRoute(window.location.pathname, settingsTabs),
@@ -65,6 +112,7 @@ export function App() {
   function go(next: Page, inside: string[] = []) {
     setScreen(next);
     setSub(inside);
+    setPhoneOpen(false);
   }
   const [chatKey, setChatKey] = useState(0);
   const [initialMessage, setInitialMessage] = useState<{
@@ -129,8 +177,13 @@ export function App() {
     replaceNext.current = false;
     const here = window.location.pathname;
     const unknown = routePath(parseRoute(here, settingsTabs)) !== here;
-    if (replace || unknown) window.history.replaceState(null, "", path);
-    else window.history.pushState(null, "", path);
+    const i = (window.history.state as { ringil?: number } | null)?.ringil ?? 0;
+    if (replace || unknown)
+      window.history.replaceState({ ringil: i }, "", path);
+    else {
+      window.history.pushState({ ringil: i + 1 }, "", path);
+      setPlace({ i: i + 1, max: i + 1 }); // a new step drops the forward ones
+    }
   }, [screen, settingsTab, conversation, sub]);
   // A new page takes the focus, so that the keyboard and screen readers go
   // with it: its title (read out as where one is), or in a chat the
@@ -181,6 +234,9 @@ export function App() {
   }, [routeKey]);
   useEffect(() => {
     const onPop = () => {
+      const i = (window.history.state as { ringil?: number } | null)?.ringil;
+      if (typeof i === "number")
+        setPlace((p) => ({ i, max: Math.max(p.max, i) }));
       const r = parseRoute(window.location.pathname, settingsTabs);
       setInitialMessage(undefined);
       setScreen(r.screen);
@@ -270,6 +326,12 @@ export function App() {
     projects: (id) => projects.find((p) => p.id === id)?.name ?? id,
     artifacts: (id) => artifactTitles[id] ?? id,
   };
+  // open is the conversation shown in the chat, if any: its title and menu
+  // go in the bar at the top.
+  const open =
+    screen === "newChat"
+      ? conversations.find((c) => c.id === conversation)
+      : undefined;
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -282,131 +344,80 @@ export function App() {
           }}
         />
       ) : (
-        <div className={"shell " + (collapsed ? "collapsed" : "")}>
+        <div className={"shell " + (folded ? "collapsed" : "")}>
           <a className="skip" href="#main">
             {t("skipToContent")}
           </a>
-          <Sidebar
-            collapsed={collapsed}
-            onToggle={() => setCollapsed((c) => !c)}
-            screen={screen}
-            onGo={go}
-            settingsTab={settingsTab}
-            onSettingsTab={setSettingsTab}
-            onBack={() => go(back)}
-            onSettings={() => {
-              setBack(screen);
-              go("settings");
-            }}
-            conversations={conversations}
-            conversation={conversation}
-            onOpenChat={openChat}
-            onEdit={(c) => {
-              setEditing(c);
-              setEditTitle(c.title || "");
-              setMoveProject(c.project || "");
-            }}
-            onDelete={setDeleting}
-            onChanged={refresh}
-            onError={setError}
+          <FrameControls
+            collapsed={folded}
+            onToggle={() =>
+              narrow ? setPhoneOpen((o) => !o) : setCollapsed((c) => !c)
+            }
+            canBack={place.i > 0}
+            canForward={place.i < place.max}
+            onHome={() => openChat()}
           />
+          {narrow && phoneOpen && (
+            <div
+              className="backdrop"
+              aria-hidden="true"
+              onClick={() => setPhoneOpen(false)}
+            />
+          )}
+          {!folded && (
+            <Sidebar
+              screen={screen}
+              onGo={go}
+              settingsTab={settingsTab}
+              onSettingsTab={(k) => {
+                setSettingsTab(k);
+                setPhoneOpen(false);
+              }}
+              onBack={() => go(back)}
+              onSettings={() => {
+                setBack(screen);
+                go("settings");
+              }}
+              conversations={conversations}
+              conversation={conversation}
+              onOpenChat={openChat}
+              onEdit={(c) => {
+                setEditing(c);
+                setEditTitle(c.title || "");
+                setMoveProject(c.project || "");
+              }}
+              onDelete={setDeleting}
+              onChanged={refresh}
+              onError={setError}
+            />
+          )}
           <main className="main" id="main" tabIndex={-1}>
-            <ErrorBox error={error} />
-            {deleting && (
-              <Confirm
-                text={t("deleteConfirm")}
-                onCancel={() => setDeleting("")}
-                onConfirm={() =>
-                  api(`/v1/conversations/${enc(deleting)}`, "DELETE")
-                    .then(() => {
-                      if (conversation === deleting) {
-                        replaceNext.current = true; // back never to it
-                        openChat();
+            {/* the bar at the top: in a chat its title with its menu (and a
+                line under it), elsewhere the way back inside an item */}
+            <header className={"topbar " + (open ? "bordered" : "")}>
+              {screen === "newChat"
+                ? open && (
+                    <ConversationMenu
+                      conversation={open}
+                      summary={
+                        <>
+                          <span className="topbar-title">
+                            {open.title || open.id}
+                          </span>
+                          <ChevronDownIcon size={12} />
+                        </>
                       }
-                      setDeleting("");
-                      refresh();
-                    })
-                    .catch((e) => setError(message(e)))
-                }
-              />
-            )}{" "}
-            {editing && (
-              <form
-                className="surface edit-conversation"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  api(`/v1/conversations/${enc(editing.id)}`, "PATCH", {
-                    title: editTitle,
-                    project: moveProject,
-                  })
-                    .then(() => {
-                      setEditing(null);
-                      refresh();
-                    })
-                    .catch((e) => setError(message(e)));
-                }}
-              >
-                <label>
-                  {t("title")}
-                  <input
-                    autoFocus
-                    value={editTitle}
-                    onChange={(e) => setEditTitle(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {t("moveProject")}
-                  <select
-                    value={moveProject}
-                    onChange={(e) => setMoveProject(e.target.value)}
-                  >
-                    <option value="">{t("noProject")}</option>
-                    {projects.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <button className="primary">{t("save")}</button>
-                <button type="button" onClick={() => setEditing(null)}>
-                  {t("cancel")}
-                </button>
-              </form>
-            )}
-            {screen === "newChat" ? (
-              <Chat
-                key={chatKey}
-                conversation={conversation}
-                project={chatProject}
-                profiles={profiles}
-                initialMessage={
-                  initialMessage?.id === conversation
-                    ? initialMessage.message
-                    : undefined
-                }
-                profileOf={
-                  conversations.find((c) => c.id === conversation)?.profile
-                }
-                title={conversations.find((c) => c.id === conversation)?.title}
-                initialRun={
-                  initialMessage?.id === conversation
-                    ? initialMessage.run
-                    : undefined
-                }
-                onCreated={(id, m, run) => {
-                  replaceNext.current = true; // "/" becomes the chat made
-                  setInitialMessage({ id, message: m, run });
-                  setConversation(id);
-                }}
-                onRefresh={refresh}
-              />
-            ) : (
-              <>
-                {/* the bar at the top, as the chat's: the way back inside an
-                    item, empty in a list (the title does not move) */}
-                <header className="page-bar">
-                  {screen !== "settings" && (
+                      onEdit={(c) => {
+                        setEditing(c);
+                        setEditTitle(c.title || "");
+                        setMoveProject(c.project || "");
+                      }}
+                      onDelete={setDeleting}
+                      onChanged={refresh}
+                      onError={setError}
+                    />
+                  )
+                : screen !== "settings" && (
                     <Breadcrumb
                       screen={screen}
                       path={sub}
@@ -414,7 +425,105 @@ export function App() {
                       named={(s, id) => itemNames[s as Screen]?.(id) ?? id}
                     />
                   )}
-                </header>
+            </header>
+            <div className="main-body">
+              <ErrorBox error={error} />
+              {deleting && (
+                <Confirm
+                  text={t("deleteConfirm")}
+                  onCancel={() => setDeleting("")}
+                  onConfirm={() =>
+                    api(`/v1/conversations/${enc(deleting)}`, "DELETE")
+                      .then(() => {
+                        if (conversation === deleting) {
+                          replaceNext.current = true; // back never to it
+                          openChat();
+                        }
+                        setDeleting("");
+                        refresh();
+                      })
+                      .catch((e) => setError(message(e)))
+                  }
+                />
+              )}{" "}
+              {editing && (
+                <form
+                  className="surface edit-conversation"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    api(`/v1/conversations/${enc(editing.id)}`, "PATCH", {
+                      title: editTitle,
+                      project: moveProject,
+                    })
+                      .then(() => {
+                        setEditing(null);
+                        refresh();
+                      })
+                      .catch((e) => setError(message(e)));
+                  }}
+                >
+                  <label>
+                    {t("title")}
+                    <input
+                      autoFocus
+                      value={editTitle}
+                      onChange={(e) => setEditTitle(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    {t("moveProject")}
+                    <select
+                      value={moveProject}
+                      onChange={(e) => setMoveProject(e.target.value)}
+                    >
+                      <option value="">{t("noProject")}</option>
+                      {projects.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <button className="primary">{t("save")}</button>
+                  <button type="button" onClick={() => setEditing(null)}>
+                    {t("cancel")}
+                  </button>
+                </form>
+              )}
+              {screen === "newChat" ? (
+                <Chat
+                  key={chatKey}
+                  conversation={conversation}
+                  project={chatProject}
+                  profiles={profiles}
+                  initialMessage={
+                    initialMessage?.id === conversation
+                      ? initialMessage.message
+                      : undefined
+                  }
+                  profileOf={
+                    conversations.find((c) => c.id === conversation)?.profile
+                  }
+                  modeOf={
+                    // "" a listed one without its own; undefined not listed yet
+                    open ? (open.mode ?? "") : undefined
+                  }
+                  title={
+                    conversations.find((c) => c.id === conversation)?.title
+                  }
+                  initialRun={
+                    initialMessage?.id === conversation
+                      ? initialMessage.run
+                      : undefined
+                  }
+                  onCreated={(id, m, run) => {
+                    replaceNext.current = true; // "/" becomes the chat made
+                    setInitialMessage({ id, message: m, run });
+                    setConversation(id);
+                  }}
+                  onRefresh={refresh}
+                />
+              ) : (
                 <div className="page">
                   {screen === "settings" ? (
                     <Settings
@@ -430,8 +539,8 @@ export function App() {
                     pages[screen]()
                   )}
                 </div>
-              </>
-            )}
+              )}
+            </div>
           </main>
         </div>
       )}

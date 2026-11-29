@@ -5,6 +5,8 @@ import { spawnSync } from "node:child_process";
 import { join } from "node:path";
 test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   await signin(page);
+  await page.getByRole("button", { name: /^Approval mode:/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Manual/ }).click();
   const prompt =
     "Use write_file to create welcome.md in the current working directory containing a short greeting in Markdown. Then call add_artifact with path welcome.md and title Welcome. Call the actual tools; do not just show code.";
   const yes = page.getByRole("button", { name: "Yes", exact: true });
@@ -52,7 +54,7 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Stop", exact: true }),
   ).toBeHidden({ timeout: 180000 });
-  await expect(page.locator(".activity")).toContainText("write_file");
+  await expect(page.locator(".messages")).toContainText("write_file");
   // the panel opens by itself when the file is added; its card reopens it
   const panel = page.locator("aside.artifacts");
   if (!(await panel.isVisible()))

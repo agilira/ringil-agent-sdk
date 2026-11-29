@@ -320,7 +320,12 @@ type Request struct {
 	// name for it; the conversation keeps it (Labels.Project). Empty: the
 	// conversation's, if it has one.
 	Project string
-	Input   agent.Message
+	// Mode is the approvals the person chose for a new conversation
+	// (Labels.Mode: default or accept-edits), kept with it before the run's
+	// first call; a conversation going on keeps its own (change it with
+	// ChangeConversation).
+	Mode  agent.Mode
+	Input agent.Message
 }
 
 // StartFrom is StartMessage with all a run can be told: labelled with
@@ -333,14 +338,8 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	if !ok {
 		return Snapshot{}, fail(ErrNotFound, "no such profile")
 	}
-	if err := checkInput(input); err != nil {
+	if err := s.checkRequest(r); err != nil {
 		return Snapshot{}, err
-	}
-	switch {
-	case conversation != "" && s.cfg.Store == nil:
-		return Snapshot{}, fail(ErrInput, "this server keeps no conversations")
-	case conversation != "" && agent.ValidateSessionID(conversation) != nil:
-		return Snapshot{}, fail(ErrInput, "bad conversation ID")
 	}
 
 	s.mu.Lock()
@@ -356,7 +355,7 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	j := newJob(rand.Text()[:20], p.Name, conversation, s)
-	j.source, j.project = source, project
+	j.source, j.project, j.mode, j.title = source, project, r.Mode, firstTitle(input)
 	// The run's context exists before Start returns: a Cancel right away
 	// reaches it.
 	ctx, cancel := context.WithCancel(context.WithValue(s.ctx, jobKey{}, j))
@@ -366,6 +365,24 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	s.wg.Add(1)
 	go s.execute(ctx, cancel, j, p, input.Clone())
 	return j.snapshot(), nil
+}
+
+// checkRequest: r's input, its mode and its conversation can be taken.
+func (s *Server) checkRequest(r Request) error {
+	if err := checkInput(r.Input); err != nil {
+		return err
+	}
+	switch {
+	case !agent.LabelMode(r.Mode):
+		return fail(ErrInput, "bad mode: default, accept-edits or none")
+	case r.Mode != "" && r.Conversation == "":
+		return fail(ErrInput, "a mode is kept with a conversation: give one")
+	case r.Conversation != "" && s.cfg.Store == nil:
+		return fail(ErrInput, "this server keeps no conversations")
+	case r.Conversation != "" && agent.ValidateSessionID(r.Conversation) != nil:
+		return fail(ErrInput, "bad conversation ID")
+	}
+	return nil
 }
 
 // checkInput accepts a user message with text, images, or PDFs, its
@@ -505,7 +522,7 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		return err
 	}
 	defer closeConv()
-	if err := s.labelRun(ctx, j.conversation, p.Name, j.project, conv, input); err != nil {
+	if err := s.labelRun(ctx, j.conversation, p.Name, j.project, j.mode, conv, input); err != nil {
 		return err
 	}
 	j.setHistory(conv.Messages(), input)

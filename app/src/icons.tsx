@@ -74,8 +74,8 @@ export const SettingsIcon = (p: P) => (
 );
 export const PanelIcon = (p: P) => (
   <Svg {...p}>
-    <rect width="18" height="18" x="3" y="3" rx="2" />
-    <path d="M9 3v18" />
+    <rect width="19" height="14" x="2.5" y="5" rx="2.5" />
+    <path d="M9 5v14" />
   </Svg>
 );
 export const MoreIcon = (p: P) => (
@@ -210,6 +210,16 @@ export const CheckIcon = (p: P) => (
 export const ChevronDownIcon = (p: P) => (
   <Svg {...p}>
     <path d="m6 9 6 6 6-6" />
+  </Svg>
+);
+export const ChevronLeftIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m15 3-8.5 9 8.5 9" />
+  </Svg>
+);
+export const ChevronRightIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m9 3 8.5 9-8.5 9" />
   </Svg>
 );
 export const LayersIcon = (p: P) => (

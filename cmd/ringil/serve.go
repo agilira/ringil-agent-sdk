@@ -146,6 +146,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	c.mountSettings(ctx, srv)
 	c.mountProfiles(ctx, srv)
 	c.mountHooks(srv)
+	c.mountChatMode(ctx, srv)
 	c.mountTriggers(ctx, srv)
 	c.mountWorkflows(ctx, srv)
 	c.mountMore(ctx, srv)

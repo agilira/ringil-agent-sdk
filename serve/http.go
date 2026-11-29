@@ -39,7 +39,7 @@ var writeTimeout = 30 * time.Second
 // Handler is the API:
 //
 //	GET    /v1/profiles                          the profiles
-//	POST   /v1/runs                              {"profile","input","conversation"?,"attachments"?} starts a run;
+//	POST   /v1/runs                              {"profile","input","conversation"?,"project"?,"mode"?,"attachments"?} starts a run;
 //	                                             attachments: [{"mime","data"}], data in base64, images and PDFs
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
@@ -49,7 +49,7 @@ var writeTimeout = 30 * time.Second
 //	DELETE /v1/runs/{id}                         forget a finished run
 //	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest first (?project= those of a project)
 //	GET    /v1/conversations/{id}/messages       a page of its messages (?from=&limit=; the last 200 by default)
-//	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?} rename it, pin or unpin it, move it to a project ("" out of one)
+//	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?,"mode"?} rename it, pin or unpin it, move it to a project ("" out of one), set its approvals
 //	DELETE /v1/conversations/{id}                delete it
 //	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest first, each with its conversation and state (present, changed, missing); open: this server opens them (else the app downloads)
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
@@ -320,6 +320,7 @@ type startIn struct {
 	Input        string         `json:"input"`
 	Conversation string         `json:"conversation,omitempty"`
 	Project      string         `json:"project,omitempty"`
+	Mode         agent.Mode     `json:"mode,omitempty"`
 	Attachments  []attachmentIn `json:"attachments,omitempty"`
 }
 
@@ -386,7 +387,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Input: msg})
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Input: msg})
 	if err != nil {
 		failure(w, status(err), err)
 		return

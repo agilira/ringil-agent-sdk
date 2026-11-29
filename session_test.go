@@ -164,3 +164,20 @@ func TestLabelsAllowed(t *testing.T) {
 		t.Fatal("zero labels")
 	}
 }
+
+// A session's mode is one a person may choose in a chat: never bypass.
+func TestLabelsMode(t *testing.T) {
+	for _, m := range []Mode{"", ModeDefault, ModeAcceptEdits} {
+		if (Labels{Mode: m}).Check() != nil {
+			t.Errorf("refused %q", m)
+		}
+	}
+	for _, m := range []Mode{ModeBypass, ModePlan, "auto", "Default"} {
+		if (Labels{Mode: m}).Check() == nil {
+			t.Errorf("accepted %q", m)
+		}
+	}
+	if (Labels{Mode: ModeAcceptEdits}).IsZero() {
+		t.Fatal("a mode is a label")
+	}
+}

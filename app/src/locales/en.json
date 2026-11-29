@@ -234,5 +234,15 @@
   "view": "View",
   "removeFromList": "Remove from the list",
   "artifactChanged": "The file changed after the agent added it.",
-  "tooLargeToShow": "Too large to show here: open it or download it."
+  "tooLargeToShow": "Too large to show here: open it or download it.",
+  "goBack": "Back in history",
+  "goForward": "Forward in history",
+  "recents": "Recents",
+  "conversationMenu": "Conversation menu",
+  "home": "Home",
+  "modeHeading": "Approval mode",
+  "modeManual": "Manual",
+  "modeManualText": "The agent asks before changing files, using new tools or reaching outside.",
+  "modeAuto": "Auto",
+  "modeAutoText": "The agent works on its own and pauses to ask when something looks unsafe."
 }

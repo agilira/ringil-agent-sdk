@@ -129,8 +129,10 @@ type pending struct {
 
 type job struct {
 	id, profile, conversation string
-	source                    string // who started it, the host's label
-	project                   string // the project it works on
+	source                    string     // who started it, the host's label
+	project                   string     // the project it works on
+	mode                      agent.Mode // the approvals chosen for its conversation, if any
+	title                     string     // first message's title while opening
 	srv                       *Server
 
 	mu      sync.Mutex
@@ -282,6 +284,12 @@ func (j *job) finished() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	return !j.ended.IsZero()
+}
+
+func (j *job) isOpened() bool {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.opened
 }
 
 func (j *job) finishedAt() time.Time {

@@ -7,13 +7,16 @@ package main
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"sync"
 
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
+	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -28,14 +31,86 @@ type permissionsConfig struct {
 	Allow []string `argus:"allow"`
 	Ask   []string `argus:"ask"`
 	Deny  []string `argus:"deny"`
+	// ChatMode is the approvals a new chat of the app starts with, the
+	// last the person chose: accept-edits (Auto, when empty) or default
+	// (Manual). Each conversation keeps its own (agent.Labels.Mode).
+	ChatMode string `argus:"chat_mode"`
 }
 
 var modes = map[string]agent.Mode{"": agent.ModeDefault, "default": agent.ModeDefault, "accept-edits": agent.ModeAcceptEdits,
 	"plan": agent.ModePlan, "bypass": agent.ModeBypass}
 
+// chatModes are those a chat may start with: Auto or Manual.
+var chatModes = map[string]bool{"": true, string(agent.ModeAcceptEdits): true, string(agent.ModeDefault): true}
+
+// chatMode is the approvals a new chat starts with: Auto unless the
+// person last chose Manual.
+func (c *cli) chatMode() agent.Mode {
+	if m := c.conf().Permissions.ChatMode; m != "" {
+		return agent.Mode(m)
+	}
+	return agent.ModeAcceptEdits
+}
+
+// chatModeIO is the chat mode's API answer. Host is the host's own mode
+// (default or accept-edits, for conversations with no label of their
+// own); Fixed is set when the person cannot choose (plan or bypass, from
+// ringil.yaml or --no-approvals).
+type chatModeIO struct {
+	Mode  agent.Mode `json:"mode"`
+	Host  agent.Mode `json:"host,omitzero"`
+	Fixed agent.Mode `json:"fixed,omitzero"`
+}
+
+// The chat mode's API, mounted with the settings:
+//
+//	GET /v1/settings/chat_mode   {"mode","host"?,"fixed"?} a new chat's approvals: accept-edits (Auto) or default (Manual); fixed: the host's plan or bypass, which the chats cannot change
+//	PUT /v1/settings/chat_mode   {"mode"} keep it in ringil.yaml (permissions.chat_mode)
+func (c *cli) mountChatMode(octx *orpheus.Context, srv interface {
+	Mount(pattern string, h http.Handler)
+}) {
+	srv.Mount("GET /v1/settings/chat_mode", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		host := c.hostMode(octx)
+		out := chatModeIO{Mode: c.chatMode()}
+		if c.personChooses(host) {
+			out.Host = host
+		} else {
+			out.Fixed = host
+		}
+		writeJSON(w, http.StatusOK, out)
+	}))
+	srv.Mount("PUT /v1/settings/chat_mode", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct {
+			Mode agent.Mode `json:"mode"`
+		}
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if in.Mode == "" || !chatModes[string(in.Mode)] {
+			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "mode is accept-edits or default")
+			return
+		}
+		c.change(w, func(f *config) *refusal { f.Permissions.ChatMode = string(in.Mode); return nil },
+			func(ed *edit) { ed.set("permissions.chat_mode", string(in.Mode)) })
+	}))
+}
+
+func (c *cli) hostMode(ctx *orpheus.Context) agent.Mode {
+	switch {
+	case c.flagBool(ctx, "no-approvals"):
+		return agent.ModeBypass
+	case c.flagBool(ctx, "accept-edits"):
+		return agent.ModeAcceptEdits
+	}
+	return modes[c.conf().Permissions.Mode]
+}
+
 func (p permissionsConfig) check() error {
 	if _, ok := modes[p.Mode]; !ok {
 		return errors.New(ErrUsage, "permissions.mode is default, accept-edits, plan or bypass")
+	}
+	if !chatModes[p.ChatMode] {
+		return errors.New(ErrUsage, "permissions.chat_mode is accept-edits or default")
 	}
 	_, err := p.rules()
 	return err
@@ -70,13 +145,19 @@ func (c *cli) mode() agent.Mode {
 
 // policy is the Policy of one call: the file's rules, those the answers
 // added for this asker (a worker's "always" is not the parent's), and in
-// a conversation of serve's those its answers kept with it.
+// a conversation of serve's those its answers kept with it, and the mode
+// the person chose for it (Auto or Manual in the app), read at each call
+// so a change takes the next one.
 func (c *cli) policy(ctx context.Context) *agent.Policy {
 	rules, _ := c.conf().Permissions.rules() // checked when the file was read
 	who := askerKey(ctx)
 	rules = append(rules, c.learned.of(who)...)
-	rules = append(rules, c.conversationRules(ctx, who)...)
+	kept, chosen := c.conversationLabels(ctx, who)
+	rules = append(rules, kept...)
 	mode := c.mode()
+	if chosen != "" && c.personChooses(mode) {
+		mode = chosen
+	}
 	if c.inTrigger && (mode == agent.ModeBypass || mode == agent.ModeAcceptEdits) {
 		mode = agent.ModeDefault // --no-approvals or --accept-edits never widens what an automation was allowed
 	}
@@ -92,17 +173,18 @@ func askerKey(ctx context.Context) string {
 	return ""
 }
 
-// conversationRules are the rules the answers "yes, in this conversation"
-// kept with the conversation of serve's the run continues (its labels:
-// they go with it, deleted, exported or imported).
-func (c *cli) conversationRules(ctx context.Context, who string) []agent.Rule {
+// conversationLabels are what the conversation of serve's the run
+// continues keeps for its approvals (its labels: they go with it,
+// deleted, exported or imported): the rules the answers "yes, in this
+// conversation" kept, and the mode the person chose ("" none).
+func (c *cli) conversationLabels(ctx context.Context, who string) ([]agent.Rule, agent.Mode) {
 	conv := serve.ConversationOf(ctx)
 	if conv == "" || c.labels == nil || c.inTrigger { // an automation does only what it was allowed when it was made
-		return nil
+		return nil, ""
 	}
 	l, err := c.labels.Labels(ctx, conv)
 	if err != nil {
-		return nil // none read: the person is asked
+		return nil, "" // none read: the person is asked
 	}
 	var out []agent.Rule
 	for _, t := range l.Allowed[who] {
@@ -110,7 +192,29 @@ func (c *cli) conversationRules(ctx context.Context, who string) []agent.Rule {
 			out = append(out, r)
 		}
 	}
-	return out
+	if !agent.LabelMode(l.Mode) || ownedByChannel(conv) {
+		// never bypass from a label; a channel's chat is its members' and
+		// the public's: only its owner, there, approves
+		return out, ""
+	}
+	return out, l.Mode
+}
+
+// ownedByChannel: conv is a chat of a channel's (Telegram, Slack).
+func ownedByChannel(conv string) bool {
+	for _, name := range chats {
+		if channel.Owns(name, conv) {
+			return true
+		}
+	}
+	return false
+}
+
+// personChooses: the host's mode leaves the approvals to the person in
+// the chat (Auto or Manual). Plan (reading only) and bypass (no
+// approvals) are the host's own: a chat neither widens nor narrows them.
+func (c *cli) personChooses(host agent.Mode) bool {
+	return host == agent.ModeDefault || host == agent.ModeAcceptEdits
 }
 
 // maxLearned bounds the askers whose answers are kept in memory.
