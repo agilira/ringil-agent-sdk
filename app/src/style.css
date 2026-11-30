@@ -46,6 +46,19 @@
   --warn-text: #6b4a00;
   --soft-line: #ebebeb;
   --code-label: #6f6f7f;
+  /* code's colours, measured on the reference (15, 16) */
+  --code-gutter: #676767;
+  /* a step past the picked lines' band (--strong-soft): the ask button on
+     hover stands out of it */
+  --ask-hover: #dcdcdc;
+  --code-tag: #b80a18;
+  --code-string: #008000;
+  --code-meta: #008080;
+  --code-comment: #6e7687;
+  --code-keyword: #0033b3;
+  --code-number: #098658;
+  --code-title: #795e26;
+  --code-type: #267f99;
   --step: #676767;
   color: var(--text);
   background: var(--bg);
@@ -86,6 +99,16 @@
   --warn-text: #f0d58c;
   --soft-line: #303030;
   --code-label: #9a9aa8;
+  --code-gutter: #8b8b8b;
+  --ask-hover: #3a3a3a;
+  --code-tag: #ff7b72;
+  --code-string: #7ee787;
+  --code-meta: #56d4dd;
+  --code-comment: #8b949e;
+  --code-keyword: #79c0ff;
+  --code-number: #a5d6ff;
+  --code-title: #d2a8ff;
+  --code-type: #ffa657;
   --step: #9a9a9a;
   color-scheme: dark;
 }
@@ -209,6 +232,11 @@ select:focus-visible,
 textarea:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
+}
+/* the code view, reached by Tab to pick lines */
+.artifact-code:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 h1,
 h2,
@@ -802,6 +830,7 @@ span.picker {
 /* the code of a file: no card of its own, its Copy is in the bar (the
    code in a document shown keeps its own) */
 .artifact-code {
+  position: relative;
   padding: 8px 4px;
 }
 .artifact-code .code-block {
@@ -811,6 +840,81 @@ span.picker {
 }
 .artifact-code .code-head {
   display: none;
+}
+/* the code view (reference 15, 16): each line numbered in a gutter, a
+   long one wrapped under its own number */
+.artifact-code .code-block pre {
+  padding: 2px 16px 14px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 22px;
+}
+.artifact-code code {
+  display: block;
+  counter-reset: line;
+  background: linear-gradient(var(--soft-line), var(--soft-line)) 48px 0 / 1px
+    100% no-repeat;
+}
+.artifact-code .line {
+  display: block;
+  position: relative;
+  min-height: 22px;
+  padding-left: 60px;
+}
+.artifact-code .line::before {
+  counter-increment: line;
+  content: counter(line);
+  position: absolute;
+  left: 0;
+  width: 36px;
+  text-align: right;
+  color: var(--code-gutter);
+  user-select: none;
+  cursor: pointer; /* a number picks its line */
+}
+/* the numbers are not read with the code (where alt text for generated
+   content is known; elsewhere they stay, rather than go) */
+@supports (content: "x" / "") {
+  .artifact-code .line::before {
+    content: counter(line) / "";
+  }
+}
+.artifact-code .line:hover::before {
+  color: var(--text);
+}
+/* lines picked to ask the agent about: their band, their numbers strong */
+.artifact-code .line.picked {
+  background: var(--strong-soft);
+}
+.artifact-code .line.picked::before {
+  color: var(--text);
+  font-weight: 600;
+}
+/* beside the number of the line pressed, over the numbers' line (as the
+   reference's comment icon, 15): a bubble with a +, its name on hover */
+.ask-lines {
+  position: absolute;
+  left: 40px; /* the box's 4px padding, then just past the numbers */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  color: var(--text);
+  background: var(--bg);
+  box-shadow: 0 0 0 1px var(--soft-line);
+  z-index: 1;
+}
+.ask-lines:focus-visible {
+  outline-offset: -2px; /* over neither the number nor the code */
+}
+.ask-lines:hover {
+  background: var(--ask-hover);
 }
 .artifact-note {
   margin: 0;
@@ -1239,13 +1343,59 @@ span.picker {
   font-size: 14px;
   line-height: 23px;
 }
-.hljs-keyword,
-.hljs-selector-tag {
-  color: var(--strong);
+.hljs-tag .hljs-name,
+.hljs-selector-tag,
+.hljs-selector-class,
+.hljs-selector-id {
+  color: var(--code-tag);
 }
 .hljs-string,
-.hljs-number {
-  color: var(--muted);
+.hljs-regexp,
+.hljs-addition {
+  color: var(--code-string);
+}
+.hljs-meta,
+.hljs-symbol {
+  color: var(--code-meta);
+}
+.hljs-comment,
+.hljs-quote,
+.hljs-deletion {
+  color: var(--code-comment);
+}
+.hljs-keyword,
+.hljs-literal,
+.hljs-doctag {
+  color: var(--code-keyword);
+}
+.hljs-number,
+.hljs-bullet {
+  color: var(--code-number);
+}
+.hljs-title,
+.hljs-section {
+  color: var(--code-title);
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-class .hljs-title {
+  color: var(--code-type);
+}
+/* a colour in code: its swatch before it (reference 15, the chat) */
+.color {
+  white-space: nowrap;
+}
+/* 12 px at the code's size, 4 px before its colour (reference 15); its
+   border from the text's colour, so a colour near the background shows */
+.swatch {
+  display: inline-block;
+  width: 0.85em;
+  height: 0.85em;
+  margin-right: 0.28em;
+  border-radius: 3px;
+  vertical-align: -0.08em;
+  box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35); /* where color-mix is not */
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
 }
 .approval {
   border: 1px solid var(--strong);

@@ -337,6 +337,13 @@ FEATURES
     restart), read again every minute, when the window comes back and
     after every restart, from anywhere; and the theme (system, light, dark) as a
     pill of three icons, no longer in the settings.
+  - The app's code view numbers its lines (a long one wraps under its
+    number) in the colours measured on the reference, light and dark;
+    a colour in inline code shows its swatch beside it (never in a
+    block). Lines picked in the code view, by their numbers or by the
+    keyboard (arrows, Shift, Enter, Esc), go to the chat as "Ask in
+    chat": a chip in the composer, sent as the file's path, the lines and
+    their text.
   - ringil with nothing after it opens the app in the browser, signed
     in: our serve running on this machine is asked for a sign-in link;
     none, ringil starts one in the background (a session of its own; on

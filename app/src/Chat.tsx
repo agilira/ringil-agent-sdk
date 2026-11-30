@@ -29,7 +29,9 @@ import {
   ArrowDownIcon,
   AudioLinesIcon,
   StopIcon,
+  CodeIcon,
 } from "./icons";
+import { onCite, withCites, citeLabel, type Cite } from "./cites";
 import { ErrorBox } from "./ui";
 import {
   turns,
@@ -94,6 +96,17 @@ export function Chat({
   // at an even pace)
   const [text, setText] = useState("");
   const [draft, setDraft] = useState("");
+  // cites are the lines of files picked in a code view, sent with the
+  // message
+  const [cites, setCites] = useState<Cite[]>([]);
+  useEffect(
+    () =>
+      onCite((c) => {
+        setCites((cs) => [...cs, c]);
+        input.current?.focus();
+      }),
+    [],
+  );
   const [profile, setProfile] = useState("default");
   const [run, setRun] = useState<Run | null>(null);
   const [approvals, setApprovals] = useState<Approval[]>([]);
@@ -407,7 +420,7 @@ export function Chat({
   async function send(event?: FormEvent, spoken?: string) {
     stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
-    const value = spoken ?? draft;
+    const value = withCites(spoken ?? draft, cites);
     if (active || sending || (!value.trim() && !files.length)) return;
     setSending(true);
     setError("");
@@ -446,6 +459,7 @@ export function Chat({
       setMessages((m) => [...m, userMessage]);
       setDraft("");
       setFiles([]);
+      setCites([]);
       setText("");
       setActivity([]);
       setCost(undefined);
@@ -568,7 +582,7 @@ export function Chat({
       <AudioLinesIcon size={16} />
     </button>
   );
-  const written = !!draft.trim() || files.length > 0;
+  const written = !!draft.trim() || files.length > 0 || cites.length > 0;
   // sendSlot: stop while a run goes; else send, an arrow up, in the blue;
   // on the home with nothing written it is voice mode, as everywhere.
   const sendSlot = active ? (
@@ -784,8 +798,23 @@ export function Chat({
                 e.target.value = "";
               }}
             />
-            {files.length > 0 && (
+            {(files.length > 0 || cites.length > 0) && (
               <div className="attachments">
+                {cites.map((c, i) => (
+                  <span className="chip cite" key={"cite" + i}>
+                    <CodeIcon size={14} />
+                    {citeLabel(c, t("citeLines"), t("citeLine"))}
+                    <button
+                      type="button"
+                      aria-label={`${t("remove")} ${citeLabel(c, t("citeLines"), t("citeLine"))}`}
+                      onClick={() =>
+                        setCites((cs) => cs.filter((_, j) => i !== j))
+                      }
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </span>
+                ))}
                 {files.map((f, i) => (
                   <span className="chip" key={i}>
                     {f.name}

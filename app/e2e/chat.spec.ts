@@ -72,6 +72,22 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   await expect(panel).toContainText("welcome.md");
   await expect(panel.getByRole("button", { name: "Open" })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // its lines picked by keyboard (WCAG 2.1.1): Esc lets them go, the
+  // panel stays; Enter hands them to the composer
+  await panel.getByRole("button", { name: "Code", exact: true }).click();
+  const code = panel.getByRole("group", { name: "Code, welcome.md" });
+  await code.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(panel.locator(".line.picked")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(panel.locator(".line.picked")).toHaveCount(0);
+  await expect(panel).toBeVisible();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".composer .chip.cite")).toContainText(
+    "welcome.md · line 1",
+  );
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page.getByRole("button", { name: "Close", exact: true }).click();
 });
 

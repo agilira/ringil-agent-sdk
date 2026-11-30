@@ -345,6 +345,14 @@ export const MessageIcon = (p: P) => (
     <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
   </Svg>
 );
+// MessagePlusIcon: a bubble with a + (lucide message-circle-plus)
+export const MessagePlusIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
+    <path d="M8 12h8" />
+    <path d="M12 8v8" />
+  </Svg>
+);
 export const BellIcon = (p: P) => (
   <Svg {...p}>
     <path d="M10.268 21a2 2 0 0 0 3.464 0" />

@@ -4,6 +4,7 @@ import { newItem } from "./state";
 import ReactMarkdown from "react-markdown";
 import sanitize from "rehype-sanitize";
 import highlight from "rehype-highlight";
+import codeLines from "./codelines";
 import { useI18n } from "./i18n";
 import { api, message } from "./api";
 export function ErrorBox({ error }: { error: string }) {
@@ -42,16 +43,37 @@ export function Copy({ text }: { text: string }) {
 export const Markdown = memo(function Markdown({
   text,
   plain,
+  lines,
 }: {
   text: string;
   // plain: no colours for code (a block still being written)
   plain?: boolean;
+  // lines: code numbered by line (a file's code view)
+  lines?: boolean;
 }) {
   return (
     <div className="markdown">
       <ReactMarkdown
-        rehypePlugins={plain ? [sanitize] : [sanitize, highlight]}
+        rehypePlugins={
+          plain
+            ? [sanitize]
+            : lines
+              ? [sanitize, highlight, codeLines]
+              : [sanitize, highlight]
+        }
         components={{
+          // a colour written in code (#E0A458, rgb(…)) shows beside it
+          code: ({ className, children, node: _, ...p }) => (
+            <code className={className} {...p}>
+              {/* inline code only: a block's text ends in a newline, with
+                  a language or none */}
+              {!className &&
+              typeof children === "string" &&
+              !children.includes("\n")
+                ? withSwatches(children)
+                : children}
+            </code>
+          ),
           img: ({ src, alt }) => {
             if (!src) return null;
             if (/^data:image\/(png|jpe?g|gif|webp);/i.test(src))
@@ -95,6 +117,57 @@ export const Markdown = memo(function Markdown({
     </div>
   );
 });
+// colorWords finds what may be colours in a text: hex (#E0A458) and
+// colour functions (rgb(…), hsl(…), oklch(…) and the like).
+const colorWords =
+  /#(?:[0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![\w-])|\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([^()]{1,80}\)/gi;
+
+// withSwatches is text with a swatch before each colour in it the browser
+// knows (reference 15: "#0F0E0D", and a colour inside a longer piece of
+// code alike).
+export function withSwatches(text: string): ReactNode {
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const m of text.matchAll(colorWords)) {
+    const color = cssColor(m[0]);
+    if (
+      !color ||
+      /^#(?:\d{4}|\d{8})$/.test(m[0]) || // a number (#1234), hardly a colour
+      (m.index > 0 && m[0][0] === "#" && /[\w&]/.test(text[m.index - 1]))
+    )
+      continue; // a word's #, an entity's (&#123;)
+    const [, head, tail] = /^(\S+)(.*)$/s.exec(m[0]) ?? ["", m[0], ""];
+    // the swatch and its colour together: never one at a line's end and
+    // the other on the next (screenshot 21)
+    out.push(
+      text.slice(at, m.index),
+      <span key={m.index} className="color">
+        <span
+          className="swatch"
+          style={{ background: color }}
+          aria-hidden="true"
+        />
+        {head}
+      </span>,
+      tail, // a long rgb(…) may wrap after its first word, not out of a narrow column
+    );
+    at = m.index + m[0].length;
+  }
+  if (!out.length) return text;
+  out.push(text.slice(at));
+  return out;
+}
+// cssColor is text when it is a colour alone (hex, rgb(), hsl(), oklch()
+// and the like) the browser knows; "" otherwise.
+export function cssColor(text: string): string {
+  const t = text.trim();
+  if (
+    !/^#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t) &&
+    !/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\([^()]{1,80}\)$/i.test(t)
+  )
+    return "";
+  return typeof CSS !== "undefined" && CSS.supports("color", t) ? t : "";
+}
 // language is a block's, from its code's class (language-go): "" none.
 function language(node: ReactNode): string {
   const code = (Array.isArray(node) ? node[0] : node) as {

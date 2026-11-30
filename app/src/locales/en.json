@@ -288,5 +288,10 @@
   "notice_workdir_missing": "The folder chosen for the files is not there; for now the files go to the default one:",
   "notice_restart": "A change to the settings is in force from the next restart.",
   "openFolders": "Open Folders",
-  "notice_workdir_back": "The folder chosen is back: restart to use it again."
+  "notice_workdir_back": "The folder chosen is back: restart to use it again.",
+  "askAgent": "Ask in chat",
+  "citeLines": "lines",
+  "citeLine": "line",
+  "codeLinesHelp": "Arrows pick a line, Shift with them several, Enter asks about them in chat, Esc lets them go. With a screen reader, in focus mode.",
+  "pickCleared": "Lines let go"
 }

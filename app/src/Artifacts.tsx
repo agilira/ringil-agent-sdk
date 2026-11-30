@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { api, enc, message, response } from "./api";
 import {
   XIcon,
@@ -9,6 +9,7 @@ import {
   ExternalLinkIcon,
   DownloadIcon,
   MessageIcon,
+  MessagePlusIcon,
   CopyIcon,
   CheckIcon,
 } from "./icons";
@@ -16,6 +17,7 @@ import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
 import { Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
+import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 
 // An artifact is a file an agent made for the user, where the user
@@ -195,6 +197,7 @@ export function ArtifactsPage({
             key={shown.id + shown.updated}
             a={shown}
             open={list.open}
+            onAsk={() => onChat(shown.scope)}
             onForget={() => {
               const rest = list.artifacts.filter((x) => x.id !== shown.id);
               setList({ ...list, artifacts: rest });
@@ -253,11 +256,15 @@ function ArtifactView({
   open,
   onForget,
   extra,
+  onAsk,
 }: {
   a: Artifact;
   open: boolean;
   onForget: () => void;
   extra?: ReactNode;
+  // onAsk: lines were handed to the agent (where no composer is on
+  // screen, the chat is opened)
+  onAsk?: () => void;
 }) {
   const { t } = useI18n();
   const [error, setError] = useState("");
@@ -295,7 +302,15 @@ function ArtifactView({
             </button>
           </div>
         )}
-        <span className="artifact-name" title={a.path}>
+        {/* no tooltip of the path: "open in its folder" is beside it (as
+            the references, which show none); the name alone, when it is cut */}
+        <span
+          className="artifact-name"
+          onMouseEnter={(e) => {
+            const el = e.currentTarget;
+            el.title = el.scrollWidth > el.clientWidth ? fileName(a.path) : "";
+          }}
+        >
           <span className="artifact-file">{fileName(a.path)}</span>
           <span className="artifact-what">
             {" "}
@@ -363,7 +378,7 @@ function ArtifactView({
             {a.state === "changed" && (
               <p className="muted artifact-note">{t("artifactChanged")}</p>
             )}
-            <Preview a={a} code={code} onText={setText} />
+            <Preview a={a} code={code} onText={setText} onAsk={onAsk} />
           </>
         )}
       </div>
@@ -383,11 +398,13 @@ function Preview({
   a,
   code,
   onText,
+  onAsk,
 }: {
   a: Artifact;
   code: boolean;
   // onText hands the text read to the view (its Copy)
   onText: (text: string) => void;
+  onAsk?: () => void;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState<string | null>(null);
@@ -439,9 +456,12 @@ function Preview({
     return <p className="muted artifact-note">{t("loading")}</p>;
   if (code || !previewed.has(a.kind))
     return (
-      <div className="artifact-code">
-        <Markdown text={fenced(text, a.language || codeLanguage(a.kind))} />
-      </div>
+      <NumberedCode
+        a={a}
+        text={text}
+        language={a.language || codeLanguage(a.kind)}
+        onAsk={onAsk}
+      />
     );
   if (a.kind === "markdown") return <Markdown text={text} />;
   if (a.kind === "mermaid") return <Mermaid text={text} />;
@@ -451,6 +471,197 @@ function Preview({
       alt={a.title}
       src={`data:image/svg+xml;charset=utf-8,${enc(text)}`}
     />
+  );
+}
+
+// gutter is the width of the line numbers' column (the CSS's, with its
+// line): a press there picks lines, beyond it selects text.
+const gutter = 48;
+
+// NumberedCode is a file's code, its lines numbered: a press on a number
+// picks that line, a drag or a Shift press some; "Ask in chat" beside
+// them hands them to the composer (cites.ts). Esc lets them go.
+function NumberedCode({
+  a,
+  text,
+  language,
+  onAsk,
+}: {
+  a: Artifact;
+  text: string;
+  language: string;
+  onAsk?: () => void;
+}) {
+  const { t } = useI18n();
+  const [pick, setPick] = useState<{ from: number; to: number } | null>(null);
+  const [top, setTop] = useState(0);
+  // said is what the live region last read out (a pick, or its end)
+  const [said, setSaid] = useState("");
+  const box = useRef<HTMLDivElement>(null);
+  const help = useId();
+  const anchor = useRef(0);
+  // at is the line last pressed or moved to: the button beside its number
+  const [at, setAt] = useState(0);
+  const dragging = useRef(false);
+  const lines = () =>
+    Array.from(box.current?.querySelectorAll<HTMLElement>(".line") ?? []);
+  // the line of a press in the numbers' column, from 1; 0 for none
+  function lineAt(e: React.MouseEvent): number {
+    const line = (e.target as Element).closest?.(".line");
+    if (!(line instanceof HTMLElement)) return 0;
+    if (e.clientX - line.getBoundingClientRect().left > gutter) return 0;
+    return lines().indexOf(line) + 1;
+  }
+  function extend(n: number) {
+    setAt(n);
+    const from = Math.min(anchor.current, n);
+    const to = Math.max(anchor.current, n);
+    // the same lines: no render (a drag moves over many pixels of one line)
+    setPick((p) => (p && p.from === from && p.to === to ? p : { from, to }));
+  }
+  useEffect(() => {
+    const all = lines();
+    all.forEach((l, i) =>
+      l.classList.toggle(
+        "picked",
+        !!pick && i + 1 >= pick.from && i + 1 <= pick.to,
+      ),
+    );
+    if (!pick) return;
+    // the button beside the first line picked, wherever the lines wrap to
+    // (the window or the panel resized)
+    // 24px over a 22px line: a pixel above and below (WCAG 2.5.8)
+    const place = () =>
+      setTop((all[(at || pick.from) - 1]?.offsetTop ?? 1) - 1);
+    place();
+    const watch = new ResizeObserver(place);
+    if (box.current) watch.observe(box.current);
+    // Esc lets the pick go, before the panel's own Esc (which closes it);
+    // only from the code or its button: a menu open elsewhere keeps its Esc
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || !box.current?.contains(document.activeElement))
+        return;
+      e.stopPropagation();
+      box.current.focus({ preventScroll: true }); // not lost with the button
+      setPick(null);
+      setSaid(t("pickCleared"));
+    };
+    document.addEventListener("keydown", esc, true);
+    return () => {
+      watch.disconnect();
+      document.removeEventListener("keydown", esc, true);
+    };
+  }, [pick, at, text]);
+  // ask hands the lines picked to the composer
+  function ask(p: { from: number; to: number }) {
+    cite({
+      path: a.path,
+      name: fileName(a.path),
+      from: p.from,
+      to: p.to,
+      text: text
+        .split("\n")
+        .slice(p.from - 1, p.to)
+        .join("\n")
+        .replace(/\r$/gm, ""), // a Windows file's line ends
+      language,
+    });
+    setSaid("");
+    setPick(null);
+    onAsk?.();
+  }
+  // by keyboard as by mouse (WCAG 2.1.1): the arrows pick a line, Shift
+  // with them some, Enter asks the agent (Esc lets them go, above)
+  function onKey(e: React.KeyboardEvent) {
+    if (e.target !== e.currentTarget) return; // the button's own keys
+    if (e.ctrlKey || e.metaKey || e.altKey) return; // the system's (Cmd+↑)
+    const count = lines().length;
+    if (e.key === "Enter" && pick) {
+      e.preventDefault();
+      return ask(pick);
+    }
+    if ((e.key !== "ArrowDown" && e.key !== "ArrowUp") || !count) return;
+    e.preventDefault();
+    const at = !pick ? 0 : anchor.current === pick.from ? pick.to : pick.from;
+    const n = Math.min(
+      count,
+      Math.max(1, at + (e.key === "ArrowDown" ? 1 : at ? -1 : 1)),
+    );
+    if (e.shiftKey && pick) extend(n);
+    else {
+      anchor.current = n;
+      setAt(n);
+      setPick({ from: n, to: n });
+    }
+    lines()[n - 1]?.scrollIntoView({ block: "nearest" });
+  }
+  const label = pick
+    ? citeLabel(
+        { name: fileName(a.path), ...pick },
+        t("citeLines"),
+        t("citeLine"),
+      )
+    : "";
+  useEffect(() => {
+    const up = () => (dragging.current = false);
+    window.addEventListener("mouseup", up);
+    return () => window.removeEventListener("mouseup", up);
+  }, []);
+  return (
+    <div
+      ref={box}
+      className="artifact-code"
+      tabIndex={0}
+      role="group"
+      aria-label={`${t("code")}, ${fileName(a.path)}`}
+      aria-describedby={help}
+      onKeyDown={onKey}
+      onMouseDown={(e) => {
+        const n = lineAt(e);
+        if (!n || e.button !== 0) return;
+        e.preventDefault(); // a pick, not a text selection
+        box.current?.focus({ preventScroll: true }); // the keys go on from it
+        if (e.shiftKey && pick) return extend(n);
+        if (pick && pick.from === n && pick.to === n) {
+          setSaid("");
+          setPick(null); // the same line again: let go
+          return;
+        }
+        anchor.current = n;
+        dragging.current = true;
+        setAt(n);
+        setPick({ from: n, to: n });
+      }}
+      onMouseMove={(e) => {
+        if (!dragging.current) return;
+        const line = (e.target as Element).closest?.(".line");
+        const n = line instanceof HTMLElement ? lines().indexOf(line) + 1 : 0;
+        if (n) extend(n);
+      }}
+    >
+      {/* the file's last newline makes no empty numbered line */}
+      <Markdown lines text={fenced(text.replace(/\r?\n$/, ""), language)} />
+      <span id={help} className="sr-only">
+        {t("codeLinesHelp")}
+      </span>
+      {/* what is picked, read out as it changes */}
+      <span className="sr-only" aria-live="polite">
+        {label || said}
+      </span>
+      {pick && (
+        <button
+          type="button"
+          className="ask-lines"
+          style={{ top }}
+          aria-label={`${t("askAgent")}: ${label}`}
+          title={`${t("askAgent")}: ${label}`} /* the name itself: not read twice */
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => ask(pick)}
+        >
+          <MessagePlusIcon size={16} />
+        </button>
+      )}
+    </div>
   );
 }
 
