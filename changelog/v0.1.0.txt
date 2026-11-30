@@ -243,7 +243,11 @@ FEATURES
     always asks, showing the project; the conversation then belongs to
     it (PATCH /v1/conversations/{id} "project" moves one by hand).
   - serve for the app: sessions kept across restarts (Config.Sessions,
-    a private file of hashes, two servers on one folder merged), one 401
+    a private file of hashes: the latest 64 by use, sign-outs written as
+    such, a floor for those let go; read and written under a lock by the
+    servers on one folder, each following the other's at once; a session
+    in use never ended to make room; a file that cannot be used fails
+    closed and is said), one 401
     SERVE_SIGNED_OUT for the app's page without a session, the router's
     404 and 405 in the API's JSON (Allow kept), the model that answered
     on model events, Config.CheckProject (a run on a project not there

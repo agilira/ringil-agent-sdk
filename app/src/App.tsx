@@ -130,7 +130,8 @@ export function App() {
   const [artifactTitles, setArtifactTitles] = useState<Record<string, string>>(
     {},
   );
-  const [signedout, setSignedout] = useState(false);
+  // signedout: the session expired (or never began), or the person ended it
+  const [signedout, setSignedout] = useState<"" | "expired" | "out">("");
   const [setup, setSetup] = useState<boolean | null>(null);
   const [error, setError] = useState("");
   const [deleting, setDeleting] = useState("");
@@ -163,7 +164,13 @@ export function App() {
     return () => window.removeEventListener(restarted, refresh);
   }, []);
   useEffect(() => {
-    const handler = () => setSignedout(true);
+    const handler = (e: Event) =>
+      setSignedout((was) =>
+        // a request still on its way after a sign-out does not change it
+        was === "out" || (e as CustomEvent).detail === "out"
+          ? "out"
+          : "expired",
+      );
     window.addEventListener("signedout", handler);
     refresh();
     api<{ ready: boolean }>("/v1/setup")
@@ -345,7 +352,7 @@ export function App() {
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
-        <SignedOut />
+        <SignedOut out={signedout === "out"} />
       ) : setup === null ? null /* nothing until the server has answered:
         no home that a session ended would take away at once */ : setup ? (
         <Setup

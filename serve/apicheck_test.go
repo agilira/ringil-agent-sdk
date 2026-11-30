@@ -9,10 +9,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -189,28 +191,34 @@ func TestSignOutNotKeptIsSaid(t *testing.T) {
 	if resp := a.raw("POST", "/v1/signout", "Cookie", cookie, "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusInternalServerError {
 		t.Fatalf("a sign-out not kept answered %d", resp.StatusCode)
 	}
+	if code := a.withCookie(cookie); code != http.StatusUnauthorized { // the file not reached: signed out here all the same
+		t.Fatalf("a sign-out not kept, still in here: %d", code)
+	}
 }
 
 // A session no sign-in made (too far ahead), or a file others may write,
-// gives no access.
+// gives no access; the same session in a file of ours does.
 func TestSessionsFileTrusted(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "app-sessions.json")
 	token := strings.Repeat("ab", 32)
 	h := sha256.Sum256([]byte(token))
-	far := `[{"hash":"` + hex.EncodeToString(h[:]) + `","until":"2126-01-01T00:00:00Z"}]`
+	far := `{"sessions":[{"hash":"` + hex.EncodeToString(h[:]) + `","until":"2126-01-01T00:00:00Z","issued":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `"}]}`
 	if err := os.WriteFile(file, []byte(far), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if code := newAPI(t, sessionsCfg(t, file)).withCookie(sessionCookie + "=" + token); code != http.StatusUnauthorized {
 		t.Fatalf("a session 100 years ahead: %d", code)
 	}
+	near := `{"sessions":[{"hash":"` + hex.EncodeToString(h[:]) + `","until":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `","issued":"` + time.Now().Add(-time.Hour).UTC().Format(time.RFC3339) + `"}]}`
+	if err := os.WriteFile(file, []byte(near), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := newAPI(t, sessionsCfg(t, file)).withCookie(sessionCookie + "=" + token); code != http.StatusOK { // the same, in a file of ours: read
+		t.Fatalf("a session of a private file: %d", code)
+	}
 	if runtime.GOOS == "windows" {
 		return
-	}
-	near := `[{"hash":"` + hex.EncodeToString(h[:]) + `","until":"` + time.Now().Add(time.Hour).UTC().Format(time.RFC3339) + `"}]`
-	if err := os.WriteFile(file, []byte(near), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	_ = os.Chmod(file, 0o646)
 	if code := newAPI(t, sessionsCfg(t, file)).withCookie(sessionCookie + "=" + token); code != http.StatusUnauthorized {
@@ -232,4 +240,369 @@ func TestTokenMethodsAndMounts(t *testing.T) {
 	b := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})}})
 	b.srv.Mount("/v1/", http.NotFoundHandler())
 	_ = b.srv.Handler() // no panic
+}
+
+// The sessions file holds at most maxSessions, the latest: it does not
+// grow with every sign-in, and a restart keeps the newest session, never
+// a random 64 of them (found 30/11: 108 in the file, the person's own
+// left out after a restart).
+func TestSessionsFileBounded(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	now := time.Now()
+	var list []savedSession
+	for i := range 2 * maxSessions {
+		h := sha256.Sum256([]byte{byte(i), byte(i >> 8)})
+		list = append(list, savedSession{Hash: hex.EncodeToString(h[:]), Until: now.Add(time.Hour), Issued: now.Add(-time.Hour)})
+	}
+	data, _ := json.Marshal(savedFile{Sessions: list})
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cookie := newAPI(t, sessionsCfg(t, file)).signedIn()
+	for range 8 {
+		if code := newAPI(t, sessionsCfg(t, file)).withCookie(cookie); code != http.StatusOK {
+			t.Fatalf("the newest session after a restart: %d", code)
+		}
+	}
+	data, _ = os.ReadFile(file)
+	var saved savedFile
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved.Sessions) != maxSessions { // the file read: full
+		t.Fatalf("%d sessions in the file: %v", len(saved.Sessions), err)
+	}
+	h := sha256.Sum256([]byte(strings.TrimPrefix(cookie, sessionCookie+"=")))
+	if !slices.ContainsFunc(saved.Sessions, func(s savedSession) bool { return s.Hash == hex.EncodeToString(h[:]) }) {
+		t.Fatal("the newest session left out of the file")
+	}
+}
+
+// A session another serve left out of the file (it keeps the latest
+// maxSessions) is not signed out: only a sign-out is (audit 30/11).
+func TestSessionsTrimmedByAnotherServe(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	mine := a.signedIn()
+	b := newAPI(t, sessionsCfg(t, file))
+	for range maxSessions + 1 { // b's sign-ins push a's out of the file
+		_ = b.signedIn()
+	}
+	if code := a.withCookie(mine); code != http.StatusOK { // in use
+		t.Fatal(code)
+	}
+	_ = a.signedIn() // a writes the file again
+	if code := a.withCookie(mine); code != http.StatusOK {
+		t.Fatalf("a session trimmed by another serve ended: %d", code)
+	}
+	// signed out: the sign-out is written, for every serve
+	if resp := a.raw("POST", "/v1/signout", "Cookie", mine, "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusNoContent {
+		t.Fatal("sign out")
+	}
+	h := sha256.Sum256([]byte(strings.TrimPrefix(mine, sessionCookie+"=")))
+	data, _ := os.ReadFile(file)
+	var saved savedFile
+	if err := json.Unmarshal(data, &saved); err != nil || len(saved.Sessions) > maxSessions+1 { // the latest sessions, and the one sign-out
+		t.Fatalf("%d in the file: %v", len(saved.Sessions), err)
+	}
+	if !slices.ContainsFunc(saved.Sessions, func(s savedSession) bool { return s.Gone && s.Hash == hex.EncodeToString(h[:]) }) {
+		t.Fatal("the sign-out of a session out of the file was not written")
+	}
+}
+
+// A sign-out on one serve holds at once on another on the same file, and
+// a sign-in too: neither waits for the other's next write (audit 30/11).
+func TestSessionsFollowAnotherServe(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	mine := a.signedIn()
+	b := newAPI(t, sessionsCfg(t, file))
+	if code := a.withCookie(b.signedIn()); code != http.StatusOK {
+		t.Fatalf("signed in on another serve: %d", code)
+	}
+	if code := a.withCookie(mine); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if resp := b.raw("POST", "/v1/signout", "Cookie", mine, "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusNoContent {
+		t.Fatal("sign out")
+	}
+	if code := a.withCookie(mine); code != http.StatusUnauthorized {
+		t.Fatalf("signed out on another serve, still in here: %d", code)
+	}
+}
+
+// The serves on one file write it in turn: one waits for the other's lock.
+func TestSessionsFileLocked(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	auth := newAppAuth(file, time.Now)
+	held := make(chan struct{})
+	release := make(chan struct{})
+	go func() {
+		_ = withFileLock(file, func() error { close(held); <-release; return nil })
+	}()
+	<-held
+	done := make(chan error, 1)
+	go func() {
+		auth.mu.Lock()
+		defer auth.mu.Unlock()
+		done <- auth.save()
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("saved while another held the lock: %v", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The session in use here outlasts another serve's sign-ins, however many
+// came after this one last wrote the file; and a sign-in there holds here
+// even when this one writes the file first (audit 30/11).
+func TestSessionsInUseOutlastAnotherServe(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	mine := a.signedIn()
+	b := newAPI(t, sessionsCfg(t, file))
+	for range maxSessions {
+		_ = b.signedIn()
+	}
+	if code := a.withCookie(mine); code != http.StatusOK {
+		t.Fatalf("the session in use, after another serve's sign-ins: %d", code)
+	}
+	_ = a.signedIn()
+	if code := a.withCookie(mine); code != http.StatusOK {
+		t.Fatalf("the session in use, after a write here: %d", code)
+	}
+	theirs := b.signedIn()
+	_ = a.signedIn() // a writes before it is asked for theirs
+	if code := a.withCookie(theirs); code != http.StatusOK {
+		t.Fatalf("a sign-in on another serve: %d", code)
+	}
+}
+
+// A session used only on another serve, renewed there, holds here too:
+// the later end of the two wins (audit 30/11).
+func TestSessionsRenewedOnAnotherServe(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	b := newAPI(t, sessionsCfg(t, file))
+	cookie := a.signedIn()
+	start := time.Now()
+	for day := 1; day <= 8; day++ {
+		at := start.Add(time.Duration(day) * 24 * time.Hour)
+		b.srv.now = func() time.Time { return at }
+		if code := b.withCookie(cookie); code != http.StatusOK {
+			t.Fatalf("on b, day %d: %d", day, code)
+		}
+	}
+	at := start.Add(8*24*time.Hour + time.Minute)
+	a.srv.now = func() time.Time { return at }
+	if code := a.withCookie(cookie); code != http.StatusOK {
+		t.Fatalf("on a, renewed on b: %d", code)
+	}
+}
+
+// A file past any size of ours is taken for none and written anew: a
+// sign-out holds, and sign-ins are kept again, not a block for good
+// (audit 30/11). A file not reached: TestSignOutNotKeptIsSaid.
+func TestSessionsFileUnreadable(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	cookie := a.signedIn()
+	if err := os.WriteFile(file, []byte("["+strings.Repeat(" ", sessionsFileMax+1)+"]"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = a.raw("POST", "/v1/signout", "Cookie", cookie, "Sec-Fetch-Site", "same-origin")
+	if code := a.withCookie(cookie); code != http.StatusUnauthorized {
+		t.Fatalf("signed out, still in: %d", code)
+	}
+	again := newAPI(t, sessionsCfg(t, file)).signedIn()
+	if code := newAPI(t, sessionsCfg(t, file)).withCookie(again); code != http.StatusOK {
+		t.Fatalf("sign-ins kept no more: %d", code)
+	}
+}
+
+// Past maxSignOuts sign-outs on one serve, the oldest let go, a session
+// signed out there is not taken back by a serve idle meanwhile, nor by
+// one started after: the floor ends it; a session of after holds.
+func TestSessionsSignOutsPastTheBound(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	b := newAPI(t, sessionsCfg(t, file))
+	first := b.signedIn()
+	a := newAPI(t, sessionsCfg(t, file)) // holds first, then idle
+	if code := a.withCookie(first); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	signOut := func(cookie string) {
+		t.Helper()
+		if resp := b.raw("POST", "/v1/signout", "Cookie", cookie, "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusNoContent {
+			t.Fatalf("sign out: %d", resp.StatusCode)
+		}
+	}
+	signOut(first)
+	for range maxSignOuts {
+		signOut(b.signedIn())
+	}
+	later := b.signedIn()
+	if code := a.withCookie(first); code != http.StatusUnauthorized {
+		t.Fatalf("signed out, its sign-out let go, back on an idle serve: %d", code)
+	}
+	_ = a.signedIn()
+	if code := newAPI(t, sessionsCfg(t, file)).withCookie(first); code != http.StatusUnauthorized {
+		t.Fatalf("and after a restart: %d", code)
+	}
+	if code := a.withCookie(later); code != http.StatusOK {
+		t.Fatalf("a session of after the floor: %d", code)
+	}
+}
+
+// The floor does not end a session in use here that the file only left
+// out of its latest (another serve's sign-ins): used after the floor, it
+// is not one of the sign-outs let go (audit 30/11).
+func TestSessionsFloorSparesTheOneInUse(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	mine := a.signedIn()
+	b := newAPI(t, sessionsCfg(t, file))
+	for range maxSignOuts + 1 { // the floor past mine's sign-in
+		if resp := b.raw("POST", "/v1/signout", "Cookie", b.signedIn(), "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusNoContent {
+			t.Fatal("sign out")
+		}
+	}
+	if code := a.withCookie(mine); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	for range maxSessions + 1 { // mine out of the file's latest
+		_ = b.signedIn()
+	}
+	if code := a.withCookie(mine); code != http.StatusOK {
+		t.Fatalf("in use, ended by the floor: %d", code)
+	}
+}
+
+// A sign-out this serve lets go itself (its own, not yet written, past the
+// file's maxSignOuts) raises the floor at once: the session signed out
+// that it still holds is ended, not written back as live (audit 30/11).
+func TestSessionsOwnSignOutRaisesTheFloor(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	now := time.Now()
+	signedOut := sha256.Sum256([]byte("signed out elsewhere"))
+	list := []savedSession{{Hash: hex.EncodeToString(signedOut[:]), Until: now.Add(-time.Hour).Add(sessionMax), Gone: true}}
+	for i := range maxSignOuts - 1 {
+		h := sha256.Sum256([]byte{byte(i), byte(i >> 8)})
+		list = append(list, savedSession{Hash: hex.EncodeToString(h[:]), Until: now.Add(-time.Minute).Add(sessionMax), Gone: true})
+	}
+	data, _ := json.Marshal(savedFile{Sessions: list})
+	if err := os.WriteFile(file, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := newAppAuth("", time.Now)
+	a.file = file // as a serve that has held it since before its sign-out
+	a.sessions[signedOut] = session{until: now.Add(-2 * time.Hour).Add(sessionLife), issued: now.Add(-3 * time.Hour), used: now.Add(-90 * time.Minute)}
+	a.gone[sha256.Sum256([]byte("its own"))] = now.Add(sessionMax) // a sign-out of its own, not written yet
+	a.mu.Lock()
+	err := a.sync(true, nil)
+	_, held := a.sessions[signedOut]
+	a.mu.Unlock()
+	if err != nil || held {
+		t.Fatalf("held after its sign-out was let go: %v %v", held, err)
+	}
+	data, _ = os.ReadFile(file)
+	var saved savedFile
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(saved.Sessions, func(s savedSession) bool { return !s.Gone && s.Hash == hex.EncodeToString(signedOut[:]) }) {
+		t.Fatal("written back as live")
+	}
+}
+
+// A file changed and not read (its lock held past the wait) lets no one
+// in: a sign-out there may be in it (audit 30/11).
+func TestSessionsFileNotReadLetsNoOneIn(t *testing.T) {
+	was := fileLockWait
+	fileLockWait = 50 * time.Millisecond
+	defer func() { fileLockWait = was }()
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	b := newAPI(t, sessionsCfg(t, file))
+	cookie := a.signedIn()
+	if code := b.withCookie(cookie); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if resp := b.raw("POST", "/v1/signout", "Cookie", cookie, "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusNoContent {
+		t.Fatal("sign out")
+	}
+	held, release := make(chan struct{}), make(chan struct{})
+	go func() {
+		_ = withFileLock(file, func() error { close(held); <-release; return nil })
+	}()
+	<-held
+	code := a.withCookie(cookie)
+	close(release)
+	if code != http.StatusUnauthorized {
+		t.Fatalf("signed out on another serve, its file not read here: %d", code)
+	}
+}
+
+// A folder others may write is no place for sessions: a sign-out there is
+// said not kept, and no serve takes a session from it (audit 30/11).
+func TestSessionsOpenFolderKeepsNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	file := filepath.Join(dir, "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	cookie := a.signedIn()
+	if err := os.Chmod(dir, 0o777); err != nil { // #nosec G302 -- the open folder under test
+		t.Fatal(err)
+	}
+	if resp := a.raw("POST", "/v1/signout", "Cookie", cookie, "Sec-Fetch-Site", "same-origin"); resp.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("a sign-out in an open folder answered %d", resp.StatusCode)
+	}
+	if code := a.withCookie(cookie); code != http.StatusUnauthorized {
+		t.Fatalf("still in here: %d", code)
+	}
+}
+
+// A sign-in the sessions' file cannot keep is said, not a cookie refused
+// at the next request: a folder made open, then a restart (audit 30/11).
+func TestSignInNotKeptIsSaid(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix permissions")
+	}
+	dir := filepath.Join(t.TempDir(), "state")
+	file := filepath.Join(dir, "app-sessions.json")
+	_ = newAPI(t, sessionsCfg(t, file)).signedIn()
+	if err := os.Chmod(dir, 0o777); err != nil { // #nosec G302 -- the open folder under test
+		t.Fatal(err)
+	}
+	a := newAPI(t, sessionsCfg(t, file))
+	resp := a.raw("GET", a.srv.SignInPath())
+	page := body(resp)
+	if resp.StatusCode != http.StatusInternalServerError || resp.Header.Get("Set-Cookie") != "" || !strings.Contains(page, "cannot keep your sign-in") || !strings.Contains(page, "yours alone") || strings.Contains(page, "%s") || strings.Contains(page, "was used") {
+		t.Fatalf("%d %q %s", resp.StatusCode, resp.Header.Get("Set-Cookie"), page)
+	}
+}
+
+// A sessions file changed by another serve that becomes unreadable
+// (EACCES, mode 0000) fails closed on follow instead of treating the
+// permission error as a missing/untrusted file.
+func TestSessionsFileEACCESFailsClosed(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("Unix non-root permissions")
+	}
+	file := filepath.Join(t.TempDir(), "app-sessions.json")
+	a := newAPI(t, sessionsCfg(t, file))
+	cookie := a.signedIn()
+	b := newAPI(t, sessionsCfg(t, file))
+	_ = b.signedIn() // file changed on disk; cookie is still valid in it
+	if err := os.Chmod(file, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = os.Chmod(file, 0o600) }()
+	if code := a.withCookie(cookie); code != http.StatusUnauthorized {
+		t.Fatalf("unreadable sessions file still let session in: %d", code)
+	}
 }

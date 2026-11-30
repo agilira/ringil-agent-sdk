@@ -150,7 +150,11 @@ export function Settings({
         <button
           onClick={() =>
             api("/v1/signout", "POST")
-              .then(() => window.dispatchEvent(new Event("signedout")))
+              .then(() =>
+                window.dispatchEvent(
+                  new CustomEvent("signedout", { detail: "out" }),
+                ),
+              )
               .catch((e) => setError(message(e)))
           }
         >

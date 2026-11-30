@@ -217,7 +217,7 @@ async function signin(page: import("@playwright/test").Page) {
   });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Your session has ended" }),
+    page.getByRole("heading", { name: "Your session has expired" }),
   ).toBeVisible();
   expect(
     await page.evaluate(
