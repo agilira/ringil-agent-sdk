@@ -30,6 +30,7 @@
   "approval": "Serve il tuo permesso",
   "alwaysLimit": "Questa richiesta non può salvare una regola di permesso.",
   "reconnecting": "Connessione persa. Riconnessione…",
+  "signedoutLocal": "Per entrare di nuovo apri Ringil: nel terminale esegui questo comando.",
   "signedoutText": "La sessione è terminata. Sul server che esegue Ringil, esegui questo comando e apri il link mostrato.",
   "loading": "Caricamento…",
   "empty": "Ancora nessun elemento.",

@@ -123,6 +123,10 @@ type Config struct {
 	// their hashes, private to the user), so that a restart of the server
 	// does not sign the browser out; "" keeps them in memory.
 	Sessions string
+	// SignedIn, when set, is called once a sign-in link has made a session,
+	// with its code (spent): where the link was handed over, it can go. It
+	// runs on its own, never holding up the sign-in.
+	SignedIn func(code string)
 	// Voice gives the app speech to text and text to speech; zero, the
 	// voice routes say it is off.
 	Voice Voice

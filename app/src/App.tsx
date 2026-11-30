@@ -168,7 +168,10 @@ export function App() {
     refresh();
     api<{ ready: boolean }>("/v1/setup")
       .then((s) => setSetup(!s.ready))
-      .catch((e) => setError(message(e)));
+      .catch((e) => {
+        setError(message(e));
+        setSetup(false); // the shell, with the error (a 401 shows SignedOut)
+      });
     return () => window.removeEventListener("signedout", handler);
   }, []);
   // The address follows the page: a new chat's first message replaces
@@ -343,7 +346,8 @@ export function App() {
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
         <SignedOut />
-      ) : setup === true ? (
+      ) : setup === null ? null /* nothing until the server has answered:
+        no home that a session ended would take away at once */ : setup ? (
         <Setup
           onReady={() => {
             setSetup(false);

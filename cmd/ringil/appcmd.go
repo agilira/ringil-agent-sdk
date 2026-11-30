@@ -48,10 +48,32 @@ func (c *cli) cmdApp(ctx *orpheus.Context) error {
 	if err != nil {
 		return err
 	}
-	if c.inContainer() || c.openURL(link) != nil {
+	if c.inContainer() || c.openSignIn(link, c.pageDir(ctx, token)) != nil {
 		return c.line(link + "  (opens the app once, within 10 minutes)")
 	}
-	return c.line("Ringil is open in the browser.")
+	// the terminal is the person's own: the link there too, for a browser
+	// that did not read the page (a snap one outside home, an editor that
+	// took the .html)
+	return c.line("Ringil is open in the browser; if it did not appear: " + link + "  (once, within 10 minutes)")
+}
+
+// pageDir is where the sign-in page goes: serve's working directory, as
+// serve says (to its token: our serve, proved), else ringil's own (where
+// openSignIn goes too when serve's is not private).
+func (c *cli) pageDir(ctx *orpheus.Context, token string) string {
+	addr := localOf(c.serveListen())
+	if req, err := http.NewRequestWithContext(ctx.Context(), http.MethodGet, "http://"+addr+"/v1/settings/workdir", nil); err == nil {
+		req.Header.Set("Authorization", "Bearer "+token)
+		if resp, err := localHTTP.Do(req); err == nil { // #nosec G704 -- our serve on this machine's loopback, proved
+			defer closeQuietly(resp.Body)
+			var out workdirIO
+			if resp.StatusCode == http.StatusOK && json.NewDecoder(io.LimitReader(resp.Body, 1<<16)).Decode(&out) == nil && filepath.IsAbs(out.Dir) {
+				return out.Dir
+			}
+		}
+	}
+	dir, _ := c.stateDir()
+	return dir
 }
 
 // ensureServe: our serve answers on its port, started in the background

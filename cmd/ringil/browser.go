@@ -15,10 +15,18 @@ import (
 	"github.com/agilira/go-errors"
 )
 
-// openBrowser opens an http link of this machine in the default browser,
-// by the system's own opener.
+// openable: an http link of this machine, or the sign-in page.
+func openable(link string) bool {
+	if filepath.IsAbs(link) && isSignInPage(filepath.Base(link)) {
+		return true
+	}
+	return strings.HasPrefix(link, "http://127.0.0.1:") || strings.HasPrefix(link, "http://[::1]:")
+}
+
+// openBrowser opens an http link of this machine, or the sign-in page (a
+// file of that name), in the default browser, by the system's own opener.
 func openBrowser(link string) error {
-	if !strings.HasPrefix(link, "http://127.0.0.1:") && !strings.HasPrefix(link, "http://[::1]:") {
+	if !openable(link) {
 		return errors.New(ErrUsage, "only a link of this machine is opened")
 	}
 	var cmd *exec.Cmd

@@ -352,6 +352,27 @@ FEATURES
     they send it; another program on the port, or a relay from another
     address, gets nothing and is named, and an earlier serve (no proof)
     is told apart.
+  - The app signs in on one's own computer too: a session from a sign-in
+    link, as in a container. The browser's Sec-Fetch-Site, enough until
+    now, is written by any program of any person on the machine, who
+    then ran the agent as its owner. ringil (and serve at its start)
+    opens the link through a page only its owner reads
+    (.ringil-signin-<hash>.html, one per code, 0600 as it came out, in
+    serve's working directory when only its owner writes it and its
+    drive keeps the mode, else ringil's own), never on the opener's
+    command line, where every person on the machine reads it (ps); serve
+    removes that page once its code is spent (serve.Config.SignedIn,
+    called with the code, on its own). A snap browser reads the page in
+    a folder of home that is not itself hidden (Documents/Ringil), not in
+    ~/.config: there the link the terminal shows is the way in. On Windows, where a file's access is
+    its folder's and a command line is read only by an administrator,
+    the link goes on the command line. The terminal shows the link too;
+    a log never holds a code. Pages older than 15 minutes are swept when
+    a new one is written, and one whose browser did not open is removed.
+    The app draws nothing until the server has answered: no home that an
+    ended session takes away at once. The app's settings
+    have Sign out everywhere; a session that ended says to run ringil
+    (docker exec in a container).
   - Windows: a serve restarted from the app, started in the background,
     restarts with no console window of its own.
   - Compaction starts at 75% of the context window by default (was 80%).

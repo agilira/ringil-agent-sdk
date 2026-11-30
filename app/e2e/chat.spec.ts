@@ -207,15 +207,24 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
 });
 
 async function signin(page: import("@playwright/test").Page) {
+  // the app always signs in, on one's own computer too: a session that
+  // ended says how to get back in, and no home shows before it
+  await page.addInitScript(() => {
+    new MutationObserver(() => {
+      if (document.body?.textContent?.includes("What shall we work on?"))
+        (window as unknown as { sawHome: boolean }).sawHome = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
   await page.goto("/");
-  const welcome = page.getByRole("heading", { name: "What shall we work on?" });
-  const ended = page.getByRole("heading", { name: "Your session has ended" });
-  await expect(welcome.or(ended)).toBeVisible();
-  // where the server knows the user's own browser (Linux), no sign-in
-  if (await welcome.isVisible()) {
-    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-    return;
-  }
+  await expect(
+    page.getByRole("heading", { name: "Your session has ended" }),
+  ).toBeVisible();
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { sawHome?: boolean }).sawHome ?? false,
+    ),
+  ).toBe(false);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   const state = readFileSync(".e2e-state", "utf8");
   const link = spawnSync(join(state, "ringil"), ["serve", "link"], {
     env: {

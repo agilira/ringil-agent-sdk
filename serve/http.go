@@ -65,7 +65,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/signin-links                      {"path"} a new sign-in link of the app (with Config.App)
 //	POST   /v1/signout                           end the browser's session
 //	GET    /signin?code=                         the app's sign-in: a session cookie, then the app; no token needed
-//	GET    /v1/signin                            {"needed"}: the app signs in here (in a container) or is the person's (own computer)
+//	GET    /v1/signin                            {"needed","container"}: the app always signs in; container, a new link through docker exec
 //	GET    /...                                  the app's files (with Config.App); no token needed
 //	GET    /health                               {"status":"ok"}, or 503 {"status":"closing"}; no token needed
 //

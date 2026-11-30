@@ -277,7 +277,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 		return nil, "", err
 	}
 	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Open: c.fileOpener(), Container: c.inContainer(), Peers: peers,
-		Sessions: c.appSessionsFile(), CheckProject: c.checkProjectFor})
+		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
 		return nil, "", err
@@ -597,23 +597,31 @@ func (c *cli) appLink(ctx *orpheus.Context, srv *serve.Server, addr string) {
 	}
 	terminal := c.logIsTerminal()
 	base := "http://" + loopbackOf(addr)
-	if !c.inContainer() { // one's own computer: the app needs no sign-in, its address is enough
-		if c.wantsBrowser(ctx, terminal) && c.openURL(base+"/") == nil {
-			c.note("app: opened in the browser (" + base + "/)")
-		} else {
-			c.note("app: " + base + "/")
-		}
-		return
-	}
 	link := base + srv.SignInPath()
+	opened := c.wantsBrowser(ctx, terminal) && c.openSignInHere(link) == nil
 	switch {
-	case c.wantsBrowser(ctx, terminal) && c.openURL(link) == nil:
+	case opened && terminal:
 		c.note("app: opened in the browser; if it did not appear: " + link + " (once, within 10 minutes)")
+	case opened: // a log keeps no code
+		c.note("app: opened in the browser")
 	case terminal:
 		c.note("app: " + link + " (opens it once, within 10 minutes)")
 	default:
 		c.note("app: http://" + loopbackOf(addr) + "/ ; its sign-in link: ringil serve link (in a container: docker exec <name> ringil serve link)")
 	}
+}
+
+// openSignInHere opens link through the sign-in page in serve's working
+// directory; in a container, never (no browser there).
+func (c *cli) openSignInHere(link string) error {
+	if c.inContainer() {
+		return errors.New(ErrUsage, "no browser in a container")
+	}
+	dir, err := c.cwd()
+	if err != nil {
+		return err
+	}
+	return c.openSignIn(link, dir)
 }
 
 // serveListener listens where serve does: on loopback, or anywhere in a

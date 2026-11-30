@@ -353,29 +353,51 @@ func TestAppSessionCapped(t *testing.T) {
 	}
 }
 
-// On one's own computer the app needs no sign-in: the browser's word that
-// a request comes from the app's page is enough, and no other site's page
-// can give it; an Origin alone, as any client can write it, is not.
-func TestAppOwnComputerNeedsNoSignIn(t *testing.T) {
+// 30/11: on one's own computer too the app needs a session: the browser's
+// word (Sec-Fetch-Site) is written by any program of any person here.
+func TestAppOwnComputerNeedsASession(t *testing.T) {
 	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, App: appFS})
-	for _, c := range []struct {
-		headers []string
-		want    int
-	}{
-		{[]string{"Sec-Fetch-Site", "same-origin"}, http.StatusOK},
-		{[]string{"Sec-Fetch-Site", "cross-site"}, http.StatusUnauthorized},
-		{[]string{"Sec-Fetch-Site", "same-site"}, http.StatusUnauthorized},
-		{[]string{"Origin", a.url}, http.StatusUnauthorized},
-		{nil, http.StatusUnauthorized},
+	for _, h := range [][]string{
+		{"Sec-Fetch-Site", "same-origin"},
+		{"Sec-Fetch-Site", "same-origin", "Origin", a.url},
+		{"Origin", a.url},
+		nil,
 	} {
-		if code := a.raw("GET", "/v1/profiles", c.headers...).StatusCode; code != c.want {
-			t.Errorf("%v: %d, want %d", c.headers, code, c.want)
+		if code := a.raw("GET", "/v1/profiles", h...).StatusCode; code != http.StatusUnauthorized {
+			t.Errorf("%v: %d, want 401", h, code)
 		}
 	}
-	if got := body(a.raw("GET", "/v1/signin")); !strings.Contains(got, `"needed":false`) {
+	if got := body(a.raw("GET", "/v1/signin")); !strings.Contains(got, `"needed":true`) || !strings.Contains(got, `"container":false`) {
 		t.Fatalf("on one's own computer: %s", got)
 	}
-	if got := body(appAPI(t).raw("GET", "/v1/signin")); !strings.Contains(got, `"needed":true`) {
+	if got := body(appAPI(t).raw("GET", "/v1/signin")); !strings.Contains(got, `"container":true`) {
 		t.Fatalf("in a container: %s", got)
+	}
+}
+
+// 30/11: a code spent calls Config.SignedIn with it (once); a code
+// refused, never.
+func TestAppSignedInCalled(t *testing.T) {
+	got := make(chan string, 2)
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})}, App: appFS, SignedIn: func(code string) { got <- code }})
+	link := a.srv.SignInPath()
+	if resp := a.raw("GET", link); resp.StatusCode != http.StatusSeeOther {
+		t.Fatalf("%d", resp.StatusCode)
+	}
+	select {
+	case code := <-got:
+		if "/signin?code="+code != link {
+			t.Fatalf("%q for %q", code, link)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("not called")
+	}
+	if resp := a.raw("GET", link); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("spent: %d", resp.StatusCode)
+	}
+	select {
+	case code := <-got:
+		t.Fatalf("called for a spent code %q", code)
+	case <-time.After(100 * time.Millisecond):
 	}
 }

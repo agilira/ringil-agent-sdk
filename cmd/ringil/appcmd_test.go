@@ -108,8 +108,10 @@ func TestServeLogRotates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_ = f.Truncate(logCap + 1)
 	closeQuietly(f)
+	if err := os.Truncate(path, logCap+1); err != nil { // not through f: on Windows an append handle cannot
+		t.Fatal(err)
+	}
 	f, _, err = h.c.serveLog()
 	if err != nil {
 		t.Fatal(err)

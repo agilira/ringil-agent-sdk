@@ -37,12 +37,6 @@ export function Settings({
 }) {
   const { t } = useI18n();
   const [confirmDialog, ask] = useConfirm();
-  const [automatic, setAutomatic] = useState<boolean>();
-  useEffect(() => {
-    api<{ needed: boolean }>("/v1/signin")
-      .then((x) => setAutomatic(!x.needed))
-      .catch(() => setAutomatic(false));
-  }, []);
   const [data, setData] = useState<SettingsData>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -153,19 +147,15 @@ export function Settings({
       {confirmDialog}
       <div className="page-header">
         <h1>{t(tab)}</h1>
-        {/* on one's own computer there is no sign-in, so nothing to sign
-            out of: only in a container */}
-        {automatic === false && (
-          <button
-            onClick={() =>
-              api("/v1/signout", "POST")
-                .then(() => window.dispatchEvent(new Event("signedout")))
-                .catch((e) => setError(message(e)))
-            }
-          >
-            {t("signout")}
-          </button>
-        )}
+        <button
+          onClick={() =>
+            api("/v1/signout", "POST")
+              .then(() => window.dispatchEvent(new Event("signedout")))
+              .catch((e) => setError(message(e)))
+          }
+        >
+          {t("signout")}
+        </button>
       </div>
       <ErrorBox error={error} />
       <p role="status">

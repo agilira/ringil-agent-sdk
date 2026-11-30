@@ -256,6 +256,9 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		usedLink(w)
 		return
 	}
+	if s.cfg.SignedIn != nil {
+		go s.cfg.SignedIn(r.URL.Query().Get("code")) // a slow drive does not hold the browser up
+	}
 	// #nosec G124 -- loopback over plain HTTP, where Safari refuses a Secure cookie; HttpOnly, SameSite=Strict and the origin check (signedIn) guard it
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: token, Path: "/", HttpOnly: true,
 		SameSite: http.SameSiteStrictMode, MaxAge: int(sessionMax / time.Second)})
@@ -296,21 +299,16 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 }
 
 // signedIn says whether r comes from the app's own page, and may use the
-// API. On the person's own computer there is no sign-in (no login on
-// one's own machine, as the local tools of its kind): the browser's own
-// word that the request comes from the app's page is enough, which no
-// other site's page can give. In a container (Config.Container: a browser
-// on another machine) it needs a session too, made by a sign-in link. The
-// cookie alone is not enough: for a browser another port of the same
+// API: a session, made by a sign-in link, on the person's own computer
+// too. There the browser's word (Sec-Fetch-Site) is no proof: any program
+// of any person on the machine writes it, and the API runs the agent as
+// its owner (audit 30/11). The cookie alone is not enough: for a browser another port of the same
 // address is the same site, so it gets the cookie too; the request must
 // come from this very origin. Every cookie of the name is tried: a page on
 // another port can set one of its own, which the browser sends first.
 func (s *Server) signedIn(r *http.Request) bool {
 	if s.cfg.App == nil {
 		return false
-	}
-	if !s.cfg.Container {
-		return r.Header.Get("Sec-Fetch-Site") == "same-origin" // a browser's word, not an Origin any client writes
 	}
 	if !sameOrigin(r) {
 		return false
@@ -463,9 +461,8 @@ func usedLink(w http.ResponseWriter) {
 	_, _ = io.WriteString(w, usedLinkPage)
 }
 
-// signInNeeded tells the app's page whether it signs in here (in a
-// container) or is simply the person's (on their own computer): there it
-// has no sign-out either.
+// signInNeeded tells the app's page that it signs in (always) and where a
+// new link is asked: in a container, through docker exec.
 func (s *Server) signInNeeded(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", "GET")
@@ -473,5 +470,5 @@ func (s *Server) signInNeeded(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	respond(w, http.StatusOK, map[string]bool{"needed": s.cfg.Container})
+	respond(w, http.StatusOK, map[string]bool{"needed": true, "container": s.cfg.Container})
 }

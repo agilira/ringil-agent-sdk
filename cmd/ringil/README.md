@@ -12,7 +12,9 @@ sopra (`replace ../..` in go.mod).
 
 `ringil` da solo apre l'app nel browser, già dentro: se `ringil serve` non gira lo avvia in
 background (sopravvive al terminale; il log in `<config>/ringil/serve.log`), poi chiede un
-link monouso e apre il browser. Senza un browser da aprire (un container, una macchina senza
+link monouso e apre il browser, passandoglielo con una pagina che legge solo l'utente
+(`.ringil-signin-<hash>.html`, 0600, nella cartella di lavoro, tolta appena usata): sulla riga di comando il codice lo
+leggerebbe chiunque sulla macchina. L'app chiede sempre la sessione, anche in locale. Senza un browser da aprire (un container, una macchina senza
 schermo) stampa il link. Dove l'app non è installata `ringil` è la chat nel terminale, che
 c'è sempre come `ringil chat`.
 

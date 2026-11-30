@@ -30,6 +30,7 @@
   "approval": "Permission needed",
   "alwaysLimit": "This request cannot save a permission rule.",
   "reconnecting": "Connection lost. Reconnecting…",
+  "signedoutLocal": "To get back in, open Ringil: run this command in a terminal.",
   "signedoutText": "Your session has ended. On the server running Ringil, run this command and open the link it prints.",
   "loading": "Loading…",
   "empty": "Nothing here yet.",
