@@ -333,6 +333,27 @@ FEATURES
     restart), read again every minute, when the window comes back and
     after every restart, from anywhere; and the theme (system, light, dark) as a
     pill of three icons, no longer in the settings.
+  - ringil with nothing after it opens the app in the browser, signed
+    in: our serve running on this machine is asked for a sign-in link;
+    none, ringil starts one in the background (a session of its own; on
+    Windows a console with no window, which what it starts inherits; the
+    global flags it was given, false ones too; its log in
+    <config>/ringil/serve.log, kept as serve.log.1 past 5 MB), waits
+    until it answers (one still starting is waited for; a serve that
+    stops says why from its log; one of two started at once is no
+    failure) and asks it. Flags given to a serve already running are
+    named, with how to apply them. With no browser to open, the link is
+    printed. Where the app is not installed, ringil is the terminal's
+    chat, as before (ringil chat in any case). A new person is offered
+    the setup first.
+  - The token goes only to our serve: /health?proof=<nonce> answers an
+    HMAC of the nonce and the address the request reached under serve's
+    token (serve.Proof), checked by ringil and ringil serve link before
+    they send it; another program on the port, or a relay from another
+    address, gets nothing and is named, and an earlier serve (no proof)
+    is told apart.
+  - Windows: a serve restarted from the app, started in the background,
+    restarts with no console window of its own.
   - Compaction starts at 75% of the context window by default (was 80%).
   - serve: on one's own computer the app needs no sign-in, as the local
     tools of its kind: a request from its own page (the browser's

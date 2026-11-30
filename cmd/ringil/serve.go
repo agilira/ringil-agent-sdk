@@ -709,28 +709,44 @@ func (c *cli) serveListen() string {
 // and prints it: for a serve whose log is not a terminal (a service, a
 // container: docker exec ringil ringil serve link).
 func (c *cli) cmdServeLink(ctx *orpheus.Context) error {
-	token, _, err := c.serveToken(ctx)
+	link, err := c.signInLink(ctx)
 	if err != nil {
 		return err
 	}
-	addr := localOf(c.serveListen()) // always this machine's loopback: the token goes nowhere else
+	return c.line(link + "  (opens the app once, within 10 minutes)")
+}
+
+// signInLink asks the serve running on this machine for a sign-in link to
+// the app, once and within 10 minutes; serve's token proves who asks.
+func (c *cli) signInLink(ctx *orpheus.Context) (string, error) {
+	token, _, err := c.serveToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	addr := localOf(c.serveListen())                              // always this machine's loopback: the token goes nowhere else
+	switch state := ourServe(ctx.Context(), addr, token); state { // the token goes only to the serve that proved it holds it
+	case serveNone, serveStarting:
+		return "", errors.New(ErrUsage, "no serve answers on "+addr+": start it with ringil serve")
+	case serveOther, serveOld:
+		return "", portTaken(addr, state)
+	}
 	req, err := http.NewRequestWithContext(ctx.Context(), http.MethodPost, "http://"+addr+"/v1/signin-links", nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "bad serve address "+addr)
+		return "", errors.Wrap(err, ErrUsage, "bad serve address "+addr)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := http.DefaultClient.Do(req) // #nosec G704 -- serve on this machine's loopback
+	resp, err := localHTTP.Do(req) // #nosec G704 -- serve on this machine's loopback
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "no serve answers on "+addr+": start it with ringil serve")
+		return "", errors.Wrap(err, ErrUsage, "no serve answers on "+addr+": start it with ringil serve")
 	}
 	defer closeQuietly(resp.Body)
 	var out struct {
 		Path string `json:"path"`
 	}
 	if resp.StatusCode != http.StatusCreated || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || !strings.HasPrefix(out.Path, "/signin?") {
-		return errors.New(ErrUsage, "serve gave no sign-in link (status "+strconv.Itoa(resp.StatusCode)+"): is serve.app set?")
+		return "", errors.New(ErrUsage, "serve gave no sign-in link (status "+strconv.Itoa(resp.StatusCode)+"): is serve.app set?")
 	}
-	return c.line("http://" + addr + out.Path + "  (opens the app once, within 10 minutes)")
+	return "http://" + addr + out.Path, nil
 }
 
 // localOf is serve's port on this machine's loopback, whatever host

@@ -8,7 +8,10 @@ package serve
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	stderrors "errors"
 	"io"
@@ -223,8 +226,41 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 		respond(w, http.StatusServiceUnavailable, map[string]string{"status": "closing"})
 	default:
 		w.Header().Set("Cache-Control", "no-store")
-		respond(w, http.StatusOK, map[string]string{"status": "ok"})
+		out := map[string]string{"status": "ok"}
+		if nonce := r.URL.Query().Get("proof"); nonce != "" {
+			if !validNonce(nonce) {
+				failure(w, http.StatusBadRequest, fail("SERVE_PROOF", "proof is 32 to 64 hex digits"))
+				return
+			}
+			local, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+			if local == nil {
+				failure(w, http.StatusBadRequest, fail("SERVE_PROOF", "no local address to prove"))
+				return
+			}
+			out["proof"] = Proof(s.cfg.Token, nonce, local.String())
+		}
+		respond(w, http.StatusOK, out)
 	}
+}
+
+// Proof is what serve answers to /health?proof=<nonce>: HMAC-SHA256 of
+// the nonce and the address the request reached (the listener's, never
+// the Host the client wrote) under serve's token, in hex. A client that
+// holds the token checks it, with the address it called, before sending
+// the token: whatever else answers on the port cannot make it, nor relay
+// it from a serve on another address, and learns nothing of the token.
+func Proof(token, nonce, addr string) string {
+	m := hmac.New(sha256.New, []byte(token))
+	m.Write([]byte("ringil serve proof " + nonce + " " + addr))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func validNonce(n string) bool {
+	if len(n) < 32 || len(n) > 64 {
+		return false
+	}
+	_, err := hex.DecodeString(n)
+	return err == nil && len(n)%2 == 0
 }
 
 // jsonMuxErrors has the mux's own 404 and 405 (plain text) said in the

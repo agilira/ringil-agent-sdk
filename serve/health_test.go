@@ -96,3 +96,43 @@ func checkHealthMethods(t *testing.T, url string) {
 		t.Fatalf("POST from a page: %d", resp.StatusCode)
 	}
 }
+
+// 30/11: /health?proof=<nonce> answers HMAC(token, nonce): who holds the
+// token tells serve from another program on its port before sending it;
+// a bad nonce is refused, and the token never shows.
+func TestHealthProof(t *testing.T) {
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "p", agent.Config{Provider: fake.New(fake.Reply("x"))})}})
+	nonce := strings.Repeat("ab", 16)
+	addr := strings.TrimPrefix(a.url, "http://")
+	code, body := get(t, a.url+"/health?proof="+nonce)
+	if code != http.StatusOK || !strings.Contains(body, `"proof":"`+Proof(a.srv.cfg.Token, nonce, addr)+`"`) || strings.Contains(body, a.srv.cfg.Token) {
+		t.Fatalf("%d %s", code, body)
+	}
+	checkProofByListener(t, a.url, Proof(a.srv.cfg.Token, nonce, addr), nonce)
+	tok := a.srv.cfg.Token
+	if Proof(tok, nonce, addr) == Proof(tok+"x", nonce, addr) || Proof(tok, nonce, addr) == Proof(tok, strings.Repeat("cd", 16), addr) || Proof(tok, nonce, addr) == Proof(tok, nonce, "127.0.0.1:1") {
+		t.Fatal("the proof does not depend on the token, the nonce and the address")
+	}
+	for _, bad := range []string{"ab", strings.Repeat("zz", 16), strings.Repeat("a", 33), strings.Repeat("ab", 33)} {
+		if code, _ := get(t, a.url+"/health?proof="+bad); code != http.StatusBadRequest {
+			t.Errorf("%q: %d", bad, code)
+		}
+	}
+}
+
+// checkProofByListener: the address proved is the listener's, not the
+// Host the client writes.
+func checkProofByListener(t *testing.T, url, want, nonce string) {
+	t.Helper()
+	req, _ := http.NewRequest("GET", url+"/health?proof="+nonce, nil)
+	req.Host = "localhost:1"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, _ := io.ReadAll(resp.Body)
+	closeQuietly(resp.Body)
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(data), want) {
+		t.Fatalf("by Host: %d %s", resp.StatusCode, data)
+	}
+}

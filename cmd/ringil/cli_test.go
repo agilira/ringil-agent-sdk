@@ -54,6 +54,9 @@ func newHarness(t *testing.T, input string, steps ...fake.Step) *harness {
 	h.c.dataDir = func() (string, error) { return filepath.Join(h.dir, "data"), nil }
 	h.c.home = func() (string, error) { return "", os.ErrNotExist }
 	h.c.documents = func() (string, error) { return filepath.Join(h.dir, "Documents"), nil }
+	// a test never starts a serve of its own in the background (the
+	// program would be the test binary)
+	h.c.serveStarter = func(context.Context, string, string, []string) error { return os.ErrPermission }
 	h.c.restart = func() {} // a test never starts itself again
 	h.c.openURL = func(string) error { return nil }
 	h.c.noKeyring = true // never the system's keyring of whoever runs the tests
@@ -143,7 +146,7 @@ func TestRunErrors(t *testing.T) {
 func TestChatKeepsHistoryAndCommands(t *testing.T) {
 	h := newHarness(t, "ciao\n\nancora\n/reset\ndopo reset\n/exit\nnever\n",
 		fake.Reply("uno"), fake.Reply("due"), fake.Reply("tre"))
-	if code := h.run(); code != exitOK {
+	if code := h.run("chat"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	reqs := h.script.Requests()

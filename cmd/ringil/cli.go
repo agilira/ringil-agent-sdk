@@ -145,6 +145,9 @@ type cli struct {
 	// canPick says whether the system has one. Tests replace them.
 	pickFolder func(ctx context.Context, start, title string) (string, error)
 	canPick    func() bool
+	// serveStarter starts serve in the background for ringil (the app);
+	// nil, startServe. Tests replace it.
+	serveStarter func(ctx context.Context, addr, token string, given []string) error
 	// workdirMissing is the folder chosen for the chats' files when serve
 	// found it not there at its start, and works in the default instead.
 	workdirMissing string
@@ -311,30 +314,8 @@ func (c *cli) lockKeep() func() {
 func (c *cli) app() *orpheus.App {
 	app := orpheus.New("ringil").
 		SetDescription("Run an AI agent from the terminal").
-		SetVersion(version).
-		AddGlobalFlag("model", "m", "", "model name (default: $RINGIL_MODEL)").
-		AddGlobalFlag("provider", "", "", "the model's provider, by name: a built-in one (anthropic, chatgpt, openai, google, openrouter, nvidia, deepseek, requesty, zai, moonshot, xai, mistral, ollama) or one of ringil.yaml's providers (or RINGIL_PROVIDER)").
-		AddGlobalIntFlag("workflow-calls", "", 0, "most successful model calls one workflow may make, across resumes; 0 is no limit").
-		AddGlobalIntFlag("workflow-tokens", "", 0, "most tokens one workflow may use, across resumes; 0 is no limit").
-		AddGlobalFlag("workflow-cost", "", "", "most US dollars one workflow may spend, across resumes (5.00); empty is no limit").
-		AddGlobalFlag("models", "", "", "the models, in order, instead of ringil.yaml's: provider:model, comma-separated; the first answers, the others when it does not (anthropic:claude-opus-5-5,ollama:qwen3:8b)").
-		AddGlobalFlag("max-cost", "", "", "stop a prompt once its model calls have cost this many US dollars (0.50), and each worker's task the same; empty is no limit").
-		AddGlobalFlag("embed-model", "", "", "embedding model for memory by meaning (or RINGIL_EMBED_MODEL); same endpoint and key as the chat model").
-		AddGlobalFlag("config", "c", "", "the configuration (default: <config>/ringil/ringil.yaml): settings, profiles, MCP servers, remote agents, serve; the flags win over it").
-		AddGlobalFlag("env-file", "e", "", "private env file (mode 600) read for settings and secrets; the environment wins over it, and a key in the secrets store must be in neither").
-		AddGlobalFlag("instructions", "", "", "a file of instructions added to the agent's prompt (tone, procedures, purpose): after the base prompt, which keeps its rules").
-		AddGlobalFlag("profile", "", "", "a role from the profiles of ringil.yaml: its model, endpoint, key and prompt (serve: the one serve.a2a offers)").
-		AddGlobalIntFlag("max-turns", "", 0, "stop after this many model calls per prompt (0: no limit)").
-		AddGlobalBoolFlag("allow-http", "", false, "allow plain HTTP to a non-loopback host").
-		AddGlobalBoolFlag("no-tools", "", false, "do not offer the built-in tools").
-		AddGlobalBoolFlag("no-approvals", "", false, "never ask before a tool call: in the terminal, through the API and, for the runs an owner starts, in the chats (the others' calls are still refused)").
-		AddGlobalBoolFlag("accept-edits", "", false, "write and edit files without asking (files holding your rules and settings are still confirmed)").
-		AddGlobalFlag("allow-domains", "", "", "domains bash commands reach without asking, comma-separated (pypi.org,*.github.com); others are asked about").
-		AddGlobalBoolFlag("no-memory", "", false, "do not recall or keep memories across conversations").
-		AddGlobalIntFlag("context-window", "", 0, "model context size in tokens; compaction starts near it (0: only when the model reports it is full)").
-		AddGlobalBoolFlag("summarize", "", false, "summarize left-out turns with the model instead of dropping them (costs a call)").
-		AddGlobalFlag("session", "S", "", "save the conversation under this name and resume it next time").
-		AddGlobalFlag("sessions-dir", "", "", "where sessions are stored (default: the user config directory)")
+		SetVersion(version)
+	addGlobals(app)
 	app.AddCommand(withWorkspace(orpheus.NewCommand("chat", "Talk to the agent; /reset clears the history, /exit quits").SetHandler(c.firstRun(c.withConfig(c.cmdChat)))))
 	app.AddCommand(withWorkspace(orpheus.NewCommand("serve", "Answer a local HTTP API (loopback only, bearer token) until Ctrl-C; each run gets its own agent; set up in the serve section of ringil.yaml").SetHandler(c.withConfig(c.cmdServe)).
 		AddBoolFlag("open", "", false, "open the app in the browser even without a terminal (an installer that starts serve)").
@@ -409,7 +390,8 @@ func (c *cli) app() *orpheus.App {
 		AddStringSliceFlag("mount", "", nil, "grant a host directory, at its own path unless :/dest is given; read-only unless :rw").
 		AddStringSliceFlag("allow-domain", "", nil, "let the command reach this domain (*.example.com for its subdomains), through the egress proxy; none, no network").
 		AddFlag("dir", "", "", "working directory inside the sandbox"))
-	app.SetDefaultCommand("chat")
+	app.AddCommand(withWorkspace(orpheus.NewCommand("app", "Open the app, signed in: starts ringil serve in the background when it is not running (what ringil does with nothing after it)").SetHandler(c.firstRun(c.withConfig(c.cmdApp)))))
+	app.SetDefaultCommand("app") // the app is ringil; the terminal's chat is ringil chat
 	return app
 }
 

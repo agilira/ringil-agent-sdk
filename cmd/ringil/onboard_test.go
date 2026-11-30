@@ -206,7 +206,7 @@ func TestFirstRunOffersTheSetup(t *testing.T) {
 	h, _ := setupHarness(t, []string{"y", "2", "frase lunga davvero", "frase lunga davvero", "5", "9", base, "y", "good", "1", "", "1", "1", "n", "n", "/exit"},
 		map[string]string{}) // the passphrase is not in the environment: the chat goes on with the setup's (audit 22/11)
 	h.c.interactive = func() bool { return true }
-	if code := h.run(); code != exitOK {
+	if code := h.run("chat"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	if out := h.err.String(); !strings.Contains(out, "not set up yet") || !strings.Contains(out, "set RINGIL_SECRETS_PASSPHRASE") {
@@ -659,7 +659,7 @@ func TestSetupNamesKeysInTheEnvironment(t *testing.T) {
 		map[string]string{keyNameOf(serverName(base)): "exported"}) // "hello": a chat that started would ask the model
 	h.c.interactive = func() bool { return true }
 	// A run that went on would stop at the key, in both places.
-	if code := h.run(); code != exitOK || !strings.Contains(h.err.String(), "Remove from your environment") || len(h.script.Requests()) != 1 ||
+	if code := h.run("chat"); code != exitOK || !strings.Contains(h.err.String(), "Remove from your environment") || len(h.script.Requests()) != 1 ||
 		strings.Contains(h.err.String(), "is in the secrets store and in the environment") {
 		t.Fatalf("exit %d, %d model calls (the setup's try alone): %s", code, len(h.script.Requests()), h.err)
 	}

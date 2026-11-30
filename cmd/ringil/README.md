@@ -10,7 +10,14 @@ sopra (`replace ../..` in go.mod).
 
 ## CLI
 
+`ringil` da solo apre l'app nel browser, già dentro: se `ringil serve` non gira lo avvia in
+background (sopravvive al terminale; il log in `<config>/ringil/serve.log`), poi chiede un
+link monouso e apre il browser. Senza un browser da aprire (un container, una macchina senza
+schermo) stampa il link. Dove l'app non è installata `ringil` è la chat nel terminale, che
+c'è sempre come `ringil chat`.
+
 ```sh
+./ringil                                    # l'app, già dentro
 make chat                                   # chat con le chiavi di ENV_FILE (default ../../.env)
 ./ringil run "che ore sono a Tokyo?"
 ./ringil -S lavoro chat          # sessione salvata: la riapri e riprende

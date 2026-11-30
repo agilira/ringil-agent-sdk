@@ -19,6 +19,12 @@ func restart() {
 	}
 	cmd := exec.Command(exe, os.Args[1:]...) // #nosec G204 G702 -- our own executable, with the arguments it was started with
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if !hasConsole() { // started by ringil in the background: so again, no console window of its own
+		if _, err := startDetached(cmd); err == nil {
+			os.Exit(exitOK)
+		}
+		return
+	}
 	if cmd.Start() == nil {
 		os.Exit(exitOK)
 	}
