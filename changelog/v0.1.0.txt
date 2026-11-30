@@ -367,7 +367,10 @@ FEATURES
     ~/.config: there the link the terminal shows is the way in. On Windows, where a file's access is
     its folder's and a command line is read only by an administrator,
     the link goes on the command line. The terminal shows the link too;
-    a log never holds a code. Pages older than 15 minutes are swept when
+    a log never holds a code. The page opens in the browser set for
+    links (Linux: xdg-settings' default web browser, by gio launch or
+    gtk-launch; macOS: LaunchServices' http handler, else Safari), never
+    in what opens .html files, often an editor. Pages older than 15 minutes are swept when
     a new one is written, and one whose browser did not open is removed.
     The app draws nothing until the server has answered: no home that an
     ended session takes away at once. The app's settings

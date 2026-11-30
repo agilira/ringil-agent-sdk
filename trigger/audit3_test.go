@@ -65,7 +65,8 @@ func TestRunNowRefusedDoesNotRebaseFile(t *testing.T) {
 	}})
 	clock.advance(time.Minute)
 	clock.settle(t)
-	eventually(t, "initial note", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" })
+	// the first look done, and over: RunNow while it runs is refused (CI 30/11)
+	eventually(t, "initial note", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" && !s.busy("inbox") })
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}

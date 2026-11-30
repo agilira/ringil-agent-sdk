@@ -23,23 +23,32 @@ func openable(link string) bool {
 	return strings.HasPrefix(link, "http://127.0.0.1:") || strings.HasPrefix(link, "http://[::1]:")
 }
 
+// systemOpener is the system's own opener of link (checked by openable).
+func systemOpener(link string) *exec.Cmd {
+	switch runtime.GOOS {
+	case "darwin":
+		return exec.Command("open", link) // #nosec G204 -- a loopback http link or the sign-in page, checked
+	case "windows":
+		return exec.Command("rundll32", "url.dll,FileProtocolHandler", link) // #nosec G204 -- as above
+	}
+	return exec.Command("xdg-open", link) // #nosec G204 -- as above
+}
+
 // openBrowser opens an http link of this machine, or the sign-in page (a
 // file of that name), in the default browser, by the system's own opener.
 func openBrowser(link string) error {
 	if !openable(link) {
 		return errors.New(ErrUsage, "only a link of this machine is opened")
 	}
+	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
+		return errors.New(ErrUsage, "no graphical session to open a browser in") // over SSH xdg-open would start a text browser
+	}
 	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", link) // #nosec G204 -- a loopback http link, checked above
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", link) // #nosec G204 -- as above
-	default:
-		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-			return errors.New(ErrUsage, "no graphical session to open a browser in") // over SSH xdg-open would start a text browser
-		}
-		cmd = exec.Command("xdg-open", link) // #nosec G204 -- as above
+	if filepath.IsAbs(link) { // the sign-in page: the links' browser, not the .html files' program
+		cmd = pageOpener(runtime.GOOS, link)
+	}
+	if cmd == nil {
+		cmd = systemOpener(link)
 	}
 	if err := cmd.Start(); err != nil {
 		return errors.Wrap(err, ErrUsage, "no browser could be opened")
