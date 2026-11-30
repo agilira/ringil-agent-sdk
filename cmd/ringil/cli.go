@@ -105,6 +105,7 @@ type cli struct {
 	restart func()
 	inImage func() bool        // the process runs in a container
 	openURL func(string) error // opens a link in the user's browser
+	alert   func(string)       // shows what went wrong to a person with no terminal (desktopAlert)
 	// noKeyring keeps the store set up for the app's first key off the
 	// system's keyring (tests).
 	noKeyring bool
@@ -266,6 +267,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		restart:      restart,
 		inImage:      inImage,
 		openURL:      openBrowser,
+		alert:        desktopAlert,
 		turnContext: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return signal.NotifyContext(ctx, os.Interrupt)
 		},
@@ -390,7 +392,10 @@ func (c *cli) app() *orpheus.App {
 		AddStringSliceFlag("mount", "", nil, "grant a host directory, at its own path unless :/dest is given; read-only unless :rw").
 		AddStringSliceFlag("allow-domain", "", nil, "let the command reach this domain (*.example.com for its subdomains), through the egress proxy; none, no network").
 		AddFlag("dir", "", "", "working directory inside the sandbox"))
-	app.AddCommand(withWorkspace(orpheus.NewCommand("app", "Open the app, signed in: starts ringil serve in the background when it is not running (what ringil does with nothing after it)").SetHandler(c.firstRun(c.withConfig(c.cmdApp)))))
+	app.AddCommand(withWorkspace(orpheus.NewCommand("app", "Open the app, signed in: starts ringil serve in the background when it is not running (what ringil does with nothing after it)").SetHandler(c.fromIcon(c.firstRun(c.withConfig(c.cmdApp))))).
+		AddBoolFlag("from-icon", "", false, "started by Ringil's icon (ringil shortcut): what goes wrong is shown on the desktop, and no sign-in link is printed"))
+	app.AddCommand(orpheus.NewCommand("shortcut", "Put Ringil in the system's menu, with its icon: it opens the app as ringil does (with the global flags given here)").SetHandler(c.withConfig(c.cmdShortcut)).
+		AddBoolFlag("remove", "", false, "take Ringil out of the system's menu"))
 	app.SetDefaultCommand("app") // the app is ringil; the terminal's chat is ringil chat
 	return app
 }

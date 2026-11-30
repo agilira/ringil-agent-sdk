@@ -346,6 +346,28 @@ FEATURES
     printed. Where the app is not installed, ringil is the terminal's
     chat, as before (ringil chat in any case). A new person is offered
     the setup first.
+  - ringil shortcut puts Ringil in the system's menu with its icon,
+    opening the app as ringil does (with the global flags given there,
+    their paths made absolute); --remove takes it away; with no app
+    installed it refuses. The icon runs ringil by the path it was called
+    by when that is this very program (a package manager's link outlives
+    an update). Linux: ringil.desktop and the icon (SVG) in the person's
+    data directory. macOS: ~/Applications/Ringil.app, a script with
+    ringil.icns and a marker: an app of the name not ringil's is never
+    written over nor removed. Windows: Ringil.lnk in the Start menu
+    (wherever Windows keeps it), to ringilw.exe in ringil's local folder:
+    a copy of ringil.exe marked windowed (no console from the icon) and
+    carrying no signature rather than a broken one, that only starts
+    ringil, so an older one starts the ringil of now, and shows what went
+    wrong itself. The icon runs ringil app --from-icon: what goes wrong,
+    from the configuration on (an app no longer installed too: never a
+    chat with no terminal), is shown on the desktop and stays until
+    closed (a notification on Linux, an alert on macOS,
+    a message box on Windows), and no sign-in link is printed or shown
+    (a log, a notifier's command line would keep its code). Keys
+    in the shell's environment, which an icon does not get, are named.
+    The icons come from one SVG (cmd/ringil/icon, make-icons.sh), a
+    simpler mark up to 32 px (in the .icns too).
   - The token goes only to our serve: /health?proof=<nonce> answers an
     HMAC of the nonce and the address the request reached under serve's
     token (serve.Proof), checked by ringil and ringil serve link before

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500">
+  <!-- Ringil's mark for 16-32 px (provisional): the eight-pointed star, thick enough to read -->
+  <circle cx="250" cy="250" r="250" fill="#16181d"/>
+  <g fill="#ffffff">
+    <polygon points="250,30 300,200 250,250 200,200"/>
+    <polygon points="250,470 300,300 250,250 200,300"/>
+    <polygon points="30,250 200,200 250,250 200,300"/>
+    <polygon points="470,250 300,200 250,250 300,300"/>
+    <polygon points="390,110 300,250 250,250 250,200"/>
+    <polygon points="390,390 250,300 250,250 300,250"/>
+    <polygon points="110,390 200,250 250,250 250,300"/>
+    <polygon points="110,110 250,200 250,250 200,250"/>
+  </g>
+</svg>

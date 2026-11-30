@@ -18,6 +18,11 @@ leggerebbe chiunque sulla macchina. L'app chiede sempre la sessione, anche in lo
 schermo) stampa il link. Dove l'app non è installata `ringil` è la chat nel terminale, che
 c'è sempre come `ringil chat`.
 
+`ringil shortcut` mette Ringil nel menu del sistema con la sua icona (Linux: menu delle
+applicazioni; macOS: `~/Applications/Ringil.app`; Windows: menu Start, senza finestra di console);
+`ringil shortcut --remove` lo toglie. Le icone vengono da `icon/ringil.svg` (e `icon/small.svg` fino
+a 32 px): `icon/make-icons.sh` rigenera `.ico` e `.icns`.
+
 ```sh
 ./ringil                                    # l'app, già dentro
 make chat                                   # chat con le chiavi di ENV_FILE (default ../../.env)

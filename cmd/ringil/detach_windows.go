@@ -28,7 +28,7 @@ func startDetached(cmd *exec.Cmd) (*exec.Cmd, error) {
 		return cmd, nil
 	}
 	// a job that forbids breaking away refuses that start: a new one without
-	again := exec.Command(cmd.Path, cmd.Args[1:]...) // #nosec G204 -- the same command
+	again := exec.Command(cmd.Path, cmd.Args[1:]...) // #nosec G204 G702 -- the same command, started again without breaking away
 	again.Dir, again.Env = cmd.Dir, cmd.Env
 	again.Stdin, again.Stdout, again.Stderr = cmd.Stdin, cmd.Stdout, cmd.Stderr
 	again.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags}

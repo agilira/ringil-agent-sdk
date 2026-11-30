@@ -34,9 +34,32 @@ import (
 // printed. Where the app is not installed (no serve.app), ringil is the
 // terminal's chat, as before the app.
 func (c *cli) cmdApp(ctx *orpheus.Context) error {
+	icon := ctx.GetFlagBool("from-icon")
 	if c.conf().Serve.App == "" {
+		if icon { // the chat would have no terminal
+			return errors.New(ErrUsage, "the app is not installed here (serve.app in ringil.yaml)")
+		}
 		return c.cmdChat(ctx)
 	}
+	return c.openAppSignedIn(ctx, icon)
+}
+
+// fromIcon: started by the icon (--from-icon), what went wrong, from the
+// configuration on, is shown where the person who clicked sees it.
+func (c *cli) fromIcon(next func(*orpheus.Context) error) func(*orpheus.Context) error {
+	return func(ctx *orpheus.Context) error {
+		err := next(ctx)
+		if err != nil && ctx.GetFlagBool("from-icon") {
+			c.alert("Ringil did not open: " + describe(err))
+		}
+		return err
+	}
+}
+
+// openAppSignedIn is cmdApp's work: our serve, a sign-in link, the browser.
+// From an icon (icon) the link is never printed (a log would keep its
+// code) nor shown: a terminal's ringil gives it.
+func (c *cli) openAppSignedIn(ctx *orpheus.Context, icon bool) error {
 	token, _, err := c.serveToken(ctx)
 	if err != nil {
 		return err
@@ -49,7 +72,14 @@ func (c *cli) cmdApp(ctx *orpheus.Context) error {
 		return err
 	}
 	if c.inContainer() || c.openSignIn(link, c.pageDir(ctx, token)) != nil {
+		if icon {
+			c.alert("Ringil could not open the browser: run ringil in a terminal, it prints a link to open.")
+			return nil
+		}
 		return c.line(link + "  (opens the app once, within 10 minutes)")
+	}
+	if icon {
+		return nil
 	}
 	// the terminal is the person's own: the link there too, for a browser
 	// that did not read the page (a snap one outside home, an editor that
