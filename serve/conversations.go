@@ -128,9 +128,12 @@ type HistoryResult struct {
 
 // Attachment names an image or a document of a message.
 type Attachment struct {
-	Type  agent.PartType `json:"type"`
-	MIME  string         `json:"mime"`
-	Bytes int            `json:"bytes"`
+	Type  agent.PartType `json:"type"` // image, document; file, folder or link (sent: uploads.go)
+	MIME  string         `json:"mime,omitzero"`
+	Bytes int64          `json:"bytes,omitzero"`
+	Name  string         `json:"name,omitzero"`  // a file's or a folder's
+	Files int            `json:"files,omitzero"` // a folder's
+	URL   string         `json:"url,omitzero"`   // a link's
 }
 
 // History returns limit messages of a conversation from index from (from
@@ -233,8 +236,35 @@ func historyMessage(i int, m agent.Message) HistoryMessage {
 func attachments(parts []agent.Part) []Attachment {
 	var out []Attachment
 	for _, p := range parts {
-		if p.Type == agent.PartImage || p.Type == agent.PartDocument {
-			out = append(out, Attachment{Type: p.Type, MIME: p.MIME, Bytes: len(p.Data)})
+		switch {
+		case p.Type == agent.PartImage || p.Type == agent.PartDocument:
+			out = append(out, Attachment{Type: p.Type, MIME: p.MIME, Bytes: int64(len(p.Data))})
+		case isSent(p):
+			out = append(out, sentAttachment(p))
+		}
+	}
+	return out
+}
+
+// shown says a part is one of a message's attachments, in its order.
+func shown(p agent.Part) bool {
+	return p.Type == agent.PartImage || p.Type == agent.PartDocument || isSent(p)
+}
+
+// files are m's attachments, in their order (the message's own, then its
+// tool result's).
+func files(m agent.Message) []agent.Part {
+	var out []agent.Part
+	for _, p := range m.Parts {
+		if shown(p) {
+			out = append(out, p)
+		}
+	}
+	if m.Result != nil {
+		for _, p := range m.Result.Images {
+			if p.Type == agent.PartImage || p.Type == agent.PartDocument {
+				out = append(out, p)
+			}
 		}
 	}
 	return out
@@ -458,6 +488,10 @@ func firstTitle(input agent.Message) string {
 		return ""
 	case a[0].Type == agent.PartDocument:
 		return "PDF document"
+	case a[0].Type == "link":
+		return a[0].URL
+	case a[0].Name != "":
+		return a[0].Name
 	}
 	return "Image"
 }

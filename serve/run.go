@@ -149,6 +149,9 @@ type job struct {
 	ready   chan struct{} // closed once history is set or the run ends
 	opened  bool
 	history []HistoryMessage
+	// files are the images and documents of history's messages, by index
+	// (the app shows them while the run holds the conversation)
+	files   [][]agent.Part
 	cancel  context.CancelFunc
 	waiting map[string]*pending // by approval ID
 	asked   int                 // approvals so far, for their IDs
@@ -163,10 +166,13 @@ func (j *job) setHistory(stored []agent.Message, input agent.Message) {
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	j.history = make([]HistoryMessage, 0, len(stored)+1)
+	j.files = make([][]agent.Part, 0, len(stored)+1)
 	for i, m := range stored {
 		j.history = append(j.history, historyMessage(i, m))
+		j.files = append(j.files, files(m))
 	}
 	j.history = append(j.history, historyMessage(len(stored), input))
+	j.files = append(j.files, files(input))
 	if !j.opened {
 		j.opened = true
 		close(j.ready)
@@ -238,6 +244,7 @@ func (j *job) end(err error) {
 	}
 	j.waiting = map[string]*pending{}
 	j.history = nil
+	j.files = nil
 	if !j.opened {
 		j.opened = true
 		close(j.ready)

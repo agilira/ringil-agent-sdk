@@ -1,0 +1,457 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { ApiError, enc, message, response } from "./api";
+import {
+  CategoryIcon,
+  KindTile,
+  categoryOf,
+  extension,
+  type Category,
+} from "./category";
+import { useI18n, type Key } from "./i18n";
+import { FileIcon, FolderIcon, LinkIcon, PlusIcon } from "./icons";
+import type { Sent } from "./types";
+
+// What a message takes with it: a file, a folder (its files, by their
+// path in it) or a link. An image or a PDF the model reads goes as
+// itself; every other file, and a folder, is kept by the server where the
+// agent works (POST /v1/uploads), and the message says where.
+export type Pending =
+  | { kind: "file"; file: File }
+  | { kind: "folder"; name: string; files: { file: File; path: string }[] }
+  | { kind: "link"; url: string };
+
+const images = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+
+// inline says a file goes to the model as itself: an image or a PDF
+// within the model APIs' bounds.
+export const inline = (f: File) =>
+  (images.includes(f.type) && f.size <= 5 << 20) ||
+  (f.type === "application/pdf" && f.size <= 20 << 20);
+
+export const pendingName = (p: Pending) =>
+  p.kind === "file" ? p.file.name : p.kind === "folder" ? p.name : p.url;
+
+// link is a web address typed or dropped, whole, or "".
+export function link(text: string): string {
+  const s = text.trim();
+  if (!s || /\s/.test(s) || s.length > 2048) return "";
+  try {
+    const u = new URL(s);
+    return u.protocol === "https:" || u.protocol === "http:" ? u.href : "";
+  } catch {
+    return "";
+  }
+}
+
+// size says bytes as people read them.
+export function size(n: number): string {
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${Math.round(n / 1024)} KB`;
+  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
+  return `${(n / 1024 / 1024 / 1024).toFixed(1)} GB`;
+}
+
+// sentCategory sorts what was sent: by its kind, then as a file.
+export function sentCategory(a: Sent): Category {
+  if (a.type === "link") return "link";
+  if (a.type === "folder") return "folder";
+  if (a.type === "document") return "document";
+  if (a.mime?.startsWith("video/")) return "video";
+  if (a.mime?.startsWith("audio/")) return "audio";
+  return categoryOf({ kind: "", path: a.name ?? "" });
+}
+
+// sentTitle is what a card is called: the file's name, a link's address
+// without its scheme.
+export const sentTitle = (a: Sent, t: (k: Key) => string) =>
+  a.type === "link"
+    ? (a.url ?? "").replace(/^https?:\/\//, "")
+    : a.name || (a.type === "document" ? "PDF" : t("cat_other"));
+
+// sentLine is what a card says under it: kind, extension, size.
+export function sentLine(a: Sent, t: (k: Key) => string): string {
+  const cat = sentCategory(a);
+  const kind = t(("cat_" + cat) as Key);
+  if (a.type === "link") {
+    try {
+      return `${kind} · ${new URL(a.url ?? "").hostname}`;
+    } catch {
+      return kind;
+    }
+  }
+  if (a.type === "folder")
+    return `${kind} · ${a.files ?? 0} ${t("filesCount")} · ${size(a.bytes ?? 0)}`;
+  const ext = (a.type === "document" ? "pdf" : extension(a.name ?? ""))
+    .toUpperCase()
+    .slice(0, 8);
+  return [kind, ext, size(a.bytes ?? 0)].filter(Boolean).join(" · ");
+}
+
+// SentCard is a file, a folder or a link sent with a message, as an
+// artifact's card: its kind's icon, its name, kind and size. A link opens
+// in a new tab, a PDF downloads; a file or folder opens on the computer.
+export function SentCard({ a, from }: { a: Sent; from: string }) {
+  const { t } = useI18n();
+  const [failed, setFailed] = useState("");
+  const body = (
+    <>
+      <KindTile category={sentCategory(a)} />
+      <span className="artifact-card-text">
+        <span className="artifact-card-title">{sentTitle(a, t)}</span>
+        <span className="artifact-card-kind">{failed || sentLine(a, t)}</span>
+      </span>
+    </>
+  );
+  if (a.type === "link" && a.url)
+    return (
+      <a
+        className="sent-card"
+        href={a.url}
+        target="_blank"
+        rel="noreferrer noopener"
+      >
+        {body}
+      </a>
+    );
+  if (a.type === "document" && from)
+    return (
+      <a className="sent-card" href={from} download>
+        {body}
+      </a>
+    );
+  if ((a.type === "file" || a.type === "folder") && from)
+    return (
+      <button
+        type="button"
+        className="sent-card"
+        title={t(a.type === "folder" ? "openFolder" : "openFile")}
+        onClick={async () => {
+          setFailed("");
+          try {
+            await response(from + "/open", { method: "POST" });
+          } catch (e) {
+            setFailed(
+              e instanceof ApiError && e.status === 404
+                ? t("sentGone")
+                : message(e),
+            );
+          }
+        }}
+      >
+        {body}
+      </button>
+    );
+  return <span className="sent-card">{body}</span>;
+}
+
+// Kept is what a message being written has on the server: its batch, the
+// names taken in it (each before its first byte goes, so a send cut half
+// way never reuses one) and the files and folders there whole. A send
+// retried names those by their path, never sending their bytes again.
+export interface Kept {
+  batch: string;
+  taken: Set<string>;
+  done: Map<Pending, { path: string; folder?: boolean }>;
+}
+export const newKept = (): Kept => ({
+  batch: "",
+  taken: new Set(),
+  done: new Map(),
+});
+
+// upload sends each file and folder to the server, in one batch, and says
+// what the run names: their paths there, and the links. Every path is
+// checked before the first byte goes.
+export async function upload(
+  items: Pending[],
+  kept: Kept,
+  signal?: AbortSignal,
+): Promise<{ files: { path: string; folder?: boolean }[]; links: string[] }> {
+  const plan = planned(
+    items.filter((p) => !kept.done.has(p)),
+    kept.taken,
+  );
+  const send = async (file: File, path: string) => {
+    const q = `path=${enc(path)}${kept.batch ? `&batch=${enc(kept.batch)}` : ""}`;
+    const r = await response(`/v1/uploads?${q}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: file,
+      signal,
+    });
+    const got = (await r.json()) as { path: string; batch: string };
+    kept.batch = got.batch;
+    return got.path;
+  };
+  for (const { item, files, name } of plan) {
+    if (item.kind === "file")
+      kept.done.set(item, { path: await send(files[0].file, name) });
+    else {
+      for (const f of files) await send(f.file, f.path);
+      kept.done.set(item, { path: `${kept.batch}/${name}`, folder: true });
+    }
+  }
+  const out: { path: string; folder?: boolean }[] = [];
+  for (const p of items) {
+    const k = kept.done.get(p);
+    if (k) out.push(k);
+  }
+  return {
+    files: out,
+    links: items.flatMap((p) => (p.kind === "link" ? [p.url] : [])),
+  };
+}
+
+// planned are the files and folders to upload, each under a path the
+// server takes, unique in the batch (taken, which it adds them to); a
+// path it would refuse fails here, before anything is sent.
+export function planned(items: Pending[], taken = new Set<string>()) {
+  const key = (x: string) => x.normalize("NFC").toLowerCase();
+  // a path not yet in the batch: "d/a.txt", then "d/a (2).txt"
+  const unique = (path: string) => {
+    const cut = path.lastIndexOf("/") + 1;
+    const dir = path.slice(0, cut);
+    const name = path.slice(cut);
+    const dot = name.lastIndexOf(".");
+    let out = path;
+    for (let n = 2; taken.has(key(out)); n++)
+      out =
+        dir +
+        (dot > 0
+          ? `${name.slice(0, dot)} (${n})${name.slice(dot)}`
+          : `${name} (${n})`);
+    taken.add(key(out));
+    return out;
+  };
+  const plan: {
+    item: Pending;
+    name: string;
+    files: { file: File; path: string }[];
+  }[] = [];
+  for (const item of items) {
+    if (item.kind === "file" && !inline(item.file)) {
+      const name = unique(safe(item.file.name));
+      plan.push({ item, name, files: [{ file: item.file, path: name }] });
+    } else if (item.kind === "folder") {
+      const name = unique(safe(item.name));
+      const files = item.files.map((f) => ({
+        file: f.file,
+        path: unique([name, ...f.path.split("/").map(safe)].join("/")),
+      }));
+      const deep = files.find(
+        (f) =>
+          f.path.split("/").length > 31 ||
+          new TextEncoder().encode(f.path).length > 1000,
+      );
+      if (deep) throw new Error(`${deep.path}: ${tooDeep}`);
+      plan.push({ item, name, files });
+    }
+  }
+  return plan;
+}
+
+const tooDeep =
+  "the path is too long or too deep to send (32 folders, 1000 bytes)";
+
+// safe is a name the server takes: no slash, backslash or control
+// character, not "." or "..", at most 200 bytes (whole characters).
+export function safe(name: string): string {
+  let out = "";
+  let bytes = 0;
+  const clean = name
+    // a slash or a control character; half a character (a Windows name)
+    .replace(
+      /[\\/]|\p{Cc}|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/gu,
+      "_",
+    )
+    // a name Windows keeps for a device, wherever the server is
+    .replace(/^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?=\.|$)/i, "_$1");
+  for (const ch of clean) {
+    bytes += new TextEncoder().encode(ch).length;
+    if (bytes > 200) break;
+    out += ch;
+  }
+  return out === "" || out === "." || out === ".." ? "_" : out;
+}
+
+// folderFiles are the files of a folder dropped on the page, by their
+// path in it (the browser reads them a batch at a time).
+export async function folderFiles(
+  dir: FileSystemDirectoryEntry,
+): Promise<{ file: File; path: string }[]> {
+  const out: { file: File; path: string }[] = [];
+  const walk = async (d: FileSystemDirectoryEntry, at: string) => {
+    const reader = d.createReader();
+    for (;;) {
+      const batch = await new Promise<FileSystemEntry[]>((ok, fail) =>
+        reader.readEntries(ok, fail),
+      );
+      if (!batch.length) return;
+      for (const e of batch) {
+        if (e.isDirectory)
+          await walk(e as FileSystemDirectoryEntry, at + e.name + "/");
+        else if (e.isFile)
+          out.push({
+            file: await new Promise<File>((ok, fail) =>
+              (e as FileSystemFileEntry).file(ok, fail),
+            ),
+            path: at + e.name,
+          });
+      }
+    }
+  };
+  await walk(dir, "");
+  return out;
+}
+
+// dropped are what was dropped on the composer: files, folders (whole),
+// or a link dragged from a page.
+export async function dropped(data: DataTransfer): Promise<Pending[]> {
+  const entries = Array.from(data.items)
+    .filter((i) => i.kind === "file")
+    .map((i) => i.webkitGetAsEntry?.() ?? null);
+  if (entries.some((e) => e?.isDirectory)) {
+    const out: Pending[] = [];
+    const files = Array.from(data.files);
+    for (const [i, e] of entries.entries()) {
+      if (e?.isDirectory)
+        out.push({
+          kind: "folder",
+          name: e.name,
+          files: await folderFiles(e as FileSystemDirectoryEntry),
+        });
+      else if (files[i]) out.push({ kind: "file", file: files[i] });
+    }
+    return out;
+  }
+  if (data.files.length)
+    return Array.from(data.files).map((file) => ({ kind: "file", file }));
+  const url = link(
+    data
+      .getData("text/uri-list")
+      .split(/\r?\n/)
+      .find((l) => l && !l.startsWith("#")) ?? "",
+  );
+  return url ? [{ kind: "link", url }] : [];
+}
+
+// fromPicker are the files of the folder picker, as one folder each top
+// name (the browser gives them with their path from it).
+export function fromPicker(list: File[]): Pending[] {
+  const folders = new Map<string, { file: File; path: string }[]>();
+  for (const file of list) {
+    const [top, ...rest] = file.webkitRelativePath.split("/");
+    if (!rest.length) continue;
+    folders.set(top, [
+      ...(folders.get(top) ?? []),
+      { file, path: rest.join("/") },
+    ]);
+  }
+  return [...folders].map(([name, files]) => ({ kind: "folder", name, files }));
+}
+
+// AttachMenu is the composer's +: files, a folder, a link. The menu opens
+// above it and is walked with the arrows, Esc closes it.
+export function AttachMenu({
+  onFiles,
+  onFolder,
+  onLink,
+}: {
+  onFiles: () => void;
+  onFolder: () => void;
+  onLink: () => void;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
+    const away = (e: PointerEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", away);
+    return () => document.removeEventListener("pointerdown", away);
+  }, [open]);
+  const shut = () => {
+    setOpen(false);
+    button.current?.focus();
+  };
+  const items: [Key, ReactNode, () => void][] = [
+    ["attachFiles", <FileIcon size={16} />, onFiles],
+    ["attachFolder", <FolderIcon size={16} />, onFolder],
+    ["attachLink", <LinkIcon size={16} />, onLink],
+  ];
+  return (
+    <div
+      className="picker attach-picker"
+      ref={box}
+      onKeyDown={(e) => {
+        if (!open) return;
+        const all = Array.from(
+          box.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ??
+            [],
+        );
+        const at = all.indexOf(document.activeElement as HTMLButtonElement);
+        const to = {
+          ArrowDown: at + 1,
+          ArrowUp: at - 1,
+          Home: 0,
+          End: all.length - 1,
+        }[e.key];
+        if (e.key === "Escape") {
+          e.stopPropagation();
+          shut();
+        } else if (e.key === "Tab") setOpen(false);
+        else if (to !== undefined) {
+          e.preventDefault();
+          all[(to + all.length) % all.length]?.focus();
+        }
+      }}
+    >
+      <button
+        ref={button}
+        type="button"
+        className="composer-icon"
+        aria-label={t("attach")}
+        title={t("attach")}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <PlusIcon size={18} />
+      </button>
+      {open && (
+        <div className="picker-menu attach-menu" role="menu">
+          {items.map(([key, icon, act]) => (
+            <button
+              key={key}
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                act();
+              }}
+            >
+              <span className="attach-item">
+                {icon}
+                {t(key)}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// pendingCategory sorts a thing to send, for its chip's icon.
+export function pendingCategory(p: Pending): Category {
+  if (p.kind === "link") return "link";
+  if (p.kind === "folder") return "folder";
+  if (p.file.type.startsWith("video/")) return "video";
+  if (p.file.type.startsWith("audio/")) return "audio";
+  return categoryOf({ kind: "", path: p.file.name });
+}
+export { CategoryIcon };

@@ -52,6 +52,9 @@ var writeTimeout = 30 * time.Second
 //	DELETE /v1/runs/{id}                         forget a finished run
 //	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest first (?project= those of a project)
 //	GET    /v1/conversations/{id}/messages       a page of its messages (?from=&limit=; the last 200 by default)
+//	GET    /v1/conversations/{id}/messages/{index}/attachments/{n}  a message's n-th image (as itself) or PDF (downloaded)
+//	POST   /v1/conversations/{id}/messages/{index}/attachments/{n}/open  {"folder"?} opens a file or folder sent, where the host opens files
+//	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?,"mode"?} rename it, pin or unpin it, move it to a project ("" out of one), set its approvals
 //	DELETE /v1/conversations/{id}                delete it
 //	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest first, each with its conversation and state (present, changed, missing); open: this server opens them (else the app downloads)
@@ -75,7 +78,7 @@ var writeTimeout = 30 * time.Second
 // not to web pages.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /v1/profiles", func(w http.ResponseWriter, _ *http.Request) { respond(w, http.StatusOK, s.Profiles()) })
+	mux.HandleFunc("GET /v1/profiles", func(w http.ResponseWriter, _ *http.Request) { respond(w, http.StatusOK, s.profilesForApp()) })
 	mux.HandleFunc("POST /v1/runs", s.start)
 	mux.HandleFunc("GET /v1/runs", func(w http.ResponseWriter, _ *http.Request) { respond(w, http.StatusOK, s.List()) })
 	mux.HandleFunc("GET /v1/runs/{id}", s.get)
@@ -85,6 +88,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/runs/{id}", s.forget)
 	mux.HandleFunc("GET /v1/conversations", s.listConversations)
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", s.history)
+	mux.HandleFunc("GET /v1/conversations/{id}/messages/{index}/attachments/{n}", s.attachment)
+	mux.HandleFunc("POST /v1/conversations/{id}/messages/{index}/attachments/{n}/open", s.openSent)
+	mux.HandleFunc("POST /v1/uploads", s.uploadFile)
 	mux.HandleFunc("PATCH /v1/conversations/{id}", s.changeConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("GET /v1/artifacts", s.allArtifacts)
@@ -358,6 +364,8 @@ type startIn struct {
 	Project      string         `json:"project,omitempty"`
 	Mode         agent.Mode     `json:"mode,omitempty"`
 	Attachments  []attachmentIn `json:"attachments,omitempty"`
+	Files        []sentIn       `json:"files,omitempty"` // uploaded first
+	Links        []string       `json:"links,omitempty"`
 }
 
 // attachmentIn is an image or a PDF sent with the input; its type is its
@@ -378,7 +386,7 @@ func (in startIn) message() (agent.Message, error) {
 	switch {
 	case len(in.Input) > maxBody: // the room is for attachments, not text
 		return agent.Message{}, fail(ErrInput, "the input text is at most 1 MiB")
-	case len(in.Attachments) > maxAttachments:
+	case len(in.Attachments)+len(in.Files)+len(in.Links) > maxAttachments:
 		return agent.Message{}, fail(ErrInput, "at most 20 attachments")
 	}
 	parts := make([]agent.Part, 0, len(in.Attachments))
@@ -406,19 +414,31 @@ func (s *Server) upload(w http.ResponseWriter) (release func(), ok bool) {
 	}
 }
 
-func (s *Server) start(w http.ResponseWriter, r *http.Request) {
-	if r.ContentLength < 0 || r.ContentLength > maxBody { // attachments: a slot; a plain message needs none
-		release, ok := s.upload(w)
-		if !ok {
-			return
-		}
-		defer release()
+// uploadIf takes an upload slot when need says so.
+func (s *Server) uploadIf(w http.ResponseWriter, need bool) (release func(), ok bool) {
+	if !need {
+		return func() {}, true
 	}
+	return s.upload(w)
+}
+
+func (s *Server) start(w http.ResponseWriter, r *http.Request) {
+	held := r.ContentLength < 0 || r.ContentLength > maxBody
+	release, ok := s.uploadIf(w, held) // attachments: a slot; a plain message needs none
+	if !ok {
+		return
+	}
+	defer release()
 	var in startIn
 	if !readJSONLimit(w, r, &in, maxRunBody) {
 		return
 	}
-	msg, err := in.message()
+	again, ok := s.uploadIf(w, !held && len(in.Files) > 0) // their folders are walked: a slot too
+	if !ok {
+		return
+	}
+	defer again()
+	msg, err := s.input(in)
 	if err != nil {
 		failure(w, status(err), err)
 		return
@@ -430,6 +450,18 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Location", "/v1/runs/"+snap.ID)
 	respond(w, http.StatusCreated, snap)
+}
+
+// input is a run's input as a user message: its text and attachments,
+// then what was sent (files, folders, links).
+func (s *Server) input(in startIn) (agent.Message, error) {
+	msg, err := in.message()
+	if err != nil {
+		return msg, err
+	}
+	sent, err := s.sent(in.Files, in.Links)
+	msg.Parts = append(msg.Parts, sent...)
+	return msg, err
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {

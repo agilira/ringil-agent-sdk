@@ -64,6 +64,10 @@ type Profile struct {
 	// Title is the name people read, free text; empty, Name.
 	Title       string
 	Description string
+	// Images, when set, says whether the agent's model reads images: the
+	// app warns before an image goes to one that does not (asked anew at
+	// each listing: the settings may have changed).
+	Images func() bool
 	// New makes the agent for one run. A run gets its own: its workers,
 	// their background tasks and anything else with state are never
 	// shared with another run. Fixed serves one agent to every run.
@@ -141,6 +145,10 @@ type Config struct {
 	// its folder: set it on one's own computer (the app then opens files
 	// instead of downloading them), never in a container.
 	Open func(path string, folder bool) error
+	// Uploads is the folder, absolute, where the files and folders sent
+	// with a message are kept (POST /v1/uploads): in the working directory,
+	// where the agent's tools reach them. Empty, none are taken.
+	Uploads string
 	// Container says the server runs in a container, whose network is its
 	// own: it may listen on every interface, as the container's port must
 	// be reached from the host. Then a request is answered only from the
@@ -266,6 +274,29 @@ type ProfileInfo struct {
 	Name        string `json:"name"`
 	Title       string `json:"title,omitzero"`
 	Description string `json:"description,omitzero"`
+	// Images: its model reads images; nil when the host does not say
+	Images *bool `json:"images,omitempty"`
+}
+
+// profilesForApp are the profiles with whether each reads images (asked
+// of the host outside the lock: it may read the settings and keys).
+func (s *Server) profilesForApp() []ProfileInfo {
+	s.profileMu.RLock()
+	out := make([]ProfileInfo, 0, len(s.profiles))
+	asks := make([]func() bool, 0, len(s.profiles))
+	for _, p := range s.profiles { // one listing: names and asks together
+		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description})
+		asks = append(asks, p.Images)
+	}
+	s.profileMu.RUnlock()
+	for i, ask := range asks {
+		if ask != nil {
+			reads := ask()
+			out[i].Images = &reads
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 // SetProfiles replaces the profiles, checked as New checks them: the
@@ -295,7 +326,7 @@ func (s *Server) Profiles() []ProfileInfo {
 	defer s.profileMu.RUnlock()
 	out := make([]ProfileInfo, 0, len(s.profiles))
 	for _, p := range s.profiles {
-		out = append(out, ProfileInfo{p.Name, p.Title, p.Description})
+		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -389,13 +420,14 @@ func (s *Server) checkRequest(r Request) error {
 	return nil
 }
 
-// checkInput accepts a user message with text, images, or PDFs, its
+// checkInput accepts a user message with text, images, PDFs or what was
+// sent (files, folders, links), its
 // attachments as the model APIs would take them.
 func checkInput(input agent.Message) error {
 	switch {
 	case input.Role != agent.RoleUser || len(input.Calls) > 0 || input.Result != nil:
 		return fail(ErrInput, "the input must be a user message")
-	case input.Text() == "" && input.Images() == 0:
+	case input.Text() == "" && input.Images() == 0 && !slices.ContainsFunc(input.Parts, isSent):
 		return fail(ErrInput, "the input is empty")
 	}
 	return checkAttachments(input)

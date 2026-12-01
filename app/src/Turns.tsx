@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import type { Call, Message } from "./types";
+import type { Call, Message, Sent } from "./types";
+import { SentCard } from "./Attach";
 import { useI18n, type Key } from "./i18n";
 import { Markdown } from "./ui";
 import { splitStable, useSmoothText } from "./smooth";
@@ -255,23 +256,63 @@ export function Thinking() {
 export function UserBubble({
   text,
   who,
-  children,
+  files,
 }: {
   text: string;
   // who says it, for screen readers (the eye sees the bubble)
   who: string;
-  children?: ReactNode;
+  // files: the images (and documents) sent with it, above the bubble
+  files?: ReactNode;
 }) {
   return (
     <div className="user-turn">
-      <div className="bubble">
-        <p className="sr-only">{who}</p>
-        <Markdown text={text} />
-        {children}
-      </div>
-      <div className="turn-actions">
-        <CopyAction text={text} />
-      </div>
+      {!text && files && <p className="sr-only">{who}</p>}
+      {files}
+      {(text || !files) && (
+        <div className="bubble">
+          <p className="sr-only">{who}</p>
+          <Markdown text={text} />
+        </div>
+      )}
+      {text && (
+        <div className="turn-actions">
+          <CopyAction text={text} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// SentFiles are the files sent with a message (as the references: above
+// its bubble, at the right): an image as itself, a PDF as a chip that
+// downloads it. from is where the server gives them back (its index
+// added), "" for a message not stored yet (its images have their own url).
+export function SentFiles({ files, from }: { files: Sent[]; from: string }) {
+  const { t } = useI18n();
+  return (
+    <div className="sent-files">
+      {files.map((f, i) => {
+        const at = from ? from + i : "";
+        const url = f.type !== "link" && f.url ? f.url : at;
+        if (f.mime?.startsWith("image/") && f.type !== "file" && url)
+          return (
+            <a key={i} href={url} target="_blank" rel="noreferrer">
+              <img
+                className="sent-image"
+                src={url}
+                alt={t("imageSent")}
+                // the conversation busy for a moment (a run ending): once more
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.retried || url.startsWith("blob:")) return;
+                  img.dataset.retried = "1";
+                  setTimeout(() => (img.src = url + "?again"), 1000);
+                }}
+              />
+            </a>
+          );
+        return <SentCard key={i} a={f} from={at} />;
+      })}
     </div>
   );
 }

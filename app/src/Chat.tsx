@@ -18,11 +18,12 @@ import type {
   Profile,
   Run,
   RunEvent,
+  Sent,
 } from "./types";
 import { useI18n } from "./i18n";
 import {
   Logo,
-  PlusIcon,
+  LinkIcon,
   XIcon,
   MicIcon,
   ArrowUpIcon,
@@ -37,11 +38,26 @@ import {
   turns,
   StepsLine,
   UserBubble,
+  SentFiles,
   Answer,
   Thinking,
   type Step,
 } from "./Turns";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
+import {
+  AttachMenu,
+  CategoryIcon,
+  dropped,
+  fromPicker,
+  inline,
+  link,
+  pendingCategory,
+  pendingName,
+  upload,
+  newKept,
+  type Kept,
+  type Pending,
+} from "./Attach";
 import { AgentPicker, ModePicker, modeAuto, modeManual } from "./AgentPicker";
 // Activity is the run going on, as it streams: the tools' calls, and what
 // the agent said before each (a step, not the answer).
@@ -99,6 +115,18 @@ export function Chat({
   // cites are the lines of files picked in a code view, sent with the
   // message
   const [cites, setCites] = useState<Cite[]>([]);
+  // previews are the images just sent, shown from the files themselves:
+  // let go when the chat goes (the server's copies replace them)
+  const previews = useRef<string[]>([]);
+  useEffect(
+    () => () => previews.current.forEach((u) => URL.revokeObjectURL(u)),
+    [],
+  );
+  function preview(f: File) {
+    const u = URL.createObjectURL(f);
+    previews.current.push(u);
+    return u;
+  }
   useEffect(
     () =>
       onCite((c) => {
@@ -115,7 +143,9 @@ export function Chat({
   const [lost, setLost] = useState(false);
   const [cost, setCost] = useState<number>();
   const [sending, setSending] = useState(false);
-  const [files, setFiles] = useState<File[]>([]);
+  const [files, setFiles] = useState<Pending[]>([]);
+  // a link being typed (the + menu's Link), "" none open
+  const [linkDraft, setLinkDraft] = useState<string | null>(null);
   // arts are the conversation's artifacts; shown is the one open beside
   // the chat.
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
@@ -127,6 +157,9 @@ export function Chat({
     else setDraft((d) => d + (d ? " " : "") + heard);
   });
   const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
+  // the files already on the server for the message being written
+  const kept = useRef<Kept>(newKept());
   const input = useRef<HTMLTextAreaElement>(null);
   const mounted = useRef(true);
   const scroller = useRef<HTMLDivElement>(null);
@@ -399,19 +432,14 @@ export function Chat({
     }
     // again when the home becomes a chat: the box changes its height
   }, [draft, messages.length === 0 && !active && !sending]);
-  function addFiles(incoming: File[]) {
-    const valid = incoming.every(
-      (f) =>
-        [
-          "image/png",
-          "image/jpeg",
-          "image/gif",
-          "image/webp",
-          "application/pdf",
-        ].includes(f.type) &&
-        (f.type !== "application/pdf" || f.size <= 20 * 1024 * 1024),
-    );
-    if (!valid || files.length + incoming.length > 20) {
+  // addFiles takes what is to be sent: any file (an image or a PDF goes
+  // to the model as itself, the others are kept where the agent works), a
+  // folder, a link; twenty at most
+  function addFiles(all: Pending[]) {
+    const incoming = all.filter((p) => p.kind !== "folder" || p.files.length);
+    if (incoming.length < all.length) setError(t("folderEmpty"));
+    if (!incoming.length) return;
+    if (files.length + incoming.length > 20) {
       setError(t("attachmentLimit"));
       return;
     }
@@ -425,16 +453,26 @@ export function Chat({
     setSending(true);
     setError("");
     try {
+      // images and PDFs go in the run's body: 64 MiB in base64
+      const inlined = files.reduce(
+        (n, p) => n + (p.kind === "file" && inline(p.file) ? p.file.size : 0),
+        0,
+      );
+      if (inlined > 45 << 20) throw new Error(t("inlineTooBig"));
+      const sent = await upload(files, kept.current);
       const attachments = await Promise.all(
-        files.map(async (f) => ({
-          mime: f.type,
-          data: await new Promise<string>((resolve, reject) => {
-            const reader = new FileReader();
-            reader.onload = () => resolve(String(reader.result).split(",")[1]);
-            reader.onerror = reject;
-            reader.readAsDataURL(f);
-          }),
-        })),
+        files
+          .flatMap((p) => (p.kind === "file" && inline(p.file) ? [p.file] : []))
+          .map(async (f) => ({
+            mime: f.type,
+            data: await new Promise<string>((resolve, reject) => {
+              const reader = new FileReader();
+              reader.onload = () =>
+                resolve(String(reader.result).split(",")[1]);
+              reader.onerror = reject;
+              reader.readAsDataURL(f);
+            }),
+          })),
       );
       const id =
         conversation ||
@@ -450,15 +488,63 @@ export function Chat({
         // (a stale one would move it, or be refused).
         ...(project && !conversation ? { project } : {}),
         ...(attachments.length ? { attachments } : {}),
+        ...(sent.files.length ? { files: sent.files } : {}),
+        ...(sent.links.length ? { links: sent.links } : {}),
       });
       const userMessage: Message = {
         role: "user",
         text: value,
-        attachments: files.map((f) => ({ mime: f.type, bytes: f.size })),
+        // in the order the server keeps them: images and PDFs, then the
+        // files and folders, then the links
+        attachments: [
+          ...files.flatMap((p): Sent[] =>
+            p.kind === "file" && inline(p.file)
+              ? [
+                  {
+                    type: p.file.type.startsWith("image/")
+                      ? "image"
+                      : "document",
+                    mime: p.file.type,
+                    bytes: p.file.size,
+                    // an image shown at once from the file itself
+                    ...(p.file.type.startsWith("image/")
+                      ? { url: preview(p.file) }
+                      : {}),
+                  },
+                ]
+              : [],
+          ),
+          ...files.flatMap((p): Sent[] =>
+            p.kind === "file" && !inline(p.file)
+              ? [
+                  {
+                    type: "file",
+                    name: p.file.name,
+                    mime: p.file.type,
+                    bytes: p.file.size,
+                  },
+                ]
+              : p.kind === "folder"
+                ? [
+                    {
+                      type: "folder",
+                      name: p.name,
+                      files: p.files.length,
+                      bytes: p.files.reduce((n, f) => n + f.file.size, 0),
+                    },
+                  ]
+                : [],
+          ),
+          ...files.flatMap((p): Sent[] =>
+            p.kind === "link" ? [{ type: "link", url: p.url }] : [],
+          ),
+        ],
       };
       setMessages((m) => [...m, userMessage]);
       setDraft("");
       setFiles([]);
+      kept.current = newKept();
+      setLinkDraft(null);
       setCites([]);
       setText("");
       setActivity([]);
@@ -540,15 +626,11 @@ export function Chat({
   // voice set up, the mic and voice mode open its settings.
   const voiceReady = voice.audio.transcribe && voice.audio.speech;
   const plusButton = (
-    <button
-      type="button"
-      className="composer-icon"
-      aria-label={t("attach")}
-      title={t("attach")}
-      onClick={() => fileInput.current?.click()}
-    >
-      <PlusIcon size={18} />
-    </button>
+    <AttachMenu
+      onFiles={() => fileInput.current?.click()}
+      onFolder={() => folderInput.current?.click()}
+      onLink={() => setLinkDraft("")}
+    />
   );
   const micName = t(
     !voice.audio.transcribe
@@ -696,13 +778,22 @@ export function Chat({
                 return (
                   <section key={key} className="turn">
                     {turn.user && (
-                      <UserBubble text={turn.user.text ?? ""} who={t("you")}>
-                        {turn.user.attachments?.map((a, j) => (
-                          <span key={j} className="chip">
-                            {a.mime} · {Math.round(a.bytes / 1024)} KB
-                          </span>
-                        ))}
-                      </UserBubble>
+                      <UserBubble
+                        text={turn.user.text ?? ""}
+                        who={t("you")}
+                        files={
+                          turn.user.attachments?.length ? (
+                            <SentFiles
+                              files={turn.user.attachments}
+                              from={
+                                conversation && turn.user.index !== undefined
+                                  ? `/v1/conversations/${enc(conversation)}/messages/${turn.user.index}/attachments/`
+                                  : ""
+                              }
+                            />
+                          ) : undefined
+                        }
+                      />
                     )}
                     {live && !waiting && !turn.steps.length && !turn.answer && (
                       <Thinking />
@@ -784,20 +875,98 @@ export function Chat({
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              addFiles(Array.from(e.dataTransfer.files));
+              const data = e.dataTransfer;
+              dropped(data).then(addFiles, (err) => setError(message(err)));
             }}
           >
             <input
               ref={fileInput}
               type="file"
-              accept="image/png,image/jpeg,image/gif,image/webp,application/pdf"
               multiple
               hidden
               onChange={(e) => {
-                addFiles(Array.from(e.target.files ?? []));
+                addFiles(
+                  Array.from(e.target.files ?? []).map((file) => ({
+                    kind: "file" as const,
+                    file,
+                  })),
+                );
                 e.target.value = "";
               }}
             />
+            <input
+              ref={folderInput}
+              type="file"
+              hidden
+              {...{ webkitdirectory: "" }}
+              onChange={(e) => {
+                addFiles(fromPicker(Array.from(e.target.files ?? [])));
+                e.target.value = "";
+              }}
+            />
+            {files.some(
+              (p) =>
+                p.kind === "file" &&
+                inline(p.file) &&
+                p.file.type.startsWith("image/"),
+            ) &&
+              profiles.find((p) => p.name === profile)?.images === false && (
+                // said before it is sent: the model would not see it
+                <p className="muted attach-note" role="status">
+                  {name}: {t("imagesNotRead")}
+                </p>
+              )}
+            {linkDraft !== null && (
+              <div className="link-field">
+                <LinkIcon size={16} />
+                <input
+                  autoFocus
+                  type="url"
+                  value={linkDraft}
+                  placeholder="https://"
+                  aria-label={t("attachLink")}
+                  aria-invalid={!!linkDraft.trim() && !link(linkDraft)}
+                  onChange={(e) => setLinkDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setLinkDraft(null);
+                      input.current?.focus();
+                    } else if (e.key === "Enter") {
+                      e.preventDefault();
+                      const url = link(linkDraft);
+                      if (!url) return;
+                      addFiles([{ kind: "link", url }]);
+                      setLinkDraft(null);
+                      input.current?.focus();
+                    }
+                  }}
+                />
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={!link(linkDraft)}
+                  onClick={() => {
+                    addFiles([{ kind: "link", url: link(linkDraft) }]);
+                    setLinkDraft(null);
+                    input.current?.focus();
+                  }}
+                >
+                  {t("addLink")}
+                </button>
+                <button
+                  type="button"
+                  className="quiet"
+                  aria-label={t("cancel")}
+                  onClick={() => {
+                    setLinkDraft(null);
+                    input.current?.focus();
+                  }}
+                >
+                  <XIcon size={14} />
+                </button>
+              </div>
+            )}
             {(files.length > 0 || cites.length > 0) && (
               <div className="attachments">
                 {cites.map((c, i) => (
@@ -817,10 +986,11 @@ export function Chat({
                 ))}
                 {files.map((f, i) => (
                   <span className="chip" key={i}>
-                    {f.name}
+                    <CategoryIcon category={pendingCategory(f)} />
+                    <span className="chip-name">{pendingName(f)}</span>
                     <button
                       type="button"
-                      aria-label={`${t("remove")} ${f.name}`}
+                      aria-label={`${t("remove")} ${pendingName(f)}`}
                       onClick={() =>
                         setFiles((fs) => fs.filter((_, j) => i !== j))
                       }

@@ -1,0 +1,177 @@
+// attachments.go: a message's images and documents, for the app to show
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package serve
+
+import (
+	"context"
+	"net/http"
+	"strconv"
+
+	agent "github.com/agilira/ringil-agent-sdk"
+)
+
+// Attachment returns the n-th image or document of a conversation's
+// message at index (in the order of the message's attachments in its
+// History): while a run holds the conversation, from the run.
+func (s *Server) Attachment(ctx context.Context, id string, index, n int) (agent.Part, error) {
+	if s.cfg.Store == nil {
+		return agent.Part{}, fail(ErrNotFound, "the server keeps no conversations")
+	}
+	if err := agent.ValidateSessionID(id); err != nil {
+		return agent.Part{}, err
+	}
+	if index < 0 || n < 0 {
+		return agent.Part{}, fail(ErrNotFound, "no such attachment")
+	}
+	parts, ok, err := s.runningFiles(ctx, id, index)
+	if !ok && err == nil {
+		parts, err = s.storedFiles(ctx, id, index)
+	}
+	if err != nil {
+		return agent.Part{}, err
+	}
+	if n >= len(parts) {
+		return agent.Part{}, fail(ErrNotFound, "no such attachment")
+	}
+	return parts[n], nil
+}
+
+// storedFiles are the files of the stored message at index (none when
+// there is no such message).
+func (s *Server) storedFiles(ctx context.Context, id string, index int) ([]agent.Part, error) {
+	// a session is read whole for one of its files: two at most at once,
+	// however many images a page asks for (audit 30/11)
+	select {
+	case decoding <- struct{}{}:
+		defer func() { <-decoding }()
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	release, err := s.hold(id, holdRead)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	if !s.exists(ctx, id) { // Open would create it
+		return nil, fail(ErrNotFound, "no conversation "+id)
+	}
+	sess, err := s.cfg.Store.Open(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = sess.Close() }()
+	msgs := sess.Messages()
+	if index >= len(msgs) {
+		return nil, nil
+	}
+	return files(msgs[index]), nil
+}
+
+// decoding bounds the sessions read whole for their files at once.
+var decoding = make(chan struct{}, 2)
+
+// runningFiles are the files of the message at index of the run on
+// conversation id, if one holds it.
+func (s *Server) runningFiles(ctx context.Context, id string, index int) ([]agent.Part, bool, error) {
+	j := s.runningJob(id)
+	if j == nil {
+		return nil, false, nil
+	}
+	select {
+	case <-j.ready:
+	case <-ctx.Done():
+		return nil, false, ctx.Err()
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	if !j.ended.IsZero() || j.files == nil {
+		return nil, false, nil
+	}
+	if index >= len(j.files) {
+		return nil, true, nil
+	}
+	return j.files[index], true, nil
+}
+
+// attachment answers an image (as itself) or a PDF (to download), with
+// headers that run nothing of it in this origin.
+func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.attachmentOf(w, r)
+	if !ok {
+		return
+	}
+	if isSent(p) { // on the disk, where it was sent: opened there
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "a file sent is opened, not downloaded"))
+		return
+	}
+	h := w.Header()
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	// not kept by the browser (a page of another port, the same site, would
+	// find it in the cache), nor loaded by another origin at all
+	h.Set("Cache-Control", "no-store")
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	switch {
+	case p.Type == agent.PartImage && agent.CheckImage(p.MIME, p.Data) == nil:
+		h.Set("Content-Type", p.MIME) // JPEG, PNG, GIF or WebP: checked again
+	default: // a PDF, or anything else: downloaded, never shown here
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", `attachment; filename="attachment-`+r.PathValue("n")+map[bool]string{true: `.pdf"`, false: `"`}[p.Type == agent.PartDocument])
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(p.Data) // #nosec G705 -- an image of the checked kinds or a download; nosniff, sandbox CSP
+}
+
+// openSent opens a file or a folder sent with a message, or the folder it
+// is in ({"folder": true}): only where the host opens files (Config.Open),
+// and only while it is still where it was sent.
+func (s *Server) openSent(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Open == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "this server opens no files"))
+		return
+	}
+	var in struct {
+		Folder bool `json:"folder"`
+	}
+	if !readOptionalJSON(w, r, &in, 1<<10) {
+		return
+	}
+	p, ok := s.attachmentOf(w, r)
+	if !ok {
+		return
+	}
+	where, err := s.sentPlace(p)
+	if err != nil {
+		failure(w, status(err), err)
+		return
+	}
+	// a folder is shown; a file opened with its program when the host
+	// opens its kind (a document), else shown in its folder
+	if p.Source != attachedFile || in.Folder || s.cfg.Open(where, false) != nil {
+		err = s.cfg.Open(where, true)
+	}
+	if err != nil {
+		failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// attachmentOf is the attachment the path names; false, w answered.
+func (s *Server) attachmentOf(w http.ResponseWriter, r *http.Request) (agent.Part, bool) {
+	index, err1 := strconv.Atoi(r.PathValue("index"))
+	n, err2 := strconv.Atoi(r.PathValue("n"))
+	if err1 != nil || err2 != nil {
+		failure(w, http.StatusBadRequest, fail(ErrInput, "index and n are numbers, from 0"))
+		return agent.Part{}, false
+	}
+	p, err := s.Attachment(r.Context(), r.PathValue("id"), index, n)
+	if err != nil {
+		failure(w, status(err), err)
+		return agent.Part{}, false
+	}
+	return p, true
+}

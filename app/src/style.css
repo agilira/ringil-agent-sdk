@@ -18,6 +18,7 @@
   --text: #1f1f1f;
   --muted: #6b6b6b;
   --line: #e5e5e5;
+  --line-strong: #cfcfcf; /* a table head's line */
   --hover: #ececec;
   --selected: #e6e6e6;
   --strong: #1a1a1a;
@@ -72,6 +73,7 @@
   --text: #f0f0f0;
   --muted: #a0a0a0;
   --line: #2e2e2e;
+  --line-strong: #454545;
   --hover: #262626;
   --selected: #2c2c2c;
   --strong: #ececec;
@@ -307,6 +309,11 @@ summary {
   display: grid;
   grid-template-columns: 280px minmax(0, 1fr);
   position: relative;
+  /* the page never scrolls, only its parts: what is placed on the shell
+     from inside a part that scrolls (a .sr-only line far down a long chat)
+     would make it taller than the window, and the whole app would scroll
+     up off it (screens 22) */
+  overflow: clip;
 }
 .collapsed {
   grid-template-columns: minmax(0, 1fr);
@@ -1012,6 +1019,26 @@ span.picker {
   --tile-bg: #ece8e3;
   --tile-fg: #5c5248;
 }
+.kind-video {
+  --tile-bg: #f9e1e1;
+  --tile-fg: #9b2c2c;
+}
+.kind-audio {
+  --tile-bg: #fbe3f0;
+  --tile-fg: #8f2a62;
+}
+.kind-archive {
+  --tile-bg: #f5ecd0;
+  --tile-fg: #6e5300;
+}
+.kind-folder {
+  --tile-bg: #d9f0ef;
+  --tile-fg: #136763;
+}
+.kind-link {
+  --tile-bg: #e3e8fb;
+  --tile-fg: #2f47a8;
+}
 :root[data-theme="dark"] .kind-document {
   --tile-bg: #1f2b3d;
   --tile-fg: #8fb5ea;
@@ -1035,6 +1062,26 @@ span.picker {
 :root[data-theme="dark"] .kind-other {
   --tile-bg: #2f2b27;
   --tile-fg: #c2b6a8;
+}
+:root[data-theme="dark"] .kind-video {
+  --tile-bg: #3d2222;
+  --tile-fg: #eaa0a0;
+}
+:root[data-theme="dark"] .kind-audio {
+  --tile-bg: #3b2131;
+  --tile-fg: #e5a1c7;
+}
+:root[data-theme="dark"] .kind-archive {
+  --tile-bg: #352d17;
+  --tile-fg: #d8c07a;
+}
+:root[data-theme="dark"] .kind-folder {
+  --tile-bg: #17322f;
+  --tile-fg: #7fcdc6;
+}
+:root[data-theme="dark"] .kind-link {
+  --tile-bg: #232a45;
+  --tile-fg: #a4b3ef;
 }
 .chat-scroll {
   flex: 1;
@@ -1120,6 +1167,111 @@ span.picker {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+}
+/* the files sent with a message: above its bubble, at the right; an
+   image as itself (opened whole in a tab), a PDF as a chip */
+.sent-files {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sent-image {
+  display: block;
+  max-width: 240px;
+  max-height: 240px;
+  border-radius: 12px;
+  border: 1px solid var(--soft-line);
+  object-fit: cover;
+}
+/* a file, folder or link sent: as an artifact's card, smaller, on the
+   right with the message */
+.sent-card {
+  display: flex;
+  align-items: center;
+  /* from the left, as a button's centre would not (a short name) */
+  justify-content: flex-start;
+  gap: 12px;
+  width: 260px;
+  max-width: 100%;
+  height: 56px;
+  padding: 0 14px;
+  border: 1px solid var(--soft-line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+}
+a.sent-card:hover,
+button.sent-card:hover {
+  background: var(--card-hover);
+  cursor: pointer;
+}
+.sent-card .artifact-card-text {
+  flex: 1;
+}
+.sent-card .artifact-card-title {
+  font-size: 14px;
+}
+.sent-card .artifact-card-kind {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the +'s menu opens above it, at its left */
+.attach-menu {
+  left: 0;
+  right: auto;
+  width: 200px;
+}
+.attach-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+  color: var(--nav-text);
+}
+.attach-menu .attach-item .ico {
+  color: inherit;
+}
+/* a link being added, over the box's text */
+.link-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--soft-line);
+  border-radius: 10px;
+}
+.link-field input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+.link-field input:focus-visible {
+  outline: none;
+}
+.link-field:focus-within {
+  border-color: var(--focus);
+}
+.chip-name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.attach-note {
+  margin: 0 0 6px;
+  font-size: 13px;
 }
 .bubble {
   max-width: 620px;
@@ -1279,7 +1431,9 @@ span.picker {
 .turn .markdown h1,
 .turn .markdown h2,
 .turn .markdown h3,
-.turn .markdown h4 {
+.turn .markdown h4,
+.turn .markdown h5,
+.turn .markdown h6 {
   font-size: 16px;
   line-height: 26px;
   font-weight: 600;
@@ -1299,16 +1453,124 @@ span.picker {
   padding: 1px 4px;
   font-size: 0.9em;
 }
-.markdown img,
-.markdown table {
-  border-collapse: collapse;
+.markdown img {
   display: block;
-  overflow: auto;
+  max-width: 100%;
 }
-.markdown td,
+/* a table: rows parted by a line, the head's bold, wide ones scroll
+   on their own (the text around them does not) */
+.markdown table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 0 0 16px;
+  border-collapse: collapse;
+  /* the text's own size: a smaller one reads worse (screens 23) */
+  /* a cell's words whole: a column as wide as its longest word, the
+     table scrolling when they do not fit (never "Elem / ento") */
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.markdown th,
+.markdown td {
+  padding: 8px 14px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  vertical-align: top;
+}
+/* the head's line a shade above the rows', never black (screens 23) */
 .markdown th {
-  border: 1px solid var(--line);
-  padding: 0.5rem;
+  font-weight: 600;
+  border-bottom-color: var(--line-strong);
+}
+.markdown th:last-child,
+.markdown td:last-child {
+  padding-right: 0;
+}
+.markdown tr:last-child td {
+  border-bottom: 0;
+}
+.markdown hr {
+  margin: 24px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+.markdown blockquote {
+  margin: 0 0 16px;
+  padding: 0 0 0 14px;
+  border-left: 3px solid var(--line);
+  color: var(--muted);
+}
+.markdown del {
+  color: var(--muted);
+}
+/* a task list: its boxes in place of the bullets */
+.markdown .contains-task-list {
+  list-style: none;
+  padding-left: 4px;
+}
+.markdown .task-list-item input {
+  margin: 0 8px 0 0;
+  vertical-align: -1px;
+}
+/* bold as the headings (the browser's bolder is 700, heavier than them) */
+.markdown strong,
+.markdown b {
+  font-weight: 600;
+}
+/* a link: the text's colour, underlined a little below the letters */
+.markdown a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.markdown a:hover {
+  text-decoration-thickness: 2px;
+}
+/* a list in a list sits as one more item, not as a new block */
+.markdown li > ul,
+.markdown li > ol {
+  margin: 6px 0 0;
+}
+/* the paragraphs of a loose item: spaced among them, not after the last */
+.markdown li > p {
+  margin: 0;
+}
+.markdown li > p + p,
+.markdown li > p + ul,
+.markdown li > p + ol {
+  margin-top: 8px;
+}
+.markdown blockquote > :last-child,
+.markdown td > :last-child,
+.markdown th > :last-child {
+  margin-bottom: 0;
+}
+/* a footnote's number: small, raised, no line under it */
+.markdown sup {
+  font-size: 0.75em;
+  line-height: 0;
+}
+.markdown sup a {
+  text-decoration: none;
+  padding: 0 1px;
+}
+/* the notes: after a line, smaller and grey, as a page's foot */
+.markdown .footnotes {
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+  line-height: 22px;
+  color: var(--muted);
+}
+.markdown .footnotes ol {
+  margin: 0;
+  padding-left: 20px;
+}
+.markdown .data-footnote-backref {
+  text-decoration: none;
 }
 /* A block of code (reference 11): a light border, its language at the
    top left and Copy at the right, the code never wrapped. */
@@ -1333,6 +1595,21 @@ span.picker {
   font-size: 12px;
   font-weight: 400;
   color: var(--nav-muted);
+}
+/* Copy as an icon: a 28 px target, grey, darker on hover */
+.copy-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 6px;
+  color: var(--nav-muted);
+}
+.copy-icon:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .code-block pre {
   margin: 0;
@@ -2114,6 +2391,9 @@ select {
   top: calc(100% + 6px);
   right: 0;
   width: min(340px, 90vw);
+  /* within the window: the page does not scroll to reach its end */
+  max-height: calc(100dvh - 60px);
+  overflow: auto;
   padding: 6px;
   border: 1px solid var(--menu-line);
   border-radius: 12px;

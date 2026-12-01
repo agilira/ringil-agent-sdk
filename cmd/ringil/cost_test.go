@@ -195,3 +195,32 @@ func TestReadsPDF(t *testing.T) {
 		}
 	}
 }
+
+// Whether an agent reads images, for the app's warning: an
+// OpenAI-compatible model when images is set, Anthropic's always; a
+// profile with its own model by its own setting.
+func TestReadsImages(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"NVIDIA_API_KEY": "k", "ANTHROPIC_API_KEY": "k"})
+	writeConfig(t, h.dir, "models: ['nvidia:text-only']\nprofiles:\n  claude: {models: ['anthropic:claude-x']}\n  eyes: {models: ['nvidia:vl'], images: true}\n  same: {title: Same}\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		for name, want := range map[string]bool{"default": false, "claude": true, "eyes": true, "same": false} {
+			if got := h.c.readsImages(ctx, name)(); got != want {
+				t.Errorf("%s: %v", name, got)
+			}
+		}
+		if h.c.readsImages(ctx, "nope")() {
+			t.Error("an agent not there reads images")
+		}
+		return nil
+	})
+	h = newHarness(t, "") // a fresh one: the settings are read once
+	env(h, map[string]string{"NVIDIA_API_KEY": "k"})
+	writeConfig(t, h.dir, "models: ['nvidia:vl']\nimages: true\nprofiles:\n  same: {title: Same}\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		if !h.c.readsImages(ctx, "default")() || !h.c.readsImages(ctx, "same")() {
+			t.Error("images: true, not read")
+		}
+		return nil
+	})
+}

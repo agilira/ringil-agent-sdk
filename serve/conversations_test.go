@@ -8,7 +8,9 @@ package serve
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -120,7 +122,7 @@ func TestHistoryNamesAttachments(t *testing.T) {
 	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
 	m := historyMessage(3, agent.UserMessage("look", agent.Part{Type: agent.PartImage, MIME: "image/png", Data: png}))
 	b, _ := json.Marshal(m)
-	if len(m.Attachments) != 1 || m.Attachments[0].Bytes != len(png) || strings.Contains(string(b), "iVBOR") {
+	if len(m.Attachments) != 1 || m.Attachments[0].Bytes != int64(len(png)) || strings.Contains(string(b), "iVBOR") {
 		t.Fatalf("%s", b)
 	}
 }
@@ -341,4 +343,77 @@ func TestHistoryWhileRunWaiting(t *testing.T) {
 	}
 	a.do("POST", "/v1/runs/"+run.ID+"/approvals/"+snap.Pending[0].ID, `{"allow":true}`)
 	a.until(run.ID, func(s Snapshot) bool { return s.State == Completed })
+}
+
+// A message's image comes back as itself for the app to show, a PDF only
+// as a download; one not there is a 404; while a run holds the
+// conversation, from the run.
+func TestRunAttachmentsBack(t *testing.T) {
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	pdf := []byte("%PDF-1.4\nscan")
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("seen"))})}, Store: store})
+	body, _ := json.Marshal(map[string]any{"profile": "default", "conversation": "c1", "input": "look", "attachments": []map[string]any{
+		{"mime": "image/png", "data": png}, {"mime": "application/pdf", "data": pdf}}})
+	run := a.start(string(body))
+	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
+	checkServed(t, a.attachmentAt(0), "image/png", "", string(png))
+	checkServed(t, a.attachmentAt(1), "application/octet-stream", "attachment", string(pdf))
+	for path, want := range map[string]int{
+		"/v1/conversations/c1/messages/0/attachments/2":   http.StatusNotFound,
+		"/v1/conversations/c1/messages/9/attachments/0":   http.StatusNotFound,
+		"/v1/conversations/c1/messages/1/attachments/0":   http.StatusNotFound,
+		"/v1/conversations/nope/messages/0/attachments/0": http.StatusNotFound,
+		"/v1/conversations/c1/messages/x/attachments/0":   http.StatusBadRequest,
+	} {
+		if resp := a.raw("GET", path, "Authorization", "Bearer "+token); resp.StatusCode != want {
+			t.Errorf("%s: %d", path, resp.StatusCode)
+		}
+	}
+}
+
+// checkServed: resp is the file (data), as kind, never run here (nosniff,
+// a sandbox), downloaded when disposition is "attachment".
+func checkServed(t *testing.T, resp *http.Response, kind, disposition, data string) {
+	t.Helper()
+	h := resp.Header
+	if resp.StatusCode != http.StatusOK || h.Get("Content-Type") != kind || h.Get("X-Content-Type-Options") != "nosniff" ||
+		!strings.Contains(h.Get("Content-Security-Policy"), "sandbox") || !strings.HasPrefix(h.Get("Content-Disposition"), disposition) ||
+		h.Get("Cross-Origin-Resource-Policy") != "same-origin" || h.Get("Cache-Control") != "no-store" ||
+		body2(resp) != data {
+		t.Fatalf("%s: %d %v", kind, resp.StatusCode, h)
+	}
+}
+
+// attachmentAt is the n-th attachment of c1's first message.
+func (a *api) attachmentAt(n int) *http.Response {
+	return a.raw("GET", "/v1/conversations/c1/messages/0/attachments/"+strconv.Itoa(n), "Authorization", "Bearer "+token)
+}
+
+func body2(resp *http.Response) string {
+	b, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	return string(b)
+}
+
+// The profiles say whether their model reads images, when the host says
+// (asked at each listing); left out when it does not.
+func TestProfilesSayImages(t *testing.T) {
+	reads := false
+	eyes := profile(t, "eyes", agent.Config{Provider: fake.New()})
+	eyes.Images = func() bool { return reads }
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()}), eyes}})
+	var list []ProfileInfo
+	a.json("GET", "/v1/profiles", http.StatusOK, &list)
+	if list[0].Images != nil || list[1].Images == nil || *list[1].Images {
+		t.Fatalf("%+v", list)
+	}
+	reads = true
+	a.json("GET", "/v1/profiles", http.StatusOK, &list)
+	if !*list[1].Images {
+		t.Fatal("not asked anew")
+	}
 }

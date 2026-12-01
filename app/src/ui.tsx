@@ -3,9 +3,11 @@ import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { newItem } from "./state";
 import ReactMarkdown from "react-markdown";
 import sanitize from "rehype-sanitize";
+import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import codeLines from "./codelines";
 import { useI18n } from "./i18n";
+import { CheckIcon, CopyIcon } from "./icons";
 import { api, message } from "./api";
 export function ErrorBox({ error }: { error: string }) {
   return error ? (
@@ -20,8 +22,13 @@ export function Copy({ text }: { text: string }) {
   const [error, setError] = useState("");
   return (
     <>
+      {/* an icon, the same in every language (its name for screen
+          readers and the tooltip), as under a message */}
       <button
-        className="quiet"
+        type="button"
+        className="quiet copy-icon"
+        aria-label={t(copied ? "copied" : "copy")}
+        title={t(copied ? "copied" : "copy")}
         onClick={() => {
           navigator.clipboard
             .writeText(text)
@@ -32,7 +39,7 @@ export function Copy({ text }: { text: string }) {
             .catch((e) => setError(message(e)));
         }}
       >
-        {t(copied ? "copied" : "copy")}
+        {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
       </button>
       <ErrorBox error={error} />
     </>
@@ -51,9 +58,20 @@ export const Markdown = memo(function Markdown({
   // lines: code numbered by line (a file's code view)
   lines?: boolean;
 }) {
+  const { t } = useI18n();
   return (
     <div className="markdown">
       <ReactMarkdown
+        // GitHub's Markdown, as the models write it: tables, strikethrough,
+        // task lists, bare links
+        remarkPlugins={[gfm]}
+        // the sanitizer prefixes ids itself: once (the links reach them
+        // by click, below)
+        remarkRehypeOptions={{
+          clobberPrefix: "",
+          footnoteLabel: t("footnotes"),
+          footnoteBackLabel: t("footnoteBack"),
+        }}
         rehypePlugins={
           plain
             ? [sanitize]
@@ -96,11 +114,32 @@ export const Markdown = memo(function Markdown({
             }
             return <img src={src} alt={alt ?? ""} />;
           },
-          a: ({ children, ...p }) => (
-            <a {...p} rel="noreferrer" target="_blank">
-              {children}
-            </a>
-          ),
+          // a link out opens a tab; one in the page (a footnote) stays
+          a: ({ children, node: _, ...p }) =>
+            p.href?.startsWith("#") ? (
+              <a
+                {...p}
+                // its target's id carries the sanitizer's prefix (no id of
+                // a message names anything of the page): found as GitHub does
+                // in this message (another may have its own [^1]); the
+                // address never changes (it is the app's route)
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.currentTarget
+                    .closest(".markdown")
+                    ?.querySelector(
+                      "#" + CSS.escape("user-content-" + p.href!.slice(1)),
+                    )
+                    ?.scrollIntoView({ block: "center" });
+                }}
+              >
+                {children}
+              </a>
+            ) : (
+              <a {...p} rel="noreferrer" target="_blank">
+                {children}
+              </a>
+            ),
           pre: ({ children }) => (
             <div className="code-block">
               <div className="code-head">

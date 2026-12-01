@@ -8,11 +8,27 @@ import {
   SheetIcon,
   ImageIcon,
   FileIcon,
+  VideoIcon,
+  MusicIcon,
+  ArchiveIcon,
+  FolderIcon,
+  LinkIcon,
 } from "./icons";
 
-// Category is how a person sorts the files an agent made: six, each with
-// its icon and its colour, so a card says at a glance what it holds.
-export type Category = "document" | "web" | "code" | "data" | "media" | "other";
+// Category is how a person sorts files (an agent's, or sent to it), each
+// with its icon and its colour, so a card says at a glance what it holds.
+export type Category =
+  | "document"
+  | "web"
+  | "code"
+  | "data"
+  | "media"
+  | "video"
+  | "audio"
+  | "archive"
+  | "folder"
+  | "link"
+  | "other";
 
 const data = new Set([
   "csv",
@@ -40,17 +56,51 @@ const media = new Set([
   "bmp",
   "ico",
   "svg",
-  "mp3",
-  "wav",
-  "ogg",
-  "flac",
-  "m4a",
-  "mp4",
-  "mov",
-  "webm",
-  "mkv",
+  "heic",
+  "tif",
+  "tiff",
+]);
+const video = new Set(["mp4", "mov", "webm", "mkv", "avi", "m4v", "wmv"]);
+const audio = new Set(["mp3", "wav", "ogg", "flac", "m4a", "aac", "opus"]);
+const archives = new Set([
+  "zip",
+  "tar",
+  "gz",
+  "tgz",
+  "bz2",
+  "xz",
+  "7z",
+  "rar",
+  "zst",
+]);
+// code the extension says, for a file no engine sorted (one sent)
+const code = new Set([
+  "py",
+  "js",
+  "mjs",
+  "ts",
+  "tsx",
+  "jsx",
+  "go",
+  "rs",
+  "java",
+  "kt",
+  "swift",
+  "c",
+  "h",
+  "cpp",
+  "cs",
+  "rb",
+  "php",
+  "sh",
+  "sql",
+  "css",
+  "scss",
 ]);
 const documents = new Set([
+  "pdf",
+  "txt",
+  "md",
   "doc",
   "docx",
   "odt",
@@ -74,6 +124,9 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
   const ext = extension(a.path);
   if (data.has(ext)) return "data";
   if (media.has(ext)) return "media";
+  if (video.has(ext)) return "video";
+  if (audio.has(ext)) return "audio";
+  if (archives.has(ext)) return "archive";
   switch (a.kind) {
     case "html":
       return "web";
@@ -88,6 +141,8 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
     case "mermaid":
       return "media";
   }
+  if (ext === "html" || ext === "htm") return "web";
+  if (code.has(ext)) return "code";
   return documents.has(ext) ? "document" : "other";
 }
 
@@ -97,8 +152,17 @@ const icons: Record<Category, ReactNode> = {
   code: <CodeIcon size={16} />,
   data: <SheetIcon size={16} />,
   media: <ImageIcon size={16} />,
+  video: <VideoIcon size={16} />,
+  audio: <MusicIcon size={16} />,
+  archive: <ArchiveIcon size={16} />,
+  folder: <FolderIcon size={16} />,
+  link: <LinkIcon size={16} />,
   other: <FileIcon size={16} />,
 };
+
+// CategoryIcon is a category's icon alone (a chip's).
+export const CategoryIcon = ({ category }: { category: Category }) =>
+  icons[category];
 
 // KindTile is a category's icon on its pastel square.
 export function KindTile({ category }: { category: Category }) {

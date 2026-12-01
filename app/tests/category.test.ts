@@ -15,8 +15,11 @@ describe("categoryOf", () => {
     ["image", "/w/photo.PNG", "media"],
     ["svg", "/w/logo.svg", "media"],
     ["mermaid", "/w/flow.mmd", "media"],
-    ["file", "/w/song.mp3", "media"],
-    ["file", "/w/pack.zip", "other"],
+    ["file", "/w/song.mp3", "audio"],
+    ["file", "/w/pack.zip", "archive"],
+    ["file", "/w/clip.mov", "video"],
+    ["file", "/w/main.go", "code"],
+    ["file", "/w/notes.txt", "document"],
     ["file", "/w/Makefile", "other"],
   ])("%s %s is %s", (kind, path, want) => {
     expect(categoryOf({ kind, path })).toBe(want);

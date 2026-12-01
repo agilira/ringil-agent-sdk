@@ -11,6 +11,8 @@ export interface Profile {
   instructions?: string;
   tools?: string[] | null;
   memory?: string;
+  // images: its model reads images (the server's word; none, not said)
+  images?: boolean;
 }
 export interface Conversation {
   id: string;
@@ -92,7 +94,18 @@ export interface Message {
   text?: string;
   calls?: Call[];
   result?: { call_id: string; content: string; is_error?: boolean };
-  attachments?: { mime: string; bytes: number }[];
+  attachments?: Sent[];
+}
+// Sent is what a message took with it: an image or a PDF (its url, where
+// it is shown from when just sent), a file or folder kept where the agent
+// works, a link.
+export interface Sent {
+  type?: "image" | "document" | "file" | "folder" | "link";
+  mime?: string;
+  bytes?: number;
+  url?: string;
+  name?: string;
+  files?: number;
 }
 export interface Project {
   id: string;

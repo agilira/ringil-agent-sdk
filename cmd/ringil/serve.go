@@ -276,7 +276,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Open: c.fileOpener(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Open: c.fileOpener(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -312,12 +312,79 @@ func (c *cli) checkProfileFlag(ctx *orpheus.Context) error {
 // environment) and every profile.
 func (c *cli) profilesFor(ctx *orpheus.Context, f *config) []serve.Profile {
 	out := []serve.Profile{{Name: "default", Title: f.Agent.Title, Description: cmp.Or(f.Agent.Description, "the agent of ringil run"),
-		New: c.runInstance(ctx, "default")}}
+		New: c.runInstance(ctx, "default"), Images: c.readsImages(ctx, "default")}}
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
-		out = append(out, serve.Profile{Name: name, Title: p.Title, Description: p.Description, New: c.runInstance(ctx, name)})
+		out = append(out, serve.Profile{Name: name, Title: p.Title, Description: p.Description, New: c.runInstance(ctx, name),
+			Images: c.readsImages(ctx, name)})
 	}
 	return out
+}
+
+// readsImages says whether the agent name's main model reads images, on
+// the settings of the moment: Anthropic's and ChatGPT's do, an
+// OpenAI-compatible one when images is set (the role's, for a role with
+// its own models). Unknown (no key, a bad setting) is no.
+func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
+	return func() bool {
+		r := c.forRun()
+		r.settings = c.settings.pinned()
+		role, err := r.servedRole(name)
+		if err != nil {
+			return false
+		}
+		r.role = role
+		res, err := r.resolver(ctx)
+		if err != nil { // the keys not at hand: the model and images as the settings say
+			return r.seesImages(ctx, nil, r.imagesSet)
+		}
+		list, err := r.runModels(ctx, res)
+		if err != nil {
+			return r.seesImages(ctx, nil, r.imagesSet)
+		}
+		return r.seesImages(ctx, list, func() bool { return r.images(ctx.Context(), res) })
+	}
+}
+
+// listedModels are the models as the settings list them: the role's,
+// else --models or the main ones.
+func (c *cli) listedModels(ctx *orpheus.Context) []string {
+	switch {
+	case c.role != nil && len(c.role.Models) > 0:
+		return c.role.Models
+	case ctx.GlobalFlagChanged("models"):
+		return splitList(ctx.GetGlobalFlagString("models"))
+	}
+	return c.conf().Models
+}
+
+// imagesSet is images as the settings say it (the role's, for a role with
+// its own models), without the environment's RINGIL_IMAGES.
+func (c *cli) imagesSet() bool {
+	if _, ok := c.roleModel(); ok {
+		return c.role.Images
+	}
+	return c.conf().Images
+}
+
+// seesImages: list's first model reads images: Anthropic's and ChatGPT's
+// do; another when images (asked of opted). With no list, the first of
+// the settings' (the role's, else --models or the main one's).
+func (c *cli) seesImages(ctx *orpheus.Context, list []modelRef, opted func() bool) bool {
+	if len(list) == 0 {
+		list, _ = parseModels(c.listedModels(ctx))
+	}
+	if len(list) == 0 {
+		return false
+	}
+	ep, err := c.conf().endpointNamed(list[0].provider)
+	switch {
+	case err != nil:
+		return false
+	case ep.kind == providerAnthropic || ep.kind == providerChatGPT:
+		return true
+	}
+	return opted != nil && opted()
 }
 
 // serveProfiles gives serve the agents of a revision just applied: a new
@@ -813,4 +880,14 @@ func (c *cli) logIsTerminal() bool {
 // --no-browser.
 func (c *cli) wantsBrowser(ctx *orpheus.Context, terminal bool) bool {
 	return !c.inContainer() && !ctx.GetFlagBool("no-browser") && (terminal || ctx.GetFlagBool("open"))
+}
+
+// uploads is where the files sent from the app are kept: attachments in
+// serve's working directory, where the agents' tools reach them.
+func (c *cli) uploads() string {
+	work, err := c.cwd()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(work, "attachments")
 }

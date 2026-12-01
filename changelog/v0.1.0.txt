@@ -344,6 +344,25 @@ FEATURES
     keyboard (arrows, Shift, Enter, Esc), go to the chat as "Ask in
     chat": a chip in the composer, sent as the file's path, the lines and
     their text.
+  - The app reads the Markdown models write (GitHub's: tables, rules,
+    strikethrough, task lists, bare links, footnotes), sanitized as
+    before. A message's images show as thumbnails above it, a PDF as a
+    chip that downloads it: GET /v1/conversations/{id}/messages/{index}/
+    attachments/{n} (an image as itself, anything else downloaded; no-store,
+    same-origin only). GET /v1/profiles says whether each agent's model
+    reads images (serve.Profile.Images), and the app warns before an image
+    goes to one that does not. Every element an answer can hold has its
+    style (a specimen of them all is tested against the stylesheet); a
+    long chat no longer makes the whole page scroll.
+  - The app sends any file, a whole folder or a link with a message (the
+    + menu, or dropped on the box): an image or a PDF the model reads
+    goes as itself, as before; any other file, and a folder, is kept in
+    attachments/ of serve's working directory (POST /v1/uploads, a folder
+    of its own per send, never overwritten; serve.Config.Uploads), and the
+    message tells the agent where it is, its type and size, as it does a
+    link. They show above the message as cards by kind (video, audio,
+    archive, folder, link…); a file or folder opens on the computer
+    (POST …/attachments/{n}/open), a link in a new tab.
   - ringil with nothing after it opens the app in the browser, signed
     in: our serve running on this machine is asked for a sign-in link;
     none, ringil starts one in the background (a session of its own; on
