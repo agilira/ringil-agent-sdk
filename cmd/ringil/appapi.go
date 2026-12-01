@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	stderrors "errors"
@@ -23,6 +24,7 @@ import (
 	"github.com/agilira/orpheus"
 	agent "github.com/agilira/ringil-agent-sdk"
 
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -116,17 +118,17 @@ type MCPInfo struct {
 func (c *cli) getSettings(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f := c.conf()
-		out := Settings{Models: append([]string{}, f.Models...), MaxCost: f.MaxCost, WorkflowCost: f.WorkflowCost,
+		mods := c.caps.get(c)
+		out := Settings{Models: nonNil(f.textModels(mods)), MaxCost: f.MaxCost, WorkflowCost: f.WorkflowCost,
 			SecretsStore: f.Secrets.Store, Profiles: names(f.Profiles), MCPServers: []MCPInfo{}, Skills: []skills.Info{},
-			Transcribe: VoiceModel{Provider: f.Transcribe.Provider, Model: f.Transcribe.Model},
-			Speech:     VoiceModel{Provider: f.Speech.Provider, Model: f.Speech.Model, Voice: f.Speech.Voice}}
+			Transcribe: f.voiceModel(mods, catalog.Transcribe), Speech: f.voiceModel(mods, catalog.Speech)}
 		res, _ := c.resolver(octx)
 		for _, name := range providerNames(f) {
 			ep, err := f.endpointNamed(name)
 			if err != nil {
 				continue
 			}
-			_, builtin := builtinProviders[name]
+			_, builtin := native(name)
 			out.Providers = append(out.Providers, ProviderInfo{Name: name, Kind: ep.kind, Base: ep.base, KeyEnv: ep.keyName,
 				Builtin: builtin, KeySet: res != nil && c.reachableIn(r.Context(), res, ep)})
 		}
@@ -154,16 +156,29 @@ func (c *cli) restartNeeded() string {
 	return restartFor(c.settings.started, c.conf())
 }
 
-// providerNames are the built-in providers and the file's own, sorted.
+// providerNames are the natives and the file's own, sorted.
 func providerNames(f *config) []string {
-	all := slices.Collect(maps.Keys(builtinProviders))
-	for name := range f.Providers {
-		if !slices.Contains(all, name) {
-			all = append(all, name)
+	all := nativeNames()
+	for _, p := range f.Providers {
+		if !slices.Contains(all, p.Name) {
+			all = append(all, p.Name)
 		}
 	}
 	slices.Sort(all)
 	return all
+}
+
+// voiceModel is the first model with cap, as the voice settings show it.
+func (f *config) voiceModel(mod catalog.Modalities, cap catalog.Capability) VoiceModel {
+	list := f.withCap(mod, f.listed(), cap)
+	if len(list) == 0 {
+		return VoiceModel{}
+	}
+	out := VoiceModel{Provider: list[0].provider, Model: list[0].model}
+	if p, ok := f.entry(list[0].provider); ok && cap == catalog.Speech {
+		out.Voice = p.Voice
+	}
+	return out
 }
 
 // reachableIn: ep needs no key, or its key is there.
@@ -179,13 +194,93 @@ type modelsIn struct {
 	Models []string `json:"models"`
 }
 
+// putModels sets the models that write text, in order: the providers
+// they are at go first, in that order, and in each its listed ones before
+// its others. A model that only wrote text and is not listed goes.
 func (c *cli) putModels(w http.ResponseWriter, r *http.Request) {
 	var in modelsIn
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	c.change(w, func(next *config) *refusal { next.Models = in.Models; return nil },
-		func(ed *edit) { ed.set("models", in.Models) })
+	list, err := parseModels(in.Models)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
+		return
+	}
+	mods := c.caps.get(c)
+	c.changeProviders(w, func(next *config) *refusal {
+		next.Providers = withTextModels(next, mods, list)
+		return nil
+	})
+}
+
+// withTextModels is f's providers with list as the models that write
+// text (putModels): the providers list names first, in its order, then
+// the others; in each, its listed models, then its others but those that
+// only wrote text.
+func withTextModels(f *config, mod catalog.Modalities, list []modelRef) []providerEntry {
+	var out []providerEntry
+	for _, m := range list {
+		out = withProvider(out, f, m.provider)
+	}
+	for _, p := range f.Providers {
+		out = withProvider(out, f, p.Name)
+	}
+	for i := range out {
+		out[i].Models = textModelsOf(f, mod, out[i].Name, list)
+	}
+	return out
+}
+
+// withProvider is out with name's entry of f (without its models) last,
+// unless it is there.
+func withProvider(out []providerEntry, f *config, name string) []providerEntry {
+	if slices.ContainsFunc(out, func(p providerEntry) bool { return p.Name == name }) {
+		return out
+	}
+	p, _ := f.entry(name)
+	p.Name, p.Models = name, nil
+	return append(out, p)
+}
+
+// chatCaps are what a model that only chats can do: putModels's list
+// decides those models.
+var chatCaps = catalog.SetOf(catalog.Text, catalog.Images, catalog.Video, catalog.PDF, catalog.WebSearch)
+
+// textModelsOf are name's models: those of list, then f's others that do
+// more than chat (voice, embeddings, making images), or that profiles
+// keep to themselves.
+func textModelsOf(f *config, mod catalog.Modalities, name string, list []modelRef) []modelEntry {
+	var models []modelEntry
+	has := func(id string) bool {
+		return slices.ContainsFunc(models, func(e modelEntry) bool { return e.ID == id })
+	}
+	for _, m := range list {
+		if m.provider == name && !has(m.model) {
+			models = append(models, keepCaps(f, m))
+		}
+	}
+	old, _ := f.entry(name)
+	for _, e := range old.Models {
+		if (e.OnlyChosen || f.capsOf(mod, modelRef{name, e.ID})&^chatCaps != 0) && !has(e.ID) {
+			models = append(models, e)
+		}
+	}
+	return models
+}
+
+// keepCaps is m's entry as f has it, or a new one; listed, it answers in
+// Automatic (no longer kept for the profiles that choose it).
+func keepCaps(f *config, m modelRef) modelEntry {
+	if p, ok := f.entry(m.provider); ok {
+		for _, e := range p.Models {
+			if e.ID == m.model {
+				e.OnlyChosen = false
+				return e
+			}
+		}
+	}
+	return modelEntry{ID: m.model}
 }
 
 type limitsIn struct {
@@ -220,6 +315,9 @@ type voiceIn struct {
 	Speech     VoiceModel `json:"speech"`
 }
 
+// putVoice sets the model that transcribes and the one that speaks, with
+// its voice: each goes to its provider (the main one when none is given),
+// and the voice models set before go.
 func (c *cli) putVoice(w http.ResponseWriter, r *http.Request) {
 	var in voiceIn
 	if !decodeJSON(w, r, &in) {
@@ -229,16 +327,94 @@ func (c *cli) putVoice(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "a voice is for speech, not transcription")
 		return
 	}
-	c.change(w, func(next *config) *refusal {
-		next.Transcribe = audioConfig{Provider: in.Transcribe.Provider, Model: in.Transcribe.Model}
-		next.Speech = audioConfig{Provider: in.Speech.Provider, Model: in.Speech.Model, Voice: in.Speech.Voice}
+	mods := c.caps.get(c)
+	c.changeProviders(w, func(next *config) *refusal {
+		next.Providers = withVoice(next, mods, catalog.Transcribe, in.Transcribe)
+		next.Providers = withVoice(next, mods, catalog.Speech, in.Speech)
 		return nil
-	}, func(ed *edit) {
-		ed.set("transcribe", nil)
-		ed.set("speech", nil)
-		ed.merge("transcribe", "provider", in.Transcribe.Provider, "model", in.Transcribe.Model)
-		ed.merge("speech", "provider", in.Speech.Provider, "model", in.Speech.Model, "voice", in.Speech.Voice)
 	})
+}
+
+// withVoice is f's providers with v as the model of cap: before it, no
+// model has cap (one that had it alone goes, one that does more keeps the
+// rest; those profiles keep to themselves stay as they are); v's goes
+// last in its provider (the first OpenAI-compatible one when none is
+// given), with its voice.
+func withVoice(f *config, mod catalog.Modalities, cap catalog.Capability, v VoiceModel) []providerEntry {
+	out := make([]providerEntry, 0, len(f.Providers)+1)
+	for _, p := range f.Providers {
+		p.Models = withoutCap(f, mod, p.Name, p.Models, cap)
+		if cap == catalog.Speech {
+			p.Voice = ""
+		}
+		out = append(out, p)
+	}
+	if v.Model == "" {
+		return out
+	}
+	name := cmp.Or(v.Provider, firstCompatible(f, out))
+	i := slices.IndexFunc(out, func(p providerEntry) bool { return p.Name == name })
+	if i < 0 {
+		out, i = append(out, providerEntry{Name: name}), len(out)
+	}
+	out[i].Models = withCapModel(f, mod, name, out[i].Models, v.Model, cap)
+	if cap == catalog.Speech {
+		out[i].Voice = v.Voice
+	}
+	return out
+}
+
+// withCapModel is models with id having cap: the entry there gets it (said
+// whole, and first among those that have it, as no other has it now), a
+// new one goes last.
+func withCapModel(f *config, mod catalog.Modalities, name string, models []modelEntry, id string, cap catalog.Capability) []modelEntry {
+	models = slices.Clone(models)
+	for j, e := range models {
+		if e.ID == id {
+			caps := f.capsOf(mod, modelRef{name, id}) | catalog.SetOf(cap)
+			if len(e.Caps) > 0 {
+				caps = capsSet(e.Caps) | catalog.SetOf(cap)
+			}
+			e.Caps = nil
+			for _, c := range caps.List() {
+				e.Caps = append(e.Caps, c.String())
+			}
+			models[j] = e
+			return models
+		}
+	}
+	return append(models, modelEntry{ID: id, Caps: []string{cap.String()}})
+}
+
+// withoutCap is models without capability cap (withVoice).
+func withoutCap(f *config, mod catalog.Modalities, name string, models []modelEntry, cap catalog.Capability) []modelEntry {
+	var out []modelEntry
+	for _, e := range models {
+		caps := f.capsOf(mod, modelRef{name, e.ID})
+		switch {
+		case e.OnlyChosen || !caps.Has(cap):
+			out = append(out, e)
+		case caps != catalog.SetOf(cap):
+			rest := caps &^ catalog.SetOf(cap)
+			e.Caps = nil
+			for _, c := range rest.List() {
+				e.Caps = append(e.Caps, c.String())
+			}
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// firstCompatible is the first OpenAI-compatible provider of list (the
+// voice and embeddings speak that API), "" for none.
+func firstCompatible(f *config, list []providerEntry) string {
+	for _, p := range list {
+		if ep, err := f.endpointNamed(p.Name); err == nil && ep.kind == providerOpenAI {
+			return p.Name
+		}
+	}
+	return ""
 }
 
 type providerIn struct {
@@ -247,29 +423,46 @@ type providerIn struct {
 	KeyEnv string `json:"key_env,omitempty"`
 }
 
+// putProvider makes a provider, or changes where one is and its key; a
+// new one goes last.
 func (c *cli) putProvider(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	var in providerIn
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	c.change(w, func(next *config) *refusal { next.Providers[name] = providerEntry(in); return nil }, func(ed *edit) {
-		ed.set("providers."+name, map[string]interface{}{})
-		ed.set("providers."+name+".kind", in.Kind)
-		ed.set("providers."+name+".base", in.Base)
-		ed.set("providers."+name+".key_env", in.KeyEnv)
+	c.changeProviders(w, func(next *config) *refusal {
+		i := slices.IndexFunc(next.Providers, func(p providerEntry) bool { return p.Name == name })
+		if i < 0 {
+			next.Providers, i = append(next.Providers, providerEntry{Name: name}), len(next.Providers)
+		}
+		next.Providers[i].Kind, next.Providers[i].Base, next.Providers[i].Key = in.Kind, in.Base, in.KeyEnv
+		return nil
 	})
 }
 
 func (c *cli) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	c.change(w, func(next *config) *refusal {
-		if _, ok := next.Providers[name]; !ok {
-			return notFound("no provider " + name + " of your own in ringil.yaml")
+	c.changeProviders(w, func(next *config) *refusal {
+		i := slices.IndexFunc(next.Providers, func(p providerEntry) bool { return p.Name == name })
+		if i < 0 {
+			return notFound("no provider " + name + " in ringil.yaml")
 		}
-		delete(next.Providers, name)
+		next.Providers = slices.Delete(next.Providers, i, i+1)
 		return nil
-	}, func(ed *edit) { ed.set("providers."+name, nil) })
+	})
+}
+
+// changeProviders changes the providers section and writes it whole.
+func (c *cli) changeProviders(w http.ResponseWriter, apply func(*config) *refusal) {
+	var next []providerEntry
+	c.change(w, func(f *config) *refusal {
+		if r := apply(f); r != nil {
+			return r
+		}
+		next = f.Providers
+		return nil
+	}, func(ed *edit) { ed.set("providers", providersYAML(next)) })
 }
 
 func (c *cli) providerModels(octx *orpheus.Context) http.HandlerFunc {
@@ -571,11 +764,7 @@ func writeSettings(path string, apply func(*edit)) error {
 // clone is f with its own maps, for a change checked before it is written.
 func (f *config) clone() *config {
 	next := *f
-	next.Models = slices.Clone(f.Models)
-	next.Providers = maps.Clone(f.Providers)
-	if next.Providers == nil {
-		next.Providers = map[string]providerEntry{}
-	}
+	next.Providers = slices.Clone(f.Providers)
 	next.MCPServers = maps.Clone(f.MCPServers)
 	next.Profiles = maps.Clone(f.Profiles)
 	return &next

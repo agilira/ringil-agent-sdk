@@ -31,13 +31,11 @@ type globalFlag struct {
 // from here to a serve ringil starts in the background.
 var globals = []globalFlag{
 	{"model", "m", flagString, "model name (default: $RINGIL_MODEL)"},
-	{"provider", "", flagString, "the model's provider, by name: a built-in one (anthropic, chatgpt, openai, google, openrouter, nvidia, deepseek, requesty, zai, moonshot, xai, mistral, ollama) or one of ringil.yaml's providers (or RINGIL_PROVIDER)"},
+	{"provider", "", flagString, "the model's provider, by name: a native one (anthropic, chatgpt, openai, google, mistral, elevenlabs, openrouter, deepseek, xai, moonshot, zai, nvidia, requesty, ollama) or one of ringil.yaml's providers (or RINGIL_PROVIDER); with --model, that model answers first"},
 	{"workflow-calls", "", flagInt, "most successful model calls one workflow may make, across resumes; 0 is no limit"},
 	{"workflow-tokens", "", flagInt, "most tokens one workflow may use, across resumes; 0 is no limit"},
 	{"workflow-cost", "", flagString, "most US dollars one workflow may spend, across resumes (5.00); empty is no limit"},
-	{"models", "", flagString, "the models, in order, instead of ringil.yaml's: provider:model, comma-separated; the first answers, the others when it does not (anthropic:claude-opus-5-5,ollama:qwen3:8b)"},
 	{"max-cost", "", flagString, "stop a prompt once its model calls have cost this many US dollars (0.50), and each worker's task the same; empty is no limit"},
-	{"embed-model", "", flagString, "embedding model for memory by meaning (or RINGIL_EMBED_MODEL); same endpoint and key as the chat model"},
 	{"config", "c", flagString, "the configuration (default: <config>/ringil/ringil.yaml): settings, profiles, MCP servers, remote agents, serve; the flags win over it"},
 	{"env-file", "e", flagString, "private env file (mode 600) read for settings and secrets; the environment wins over it, and a key in the secrets store must be in neither"},
 	{"instructions", "", flagString, "a file of instructions added to the agent's prompt (tone, procedures, purpose): after the base prompt, which keeps its rules"},

@@ -1,7 +1,7 @@
 {
   "version": 1,
   "providers": [
-    {"name": "anthropic", "vendor": "anthropic", "title": "Anthropic", "kind": "anthropic", "base": "https://api.anthropic.com",
+    {"name": "anthropic", "vendor": "anthropic", "title": "Anthropic", "kind": "anthropic",
      "key": "ANTHROPIC_API_KEY", "listing": "anthropic", "list_url": "https://api.anthropic.com/v1/models?limit=1000",
      "prefer": {"text": ["claude-opus-*", "claude-sonnet-*"]}},
     {"name": "chatgpt", "title": "ChatGPT", "kind": "chatgpt", "signin": true},

@@ -62,6 +62,21 @@ func (s *Sources) OpenRouter(ctx context.Context) (Modalities, error) {
 	return m, err
 }
 
+// SavedOpenRouter is the saved copy of OpenRouter's list, whatever its
+// age, without the network; nil when there is none (or it is damaged).
+func (s *Sources) SavedOpenRouter() Modalities {
+	c, err := s.cache(price.File, cmp.Or(s.OpenRouterURL, OpenRouterURL), maxList, "OpenRouter's list of models")
+	if err != nil {
+		return nil
+	}
+	body, err := c.Saved(func(b []byte) error { _, err := ParseOpenRouter(b); return err })
+	if err != nil {
+		return nil
+	}
+	m, _ := ParseOpenRouter(body)
+	return m
+}
+
 // Rules are the rules: the saved copy while fresh, else a new download,
 // pinned to the built-in providers' access ([Rules.Pinned]). When neither
 // is there, the built-in ones, with the error. Never nil.

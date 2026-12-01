@@ -1,48 +1,66 @@
 # ringil.yaml: the whole setup of ringil, in <config>/ringil/ringil.yaml
 # (or --config FILE). Keys are the global flags' names with _ for -; a
-# flag given wins over the file for that command, and RINGIL_PROVIDER,
-# RINGIL_MODEL and RINGIL_EMBED_MODEL in the environment win too.
-# No secret is ever written here: key_env and ${NAME} name the variables
+# flag given wins over the file for that command, and RINGIL_PROVIDER and
+# RINGIL_MODEL in the environment put that model first.
+# No secret is ever written here: key and ${NAME} name the variables
 # (environment or --env-file) that hold them. Relative paths of the
 # instructions and sessions_dir are from this file's directory. A key
-# ringil does not know is an error.
+# ringil does not know is an error. A file of the earlier form (models:,
+# transcribe:, speech:, embed_model:) is moved to this one when ringil
+# reads it, the old one kept beside it.
 
-# The models, in order, as provider:model: the first answers; the others,
-# in their order, when it does not (server down, too many requests, an
-# answer cut or garbled, the key refused). One with no key is left out; a
-# conversation goes to no provider that is not listed. --provider and
-# --model (or RINGIL_PROVIDER, RINGIL_MODEL) put another first; --models
-# replaces the list. The provider by name. Built in, with the secret
-# holding the key:
+# The providers, in order: for each thing a model does (its capabilities:
+# text, images, video, pdf, web_search, image_gen, video_gen, transcribe,
+# speech, audio_gen, embed), the first provider that has a model for it
+# answers; the others, in their order, when it does not (server down, too
+# many requests, an answer cut or garbled, the key refused). In a
+# provider, its models in order: the first with a capability is its model
+# for it. A model's capabilities, when not said, come from the catalog
+# (rules built in, and the list of models downloaded with the prices);
+# said, they win. A model with only_chosen: true answers only for the
+# profiles that list it. One with no key is left out; a conversation goes
+# to no provider that is not listed.
+# Native providers need their name only, with the secret holding the key:
 # anthropic (ANTHROPIC_API_KEY), chatgpt (a subscription: no key, `ringil
 # login chatgpt` signs in), openai (OPENAI_API_KEY), google (Gemini,
-# GEMINI_API_KEY), openrouter (OPENROUTER_API_KEY), nvidia (NIM,
-# NVIDIA_API_KEY), deepseek (DEEPSEEK_API_KEY), requesty
-# (REQUESTY_API_KEY), zai (ZAI_API_KEY), moonshot (MOONSHOT_API_KEY),
-# xai (Grok, XAI_API_KEY), mistral (MISTRAL_API_KEY), ollama (this
-# machine, no key). Each key goes to its own provider and to no other.
-models:
-  - work:example-model
-  - openrouter:anthropic/claude-sonnet-5.5
-  - ollama:qwen3:8b
-embed_model: example-embed     # memory by meaning; leave out for words
-
-# Providers of your own, as many as you like, each with a name: kind
-# openai (compatible, the default) or anthropic, the endpoint, and the
-# variable holding the key (none without key_env; never a built-in's). An
-# entry named as a built-in changes its key_env, or its base with its
-# key_env (a regional endpoint): the key goes where the file says.
+# GEMINI_API_KEY), mistral (MISTRAL_API_KEY), elevenlabs
+# (ELEVENLABS_API_KEY), openrouter (OPENROUTER_API_KEY), deepseek
+# (DEEPSEEK_API_KEY), xai (Grok, XAI_API_KEY), moonshot (MOONSHOT_API_KEY),
+# zai (ZAI_API_KEY), nvidia (NIM, NVIDIA_API_KEY), requesty
+# (REQUESTY_API_KEY), ollama (this machine, no key). Each key goes to its
+# own provider and to no other. One of your own has a name, a kind
+# (openai, compatible, the default; or anthropic), its base and key (none
+# without key; never a native's). A native with another base says its key
+# too: the key goes where the file says.
 providers:
-  work:
+  - name: work
     base: https://llm.example.com/v1
-    key_env: WORK_API_KEY
-  gateway:
+    key: WORK_API_KEY
+    models:
+      - id: example-model
+        caps: [text, images]
+      - id: example-embed
+        caps: [embed]
+  - name: openrouter
+    models:
+      - id: anthropic/claude-sonnet-5.5
+  - name: openai
+    voice: alloy                 # the voice its speech model reads with
+    models:
+      - {id: example-whisper, caps: [transcribe]}
+      - {id: example-tts, caps: [speech]}
+  - name: gateway
     kind: anthropic
     base: https://gateway.example.com
-    key_env: GATEWAY_KEY
-  moonshot:                    # another address for a built-in: its key_env too
+    key: GATEWAY_KEY
+  - name: moonshot               # another address for a native: its key too
     base: https://api.moonshot.cn/v1
-    key_env: MOONSHOT_CN_API_KEY    # the China platform's keys
+    key: MOONSHOT_CN_API_KEY     # the China platform's keys
+  - name: ollama
+    models:
+      - id: qwen3:8b
+      - id: local-model
+        only_chosen: true        # the profile local's alone
 
 # Instructions added after the base prompt, for every profile: tone,
 # procedures, what the agent is for. The base prompt and its rules stay.
@@ -67,16 +85,12 @@ prices:                        # US dollars per million tokens, over the list do
     cache_read: 0.10           # left out: the input price (cache_write too)
 # sessions_dir: /srv/ringil/sessions
 # allow_http: false            # plain HTTP to a host that is not loopback
-images: false                  # the model reads images (RINGIL_IMAGES=1 too)
 embed_input_type: false        # send the input type to the embedding model
 
-# The model that finds memories by meaning: embed_model at the chat
-# model's endpoint by default, or an Ollama server's own API (local, no
-# key). Asymmetric models want a prefix on the questions, or on both.
+# The model that finds memories by meaning is the first with embed. At
+# Ollama it is the server's own API, which takes these: asymmetric models
+# want a prefix on the questions, or on both; some shorten their vectors.
 embedder:
-  kind: openai                 # or ollama
-  # url: http://127.0.0.1:11434
-  # model: qwen3-embedding:0.6b
   # query_prefix: "Instruct: Given a question, find the notes that answer it\nQuery: "
   # document_prefix: ""
   # dimensions: 0
@@ -136,16 +150,9 @@ secrets:
   # file: /home/me/.config/ringil/secrets.enc
   # passphrase_env: RINGIL_SECRETS_PASSPHRASE
 
-# Voice in the chats: a model that hears voice messages and one that
-# speaks the answers, at an OpenAI-compatible provider: the main model's,
-# or provider. RINGIL_TRANSCRIBE_MODEL and _PROVIDER (and RINGIL_SPEECH_*)
-# in the environment win.
-transcribe:
-  model: example-whisper
-speech:
-  model: example-tts
-  voice: alloy
-  provider: openai
+# Voice in the chats: the first model with transcribe hears voice
+# messages, the first with speech reads the answers, at an
+# OpenAI-compatible provider (see providers above).
 
 # Every revision of this file, of its instructions and of the skills is
 # recorded here, by name and hash, never their text; each run of serve
@@ -155,8 +162,10 @@ speech:
 # audit_file: /var/log/ringil/audit.db   # default <config>/ringil/audit.db
 no_audit: false
 
-# Profiles: roles with their own models (and no other), instructions,
-# tools and memory. --profile NAME picks one; serve offers them all.
+# Profiles: roles with their own models (and no other, for every
+# capability: text, voice, memory), instructions, tools and memory; none
+# listed, Automatic (the providers above). --profile NAME picks one;
+# serve offers them all.
 profiles:
   support:
     description: answers the customers
@@ -165,8 +174,7 @@ profiles:
     memory: chat               # each chat its own; "off" none
     max_turns: 10
   local:
-    models: [ollama:local-model]   # another provider: its own endpoint and key
-    images: true
+    models: [ollama:local-model]   # its own models and no other, for everything
   claude:
     models: [anthropic:claude-haiku-5-5, openrouter:anthropic/claude-haiku-5.5]
 

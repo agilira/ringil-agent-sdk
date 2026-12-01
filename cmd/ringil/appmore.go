@@ -224,8 +224,8 @@ func (c *cli) checkRunningPeople(next *config) *refusal {
 
 // Memory.
 
-// MemoryIO is where the memory is kept, and the embedding model of the
-// main provider for memory by meaning.
+// MemoryIO is where the memory is kept (the model that embeds is the
+// providers section's).
 type MemoryIO struct {
 	Kind             string            `json:"kind,omitempty"` // sqlite (default), chroma, mem0
 	URL              string            `json:"url,omitempty"`
@@ -234,14 +234,13 @@ type MemoryIO struct {
 	CollectionPrefix string            `json:"collection_prefix,omitempty"`
 	Headers          map[string]string `json:"headers,omitempty"`
 	Raw              bool              `json:"raw,omitempty"`
-	EmbedModel       string            `json:"embed_model,omitempty"`
 }
 
 func (c *cli) getMemorySettings(w http.ResponseWriter, _ *http.Request) {
 	f := c.conf()
 	m := f.Memory
 	writeJSON(w, http.StatusOK, MemoryIO{Kind: or(m.Kind, "sqlite"), URL: m.URL, Tenant: m.Tenant, Database: m.Database,
-		CollectionPrefix: m.Prefix, Headers: m.Headers, Raw: m.Raw, EmbedModel: f.EmbedModel})
+		CollectionPrefix: m.Prefix, Headers: m.Headers, Raw: m.Raw})
 }
 
 func (c *cli) putMemorySettings(w http.ResponseWriter, r *http.Request) {
@@ -259,14 +258,12 @@ func (c *cli) putMemorySettings(w http.ResponseWriter, r *http.Request) {
 	}
 	c.change(w, func(next *config) *refusal {
 		next.Memory = memoryStore{Kind: kind, URL: in.URL, Tenant: in.Tenant, Database: in.Database, Prefix: in.CollectionPrefix, Headers: in.Headers, Raw: in.Raw}
-		next.EmbedModel = in.EmbedModel
 		return nil
 	}, func(ed *edit) {
 		ed.set("memory_store", nil)
 		ed.merge("memory_store", "kind", kind, "url", in.URL, "tenant", in.Tenant, "database", in.Database, "collection_prefix", in.CollectionPrefix)
 		ed.set("memory_store.headers", headerMap(in.Headers))
 		ed.set("memory_store.raw", trueOrNone(in.Raw))
-		ed.set("embed_model", in.EmbedModel)
 	})
 }
 

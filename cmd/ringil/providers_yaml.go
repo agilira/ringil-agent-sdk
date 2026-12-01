@@ -1,0 +1,65 @@
+// providers_yaml.go: the providers section as ringil.yaml holds it
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import "go.yaml.in/yaml/v4"
+
+// providerYAML and modelYAML are the entries as written: the name first,
+// empty fields left out, capabilities on one line.
+type providerYAML struct {
+	Name   string      `yaml:"name"`
+	Kind   string      `yaml:"kind,omitempty"`
+	Base   string      `yaml:"base,omitempty"`
+	Key    string      `yaml:"key,omitempty"`
+	Voice  string      `yaml:"voice,omitempty"`
+	Models []modelYAML `yaml:"models,omitempty"`
+}
+
+type modelYAML struct {
+	ID         string   `yaml:"id"`
+	Caps       []string `yaml:"caps,omitempty,flow"`
+	OnlyChosen bool     `yaml:"only_chosen,omitempty"`
+}
+
+// providersYAML is list as written in ringil.yaml, a document node of its
+// own so its order holds; nil (the key removed) for no providers.
+func providersYAML(list []providerEntry) interface{} {
+	if len(list) == 0 {
+		return nil
+	}
+	out := make([]providerYAML, 0, len(list))
+	for _, p := range list {
+		e := providerYAML{Name: p.Name, Kind: p.Kind, Base: p.Base, Key: p.Key, Voice: p.Voice}
+		for _, m := range p.Models {
+			e.Models = append(e.Models, modelYAML{ID: m.ID, Caps: m.Caps, OnlyChosen: m.OnlyChosen})
+		}
+		out = append(out, e)
+	}
+	var n yaml.Node
+	if err := n.Encode(out); err != nil {
+		panic("providers cannot be encoded: " + err.Error()) // strings and lists: never
+	}
+	return &n
+}
+
+// providersFrom reads the providers list as the writer holds it (setup
+// edits it in place); anything not of its shape is left out, and the
+// checks of the file refuse it when it is written.
+func providersFrom(v interface{}) []providerEntry {
+	items, _ := v.([]interface{})
+	out := make([]providerEntry, 0, len(items))
+	for _, item := range items {
+		p := asMap(item)
+		e := providerEntry{Name: stringOf(p["name"]), Kind: stringOf(p["kind"]), Base: stringOf(p["base"]), Key: stringOf(p["key"]), Voice: stringOf(p["voice"])}
+		models, _ := p["models"].([]interface{})
+		for _, mv := range models {
+			m := asMap(mv)
+			e.Models = append(e.Models, modelEntry{ID: stringOf(m["id"]), Caps: stringsOf(m["caps"]), OnlyChosen: m["only_chosen"] == true})
+		}
+		out = append(out, e)
+	}
+	return out
+}

@@ -140,7 +140,7 @@ func serverName(base string) string {
 		name = "server-" + name // an address: its key's name cannot start with a digit
 	}
 	name = strings.TrimSuffix(name[:min(len(name), 58)], "-")
-	if _, builtin := builtinProviders[name]; builtin || builtinKey(keyNameOf(name)) {
+	if _, isNative := native(name); isNative || nativeKey(keyNameOf(name)) {
 		name += "-own" // neither a vendor's name nor its key (audit 23/11: gemini, GEMINI_API_KEY)
 	}
 	return name
@@ -169,13 +169,19 @@ func (s *setup) takenNames() map[string]bool {
 	if err != nil {
 		return taken // no file yet, or one the write step will refuse
 	}
-	providers, _ := w.GetValue("providers").(map[string]interface{})
-	for name, entry := range providers {
-		taken[strings.ToUpper(keyNameOf(name))] = true
-		if e, ok := entry.(map[string]interface{}); ok {
-			if k, ok := e["key_env"].(string); ok {
+	if old, isMap := w.GetValue("providers").(map[string]interface{}); isMap { // of before the list: setup moves it
+		for name, entry := range old {
+			taken[strings.ToUpper(keyNameOf(name))] = true
+			if k := stringOf(asMap(entry)["key_env"]); k != "" {
 				taken[strings.ToUpper(k)] = true
 			}
+		}
+		return taken
+	}
+	for _, p := range providersFrom(w.GetValue("providers")) {
+		taken[strings.ToUpper(keyNameOf(p.Name))] = true
+		if p.Key != "" {
+			taken[strings.ToUpper(p.Key)] = true
 		}
 	}
 	return taken

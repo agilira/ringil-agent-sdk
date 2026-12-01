@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
@@ -49,8 +50,10 @@ type Setup struct {
 func (c *cli) setupStatus(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f := c.conf()
-		out := Setup{Models: len(f.Models) > 0, SecretsStore: f.Secrets.Store}
-		if m, ok := first(f.Models); ok {
+		text := f.withCap(c.caps.get(c), f.listed(), catalog.Text)
+		out := Setup{Models: len(text) > 0, SecretsStore: f.Secrets.Store}
+		if len(text) > 0 {
+			m := text[0]
 			if ep, err := f.endpointNamed(m.provider); err == nil {
 				res, _ := c.resolver(octx)
 				out.KeySet = res != nil && c.reachableIn(r.Context(), res, ep)

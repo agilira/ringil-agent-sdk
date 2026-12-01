@@ -32,7 +32,7 @@ const profilesDir = "profiles"
 // ringil.yaml, with its own models, instructions, tools and memory.
 //
 //	GET    /v1/settings/profiles         every agent, the main one first, with its instructions
-//	PUT    /v1/settings/profiles/{name}  {"title"?,"description","models"?,"instructions"?,"tools"?,"memory"?,"max_turns"?,"images"?,"embed_model"?} make or replace one
+//	PUT    /v1/settings/profiles/{name}  {"title"?,"description","models"?,"instructions"?,"tools"?,"memory"?,"max_turns"?} make or replace one
 //	DELETE /v1/settings/profiles/{name}  remove one no trigger or chat uses
 //
 // serve takes a change at once: a new agent answers its next run, one
@@ -59,11 +59,9 @@ type ProfileOut struct {
 	Instructions     string `json:"instructions"`
 	InstructionsPath string `json:"instructions_path,omitzero"`
 	// Tools nil: every tool; a list, only those.
-	Tools      *[]string `json:"tools"`
-	Memory     string    `json:"memory,omitzero"`
-	MaxTurns   int       `json:"max_turns,omitzero"`
-	Images     bool      `json:"images,omitzero"`
-	EmbedModel string    `json:"embed_model,omitzero"`
+	Tools    *[]string `json:"tools"`
+	Memory   string    `json:"memory,omitzero"`
+	MaxTurns int       `json:"max_turns,omitzero"`
 }
 
 func (c *cli) getProfiles(w http.ResponseWriter, _ *http.Request) {
@@ -74,14 +72,14 @@ func (c *cli) getProfiles(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := make([]ProfileOut, 0, 1+len(f.Profiles))
 	out = append(out, ProfileOut{Name: "default", Main: true, Title: f.Agent.Title, Description: f.Agent.Description,
-		Models: nonNil(f.Models), Instructions: text, InstructionsPath: f.Agent.Instructions})
+		Models: nonNil(f.textModels(c.caps.get(c))), Instructions: text, InstructionsPath: f.Agent.Instructions})
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
 		if text, ok = agentInstructions(w, name, p.Instructions); !ok {
 			return
 		}
 		out = append(out, ProfileOut{Name: name, Title: p.Title, Description: p.Description, Models: nonNil(p.Models), Instructions: text,
-			InstructionsPath: p.Instructions, Tools: p.Tools, Memory: p.Memory, MaxTurns: p.MaxTurns, Images: p.Images, EmbedModel: p.EmbedModel})
+			InstructionsPath: p.Instructions, Tools: p.Tools, Memory: p.Memory, MaxTurns: p.MaxTurns})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -110,8 +108,6 @@ type profileIn struct {
 	Tools        *[]string `json:"tools,omitempty"`
 	Memory       string    `json:"memory,omitempty"`
 	MaxTurns     int       `json:"max_turns,omitempty"`
-	Images       bool      `json:"images,omitempty"`
-	EmbedModel   string    `json:"embed_model,omitempty"`
 }
 
 func (c *cli) putProfile(octx *orpheus.Context) http.HandlerFunc {
@@ -176,7 +172,7 @@ func checkMainIn(in profileIn) string {
 	if msg := checkProfileCommon(in); msg != "" {
 		return msg
 	}
-	if len(in.Models) > 0 || in.Tools != nil || in.Memory != "" || in.MaxTurns != 0 || in.Images || in.EmbedModel != "" {
+	if len(in.Models) > 0 || in.Tools != nil || in.Memory != "" || in.MaxTurns != 0 {
 		return "the main agent's models, tools, memory and limits are in the settings"
 	}
 	return ""
@@ -239,7 +235,7 @@ func (c *cli) writeProfile(w http.ResponseWriter, name string, in profileIn) boo
 		return false
 	}
 	p := profile{Title: in.Title, Description: in.Description, Models: in.Models, Tools: in.Tools,
-		Memory: in.Memory, MaxTurns: in.MaxTurns, Images: in.Images, EmbedModel: in.EmbedModel}
+		Memory: in.Memory, MaxTurns: in.MaxTurns}
 	own, undo := "", func() {}
 	if in.Instructions != nil {
 		own = filepath.Join(filepath.Dir(c.settings.path), profilesDir, name+".md")
@@ -275,8 +271,6 @@ func setProfile(ed *edit, at string, p profile, instructions string) {
 	}
 	ed.set(at+".memory", p.Memory)
 	ed.set(at+".max_turns", zeroIntAsNone(p.MaxTurns))
-	ed.set(at+".images", trueOrNone(p.Images))
-	ed.set(at+".embed_model", p.EmbedModel)
 }
 
 // deleteProfile removes an agent no trigger and no chat uses, and the

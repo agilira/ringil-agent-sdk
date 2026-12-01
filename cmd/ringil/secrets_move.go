@@ -42,11 +42,13 @@ func (f *config) secretNames() []string {
 		chatgptLogin:             true,
 		chatgptLogin + "_ACCESS": true,
 	}
-	for name := range builtinProviders {
-		names[builtinProviders[name].KeyEnv] = true
+	for _, p := range natives.Providers {
+		if p.Key != "" {
+			names[p.Key] = true
+		}
 	}
-	for name := range f.Providers {
-		if ep, err := f.endpointNamed(name); err == nil {
+	for _, p := range f.Providers {
+		if ep, err := f.endpointNamed(p.Name); err == nil && ep.keyName != "" {
 			names[ep.keyName] = true
 		}
 	}

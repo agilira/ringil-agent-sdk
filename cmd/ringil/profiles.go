@@ -6,7 +6,6 @@
 package main
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,7 +21,6 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/channel"
-	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
 // profile is a role: what it overrides of the command line's settings.
@@ -32,27 +30,16 @@ type profile struct {
 	// ringil.yaml stays the name requests choose it by.
 	Title       string `argus:"title"`
 	Description string `argus:"description"`
-	// Models are the role's own, provider:model in order (models.go);
-	// none, the main ones. A role with its own uses no other.
+	// Models are the role's own, provider:model in order (models.go):
+	// none, Automatic (the providers section); some, those and no other,
+	// for every capability (its memories and voice too: they never go to
+	// another provider). What each can do is the providers section's.
 	Models []string `argus:"models"`
-	// OldModel and OldProvider: as config's.
-	OldModel    string `argus:"model"`
-	OldProvider string `argus:"provider"`
-	// OldBase and OldKeyEnv: as config's.
-	OldBase   string `argus:"base"`
-	OldKeyEnv string `argus:"key_env"`
-	// EmbedModel is the embedding model at the role's provider, for
-	// memory by meaning. A role on another provider than the main one and
-	// none keeps memory by words: memories never go to another endpoint.
-	EmbedModel string `argus:"embed_model"`
 	// Instructions is a file of the role's own instructions, added to
 	// the prompt after the base and after --instructions; a relative
 	// path is from the directory of ringil.yaml.
 	Instructions string `argus:"instructions"`
 	MaxTurns     int    `argus:"max_turns"`
-	// Images says the role's model reads images; for a role with its own
-	// model only (else RINGIL_IMAGES decides).
-	Images bool `argus:"images"`
 	// Tools, when present, are the only tools the role has (by name; an
 	// empty list, none): what a chat's members or the public may use.
 	// Absent, every tool.
@@ -86,8 +73,6 @@ func (p profile) check(name string) error {
 		return errors.New(ErrUsage, "profile names are 1-64 letters, digits, - _, and not \"default\" in any case: "+name)
 	case checkTitle(p.Title) != "":
 		return errors.New(ErrUsage, "profile "+name+": "+checkTitle(p.Title))
-	case len(p.Models) == 0 && p.EmbedModel != "":
-		return errors.New(ErrUsage, "profile "+name+": embed_model needs the role's own models")
 	}
 	return p.checkLimits(name)
 }
@@ -120,19 +105,11 @@ func (p profile) checkMain() error {
 }
 
 func (p profile) hasNonMainSettings() bool {
-	return p.hasOwnModels() || p.hasOwnLimits() || p.hasLegacySettings()
-}
-
-func (p profile) hasOwnModels() bool {
-	return len(p.Models) > 0 || p.EmbedModel != "" || p.Images
+	return len(p.Models) > 0 || p.hasOwnLimits()
 }
 
 func (p profile) hasOwnLimits() bool {
 	return p.MaxTurns != 0 || p.Tools != nil || p.Memory != ""
-}
-
-func (p profile) hasLegacySettings() bool {
-	return p.OldModel != "" || p.OldProvider != "" || p.OldBase != "" || p.OldKeyEnv != ""
 }
 
 func (p profile) checkLimits(name string) error {
@@ -234,22 +211,6 @@ func names(all map[string]profile) []string {
 
 // Overrides of the role, when there is one.
 
-// embedModel is the embedding model to use: the role's at the role's own
-// endpoint, else the main setting.
-func (c *cli) embedModel(ctx *orpheus.Context, res secrets.Resolver) (string, error) {
-	if own, err := c.ownEndpoint(ctx, res); err != nil || own {
-		return c.role.EmbedModel, err
-	}
-	ep, err := c.runEndpoint(ctx, res)
-	if err != nil || ep.kind == providerOpenAI {
-		return c.setting(ctx, res, "embed-model", "RINGIL_EMBED_MODEL")
-	}
-	// RINGIL_EMBED_MODEL is for an OpenAI-compatible provider: on another
-	// the memory works by words and the run goes on (found live 21/11:
-	// it stopped). --embed-model and the file's count, and are refused.
-	return c.flagString(ctx, "embed-model"), nil
-}
-
 // instructions are what the operator adds to the agent's prompt: the
 // file of --instructions or of ringil.yaml (for every role), then the
 // role's own. They follow the base prompt and do not replace it. They
@@ -304,29 +265,4 @@ func (c *cli) maxTurns(ctx *orpheus.Context) int {
 		return c.role.MaxTurns
 	}
 	return c.flagInt(ctx, "max-turns")
-}
-
-// images says whether the model reads images: the role's, for a role
-// with its own model, else RINGIL_IMAGES=1 (environment or --env-file) or
-// images in ringil.yaml.
-func (c *cli) images(ctx context.Context, res secrets.Resolver) bool {
-	if _, ok := c.roleModel(); ok {
-		return c.role.Images
-	}
-	v, _, err := secrets.Lookup(ctx, settingsOf(res), "RINGIL_IMAGES")
-	return (err == nil && v == "1") || c.conf().Images
-}
-
-// roleModel is the main model of a role with its own models.
-func (c *cli) roleModel() (modelRef, bool) {
-	if c.role == nil {
-		return modelRef{}, false
-	}
-	return first(c.role.Models)
-}
-
-// provider is the role's own main provider, "" for none.
-func (p profile) provider() string {
-	m, _ := first(p.Models)
-	return m.provider
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
@@ -62,23 +63,25 @@ func TestAnthropicMainModel(t *testing.T) {
 // Every built-in provider resolves to its documented endpoint and key;
 // an entry of ringil.yaml adds one, or changes a built-in's base or key.
 func TestBuiltinAndOwnProviders(t *testing.T) {
-	f := &config{Providers: map[string]providerEntry{
-		"vllm":     {Base: "https://vllm.lan/v1", KeyEnv: "VLLM_KEY"},
-		"gateway":  {Kind: providerAnthropic, Base: "https://gw.example.com"},
-		"open":     {Base: "http://127.0.0.1:8000/v1"},
-		"deepseek": {KeyEnv: "TEAM_DEEPSEEK"},
+	f := &config{Providers: []providerEntry{
+		{Name: "vllm", Base: "https://vllm.lan/v1", Key: "VLLM_KEY"},
+		{Name: "gateway", Kind: providerAnthropic, Base: "https://gw.example.com"},
+		{Name: "open", Base: "http://127.0.0.1:8000/v1"},
+		{Name: "deepseek", Key: "TEAM_DEEPSEEK"},
+		{Name: "own-ollama", Kind: providerOllama, Base: "http://gpu.lan:11434/v1"},
 	}}
 	for name, want := range map[string]endpoint{
-		"google":   {"google", providerOpenAI, "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"},
-		"moonshot": {"moonshot", providerOpenAI, "https://api.moonshot.ai/v1", "MOONSHOT_API_KEY"},
-		"xai":      {"xai", providerOpenAI, "https://api.x.ai/v1", "XAI_API_KEY"},
-		"mistral":  {"mistral", providerOpenAI, "https://api.mistral.ai/v1", "MISTRAL_API_KEY"},
-		"ollama":   {"ollama", providerOpenAI, ollamaBase, ""},
-		"chatgpt":  {"chatgpt", providerChatGPT, "", ""},
-		"vllm":     {"vllm", providerOpenAI, "https://vllm.lan/v1", "VLLM_KEY"},
-		"gateway":  {"gateway", providerAnthropic, "https://gw.example.com", ""},
-		"open":     {"open", providerOpenAI, "http://127.0.0.1:8000/v1", ""},
-		"deepseek": {"deepseek", providerOpenAI, "https://api.deepseek.com", "TEAM_DEEPSEEK"},
+		"google":     {"google", providerOpenAI, "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", false},
+		"moonshot":   {"moonshot", providerOpenAI, "https://api.moonshot.ai/v1", "MOONSHOT_API_KEY", false},
+		"xai":        {"xai", providerOpenAI, "https://api.x.ai/v1", "XAI_API_KEY", false},
+		"mistral":    {"mistral", providerOpenAI, "https://api.mistral.ai/v1", "MISTRAL_API_KEY", false},
+		"ollama":     {"ollama", providerOpenAI, ollamaBase, "", true},
+		"chatgpt":    {"chatgpt", providerChatGPT, "", "", false},
+		"vllm":       {"vllm", providerOpenAI, "https://vllm.lan/v1", "VLLM_KEY", false},
+		"gateway":    {"gateway", providerAnthropic, "https://gw.example.com", "", false},
+		"open":       {"open", providerOpenAI, "http://127.0.0.1:8000/v1", "", false},
+		"deepseek":   {"deepseek", providerOpenAI, "https://api.deepseek.com", "TEAM_DEEPSEEK", false},
+		"own-ollama": {"own-ollama", providerOpenAI, "http://gpu.lan:11434/v1", "", true},
 	} {
 		if got, err := f.endpointNamed(name); err != nil || got != want {
 			t.Errorf("%s: %+v %v", name, got, err)
@@ -150,21 +153,19 @@ func TestRoleOnTheMainProvider(t *testing.T) {
 
 func TestProvidersChecked(t *testing.T) {
 	for body, want := range map[string]string{
-		`{"models":["gemini:m"]}`:                                                            "no provider gemini",
+		`{"models":["gemini:m"]}`:                                                            "gemini: not a native provider",
 		`{"profiles":{"x":{"models":["cohere:m"]}}}`:                                         "no provider cohere",
-		`{"profiles":{"x":{"models":["anthropic:m"],"embed_model":"e"}}}`:                    "anthropic speaks anthropic, which has no embedding",
-		`{"profiles":{"x":{"models":["chatgpt:m"],"embed_model":"e"}}}`:                      "chatgpt speaks chatgpt, which has no embedding",
 		`{"base":"https://x.test/v1"}`:                                                       "base and key_env are gone: name a provider",
 		`{"profiles":{"x":{"key_env":"K"}}}`:                                                 "profiles.x: base and key_env are gone",
 		`{"speech":{"model":"t","base":"https://x.test/v1"}}`:                                "speech: base and key_env are gone",
-		`{"providers":{"gemini":{"base":"https://gemini/v1","key_env":"GEMINI_API_KEY"}}}`:   "is a built-in provider's key",
-		`{"providers":{"mine":{"base":"https://mine/v1","key_env":"RINGIL_API_KEY"}}}`:       "is a built-in provider's key",
-		`{"providers":{"openrouter":{"base":"https://gw.internal/v1"}}}`:                     "another base needs its key_env",
+		`{"providers":{"gemini":{"base":"https://gemini/v1","key_env":"GEMINI_API_KEY"}}}`:   "is a native provider's key",
+		`{"providers":{"mine":{"base":"https://mine/v1","key_env":"RINGIL_API_KEY"}}}`:       "is a native provider's key",
+		`{"providers":{"openrouter":{"base":"https://gw.internal/v1"}}}`:                     "another base needs its key",
 		`{"providers":{"chatgpt":{"base":"https://other.example/v1"}}}`:                      "at its own address and with no key",
 		`{"providers":{"openrouter":{"key_env":"OPENAI_API_KEY"}}}`:                          "is another provider's key",
 		`{"providers":{"ollama":{"key_env":"OPENAI_API_KEY"}}}`:                              "is another provider's key",
 		`{"providers":{"google":{"base":"https://x.test/v1","key_env":"DEEPSEEK_API_KEY"}}}`: "is another provider's key",
-		`{"providers":{"mine":{"base":"https://x.test/v1","key_env":"openai_api_key"}}}`:     "is a built-in provider's key",
+		`{"providers":{"mine":{"base":"https://x.test/v1","key_env":"openai_api_key"}}}`:     "is a native provider's key",
 	} {
 		h := newHarness(t, "", fake.Reply("ok"))
 		writeProfiles(t, h.dir, body)
@@ -173,23 +174,11 @@ func TestProvidersChecked(t *testing.T) {
 		}
 	}
 	h := newHarness(t, "", fake.Reply("ok"))
-	env(h, map[string]string{"RINGIL_PROVIDER": "anthropic", "RINGIL_MODEL": "m", "ANTHROPIC_API_KEY": "k"})
+	env(h, map[string]string{"ANTHROPIC_API_KEY": "k"})
 	claude(h)
 	h.c.newEmbedder = func(openai.Config) (agent.Embedder, error) { t.Fatal("an embedder at Anthropic"); return nil, nil }
-	if code := h.run("--embed-model", "e", "run", "hi"); code == exitOK || !strings.Contains(h.err.String(), "no embedding models") {
-		t.Fatalf("exit %d: %s", code, h.err)
-	}
-}
-
-// RINGIL_EMBED_MODEL is for an OpenAI-compatible provider: on Anthropic
-// the memory works by words, the run goes on (found live 21/11: it
-// stopped).
-func TestAnthropicIgnoresTheOtherEndpointsEmbedModel(t *testing.T) {
-	h := newHarness(t, "", fake.Reply("ok"))
-	env(h, map[string]string{"RINGIL_PROVIDER": "anthropic", "RINGIL_MODEL": "m", "ANTHROPIC_API_KEY": "k", "RINGIL_EMBED_MODEL": "openai/emb"})
-	claude(h)
-	h.c.newEmbedder = func(openai.Config) (agent.Embedder, error) { t.Fatal("an embedder at Anthropic"); return nil, nil }
-	if code := h.run("--no-tools", "run", "hi"); code != exitOK {
+	writeProfiles(t, h.dir, `{"providers":[{"name":"anthropic","models":[{"id":"m"},{"id":"e","caps":["embed"]}]}]}`)
+	if code := h.run("run", "hi"); code == exitOK || !strings.Contains(h.err.String(), "no embedding or audio models") {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 }
@@ -204,42 +193,42 @@ func TestRoleWithoutAMainProvider(t *testing.T) {
 	}
 }
 
-// Each audio model gets its own provider's endpoint and key: the main
-// one's, or the one it names (audit 23/11: no test held it).
+// Each audio model gets its own provider's endpoint and key: the first
+// provider that has one, in order (audit 23/11: no test held it); one at
+// a provider without an audio API is passed over.
 func TestAudioKeysGoToTheirProviders(t *testing.T) {
-	for _, tc := range []struct {
-		body, envProvider, want string
-	}{
-		{`{"models":["a:m"],"providers":{"a":{"base":"https://a.test/v1","key_env":"A_KEY"}},"speech":{"model":"tts"}}`, "", "https://a.test/v1 tts a"},
-		{`{"models":["a:m"],"providers":{"a":{"base":"https://a.test/v1","key_env":"A_KEY"}},"speech":{"model":"tts","provider":"openai"}}`, "", "https://api.openai.com/v1 tts oai"},
-		{`{"models":["a:m"],"providers":{"a":{"base":"https://a.test/v1","key_env":"A_KEY"}},"speech":{"model":"tts"}}`, "openai", "https://api.openai.com/v1 tts oai"},
-		{`{"models":["anthropic:m"],"speech":{"model":"tts","provider":"openai"}}`, "", "https://api.openai.com/v1 tts oai"},
+	for _, tc := range []struct{ body, want string }{
+		{`{"providers":[{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"m"},{"id":"tts","caps":["speech"]}]}]}`, "https://a.test/v1 tts a"},
+		{`{"providers":[{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"m"}]},{"name":"openai","models":[{"id":"tts","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
+		{`{"providers":[{"name":"openai","models":[{"id":"tts","caps":["speech"]}]},{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"tts2","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
+		{`{"providers":[{"name":"anthropic","models":[{"id":"m"}]},{"name":"openai","models":[{"id":"tts","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
 	} {
 		h := newHarness(t, "")
-		env(h, map[string]string{"A_KEY": "a", "OPENAI_API_KEY": "oai", "ANTHROPIC_API_KEY": "ant", "RINGIL_SPEECH_PROVIDER": tc.envProvider})
+		env(h, map[string]string{"A_KEY": "a", "OPENAI_API_KEY": "oai", "ANTHROPIC_API_KEY": "ant"})
 		writeProfiles(t, h.dir, tc.body)
 		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
 			res, err := h.c.resolver(ctx)
 			if err != nil {
 				return err
 			}
-			cfg, err := h.c.audioConfig(ctx, res, "RINGIL_SPEECH", h.c.conf().Speech)
-			if err != nil {
-				return err
+			cfg, _, ok := h.c.audioConfig(ctx, res, catalog.Speech)
+			if !ok {
+				t.Errorf("%s: no speech", tc.body)
+				return nil
 			}
 			k, _ := cfg.KeyFunc(context.Background())
 			if got := cfg.BaseURL + " " + cfg.Model + " " + k; got != tc.want {
-				t.Errorf("%s %q: %q, want %q", tc.body, tc.envProvider, got, tc.want)
+				t.Errorf("%s: %q, want %q", tc.body, got, tc.want)
 			}
 			return nil
 		})
 	}
 	h := newHarness(t, "")
 	env(h, map[string]string{"ANTHROPIC_API_KEY": "ant"})
-	writeProfiles(t, h.dir, `{"models":["anthropic:m"],"speech":{"model":"tts"}}`)
+	writeProfiles(t, h.dir, `{"providers":[{"name":"anthropic","models":[{"id":"m"}]}]}`)
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
 		res, _ := h.c.resolver(ctx)
-		if _, err := h.c.audioConfig(ctx, res, "RINGIL_SPEECH", h.c.conf().Speech); err == nil {
+		if _, _, ok := h.c.audioConfig(ctx, res, catalog.Speech); ok {
 			t.Error("speech at Anthropic, with its key")
 		}
 		return nil

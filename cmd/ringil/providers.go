@@ -7,15 +7,17 @@ package main
 
 import (
 	"cmp"
-	"maps"
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -24,21 +26,42 @@ import (
 const (
 	providerOpenAI    = "openai"
 	providerAnthropic = "anthropic"
+	// providerOllama is an Ollama server of one's own (another than the
+	// native's address): OpenAI-compatible, and its own API for embeddings.
+	providerOllama = "ollama"
 )
 
-// providerEntry is a provider of ringil.yaml's providers section: an
-// endpoint, the API it speaks and the secret holding its key. Its key goes
-// to its base and nowhere else; a role or an audio model on another
-// provider sends that provider's key.
+// providerEntry is one of ringil.yaml's providers, in order: the order
+// is the rule, for each capability the first that has it answers and the
+// others stand in. A provider the app knows (catalog.Rules' natives) needs
+// its name only; one's own its kind, base and key. Its key goes to its
+// base and nowhere else.
 type providerEntry struct {
-	// Kind is the API: openai (OpenAI-compatible, the default) or
-	// anthropic. A built-in provider keeps its own.
+	Name string `argus:"name"`
+	// Kind is the API: openai (OpenAI-compatible, the default), anthropic,
+	// or ollama (an Ollama server). A native keeps its own.
 	Kind string `argus:"kind"`
 	// Base is the endpoint; for an OpenAI-compatible one, what comes
 	// before /chat/completions.
 	Base string `argus:"base"`
-	// KeyEnv names the secret holding the key; "" sends none.
-	KeyEnv string `argus:"key_env"`
+	// Key names the secret holding the key; "" sends none.
+	Key string `argus:"key"`
+	// Voice is the voice its speech model reads with.
+	Voice string `argus:"voice"`
+	// Models are the ones in use, in order: the first that has a
+	// capability is the provider's model for it.
+	Models []modelEntry `argus:"models"`
+}
+
+// modelEntry is a model of a provider, with its capabilities when they
+// are said; else the catalog's (its rules and the saved model list,
+// never the network), else text.
+type modelEntry struct {
+	ID   string   `argus:"id"`
+	Caps []string `argus:"caps"`
+	// OnlyChosen: it answers only for the profiles that list it, never
+	// in Automatic (a model one agent keeps to itself).
+	OnlyChosen bool `argus:"only_chosen"`
 }
 
 // endpoint is a provider resolved: where requests go, and with which key.
@@ -47,40 +70,45 @@ type endpoint struct {
 	kind    string
 	base    string
 	keyName string // "" for none
+	// ollama: an Ollama server, whose own API embeds (with prefixes and
+	// dimensions); its kind is openai for everything else.
+	ollama bool
 }
 
-// builtinProviders are ready without a providers section: provider: deepseek
-// and the key in DEEPSEEK_API_KEY is all they need. An entry of the same
-// name changes their base or key_env (a regional endpoint, another
-// secret). Addresses checked on each vendor's documentation, 23/11.
-var builtinProviders = map[string]providerEntry{
-	"anthropic":  {Kind: providerAnthropic, KeyEnv: "ANTHROPIC_API_KEY"},
-	"chatgpt":    {Kind: providerChatGPT},
-	"openai":     {Kind: providerOpenAI, Base: "https://api.openai.com/v1", KeyEnv: "OPENAI_API_KEY"},
-	"google":     {Kind: providerOpenAI, Base: "https://generativelanguage.googleapis.com/v1beta/openai", KeyEnv: "GEMINI_API_KEY"},
-	"openrouter": {Kind: providerOpenAI, Base: "https://openrouter.ai/api/v1", KeyEnv: "OPENROUTER_API_KEY"},
-	"nvidia":     {Kind: providerOpenAI, Base: "https://integrate.api.nvidia.com/v1", KeyEnv: "NVIDIA_API_KEY"},
-	"deepseek":   {Kind: providerOpenAI, Base: "https://api.deepseek.com", KeyEnv: "DEEPSEEK_API_KEY"},
-	"requesty":   {Kind: providerOpenAI, Base: "https://router.requesty.ai/v1", KeyEnv: "REQUESTY_API_KEY"},
-	"zai":        {Kind: providerOpenAI, Base: "https://api.z.ai/api/paas/v4", KeyEnv: "ZAI_API_KEY"},
-	"moonshot":   {Kind: providerOpenAI, Base: "https://api.moonshot.ai/v1", KeyEnv: "MOONSHOT_API_KEY"},
-	"xai":        {Kind: providerOpenAI, Base: "https://api.x.ai/v1", KeyEnv: "XAI_API_KEY"},
-	"mistral":    {Kind: providerOpenAI, Base: "https://api.mistral.ai/v1", KeyEnv: "MISTRAL_API_KEY"},
-	"ollama":     {Kind: providerOpenAI, Base: ollamaBase},
-}
+// natives are the providers the app knows, ready without an entry of
+// their own: anthropic and the key in ANTHROPIC_API_KEY is all they need.
+// An entry of the same name changes their base or key (a regional
+// endpoint, another secret). Their addresses are in catalog/rules.json,
+// built into the program.
+var natives = catalog.BuiltIn()
 
-// builtinKey: name is the key of a built-in provider, or the generic
+func native(name string) (catalog.Native, bool) { return natives.Native(name) }
+
+// nativeKey: name is the key of a native provider, or the generic
 // RINGIL_API_KEY of earlier versions, which people still have set.
-func builtinKey(name string) bool {
+func nativeKey(name string) bool {
+	if name == "" {
+		return false
+	}
 	if strings.EqualFold(name, "RINGIL_API_KEY") {
 		return true
 	}
-	for _, p := range builtinProviders {
-		if name != "" && strings.EqualFold(p.KeyEnv, name) { // Windows reads variables in any case
+	for _, p := range natives.Providers {
+		if strings.EqualFold(p.Key, name) { // Windows reads variables in any case
 			return true
 		}
 	}
 	return false
+}
+
+// nativeNames are the natives' names, sorted.
+func nativeNames() []string {
+	out := make([]string, 0, len(natives.Providers))
+	for _, p := range natives.Providers {
+		out = append(out, p.Name)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // ollamaBase is Ollama's local address.
@@ -88,142 +116,144 @@ const ollamaBase = "http://127.0.0.1:11434/v1"
 
 var providerName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
-// errGone says where base and key_env went (23/11: they became named
-// providers).
-func errModelsGone(where string) error {
-	return errors.New(ErrUsage, where+"model and provider are now one list, models: [provider:model, ...]: the first answers, the others in order when it does not (models: [anthropic:claude-opus-5-5]); see docs/ringil.example.yaml")
-}
+// Bounds of the providers section.
+const (
+	maxProviderEntries = 64
+	maxModelEntries    = 64
+)
 
-func errGone(where string) error {
-	return errors.New(ErrUsage, where+"base and key_env are gone: name a provider (provider: NAME, a built-in one or one of the providers section, with its base and key_env); see docs/ringil.example.yaml")
-}
-
-// checkGone refuses the endpoint settings of before named providers,
-// wherever they are, saying where they went.
-func (f *config) checkGone() error {
-	if f.OldBase+f.OldKeyEnv != "" {
-		return errGone("")
-	}
-	if f.OldModel+f.OldProvider != "" {
-		return errModelsGone("")
-	}
-	for _, name := range names(f.Profiles) {
-		p := f.Profiles[name]
-		if p.OldBase+p.OldKeyEnv != "" {
-			return errGone("profiles." + name + ": ")
-		}
-		if p.OldModel+p.OldProvider != "" {
-			return errModelsGone("profiles." + name + ": ")
-		}
-	}
-	for where, a := range map[string]audioConfig{"transcribe": f.Transcribe, "speech": f.Speech} {
-		if a.OldBase+a.OldKeyEnv != "" {
-			return errGone(where + ": ")
-		}
-	}
-	return nil
-}
-
-// checkProviders: valid names, kinds, addresses and key names (a built-in
-// keeps its kind, and ChatGPT's sign-in is not a key), and every provider
-// named elsewhere in the file exists and speaks what is asked of it.
+// checkProviders: valid and distinct names, kinds, addresses and key
+// names (a native keeps its kind, and ChatGPT's sign-in is not a key),
+// and valid models and capabilities.
 func (f *config) checkProviders() error {
-	for _, name := range slices.Sorted(maps.Keys(f.Providers)) {
-		if err := checkProvider(name, f.Providers[name]); err != nil {
-			return err
-		}
+	if len(f.Providers) > maxProviderEntries {
+		return errors.New(ErrUsage, "providers: at most 64")
 	}
-	for _, name := range names(f.Profiles) {
-		if err := f.checkRoleProvider(name, f.Profiles[name]); err != nil {
-			return err
+	seen := map[string]bool{}
+	for _, p := range f.Providers {
+		if seen[p.Name] {
+			return errors.New(ErrUsage, "providers: "+p.Name+" twice")
 		}
-	}
-	for _, a := range []audioConfig{f.Transcribe, f.Speech} {
-		if err := f.checkOpenAIProvider("transcribe and speech", a.Provider); err != nil {
+		seen[p.Name] = true
+		if err := checkProvider(p); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (f *config) checkRoleProvider(role string, p profile) error {
-	if p.EmbedModel != "" {
-		return f.checkOpenAIProvider("profile "+role+" (embed_model)", p.provider())
+func checkProvider(p providerEntry) error {
+	if !providerName.MatchString(p.Name) {
+		return errors.New(ErrUsage, "provider names are 1-64 lowercase letters, digits, - _: "+p.Name)
 	}
-	return nil
-}
-
-// checkOpenAIProvider: name, when given, is an OpenAI-compatible provider
-// (embeddings and audio are only theirs).
-func (f *config) checkOpenAIProvider(where, name string) error {
-	if name == "" {
-		return nil
-	}
-	ep, err := f.endpointNamed(name)
-	if err == nil && ep.kind != providerOpenAI {
-		err = errors.New(ErrUsage, where+": "+name+" speaks "+ep.kind+", which has no embedding or audio models")
-	}
-	return err
-}
-
-func checkProvider(name string, p providerEntry) error {
-	if !providerName.MatchString(name) {
-		return errors.New(ErrUsage, "provider names are 1-64 lowercase letters, digits, - _: "+name)
-	}
-	if err := checkKind(name, p); err != nil {
+	if err := checkKind(p); err != nil {
 		return err
 	}
-	if p.KeyEnv != "" && secrets.ValidateName(p.KeyEnv) != nil {
-		return errors.New(ErrUsage, "providers."+name+": key_env is not a valid variable name")
+	if p.Key != "" && secrets.ValidateName(p.Key) != nil {
+		return errors.New(ErrUsage, "providers."+p.Name+": key is not a valid variable name")
 	}
-	if p.Base == "" {
+	if p.Base != "" {
+		if _, err := parseBase(p.Base); err != nil {
+			return errors.New(ErrUsage, "providers."+p.Name+": base is "+err.Error())
+		}
+	}
+	if err := checkModelEntries(p); err != nil {
+		return err
+	}
+	return checkAudioKind(p)
+}
+
+// openAIOnly are what ringil asks of an OpenAI-compatible API alone.
+var openAIOnly = catalog.SetOf(catalog.Embed, catalog.Transcribe, catalog.Speech)
+
+// checkAudioKind: a model said to embed, transcribe or speak is at an
+// OpenAI-compatible provider (the APIs ringil has for them).
+func checkAudioKind(p providerEntry) error {
+	kind := cmp.Or(p.Kind, providerOpenAI)
+	if n, ok := native(p.Name); ok {
+		kind = n.Kind
+	}
+	if kind == providerOpenAI || kind == providerOllama {
 		return nil
 	}
-	if _, err := parseBase(p.Base); err != nil {
-		return errors.New(ErrUsage, "providers."+name+": base is "+err.Error())
+	for _, m := range p.Models {
+		if capsSet(m.Caps)&openAIOnly != 0 {
+			return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+": "+p.Name+" speaks "+kind+", which has no embedding or audio models here")
+		}
 	}
 	return nil
 }
 
-// checkKind: a built-in keeps its kind (and ChatGPT signs in, with no
-// key); one's own is openai or anthropic, and an OpenAI-compatible one
-// has its base.
-func checkKind(name string, p providerEntry) error {
-	builtin, isBuiltin := builtinProviders[name]
-	if isBuiltin {
-		return checkBuiltin(name, p, builtin)
+func checkModelEntries(p providerEntry) error {
+	if len(p.Models) > maxModelEntries || len(p.Voice) > 128 {
+		return errors.New(ErrUsage, "providers."+p.Name+": at most 64 models, and a voice name of at most 128 bytes")
+	}
+	seen := map[string]bool{}
+	for _, m := range p.Models {
+		if err := checkModelID(m.ID); err != nil {
+			return errors.New(ErrUsage, "providers."+p.Name+": "+err.Error())
+		}
+		if seen[m.ID] {
+			return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+" twice")
+		}
+		seen[m.ID] = true
+		for _, c := range m.Caps {
+			if _, ok := catalog.ParseCapability(c); !ok {
+				return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+": no capability "+c+" (text, images, video, pdf, web_search, image_gen, video_gen, transcribe, speech, audio_gen, embed)")
+			}
+		}
+	}
+	return nil
+}
+
+// checkModelID: a model's name is text, without controls, of at most
+// 256 bytes.
+func checkModelID(id string) error {
+	if strings.TrimSpace(id) == "" || len(id) > 256 || strings.ContainsFunc(id, unicode.IsControl) {
+		return errors.New(ErrUsage, "a model's id is 1-256 characters of text: "+strconv.Quote(id))
+	}
+	return nil
+}
+
+// checkKind: a native keeps its kind (and ChatGPT signs in, with no key);
+// one's own is openai or anthropic, and an OpenAI-compatible one has its
+// base.
+func checkKind(p providerEntry) error {
+	if n, ok := native(p.Name); ok {
+		return checkNative(p, n)
 	}
 	switch {
-	case p.Kind != "" && p.Kind != providerOpenAI && p.Kind != providerAnthropic:
-		return errors.New(ErrUsage, "providers."+name+": kind is openai (compatible) or anthropic")
+	case p.Kind != "" && p.Kind != providerOpenAI && p.Kind != providerAnthropic && p.Kind != providerOllama:
+		return errors.New(ErrUsage, "providers."+p.Name+": kind is openai (compatible), anthropic or ollama")
 	case p.Kind != providerAnthropic && p.Base == "":
-		return errors.New(ErrUsage, "providers."+name+": an OpenAI-compatible provider needs its base")
-	case builtinKey(p.KeyEnv):
+		return errors.New(ErrUsage, "providers."+p.Name+": not a native provider ("+strings.Join(nativeNames(), ", ")+"): one of your own needs its base")
+	case nativeKey(p.Key):
 		// That key is a vendor's: it would go to this endpoint (audit 23/11).
-		return errors.New(ErrUsage, "providers."+name+": key_env "+p.KeyEnv+" is a built-in provider's key; give this one's its own name")
+		return errors.New(ErrUsage, "providers."+p.Name+": key "+p.Key+" is a native provider's key; give this one's its own name")
 	}
 	return nil
 }
 
-func checkBuiltin(name string, p, builtin providerEntry) error {
+func checkNative(p providerEntry, n catalog.Native) error {
 	switch {
-	case p.Kind != "" && p.Kind != builtin.Kind:
-		return errors.New(ErrUsage, "providers."+name+": a built-in provider keeps its kind ("+builtin.Kind+"); give yours another name")
-	case builtin.Kind == providerChatGPT && p.KeyEnv+p.Base != "":
-		// Its sign-in is a token for ChatGPT's own address alone (audit 23/11).
-		return errors.New(ErrUsage, "providers.chatgpt: ChatGPT signs in (ringil login chatgpt), at its own address and with no key")
-	case builtinKey(p.KeyEnv) && !strings.EqualFold(p.KeyEnv, builtin.KeyEnv):
-		// Another vendor's key would go to this one (audit 23/11).
-		return errors.New(ErrUsage, "providers."+name+": key_env "+p.KeyEnv+" is another provider's key")
+	case p.Kind != "" && p.Kind != n.Kind:
+		return errors.New(ErrUsage, "providers."+p.Name+": a native provider keeps its kind ("+n.Kind+"); give yours another name")
+	case n.SignIn && p.Key+p.Base != "":
+		// Its sign-in is a token for its own address alone (audit 23/11).
+		return errors.New(ErrUsage, "providers."+p.Name+": it signs in (ringil login "+p.Name+"), at its own address and with no key")
 	}
-	return checkMoved(name, p, builtin)
+	return checkNativeKey(p, n)
 }
 
-// checkMoved: another address for a vendor's key is said in the file,
-// never implied (audit 23/11).
-func checkMoved(name string, p, builtin providerEntry) error {
-	if p.Base != "" && p.Base != builtin.Base && builtin.KeyEnv != "" && p.KeyEnv == "" {
-		return errors.New(ErrUsage, "providers."+name+": another base needs its key_env, even "+builtin.KeyEnv+": the key goes to that address")
+// checkNativeKey: a native's key goes to its own address alone.
+func checkNativeKey(p providerEntry, n catalog.Native) error {
+	switch {
+	case nativeKey(p.Key) && !strings.EqualFold(p.Key, n.Key):
+		// Another vendor's key would go to this one (audit 23/11).
+		return errors.New(ErrUsage, "providers."+p.Name+": key "+p.Key+" is another provider's key")
+	case p.Base != "" && p.Base != n.Base && n.Key != "" && p.Key == "":
+		// Another address for a vendor's key is said, never implied.
+		return errors.New(ErrUsage, "providers."+p.Name+": another base needs its key, even "+n.Key+": the key goes to that address")
 	}
 	return nil
 }
@@ -239,33 +269,40 @@ func parseBase(base string) (*url.URL, error) {
 	return u, nil
 }
 
-// endpointNamed resolves a provider: the file's entry over the built-in of
-// the same name, field by field.
-func (f *config) endpointNamed(name string) (endpoint, error) {
-	builtin, isBuiltin := builtinProviders[name]
-	own, isOwn := f.Providers[name]
-	if !isBuiltin && !isOwn {
-		return endpoint{}, errors.New(ErrUsage, "no provider "+name+": a built-in one ("+builtinNames()+") or one of ringil.yaml's providers")
+// entry is the providers section's entry of name, if there is one.
+func (f *config) entry(name string) (providerEntry, bool) {
+	for _, p := range f.Providers {
+		if p.Name == name {
+			return p, true
+		}
 	}
-	keyName := own.KeyEnv
-	if !isOwn || keyName == "" && isBuiltin {
-		keyName = builtin.KeyEnv
+	return providerEntry{}, false
+}
+
+// endpointNamed resolves a provider: the file's entry over the native of
+// the same name, field by field. A native needs no entry: a profile or
+// --provider may name it.
+func (f *config) endpointNamed(name string) (endpoint, error) {
+	n, isNative := native(name)
+	own, isOwn := f.entry(name)
+	if !isNative && !isOwn {
+		return endpoint{}, errors.New(ErrUsage, "no provider "+name+": a native one ("+strings.Join(nativeNames(), ", ")+") or one of ringil.yaml's providers")
+	}
+	keyName := own.Key
+	if keyName == "" && isNative {
+		keyName = n.Key
+	}
+	kind, ollama := cmp.Or(n.Kind, own.Kind, providerOpenAI), n.Listing == catalog.FormatOllama
+	if kind == providerOllama {
+		kind, ollama = providerOpenAI, true
 	}
 	return endpoint{
 		name:    name,
-		kind:    cmp.Or(builtin.Kind, own.Kind, providerOpenAI),
-		base:    cmp.Or(own.Base, builtin.Base),
+		kind:    kind,
+		base:    cmp.Or(own.Base, n.Base),
 		keyName: keyName,
+		ollama:  ollama,
 	}, nil
-}
-
-func builtinNames() string {
-	names := slices.Sorted(maps.Keys(builtinProviders))
-	out := names[0]
-	for _, n := range names[1:] {
-		out += ", " + n
-	}
-	return out
 }
 
 // runEndpoint is the provider of the run's main model: the role's, else
@@ -276,20 +313,6 @@ func (c *cli) runEndpoint(ctx *orpheus.Context, res secrets.Resolver) (endpoint,
 		return endpoint{}, err
 	}
 	return c.conf().endpointNamed(list[0].provider)
-}
-
-// ownEndpoint: the role talks to another provider than the main one. Its
-// embedding model is then the role's own (memories go to no other
-// endpoint).
-func (c *cli) ownEndpoint(ctx *orpheus.Context, res secrets.Resolver) (bool, error) {
-	own, ok := c.roleModel()
-	if !ok {
-		return false, nil
-	}
-	main, err := c.mainProviderName(ctx, res)
-	// No main model, or one the environment names under a store (refused
-	// where it is used): the role's is its own, and keeps its memories.
-	return err != nil || own.provider != main, nil
 }
 
 // keepImages is how many of the latest messages send their images: all

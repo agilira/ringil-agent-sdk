@@ -121,7 +121,7 @@ func TestSettingsWrite(t *testing.T) {
 				t.Errorf("%s %s: %d %s", c.method, c.path, code, out)
 			}
 		}
-		fileHas(t, path, "# my notes", "openai:big", "ollama:qwen3:8b", "max_cost: 0.5", "workflow_cost: 5", "mine:", "https://llm.example.com/v1", "MINE_KEY")
+		fileHas(t, path, "# my notes", "- name: openai", "- id: big", "- name: ollama", "- id: qwen3:8b", "max_cost: 0.5", "workflow_cost: 5", "- name: mine", "https://llm.example.com/v1", "key: MINE_KEY")
 		b, _ := os.ReadFile(path)
 		if strings.Contains(string(b), "nowhere") || strings.Contains(string(b), "file:///etc") || strings.Contains(string(b), "-1") {
 			t.Errorf("a refused change was written:\n%s", b)
@@ -152,7 +152,7 @@ func TestSettingsVoice(t *testing.T) {
 		if code, out := call("PUT", "/v1/settings/voice", ok); code != http.StatusNoContent {
 			t.Fatalf("%d %s", code, out)
 		}
-		fileHas(t, path, "transcribe:", "whisper-1", "speech:", "tts-1", "alloy")
+		fileHas(t, path, "- id: whisper-1\n        caps: [transcribe]", "- id: tts-1\n        caps: [speech]", "voice: alloy")
 		for _, bad := range []string{
 			`{"transcribe":{"provider":"anthropic","model":"x"}}`, // no audio models there
 			`{"transcribe":{"model":"x","voice":"alloy"}}`,
@@ -194,7 +194,7 @@ func TestSettingsCheckTheFileOnDisk(t *testing.T) {
 		if code, out := call("PUT", "/v1/settings/models", `{"models":["openai:a","openai:b"]}`); code != http.StatusNoContent {
 			t.Fatalf("%d %s", code, out)
 		}
-		fileHas(t, path, "openai:a", "openai:b")
+		fileHas(t, path, "- name: openai\n    models:\n      - id: a\n      - id: b\n")
 	})
 }
 
@@ -250,6 +250,51 @@ func TestProviderModelsSecurityAndAuth(t *testing.T) {
 		}
 		if code, _ := call("GET", "/v1/settings/providers/remotehttp/models", ""); code != http.StatusBadGateway {
 			t.Fatalf("remote http allowed without allow_http: %d", code)
+		}
+	})
+}
+
+// A model taken out of the list no longer answers, though it reads
+// images too; one a profile keeps to itself, or that also embeds, stays
+// (audit 01/12). The voice chosen is the one that answers: a model that
+// also transcribed keeps the rest of what it does.
+func TestSettingsModelsAndVoiceDecide(t *testing.T) {
+	body := "providers:\n  - name: anthropic\n    models:\n      - id: opus\n      - id: sonnet\n" +
+		"  - name: openai\n    models:\n      - {id: big, caps: [text, transcribe]}\n      - {id: e, caps: [embed]}\n      - {id: mine, only_chosen: true}\n"
+	settingsAPI(t, body, map[string]string{"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "a"}, func(call func(string, string, string) (int, string), path string) {
+		if code, out := call("PUT", "/v1/settings/models", `{"models":["anthropic:opus","openai:big"]}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		if code, out := call("PUT", "/v1/settings/voice", `{"transcribe":{"model":"whisper-1"}}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		b, _ := os.ReadFile(path)
+		for _, want := range []string{"- id: opus\n", "{id: big, caps: [text]}", "- id: e\n        caps: [embed]", "- id: mine\n        only_chosen: true", "- id: whisper-1\n        caps: [transcribe]"} {
+			if !strings.Contains(strings.ReplaceAll(string(b), "- id: big\n        caps: [text]", "{id: big, caps: [text]}"), want) {
+				t.Errorf("lacks %q:\n%s", want, b)
+			}
+		}
+		if strings.Contains(string(b), "sonnet") {
+			t.Errorf("a model taken out stayed:\n%s", b)
+		}
+	})
+}
+
+// A model kept for a profile, chosen as a main one, answers in Automatic;
+// a voice given to a model there is that model's, never a second entry of
+// the same name (audit 01/12).
+func TestSettingsChosenModelsAnswer(t *testing.T) {
+	body := "providers:\n  - name: openai\n    models:\n      - {id: big, caps: [text]}\n      - {id: l, only_chosen: true}\n"
+	settingsAPI(t, body, map[string]string{"OPENAI_API_KEY": "k"}, func(call func(string, string, string) (int, string), path string) {
+		if code, out := call("PUT", "/v1/settings/models", `{"models":["openai:l","openai:big"]}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		if code, out := call("PUT", "/v1/settings/voice", `{"transcribe":{"provider":"openai","model":"big"}}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		b, _ := os.ReadFile(path)
+		if strings.Contains(string(b), "only_chosen") || strings.Count(string(b), "id: big") != 1 || !strings.Contains(string(b), "caps: [text, transcribe]") {
+			t.Fatalf("%s", b)
 		}
 	})
 }

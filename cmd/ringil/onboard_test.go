@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,7 +162,7 @@ func TestPairingNeedsTheCode(t *testing.T) {
 func checkWritten(t *testing.T, dir, base, prompt string) {
 	t.Helper()
 	data, _ := os.ReadFile(filepath.Join(dir, "ringil", "ringil.yaml"))
-	for _, want := range []string{"- " + serverName(base) + ":model-a", "base: " + base, "key_env: " + keyNameOf(serverName(base)), "instructions: " + prompt, "kind: sqlite", "store: file", "- \"42\""} {
+	for _, want := range []string{"- name: " + serverName(base), "- id: model-a", "base: " + base, "key: " + keyNameOf(serverName(base)), "instructions: " + prompt, "kind: sqlite", "store: file", "- \"42\""} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("ringil.yaml lacks %q:\n%s", want, data)
 		}
@@ -189,7 +188,7 @@ func TestSetupKeepsTheRest(t *testing.T) {
 	if len(baks) == 1 {
 		bak, _ = os.ReadFile(baks[0])
 	}
-	for _, want := range []string{"# my settings", "writer:", "# the writer", "base: http://127.0.0.1:1/v1", "- ollama:llama3", "notes: https://example.com/a/very/long/address/of/the/team/notes/that/goes/past/eighty/columns\n"} {
+	for _, want := range []string{"# my settings", "writer:", "# the writer", "base: http://127.0.0.1:1/v1", "- name: ollama", "- id: llama3", "notes: https://example.com/a/very/long/address/of/the/team/notes/that/goes/past/eighty/columns\n"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("lost %q:\n%s", want, data)
 		}
@@ -232,7 +231,7 @@ func TestSetupEmbeddingModels(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
-	for _, want := range []string{"embed_model: text-embedding-3-small", "kind: chroma"} {
+	for _, want := range []string{"- id: text-embedding-3-small\n        caps: [embed]", "kind: chroma"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("lacks %q:\n%s", want, data)
 		}
@@ -244,7 +243,7 @@ func TestSetupEmbeddingModels(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	data, _ = os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
-	if !strings.Contains(string(data), "model: qwen3-embedding:0.6b") || !strings.Contains(string(data), "kind: ollama") {
+	if !strings.Contains(string(data), "- id: qwen3-embedding:0.6b\n        caps: [embed]") || !strings.Contains(string(data), "- name: ollama") {
 		t.Fatalf("no Ollama embedder:\n%s", data)
 	}
 }
@@ -500,7 +499,7 @@ func TestSetupComposioSkipped(t *testing.T) {
 		if code := h.run("setup"); code != exitOK {
 			t.Fatalf("%s: exit %d: %s", name, code, h.err)
 		}
-		yamlHas(t, h.dir, []string{"- ollama:llama3"}, []string{"mcp_servers", "COMPOSIO"})
+		yamlHas(t, h.dir, []string{"- name: ollama", "- id: llama3"}, []string{"mcp_servers", "COMPOSIO"})
 	}
 }
 
@@ -570,14 +569,15 @@ func TestSetupBuiltinProviders(t *testing.T) {
 			t.Fatalf("%s: exit %d: %s", tc.name, code, h.err)
 		}
 		data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
-		if !strings.Contains(string(data), "- "+tc.name+":") || !strings.Contains(string(data), "key_env: "+builtinProviders[tc.name].KeyEnv) {
+		n, _ := native(tc.name)
+		if !strings.Contains(string(data), "- name: "+tc.name) || !strings.Contains(string(data), "key: "+n.Key) {
 			t.Errorf("%s:\n%s", tc.name, data)
 		}
 		keys, err := store.Open(context.Background(), store.Config{Kind: store.File, File: filepath.Join(h.dir, "ringil", "secrets.enc"), PassphraseEnv: "P"}, secrets.Map{"P": "frase lunga davvero"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if v, _, err := keys.Lookup(context.Background(), builtinProviders[tc.name].KeyEnv); err != nil || v != "good" {
+		if v, _, err := keys.Lookup(context.Background(), n.Key); err != nil || v != "good" {
 			t.Errorf("%s: key %q %v", tc.name, v, err)
 		}
 		_ = keys.(interface{ Close() error }).Close()
@@ -637,9 +637,11 @@ func TestSetupNamesAndOverrides(t *testing.T) {
 	if got := freeName("other", taken); got != "other" {
 		t.Fatalf("%q", got)
 	}
-	s := &setup{endpoint: endpoint{name: "deepseek", kind: providerOpenAI, base: builtinProviders["deepseek"].Base, keyName: "DEEPSEEK_API_KEY"}}
-	if !slices.Contains(s.settings(), keyValue{"providers.deepseek", ""}) {
-		t.Fatalf("the file's deepseek entry would stay: %v", s.settings())
+	n, _ := native("deepseek")
+	s := &setup{endpoint: endpoint{name: "deepseek", kind: providerOpenAI, base: n.Base, keyName: "DEEPSEEK_API_KEY"}, model: "d"}
+	got := s.providers([]providerEntry{{Name: "deepseek", Base: "https://elsewhere/v1", Key: "OTHER_KEY"}})
+	if len(got) != 1 || got[0].Base != "" || got[0].Key != "" || got[0].Models[0].ID != "d" {
+		t.Fatalf("the file's deepseek address would stay: %+v", got)
 	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "ringil.yaml")

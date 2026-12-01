@@ -6,6 +6,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -37,7 +38,8 @@ func TestFallbackAnswers(t *testing.T) {
 	main := fake.NewWithInfo(agent.ModelInfo{Name: "m"}, fake.Fail(unavailable))
 	other := fake.NewWithInfo(agent.ModelInfo{Name: "deepseek-chat"}, fake.Reply("from deepseek"))
 	asked := models(h, map[string]fake.Script{"m": main, "deepseek-chat": other})
-	if code := h.run("--models", "openai:m,deepseek:deepseek-chat", "run", "x"); code != exitOK {
+	writeConfig(t, h.dir, "providers: [{name: openai, models: [{id: m}]}, {name: deepseek, models: [{id: deepseek-chat}]}]\n")
+	if code := h.run("run", "x"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	if h.out.String() != "from deepseek" || !strings.Contains(h.err.String(), "* m did not answer") || !strings.Contains(h.err.String(), "trying deepseek-chat") {
@@ -54,7 +56,8 @@ func TestFallbackOnlyWhenReachable(t *testing.T) {
 	h := newHarness(t, "")
 	env(h, map[string]string{"RINGIL_PROVIDER": "openai", "RINGIL_MODEL": "m", "OPENAI_API_KEY": "k"})
 	asked := models(h, map[string]fake.Script{"m": fake.New(fake.Reply("ok"))})
-	if code := h.run("--models", "openai:m,deepseek:deepseek-chat", "run", "x"); code != exitOK {
+	writeConfig(t, h.dir, "providers: [{name: openai, models: [{id: m}]}, {name: deepseek, models: [{id: deepseek-chat}]}]\n")
+	if code := h.run("run", "x"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	if len(*asked) != 1 || !strings.Contains(h.err.String(), "no key for deepseek, left out") {
@@ -68,19 +71,19 @@ func TestFallbackKeepsRequestErrors(t *testing.T) {
 	env(h, map[string]string{"RINGIL_PROVIDER": "openai", "RINGIL_MODEL": "m", "OPENAI_API_KEY": "k", "DEEPSEEK_API_KEY": "dk"})
 	other := fake.New(fake.Reply("never"))
 	models(h, map[string]fake.Script{"m": fake.New(fake.Fail(errors.New(agent.ErrProviderInput, "bad"))), "d": other})
-	if code := h.run("--models", "openai:m,deepseek:d", "run", "x"); code == exitOK || other.Remaining() != 1 {
+	writeConfig(t, h.dir, "providers: [{name: openai, models: [{id: m}]}, {name: deepseek, models: [{id: d}]}]\n")
+	if code := h.run("run", "x"); code == exitOK || other.Remaining() != 1 {
 		t.Fatalf("exit %d, the request went to the fallback", code)
 	}
 }
 
 func TestModelsChecked(t *testing.T) {
 	for _, f := range []*config{
-		{Models: []string{"no-colon"}},
-		{Models: []string{"openai:"}},
-		{Models: []string{"nowhere:m"}},
+		{Profiles: map[string]profile{"p": {Models: []string{"no-colon"}}}},
+		{Profiles: map[string]profile{"p": {Models: []string{"openai:"}}}},
+		{Providers: providersOf("nowhere:m")},
 		{Profiles: map[string]profile{"p": {Models: []string{"nowhere:m"}}}},
-		{OldModel: "m"},
-		{Profiles: map[string]profile{"p": {OldProvider: "openai"}}},
+		{Providers: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: " "}}}}},
 	} {
 		if err := f.Validate(); err == nil {
 			t.Errorf("%+v accepted", f)
@@ -97,9 +100,9 @@ func TestModelsChecked(t *testing.T) {
 func TestFallbackOfARole(t *testing.T) {
 	h := newHarness(t, "")
 	env(h, map[string]string{"RINGIL_PROVIDER": "openai", "RINGIL_MODEL": "m", "OPENAI_API_KEY": "k", "DEEPSEEK_API_KEY": "dk"})
-	writeConfig(t, h.dir, "models: [openai:m, deepseek:d]\nprofiles:\n  p:\n    models: [openai:own]\n")
+	writeConfig(t, h.dir, "providers: [{name: openai, models: [{id: m}]}, {name: deepseek, models: [{id: d}]}]\nprofiles:\n  p:\n    models: [openai:own]\n")
 	asked := models(h, map[string]fake.Script{"own": fake.New(fake.Reply("ok")), "d": fake.New()})
-	if code := h.run("--profile", "p", "--models", "openai:m,deepseek:d", "run", "x"); code != exitOK {
+	if code := h.run("--profile", "p", "run", "x"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	if len(*asked) != 1 || (*asked)[0].Model != "own" {
@@ -109,8 +112,29 @@ func TestFallbackOfARole(t *testing.T) {
 
 // fileModel is the file's main model's name.
 func fileModel(f *config) string {
-	m, _ := first(f.Models)
-	return m.model
+	list := f.listed()
+	if len(list) == 0 {
+		return ""
+	}
+	return list[0].model
+}
+
+// providersOf is the providers list of models given as provider:model,
+// in order, as the migration makes it.
+func providersOf(entries ...string) []providerEntry {
+	var out []providerEntry
+	for _, e := range entries {
+		m, err := parseModel(e)
+		if err != nil {
+			panic(err)
+		}
+		i := slices.IndexFunc(out, func(p providerEntry) bool { return p.Name == m.provider })
+		if i < 0 {
+			out, i = append(out, providerEntry{Name: m.provider}), len(out)
+		}
+		out[i].Models = append(out[i].Models, modelEntry{ID: m.model})
+	}
+	return out
 }
 
 // --provider and --model choose the main model; the list follows it,
@@ -162,7 +186,7 @@ func TestMainModelRules(t *testing.T) {
 func TestOldModelSettingsSayWhereTheyWent(t *testing.T) {
 	h := newHarness(t, "", fake.Reply("ok"))
 	writeConfig(t, h.dir, "model: m\nprovider: openai\n")
-	if code := h.run("run", "x"); code == exitOK || !strings.Contains(h.err.String(), "models: [provider:model") {
+	if code := h.run("run", "x"); code == exitOK || !strings.Contains(h.err.String(), "model and provider are gone: the providers list holds the models") {
 		t.Fatalf("exit %d %q", code, h.err)
 	}
 }

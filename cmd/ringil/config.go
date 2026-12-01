@@ -16,50 +16,37 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 )
 
 // config is ringil.yaml. A setting given as a flag wins for that command;
-// the provider, model and embedding model in the environment
-// (RINGIL_PROVIDER, RINGIL_MODEL, RINGIL_EMBED_MODEL) win over the file.
-// The models are one ordered list (models.go): the first answers, the
-// others in order when it does not.
-// Keys are the global flags' names with _ for -. Secrets are never in it:
-// key_env and ${NAME} name the variables that hold them.
+// --provider and --model (RINGIL_PROVIDER, RINGIL_MODEL) put a model of
+// their own first. The providers are one ordered list (providers.go): for
+// each capability the first that has it answers, the others in order when
+// it does not. Keys are the global flags' names with _ for -. Secrets are
+// never in it: key and ${NAME} name the variables that hold them. A file
+// of an earlier form is moved to this one when it is read (migrate.go).
 type config struct {
-	// Models are provider:model, in order: the first is the main one.
-	Models    []string                 `argus:"models"`
-	Providers map[string]providerEntry `argus:"providers"`
-	// OldModel and OldProvider are the settings of before the list, read
-	// only to say where they went.
-	OldModel    string `argus:"model"`
-	OldProvider string `argus:"provider"`
-	// OldBase and OldKeyEnv are the endpoint settings of before named
-	// providers, read only to say where they went: a file that has them
-	// is refused.
-	OldBase        string   `argus:"base"`
-	OldKeyEnv      string   `argus:"key_env"`
-	EmbedModel     string   `argus:"embed_model"`
-	Instructions   string   `argus:"instructions"`
-	MaxTurns       int      `argus:"max_turns"`
-	ContextWindow  int      `argus:"context_window"`
-	Summarize      bool     `argus:"summarize"`
-	AllowHTTP      bool     `argus:"allow_http"`
-	AllowDomains   []string `argus:"allow_domains"`
-	NoTools        bool     `argus:"no_tools"`
-	NoMemory       bool     `argus:"no_memory"`
-	NoApprovals    bool     `argus:"no_approvals"`
-	AcceptEdits    bool     `argus:"accept_edits"`
-	WorkflowCalls  int      `argus:"workflow_calls"`
-	WorkflowTokens int      `argus:"workflow_tokens"`
+	Providers      []providerEntry `argus:"providers"`
+	Instructions   string          `argus:"instructions"`
+	MaxTurns       int             `argus:"max_turns"`
+	ContextWindow  int             `argus:"context_window"`
+	Summarize      bool            `argus:"summarize"`
+	AllowHTTP      bool            `argus:"allow_http"`
+	AllowDomains   []string        `argus:"allow_domains"`
+	NoTools        bool            `argus:"no_tools"`
+	NoMemory       bool            `argus:"no_memory"`
+	NoApprovals    bool            `argus:"no_approvals"`
+	AcceptEdits    bool            `argus:"accept_edits"`
+	WorkflowCalls  int             `argus:"workflow_calls"`
+	WorkflowTokens int             `argus:"workflow_tokens"`
 	// MaxCost and WorkflowCost are US dollars: a prompt's, a workflow's.
 	MaxCost      float64 `argus:"max_cost"`
 	WorkflowCost float64 `argus:"workflow_cost"`
 	// Prices add or replace models' prices (cost.go).
 	Prices      map[string]priceEntry `argus:"prices"`
 	SessionsDir string                `argus:"sessions_dir"`
-	// Images: the model reads images (RINGIL_IMAGES=1 too).
-	Images bool `argus:"images"`
 	// EmbedInputType sends the input type to the embedding model
 	// (RINGIL_EMBED_INPUT_TYPE=1 too).
 	EmbedInputType bool              `argus:"embed_input_type"`
@@ -68,8 +55,6 @@ type config struct {
 	Memory         memoryStore       `argus:"memory_store"`
 	Secrets        secretsConfig     `argus:"secrets"`
 	Embedder       embedderConfig    `argus:"embedder"`
-	Transcribe     audioConfig       `argus:"transcribe"`
-	Speech         audioConfig       `argus:"speech"`
 	// AuditFile is where every revision of the configuration is recorded
 	// (default <config>/ringil/audit.db, SQLite with a hash chain; a .jsonl
 	// file is plain lines, without it); NoAudit records none.
@@ -92,25 +77,18 @@ type config struct {
 	Hooks hooksConfig `argus:"hooks"`
 }
 
-// embedderConfig is the model that finds memories by meaning: by default
-// embed_model at the chat model's endpoint (OpenAI-compatible); with kind
-// ollama, an Ollama server's own API, for every profile.
+// embedderConfig tunes the model that finds memories by meaning (the
+// first with embed): asymmetric models want a prefix on the questions, or
+// on both; some shorten their vectors. Only an Ollama server's own API
+// takes them.
 type embedderConfig struct {
-	Kind           string `argus:"kind"`
-	URL            string `argus:"url"`
-	Model          string `argus:"model"`
 	QueryPrefix    string `argus:"query_prefix"`
 	DocumentPrefix string `argus:"document_prefix"`
 	Dimensions     int    `argus:"dimensions"`
 }
 
 func (e embedderConfig) check() error {
-	switch {
-	case e.Kind != "" && e.Kind != "openai" && e.Kind != "ollama":
-		return errors.New(ErrUsage, "embedder.kind is openai (embed_model at the chat endpoint) or ollama")
-	case e.Kind == "ollama" && e.Model == "":
-		return errors.New(ErrUsage, "embedder: ollama needs its model")
-	case e.Dimensions < 0:
+	if e.Dimensions < 0 {
 		return errors.New(ErrUsage, "embedder.dimensions cannot be negative")
 	}
 	return nil
@@ -120,7 +98,7 @@ func (e embedderConfig) check() error {
 // directory (kind "" or sqlite), a Chroma server (kind chroma) or a Mem0
 // server (kind mem0), each memory (the user's, a chat's) in a collection,
 // or under a Mem0 user_id, of its own: <prefix>-user and
-// <prefix>-chat-<chat>. Chroma needs an embedding model (embed_model);
+// <prefix>-chat-<chat>. Chroma needs a model that embeds (caps: [embed]);
 // Mem0 makes its own vectors, and Raw keeps texts without its extraction.
 // Headers go with every request, ${NAME} read from the secrets each time.
 type memoryStore struct {
@@ -150,19 +128,6 @@ func (m memoryStore) check() error {
 		return errors.New(ErrUsage, "memory_store.collection_prefix is 1-64 letters, digits, . _ -, starting with a letter or digit")
 	}
 	return nil
-}
-
-// audioConfig is a model that hears voice messages (transcribe) or speaks
-// the answers (speech), at an OpenAI-compatible provider: its own, by
-// name, else the main model's. RINGIL_TRANSCRIBE_MODEL and _PROVIDER (and
-// RINGIL_SPEECH_*) in the environment win over it.
-type audioConfig struct {
-	Model    string `argus:"model"`
-	Provider string `argus:"provider"`
-	Voice    string `argus:"voice"` // speech only
-	// OldBase and OldKeyEnv: as config's.
-	OldBase   string `argus:"base"`
-	OldKeyEnv string `argus:"key_env"`
 }
 
 // serveConfig is what `ringil serve` does beside running agents.
@@ -333,7 +298,7 @@ func (s serveConfig) fixed() serveConfig {
 // Validate is what a file must be to be applied at all: a reload that
 // fails it is refused and the last good file stays.
 func (f *config) Validate() error {
-	checks := []func() error{f.checkGone, f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
+	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err
@@ -420,10 +385,28 @@ func restartFor(old, next *config) string {
 	if !reflect.DeepEqual(old.Serve.fixed(), next.Serve.fixed()) {
 		changed = append(changed, "serve")
 	}
-	if old.AllowHTTP != next.AllowHTTP || !reflect.DeepEqual(old.Providers, next.Providers) || mainProvider(old) != mainProvider(next) {
-		changed = append(changed, "allow_http, provider and providers for the chats' voice")
+	if old.AllowHTTP != next.AllowHTTP || voiceOf(old) != voiceOf(next) {
+		changed = append(changed, "allow_http and providers for the chats' voice")
 	}
 	return strings.Join(changed, ", ")
+}
+
+// voiceOf is what the chats' voice is made of, set up at serve's start:
+// the first model that transcribes and the first that speaks, where they
+// are, with which key, and the voice.
+func voiceOf(f *config) string {
+	var parts []string
+	for _, c := range []catalog.Capability{catalog.Transcribe, catalog.Speech} {
+		list := f.withCap(nil, f.listed(), c)
+		if len(list) == 0 {
+			parts = append(parts, "")
+			continue
+		}
+		ep, _ := f.endpointNamed(list[0].provider)
+		p, _ := f.entry(list[0].provider)
+		parts = append(parts, strings.Join([]string{list[0].String(), ep.kind, ep.base, ep.keyName, p.Voice}, "|"))
+	}
+	return strings.Join(parts, "\n")
 }
 
 // Global settings: the flag when given, else the file, else the flag's
@@ -456,8 +439,6 @@ func (c *cli) flagInt(ctx *orpheus.Context, name string) int {
 
 func (f *config) stringOf(name string) string {
 	switch name {
-	case "embed-model":
-		return f.EmbedModel
 	case "instructions":
 		return f.Instructions
 	case "sessions-dir":
@@ -503,10 +484,4 @@ func (c *cli) withConfig(run func(*orpheus.Context) error) func(*orpheus.Context
 		defer c.shutdown() // whatever the command: what it opened is closed, the audit flushed
 		return run(ctx)
 	}
-}
-
-// mainProvider is the provider of the file's main model.
-func mainProvider(f *config) string {
-	m, _ := first(f.Models)
-	return m.provider
 }

@@ -120,14 +120,14 @@ func TestConfigRevisionsTraced(t *testing.T) {
 	srv, bodies, _ := collector(t)
 	h := newHarness(t, "")
 	env(h, map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": srv.URL})
-	before := &config{Models: []string{"openai:m"}, digest: "aaaaaaaaaaaaaaaa", Providers: map[string]providerEntry{"gw": {Base: "https://gw.example.com/v1", KeyEnv: "GW_KEY"}}}
-	after := &config{Models: []string{"openai:m", "secret-provider:secret-model"}, digest: "bbbbbbbbbbbbbbbb", MaxCost: 2,
-		Providers: map[string]providerEntry{"gw": {Base: "https://secret.example.com/v1", KeyEnv: "GW_KEY"}}}
-	h.c.traceConfig(configApplied, before, after, "allow_http, provider and providers for the chats' voice", nil)
+	before := &config{digest: "aaaaaaaaaaaaaaaa", Providers: append(providersOf("openai:m"), providerEntry{Name: "gw", Base: "https://gw.example.com/v1", Key: "GW_KEY"})}
+	after := &config{digest: "bbbbbbbbbbbbbbbb", MaxCost: 2,
+		Providers: append(providersOf("openai:m", "secret-provider:secret-model"), providerEntry{Name: "gw", Base: "https://secret.example.com/v1", Key: "GW_KEY"})}
+	h.c.traceConfig(configApplied, before, after, "allow_http and providers for the chats' voice", nil)
 	h.c.traceConfig(configRefused, after, nil, "", errors.New(ErrUsage, "models secret-provider:x: no provider secret-provider"))
 	h.c.flushTraces()
 	all := bytes.Join(bodies(), nil)
-	for _, want := range []string{"ringil.config applied", "ringil.config refused", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "models", "providers", "max_cost", "USAGE"} {
+	for _, want := range []string{"ringil.config applied", "ringil.config refused", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "providers", "max_cost", "USAGE"} {
 		if !bytes.Contains(all, []byte(want)) {
 			t.Errorf("missing %q", want)
 		}
@@ -139,8 +139,8 @@ func TestConfigRevisionsTraced(t *testing.T) {
 
 // Only what differs is named, the instructions' text included.
 func TestChangedKeys(t *testing.T) {
-	a := &config{Models: []string{"openai:m"}, texts: map[string]string{"x.md": "one"}}
-	b := &config{Models: []string{"openai:m"}, MaxTurns: 3, texts: map[string]string{"x.md": "two"}}
+	a := &config{Providers: providersOf("openai:m"), texts: map[string]string{"x.md": "one"}}
+	b := &config{Providers: providersOf("openai:m"), MaxTurns: 3, texts: map[string]string{"x.md": "two"}}
 	if got := strings.Join(changedKeys(a, b), ","); got != "max_turns,instructions" {
 		t.Fatalf("%s", got)
 	}

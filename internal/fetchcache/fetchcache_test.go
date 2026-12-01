@@ -155,3 +155,19 @@ func TestSymlinkRefused(t *testing.T) {
 		t.Fatal("symlink accepted")
 	}
 }
+
+// Saved reads the copy whatever its age, and never downloads.
+func TestSaved(t *testing.T) {
+	srv, hits := server(t, `{"data":[1]}`, &atomic.Int32{})
+	c := cache(t, srv)
+	if _, err := c.Saved(accept); err == nil {
+		t.Fatal("no copy, no error")
+	}
+	if _, err := c.Load(context.Background(), accept); err != nil {
+		t.Fatal(err)
+	}
+	c.Now = func() time.Time { return time.Now().Add(1000 * time.Hour) }
+	if b, err := c.Saved(accept); err != nil || string(b) != `{"data":[1]}` || hits.Load() != 1 {
+		t.Fatalf("%q %v %d", b, err, hits.Load())
+	}
+}

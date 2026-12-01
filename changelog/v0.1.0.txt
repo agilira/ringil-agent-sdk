@@ -457,6 +457,20 @@ FEATURES
   - price and catalog share one download of OpenRouter's list, in one file
     (internal/fetchcache); names are matched the same way in both
     (internal/modelname), now also a dated name under its vendor.
+  - ringil: the providers are one ordered list (providers: [{name, kind,
+    base, key, voice, models: [{id, caps, only_chosen}]}]): for each
+    capability the first provider with a model for it answers, the others
+    stand in; in a provider, its models in order. Capabilities said win,
+    else the catalog's (built-in rules, the saved model list). models:,
+    the providers map, key_env, transcribe:, speech:, embed_model:,
+    images:, the embedder's model and the profiles' images and
+    embed_model are gone, and --models, --embed-model and RINGIL_EMBED_MODEL,
+    RINGIL_IMAGES, RINGIL_TRANSCRIBE_*, RINGIL_SPEECH_* with them (said
+    when set). A file of that form is moved when read (start, setup, a
+    reload), a backup kept and each move said; each role keeps the models
+    that answered and embedded for it. A profile listing models uses those
+    for everything, voice and memory too. kind: ollama is an Ollama server
+    of one's own. The app's settings API answers as before on top of it.
 
 SECURITY
   - ringil: every path from outside goes through pathsec: instructions,
@@ -517,3 +531,9 @@ SECURITY
     addresses are checked (HTTPS, or HTTP to a loopback address). Fuzz
     targets for every list, the rules and the saved copies; a copy dated
     in the future is downloaded again.
+  - ringil: moving a file of the earlier form never writes one others can
+    write, never sends a chat or memories to another host than before
+    (Ollama's embedder at another address is a provider of its own), and
+    takes no provider from the environment under a secrets store. A model
+    said to embed or speak is at an OpenAI-compatible provider, and a
+    provider holds a model once. A fuzz target for the move.

@@ -27,25 +27,28 @@ type setup struct {
 	ctx context.Context
 	p   orpheus.Prompter
 
-	path       string // ringil.yaml
-	secrets    secretsConfig
-	base       secrets.Map // what opens the store (a passphrase, a token), for this setup only
-	keys       secrets.Store
-	provider   providerChoice
-	endpoint   endpoint // the chosen provider, resolved
-	custom     bool     // a server of one's own: written to the providers section
-	allowHTTP  bool     // plain http to another host, which the user allowed
-	key        string   // the model's key, to list the models and try one
-	model      string
-	prompt     string
-	memory     memoryStore
-	embedModel string         // at the chat model's server (embed_model)
-	embedder   embedderConfig // at Ollama
-	owners     []string
-	composio   bool             // Composio's key was kept
-	dropOAuth  string           // server whose OAuth token is dropped once ringil.yaml writes
-	session    *chatgpt.Session // the ChatGPT sign-in, for that provider
-	saved      []string         // the keys kept in the store
+	path        string // ringil.yaml
+	secrets     secretsConfig
+	base        secrets.Map // what opens the store (a passphrase, a token), for this setup only
+	keys        secrets.Store
+	provider    providerChoice
+	endpoint    endpoint // the chosen provider, resolved
+	custom      bool     // a server of one's own: written to the providers section
+	allowHTTP   bool     // plain http to another host, which the user allowed
+	key         string   // the model's key, to list the models and try one
+	model       string
+	prompt      string
+	memory      memoryStore
+	embedModel  string // at the chat model's server
+	ollamaURL   string // Ollama's own, when the embedding model is there
+	ollamaModel string
+	// ollamaInProfiles: a profile of the file talks to ollama.
+	ollamaInProfiles bool
+	owners           []string
+	composio         bool             // Composio's key was kept
+	dropOAuth        string           // server whose OAuth token is dropped once ringil.yaml writes
+	session          *chatgpt.Session // the ChatGPT sign-in, for that provider
+	saved            []string         // the keys kept in the store
 }
 
 // cmdSetup asks the questions a first start needs, in order: where the

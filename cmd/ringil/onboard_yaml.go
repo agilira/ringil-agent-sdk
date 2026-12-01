@@ -9,10 +9,10 @@ import (
 	"cmp"
 	"crypto/rand"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agilira/argus"
@@ -33,7 +33,7 @@ func (s *setup) write() error {
 	if err != nil {
 		return errors.Wrap(err, ErrUsage, s.path+" cannot be edited ("+describe(err)+"): fix it or move it away, then run setup again")
 	}
-	if err := leftovers(w); err != nil {
+	if err := s.moveEarlier(w); err != nil {
 		return err
 	}
 	if err := s.answer(w); err != nil {
@@ -52,6 +52,24 @@ func (s *setup) write() error {
 	return nil
 }
 
+// moveEarlier moves a file of an earlier form: what models replaced
+// before the providers list (23/11) the setup answers again, so those keys
+// go (the profiles' are refused); the models list's form is moved.
+func (s *setup) moveEarlier(w *argus.ConfigWriter) error {
+	e := &edit{w: w}
+	for _, k := range []string{"provider", "model", "base", "key_env"} {
+		e.set(k, nil)
+	}
+	if e.err != nil {
+		return errors.Wrap(e.err, ErrUsage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
+	}
+	notes, err := migrateFile(w, runProvider{name: s.endpoint.name}) // the provider chosen goes first
+	for _, n := range notes {
+		s.c.note(n)
+	}
+	return err
+}
+
 // answer sets the answers in w: what the setup asked, the sections it
 // merges, the bot's owners added to those there.
 func (s *setup) answer(w *argus.ConfigWriter) error {
@@ -59,46 +77,16 @@ func (s *setup) answer(w *argus.ConfigWriter) error {
 	for _, kv := range s.settings() {
 		e.set(kv.key, kv.value)
 	}
-	// The model chosen goes first; the others stay after it, in their order.
-	e.set("models", withFirst(stringsOf(w.GetValue("models")), modelRef{s.endpoint.name, s.model}.String()))
+	// The provider chosen goes first, its model first in it; the others
+	// stay after it, in their order.
+	s.ollamaInProfiles = profilesUse(w.GetValue("profiles"), "ollama")
+	e.set("providers", providersYAML(s.providers(providersFrom(w.GetValue("providers")))))
 	s.mergeSections(e)
 	if len(s.owners) > 0 {
 		e.set("serve.telegram.owners", union(stringsOf(w.GetValue("serve.telegram.owners")), s.owners))
 	}
 	if e.err != nil {
 		return errors.Wrap(e.err, ErrUsage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
-	}
-	return nil
-}
-
-// leftovers: base or key_env still in a profile or an audio model, which
-// the setup does not ask about (audit 23/11: it said "set up" and the next
-// run refused the file). The top level's it replaces.
-func leftovers(w *argus.ConfigWriter) error {
-	profiles, _ := w.GetValue("profiles").(map[string]interface{})
-	for _, name := range slices.Sorted(maps.Keys(profiles)) {
-		if p, ok := profiles[name].(map[string]interface{}); ok {
-			if err := profileLeftovers(name, p); err != nil {
-				return err
-			}
-		}
-	}
-	for _, where := range []string{"transcribe", "speech"} {
-		if w.GetValue(where+".base") != nil || w.GetValue(where+".key_env") != nil {
-			return errGone(where + ": ")
-		}
-	}
-	return nil
-}
-
-// profileLeftovers: a profile's settings of before named providers or
-// the models list.
-func profileLeftovers(name string, p map[string]interface{}) error {
-	switch {
-	case p["base"] != nil || p["key_env"] != nil:
-		return errGone("profiles." + name + ": ")
-	case p["model"] != nil || p["provider"] != nil:
-		return errModelsGone("profiles." + name + ": ")
 	}
 	return nil
 }
@@ -138,43 +126,97 @@ type keyValue struct {
 	value interface{} // "" removes the key
 }
 
-// settings are the answers as ringil.yaml's keys: the provider by name,
-// and in the providers section a server of one's own, or a built-in at
-// another address than its own.
+// settings are the answers that are not the providers list.
 func (s *setup) settings() []keyValue {
-	kv := []keyValue{
-		{"provider", ""}, // of before the list: models holds them now
-		{"model", ""},
-		{"base", ""}, // the endpoint is the provider's: none beside it
-		{"key_env", ""},
-		{"instructions", s.prompt},
-		{"embed_model", s.embedModel},
+	return []keyValue{{"instructions", s.prompt}}
+}
+
+// providers is list with the answers: the provider chosen first, with
+// its model first; its address and key's name when it is a server of
+// one's own, or a native at another address (a native at its own has
+// none: an entry of the file that sent its key elsewhere goes, audit
+// 23/11); the embedding model chosen, at the chat model's server or at
+// Ollama's.
+func (s *setup) providers(list []providerEntry) []providerEntry {
+	i := slices.IndexFunc(list, func(p providerEntry) bool { return p.Name == s.endpoint.name })
+	var p providerEntry
+	if i >= 0 {
+		p, list = list[i], slices.Delete(list, i, i+1)
 	}
-	if !s.custom && s.endpoint.base == builtinProviders[s.endpoint.name].Base {
-		// A built-in at its own address: an entry of the file that sent its
-		// key elsewhere goes (audit 23/11: the key checked here went there).
-		return append(kv, keyValue{"providers." + s.endpoint.name, ""})
+	p.Name, p.Kind, p.Base, p.Key = s.endpoint.name, "", "", ""
+	if n, isNative := native(s.endpoint.name); !isNative || s.custom || s.endpoint.base != n.Base {
+		p.Base, p.Key = s.endpoint.base, s.endpoint.keyName
+		if !isNative {
+			p.Kind = s.endpoint.kind
+		}
 	}
-	entry := map[string]interface{}{"base": s.endpoint.base}
-	if s.endpoint.keyName != "" {
-		entry["key_env"] = s.endpoint.keyName
+	p.Models = withFirstModel(p.Models, modelEntry{ID: s.model})
+	list = append([]providerEntry{p}, list...)
+	if s.embedModel != "" {
+		list[0].Models = withModel(list[0].Models, modelEntry{ID: s.embedModel, Caps: []string{"embed"}})
 	}
-	return append(kv, keyValue{"providers." + s.endpoint.name, entry})
+	if s.ollamaModel != "" {
+		list = withOllamaEmbedder(list, s.ollamaURL, s.ollamaModel, s.ollamaInProfiles)
+	}
+	return list
+}
+
+// withFirstModel is models with e first (its entry kept when there).
+func withFirstModel(models []modelEntry, e modelEntry) []modelEntry {
+	if j := slices.IndexFunc(models, func(m modelEntry) bool { return m.ID == e.ID }); j >= 0 {
+		e = models[j]
+		models = slices.Delete(slices.Clone(models), j, j+1)
+	}
+	return append([]modelEntry{e}, models...)
+}
+
+// withModel is models with e, replacing the entry of the same model.
+func withModel(models []modelEntry, e modelEntry) []modelEntry {
+	if j := slices.IndexFunc(models, func(m modelEntry) bool { return m.ID == e.ID }); j >= 0 {
+		models = slices.Clone(models)
+		models[j] = e
+		return models
+	}
+	return append(models, e)
+}
+
+// withOllamaEmbedder is list with Ollama's model that embeds, at url: at
+// the provider ollama, or at one of its own when something else talks to
+// ollama at another address (its models, its address, a profile: each
+// keeps its host).
+func withOllamaEmbedder(list []providerEntry, url, model string, inProfiles bool) []providerEntry {
+	base, ok := ollamaAddress(url)
+	if !ok {
+		base = strings.TrimRight(url, "/") + "/v1" // checked as asked: not reached
+	}
+	i := slices.IndexFunc(list, func(p providerEntry) bool { return p.Name == "ollama" })
+	if i < 0 {
+		list, i = append(list, providerEntry{Name: "ollama"}), len(list)
+	}
+	inUse := len(list[i].Models) > 0 || list[i].Base != "" || inProfiles
+	if chat := cmp.Or(list[i].Base, ollamaBase); inUse && chat != base {
+		j := slices.IndexFunc(list, func(p providerEntry) bool { return p.Name == "ollama-embed" })
+		if j < 0 {
+			list, j = append(list, providerEntry{Name: "ollama-embed"}), len(list)
+		}
+		list[j].Kind, list[j].Base = providerOllama, base
+		list[j].Models = withModel(list[j].Models, modelEntry{ID: model, Caps: []string{"embed"}})
+		return list
+	}
+	if base != ollamaBase {
+		list[i].Base = base
+	}
+	list[i].Models = withModel(list[i].Models, modelEntry{ID: model, Caps: []string{"embed"}})
+	return list
 }
 
 // mergeSections sets, in the sections the setup asks about, what it was
 // told, field by field: what else they hold stays (Mem0's headers, a
 // collection prefix, Vault's mount, a keyring service; audit 22/11: they
-// were replaced whole). An answer of no embedder at Ollama removes that
-// section: it would win over the answer.
+// were replaced whole).
 func (s *setup) mergeSections(e *edit) {
 	s.memorySection(e)
 	s.secretsSection(e)
-	if s.embedder.Kind == "" {
-		e.set("embedder", nil)
-	} else {
-		e.merge("embedder", "kind", s.embedder.Kind, "url", s.embedder.URL, "model", s.embedder.Model)
-	}
 	if s.composio {
 		s.composioSection(e)
 	}

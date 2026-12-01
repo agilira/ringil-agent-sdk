@@ -41,6 +41,9 @@ import (
 type settings struct {
 	path    string // "" without a user config directory: no file
 	current atomic.Pointer[config]
+	// earlier: the file was edited into the earlier form; the loop moves
+	// it (migrate.go) and reads it again.
+	earlier atomic.Bool
 	started *config // as read at the start: what serve set up once
 	// noApprovals is the owners' chats' no_approvals for a file: the
 	// flag's, when given; instructions the --instructions file, made
@@ -152,7 +155,12 @@ func (c *cli) loadSettings(ctx *orpheus.Context) error {
 		if _, err := readPrivate(path); err != nil {
 			return errors.Wrap(err, ErrUsage, "cannot read the configuration in "+path)
 		}
+		c.runProvider = c.runProviderOf(ctx)
+		if err := c.migrateConfig(path, c.runProvider); err != nil {
+			return err
+		}
 	}
+	c.sayGoneVariables(ctx)
 	s, err := c.newSettings(ctx, path)
 	if err != nil {
 		return err
@@ -300,9 +308,7 @@ func (s *settings) setupOf(c *cli, paths []string, quiet bool) (*argus.SetupBuil
 		DocumentLimits(agent.MaxInstructions+1, 32<<20, 2000)
 	if !quiet {
 		b = b.OnReload(func(*argus.Settings, argus.Change) { s.signal() }).
-			OnError(func(err error) {
-				c.note(cmp.Or(s.path, "the configuration") + " not applied, the last good one stays: " + err.Error())
-			})
+			OnError(func(err error) { s.reloadFailed(c, err) })
 	}
 	if s.path != "" {
 		b = b.FileIfPresent(s.path)
@@ -376,6 +382,18 @@ func (s *settings) root() *settings {
 		return s.origin
 	}
 	return s
+}
+
+// reloadFailed: the watcher could not read the file. One of the earlier
+// form is moved by the loop (migrate.go); else it is said, and the last
+// good one stays.
+func (s *settings) reloadFailed(c *cli, err error) {
+	if s.path != "" && earlierForm(s.path) {
+		s.root().earlier.Store(true)
+		s.signal()
+		return
+	}
+	c.note(cmp.Or(s.path, "the configuration") + " not applied, the last good one stays: " + err.Error())
 }
 
 // signal wakes the loop: Argus published a revision.
@@ -486,6 +504,14 @@ func (s *settings) onDisk(c *cli) (*config, error) {
 // files (one removed would fail its every reload) or, with reopen, when
 // its read failed: argus does not retry a reload that failed.
 func (s *settings) take(c *cli, reopen bool) error {
+	if s.path != "" {
+		// A file edited by hand into the earlier form is moved, as at
+		// the start; the watcher then sees the moved one.
+		if err := c.migrateConfig(s.path, c.runProvider); err != nil {
+			s.refuse(c, err)
+			return err
+		}
+	}
 	f, err := s.onDisk(c)
 	if err == nil && (reopen || !slices.Equal(s.watching.paths, s.pathsOf(f))) {
 		err = s.move(c, f)
@@ -507,6 +533,10 @@ func (s *settings) take(c *cli, reopen bool) error {
 // can show a revision already passed (one settle put in force before it
 // saw the write) or one caught half-written, and is not gone back to.
 func (s *settings) step(c *cli) {
+	if s.earlier.Swap(false) {
+		_ = s.take(c, true) // moved and read again; refused, it is told
+		return
+	}
 	next, err := s.read(s.watching)
 	if err == nil && next.digest == s.applied {
 		s.told = "" // the file is the one in force: a refusal again is told again

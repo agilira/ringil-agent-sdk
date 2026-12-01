@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/dirs"
@@ -197,65 +198,39 @@ func (c *cli) inboxDir() (string, error) {
 	return dir, nil
 }
 
-// transcriber hears voice messages with RINGIL_TRANSCRIBE_MODEL; nil
-// without one. Its endpoint and key: see audioConfig.
+// transcriber hears voice messages with the run's first model that
+// transcribes, at an OpenAI-compatible provider; nil without one.
 func (c *cli) transcriber(ctx *orpheus.Context, res secrets.Resolver) (agent.Transcriber, error) {
-	cfg, err := c.audioConfig(ctx, res, "RINGIL_TRANSCRIBE", c.conf().Transcribe)
-	if err != nil || cfg.Model == "" {
-		return nil, err
+	cfg, _, ok := c.audioConfig(ctx, res, catalog.Transcribe)
+	if !ok {
+		return nil, nil
 	}
 	return openai.NewTranscriber(cfg)
 }
 
-// synthesizer speaks answers with RINGIL_SPEECH_MODEL in the voice
-// RINGIL_SPEECH_VOICE; nil without a model.
+// synthesizer speaks answers with the run's first model that speaks, in
+// its provider's voice; nil without one.
 func (c *cli) synthesizer(ctx *orpheus.Context, res secrets.Resolver) (agent.Synthesizer, error) {
-	file := c.conf().Speech
-	cfg, err := c.audioConfig(ctx, res, "RINGIL_SPEECH", file)
-	if err != nil || cfg.Model == "" {
-		return nil, err
+	cfg, p, ok := c.audioConfig(ctx, res, catalog.Speech)
+	if !ok {
+		return nil, nil
 	}
-	voice, err := envOr(ctx, res, "RINGIL_SPEECH_VOICE", file.Voice)
-	if err != nil {
-		return nil, err
-	}
-	return openai.NewSynthesizer(cfg, voice)
+	return openai.NewSynthesizer(cfg, p.Voice)
 }
 
-// envOr is the variable name in the environment (or --env-file), else
-// the file's value.
-func envOr(ctx *orpheus.Context, res secrets.Resolver, name, file string) (string, error) {
-	v, found, err := secrets.Lookup(ctx.Context(), settingsOf(res), name)
-	if err != nil || found {
-		return v, err
+// audioConfig is the run's first model with capability cap that ringil
+// can reach with an OpenAI-compatible API (the role's own, for a role
+// that lists them), with its provider's key and no other.
+func (c *cli) audioConfig(ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) (openai.Config, providerEntry, bool) {
+	for _, m := range c.capModels(cap) {
+		ep, err := c.conf().endpointNamed(m.provider)
+		if err != nil || ep.kind != providerOpenAI {
+			continue
+		}
+		p, _ := c.conf().entry(m.provider)
+		return openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}, p, true
 	}
-	return file, nil
-}
-
-// audioConfig is an audio model's endpoint: <prefix>_MODEL (or the file's
-// model) at <prefix>_PROVIDER (or the file's provider), else at the main
-// model's provider, with that provider's key and no other. No model, no
-// config.
-func (c *cli) audioConfig(ctx *orpheus.Context, res secrets.Resolver, prefix string, file audioConfig) (openai.Config, error) {
-	model, err := envOr(ctx, res, prefix+"_MODEL", file.Model)
-	if err != nil || model == "" {
-		return openai.Config{}, err
-	}
-	name, err := c.providerSetting(ctx, res, "", prefix+"_PROVIDER", file.Provider)
-	if err == nil && name == "" {
-		name, err = c.mainProviderName(ctx, res)
-	}
-	if err != nil {
-		return openai.Config{}, err
-	}
-	ep, err := c.conf().endpointNamed(name)
-	if err == nil && ep.kind != providerOpenAI {
-		err = errors.New(ErrUsage, prefix+"_MODEL: "+name+" has no audio models; give an OpenAI-compatible provider ("+prefix+"_PROVIDER)")
-	}
-	if err != nil {
-		return openai.Config{}, err
-	}
-	return openai.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}, nil
+	return openai.Config{}, providerEntry{}, false
 }
 
 // inboxOf is the documents directory of a conversation's chat, when it

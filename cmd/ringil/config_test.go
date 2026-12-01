@@ -235,7 +235,7 @@ func TestConfigReloads(t *testing.T) {
 		}
 		rewrite("models: [openai:two]\nprofiles:\n  w: {models: [openai:b]}\n")
 		waitFor(t, func() bool {
-			return fileModel(h.c.conf()) == "two" && fileModel(&config{Models: h.c.conf().Profiles["w"].Models}) == "b"
+			return fileModel(h.c.conf()) == "two" && fileModel(&config{Providers: providersOf(h.c.conf().Profiles["w"].Models...)}) == "b"
 		})
 
 		for _, bad := range []string{"models: [openai:three]\nmodle: x\n", "models: [openai:three]\ninstructions: missing.md\n"} {
@@ -278,11 +278,11 @@ func TestServedRoleIsReadAtEachRun(t *testing.T) {
 	h := newHarness(t, "")
 	h.c.settings = &settings{}
 	h.c.settings.current.Store(&config{Profiles: map[string]profile{"w": {Models: []string{"openai:a"}}}})
-	if r, err := h.c.servedRole("w"); err != nil || fileModel(&config{Models: r.Models}) != "a" {
+	if r, err := h.c.servedRole("w"); err != nil || fileModel(&config{Providers: providersOf(r.Models...)}) != "a" {
 		t.Fatalf("%+v %v", r, err)
 	}
 	h.c.settings.current.Store(&config{Profiles: map[string]profile{"w": {Models: []string{"openai:b"}}}})
-	if r, err := h.c.servedRole("w"); err != nil || fileModel(&config{Models: r.Models}) != "b" {
+	if r, err := h.c.servedRole("w"); err != nil || fileModel(&config{Providers: providersOf(r.Models...)}) != "b" {
 		t.Fatalf("the edit did not reach the run: %+v %v", r, err)
 	}
 	h.c.settings.current.Store(&config{})
@@ -295,11 +295,11 @@ func TestServedRoleIsReadAtEachRun(t *testing.T) {
 }
 
 func TestWhatNeedsARestart(t *testing.T) {
-	old := &config{Profiles: map[string]profile{"w": {}}, Serve: serveConfig{Listen: "a"}, Models: []string{"openai:a"}}
-	if got := restartFor(old, &config{Profiles: map[string]profile{"w": {Models: []string{"openai:x"}}}, Serve: serveConfig{Listen: "a"}, Models: []string{"openai:m"}}); got != "" {
+	old := &config{Profiles: map[string]profile{"w": {}}, Serve: serveConfig{Listen: "a"}, Providers: providersOf("openai:a")}
+	if got := restartFor(old, &config{Profiles: map[string]profile{"w": {Models: []string{"openai:x"}}}, Serve: serveConfig{Listen: "a"}, Providers: providersOf("openai:a")}); got != "" {
 		t.Errorf("an edit applied at once was told to need a restart: %q", got)
 	}
-	people := &config{Profiles: map[string]profile{"w": {}}, Models: []string{"openai:a"}, Serve: serveConfig{Listen: "a", MemberProfile: "w", Telegram: telegramConfig{Owners: []string{"1"}, Members: []string{"2"}}}}
+	people := &config{Profiles: map[string]profile{"w": {}}, Providers: providersOf("openai:a"), Serve: serveConfig{Listen: "a", MemberProfile: "w", Telegram: telegramConfig{Owners: []string{"1"}, Members: []string{"2"}}}}
 	if got := restartFor(old, people); got != "" {
 		t.Errorf("who the chats talk with was told to need a restart: %q", got)
 	}
@@ -523,9 +523,9 @@ func TestNoAudit(t *testing.T) {
 // A run of serve reads one revision from start to end.
 func TestARunIsPinnedToARevision(t *testing.T) {
 	s := &settings{}
-	s.current.Store(&config{Models: []string{"openai:a"}, digest: "1"})
+	s.current.Store(&config{Providers: providersOf("openai:a"), digest: "1"})
 	p := s.pinned()
-	s.current.Store(&config{Models: []string{"openai:b"}, digest: "2"})
+	s.current.Store(&config{Providers: providersOf("openai:b"), digest: "2"})
 	if fileModel(p.get()) != "a" {
 		t.Error("a pinned run saw the next revision")
 	}
@@ -537,7 +537,7 @@ func TestPatternsAreNotInstructionsPaths(t *testing.T) {
 			t.Errorf("accepted %+v", f)
 		}
 	}
-	if err := (&config{Speech: audioConfig{Provider: "anthropic"}}).Validate(); err == nil {
+	if err := (&config{Providers: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "t", Caps: []string{"speech"}}}}}}).Validate(); err == nil {
 		t.Error("speech at a provider without audio models")
 	}
 }
@@ -691,7 +691,7 @@ func TestChromaNeedsAnEmbedder(t *testing.T) {
 	h := newHarness(t, "")
 	writeConfig(t, h.dir, "memory_store:\n  kind: chroma\n  url: http://127.0.0.1:1\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-		if _, err := h.c.memory(ctx); err == nil || !strings.Contains(err.Error(), "embed_model") {
+		if _, err := h.c.memory(ctx); err == nil || !strings.Contains(err.Error(), "caps: [embed]") {
 			t.Errorf("chroma without an embedder: %v", err)
 		}
 		return nil
@@ -711,7 +711,7 @@ func (e fakeEmbedder) Embed(_ context.Context, texts []string) ([][]float32, err
 }
 
 func TestOllamaEmbedder(t *testing.T) {
-	for _, e := range []embedderConfig{{Kind: "cohere"}, {Kind: "ollama"}, {Kind: "ollama", Model: "m", Dimensions: -1}} {
+	for _, e := range []embedderConfig{{Dimensions: -1}} {
 		if err := (&config{Embedder: e}).Validate(); err == nil {
 			t.Errorf("accepted %+v", e)
 		}
@@ -802,14 +802,15 @@ func TestEndpointEmbedderReadsInputTypeFromResolver(t *testing.T) {
 	h := newHarness(t, "")
 	env(h, map[string]string{})
 	h.c.settings = &settings{}
-	h.c.settings.current.Store(&config{Models: []string{"openai:m"}})
+	h.c.settings.current.Store(&config{Providers: providersOf("openai:m")})
 	var gotCfg openai.Config
 	h.c.newEmbedder = func(cfg openai.Config) (agent.Embedder, error) {
 		gotCfg = cfg
 		return nil, nil
 	}
 	app := orpheus.New("ringil").AddCommand(orpheus.NewCommand("run", "r").SetHandler(func(ctx *orpheus.Context) error {
-		_, err := h.c.endpointEmbedder(ctx, secrets.Map{"RINGIL_EMBED_INPUT_TYPE": "1"}, "embed")
+		ep, _ := h.c.conf().endpointNamed("openai")
+		_, err := h.c.endpointEmbedder(ctx, secrets.Map{"RINGIL_EMBED_INPUT_TYPE": "1"}, ep, "embed")
 		return err
 	}))
 	if err := app.Run([]string{"run"}); err != nil {

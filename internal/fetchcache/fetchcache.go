@@ -79,6 +79,16 @@ func (c *Cache) Load(ctx context.Context, check func([]byte) error) ([]byte, err
 	return body, c.write(saved{Fetched: c.now(), Source: c.URL, Body: body})
 }
 
+// Saved is the saved copy whatever its age, never a download: for those
+// who must not wait on the network (a configuration being read).
+func (c *Cache) Saved(check func([]byte) error) ([]byte, error) {
+	s, err := c.read(check)
+	if err != nil {
+		return nil, err
+	}
+	return s.Body, nil
+}
+
 // Fetch downloads the document, without the file.
 func (c *Cache) Fetch(ctx context.Context) ([]byte, error) {
 	if err := safehttp.CheckURL(c.URL, false); err != nil {

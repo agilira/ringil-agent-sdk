@@ -33,6 +33,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/a2a"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
@@ -322,9 +323,8 @@ func (c *cli) profilesFor(ctx *orpheus.Context, f *config) []serve.Profile {
 }
 
 // readsImages says whether the agent name's main model reads images, on
-// the settings of the moment: Anthropic's and ChatGPT's do, an
-// OpenAI-compatible one when images is set (the role's, for a role with
-// its own models). Unknown (no key, a bad setting) is no.
+// the settings of the moment (its capabilities, providers.go). No model
+// is no.
 func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
 	return func() bool {
 		r := c.forRun()
@@ -334,57 +334,19 @@ func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
 			return false
 		}
 		r.role = role
-		res, err := r.resolver(ctx)
-		if err != nil { // the keys not at hand: the model and images as the settings say
-			return r.seesImages(ctx, nil, r.imagesSet)
-		}
-		list, err := r.runModels(ctx, res)
-		if err != nil {
-			return r.seesImages(ctx, nil, r.imagesSet)
-		}
-		return r.seesImages(ctx, list, func() bool { return r.images(ctx.Context(), res) })
+		return r.seesImages(ctx)
 	}
 }
 
-// listedModels are the models as the settings list them: the role's,
-// else --models or the main ones.
-func (c *cli) listedModels(ctx *orpheus.Context) []string {
-	switch {
-	case c.role != nil && len(c.role.Models) > 0:
-		return c.role.Models
-	case ctx.GlobalFlagChanged("models"):
-		return splitList(ctx.GetGlobalFlagString("models"))
+// seesImages: the run's main model reads images.
+func (c *cli) seesImages(ctx *orpheus.Context) bool {
+	var list []modelRef
+	if res, err := c.resolver(ctx); err == nil {
+		list, _ = c.runModels(ctx, res)
+	} else {
+		list = c.capModels(catalog.Text)
 	}
-	return c.conf().Models
-}
-
-// imagesSet is images as the settings say it (the role's, for a role with
-// its own models), without the environment's RINGIL_IMAGES.
-func (c *cli) imagesSet() bool {
-	if _, ok := c.roleModel(); ok {
-		return c.role.Images
-	}
-	return c.conf().Images
-}
-
-// seesImages: list's first model reads images: Anthropic's and ChatGPT's
-// do; another when images (asked of opted). With no list, the first of
-// the settings' (the role's, else --models or the main one's).
-func (c *cli) seesImages(ctx *orpheus.Context, list []modelRef, opted func() bool) bool {
-	if len(list) == 0 {
-		list, _ = parseModels(c.listedModels(ctx))
-	}
-	if len(list) == 0 {
-		return false
-	}
-	ep, err := c.conf().endpointNamed(list[0].provider)
-	switch {
-	case err != nil:
-		return false
-	case ep.kind == providerAnthropic || ep.kind == providerChatGPT:
-		return true
-	}
-	return opted != nil && opted()
+	return len(list) > 0 && c.capsOf(list[0]).Has(catalog.Images)
 }
 
 // serveProfiles gives serve the agents of a revision just applied: a new
@@ -462,7 +424,7 @@ func (c *cli) forRun() *cli {
 		newProvider: c.newProvider, newAnthropic: c.newAnthropic, turnContext: c.turnContext, configDir: c.configDir, dataDir: c.dataDir, newEmbedder: c.newEmbedder,
 		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
-		signIns: c.signIns, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
+		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
 		traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife,
 		keepLock: c.keepLock, learned: &learnedRules{}, labels: c.labels} // a run's own answers: an "always" lasts in ringil.yaml, revoked by editing it
 }

@@ -104,7 +104,7 @@ func (s *setup) chooseEmbedder() error {
 		return err
 	}
 	model, err := s.ask("The embedding model (pulled with `ollama pull`)", "qwen3-embedding:0.6b", nonEmpty("a model name"))
-	s.embedder = embedderConfig{Kind: "ollama", URL: url, Model: model}
+	s.ollamaURL, s.ollamaModel = url, model
 	return err
 }
 
@@ -140,7 +140,7 @@ func (s *setup) sameServerEmbedder() error {
 // (by meaning: offered when an embedding model was chosen).
 func (s *setup) chooseMemory() error {
 	options := []string{"on this machine (SQLite: nothing to install)", "a Mem0 server"}
-	if s.embedModel != "" || s.embedder.Kind != "" {
+	if s.embedModel != "" || s.ollamaModel != "" {
 		options = append(options, "a Chroma server")
 	}
 	i, err := s.choose("Where should ringil keep what it remembers?", options)

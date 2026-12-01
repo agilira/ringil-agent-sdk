@@ -50,6 +50,9 @@ func TestSources(t *testing.T) {
 	if err != nil || len(r.Providers) == 0 {
 		t.Fatalf("%v %v", r, err)
 	}
+	if len(s.SavedOpenRouter()) == 0 {
+		t.Fatal("the saved list is not read")
+	}
 	// Down, with copies: the copies, no error (they are fresh).
 	down.Store(true)
 	if m, err := s.OpenRouter(ctx); err != nil || len(m) == 0 {
@@ -64,6 +67,9 @@ func TestSourcesOffline(t *testing.T) {
 	s := serve(t, down)
 	if m, err := s.OpenRouter(context.Background()); m != nil || err == nil {
 		t.Fatalf("%v %v", m, err)
+	}
+	if s.SavedOpenRouter() != nil {
+		t.Fatal("a list from nowhere")
 	}
 	r, err := s.Rules(context.Background())
 	if err == nil || r == nil || len(r.Providers) != len(BuiltIn().Providers) {

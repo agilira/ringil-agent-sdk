@@ -13,15 +13,15 @@ import (
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
-// modelRef is one entry of models: "provider:model", the provider by name
-// (a built-in one or one of providers:), the model as that provider names
-// it ("ollama:qwen3:8b", "openrouter:anthropic/claude-sonnet-5.5"). The
-// list is what the app shows: a connection and a model a row, the first
-// the main one, the others answering in order when it does not.
+// modelRef is a model of a provider: "provider:model", the provider by
+// name (a native one or one of providers:), the model as that provider
+// names it ("ollama:qwen3:8b", "openrouter:anthropic/claude-sonnet-5.5").
+// Profiles list their models so; the providers section by provider.
 type modelRef struct{ provider, model string }
 
 func (m modelRef) String() string { return m.provider + ":" + m.model }
@@ -56,14 +56,15 @@ func (f *config) checkModels(where string, entries []string) error {
 		if _, err := f.endpointNamed(m.provider); err != nil {
 			return errors.New(ErrUsage, where+"models "+m.String()+": "+err.Error())
 		}
+		if err := checkModelID(m.model); err != nil {
+			return errors.New(ErrUsage, where+err.Error())
+		}
 	}
 	return nil
 }
 
+// checkAllModels: the profiles' models.
 func (f *config) checkAllModels() error {
-	if err := f.checkModels("", f.Models); err != nil {
-		return err
-	}
 	for _, name := range names(f.Profiles) {
 		if err := f.checkModels("profile "+name+": ", f.Profiles[name].Models); err != nil {
 			return err
@@ -71,6 +72,98 @@ func (f *config) checkAllModels() error {
 	}
 	return nil
 }
+
+// listed are the providers section's models for Automatic: by provider
+// in order, and in each in its order, but those kept for the profiles
+// that choose them.
+func (f *config) listed() []modelRef {
+	var out []modelRef
+	for _, p := range f.Providers {
+		for _, m := range p.Models {
+			if !m.OnlyChosen {
+				out = append(out, modelRef{p.Name, m.ID})
+			}
+		}
+	}
+	return out
+}
+
+// capsOf is what m can do: its caps in the providers section when said,
+// else the catalog's (its built-in rules and the saved model list mod,
+// never the network), with images for Anthropic's and ChatGPT's models,
+// which all read them; text when nothing is known.
+func (f *config) capsOf(mod catalog.Modalities, m modelRef) catalog.Set {
+	if p, ok := f.entry(m.provider); ok {
+		for _, e := range p.Models {
+			if e.ID == m.model && len(e.Caps) > 0 {
+				return capsSet(e.Caps)
+			}
+		}
+	}
+	caps := catalog.Resolve(m.provider, []catalog.Listed{{ID: m.model}}, mod, natives)[0].Caps
+	if ep, err := f.endpointNamed(m.provider); err == nil && (ep.kind == providerAnthropic || ep.kind == providerChatGPT) {
+		caps |= catalog.SetOf(catalog.Text, catalog.Images)
+	}
+	if caps == 0 {
+		caps = catalog.SetOf(catalog.Text)
+	}
+	return caps
+}
+
+func capsSet(names []string) catalog.Set {
+	var s catalog.Set
+	for _, n := range names {
+		if c, ok := catalog.ParseCapability(n); ok {
+			s |= catalog.SetOf(c)
+		}
+	}
+	return s
+}
+
+// withCap are the models of list that have c, in order.
+func (f *config) withCap(mod catalog.Modalities, list []modelRef, c catalog.Capability) []modelRef {
+	var out []modelRef
+	for _, m := range list {
+		if f.capsOf(mod, m).Has(c) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// textModels are the providers section's models that write text, as
+// provider:model, in order: the main agent's, as the app shows them.
+func (f *config) textModels(mod catalog.Modalities) []string {
+	var out []string
+	for _, m := range f.withCap(mod, f.listed(), catalog.Text) {
+		out = append(out, m.String())
+	}
+	return out
+}
+
+// roleModels are the role's own models, when it lists them: it uses
+// those and no other, for every capability (audit 25/11: a profile kept
+// on Ollama reached the flag's provider).
+func (c *cli) roleModels() ([]modelRef, bool) {
+	if c.role == nil || len(c.role.Models) == 0 {
+		return nil, false
+	}
+	list, err := parseModels(c.role.Models)
+	return list, err == nil
+}
+
+// capModels are the run's models that have capability cap, in order: the
+// role's own when it lists them, else the providers section's.
+func (c *cli) capModels(cap catalog.Capability) []modelRef {
+	list, own := c.roleModels()
+	if !own {
+		list = c.conf().listed()
+	}
+	return c.conf().withCap(c.caps.get(c), list, cap)
+}
+
+// capsOf is what m can do, with the saved model list.
+func (c *cli) capsOf(m modelRef) catalog.Set { return c.conf().capsOf(c.caps.get(c), m) }
 
 // mainProviderName is the main model's provider, whatever the role.
 func (c *cli) mainProviderName(ctx *orpheus.Context, res secrets.Resolver) (string, error) {
@@ -81,37 +174,25 @@ func (c *cli) mainProviderName(ctx *orpheus.Context, res secrets.Resolver) (stri
 	return list[0].provider, nil
 }
 
-// first is the main model of a list, if any.
-func first(entries []string) (modelRef, bool) {
-	if len(entries) == 0 {
-		return modelRef{}, false
-	}
-	m, err := parseModel(entries[0])
-	return m, err == nil
-}
-
-// runModels is the run's list. A role with its own models uses them
-// alone: its conversations go to no model it does not name (audit 25/11:
-// a profile kept on Ollama reached the flag's provider). Else --models or
-// ringil.yaml's models, with --provider and --model (or RINGIL_PROVIDER,
-// RINGIL_MODEL) choosing the main one: it goes first, the list after it.
+// runModels is the run's list of models that write text. A role with its
+// own models uses them alone. Else the providers section's, with
+// --provider and --model (or RINGIL_PROVIDER, RINGIL_MODEL) choosing the
+// main one: it goes first, the list after it.
 func (c *cli) runModels(ctx *orpheus.Context, res secrets.Resolver) ([]modelRef, error) {
-	if c.role != nil && len(c.role.Models) > 0 {
-		return parseModels(c.role.Models)
+	if _, own := c.roleModels(); own {
+		list := c.capModels(catalog.Text)
+		if len(list) == 0 {
+			return nil, errors.New(ErrUsage, "none of the profile's models writes text: give it one, or caps: [text] to one of them")
+		}
+		return list, nil
 	}
 	return c.mainModels(ctx, res)
 }
 
-// mainModels is the list of the main role, whatever the run's role.
+// mainModels is the main role's list of models that write text.
 func (c *cli) mainModels(ctx *orpheus.Context, res secrets.Resolver) ([]modelRef, error) {
-	entries := c.conf().Models
-	if ctx.GlobalFlagChanged("models") {
-		entries = splitList(ctx.GetGlobalFlagString("models"))
-	}
-	list, err := parseModels(entries)
-	if err != nil {
-		return nil, err
-	}
+	f := c.conf()
+	list := f.withCap(c.caps.get(c), f.listed(), catalog.Text)
 	main, err := c.mainModel(ctx, res, list)
 	if err != nil {
 		return nil, err
@@ -155,11 +236,11 @@ func choose(prov, model string, top modelRef) (modelRef, error) {
 	}
 	switch {
 	case prov == "" && model == "":
-		return modelRef{}, errors.New(ErrUsage, "no model: set models in ringil.yaml (ringil setup), or --provider and --model")
+		return modelRef{}, errors.New(ErrUsage, "no model: add a provider and its models to ringil.yaml (ringil setup), or --provider and --model")
 	case prov == "":
-		return modelRef{}, errors.New(ErrUsage, "no provider for "+model+": set models in ringil.yaml (ringil setup), or --provider")
+		return modelRef{}, errors.New(ErrUsage, "no provider for "+model+": add one to ringil.yaml (ringil setup), or --provider")
 	case model == "":
-		return modelRef{}, errors.New(ErrUsage, "set --model, or models in ringil.yaml (ringil setup offers the list)")
+		return modelRef{}, errors.New(ErrUsage, "set --model, or the provider's models in ringil.yaml (ringil setup offers the list)")
 	}
 	return modelRef{prov, model}, nil
 }

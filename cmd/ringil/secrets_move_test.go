@@ -157,7 +157,7 @@ func TestSecretsMoveRefused(t *testing.T) {
 	if _, err := movedTo(secretsConfig{}, "vault", moveFlags{}); err == nil {
 		t.Error("Vault without its address")
 	}
-	names := (&config{Providers: map[string]providerEntry{"lan": {Base: "https://lan/v1", KeyEnv: "LAN_KEY"}}}).secretNames()
+	names := (&config{Providers: []providerEntry{{Name: "lan", Base: "https://lan/v1", Key: "LAN_KEY"}}}).secretNames()
 	for _, want := range []string{"LAN_KEY", "OPENAI_API_KEY", "RINGIL_TELEGRAM_TOKEN", chatgptLogin, chatgptLogin + "_ACCESS"} {
 		if !slices.Contains(names, want) {
 			t.Errorf("%s not among %v", want, names)

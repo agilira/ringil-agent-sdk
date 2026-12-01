@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
@@ -76,7 +77,7 @@ func chatCollection(prefix, chat string, valid func(string) bool) string {
 // a Chroma collection of its own.
 func (c *cli) chromaMemory(ctx *orpheus.Context, store memoryStore, emb agent.Embedder) (agent.Memory, error) {
 	if emb == nil {
-		return nil, errors.New(ErrUsage, "memory_store chroma finds memories by meaning: set embed_model")
+		return nil, errors.New(ErrUsage, "memory_store chroma finds memories by meaning: give a provider a model that embeds (caps: [embed])")
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
@@ -119,34 +120,36 @@ func (c *cli) memoryDir(user string) (string, bool) {
 	return filepath.Join(user, "chats", chat), true
 }
 
-// embedder is the embedder of ringil.yaml when it names one (ollama),
-// else the embedding model on the same endpoint and key as the chat model
-// (the role's, under a role with its own base), or nil when none is set.
+// embedder is the run's first model that embeds (the role's own, for a
+// role that lists them: memories go to no other provider), with that
+// provider's key; nil when none does. On Ollama it is the server's own
+// API, which takes embedder's prefixes and dimensions.
 func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
-	if e := c.conf().Embedder; e.Kind == "ollama" {
-		return ollama.NewEmbedder(ollama.Config{URL: e.URL, Model: e.Model, QueryPrefix: e.QueryPrefix,
-			DocumentPrefix: e.DocumentPrefix, Dimensions: e.Dimensions, AllowHTTP: c.flagBool(ctx, "allow-http")})
+	list := c.capModels(catalog.Embed)
+	if len(list) == 0 {
+		return nil, nil
+	}
+	m := list[0]
+	ep, err := c.conf().endpointNamed(m.provider)
+	switch {
+	case err != nil:
+		return nil, err
+	case ep.kind != providerOpenAI:
+		return nil, errors.New(ErrUsage, m.String()+": "+ep.name+" speaks "+ep.kind+", which has no embedding models here")
+	case ep.ollama:
+		e := c.conf().Embedder
+		return ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.base, "/"), "/v1"), Model: m.model,
+			QueryPrefix: e.QueryPrefix, DocumentPrefix: e.DocumentPrefix, Dimensions: e.Dimensions, AllowHTTP: c.flagBool(ctx, "allow-http")})
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
 		return nil, err
 	}
-	model, err := c.embedModel(ctx, res)
-	if err != nil || model == "" {
-		return nil, err
-	}
-	return c.endpointEmbedder(ctx, res, model)
+	return c.endpointEmbedder(ctx, res, ep, m.model)
 }
 
-// endpointEmbedder is model at the chat model's endpoint, with its key.
-func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, model string) (agent.Embedder, error) {
-	ep, err := c.runEndpoint(ctx, res)
-	switch {
-	case err != nil:
-		return nil, err
-	case ep.kind != providerOpenAI:
-		return nil, errors.New(ErrUsage, ep.name+" has no embedding models: set embedder kind ollama, or no embed_model")
-	}
+// endpointEmbedder is model at ep, with its key.
+func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {
 	inputType, hasInputType, _ := secrets.Lookup(ctx.Context(), res, "RINGIL_EMBED_INPUT_TYPE")
 	return c.newEmbedder(openai.Config{
 		BaseURL:   ep.base,

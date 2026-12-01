@@ -29,6 +29,7 @@ import (
 	"golang.org/x/term"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/delegate"
@@ -69,7 +70,13 @@ type cli struct {
 	// signIns holds the ChatGPT sign-in, made once and shared with the
 	// server's runs; chatgptIssuer, chatgptPort and chatgptBase point it
 	// elsewhere (tests).
-	signIns       *signIns
+	signIns *signIns
+	// caps reads what models can do from the saved model list, shared
+	// with the server's runs.
+	caps *savedCaps
+	// runProvider is the provider the command put first, for moving a
+	// file of the earlier form (migrate.go).
+	runProvider   runProvider
 	chatgptIssuer string
 	chatgptPort   int
 	chatgptBase   string
@@ -261,6 +268,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		newProvider:  openai.New,
 		newAnthropic: anthropic.New,
 		signIns:      &signIns{},
+		caps:         &savedCaps{},
 		imports:      &importing{},
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},
@@ -1066,7 +1074,7 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		Model:      model,
 		KeyFunc:    keyFunc(res, ep.keyName),
 		AllowHTTP:  c.flagBool(ctx, "allow-http"),
-		Images:     c.images(ctx.Context(), res),
+		Images:     c.capsOf(modelRef{ep.name, model}).Has(catalog.Images),
 		StatesCost: statesCost(ep.base),
 		Documents:  readsPDF(ep.base),
 	})
@@ -1162,7 +1170,7 @@ func (s sourced) Lookup(ctx context.Context, name string) (string, bool, error) 
 
 // keyChain resolves keys through the store first (a name in the store and
 // in the environment is an error, never a silent choice: 23/11); settingsOf gives what
-// resolves settings (the provider, the model, RINGIL_IMAGES): the
+// resolves settings (the provider, the model): the
 // environment and the --env-file alone, so a store that cannot answer
 // stops only what needs a key, and an entry in it never changes a
 // setting of ringil.yaml (audit 22/11).
