@@ -6,12 +6,11 @@
 package price
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"io"
 	"math"
 	"net/http"
-	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -21,16 +20,21 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/dirs"
-	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
-	"github.com/agilira/ringil-agent-sdk/internal/safehttp"
+	"github.com/agilira/ringil-agent-sdk/internal/fetchcache"
+	"github.com/agilira/ringil-agent-sdk/internal/modelname"
 )
 
 // ErrCatalog: the prices could not be downloaded or read.
 const ErrCatalog errors.ErrorCode = "PRICE_CATALOG"
 
-// OpenRouterURL is OpenRouter's public list of models, with their prices
-// in dollars per token. It needs no key.
-const OpenRouterURL = "https://openrouter.ai/api/v1/models"
+// OpenRouterURL is OpenRouter's public list of every kind of model, with
+// their prices in dollars per token. It needs no key. The same document,
+// in the same file (File), gives the catalog package what models can do:
+// one download for both.
+const OpenRouterURL = "https://openrouter.ai/api/v1/models?output_modalities=all"
+
+// File is the list's file in the program's state directory.
+const File = "openrouter-models.json"
 
 // maxCatalog bounds the download: the list is about 1 MB.
 const maxCatalog = 32 << 20
@@ -38,8 +42,8 @@ const maxCatalog = 32 << 20
 // Catalog keeps a downloaded price list on disk and downloads it again
 // when it is older than MaxAge.
 type Catalog struct {
-	// Path is the file; default <state>/prices.json of the program's
-	// places (dirs.Program).
+	// Path is the file; default <state>/openrouter-models.json of the
+	// program's places (dirs.Program).
 	Path string
 	// MaxAge is how long a download is used; default 24 hours.
 	MaxAge time.Duration
@@ -52,62 +56,64 @@ type Catalog struct {
 	Now func() time.Time
 }
 
-// saved is the file: the table and when it was downloaded.
-type saved struct {
-	Fetched time.Time `json:"fetched"`
-	Source  string    `json:"source"`
-	Models  Table     `json:"models"`
-}
-
 // Load returns the prices: the file while it is newer than MaxAge, else a
 // new download, saved. When the download fails and the file is there,
 // its table comes back with the error: old prices are better than none,
 // and the host says so if it wants.
 func (c *Catalog) Load(ctx context.Context) (Table, error) {
-	path, err := c.path()
+	fc, err := c.cache()
 	if err != nil {
 		return nil, err
 	}
-	old, readErr := readSaved(path)
-	if readErr == nil && c.now().Sub(old.Fetched) < c.maxAge() && old.Source == c.url() {
-		return old.Models, nil
-	}
-	t, err := c.Fetch(ctx)
-	if err != nil {
-		if readErr == nil {
-			return old.Models, err
-		}
+	body, err := fc.Load(ctx, checkList)
+	if body == nil {
 		return nil, err
 	}
-	if err := writeSaved(path, saved{Fetched: c.now(), Source: c.url(), Models: t}); err != nil {
-		return t, err
+	t, perr := Parse(body)
+	if perr != nil {
+		return nil, perr
 	}
-	return t, nil
+	return t, err
 }
 
 // Fetch downloads the list and returns its table, without the file.
 func (c *Catalog) Fetch(ctx context.Context) (Table, error) {
-	if err := safehttp.CheckURL(c.url(), false); err != nil {
-		return nil, errors.Wrap(err, ErrCatalog, "the price list must be an HTTPS address")
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(), nil)
+	body, err := c.fetcher("").Fetch(ctx)
 	if err != nil {
-		return nil, errors.Wrap(err, ErrCatalog, "bad price list address")
-	}
-	req.Header.Set("Accept", "application/json")
-	resp, err := safehttp.Client(c.Client, nil, maxCatalog, false).Do(req) // #nosec G704 -- an HTTPS address the host set, checked above
-	if err != nil {
-		return nil, errors.Wrap(err, ErrCatalog, "the price list could not be downloaded")
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New(ErrCatalog, "the price list answered "+strconv.Itoa(resp.StatusCode))
-	}
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, errors.Wrap(err, ErrCatalog, "the price list could not be read")
+		return nil, err
 	}
 	return Parse(body)
+}
+
+// checkList: the document is a price list with prices that are amounts.
+func checkList(body []byte) error {
+	t, err := Parse(body)
+	if err != nil {
+		return err
+	}
+	if !validTable(t) {
+		return errors.New(ErrCatalog, "the price list has prices that are not amounts")
+	}
+	return nil
+}
+
+func (c *Catalog) cache() (*fetchcache.Cache, error) {
+	path := c.Path
+	if path == "" {
+		d, err := dirs.Program()
+		if err != nil {
+			return nil, errors.Wrap(err, ErrCatalog, "no place for the price list")
+		}
+		path = filepath.Join(d.State, File)
+	}
+	return c.fetcher(path), nil
+}
+
+func (c *Catalog) fetcher(path string) *fetchcache.Cache {
+	return &fetchcache.Cache{
+		Path: path, URL: cmp.Or(c.URL, OpenRouterURL), MaxAge: c.MaxAge, Max: maxCatalog,
+		Code: ErrCatalog, What: "the price list", Client: c.Client, Now: c.Now,
+	}
 }
 
 // wireModel is a model of OpenRouter's list; prices are dollars per
@@ -158,8 +164,10 @@ func (t Table) add(m wireModel, shared map[string]bool) {
 	if !ok {
 		return
 	}
-	t[normal(m.ID)] = p
-	own := normal(m.ID[strings.LastIndexByte(m.ID, '/')+1:])
+	own := modelname.Normal(modelname.Own(m.ID))
+	if full := modelname.Normal(m.ID); full != own {
+		t[full] = p
+	}
 	if q, seen := t[own]; seen && !same(p, q) || shared[own] {
 		shared[own] = true
 		delete(t, own)
@@ -231,23 +239,6 @@ func perMillion(s string) (float64, bool) {
 	return v * 1e6, true
 }
 
-func readSaved(path string) (saved, error) {
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return saved{}, err
-	}
-	defer func() { _ = root.Close() }() // #nosec G104 -- read only
-	b, err := atomicfile.Read(root, filepath.Base(path), maxCatalog)
-	if err != nil {
-		return saved{}, err
-	}
-	var s saved
-	if err := json.Unmarshal(b, &s); err != nil || !validTable(s.Models) {
-		return saved{}, errors.New(ErrCatalog, "the saved price list is damaged")
-	}
-	return s, nil
-}
-
 func validTable(t Table) bool {
 	if len(t) == 0 {
 		return false
@@ -258,57 +249,4 @@ func validTable(t Table) bool {
 		}
 	}
 	return true
-}
-
-// writeSaved replaces the file atomically: a reader never sees half of it.
-func writeSaved(path string, s saved) error {
-	b, err := json.Marshal(s)
-	if err != nil {
-		return errors.Wrap(err, ErrCatalog, "the price list could not be encoded")
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return errors.Wrap(err, ErrCatalog, "the price list could not be saved")
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return errors.Wrap(err, ErrCatalog, "the price list could not be saved")
-	}
-	defer func() { _ = root.Close() }() // #nosec G104 -- Write already synced file and dir
-	if err := atomicfile.Write(root, filepath.Base(path), b); err != nil {
-		return errors.Wrap(err, ErrCatalog, "the price list could not be saved")
-	}
-	return nil
-}
-
-func (c *Catalog) path() (string, error) {
-	if c.Path != "" {
-		return c.Path, nil
-	}
-	d, err := dirs.Program()
-	if err != nil {
-		return "", errors.Wrap(err, ErrCatalog, "no place for the price list")
-	}
-	return filepath.Join(d.State, "prices.json"), nil
-}
-
-func (c *Catalog) maxAge() time.Duration {
-	if c.MaxAge > 0 {
-		return c.MaxAge
-	}
-	return 24 * time.Hour
-}
-
-func (c *Catalog) url() string {
-	if c.URL != "" {
-		return c.URL
-	}
-	return OpenRouterURL
-}
-
-func (c *Catalog) now() time.Time {
-	if c.Now != nil {
-		return c.Now()
-	}
-	return time.Now()
 }

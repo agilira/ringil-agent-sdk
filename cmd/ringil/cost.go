@@ -88,7 +88,7 @@ func (c *cli) priceList(ctx context.Context) (price.Table, error) {
 	if err != nil {
 		return nil, err
 	}
-	return (&price.Catalog{Path: filepath.Join(dir, "prices.json")}).Load(ctx)
+	return (&price.Catalog{Path: filepath.Join(dir, price.File)}).Load(ctx)
 }
 
 // priceOf is the price of model: ringil.yaml's, else the downloaded

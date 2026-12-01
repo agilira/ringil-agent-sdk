@@ -22,9 +22,9 @@ package price
 import (
 	"context"
 	"math"
-	"strings"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/modelname"
 )
 
 // Price is what a model charges, in US dollars per million tokens.
@@ -91,7 +91,7 @@ type Table map[string]Price
 // last without a date suffix ("claude-haiku-4-5-20251001"). A name it
 // does not know returns false.
 func (t Table) Lookup(model string) (Price, bool) {
-	for _, name := range candidates(model) {
+	for _, name := range modelname.Candidates(model) {
 		if p, ok := t[name]; ok {
 			return p, true
 		}
@@ -99,56 +99,15 @@ func (t Table) Lookup(model string) (Price, bool) {
 	return Price{}, false
 }
 
-func candidates(model string) []string {
-	out := []string{model, normal(model)}
-	bare := model
-	if i := strings.LastIndexByte(model, '/'); i >= 0 {
-		bare = model[i+1:]
-		out = append(out, bare, normal(bare))
-	}
-	if base, ok := strings.CutSuffix(bare, dateSuffix(bare)); ok && base != bare && base != "" {
-		out = append(out, base, normal(base))
-	}
-	return out
-}
-
-// normal is the form a catalog stores names in.
-func normal(name string) string {
-	return strings.ReplaceAll(strings.ToLower(name), ".", "-")
-}
-
-// dateSuffix returns the "-YYYYMMDD" or "-YYYY-MM-DD" at the end of name,
-// or "".
-func dateSuffix(name string) string {
-	for _, shape := range []string{"-dddddddd", "-dddd-dd-dd"} {
-		if len(name) <= len(shape) {
-			continue
-		}
-		if tail := name[len(name)-len(shape):]; matches(tail, shape) {
-			return tail
-		}
-	}
-	return ""
-}
-
-func matches(s, shape string) bool {
-	for i := range len(shape) {
-		if shape[i] == 'd' && (s[i] < '0' || s[i] > '9') || shape[i] == '-' && s[i] != '-' {
-			return false
-		}
-	}
-	return true
-}
-
 // Over returns a table with t's prices and over's in their place: the
 // host's own prices over a catalog. Keys are normalized to match Lookup.
 func (t Table) Over(over Table) Table {
 	out := make(Table, len(t)+len(over))
 	for name, p := range t {
-		out[normal(name)] = p
+		out[modelname.Normal(name)] = p
 	}
 	for name, p := range over {
-		out[normal(name)] = p
+		out[modelname.Normal(name)] = p
 	}
 	return out
 }

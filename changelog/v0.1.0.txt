@@ -445,6 +445,18 @@ FEATURES
   - ringil lives in this repository, at cmd/ringil, a module of its own
     with its history: the SDK and the CLI change in one commit, the CI
     tests both.
+  - catalog: which models a provider has and what each can do, with no
+    list of models in the code. Eleven capabilities (text, images, video,
+    PDF, web search, image, video and audio making, transcription, voice,
+    embeddings). The models come from the provider's own list (OpenAI and
+    compatible, Anthropic, Mistral, Gemini, ElevenLabs, Ollama formats),
+    with what it declares; the rest from OpenRouter's public list of every
+    kind of model; what no list says from rules by model family
+    (catalog/rules.json, downloaded from the repository, built in for when
+    there is no network). Resolve and Defaults put them together.
+  - price and catalog share one download of OpenRouter's list, in one file
+    (internal/fetchcache); names are matched the same way in both
+    (internal/modelname), now also a dated name under its vendor.
 
 SECURITY
   - ringil: every path from outside goes through pathsec: instructions,
@@ -497,3 +509,11 @@ SECURITY
     of ringil.yaml; agents differing only in case refused; header values
     only as ${NAME}, header names as HTTP tokens; a workflow's steps from
     a trigger keep its allowed tools.
+  - catalog: a downloaded rules file updates models, families and
+    preferences only; a provider's kind, addresses and key name always
+    come from the built-in copy, so a changed file cannot send a key
+    elsewhere or read another secret. Names and titles from any list are
+    refused with control or invisible formatting characters; patterns and
+    addresses are checked (HTTPS, or HTTP to a loopback address). Fuzz
+    targets for every list, the rules and the saved copies; a copy dated
+    in the future is downloaded again.

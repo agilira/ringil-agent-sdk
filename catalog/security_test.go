@@ -1,0 +1,132 @@
+// security_test.go: the catalog at its limits
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package catalog
+
+import (
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+)
+
+// FuzzParseOpenRouter: a list from the network, whatever it holds, never
+// panics and never yields a capability that does not exist.
+func FuzzParseOpenRouter(f *testing.F) {
+	if b, err := os.ReadFile("testdata/openrouter.json"); err == nil {
+		f.Add(b)
+	}
+	f.Add([]byte(`{"data":[{"id":"a/b:c"},{"id":"/","architecture":{"output_modalities":["text","text"],"input_modalities":[null]}}]}`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		m, err := ParseOpenRouter(b)
+		if err != nil {
+			return
+		}
+		for name, s := range m {
+			if s&^AllCaps != 0 || s == 0 || len(name) > maxName {
+				t.Fatalf("%q: %b", name, s)
+			}
+		}
+	})
+}
+
+// FuzzParseListing: a provider's list, in any format, never panics and
+// never yields a name that is empty, too long or holds a line break.
+func FuzzParseListing(f *testing.F) {
+	f.Add(uint8(0), []byte(`{"data":[{"id":"a","created":-9223372036854775808},{"id":"b","created":9223372036854775807}]}`))
+	f.Add(uint8(1), []byte(`{"data":[{"id":"c","capabilities":{"image_input":{"supported":true}}}]}`))
+	f.Add(uint8(3), []byte(`{"models":[{"name":"models/"}]}`))
+	f.Add(uint8(4), []byte(`[{"model_id":"x"}]`))
+	formats := []Format{FormatOpenAI, FormatAnthropic, FormatMistral, FormatGoogle, FormatElevenLabs, FormatOllama}
+	f.Fuzz(func(t *testing.T, which uint8, b []byte) {
+		list, err := ParseListing(formats[int(which)%len(formats)], b)
+		if err != nil {
+			return
+		}
+		for _, m := range list {
+			if !goodID(m.ID) || bound(m.Title) != m.Title || m.ContextWindow < 0 {
+				t.Fatalf("%+v", m)
+			}
+		}
+	})
+}
+
+// FuzzParseRules: rules from the network are valid or refused whole, and
+// resolving with valid ones never panics.
+func FuzzParseRules(f *testing.F) {
+	if b, err := os.ReadFile("rules.json"); err == nil {
+		f.Add(b, "anthropic", "claude-opus-5-5")
+	}
+	f.Add([]byte(`{"version":1,"rules":[{"match":"*","force":["text"],"drop":["text"]}]}`), "", "a/b:c")
+	f.Fuzz(func(t *testing.T, b []byte, provider, id string) {
+		r, err := ParseRules(b)
+		if err != nil {
+			return
+		}
+		for _, m := range Resolve(provider, []Listed{{ID: id, Known: AllCaps, Caps: 0xffff}}, nil, r) {
+			if m.Caps&^AllCaps != 0 {
+				t.Fatalf("%+v", m)
+			}
+		}
+	})
+}
+
+// FuzzSet: any JSON makes a set of known capabilities or an error.
+func FuzzSet(f *testing.F) {
+	f.Add([]byte(`["text","x",""]`))
+	f.Fuzz(func(t *testing.T, b []byte) {
+		var s Set
+		if json.Unmarshal(b, &s) == nil && s&^AllCaps != 0 {
+			t.Fatalf("%b", s)
+		}
+	})
+}
+
+// Names and titles from a list never carry a character that is not text.
+func TestControlCharactersRefused(t *testing.T) {
+	body := `{"data":[{"id":"a\u001b[31m"},{"id":"b\u202e"},{"id":"c\u200b"},{"id":"ok","display_name":"x\u001b]0;pwn\u0007"}]}`
+	got, err := ParseListing(FormatAnthropic, []byte(body))
+	if err != nil || len(got) != 1 || got[0].ID != "ok" || got[0].Title != "" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := ParseRules([]byte(`{"version":1,"providers":[{"name":"p","kind":"openai","title":"\u001b[2J"}]}`)); err == nil {
+		t.Fatal("a title with a control character accepted")
+	}
+}
+
+// A model list's address in the rules is HTTPS, or HTTP to this machine
+// only: rules from the network never send a key elsewhere in the clear.
+func TestRulesAddresses(t *testing.T) {
+	for base, ok := range map[string]bool{
+		"https://api.example.com/v1": true, "http://127.0.0.1:11434/v1": true, "http://localhost:1/x": false, "http://[::1]:1/x": true,
+		"http://example.com": false, "http://127.0.0.1.evil.example": false, "https://x.example/#f": false, "https://": false, "file:///etc/passwd": false,
+		"https://user:pass@example.com": false, "https://" + strings.Repeat("a", maxName): false,
+	} {
+		if goodBase(base) != ok {
+			t.Errorf("%s: %v", base, !ok)
+		}
+	}
+}
+
+func TestRulesNilAndPatterns(t *testing.T) {
+	got := Resolve("openai", []Listed{{ID: "x", Known: SetOf(Text), Caps: SetOf(Text)}}, nil, nil)
+	if len(got) != 1 || got[0].Caps != SetOf(Text) {
+		t.Fatalf("Resolve with nil rules: %+v", got)
+	}
+	for pat, want := range map[string]bool{
+		"gpt-5-[0-9]": true,
+		"claude-*":    true,
+		"*embed*":     true,
+		`abc\[def`:    true,
+		"abc[":        false,
+		`abc\`:        false,
+		"abc[^]":      false,
+		"abc[]":       false,
+	} {
+		if goodPattern(pat) != want {
+			t.Errorf("goodPattern(%q) = %v, want %v", pat, !want, want)
+		}
+	}
+}

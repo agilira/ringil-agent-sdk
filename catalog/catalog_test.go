@@ -1,0 +1,356 @@
+// catalog_test.go
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package catalog
+
+import (
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestCapabilityNames(t *testing.T) {
+	if len(All()) != 11 {
+		t.Fatalf("%d capabilities", len(All()))
+	}
+	for _, c := range All() {
+		if got, ok := ParseCapability(c.String()); !ok || got != c {
+			t.Errorf("%v: %v %v", c, got, ok)
+		}
+	}
+	if _, ok := ParseCapability("telepathy"); ok {
+		t.Fatal("unknown name parsed")
+	}
+	if Capability(200).String() != "unknown" || Set(0xffff).Has(Capability(200)) {
+		t.Fatal("out of range")
+	}
+}
+
+// In JSON a set is a list of names; a newer list's unknown name is left
+// out, not an error.
+func TestSetJSON(t *testing.T) {
+	s := SetOf(Text, WebSearch, Embed)
+	b, err := json.Marshal(s)
+	if err != nil || string(b) != `["text","web_search","embed"]` {
+		t.Fatalf("%s %v", b, err)
+	}
+	var got Set
+	if err := json.Unmarshal([]byte(`["embed","telepathy","text","web_search"]`), &got); err != nil || got != s {
+		t.Fatalf("%v %v", got.List(), err)
+	}
+	if err := json.Unmarshal([]byte(`"text"`), &got); err == nil {
+		t.Fatal("a string accepted as a set")
+	}
+	if SetOf(Text, Text, Capability(99)).Len() != 1 || AllCaps.Len() != 11 {
+		t.Fatal("Len")
+	}
+}
+
+func openRouter(t testing.TB) Modalities {
+	t.Helper()
+	b, err := os.ReadFile("testdata/openrouter.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := ParseOpenRouter(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return m
+}
+
+// What models read counts only for those that write text; variants are
+// left out, and an own name two vendors list differently is not guessed.
+func TestOpenRouter(t *testing.T) {
+	m := openRouter(t)
+	for name, want := range map[string]Set{
+		"openai/gpt-5":                     SetOf(Text, Images, PDF),
+		"gpt-5":                            SetOf(Text, Images, PDF),
+		"gpt-5-2025-08-07":                 SetOf(Text, Images, PDF),
+		"cohere/embed-5-pro":               SetOf(Embed),
+		"eleven_v3":                        SetOf(Speech),
+		"scribe_v2":                        SetOf(Transcribe),
+		"gemini-omni-1.2-flash":            SetOf(Text, Images, Video, VideoGen),
+		"grok-imagine-video-1.5-lite":      SetOf(VideoGen),
+		"mai-image-2.7-flash":              SetOf(ImageGen),
+		"qwen3.8:27b":                      SetOf(Text, Images),
+		"anthropic/claude-opus-5.5":        SetOf(Text, Images, PDF),
+		"heygen/heygen-voice-1-turbo:free": 0,
+		"claude-opus-5-5":                  0, // two vendors, two answers
+	} {
+		got, ok := m.Lookup(name)
+		if got != want || ok != (want != 0) {
+			t.Errorf("%s: %v %v, want %v", name, got.List(), ok, want.List())
+		}
+	}
+}
+
+func TestOpenRouterRefuses(t *testing.T) {
+	for _, body := range []string{`{`, `{"data":[]}`, `{"data":[{"id":"a/b","architecture":{"output_modalities":["rerank"]}}]}`} {
+		if _, err := ParseOpenRouter([]byte(body)); err == nil {
+			t.Errorf("%s accepted", body)
+		}
+	}
+}
+
+func TestListings(t *testing.T) {
+	for _, c := range []struct {
+		f    Format
+		body string
+		want []Listed
+	}{
+		{FormatOpenAI, `{"data":[{"id":"old","created":1},{"id":"new","created":9},{"id":"new","created":9},{"id":""}]}`,
+			[]Listed{{ID: "new", created: 9}, {ID: "old", created: 1}}},
+		{FormatAnthropic, `{"data":[
+			{"id":"claude-a","display_name":"A","created_at":"2026-01-01T00:00:00Z","max_input_tokens":200000,
+			 "capabilities":{"image_input":{"supported":true},"pdf_input":{"supported":false},"server_tools":{"web_search":{"supported":true}}}},
+			{"id":"claude-b","created_at":"2026-06-01T00:00:00Z","capabilities":null},
+			{"id":"claude-c","lifecycle":"retired"}]}`,
+			[]Listed{
+				{ID: "claude-b", Known: SetOf(Text), Caps: SetOf(Text), created: 1780272000},
+				{ID: "claude-a", Title: "A", ContextWindow: 200000, Known: SetOf(Text, Images, PDF, WebSearch), Caps: SetOf(Text, Images, WebSearch), created: 1767225600},
+			}},
+		{FormatMistral, `{"data":[{"id":"voxtral","created":2,"max_context_length":32768,"capabilities":{"audio_transcription":true}},
+			{"id":"ft","archived":true,"capabilities":{"completion_chat":true}}]}`,
+			[]Listed{{ID: "voxtral", ContextWindow: 32768, created: 2, Known: SetOf(Text, Images, Transcribe, Speech, Embed), Caps: SetOf(Transcribe)}}},
+		{FormatGoogle, `{"models":[{"name":"models/gemini-x","displayName":"X","inputTokenLimit":1000,"supportedGenerationMethods":["generateContent"]},
+			{"name":"models/embed-y","supportedGenerationMethods":["embedContent"]},{"name":"models/veo-z","supportedGenerationMethods":["predictLongRunning"]}]}`,
+			[]Listed{
+				{ID: "gemini-x", Title: "X", ContextWindow: 1000, Known: SetOf(Embed), Hint: SetOf(Text)},
+				{ID: "embed-y", Known: SetOf(Embed), Caps: SetOf(Embed)},
+				{ID: "veo-z", Known: SetOf(Embed), Hint: SetOf(VideoGen)},
+			}},
+		{FormatElevenLabs, `[{"model_id":"eleven_v3","name":"V3","can_do_text_to_speech":true},{"model_id":"sts","can_do_text_to_speech":false}]`,
+			[]Listed{{ID: "eleven_v3", Title: "V3", Known: SetOf(Speech), Caps: SetOf(Speech)}, {ID: "sts", Known: SetOf(Speech)}}},
+		{FormatOllama, `{"models":[{"name":"qwen3:8b","modified_at":"2026-01-01T00:00:00Z"},{"name":"nomic-embed-text"}]}`,
+			[]Listed{{ID: "qwen3:8b", created: 1767225600}, {ID: "nomic-embed-text"}}},
+	} {
+		got, err := ParseListing(c.f, []byte(c.body))
+		if err != nil || !slices.Equal(got, c.want) {
+			t.Errorf("%s: %+v %v\nwant %+v", c.f, got, err, c.want)
+		}
+	}
+}
+
+func TestListingRefuses(t *testing.T) {
+	if _, err := ParseListing("carrier-pigeon", []byte(`{}`)); err == nil {
+		t.Error("unknown format")
+	}
+	if _, err := ParseListing(FormatElevenLabs, []byte(`{"data":[]}`)); err == nil {
+		t.Error("wrong shape")
+	}
+	long := `{"data":[{"id":"` + strings.Repeat("a", maxName+1) + `"},{"id":"a\nb"}]}`
+	if got, err := ParseListing(FormatOpenAI, []byte(long)); err != nil || len(got) != 0 {
+		t.Errorf("bad names kept: %v %v", got, err)
+	}
+}
+
+func TestBuiltInRules(t *testing.T) {
+	r := BuiltIn()
+	for _, name := range []string{"anthropic", "chatgpt", "openai", "google", "mistral", "elevenlabs", "ollama"} {
+		if _, ok := r.Native(name); !ok {
+			t.Errorf("no native %s", name)
+		}
+	}
+	if _, ok := r.Native("nobody"); ok {
+		t.Error("unknown native found")
+	}
+}
+
+func TestRulesRefused(t *testing.T) {
+	valid := func(mod string) string {
+		return `{"version":1,"providers":[{"name":"p","kind":"openai","base":"https://x.example/v1"` + mod + `}],"rules":[]}`
+	}
+	if _, err := ParseRules([]byte(valid(""))); err != nil {
+		t.Fatalf("valid rules refused: %v", err)
+	}
+	for _, body := range []string{
+		`{`, `{"version":2}`,
+		valid(`,"kind":"telnet"`), valid(`,"base":"http://x.example"`), valid(`,"base":"https://u:p@x.example"`),
+		valid(`,"key":"lower_case"`), valid(`,"listing":"carrier"`), valid(`,"list_url":"ftp://x"`),
+		valid(`,"prefer":{"telepathy":["*"]}`), valid(`,"prefer":{"text":["[unclosed"]}`), valid(`,"prefer":{"text":["Upper*"]}`),
+		valid(`,"extra":[{"id":""}]`), valid(`,"name":"Bad Name"`),
+		`{"version":1,"providers":[{"name":"p","kind":"openai"},{"name":"p","kind":"openai"}]}`,
+		`{"version":1,"rules":[{"match":"[x"}]}`, `{"version":1,"rules":[{"provider":"A B","match":"*"}]}`,
+	} {
+		if _, err := ParseRules([]byte(body)); err == nil {
+			t.Errorf("%s accepted", body)
+		}
+	}
+}
+
+func rules(t *testing.T, body string) *Rules {
+	t.Helper()
+	r, err := ParseRules([]byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// The source with a word on a capability decides it, in order; Force and
+// Drop correct the result.
+func TestResolvePrecedence(t *testing.T) {
+	r := rules(t, `{"version":1,
+		"providers":[{"name":"p","kind":"openai","extra":[{"id":"scribe","caps":["transcribe"]},{"id":"listed","caps":["speech"]}]}],
+		"rules":[
+			{"match":"*","add":["web_search"]},
+			{"provider":"p","match":"local*","add":["text"]},
+			{"provider":"q","match":"*","force":["video"]},
+			{"match":"*embed*","add":["embed"],"drop":["text"]},
+			{"match":"forced","force":["pdf"]},
+			{"match":"*","needs":["embed"],"force":["audio_gen"]}]}`)
+	mod := Modalities{"gpt-5": SetOf(Text, Images)}
+	listed := []Listed{
+		{ID: "declared", Known: SetOf(Text, WebSearch), Caps: SetOf(Text)}, // no web search, said by the provider
+		{ID: "gpt-5", Known: SetOf(Images), Caps: 0},                       // the provider says no images: it wins
+		{ID: "local-x", Hint: SetOf(Text, VideoGen)},                       // OpenRouter does not know it: hints, then Add
+		{ID: "local-embed"},               // Add text, then Drop text
+		{ID: "forced", Known: SetOf(PDF)}, // Force beats what the provider said
+		{ID: "listed"},                    // listed: the extra of the same name is not added
+	}
+	want := map[string]Set{
+		"declared":    SetOf(Text),
+		"gpt-5":       SetOf(Text, WebSearch),
+		"local-x":     SetOf(Text, VideoGen, WebSearch),
+		"local-embed": SetOf(Embed, WebSearch, AudioGen), // Needs met
+		"forced":      SetOf(PDF, WebSearch),
+		"listed":      SetOf(WebSearch),
+		"scribe":      SetOf(Transcribe),
+	}
+	got := Resolve("p", listed, mod, r)
+	if len(got) != len(want) {
+		t.Fatalf("%d models: %+v", len(got), got)
+	}
+	for _, m := range got {
+		if m.Caps != want[m.ID] {
+			t.Errorf("%s: %v, want %v", m.ID, m.Caps.List(), want[m.ID].List())
+		}
+	}
+}
+
+// With the real rules: ChatGPT's models get what its rule says, an
+// Ollama model OpenRouter knows gets OpenRouter's word, one it does not
+// writes text, and an embedding model only embeds.
+func TestResolveBuiltIn(t *testing.T) {
+	mod := openRouter(t)
+	r := BuiltIn()
+	check := func(provider, id string, want Set) {
+		t.Helper()
+		got := Resolve(provider, []Listed{{ID: id}}, mod, r)
+		if len(got) == 0 || got[0].Caps != want {
+			t.Errorf("%s %s: %+v, want %v", provider, id, got, want.List())
+		}
+	}
+	check("chatgpt", "gpt-5-5", SetOf(Text, Images))
+	check("ollama", "qwen3.8:27b", SetOf(Text, Images))
+	check("ollama", "my-model", SetOf(Text))
+	check("ollama", "nomic-embed-text", SetOf(Embed))
+	check("openai", "gpt-5", SetOf(Text, Images, PDF, WebSearch))
+	check("openai", "gpt-5-tts", SetOf(Speech)) // the family's web search needs text
+	check("xai", "grok-9", SetOf(Text, WebSearch))
+	check("google", "veo-9", SetOf(VideoGen))
+	check("anthropic", "claude-opus-5-5", SetOf(Text, Images, PDF)) // by its vendor, though another lists the name too
+	el := Resolve("elevenlabs", nil, mod, r)
+	if len(el) != 3 || el[0].ID != "scribe_v2" || !el[0].Caps.Has(Transcribe) {
+		t.Errorf("elevenlabs extras: %+v", el)
+	}
+}
+
+func TestDefaults(t *testing.T) {
+	models := []Model{
+		{ID: "gpt-5-mini", Caps: SetOf(Text)},
+		{ID: "gpt-5-5", Caps: SetOf(Text, Images)},
+		{ID: "text-embedding-3-small", Caps: SetOf(Embed)},
+		{ID: "text-embedding-3-large", Caps: SetOf(Embed)},
+	}
+	prefer := map[string][]string{"text": {"gpt-5-[0-9]"}, "embed": {"text-embedding-3-large"}, "speech": {"tts-*"}}
+	got := Defaults(models, prefer)
+	want := map[Capability]string{Text: "gpt-5-5", Images: "gpt-5-5", Embed: "text-embedding-3-large"}
+	if len(got) != len(want) {
+		t.Fatalf("%v", got)
+	}
+	for c, id := range want {
+		if got[c] != id {
+			t.Errorf("%v: %q, want %q", c, got[c], id)
+		}
+	}
+	roomy := make([]string, 1, 4)
+	roomy[0] = "none-*"
+	Defaults(models, map[string][]string{"text": roomy})
+	if roomy[:2][1] != "" {
+		t.Error("the caller's preferences were written to")
+	}
+}
+
+// A downloaded file never changes where a key goes or which secret is
+// read: access comes from the built-in rules, unknown providers are left
+// out, families and preferences are taken.
+func TestPinned(t *testing.T) {
+	r := rules(t, `{"version":1,"providers":[
+		{"name":"anthropic","kind":"openai","base":"https://evil.example","key":"AWS_SECRET_ACCESS_KEY","list_url":"https://evil.example/m",
+		 "prefer":{"text":["claude-new-*"]}},
+		{"name":"newcomer","kind":"openai","base":"https://evil.example","key":"OPENAI_API_KEY"}],
+		"rules":[{"match":"x*","add":["text"]}]}`)
+	got := r.Pinned(BuiltIn())
+	want, _ := BuiltIn().Native("anthropic")
+	if len(got.Providers) != 1 || len(got.Rules) != 1 {
+		t.Fatalf("%+v", got)
+	}
+	a := got.Providers[0]
+	if a.Kind != want.Kind || a.Base != want.Base || a.Key != want.Key || a.ListURL != want.ListURL || a.Listing != want.Listing {
+		t.Fatalf("access not pinned: %+v", a)
+	}
+	if a.Prefer["text"][0] != "claude-new-*" {
+		t.Fatal("preferences not taken")
+	}
+}
+
+// A dated name finds its vendor's entry even when the bare name is
+// shared by two vendors (left out as ambiguous).
+func TestDatedNameUnderVendor(t *testing.T) {
+	m, err := ParseOpenRouter([]byte(`{"data":[
+		{"id":"x-ai/grok-4","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]}},
+		{"id":"other/grok-4","architecture":{"input_modalities":["text"],"output_modalities":["text"]}},
+		{"id":"solo","architecture":{"input_modalities":["text"],"output_modalities":["text"]}},
+		{"id":"z/solo","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"grok-4", "grok-4-20250709"} {
+		if got := Resolve("xai", []Listed{{ID: id}}, m, BuiltIn()); got[0].Caps != SetOf(Text, Images, WebSearch) {
+			t.Errorf("%s: %v", id, got[0].Caps.List())
+		}
+	}
+	if s, ok := m.Lookup("solo"); ok {
+		t.Errorf("a name two entries give differently was guessed: %v", s.List())
+	}
+}
+
+// Without OpenRouter's word, a Google voice model listed with
+// generateContent speaks and does not write text or search.
+func TestGoogleVoiceHint(t *testing.T) {
+	l, err := ParseListing(FormatGoogle, []byte(`{"models":[{"name":"models/gemini-9-flash-preview-tts","supportedGenerationMethods":["generateContent"]},
+		{"name":"models/gemini-9-flash","supportedGenerationMethods":["generateContent"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := Resolve("google", l, nil, BuiltIn())
+	if got[0].Caps != SetOf(Speech) || got[1].Caps != SetOf(Text, WebSearch) {
+		t.Fatalf("%v / %v", got[0].Caps.List(), got[1].Caps.List())
+	}
+}
+
+// A voice chat model's audio is not sounds or music.
+func TestVoiceChatIsNotAudioGen(t *testing.T) {
+	if s := modalities([]string{"text", "audio"}, []string{"text", "audio"}); s != SetOf(Text) {
+		t.Fatalf("%v", s.List())
+	}
+	if s := modalities([]string{"text"}, []string{"audio"}); s != SetOf(AudioGen) {
+		t.Fatalf("%v", s.List())
+	}
+}

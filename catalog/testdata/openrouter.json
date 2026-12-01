@@ -1,0 +1,136 @@
+{
+ "data": [
+  {
+   "id": "anthropic/claude-opus-5.5",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "file"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   }
+  },
+  {
+   "id": "openai/gpt-5",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "file"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   }
+  },
+  {
+   "id": "cohere/embed-5-pro",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "embeddings"
+    ]
+   }
+  },
+  {
+   "id": "elevenlabs/eleven-v3",
+   "architecture": {
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ]
+   }
+  },
+  {
+   "id": "elevenlabs/scribe-v2",
+   "architecture": {
+    "input_modalities": [
+     "audio"
+    ],
+    "output_modalities": [
+     "transcription"
+    ]
+   }
+  },
+  {
+   "id": "google/gemini-omni-1.2-flash",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image",
+     "video"
+    ],
+    "output_modalities": [
+     "text",
+     "video"
+    ]
+   }
+  },
+  {
+   "id": "x-ai/grok-imagine-video-1.5-lite",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "video"
+    ]
+   }
+  },
+  {
+   "id": "heygen/heygen-voice-1-turbo:free",
+   "architecture": {
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "speech"
+    ]
+   }
+  },
+  {
+   "id": "microsoft/mai-image-2.7-flash",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   }
+  },
+  {
+   "id": "qwen/qwen3.8-27b",
+   "architecture": {
+    "input_modalities": [
+     "text",
+     "image"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   }
+  },
+  {
+   "id": "other/claude-opus-5.5",
+   "architecture": {
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   }
+  }
+ ]
+}

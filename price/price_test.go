@@ -225,20 +225,6 @@ func TestCatalogNeedsHTTPS(t *testing.T) {
 	}
 }
 
-// A file saved from another list is not used for this one.
-func TestCatalogSourceChecked(t *testing.T) {
-	status := &atomic.Int32{}
-	srv, hits := server(t, status)
-	path := filepath.Join(t.TempDir(), "prices.json")
-	if err := writeSaved(path, saved{Fetched: time.Now(), Source: "https://elsewhere.example/models", Models: Table{"x": {}}}); err != nil {
-		t.Fatal(err)
-	}
-	c := &Catalog{Path: path, URL: srv.URL, Client: srv.Client()}
-	if _, err := c.Load(context.Background()); err != nil || hits.Load() != 1 {
-		t.Fatalf("%v, %d downloads", err, hits.Load())
-	}
-}
-
 func TestOverNormalizesKeys(t *testing.T) {
 	tab := fixture(t)
 	mine := Table{"grok-4.7": {Input: 9, Output: 9, CacheRead: 9, CacheWrite: 9}}
@@ -271,28 +257,13 @@ func TestCatalogRejectsInvalidSavedFile(t *testing.T) {
 	status := &atomic.Int32{}
 	srv, hits := server(t, status)
 	path := filepath.Join(t.TempDir(), "prices.json")
-	tampered := `{"fetched":"2099-01-01T00:00:00Z","source":"` + srv.URL + `","models":{"x":{"input":-1}}}`
+	tampered := `{"fetched":"2099-01-01T00:00:00Z","source":"` + srv.URL + `","body":{"data":[{"id":"a/x","pricing":{"prompt":"-1","completion":"1"}}]}}`
 	if err := os.WriteFile(path, []byte(tampered), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	c := &Catalog{Path: path, URL: srv.URL, Client: srv.Client()}
 	if _, err := c.Load(context.Background()); err != nil || hits.Load() != 1 {
 		t.Fatalf("tampered saved file not redownloaded: err=%v hits=%d", err, hits.Load())
-	}
-}
-
-func TestCatalogRejectsSymlink(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(dir, "real.json")
-	if err := writeSaved(target, saved{Fetched: time.Now(), Source: "https://example.com", Models: Table{"x": {Input: 1}}}); err != nil {
-		t.Fatal(err)
-	}
-	link := filepath.Join(dir, "prices.json")
-	if err := os.Symlink(target, link); err != nil {
-		t.Skipf("symlink: %v", err)
-	}
-	if _, err := readSaved(link); err == nil {
-		t.Fatal("symlink accepted by readSaved")
 	}
 }
 
@@ -308,5 +279,17 @@ func TestHandMadePriceIsSafe(t *testing.T) {
 		if got := (Price{Input: bad, Output: 1}).Cost(agent.Usage{Input: 10, Output: 10}); got != 0 {
 			t.Errorf("rate %v: cost %v", bad, got)
 		}
+	}
+}
+
+// Fetch reads no file, so it needs no place for one.
+func TestFetchNeedsNoStateDir(t *testing.T) {
+	status := &atomic.Int32{}
+	srv, _ := server(t, status)
+	t.Setenv("HOME", "")
+	t.Setenv("XDG_STATE_HOME", "")
+	c := &Catalog{URL: srv.URL, Client: srv.Client()}
+	if tab, err := c.Fetch(context.Background()); err != nil || len(tab) == 0 {
+		t.Fatalf("%d %v", len(tab), err)
 	}
 }
