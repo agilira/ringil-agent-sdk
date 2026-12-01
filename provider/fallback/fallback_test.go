@@ -68,10 +68,10 @@ func TestOneProviderIsItself(t *testing.T) {
 // down, tried again after, and the run goes back to it.
 func TestDownHandsOverAndComesBack(t *testing.T) {
 	clk := &clock{t: time.Unix(0, 0)}
-	var switches []Switch
+	var switches []agent.ModelSwitch
 	a := named("a", fake.Fail(down), fake.Reply("a back"))
 	b := named("bb", fake.Reply("b1"), fake.Reply("b2"))
-	p := mustNew(t, []agent.Provider{a, b}, Config{Now: clk.now, OnSwitch: func(s Switch) { switches = append(switches, s) }})
+	p := mustNew(t, []agent.Provider{a, b}, Config{Now: clk.now, OnSwitch: func(s agent.ModelSwitch) { switches = append(switches, s) }})
 	if got, err := call(p); err != nil || got != "b1" {
 		t.Fatalf("first: %q %v", got, err)
 	}
@@ -89,16 +89,16 @@ func TestDownHandsOverAndComesBack(t *testing.T) {
 }
 
 // checkSwitches: away from a because it was down, then back to it.
-func checkSwitches(t *testing.T, s []Switch) {
+func checkSwitches(t *testing.T, s []agent.ModelSwitch) {
 	t.Helper()
 	if len(s) != 2 {
 		t.Fatalf("switches %+v", s)
 	}
 	away, back := s[0], s[1]
-	if away.From != "a" || away.To != "bb" || !errors.HasCode(away.Err, agent.ErrProviderUnavailable) {
+	if away.From != "a" || away.To != "bb" || !strings.Contains(away.Reason, "down") {
 		t.Errorf("away %+v", away)
 	}
-	if back.From != "bb" || back.To != "a" || back.Err != nil {
+	if back.From != "bb" || back.To != "a" || back.Reason != "" {
 		t.Errorf("back %+v", back)
 	}
 }
@@ -203,7 +203,7 @@ func TestConcurrentCalls(t *testing.T) {
 	for i := range more {
 		more[i] = fake.Reply("b")
 	}
-	p := mustNew(t, []agent.Provider{named("a", steps...), named("b", more...)}, Config{OnSwitch: func(Switch) {}})
+	p := mustNew(t, []agent.Provider{named("a", steps...), named("b", more...)}, Config{OnSwitch: func(agent.ModelSwitch) {}})
 	var wg sync.WaitGroup
 	for range 32 {
 		wg.Go(func() { _, _ = call(p) })
@@ -217,7 +217,7 @@ func TestSwitchToldBeforeTheNextModel(t *testing.T) {
 	var log []string
 	sink := func(d string) error { log = append(log, "text "+d); return nil }
 	p := mustNew(t, []agent.Provider{named("a", fake.Fail(down)), named("b", fake.Fail(down)), named("c", fake.Stream("hi"))},
-		Config{OnSwitch: func(s Switch) { log = append(log, s.From+">"+s.To) }})
+		Config{OnSwitch: func(s agent.ModelSwitch) { log = append(log, s.From+">"+s.To) }})
 	if _, err := p.Generate(context.Background(), &agent.Request{}, sink); err != nil {
 		t.Fatal(err)
 	}
@@ -253,8 +253,8 @@ func TestParallelFailuresAreOneOutage(t *testing.T) {
 	for range 8 { // eight workers' calls failing in the same moment
 		c.failed(0)
 	}
-	if c.links[0].failures != 1 || !c.links[0].until.Equal(clk.t.Add(DefaultCooldown)) {
-		t.Fatalf("one outage counted as %+v", c.links[0])
+	if l := c.cfg.Health.linkOf(c.key[0]); l.failures != 1 || !l.until.Equal(clk.t.Add(DefaultCooldown)) {
+		t.Fatalf("one outage counted as %+v", *l)
 	}
 }
 
@@ -303,9 +303,58 @@ func TestSinkErrorAbortsAndCooldownNoOverflow(t *testing.T) {
 	}).(*chain)
 	for range 64 {
 		c.failed(0)
-		if !c.links[0].until.After(clk.t) {
-			t.Fatalf("cooldown overflowed: until=%v now=%v", c.links[0].until, clk.t)
+		if !c.cfg.Health.linkOf(c.key[0]).until.After(clk.t) {
+			t.Fatalf("cooldown overflowed: until=%v now=%v", c.cfg.Health.linkOf(c.key[0]).until, clk.t)
 		}
-		clk.t = c.links[0].until
+		clk.t = c.cfg.Health.linkOf(c.key[0]).until
+	}
+}
+
+// An answer after a switch carries it, with why; chains given one Health
+// share it: a provider down in one is passed over in the other.
+func TestSwitchesOnTheAnswerAndSharedHealth(t *testing.T) {
+	clk := &clock{t: time.Unix(0, 0)}
+	h := NewHealth()
+	a := named("a", fake.Fail(down), fake.Reply("never"))
+	one := mustNew(t, []agent.Provider{a, named("b", fake.Reply("b"))}, Config{Now: clk.now, Health: h})
+	resp, err := one.Generate(context.Background(), &agent.Request{}, nil)
+	if err != nil || len(resp.Switched) != 1 || resp.Switched[0].From != "a" || resp.Switched[0].To != "b" || !strings.Contains(resp.Switched[0].Reason, "down") {
+		t.Fatalf("%+v %v", resp, err)
+	}
+	other := mustNew(t, []agent.Provider{a, named("c", fake.Reply("c"))}, Config{Now: clk.now, Health: h})
+	if got, err := call(other); got != "c" || err != nil || a.Remaining() != 1 {
+		t.Fatalf("a not passed over in the other chain: %q %v", got, err)
+	}
+}
+
+// byValue is a provider passed by value with a field no map can hash.
+type byValue struct {
+	agent.Provider
+	tags []string
+}
+
+// A provider of any shape is a key of Health: no panic; a single
+// provider with a shared Health keeps it; no "answers again" for a model
+// that never answered in this chain (audit 01/12).
+func TestHealthKeysAndOne(t *testing.T) {
+	clk := &clock{t: time.Unix(0, 0)}
+	p := mustNew(t, []agent.Provider{byValue{named("a", fake.Reply("a")), []string{"x"}}, named("b")}, Config{})
+	if got, err := call(p); err != nil || got != "a" {
+		t.Fatalf("%q %v", got, err)
+	}
+	h := NewHealth()
+	a := named("a", fake.Fail(down), fake.Reply("never"))
+	one := mustNew(t, []agent.Provider{a}, Config{Now: clk.now, Health: h})
+	if _, err := call(one); err == nil {
+		t.Fatal("a down answered")
+	}
+	two := mustNew(t, []agent.Provider{a, named("b", fake.Reply("b"))}, Config{Now: clk.now, Health: h})
+	var told []agent.ModelSwitch
+	three := mustNew(t, []agent.Provider{named("c", fake.Reply("c")), named("d")}, Config{Now: clk.now, Health: h, OnSwitch: func(s agent.ModelSwitch) { told = append(told, s) }})
+	if got, _ := call(two); got != "b" || a.Remaining() != 1 {
+		t.Fatalf("the cooldown of the list of one was not kept: %q", got)
+	}
+	if got, _ := call(three); got != "c" || len(told) != 0 {
+		t.Fatalf("%q, told %+v", got, told)
 	}
 }

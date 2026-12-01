@@ -34,14 +34,17 @@ type wireEvent struct {
 	Error  *ErrorInfo       `json:"error,omitzero"`
 	Usage  agent.Usage      `json:"usage,omitzero"`
 	Stop   agent.StopReason `json:"stop,omitzero"`
-	// Model is the model that answered (a model event; with fallback, the
-	// one that stood in).
-	Model    string             `json:"model,omitzero"`
-	Turns    int                `json:"turns,omitzero"`
-	State    string             `json:"state,omitzero"`
-	Approval *Approval          `json:"approval,omitzero"`
-	Decision *Decision          `json:"decision,omitzero"`
-	Artifact *artifact.Artifact `json:"artifact,omitzero"`
+	// Model is the model that answered (a model event: the router's
+	// choice), Provider where it runs, Switched the models left on the
+	// way, and why.
+	Model    string              `json:"model,omitzero"`
+	Provider string              `json:"provider,omitzero"`
+	Switched []agent.ModelSwitch `json:"switched,omitzero"`
+	Turns    int                 `json:"turns,omitzero"`
+	State    string              `json:"state,omitzero"`
+	Approval *Approval           `json:"approval,omitzero"`
+	Decision *Decision           `json:"decision,omitzero"`
+	Artifact *artifact.Artifact  `json:"artifact,omitzero"`
 }
 
 type wireCall struct {
@@ -57,7 +60,8 @@ type wireOutput struct {
 
 func wire(ev agent.Event) wireEvent {
 	w := wireEvent{Kind: string(ev.Kind), Run: ev.Run, Seq: ev.Seq, Time: ev.Time, Parent: ev.Parent,
-		Worker: ev.Worker, Task: ev.Task, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model}
+		Worker: ev.Worker, Task: ev.Task, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model,
+		Provider: ev.Provider, Switched: ev.Switched}
 	if ev.Call != nil {
 		w.Call = &wireCall{ID: ev.Call.ID, Name: ev.Call.Name, Input: safeJSON(ev.Call.Input)}
 	}

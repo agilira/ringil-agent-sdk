@@ -47,6 +47,7 @@ const (
 	keyOperation  = attribute.Key("gen_ai.operation.name")
 	keyAgent      = attribute.Key("gen_ai.agent.name")
 	keyModel      = attribute.Key("gen_ai.response.model")
+	keyProvider   = attribute.Key("gen_ai.provider.name")
 	keyInput      = attribute.Key("gen_ai.usage.input_tokens")
 	keyOutput     = attribute.Key("gen_ai.usage.output_tokens")
 	keyCacheRead  = attribute.Key("gen_ai.usage.cache_read.input_tokens")
@@ -224,6 +225,9 @@ func (r *Recorder) model(ev agent.Event) {
 	attrs := append(usage(ev.Usage), keyOperation.String("chat"))
 	if ev.Model != "" {
 		attrs = append(attrs, keyModel.String(ev.Model))
+	}
+	if ev.Provider != "" {
+		attrs = append(attrs, keyProvider.String(ev.Provider))
 	}
 	if ev.Stop != "" {
 		attrs = append(attrs, keyFinish.StringSlice([]string{eventlog.Stop(ev.Stop)}))

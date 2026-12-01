@@ -223,4 +223,13 @@ func TestReadsImages(t *testing.T) {
 		}
 		return nil
 	})
+	h = newHarness(t, "") // the main model reads no images, the next does: the router sends them there (audit 01/12)
+	env(h, map[string]string{"NVIDIA_API_KEY": "k", "ANTHROPIC_API_KEY": "k"})
+	writeConfig(t, h.dir, "providers:\n  - name: nvidia\n    models: [{id: text-only, caps: [text]}]\n  - name: anthropic\n    models: [{id: claude-x}]\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		if !h.c.readsImages(ctx, "default")() {
+			t.Error("a later model that sees was not counted")
+		}
+		return nil
+	})
 }

@@ -117,6 +117,11 @@ type HistoryMessage struct {
 	Calls       []wireCall     `json:"calls,omitzero"`
 	Result      *HistoryResult `json:"result,omitzero"`
 	Attachments []Attachment   `json:"attachments,omitzero"`
+	// Model is the model that wrote an assistant message, Provider where
+	// it runs, Switched the models left on the way, and why.
+	Model    string              `json:"model,omitzero"`
+	Provider string              `json:"provider,omitzero"`
+	Switched []agent.ModelSwitch `json:"switched,omitzero"`
 }
 
 // HistoryResult is a tool's result in the history.
@@ -222,7 +227,8 @@ func page(total, from, limit int) (int, int) {
 }
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
-	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts)}
+	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts),
+		Model: m.Model, Provider: m.Provider, Switched: m.Switched}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
 	}

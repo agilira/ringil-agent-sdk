@@ -322,7 +322,7 @@ func (c *cli) profilesFor(ctx *orpheus.Context, f *config) []serve.Profile {
 	return out
 }
 
-// readsImages says whether the agent name's main model reads images, on
+// readsImages says whether one of agent name's models reads images, on
 // the settings of the moment (its capabilities, providers.go). No model
 // is no.
 func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
@@ -338,7 +338,8 @@ func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
 	}
 }
 
-// seesImages: the run's main model reads images.
+// seesImages: one of the run's models reads images (the router sends an
+// image to it).
 func (c *cli) seesImages(ctx *orpheus.Context) bool {
 	var list []modelRef
 	if res, err := c.resolver(ctx); err == nil {
@@ -346,7 +347,7 @@ func (c *cli) seesImages(ctx *orpheus.Context) bool {
 	} else {
 		list = c.capModels(catalog.Text)
 	}
-	return len(list) > 0 && c.capsOf(list[0]).Has(catalog.Images)
+	return slices.ContainsFunc(list, func(m modelRef) bool { return c.capsOf(m).Has(catalog.Images) })
 }
 
 // serveProfiles gives serve the agents of a revision just applied: a new

@@ -69,6 +69,12 @@ type Response struct {
 	Message Message
 	Usage   Usage
 	Stop    StopReason
+	// Model is the model that answered and Provider where, when the
+	// provider says (a router); empty, its Info().Name. Switched are the
+	// models it left during the call, and why.
+	Model    string
+	Provider string
+	Switched []ModelSwitch
 }
 
 // ToolSpec describes a tool to the model.

@@ -15,6 +15,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
+	"github.com/agilira/ringil-agent-sdk/router"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -245,37 +246,33 @@ func choose(prov, model string, top modelRef) (modelRef, error) {
 	return modelRef{prov, model}, nil
 }
 
-// chain makes the providers of list: the first is the main one, the others
-// answer when it does not. Only models ringil can reach count: one whose
-// provider has no key, or that cannot be made (ChatGPT not signed in), is
-// left out and said; with one left, it is used alone and nothing changes.
+// chain makes the router of list: each call goes to the first model that
+// can take it (an image to one that sees), the others answer when it does
+// not. Only models ringil can reach count: one whose provider has no key,
+// or that cannot be made (ChatGPT not signed in), is left out and said;
+// the first is needed.
 func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef) (agent.Provider, error) {
-	ep, err := c.conf().endpointNamed(list[0].provider)
-	if err != nil {
-		return nil, err
-	}
-	main, err := c.newModel(ctx, res, ep, list[0].model)
-	if err != nil {
-		return nil, err
-	}
-	providers := []agent.Provider{main}
-	for _, m := range list[1:] {
+	var cands []router.Candidate
+	for i, m := range list {
 		ep, err := c.conf().endpointNamed(m.provider)
 		if err != nil {
 			return nil, err
 		}
-		if !c.reachable(ctx, res, ep) {
+		if i > 0 && !c.reachable(ctx, res, ep) {
 			_ = c.line("  * " + m.String() + ": no key for " + m.provider + ", left out")
 			continue
 		}
 		p, err := c.newModel(ctx, res, ep, m.model)
+		if err != nil && i == 0 {
+			return nil, err
+		}
 		if err != nil {
 			_ = c.line("  * " + m.String() + ": " + describe(err) + ", left out")
 			continue
 		}
-		providers = append(providers, p)
+		cands = append(cands, router.Candidate{Name: m.provider, Model: m.model, Provider: p, Caps: c.capsOf(m)})
 	}
-	return fallback.New(providers, fallback.Config{OnSwitch: c.switched})
+	return router.New(cands, router.Config{Fallback: fallback.Config{OnSwitch: c.switched, Reason: describe}})
 }
 
 // reachable: ep needs no key, or its key is there.
@@ -284,9 +281,9 @@ func (c *cli) reachable(ctx *orpheus.Context, res secrets.Resolver, ep endpoint)
 }
 
 // switched tells the terminal which model answers now.
-func (c *cli) switched(s fallback.Switch) {
-	if s.Err != nil {
-		_ = c.line("  * " + s.From + " did not answer (" + describe(s.Err) + "): trying " + s.To)
+func (c *cli) switched(s agent.ModelSwitch) {
+	if s.Reason != "" {
+		_ = c.line("  * " + s.From + " did not answer (" + s.Reason + "): trying " + s.To)
 		return
 	}
 	_ = c.line("  * " + s.To + " answers again")

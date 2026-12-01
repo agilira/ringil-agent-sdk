@@ -19,7 +19,13 @@
 // cooling down they are tried anyway, in order: a call is never refused
 // for lack of trying.
 //
-// With one provider [New] returns it as it is: nothing changes.
+// With one provider and no shared Health, [New] returns it as it is:
+// nothing changes.
+//
+// Each answer after a switch carries it (Response.Switched), so the agent
+// keeps who stood in and why. Chains over the same providers (a router's,
+// one for each need of a call) share their health through one [Health]:
+// a provider down is down for all of them.
 //
 // Wrap each provider in its own price (and circuit, rate limit) and the
 // fallback in the retry decorator: a provider that fails hands over at
@@ -32,6 +38,7 @@ package fallback
 import (
 	"context"
 	stderrors "errors"
+	"reflect"
 	"slices"
 	"sync"
 	"time"
@@ -57,54 +64,117 @@ type Config struct {
 	// a call is not handed over: its error is returned.
 	OnRestart func()
 	// OnSwitch is told when the model that answers changes: before the
-	// next model is tried after a failure, and when a model answers again.
-	OnSwitch func(Switch)
+	// next model is tried after a failure (Reason set: why), and when a
+	// model answers again (Reason empty). From and To are the models'
+	// ModelInfo.Name.
+	OnSwitch func(agent.ModelSwitch)
+	// Reason says why a model was left; default the error's text
+	// (adapters never put a provider's body in it).
+	Reason func(error) string
+	// Health is where the providers' failures are kept; chains given the
+	// same one share them. Nil, the chain's own.
+	Health *Health
 	// Now is the clock; default time.Now.
 	Now func() time.Time
 }
 
-// Switch is a change of the model that answers.
-type Switch struct {
-	// From and To are the models' names (ModelInfo.Name).
-	From, To string
-	// Err is why From was left; nil when the run goes back to a model
-	// that answers again.
-	Err error
+// Health is the models' failures, shared by the chains given it: by the
+// model (a provider, a transcriber, a synthesizer).
+type Health struct {
+	mu    sync.Mutex
+	links map[any]*link
+}
+
+// NewHealth returns an empty Health.
+func NewHealth() *Health { return &Health{links: map[any]*link{}} }
+
+// linkOf is key's health; h.mu held.
+func (h *Health) linkOf(key any) *link {
+	l, ok := h.links[key]
+	if !ok {
+		l = &link{}
+		h.links[key] = l
+	}
+	return l
+}
+
+// ready is keys in order, those not cooling down first, then the others,
+// the soonest back first (as indexes of keys).
+func (h *Health) ready(keys []any, now time.Time) []int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	ready, cooling := make([]int, 0, len(keys)), []int{}
+	until := make([]time.Time, len(keys))
+	for i, k := range keys {
+		until[i] = h.linkOf(k).until
+		if now.Before(until[i]) {
+			cooling = append(cooling, i)
+		} else {
+			ready = append(ready, i)
+		}
+	}
+	slices.SortStableFunc(cooling, func(a, b int) int { return until[a].Compare(until[b]) })
+	return append(ready, cooling...)
+}
+
+// fail passes key over for its cooldown, doubled at each failure in a
+// row. Calls that fail together (workers in parallel) are one failure:
+// one already cooling down is the same outage.
+func (h *Health) fail(key any, now time.Time, cooldown, maxCooldown time.Duration) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l := h.linkOf(key)
+	if now.Before(l.until) {
+		return
+	}
+	l.failures++
+	wait := cooldown
+	for n := 1; n < l.failures && wait < maxCooldown; n++ {
+		if wait > maxCooldown/2 {
+			wait = maxCooldown
+			break
+		}
+		wait *= 2
+	}
+	l.until = now.Add(min(wait, maxCooldown))
+}
+
+// heal records that key answered.
+func (h *Health) heal(key any) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	*h.linkOf(key) = link{}
 }
 
 // New returns a provider that tries providers in order. One provider is
 // returned as it is.
 func New(providers []agent.Provider, cfg Config) (agent.Provider, error) {
-	if len(providers) == 0 {
-		return nil, errors.New(agent.ErrProviderConfig, "fallback needs at least one provider")
+	keys, err := keysOf(providers)
+	if err != nil {
+		return nil, err
 	}
-	for _, p := range providers {
-		if p == nil {
-			return nil, errors.New(agent.ErrProviderConfig, "fallback: a provider is nil")
-		}
+	if len(providers) == 1 && cfg.Health == nil {
+		return providers[0], nil // alone, and no one else keeps its health
 	}
-	if len(providers) == 1 {
-		return providers[0], nil
-	}
-	if cfg.Cooldown <= 0 {
-		cfg.Cooldown = DefaultCooldown
-	}
-	if cfg.MaxCooldown < cfg.Cooldown {
-		cfg.MaxCooldown = max(DefaultMaxCooldown, cfg.Cooldown)
-	}
-	if cfg.Now == nil {
-		cfg.Now = time.Now
-	}
-	return &chain{cfg: cfg, links: make([]link, len(providers)), providers: slices.Clone(providers)}, nil
+	return &chain{cfg: settle(cfg), providers: slices.Clone(providers), key: keys, current: -1}, nil
 }
 
 type chain struct {
 	cfg       Config
 	providers []agent.Provider
+	key       []any // each provider as Health knows it
 
 	mu      sync.Mutex
-	links   []link
-	current int // the one that answered last
+	current int // the one that answered last; -1 none yet
+}
+
+// keyOf is m as a key of Health: itself (a pointer, mostly), or for a
+// value that cannot be a map's key a key of its own, never shared.
+func keyOf(m any) any {
+	if v := reflect.ValueOf(m); v.IsValid() && v.Comparable() { // the value inside too: a struct holding a slice is not
+		return m
+	}
+	return new(byte)
 }
 
 // link is a provider's health.
@@ -120,12 +190,14 @@ func (c *chain) Info() agent.ModelInfo { return c.providers[c.order()[0]].Info()
 // Generate tries the providers in order, passing over those cooling down.
 func (c *chain) Generate(ctx context.Context, req *agent.Request, sink agent.TextSink) (*agent.Response, error) {
 	var best error // what to say when none answers
+	var switched []agent.ModelSwitch
 	order := c.order()
 	for k, i := range order {
 		streamed, aborted, attempt := track(sink)
 		resp, err := c.providers[i].Generate(ctx, req, attempt)
 		if err == nil {
 			c.answered(i, best)
+			resp.Switched = append(switched, resp.Switched...)
 			return resp, nil
 		}
 		if *aborted {
@@ -144,7 +216,9 @@ func (c *chain) Generate(ctx context.Context, req *agent.Request, sink agent.Tex
 		if !standIn {
 			best = pick(best, err)
 		}
-		c.tell(i, order[k+1:], err)
+		if s, ok := c.tell(i, order[k+1:], err); ok {
+			switched = append(switched, s)
+		}
 	}
 	return nil, best
 }
@@ -196,67 +270,37 @@ func (c *chain) leave(i int, err error, streamed, more bool) bool {
 }
 
 // tell says the call goes from i to the next model, if there is one.
-func (c *chain) tell(i int, rest []int, err error) {
-	if len(rest) > 0 && c.cfg.OnSwitch != nil {
-		c.cfg.OnSwitch(Switch{From: c.providers[i].Info().Name, To: c.providers[rest[0]].Info().Name, Err: err})
+func (c *chain) tell(i int, rest []int, err error) (agent.ModelSwitch, bool) {
+	if len(rest) == 0 {
+		return agent.ModelSwitch{}, false
 	}
+	s := agent.ModelSwitch{From: c.providers[i].Info().Name, To: c.providers[rest[0]].Info().Name, Reason: c.cfg.Reason(err)}
+	if c.cfg.OnSwitch != nil {
+		c.cfg.OnSwitch(s)
+	}
+	return s, true
 }
 
 // order is the providers to try: those not cooling down first, in their
 // order, then the others, the soonest back first.
-func (c *chain) order() []int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	now := c.cfg.Now()
-	ready, cooling := make([]int, 0, len(c.links)), []int{}
-	for i, l := range c.links {
-		if now.Before(l.until) {
-			cooling = append(cooling, i)
-		} else {
-			ready = append(ready, i)
-		}
-	}
-	for a := 1; a < len(cooling); a++ { // few: insertion sort by return time
-		for b := a; b > 0 && c.links[cooling[b]].until.Before(c.links[cooling[b-1]].until); b-- {
-			cooling[b], cooling[b-1] = cooling[b-1], cooling[b]
-		}
-	}
-	return append(ready, cooling...)
-}
+func (c *chain) order() []int { return c.cfg.Health.ready(c.key, c.cfg.Now()) }
 
 // answered records that i answered. A switch was told as it happened;
 // here only the return to a model, with no failure in this call.
 func (c *chain) answered(i int, failedNow error) {
+	c.cfg.Health.heal(c.key[i])
 	c.mu.Lock()
-	c.links[i] = link{}
 	from := c.current
 	c.current = i
 	c.mu.Unlock()
-	if from != i && failedNow == nil && c.cfg.OnSwitch != nil {
-		c.cfg.OnSwitch(Switch{From: c.providers[from].Info().Name, To: c.providers[i].Info().Name})
+	if from >= 0 && from != i && failedNow == nil && c.cfg.OnSwitch != nil {
+		c.cfg.OnSwitch(agent.ModelSwitch{From: c.providers[from].Info().Name, To: c.providers[i].Info().Name})
 	}
 }
 
-// failed passes i over for its cooldown, doubled at each failure in a
-// row. Calls that fail together (workers in parallel) are one failure:
-// one already cooling down is the same outage.
+// failed passes i over for its cooldown (Health.fail).
 func (c *chain) failed(i int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	l := &c.links[i]
-	if c.cfg.Now().Before(l.until) {
-		return
-	}
-	l.failures++
-	wait := c.cfg.Cooldown
-	for n := 1; n < l.failures && wait < c.cfg.MaxCooldown; n++ {
-		if wait > c.cfg.MaxCooldown/2 {
-			wait = c.cfg.MaxCooldown
-			break
-		}
-		wait *= 2
-	}
-	l.until = c.cfg.Now().Add(min(wait, c.cfg.MaxCooldown))
+	c.cfg.Health.fail(c.key[i], c.cfg.Now(), c.cfg.Cooldown, c.cfg.MaxCooldown)
 }
 
 // handOver says whether another model may answer instead: the provider

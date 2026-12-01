@@ -211,11 +211,12 @@ func TestAudioKeysGoToTheirProviders(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			cfg, _, ok := h.c.audioConfig(ctx, res, catalog.Speech)
-			if !ok {
+			list := h.c.audioConfigs(ctx, res, catalog.Speech)
+			if len(list) == 0 {
 				t.Errorf("%s: no speech", tc.body)
 				return nil
 			}
+			cfg := list[0].cfg
 			k, _ := cfg.KeyFunc(context.Background())
 			if got := cfg.BaseURL + " " + cfg.Model + " " + k; got != tc.want {
 				t.Errorf("%s: %q, want %q", tc.body, got, tc.want)
@@ -228,7 +229,7 @@ func TestAudioKeysGoToTheirProviders(t *testing.T) {
 	writeProfiles(t, h.dir, `{"providers":[{"name":"anthropic","models":[{"id":"m"}]}]}`)
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
 		res, _ := h.c.resolver(ctx)
-		if _, _, ok := h.c.audioConfig(ctx, res, catalog.Speech); ok {
+		if len(h.c.audioConfigs(ctx, res, catalog.Speech)) > 0 {
 			t.Error("speech at Anthropic, with its key")
 		}
 		return nil

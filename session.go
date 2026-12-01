@@ -288,6 +288,9 @@ func (h *HistoryChecker) Add(msgs ...Message) error {
 }
 
 func checkMessage(msg Message, open, seen map[string]bool) error {
+	if err := checkAnswered(msg); err != nil {
+		return err
+	}
 	switch msg.Role {
 	case RoleUser:
 		return checkClosed(open, len(msg.Calls) == 0 && msg.Result == nil)
@@ -302,6 +305,36 @@ func checkMessage(msg Message, open, seen map[string]bool) error {
 		return closeCall(msg, open)
 	}
 	return errors.New(ErrSessionCorrupt, "unknown role")
+}
+
+// checkAnswered: who answered is an assistant message's, text of bounded
+// length without controls (the app and the terminal show it).
+func checkAnswered(msg Message) error {
+	if msg.Model == "" && msg.Provider == "" && len(msg.Switched) == 0 {
+		return nil
+	}
+	if msg.Role != RoleAssistant || !shownName(msg.Model, maxModelName) || !shownName(msg.Provider, maxModelName) || !goodSwitches(msg.Switched) {
+		return errors.New(ErrSessionCorrupt, "who answered is malformed")
+	}
+	return nil
+}
+
+func goodSwitches(list []ModelSwitch) bool {
+	if len(list) > maxSwitches {
+		return false
+	}
+	for _, s := range list {
+		if !shownName(s.From, maxModelName) || !shownName(s.To, maxModelName) || !shownName(s.Reason, maxReason) {
+			return false
+		}
+	}
+	return true
+}
+
+// shownName: s is valid UTF-8 of at most n bytes, without a control
+// character.
+func shownName(s string, n int) bool {
+	return len(s) <= n && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) })
 }
 
 // closeCall takes a tool result: it answers a call still open.

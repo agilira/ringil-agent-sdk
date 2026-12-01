@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -198,39 +199,66 @@ func (c *cli) inboxDir() (string, error) {
 	return dir, nil
 }
 
-// transcriber hears voice messages with the run's first model that
-// transcribes, at an OpenAI-compatible provider; nil without one.
+// transcriber hears voice messages with the run's models that
+// transcribe, at OpenAI-compatible providers, in order: one that does not
+// answer hands over to the next. Nil without one.
 func (c *cli) transcriber(ctx *orpheus.Context, res secrets.Resolver) (agent.Transcriber, error) {
-	cfg, _, ok := c.audioConfig(ctx, res, catalog.Transcribe)
-	if !ok {
+	var list []agent.Transcriber
+	var names []string
+	for _, a := range c.audioConfigs(ctx, res, catalog.Transcribe) {
+		t, err := openai.NewTranscriber(a.cfg)
+		if err != nil {
+			return nil, err
+		}
+		list, names = append(list, t), append(names, a.name)
+	}
+	if len(list) == 0 {
 		return nil, nil
 	}
-	return openai.NewTranscriber(cfg)
+	return fallback.Transcriber(list, names, fallback.Config{Reason: describe})
 }
 
-// synthesizer speaks answers with the run's first model that speaks, in
-// its provider's voice; nil without one.
+// synthesizer speaks answers with the run's models that speak, each in
+// its provider's voice, in order as transcriber's. Nil without one.
 func (c *cli) synthesizer(ctx *orpheus.Context, res secrets.Resolver) (agent.Synthesizer, error) {
-	cfg, p, ok := c.audioConfig(ctx, res, catalog.Speech)
-	if !ok {
+	var list []agent.Synthesizer
+	var names []string
+	for _, a := range c.audioConfigs(ctx, res, catalog.Speech) {
+		s, err := openai.NewSynthesizer(a.cfg, a.voice)
+		if err != nil {
+			return nil, err
+		}
+		list, names = append(list, s), append(names, a.name)
+	}
+	if len(list) == 0 {
 		return nil, nil
 	}
-	return openai.NewSynthesizer(cfg, p.Voice)
+	return fallback.Synthesizer(list, names, fallback.Config{Reason: describe})
 }
 
-// audioConfig is the run's first model with capability cap that ringil
-// can reach with an OpenAI-compatible API (the role's own, for a role
-// that lists them), with its provider's key and no other.
-func (c *cli) audioConfig(ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) (openai.Config, providerEntry, bool) {
+// audioModel is a model that hears or speaks: where, with which key, its
+// provider's voice.
+type audioModel struct {
+	name  string
+	cfg   openai.Config
+	voice string
+}
+
+// audioConfigs are the run's models with capability cap that ringil can
+// reach with an OpenAI-compatible API (the role's own, for a role that
+// lists them), in order, each with its provider's key and no other.
+func (c *cli) audioConfigs(ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) []audioModel {
+	var out []audioModel
 	for _, m := range c.capModels(cap) {
 		ep, err := c.conf().endpointNamed(m.provider)
-		if err != nil || ep.kind != providerOpenAI {
+		if err != nil || ep.kind != providerOpenAI || len(out) > 0 && !c.reachable(ctx, res, ep) {
 			continue
 		}
 		p, _ := c.conf().entry(m.provider)
-		return openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}, p, true
+		out = append(out, audioModel{name: m.String(), voice: p.Voice,
+			cfg: openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
 	}
-	return openai.Config{}, providerEntry{}, false
+	return out
 }
 
 // inboxOf is the documents directory of a conversation's chat, when it

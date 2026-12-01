@@ -471,6 +471,17 @@ FEATURES
     that answered and embedded for it. A profile listing models uses those
     for everything, voice and memory too. kind: ollama is an Ollama server
     of one's own. The app's settings API answers as before on top of it.
+  - router: each model call goes to the models that have what it needs
+    (images in its latest turn, a PDF preferred), in order, chosen by one
+    function (rules by default, another strategy in the same place); the
+    fallback then hands it down that list. Every list shares one health
+    (fallback.Health): a model down is passed over whatever the call
+    needs. Who answered (model, provider, the switches on the way and
+    why) is on the response, kept on the message in the session, in the
+    model event, the app's history and the traces (gen_ai.provider.name).
+    The fallback also hands voice down (fallback.Transcriber,
+    Synthesizer); embeddings stay on their first model, as vectors
+    differ between models. ringil routes every run.
 
 SECURITY
   - ringil: every path from outside goes through pathsec: instructions,
@@ -537,3 +548,9 @@ SECURITY
     takes no provider from the environment under a secrets store. A model
     said to embed or speak is at an OpenAI-compatible provider, and a
     provider holds a model once. A fuzz target for the move.
+  - router: an image never goes to a model that cannot see it, not as a
+    stand-in nor whatever a Chooser says; with none that can, the call
+    fails saying what is missing. Who answered, read from a session
+    file, is an assistant's, bounded, without control or format
+    characters. Any provider is a key of the shared health, never a
+    panic. Fuzz targets for routing and handing down.

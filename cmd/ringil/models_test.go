@@ -42,7 +42,7 @@ func TestFallbackAnswers(t *testing.T) {
 	if code := h.run("run", "x"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
-	if h.out.String() != "from deepseek" || !strings.Contains(h.err.String(), "* m did not answer") || !strings.Contains(h.err.String(), "trying deepseek-chat") {
+	if h.out.String() != "from deepseek" || !strings.Contains(h.err.String(), "* openai:m did not answer") || !strings.Contains(h.err.String(), "trying deepseek:deepseek-chat") {
 		t.Fatalf("out %q err %q", h.out, h.err)
 	}
 	if len(*asked) != 2 || (*asked)[1].BaseURL != "https://api.deepseek.com" || (*asked)[1].KeyFunc == nil {

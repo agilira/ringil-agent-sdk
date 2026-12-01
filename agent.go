@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
 )
@@ -690,7 +692,8 @@ func (r *run) callModel(ctx context.Context) (*Response, error) {
 		// dropped (a name not in the list): ask once more, saying so. The
 		// empty call is reported and counted, not recorded.
 		r.result.Usage = r.result.Usage.Add(resp.Usage)
-		if err := r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: r.cfg.Provider.Info().Name}); err != nil {
+		model, provider, switched := answeredBy(resp, r.cfg.Provider)
+		if err := r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: model, Provider: provider, Switched: switched}); err != nil {
 			return nil, err
 		}
 		r.modelStart = time.Now()
@@ -749,6 +752,7 @@ func (r *run) keep(ctx context.Context, resp *Response) (*Response, error) {
 	r.result.Usage = r.result.Usage.Add(resp.Usage)
 	msg := resp.Message.Clone()
 	msg.Role = RoleAssistant
+	msg.Model, msg.Provider, msg.Switched = answeredBy(resp, r.cfg.Provider)
 	r.uniqueIDs(msg.Calls)
 	// Recorded before any tool runs: after a crash the record shows what
 	// was about to be done.
@@ -756,7 +760,40 @@ func (r *run) keep(ctx context.Context, resp *Response) (*Response, error) {
 		return nil, err
 	}
 	resp.Message = msg
-	return resp, r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: r.cfg.Provider.Info().Name})
+	return resp, r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: msg.Model, Provider: msg.Provider, Switched: msg.Switched})
+}
+
+// answeredBy is who answered resp, as the message keeps it: the model
+// and provider the provider names (a router's choice), else its
+// Info().Name; and the switches on the way, within the bounds a session
+// holds.
+func answeredBy(resp *Response, p Provider) (string, string, []ModelSwitch) {
+	model := resp.Model
+	if model == "" {
+		model = p.Info().Name
+	}
+	model = boundName(model, maxModelName)
+	var switched []ModelSwitch
+	for _, s := range resp.Switched[:min(len(resp.Switched), maxSwitches)] {
+		switched = append(switched, ModelSwitch{From: boundName(s.From, maxModelName), To: boundName(s.To, maxModelName), Reason: boundName(s.Reason, maxReason)})
+	}
+	return model, boundName(resp.Provider, maxModelName), switched
+}
+
+// boundName is s as a session keeps it: controls dropped, cut to n bytes
+// on a character's edge.
+func boundName(s string, n int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	for len(s) > n {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
 }
 
 // generate sends full, compacted to budget tokens, and streams the answer.

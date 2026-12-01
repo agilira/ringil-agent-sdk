@@ -60,8 +60,10 @@ func TestTracesReachTheEndpoint(t *testing.T) {
 		t.Fatal("no traces sent")
 	}
 	all := bytes.Join(got, nil)
-	if !bytes.Contains(all, []byte("invoke_agent")) || !bytes.Contains(all, []byte("chat fake")) || !bytes.Contains(all, []byte("ringil")) {
-		t.Fatalf("spans missing from %q", all)
+	for _, want := range []string{"invoke_agent", "chat m", "gen_ai.provider.name", "ringil"} {
+		if !bytes.Contains(all, []byte(want)) {
+			t.Fatalf("%s missing from %q", want, all)
+		}
 	}
 	if bytes.Contains(all, []byte("secret")) {
 		t.Fatal("conversation text in the traces")

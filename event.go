@@ -106,8 +106,10 @@ type Event struct {
 	Stop  StopReason
 	// Result is set on EventDone.
 	Result *Result
-	// Model is the model that answered, on EventModel: its provider's
-	// ModelInfo.Name after the call (with a fallback, the one that
-	// answered).
-	Model string
+	// Model is the model that answered, on EventModel (the router's
+	// choice, else its provider's ModelInfo.Name), Provider where it runs
+	// when a router says, Switched the models left during the call.
+	Model    string
+	Provider string
+	Switched []ModelSwitch
 }

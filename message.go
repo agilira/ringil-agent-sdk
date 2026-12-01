@@ -263,7 +263,30 @@ type Message struct {
 	Parts  []Part      `json:"parts,omitempty"`
 	Calls  []ToolCall  `json:"calls,omitempty"`
 	Result *ToolResult `json:"result,omitempty"`
+	// Model is the model that wrote an assistant message, Provider where
+	// it runs when a router chose it, and Switched the models left on the
+	// way to it, and why: the host's record of who answered. No provider
+	// reads them.
+	Model    string        `json:"model,omitempty"`
+	Provider string        `json:"provider,omitempty"`
+	Switched []ModelSwitch `json:"switched,omitempty"`
 }
+
+// ModelSwitch is a model left for another during one call: From did not
+// answer (Reason, an error's text: never a provider's body), To was tried
+// next; each as "provider:model".
+type ModelSwitch struct {
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// Bounds of who answered, as a session file may hold it.
+const (
+	maxModelName = 256
+	maxSwitches  = 16
+	maxReason    = 512
+)
 
 // UserText returns a user message holding text.
 func UserText(text string) Message {
@@ -324,6 +347,7 @@ func (m Message) Clone() Message {
 		}
 		m.Calls = calls
 	}
+	m.Switched = append([]ModelSwitch(nil), m.Switched...)
 	if m.Result != nil {
 		result := *m.Result
 		result.Images = append([]Part(nil), result.Images...)
