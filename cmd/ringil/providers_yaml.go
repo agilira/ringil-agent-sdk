@@ -34,7 +34,7 @@ func providersYAML(list []providerEntry) interface{} {
 	for _, p := range list {
 		e := providerYAML{Name: p.Name, Kind: p.Kind, Base: p.Base, Key: p.Key, Voice: p.Voice}
 		for _, m := range p.Models {
-			e.Models = append(e.Models, modelYAML{ID: m.ID, Caps: m.Caps, OnlyChosen: m.OnlyChosen})
+			e.Models = append(e.Models, modelYAML(m))
 		}
 		out = append(out, e)
 	}

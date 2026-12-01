@@ -310,11 +310,6 @@ func stringsOf(v interface{}) []string {
 	return out
 }
 
-// withFirst is list with entry first, and once.
-func withFirst(list []string, entry string) []string {
-	return append([]string{entry}, slices.DeleteFunc(slices.Clone(list), func(e string) bool { return e == entry })...)
-}
-
 func union(a, b []string) []string {
 	out := append([]string(nil), a...)
 	for _, v := range b {

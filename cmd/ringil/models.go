@@ -166,15 +166,6 @@ func (c *cli) capModels(cap catalog.Capability) []modelRef {
 // capsOf is what m can do, with the saved model list.
 func (c *cli) capsOf(m modelRef) catalog.Set { return c.conf().capsOf(c.caps.get(c), m) }
 
-// mainProviderName is the main model's provider, whatever the role.
-func (c *cli) mainProviderName(ctx *orpheus.Context, res secrets.Resolver) (string, error) {
-	list, err := c.mainModels(ctx, res)
-	if err != nil {
-		return "", err
-	}
-	return list[0].provider, nil
-}
-
 // runModels is the run's list of models that write text. A role with its
 // own models uses them alone. Else the providers section's, with
 // --provider and --model (or RINGIL_PROVIDER, RINGIL_MODEL) choosing the
