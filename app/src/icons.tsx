@@ -1,6 +1,7 @@
 // One icon set for the whole app: 24-unit box, 1.5 stroke, currentColor.
 // Paths follow Lucide (ISC licence), drawn inline so nothing is fetched.
 import type { ReactNode } from "react";
+import { logos } from "./logos";
 
 function Svg({ size = 18, children }: { size?: number; children: ReactNode }) {
   return (
@@ -446,3 +447,130 @@ export const LinkIcon = (p: P) => (
     <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
   </Svg>
 );
+export const GripIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="9" cy="5" r="1" />
+    <circle cx="9" cy="12" r="1" />
+    <circle cx="9" cy="19" r="1" />
+    <circle cx="15" cy="5" r="1" />
+    <circle cx="15" cy="12" r="1" />
+    <circle cx="15" cy="19" r="1" />
+  </Svg>
+);
+export const TrashIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 6h18" />
+    <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+    <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+  </Svg>
+);
+export const RefreshIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
+    <path d="M21 3v5h-5" />
+    <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />
+    <path d="M8 16H3v5" />
+  </Svg>
+);
+
+// The capabilities' icons: what a model reads (text, images, video, PDF),
+// finds (the web), makes (images, video, audio), hears and says, and
+// embeds. Their names are for the tooltip and screen readers only.
+const TextCap = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 4v16" />
+    <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
+    <path d="M9 20h6" />
+  </Svg>
+);
+const ImagesCap = EyeIcon;
+const VideoCap = VideoIcon;
+const PdfCap = FileTextIcon;
+const WebCap = GlobeIcon;
+const ImageGenCap = (p: P) => (
+  <Svg {...p}>
+    <path d="M16 5h6" />
+    <path d="M19 2v6" />
+    <path d="M21 11.5V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7.5" />
+    <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+    <circle cx="9" cy="9" r="2" />
+  </Svg>
+);
+const VideoGenCap = (p: P) => (
+  <Svg {...p}>
+    <path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z" />
+    <path d="m6.2 5.3 3.1 3.9" />
+    <path d="m12.4 3.4 3.1 4" />
+    <path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+  </Svg>
+);
+const TranscribeCap = MicIcon;
+const SpeechCap = SpeakerIcon;
+const AudioGenCap = MusicIcon;
+const EmbedCap = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="3" />
+    <circle cx="19" cy="5" r="2" />
+    <circle cx="5" cy="19" r="2" />
+    <path d="M10.4 21.9a10 10 0 0 0 9.941-15.416" />
+    <path d="M13.5 2.1a10 10 0 0 0-9.841 15.416" />
+  </Svg>
+);
+export const capIcons = {
+  text: TextCap,
+  images: ImagesCap,
+  video: VideoCap,
+  pdf: PdfCap,
+  web_search: WebCap,
+  image_gen: ImageGenCap,
+  video_gen: VideoGenCap,
+  transcribe: TranscribeCap,
+  speech: SpeechCap,
+  audio_gen: AudioGenCap,
+  embed: EmbedCap,
+} as const;
+export const KeyOffIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" />
+    <path d="m2 2 20 20" />
+  </Svg>
+);
+
+// ProviderLogo is a provider's logo: a known provider's own (logos.ts),
+// any other a plain server (lucide server).
+export function ProviderLogo({
+  name,
+  size = 18,
+}: {
+  name?: string;
+  size?: number;
+}) {
+  const logo = name ? logos[name] : undefined;
+  if (!logo)
+    return (
+      <span className="provider-logo">
+        <Svg size={size}>
+          <rect x="3" y="3" width="18" height="7" rx="2" />
+          <rect x="3" y="14" width="18" height="7" rx="2" />
+          <path d="M7 6.5h.01M7 17.5h.01" />
+        </Svg>
+      </span>
+    );
+  return (
+    <span className="provider-logo">
+      <svg
+        width={size}
+        height={size}
+        viewBox="0 0 24 24"
+        fill="currentColor"
+        fillRule={logo.even ? "evenodd" : undefined}
+        aria-hidden="true"
+        focusable="false"
+      >
+        {logo.paths.map((p, i) => (
+          <path key={i} d={p.d} fill={p.fill} />
+        ))}
+      </svg>
+    </span>
+  );
+}

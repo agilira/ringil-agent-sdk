@@ -7,7 +7,7 @@ import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import codeLines from "./codelines";
 import { useI18n } from "./i18n";
-import { CheckIcon, CopyIcon } from "./icons";
+import { CheckIcon, CopyIcon, RefreshIcon } from "./icons";
 import { api, message } from "./api";
 export function ErrorBox({ error }: { error: string }) {
   return error ? (
@@ -455,14 +455,25 @@ export function tabKeys(event: import("react").KeyboardEvent<HTMLDivElement>) {
   tabs[next]?.click();
 }
 
-export function RestartControl({ onRestart }: { onRestart?: () => void }) {
+export function RestartControl({
+  onRestart,
+  why,
+}: {
+  onRestart?: () => void;
+  // why: what waits for the restart, for the tooltip
+  why?: string;
+}) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const label = `${t("restart")}: ${t("restartHelp")}${why ? ` (${why})` : ""}`;
   return (
     <>
       <button
+        className={`icon-button restart${busy ? " busy" : ""}${why ? " pending" : ""}`}
         disabled={busy}
+        aria-label={label}
+        title={label}
         onClick={async () => {
           setBusy(true);
           setError("");
@@ -477,9 +488,11 @@ export function RestartControl({ onRestart }: { onRestart?: () => void }) {
           }
         }}
       >
-        {t("restart")}
+        <RefreshIcon size={18} />
       </button>
-      <span role="status">{busy ? t("restarting") : ""}</span>
+      <span role="status" className="sr-only">
+        {busy ? t("restarting") : ""}
+      </span>
       <ErrorBox error={error} />
     </>
   );

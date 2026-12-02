@@ -6,6 +6,7 @@
 package catalog
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/agilira/ringil-agent-sdk/internal/modelname"
@@ -21,17 +22,17 @@ type Model struct {
 
 // Resolve puts a provider's models together: those its list shows, then
 // the extra ones of its rules. For each, in order, the source that has a
-// word on a capability decides it: the provider's list, then OpenRouter's
-// (mod may be nil), then the list's hints for a model OpenRouter does not
-// know, then the rules' Add; last the rules' Force and Drop correct the
-// result.
-func Resolve(provider string, listed []Listed, mod Modalities, rules *Rules) []Model {
+// word on a capability decides it: the provider's list, then models.dev's
+// catalog, then OpenRouter's (either may be empty), then the list's hints
+// for a model neither knows, then the rules' Add; last the rules' Force
+// and Drop correct the result.
+func Resolve(provider string, listed []Listed, known Known, rules *Rules) []Model {
 	out := make([]Model, 0, len(listed))
 	seen := map[string]bool{}
 	n, _ := rules.Native(provider)
 	for _, l := range listed {
 		seen[l.ID] = true
-		out = append(out, Model{ID: l.ID, Title: l.Title, ContextWindow: l.ContextWindow, Caps: caps(provider, n.Vendor, l, mod, rules)})
+		out = append(out, Model{ID: l.ID, Title: l.Title, ContextWindow: l.ContextWindow, Caps: caps(provider, n, l, known, rules)})
 	}
 	for _, e := range n.Extra {
 		if !seen[e.ID] {
@@ -42,12 +43,20 @@ func Resolve(provider string, listed []Listed, mod Modalities, rules *Rules) []M
 	return out
 }
 
-func caps(provider, vendor string, l Listed, mod Modalities, rules *Rules) Set {
+func caps(provider string, n Native, l Listed, src Known, rules *Rules) Set {
 	have, known := l.Caps&l.Known, l.Known
-	if s, ok := mod.lookup(vendor, l.ID); ok {
+	found := false
+	if s, ok := src.Dev.Lookup(cmp.Or(n.Dev, n.Name), l.ID); ok {
+		have |= s & devKnows &^ known
+		known |= devKnows
+		found = true
+	}
+	if s, ok := src.OpenRouter.lookup(n.Vendor, l.ID); ok {
 		have |= s & orKnows &^ known
 		known |= orKnows
-	} else {
+		found = true
+	}
+	if !found {
 		have |= l.Hint &^ known
 		known |= l.Hint
 	}

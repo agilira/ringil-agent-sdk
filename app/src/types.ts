@@ -134,20 +134,89 @@ export interface Timeline {
   conversation?: string;
   run?: string;
 }
+// Capability is one thing a model can do, as the server names it.
+export type Capability =
+  | "text"
+  | "images"
+  | "video"
+  | "pdf"
+  | "web_search"
+  | "image_gen"
+  | "video_gen"
+  | "transcribe"
+  | "speech"
+  | "audio_gen"
+  | "embed";
+// Native is a provider the app knows (GET /v1/catalog): its key's name,
+// or a sign-in, or nothing (a server on this computer).
+export interface Native {
+  name: string;
+  title: string;
+  kind: string;
+  key?: string;
+  signin?: boolean;
+  local?: boolean;
+  // key_hint: its key is kept already (first and last four characters)
+  key_hint?: string;
+}
+// CustomProvider is an OpenAI-compatible provider one made, remembered to
+// add again: its address and its key's name, never the key.
+export interface CustomProvider {
+  name: string;
+  title?: string;
+  kind?: string;
+  base: string;
+  key?: string;
+}
+export interface Catalog {
+  capabilities: Capability[];
+  natives: Native[];
+  custom: CustomProvider[];
+}
+// ProviderModel is a model of a provider: declared, its capabilities are
+// the user's, not the catalog's.
+export interface ProviderModel {
+  id: string;
+  title?: string;
+  // caps: what it is used for; can: what the catalog knows it can do
+  caps: Capability[];
+  can?: Capability[];
+  declared?: boolean;
+  only_chosen?: boolean;
+}
+// Provider is one of the list (GET /v1/settings/providers), in order: for
+// each capability the first that has it answers.
 export interface Provider {
   name: string;
-  key_env?: string;
+  title?: string;
+  kind: string;
+  native?: boolean;
+  signin?: boolean;
+  base?: string;
+  key?: string;
   key_set: boolean;
-  builtin?: boolean;
+  // key_hint: the key's first and last four characters, never the key
+  key_hint?: string;
+  voice?: string;
+  caps: Capability[];
+  models: ProviderModel[];
+  defaults: Partial<Record<Capability, string>>;
+}
+// Verified is what the provider lists (POST …/verify): saved, the list it
+// gave last, as it did not answer now.
+export interface Verified {
+  models: ProviderModel[];
+  defaults: Partial<Record<Capability, string>>;
+  saved?: boolean;
+  // key_hint: the key tried, as its first and last four characters
+  key_hint?: string;
 }
 export interface Settings {
+  // models are the text models Automatic answers with, in order.
   models: string[];
-  providers: Provider[];
   max_cost?: number;
   workflow_cost?: number;
   mcp_servers?: ({ name: string } & Obj)[];
   skills?: { name: string; description?: string }[];
   restart?: string;
-  transcribe: Obj;
-  speech: Obj;
 }

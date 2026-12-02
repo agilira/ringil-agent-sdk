@@ -26,13 +26,14 @@ const (
 	maxRulesFile = 1 << 20
 )
 
-// Sources downloads OpenRouter's list and the rules, keeps them in Dir
+// Sources downloads OpenRouter's list, models.dev's catalog and the rules, keeps them in Dir
 // and downloads them again when they are older than MaxAge.
 type Sources struct {
 	// Dir holds the copies; default the program's state directory.
 	Dir string
-	// OpenRouterURL and RulesURL default to the package's.
+	// OpenRouterURL, ModelsDevURL and RulesURL default to the package's.
 	OpenRouterURL string
+	ModelsDevURL  string
 	RulesURL      string
 	// MaxAge is how long a download is used; default 24 hours.
 	MaxAge time.Duration
@@ -76,6 +77,43 @@ func (s *Sources) SavedOpenRouter() Modalities {
 	m, _ := ParseOpenRouter(body)
 	return m
 }
+
+// ModelsDev is models.dev's catalog: the saved copy while fresh, else a
+// new download. When the download fails the old copy comes back with the
+// error; with none, an empty catalog and the error.
+func (s *Sources) ModelsDev(ctx context.Context) (ModelsDev, error) {
+	c, err := s.cache(devFile, cmp.Or(s.ModelsDevURL, ModelsDevURL), maxDevFile, "models.dev's catalog")
+	if err != nil {
+		return ModelsDev{}, err
+	}
+	body, err := c.Load(ctx, func(b []byte) error { _, err := ParseModelsDev(b); return err })
+	if body == nil {
+		return ModelsDev{}, err
+	}
+	d, perr := ParseModelsDev(body)
+	if perr != nil {
+		return ModelsDev{}, perr
+	}
+	return d, err
+}
+
+// SavedModelsDev is the saved copy of models.dev's catalog, whatever its
+// age, without the network; empty when there is none (or it is damaged).
+func (s *Sources) SavedModelsDev() ModelsDev {
+	c, err := s.cache(devFile, cmp.Or(s.ModelsDevURL, ModelsDevURL), maxDevFile, "models.dev's catalog")
+	if err != nil {
+		return ModelsDev{}
+	}
+	body, err := c.Saved(func(b []byte) error { _, err := ParseModelsDev(b); return err })
+	if err != nil {
+		return ModelsDev{}
+	}
+	d, _ := ParseModelsDev(body)
+	return d
+}
+
+// devFile is models.dev's catalog in the directory.
+const devFile = "modelsdev-models.json"
 
 // Rules are the rules: the saved copy while fresh, else a new download,
 // pinned to the built-in providers' access ([Rules.Pinned]). When neither

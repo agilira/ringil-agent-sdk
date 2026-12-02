@@ -102,7 +102,13 @@ export const newItem = "~new";
 // for one that is not there any more, so that back does not return to it.
 export type PathSetter = (path: string[], opts?: { replace?: boolean }) => void;
 export function routePath(r: Route) {
-  if (r.screen === "settings") return "/settings/" + (r.tab ?? "");
+  if (r.screen === "settings")
+    return [
+      "",
+      "settings",
+      r.tab ?? "",
+      ...(r.sub ?? []).map(encodeURIComponent),
+    ].join("/");
   if (r.screen === "newChat")
     return r.conversation ? "/chat/" + encodeURIComponent(r.conversation) : "/";
   return ["", r.screen, ...(r.sub ?? []).map(encodeURIComponent)].join("/");
@@ -120,11 +126,13 @@ export function parseRoute<Tab extends string>(
     return { screen: "newChat" };
   }
   const [first = "", second = ""] = parts;
-  if (first === "settings")
-    return {
-      screen: "settings",
-      tab: tabs.find((tab) => tab === second) ?? tabs[0],
-    };
+  if (first === "settings") {
+    const tab = tabs.find((t) => t === second);
+    // what is open in a section (a provider): only in a section it knows
+    return tab && parts.length > 2
+      ? { screen: "settings", tab, sub: parts.slice(2) }
+      : { screen: "settings", tab: tab ?? tabs[0] };
+  }
   if (first === "chat" && second)
     return { screen: "newChat", conversation: second };
   if (isScreen(first))

@@ -27,7 +27,17 @@ const settingsToken = "0123456789abcdef0123456789abcdef"
 // and body.
 func settingsAPI(t *testing.T, body string, vars map[string]string, fn func(call func(method, path, body string) (int, string), path string)) {
 	t.Helper()
+	settingsAPIWith(t, body, vars, nil, fn)
+}
+
+// settingsAPIWith is settingsAPI with prep run on the CLI first (a fake
+// sign-in's address).
+func settingsAPIWith(t *testing.T, body string, vars map[string]string, prep func(*harness), fn func(call func(method, path, body string) (int, string), path string)) {
+	t.Helper()
 	h := newHarness(t, "")
+	if prep != nil {
+		prep(h)
+	}
 	env(h, vars)
 	path := writeConfig(t, h.dir, body)
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
@@ -86,13 +96,10 @@ func TestSettingsRead(t *testing.T) {
 			if code != http.StatusOK || strings.Contains(out, "sk-the-secret-value") {
 				t.Fatalf("%d %s", code, out)
 			}
-			for _, want := range []string{`"models":["openai:m"]`, `"name":"openai"`, `"key_set":true`, `"name":"files"`, `"command":["mcp-files","--root","/srv"]`} {
+			for _, want := range []string{`"models":["openai:m"]`, `"name":"files"`, `"command":["mcp-files","--root","/srv"]`} {
 				if !strings.Contains(out, want) {
 					t.Errorf("missing %s in %s", want, out)
 				}
-			}
-			if !strings.Contains(out, `"name":"deepseek","kind":"openai","base":"https://api.deepseek.com","key_env":"DEEPSEEK_API_KEY","builtin":true,"key_set":false`) {
-				t.Errorf("a provider without its key: %s", out)
 			}
 		})
 }
@@ -105,13 +112,14 @@ func TestSettingsWrite(t *testing.T) {
 			method, path, body string
 			code               int
 		}{
-			{"PUT", "/v1/settings/models", `{"models":["openai:big","ollama:qwen3:8b"]}`, http.StatusNoContent},
-			{"PUT", "/v1/settings/models", `{"models":["nowhere:x"]}`, http.StatusBadRequest},
+			{"PUT", "/v1/settings/providers/openai", `{"models":[{"id":"big"}]}`, http.StatusNoContent},
+			{"PUT", "/v1/settings/providers/ollama", `{"models":[{"id":"qwen3:8b"}]}`, http.StatusNoContent},
+			{"PUT", "/v1/settings/providers/nowhere", `{"models":[{"id":"x"}]}`, http.StatusBadRequest},
 			{"PUT", "/v1/settings/limits", `{"max_cost":0.5,"workflow_cost":5}`, http.StatusNoContent},
 			{"PUT", "/v1/settings/limits", `{"max_cost":-1}`, http.StatusBadRequest},
-			{"PUT", "/v1/settings/providers/mine", `{"base":"https://llm.example.com/v1","key_env":"MINE_KEY"}`, http.StatusNoContent},
+			{"PUT", "/v1/settings/providers/mine", `{"base":"https://llm.example.com/v1","key":"MINE_KEY"}`, http.StatusNoContent},
 			{"PUT", "/v1/settings/providers/bad", `{"base":"file:///etc"}`, http.StatusBadRequest},
-			{"PUT", "/v1/settings/models", `{"models":["openai:big"],"admin":true}`, http.StatusBadRequest},
+			{"PUT", "/v1/settings/providers/openai", `{"models":[{"id":"big"}],"admin":true}`, http.StatusBadRequest},
 			{"DELETE", "/v1/settings/providers/nope", "", http.StatusNotFound},
 			{"DELETE", "/v1/settings/mcp_servers/nope", "", http.StatusNotFound},
 			{"PUT", "/v1/settings/secrets/OPENAI_API_KEY", `{"value":"x"}`, http.StatusNoContent}, // no store set up: one is made
@@ -132,7 +140,7 @@ func TestSettingsWrite(t *testing.T) {
 // Without the token, nothing is read or changed.
 func TestSettingsNeedTheToken(t *testing.T) {
 	settingsAPI(t, "models: [openai:m]\n", nil, func(call func(string, string, string) (int, string), path string) {
-		for _, c := range [][3]string{{"GET", "!/v1/settings", ""}, {"PUT", "!/v1/settings/models", `{"models":["openai:x"]}`}} {
+		for _, c := range [][3]string{{"GET", "!/v1/settings", ""}, {"PUT", "!/v1/settings/providers/openai", `{"models":[{"id":"openai:x"}]}`}} {
 			if code, _ := call(c[0], c[1], c[2]); code != http.StatusUnauthorized {
 				t.Errorf("%s %s without the token: %d", c[0], c[1], code)
 			}
@@ -140,26 +148,6 @@ func TestSettingsNeedTheToken(t *testing.T) {
 		b, _ := os.ReadFile(path)
 		if strings.Contains(string(b), "openai:x") {
 			t.Error("changed without the token")
-		}
-	})
-}
-
-// The voice models are chosen from the app: written to transcribe: and
-// speech:, checked as the rest; and the app sees them.
-func TestSettingsVoice(t *testing.T) {
-	settingsAPI(t, "models: [openai:m]\n", map[string]string{"OPENAI_API_KEY": "k"}, func(call func(string, string, string) (int, string), path string) {
-		ok := `{"transcribe":{"provider":"openai","model":"whisper-1"},"speech":{"provider":"openai","model":"tts-1","voice":"alloy"}}`
-		if code, out := call("PUT", "/v1/settings/voice", ok); code != http.StatusNoContent {
-			t.Fatalf("%d %s", code, out)
-		}
-		fileHas(t, path, "- id: whisper-1\n        caps: [transcribe]", "- id: tts-1\n        caps: [speech]", "voice: alloy")
-		for _, bad := range []string{
-			`{"transcribe":{"provider":"anthropic","model":"x"}}`, // no audio models there
-			`{"transcribe":{"model":"x","voice":"alloy"}}`,
-		} {
-			if code, out := call("PUT", "/v1/settings/voice", bad); code != http.StatusBadRequest {
-				t.Errorf("%s: %d %s", bad, code, out)
-			}
 		}
 	})
 }
@@ -188,10 +176,10 @@ func TestSettingsCheckTheFileOnDisk(t *testing.T) {
 		if code, out := call("DELETE", "/v1/settings/providers/mine", ""); code != http.StatusNoContent {
 			t.Fatalf("delete %d %s", code, out)
 		}
-		if code, out := call("PUT", "/v1/settings/models", `{"models":["mine:m"]}`); code != http.StatusBadRequest {
-			t.Fatalf("a model of the provider just deleted: %d %s", code, out)
+		if code, out := call("PUT", "/v1/settings/providers", `{"order":["mine:m","openai:m"]}`); code != http.StatusBadRequest {
+			t.Fatalf("an order with the provider just deleted: %d %s", code, out)
 		}
-		if code, out := call("PUT", "/v1/settings/models", `{"models":["openai:a","openai:b"]}`); code != http.StatusNoContent {
+		if code, out := call("PUT", "/v1/settings/providers/openai", `{"models":[{"id":"a"},{"id":"b"}]}`); code != http.StatusNoContent {
 			t.Fatalf("%d %s", code, out)
 		}
 		fileHas(t, path, "- name: openai\n    models:\n      - id: a\n      - id: b\n")
@@ -226,75 +214,6 @@ func TestSettingsMCPTwice(t *testing.T) {
 		b, _ := os.ReadFile(path)
 		if strings.Contains(string(b), "echo") {
 			t.Fatalf("merged:\n%s", b)
-		}
-	})
-}
-
-// providerModels checks credentials, uses custom anthropic base URLs, and
-// refuses remote http:// without allow_http.
-func TestProviderModelsSecurityAndAuth(t *testing.T) {
-	var gotKey string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotKey = r.Header.Get("x-api-key")
-		_, _ = io.WriteString(w, `{"data":[{"id":"claude-test"}]}`)
-	}))
-	defer srv.Close()
-	yaml := "models: [openai:m]\nproviders:\n  custom: {kind: anthropic, base: \"" + srv.URL + "\", key_env: CUSTOM_KEY}\n  remotehttp: {kind: openai, base: \"http://llm.example.com/v1\", key_env: CUSTOM_KEY}\n"
-	settingsAPI(t, yaml, map[string]string{"OPENAI_API_KEY": "k", "CUSTOM_KEY": "ant-custom"}, func(call func(string, string, string) (int, string), _ string) {
-		if code, _ := call("GET", "/v1/settings/providers/chatgpt/models", ""); code != http.StatusBadRequest {
-			t.Fatalf("chatgpt without secrets store: %d", code)
-		}
-		code, out := call("GET", "/v1/settings/providers/custom/models", "")
-		if code != http.StatusOK || gotKey != "ant-custom" || !strings.Contains(out, "claude-test") {
-			t.Fatalf("custom anthropic: %d key=%q %s", code, gotKey, out)
-		}
-		if code, _ := call("GET", "/v1/settings/providers/remotehttp/models", ""); code != http.StatusBadGateway {
-			t.Fatalf("remote http allowed without allow_http: %d", code)
-		}
-	})
-}
-
-// A model taken out of the list no longer answers, though it reads
-// images too; one a profile keeps to itself, or that also embeds, stays
-// (audit 01/12). The voice chosen is the one that answers: a model that
-// also transcribed keeps the rest of what it does.
-func TestSettingsModelsAndVoiceDecide(t *testing.T) {
-	body := "providers:\n  - name: anthropic\n    models:\n      - id: opus\n      - id: sonnet\n" +
-		"  - name: openai\n    models:\n      - {id: big, caps: [text, transcribe]}\n      - {id: e, caps: [embed]}\n      - {id: mine, only_chosen: true}\n"
-	settingsAPI(t, body, map[string]string{"OPENAI_API_KEY": "k", "ANTHROPIC_API_KEY": "a"}, func(call func(string, string, string) (int, string), path string) {
-		if code, out := call("PUT", "/v1/settings/models", `{"models":["anthropic:opus","openai:big"]}`); code != http.StatusNoContent {
-			t.Fatalf("%d %s", code, out)
-		}
-		if code, out := call("PUT", "/v1/settings/voice", `{"transcribe":{"model":"whisper-1"}}`); code != http.StatusNoContent {
-			t.Fatalf("%d %s", code, out)
-		}
-		b, _ := os.ReadFile(path)
-		for _, want := range []string{"- id: opus\n", "{id: big, caps: [text]}", "- id: e\n        caps: [embed]", "- id: mine\n        only_chosen: true", "- id: whisper-1\n        caps: [transcribe]"} {
-			if !strings.Contains(strings.ReplaceAll(string(b), "- id: big\n        caps: [text]", "{id: big, caps: [text]}"), want) {
-				t.Errorf("lacks %q:\n%s", want, b)
-			}
-		}
-		if strings.Contains(string(b), "sonnet") {
-			t.Errorf("a model taken out stayed:\n%s", b)
-		}
-	})
-}
-
-// A model kept for a profile, chosen as a main one, answers in Automatic;
-// a voice given to a model there is that model's, never a second entry of
-// the same name (audit 01/12).
-func TestSettingsChosenModelsAnswer(t *testing.T) {
-	body := "providers:\n  - name: openai\n    models:\n      - {id: big, caps: [text]}\n      - {id: l, only_chosen: true}\n"
-	settingsAPI(t, body, map[string]string{"OPENAI_API_KEY": "k"}, func(call func(string, string, string) (int, string), path string) {
-		if code, out := call("PUT", "/v1/settings/models", `{"models":["openai:l","openai:big"]}`); code != http.StatusNoContent {
-			t.Fatalf("%d %s", code, out)
-		}
-		if code, out := call("PUT", "/v1/settings/voice", `{"transcribe":{"provider":"openai","model":"big"}}`); code != http.StatusNoContent {
-			t.Fatalf("%d %s", code, out)
-		}
-		b, _ := os.ReadFile(path)
-		if strings.Contains(string(b), "only_chosen") || strings.Count(string(b), "id: big") != 1 || !strings.Contains(string(b), "caps: [text, transcribe]") {
-			t.Fatalf("%s", b)
 		}
 	})
 }

@@ -48,6 +48,8 @@ type providerEntry struct {
 	Key string `argus:"key"`
 	// Voice is the voice its speech model reads with.
 	Voice string `argus:"voice"`
+	// Title is the name people read ("RouterHub"); Name is its id.
+	Title string `argus:"title"`
 	// Models are the ones in use, in order: the first that has a
 	// capability is the provider's model for it.
 	Models []modelEntry `argus:"models"`
@@ -185,6 +187,13 @@ func checkAudioKind(p providerEntry) error {
 }
 
 func checkModelEntries(p providerEntry) error {
+	if len(p.Title) > 64 || strings.ContainsFunc(p.Title, unicode.IsControl) {
+		return errors.New(ErrUsage, "providers."+p.Name+": a title is at most 64 bytes of text")
+	}
+	return checkModelList(p)
+}
+
+func checkModelList(p providerEntry) error {
 	if len(p.Models) > maxModelEntries || len(p.Voice) > 128 {
 		return errors.New(ErrUsage, "providers."+p.Name+": at most 64 models, and a voice name of at most 128 bytes")
 	}

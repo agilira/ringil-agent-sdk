@@ -52,6 +52,9 @@ type Native struct {
 	// Vendor is its prefix in OpenRouter's list ("x-ai"): its models are
 	// looked up there under it first.
 	Vendor string `json:"vendor"`
+	// Dev is its id in models.dev's catalog when not its name
+	// ("moonshotai"); its models are looked up there under it.
+	Dev string `json:"dev"`
 	// ListURL is the list's address; empty, Base + "/models".
 	ListURL string  `json:"list_url"`
 	Extra   []Extra `json:"extra"`

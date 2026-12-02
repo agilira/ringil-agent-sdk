@@ -23,7 +23,10 @@ export function Connections() {
   return (
     <>
       {confirmDialog}
-      <h1>{t("connections")}</h1>
+      <div className="page-header">
+        <h1>{t("connections")}</h1>
+        <RestartControl onRestart={reload} why={data?.restart} />
+      </div>
       <ErrorBox error={error} />
       <p role="status">{notice}</p>
       <section className="surface">
@@ -155,12 +158,6 @@ export function Connections() {
         </form>
       </section>
       <RemoteAgents />
-      <p className="muted">
-        {data?.restart
-          ? `${t("restartHelp")} (${data.restart})`
-          : t("restartHelp")}
-      </p>
-      <RestartControl onRestart={reload} />
     </>
   );
 }

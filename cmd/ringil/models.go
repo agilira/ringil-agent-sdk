@@ -7,6 +7,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/agilira/go-errors"
@@ -74,26 +75,73 @@ func (f *config) checkAllModels() error {
 	return nil
 }
 
-// listed are the providers section's models for Automatic: by provider
-// in order, and in each in its order, but those kept for the profiles
-// that choose them.
+// listed are the providers section's models for Automatic, but those kept
+// for the profiles that choose them: in order's order, then the others by
+// provider in order, and in each in its order.
 func (f *config) listed() []modelRef {
-	var out []modelRef
-	for _, p := range f.Providers {
-		for _, m := range p.Models {
-			if !m.OnlyChosen {
-				out = append(out, modelRef{p.Name, m.ID})
-			}
+	all := f.byProvider()
+	if len(f.Order) == 0 {
+		return all
+	}
+	out := make([]modelRef, 0, len(all))
+	for _, e := range f.Order {
+		if m, err := parseModel(e); err == nil && slices.Contains(all, m) && !slices.Contains(out, m) {
+			out = append(out, m)
+		}
+	}
+	for _, m := range all {
+		if !slices.Contains(out, m) {
+			out = append(out, m)
 		}
 	}
 	return out
+}
+
+// byProvider are the models for Automatic by provider in order, and in
+// each in its order.
+func (f *config) byProvider() []modelRef {
+	var all []modelRef
+	for _, p := range f.Providers {
+		for _, m := range p.Models {
+			if !m.OnlyChosen {
+				all = append(all, modelRef{p.Name, m.ID})
+			}
+		}
+	}
+	return all
+}
+
+// maxOrder bounds order: every model of every provider.
+const maxOrder = maxProviderEntries * maxModelEntries
+
+// checkOrder: order names models of the providers section, each once.
+func (f *config) checkOrder() error {
+	if len(f.Order) > maxOrder {
+		return errors.New(ErrUsage, "order: too many entries")
+	}
+	seen := map[modelRef]bool{}
+	for _, e := range f.Order {
+		m, err := parseModel(e)
+		if err != nil {
+			return errors.New(ErrUsage, "order: "+err.Error())
+		}
+		p, ok := f.entry(m.provider)
+		if !ok || !slices.ContainsFunc(p.Models, func(x modelEntry) bool { return x.ID == m.model }) {
+			return errors.New(ErrUsage, "order: "+e+" is not a model of the providers list")
+		}
+		if seen[m] {
+			return errors.New(ErrUsage, "order: "+e+" twice")
+		}
+		seen[m] = true
+	}
+	return nil
 }
 
 // capsOf is what m can do: its caps in the providers section when said,
 // else the catalog's (its built-in rules and the saved model list mod,
 // never the network), with images for Anthropic's and ChatGPT's models,
 // which all read them; text when nothing is known.
-func (f *config) capsOf(mod catalog.Modalities, m modelRef) catalog.Set {
+func (f *config) capsOf(mod catalog.Known, m modelRef) catalog.Set {
 	if p, ok := f.entry(m.provider); ok {
 		for _, e := range p.Models {
 			if e.ID == m.model && len(e.Caps) > 0 {
@@ -101,12 +149,25 @@ func (f *config) capsOf(mod catalog.Modalities, m modelRef) catalog.Set {
 			}
 		}
 	}
+	return f.catalogCaps(mod, m)
+}
+
+// catalogCaps is what the catalog says m can do (capsOf without what the
+// providers section says); text when it knows nothing.
+func (f *config) catalogCaps(mod catalog.Known, m modelRef) catalog.Set {
+	if caps := f.knownCaps(mod, m); caps != 0 {
+		return caps
+	}
+	return catalog.SetOf(catalog.Text)
+}
+
+// knownCaps is what the catalog knows m can do: its rules and the saved
+// model list, with images for Anthropic's and ChatGPT's models, which all
+// read them; none when it does not know the model.
+func (f *config) knownCaps(mod catalog.Known, m modelRef) catalog.Set {
 	caps := catalog.Resolve(m.provider, []catalog.Listed{{ID: m.model}}, mod, natives)[0].Caps
 	if ep, err := f.endpointNamed(m.provider); err == nil && (ep.kind == providerAnthropic || ep.kind == providerChatGPT) {
 		caps |= catalog.SetOf(catalog.Text, catalog.Images)
-	}
-	if caps == 0 {
-		caps = catalog.SetOf(catalog.Text)
 	}
 	return caps
 }
@@ -122,7 +183,7 @@ func capsSet(names []string) catalog.Set {
 }
 
 // withCap are the models of list that have c, in order.
-func (f *config) withCap(mod catalog.Modalities, list []modelRef, c catalog.Capability) []modelRef {
+func (f *config) withCap(mod catalog.Known, list []modelRef, c catalog.Capability) []modelRef {
 	var out []modelRef
 	for _, m := range list {
 		if f.capsOf(mod, m).Has(c) {
@@ -134,7 +195,7 @@ func (f *config) withCap(mod catalog.Modalities, list []modelRef, c catalog.Capa
 
 // textModels are the providers section's models that write text, as
 // provider:model, in order: the main agent's, as the app shows them.
-func (f *config) textModels(mod catalog.Modalities) []string {
+func (f *config) textModels(mod catalog.Known) []string {
 	var out []string
 	for _, m := range f.withCap(mod, f.listed(), catalog.Text) {
 		out = append(out, m.String())

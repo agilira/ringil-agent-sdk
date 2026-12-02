@@ -1,19 +1,19 @@
 import { waitForServer, restarted } from "./restart";
 import { Channels } from "./Channels";
-import { Composio, Folders, Voice } from "./SettingsSections";
+import { Composio, Folders } from "./SettingsSections";
+import { Providers } from "./Providers";
 import { useEffect, useState } from "react";
 import { api, enc, message, response, settingsChanged } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
+import type { PathSetter } from "./state";
 import { useI18n, type Key, type Language } from "./i18n";
 import { ErrorBox, JsonEditor, useConfirm, RestartControl } from "./ui";
 // The settings sections, in the order the sidebar lists them.
 export const settingsTabs = [
-  "models",
-  "keys",
+  "providers",
   "limits",
   "instructions",
   "folders",
-  "voice",
   "memory",
   "channels",
   "composio",
@@ -22,14 +22,22 @@ export const settingsTabs = [
   "appearance",
 ] as const satisfies readonly Key[];
 export type SettingsTab = (typeof settingsTabs)[number];
+// restartTabs are the sections whose changes a restart takes (the folder,
+// the chat apps); elsewhere the restart shows when something waits for it.
+const restartTabs: SettingsTab[] = ["folders", "channels"];
 export function Settings({
   tab,
+  path,
+  onPath,
   profiles,
   language,
   onLanguage,
   onRefresh,
 }: {
   tab: SettingsTab;
+  // path is what is open in the section (a provider), onPath opens another
+  path: string[];
+  onPath: PathSetter;
   profiles: Profile[];
   language: Language;
   onLanguage: (l: Language) => void;
@@ -40,12 +48,9 @@ export function Settings({
   const [data, setData] = useState<SettingsData>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
-  const [models, setModels] = useState("");
   const [max, setMax] = useState(0);
   const [workflow, setWorkflow] = useState(0);
   const [instructions, setInstructions] = useState("");
-  const [provider, setProvider] = useState("");
-  const [key, setKey] = useState("");
   const [restarting, setRestarting] = useState(false);
   const [restarts, setRestarts] = useState(0);
   // a restart from anywhere (the bell too), or a setting saved: read again
@@ -70,10 +75,8 @@ export function Settings({
     api<SettingsData>("/v1/settings")
       .then((s) => {
         setData(s);
-        setModels((s.models ?? []).join("\n"));
         setMax(s.max_cost ?? 0);
         setWorkflow(s.workflow_cost ?? 0);
-        setProvider((p) => p || s.providers[0]?.name || "");
       })
       .catch((e) => setError(message(e)));
   }
@@ -141,25 +144,29 @@ export function Settings({
       setRestarting(false);
     }
   }
-  const p = data?.providers.find((p) => p.name === provider);
   return (
     <>
       {confirmDialog}
       <div className="page-header">
         <h1>{t(tab)}</h1>
-        <button
-          onClick={() =>
-            api("/v1/signout", "POST")
-              .then(() =>
-                window.dispatchEvent(
-                  new CustomEvent("signedout", { detail: "out" }),
-                ),
-              )
-              .catch((e) => setError(message(e)))
-          }
-        >
-          {t("signout")}
-        </button>
+        <span className="page-actions">
+          {(restartTabs.includes(tab) || data?.restart) && (
+            <RestartControl why={data?.restart} />
+          )}
+          <button
+            onClick={() =>
+              api("/v1/signout", "POST")
+                .then(() =>
+                  window.dispatchEvent(
+                    new CustomEvent("signedout", { detail: "out" }),
+                  ),
+                )
+                .catch((e) => setError(message(e)))
+            }
+          >
+            {t("signout")}
+          </button>
+        </span>
       </div>
       <ErrorBox error={error} />
       <p role="status">
@@ -179,82 +186,8 @@ export function Settings({
               </select>
             </label>
           </div>
-        ) : tab === "models" ? (
-          <form
-            className="surface stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save("/v1/settings/models", {
-                models: models
-                  .split("\n")
-                  .map((s) => s.trim())
-                  .filter(Boolean),
-              });
-            }}
-          >
-            <p>{t("modelsHelp")}</p>
-            <label>
-              {t("models")}
-              <textarea
-                value={models}
-                onChange={(e) => setModels(e.target.value)}
-              />
-            </label>
-            <button className="primary">{t("save")}</button>
-          </form>
-        ) : tab === "keys" ? (
-          <form
-            className="surface stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (p?.key_env)
-                void save(`/v1/settings/secrets/${enc(p.key_env)}`, {
-                  value: key,
-                }).then((ok) => ok && setKey(""));
-            }}
-          >
-            <label>
-              {t("provider")}
-              <select
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-              >
-                {data?.providers.map((p) => (
-                  <option key={p.name}>{p.name}</option>
-                ))}
-              </select>
-            </label>
-            <p>{t(p?.key_set ? "keySet" : "keyMissing")}</p>
-            {provider === "chatgpt" ? (
-              <p>{t("chatgptTerminal")}</p>
-            ) : (
-              p?.key_env && (
-                <>
-                  <label>
-                    {t("key")}
-                    <input
-                      type="password"
-                      autoComplete="off"
-                      required
-                      value={key}
-                      onChange={(e) => setKey(e.target.value)}
-                    />
-                  </label>
-                  <button className="primary">{t("save")}</button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      api(`/v1/settings/secrets/${enc(p.key_env!)}`, "DELETE")
-                        .then(reload)
-                        .catch((e) => setError(message(e)))
-                    }
-                  >
-                    {t("delete")}
-                  </button>
-                </>
-              )
-            )}
-          </form>
+        ) : tab === "providers" ? (
+          <Providers path={path} onPath={onPath} />
         ) : tab === "limits" ? (
           <form
             className="surface stack"
@@ -306,8 +239,6 @@ export function Settings({
             </label>
             <button className="primary">{t("save")}</button>
           </form>
-        ) : tab === "voice" ? (
-          <Voice data={data} save={save} />
         ) : tab === "memory" ? (
           <>
             <form
@@ -394,14 +325,6 @@ export function Settings({
           </div>
         ) : null}
       </section>
-      <div className="surface">
-        <p>
-          {data?.restart
-            ? `${t("restartHelp")} (${data.restart})`
-            : t("restartHelp")}
-        </p>
-        <RestartControl />
-      </div>
     </>
   );
 }

@@ -28,19 +28,23 @@ import (
 // never in it: key and ${NAME} name the variables that hold them. A file
 // of an earlier form is moved to this one when it is read (migrate.go).
 type config struct {
-	Providers      []providerEntry `argus:"providers"`
-	Instructions   string          `argus:"instructions"`
-	MaxTurns       int             `argus:"max_turns"`
-	ContextWindow  int             `argus:"context_window"`
-	Summarize      bool            `argus:"summarize"`
-	AllowHTTP      bool            `argus:"allow_http"`
-	AllowDomains   []string        `argus:"allow_domains"`
-	NoTools        bool            `argus:"no_tools"`
-	NoMemory       bool            `argus:"no_memory"`
-	NoApprovals    bool            `argus:"no_approvals"`
-	AcceptEdits    bool            `argus:"accept_edits"`
-	WorkflowCalls  int             `argus:"workflow_calls"`
-	WorkflowTokens int             `argus:"workflow_tokens"`
+	Providers []providerEntry `argus:"providers"`
+	// Order is the models' order across providers ("ollama:nomic-embed"):
+	// for each capability the first that has it answers. Models it does
+	// not name follow, by provider in order; none, the providers' order.
+	Order          []string `argus:"order"`
+	Instructions   string   `argus:"instructions"`
+	MaxTurns       int      `argus:"max_turns"`
+	ContextWindow  int      `argus:"context_window"`
+	Summarize      bool     `argus:"summarize"`
+	AllowHTTP      bool     `argus:"allow_http"`
+	AllowDomains   []string `argus:"allow_domains"`
+	NoTools        bool     `argus:"no_tools"`
+	NoMemory       bool     `argus:"no_memory"`
+	NoApprovals    bool     `argus:"no_approvals"`
+	AcceptEdits    bool     `argus:"accept_edits"`
+	WorkflowCalls  int      `argus:"workflow_calls"`
+	WorkflowTokens int      `argus:"workflow_tokens"`
 	// MaxCost and WorkflowCost are US dollars: a prompt's, a workflow's.
 	MaxCost      float64 `argus:"max_cost"`
 	WorkflowCost float64 `argus:"workflow_cost"`
@@ -298,7 +302,7 @@ func (s serveConfig) fixed() serveConfig {
 // Validate is what a file must be to be applied at all: a reload that
 // fails it is refused and the last good file stays.
 func (f *config) Validate() error {
-	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
+	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err
@@ -397,7 +401,7 @@ func restartFor(old, next *config) string {
 func voiceOf(f *config) string {
 	var parts []string
 	for _, c := range []catalog.Capability{catalog.Transcribe, catalog.Speech} {
-		list := f.withCap(nil, f.listed(), c)
+		list := f.withCap(catalog.Known{}, f.listed(), c)
 		if len(list) == 0 {
 			parts = append(parts, "")
 			continue

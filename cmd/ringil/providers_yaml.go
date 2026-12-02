@@ -11,6 +11,7 @@ import "go.yaml.in/yaml/v4"
 // empty fields left out, capabilities on one line.
 type providerYAML struct {
 	Name   string      `yaml:"name"`
+	Title  string      `yaml:"title,omitempty"`
 	Kind   string      `yaml:"kind,omitempty"`
 	Base   string      `yaml:"base,omitempty"`
 	Key    string      `yaml:"key,omitempty"`
@@ -32,7 +33,7 @@ func providersYAML(list []providerEntry) interface{} {
 	}
 	out := make([]providerYAML, 0, len(list))
 	for _, p := range list {
-		e := providerYAML{Name: p.Name, Kind: p.Kind, Base: p.Base, Key: p.Key, Voice: p.Voice}
+		e := providerYAML{Name: p.Name, Title: p.Title, Kind: p.Kind, Base: p.Base, Key: p.Key, Voice: p.Voice}
 		for _, m := range p.Models {
 			e.Models = append(e.Models, modelYAML(m))
 		}
@@ -53,7 +54,7 @@ func providersFrom(v interface{}) []providerEntry {
 	out := make([]providerEntry, 0, len(items))
 	for _, item := range items {
 		p := asMap(item)
-		e := providerEntry{Name: stringOf(p["name"]), Kind: stringOf(p["kind"]), Base: stringOf(p["base"]), Key: stringOf(p["key"]), Voice: stringOf(p["voice"])}
+		e := providerEntry{Name: stringOf(p["name"]), Kind: stringOf(p["kind"]), Base: stringOf(p["base"]), Key: stringOf(p["key"]), Voice: stringOf(p["voice"]), Title: stringOf(p["title"])}
 		models, _ := p["models"].([]interface{})
 		for _, mv := range models {
 			m := asMap(mv)

@@ -98,7 +98,7 @@ export function App() {
   // Settings has its own sidebar view; back returns to the screen it was
   // opened from.
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
-    start.tab ?? "models",
+    start.tab ?? "providers",
   );
   const [back, setBack] = useState<Page>("newChat");
   const [conversation, setConversation] = useState(start.conversation ?? "");
@@ -390,6 +390,7 @@ export function App() {
               settingsTab={settingsTab}
               onSettingsTab={(k) => {
                 setSettingsTab(k);
+                setSub([]);
                 setPhoneOpen(false);
               }}
               onBack={() => go(back)}
@@ -554,7 +555,7 @@ export function App() {
                   onArtifacts={() => go("artifacts")}
                   onSetUpVoice={() => {
                     setBack(screen);
-                    setSettingsTab("voice");
+                    setSettingsTab("providers");
                     go("settings");
                   }}
                 />
@@ -563,6 +564,8 @@ export function App() {
                   {screen === "settings" ? (
                     <Settings
                       tab={settingsTab}
+                      path={sub}
+                      onPath={onPath}
                       profiles={profiles}
                       language={language}
                       onLanguage={setLanguage}

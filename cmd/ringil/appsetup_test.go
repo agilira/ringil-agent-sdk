@@ -55,7 +55,7 @@ func TestFirstStart(t *testing.T) {
 			t.Fatalf("setup %d %s", code, out)
 		}
 		steps := []struct{ method, path, body string }{
-			{"PUT", "/v1/settings/models", `{"models":["anthropic:claude-opus-5-5"]}`},
+			{"PUT", "/v1/settings/providers/anthropic", `{"models":[{"id":"claude-opus-5-5"}]}`},
 			{"PUT", "/v1/settings/secrets/ANTHROPIC_API_KEY", `{"value":"sk-test"}`},
 			{"PUT", "/v1/settings/instructions", `{"text":"Answer in Italian. I am Antonio."}`},
 		}

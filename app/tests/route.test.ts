@@ -8,6 +8,8 @@ describe("routes", () => {
       { screen: "newChat", conversation: "c-1a2b" },
       { screen: "newChat", conversation: "a/b c%" },
       { screen: "settings", tab: "keys" },
+      { screen: "settings", tab: "keys", sub: ["nvidia"] },
+      { screen: "settings", tab: "keys", sub: ["~new"] },
       { screen: "agents", sub: ["assistente-vendite"] },
       { screen: "agents", sub: ["~new"] },
       { screen: "projects", sub: ["p-1", "timeline"] },
@@ -24,5 +26,9 @@ describe("routes", () => {
       tab: "models",
     });
     expect(parseRoute("/settings", tabs).tab).toBe("models");
+    expect(parseRoute("/settings/nope/x", tabs)).toEqual({
+      screen: "settings",
+      tab: "models",
+    });
   });
 });

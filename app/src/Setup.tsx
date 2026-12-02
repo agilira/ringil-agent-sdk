@@ -1,147 +1,74 @@
-import { splitModel } from "./state";
 import { useEffect, useState, type FormEvent } from "react";
-import { api, ApiError, enc, message } from "./api";
-import type { Settings as SettingsData } from "./types";
+import { api, message } from "./api";
+import type { Catalog, Provider } from "./types";
 import { useI18n } from "./i18n";
 import { Logo } from "./icons";
 import { ErrorBox } from "./ui";
-// Setup is the first run: a provider, its key, a model, and the user's
-// own instructions.
+import { ProviderForm } from "./ProviderForm";
+// Setup is the first run: the first provider, in the same form as
+// Settings → Providers, then the user's own instructions.
 export function Setup({ onReady }: { onReady: () => void }) {
   const { t } = useI18n();
-  const [settings, setSettings] = useState<SettingsData>();
-  const [provider, setProvider] = useState("");
-  const [key, setKey] = useState("");
-  const [model, setModel] = useState("");
-  const [models, setModels] = useState<string[]>([]);
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [providers, setProviders] = useState<Provider[]>();
   const [instructions, setInstructions] = useState("");
-  const [step, setStep] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  function load() {
+    api<{ providers: Provider[] }>("/v1/settings/providers")
+      .then((x) => setProviders(x.providers ?? []))
+      .catch((e) => setError(message(e)));
+  }
   useEffect(() => {
-    api<SettingsData>("/v1/settings")
-      .then((s) => {
-        setSettings(s);
-        setProvider(
-          splitModel(s.models?.[0] ?? "")?.provider ||
-            s.providers[0]?.name ||
-            "",
-        );
-      })
+    load();
+    api<Catalog>("/v1/catalog")
+      .then(setCatalog)
       .catch((e) => setError(message(e)));
   }, []);
-  async function next(e: FormEvent) {
+  async function finish(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
     setError("");
     try {
-      if (step === 0) {
-        const p = settings?.providers.find((p) => p.name === provider);
-        if (key && p?.key_env) {
-          await api(`/v1/settings/secrets/${enc(p.key_env)}`, "PUT", {
-            value: key,
-          });
-          setKey("");
-        }
-        const data = await api<{ models: string[] }>(
-          `/v1/settings/providers/${enc(provider)}/models`,
-        ).catch((err) => {
-          if (
-            err instanceof ApiError &&
-            err.status === 502 &&
-            !err.message.toLowerCase().includes("refused")
-          )
-            return { models: [] as string[] };
-          throw err;
-        });
-        setModels(data.models ?? []);
-        setModel(data.models?.[0] || "");
-        setStep(1);
-      } else if (step === 1) {
-        await api("/v1/settings/models", "PUT", {
-          models: [`${provider}:${model}`],
-        });
-        setStep(2);
-      } else {
-        if (instructions.trim())
-          await api("/v1/settings/instructions", "PUT", { text: instructions });
-        onReady();
-      }
+      if (instructions.trim())
+        await api("/v1/settings/instructions", "PUT", { text: instructions });
+      onReady();
     } catch (e) {
       setError(message(e));
     } finally {
       setBusy(false);
     }
   }
+  const first = providers?.length === 0;
   return (
-    <main className="signin">
+    <main className="signin setup">
       <div className="sigil">
         <Logo size={40} />
       </div>
-      <h1>{t("setup")}</h1>
+      <h1>{first ? t("firstProvider") : t("setup")}</h1>
       <p>{t("setupText")}</p>
-      <form className="stack" onSubmit={next}>
-        {step === 0 ? (
-          <>
+      <ErrorBox error={error} />
+      {first && catalog ? (
+        <ProviderForm catalog={catalog} list={[]} onDone={load} />
+      ) : (
+        providers && (
+          <form className="stack" onSubmit={finish}>
             <label>
-              {t("provider")}
-              <select
-                value={provider}
-                onChange={(e) => setProvider(e.target.value)}
-              >
-                {settings?.providers.map((p) => (
-                  <option key={p.name}>{p.name}</option>
-                ))}
-              </select>
+              {t("instructions")}
+              <textarea
+                value={instructions}
+                onChange={(e) => setInstructions(e.target.value)}
+              />
             </label>
-            {provider === "chatgpt" ? (
-              <p>{t("chatgptTerminal")}</p>
-            ) : (
-              settings?.providers.find((p) => p.name === provider)?.key_env && (
-                <label>
-                  {t("key")}
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    value={key}
-                    onChange={(e) => setKey(e.target.value)}
-                  />
-                </label>
-              )
-            )}
-          </>
-        ) : step === 1 ? (
-          <label>
-            {t("model")}
-            <input
-              required
-              list="setup-models"
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
-            <datalist id="setup-models">
-              {models.map((m) => (
-                <option key={m}>{m}</option>
-              ))}
-            </datalist>
-          </label>
-        ) : (
-          <label>
-            {t("instructions")}
-            <textarea
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-            />
-          </label>
-        )}
-        <ErrorBox error={error} />
-        <button className="primary" disabled={busy}>
-          {t(step === 2 ? "save" : "continue")}
-        </button>
-        <button type="button" onClick={onReady}>
-          {t("skip")}
-        </button>
-      </form>
+            <button className="primary" disabled={busy}>
+              {t("save")}
+            </button>
+          </form>
+        )
+      )}
+      <button type="button" onClick={onReady}>
+        {t("skip")}
+      </button>
     </main>
   );
 }

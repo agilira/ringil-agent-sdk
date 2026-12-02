@@ -222,7 +222,7 @@ func TestResolvePrecedence(t *testing.T) {
 		"listed":      SetOf(WebSearch),
 		"scribe":      SetOf(Transcribe),
 	}
-	got := Resolve("p", listed, mod, r)
+	got := Resolve("p", listed, Known{OpenRouter: mod}, r)
 	if len(got) != len(want) {
 		t.Fatalf("%d models: %+v", len(got), got)
 	}
@@ -241,7 +241,7 @@ func TestResolveBuiltIn(t *testing.T) {
 	r := BuiltIn()
 	check := func(provider, id string, want Set) {
 		t.Helper()
-		got := Resolve(provider, []Listed{{ID: id}}, mod, r)
+		got := Resolve(provider, []Listed{{ID: id}}, Known{OpenRouter: mod}, r)
 		if len(got) == 0 || got[0].Caps != want {
 			t.Errorf("%s %s: %+v, want %v", provider, id, got, want.List())
 		}
@@ -255,7 +255,14 @@ func TestResolveBuiltIn(t *testing.T) {
 	check("xai", "grok-9", SetOf(Text, WebSearch))
 	check("google", "veo-9", SetOf(VideoGen))
 	check("anthropic", "claude-opus-5-5", SetOf(Text, Images, PDF)) // by its vendor, though another lists the name too
-	el := Resolve("elevenlabs", nil, mod, r)
+	// families whose names say they see: unknown to OpenRouter (01/12, NVIDIA's)
+	check("nvidia", "nvidia/nemotron-3.5-super-vl-120b-a12b", SetOf(Text, Images))
+	check("nvidia", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", SetOf(Text, Images, Video))
+	check("nvidia", "nvidia/cosmos-reason2-8b", SetOf(Text, Images, Video))
+	check("nvidia", "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1", SetOf(Embed))
+	check("openai", "omni-moderation-latest", 0)                              // nothing known: not a model that sees
+	check("google", "nano-banana-pro-preview", SetOf(Text, Images, ImageGen)) // Google's own name for an image model (01/12)
+	el := Resolve("elevenlabs", nil, Known{OpenRouter: mod}, r)
 	if len(el) != 3 || el[0].ID != "scribe_v2" || !el[0].Caps.Has(Transcribe) {
 		t.Errorf("elevenlabs extras: %+v", el)
 	}
@@ -322,7 +329,7 @@ func TestDatedNameUnderVendor(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"grok-4", "grok-4-20250709"} {
-		if got := Resolve("xai", []Listed{{ID: id}}, m, BuiltIn()); got[0].Caps != SetOf(Text, Images, WebSearch) {
+		if got := Resolve("xai", []Listed{{ID: id}}, Known{OpenRouter: m}, BuiltIn()); got[0].Caps != SetOf(Text, Images, WebSearch) {
 			t.Errorf("%s: %v", id, got[0].Caps.List())
 		}
 	}
@@ -339,7 +346,7 @@ func TestGoogleVoiceHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := Resolve("google", l, nil, BuiltIn())
+	got := Resolve("google", l, Known{}, BuiltIn())
 	if got[0].Caps != SetOf(Speech) || got[1].Caps != SetOf(Text, WebSearch) {
 		t.Fatalf("%v / %v", got[0].Caps.List(), got[1].Caps.List())
 	}
@@ -352,5 +359,60 @@ func TestVoiceChatIsNotAudioGen(t *testing.T) {
 	}
 	if s := modalities([]string{"text"}, []string{"audio"}); s != SetOf(AudioGen) {
 		t.Fatalf("%v", s.List())
+	}
+}
+
+// models.dev's catalog: by kind for the models that do one thing, by what
+// they read and make for the others; under the provider's own id, and for
+// a provider of one's own under the model's name when providers agree.
+func TestModelsDev(t *testing.T) {
+	body := []byte(`{
+	  "google": {"models": {
+	    "nano-banana-pro-preview": {"id": "nano-banana-pro-preview", "type": "image", "modalities": {"input": ["text", "image"], "output": ["text", "image"]}},
+	    "gemini-9-pro": {"id": "gemini-9-pro", "modalities": {"input": ["text", "image", "pdf", "video"], "output": ["text"]}},
+	    "gemini-embedding-9": {"id": "gemini-embedding-9", "type": "embedding", "modalities": {"input": ["text"], "output": ["text"]}}}},
+	  "openai": {"models": {
+	    "whisper-9": {"id": "whisper-9", "type": "transcription", "modalities": {"input": ["audio"], "output": ["text"]}},
+	    "tts-9": {"id": "tts-9", "type": "speech", "modalities": {"input": ["text"], "output": ["audio"]}},
+	    "rerank-9": {"id": "rerank-9", "type": "reranking", "modalities": {"input": ["text"], "output": ["text"]}}}},
+	  "moonshotai": {"models": {"kimi-k9": {"id": "kimi-k9", "modalities": {"input": ["text", "image"], "output": ["text"]}}}},
+	  "a": {"models": {"shared-9": {"id": "shared-9", "modalities": {"input": ["text"], "output": ["text"]}}}},
+	  "b": {"models": {"shared-9": {"id": "shared-9", "modalities": {"input": ["text", "image"], "output": ["text"]}}}}
+	}`)
+	d, err := ParseModelsDev(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := BuiltIn()
+	check := func(provider, id string, want Set) {
+		t.Helper()
+		if got := Resolve(provider, []Listed{{ID: id}}, Known{Dev: d}, r)[0].Caps; got != want {
+			t.Errorf("%s %s: %v, want %v", provider, id, got.List(), want.List())
+		}
+	}
+	check("google", "nano-banana-pro-preview", SetOf(Text, Images, ImageGen))
+	check("google", "gemini-9-pro", SetOf(Text, Images, PDF, Video, WebSearch)) // web search: the rules'
+	check("google", "gemini-embedding-9", SetOf(Embed))
+	check("openai", "whisper-9", SetOf(Transcribe))
+	check("openai", "tts-9", SetOf(Speech))
+	check("moonshot", "kimi-k9", SetOf(Text, Images)) // models.dev's id for it
+	check("mine", "kimi-k9", SetOf(Text, Images))     // one's own: by the model's name
+	check("mine", "shared-9", 0)                      // providers disagree: never guessed
+	if got := Resolve("openai", []Listed{{ID: "rerank-9"}}, Known{Dev: d}, r)[0].Caps; got != 0 {
+		t.Errorf("a reranker: %v", got.List())
+	}
+	// models.dev before OpenRouter, the provider's own list before both
+	or := Modalities{"gemini-9-pro": SetOf(Text)}
+	if got := Resolve("google", []Listed{{ID: "gemini-9-pro"}}, Known{Dev: d, OpenRouter: or}, nil)[0].Caps; got != SetOf(Text, Images, PDF, Video) {
+		t.Errorf("models.dev first: %v", got.List())
+	}
+	own := Listed{ID: "gemini-9-pro", Known: SetOf(PDF), Caps: 0}
+	if got := Resolve("google", []Listed{own}, Known{Dev: d}, nil)[0].Caps; got.Has(PDF) {
+		t.Errorf("the provider's own word first: %v", got.List())
+	}
+	for _, bad := range []string{`[]`, `{}`, `{"x":{"models":{}}}`} {
+		if _, err := ParseModelsDev([]byte(bad)); err == nil {
+			t.Errorf("%s: read", bad)
+		}
 	}
 }

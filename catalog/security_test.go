@@ -65,7 +65,7 @@ func FuzzParseRules(f *testing.F) {
 		if err != nil {
 			return
 		}
-		for _, m := range Resolve(provider, []Listed{{ID: id, Known: AllCaps, Caps: 0xffff}}, nil, r) {
+		for _, m := range Resolve(provider, []Listed{{ID: id, Known: AllCaps, Caps: 0xffff}}, Known{}, r) {
 			if m.Caps&^AllCaps != 0 {
 				t.Fatalf("%+v", m)
 			}
@@ -111,7 +111,7 @@ func TestRulesAddresses(t *testing.T) {
 }
 
 func TestRulesNilAndPatterns(t *testing.T) {
-	got := Resolve("openai", []Listed{{ID: "x", Known: SetOf(Text), Caps: SetOf(Text)}}, nil, nil)
+	got := Resolve("openai", []Listed{{ID: "x", Known: SetOf(Text), Caps: SetOf(Text)}}, Known{}, nil)
 	if len(got) != 1 || got[0].Caps != SetOf(Text) {
 		t.Fatalf("Resolve with nil rules: %+v", got)
 	}
@@ -129,4 +129,25 @@ func TestRulesNilAndPatterns(t *testing.T) {
 			t.Errorf("goodPattern(%q) = %v, want %v", pat, !want, want)
 		}
 	}
+}
+
+// models.dev's catalog is input from the network: whatever it holds, it
+// is read or refused, never more than the capabilities there are.
+func FuzzParseModelsDev(f *testing.F) {
+	f.Add([]byte(`{"p":{"models":{"m":{"id":"m","modalities":{"input":["text","image"],"output":["text"]}}}}}`))
+	f.Add([]byte(`{"p":{"models":{"m":{"id":"m","type":"embedding"}}}}`))
+	f.Add([]byte(`{"p\u0000":{"models":{"\u0000":{}}}}`))
+	f.Fuzz(func(t *testing.T, body []byte) {
+		d, err := ParseModelsDev(body)
+		if err != nil {
+			return
+		}
+		for _, m := range d.byProvider {
+			for _, s := range m {
+				if s&^AllCaps != 0 {
+					t.Fatalf("caps beyond the set: %b", s)
+				}
+			}
+		}
+	})
 }
