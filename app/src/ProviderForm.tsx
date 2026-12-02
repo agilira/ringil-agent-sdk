@@ -28,7 +28,14 @@ import type {
   Verified,
 } from "./types";
 import { ErrorBox, useConfirm } from "./ui";
-import { allCaps, CapIcons, keyRefused, order, secretPath } from "./Providers";
+import {
+  allCaps,
+  CapIcons,
+  keyPermission,
+  keyRefused,
+  order,
+  secretPath,
+} from "./Providers";
 
 // Row is a model in the form: use, it is chosen, and caps are what it is
 // used for; not chosen, caps are what it can do. can is what the catalog
@@ -225,7 +232,10 @@ export function ProviderForm({
         setSignedIn(false);
         setState("");
       } else if (keyRefused(e)) setState("refused");
-      else {
+      else if (keyPermission(e)) {
+        setState("");
+        setError(t("keyPermission").replace("{perm}", keyPermission(e)));
+      } else {
         setState("");
         setError(message(e));
       }

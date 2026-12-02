@@ -298,3 +298,29 @@ func TestChatGPTSignInFromTheApp(t *testing.T) {
 		}
 	})
 }
+
+// 02/12: a scoped key that may not list the models (ElevenLabs) is said
+// with the permission it lacks, not as a refused key, and no list last
+// seen stands in for it.
+func TestProvidersVerifyKeyPermission(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"detail":{"status":"missing_permissions","message":"The API key you used is missing the permission models_read to execute this operation."}}`)
+	}))
+	defer srv.Close()
+	settingsAPI(t, "", map[string]string{"SCOPED_KEY": "k"}, func(call callFn, _ string) {
+		out := must(t, call, "POST", "/v1/settings/providers/work/verify", `{"base":"`+srv.URL+`/v1","key":"SCOPED_KEY"}`, http.StatusBadRequest)
+		if !strings.Contains(out, "PROVIDER_KEY_PERMISSION") || !strings.Contains(out, "the key lacks the permission models_read") {
+			t.Fatalf("%s", out)
+		}
+	})
+	for body, want := range map[string]string{
+		`missing the permission voices_read.`: "voices_read",
+		`missing the permission <script>`:     "",
+		`{"error":"invalid key"}`:             "",
+	} {
+		if got := missingPermission(strings.NewReader(body)); got != want {
+			t.Errorf("%s: %q", body, got)
+		}
+	}
+}

@@ -94,6 +94,7 @@ func migrateFile(w *argus.ConfigWriter, run runProvider) ([]string, error) {
 		m.out = providersFrom(w.GetValue("providers")) // the new form, with an old key in it: kept, the key moved
 	}
 	m.providers()
+	m.googleOnItsAPI()
 	m.audio()
 	m.embedder()
 	profiles := m.profiles()
@@ -232,9 +233,31 @@ func profileLeftovers(name string, p map[string]interface{}) error {
 	return nil
 }
 
+// oldGoogleBase is Google's OpenAI-compatible address, google's base
+// until 02/12: Google is on its own API now, at its own address.
+const oldGoogleBase = "https://generativelanguage.googleapis.com/v1beta/openai"
+
+func isOldGoogle(p providerEntry) bool {
+	return p.Name == "google" && strings.TrimRight(p.Base, "/") == oldGoogleBase
+}
+
+// googleOnItsAPI takes the old address from google: it is on its own API,
+// at its own address (02/12).
+func (m *migration) googleOnItsAPI() {
+	for i := range m.out {
+		if isOldGoogle(m.out[i]) {
+			m.out[i].Base = ""
+			m.note("providers.google: on Google's own API now, at its own address (the OpenAI-compatible one is dropped)")
+		}
+	}
+}
+
 // needsMigration: the file has a setting of the earlier form.
 func needsMigration(get func(string) interface{}) bool {
 	if _, isMap := get("providers").(map[string]interface{}); isMap {
+		return true
+	}
+	if slices.ContainsFunc(providersFrom(get("providers")), isOldGoogle) {
 		return true
 	}
 	for _, k := range oldKeys {
@@ -306,16 +329,17 @@ func namesOf(list []providerEntry) []string {
 	return out
 }
 
-// compatible: name speaks the OpenAI-compatible API.
+// compatible: name speaks the OpenAI-compatible API, or Google's, which
+// read images, embed and speak as it does.
 func (m *migration) compatible(name string, old map[string]interface{}) bool {
 	if n, ok := native(name); ok {
-		return n.Kind == providerOpenAI
+		return n.Kind == providerOpenAI || n.Kind == providerGemini
 	}
 	kind := stringOf(asMap(old[name])["kind"])
 	if i := slices.IndexFunc(m.out, func(p providerEntry) bool { return p.Name == name }); i >= 0 {
 		kind = m.out[i].Kind
 	}
-	return kind == "" || kind == providerOpenAI || kind == providerOllama
+	return kind == "" || hearsAndSpeaks(kind)
 }
 
 // entry is the index of name in the list made so far, added when new

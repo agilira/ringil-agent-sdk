@@ -22,10 +22,12 @@ import (
 )
 
 // The APIs a provider speaks: OpenAI-compatible chat completions,
-// Anthropic's Messages API, or ChatGPT's with a subscription.
+// Anthropic's Messages API, Google's Gemini API, or ChatGPT's with a
+// subscription.
 const (
 	providerOpenAI    = "openai"
 	providerAnthropic = "anthropic"
+	providerGemini    = "gemini"
 	// providerOllama is an Ollama server of one's own (another than the
 	// native's address): OpenAI-compatible, and its own API for embeddings.
 	providerOllama = "ollama"
@@ -185,17 +187,18 @@ func checkProvider(p providerEntry) error {
 	return checkAudioKind(p)
 }
 
-// openAIOnly are what ringil asks of an OpenAI-compatible API alone.
+// openAIOnly are what ringil asks of an OpenAI-compatible API or
+// Google's alone.
 var openAIOnly = catalog.SetOf(catalog.Embed, catalog.Transcribe, catalog.Speech)
 
 // checkAudioKind: a model said to embed, transcribe or speak is at an
-// OpenAI-compatible provider (the APIs ringil has for them).
+// OpenAI-compatible provider or Google's (the APIs ringil has for them).
 func checkAudioKind(p providerEntry) error {
 	kind := cmp.Or(p.Kind, providerOpenAI)
 	if n, ok := native(p.Name); ok {
 		kind = n.Kind
 	}
-	if kind == providerOpenAI || kind == providerOllama {
+	if hearsAndSpeaks(kind) {
 		return nil
 	}
 	for _, m := range p.Models {
@@ -204,6 +207,12 @@ func checkAudioKind(p providerEntry) error {
 		}
 	}
 	return nil
+}
+
+// hearsAndSpeaks: ringil embeds, transcribes and speaks with the models
+// of a provider of kind.
+func hearsAndSpeaks(kind string) bool {
+	return kind == providerOpenAI || kind == providerOllama || kind == providerGemini
 }
 
 func checkModelEntries(p providerEntry) error {
@@ -271,17 +280,22 @@ func checkModelID(id string) error {
 	return nil
 }
 
+// ownKinds are the APIs one's own provider may speak; those with true
+// have an address of their own (Anthropic's, Google's) when it gives none.
+var ownKinds = map[string]bool{"": false, providerOpenAI: false, providerOllama: false, providerAnthropic: true, providerGemini: true}
+
 // checkKind: a native keeps its kind (and ChatGPT signs in, with no key);
-// one's own is openai or anthropic, and an OpenAI-compatible one has its
-// base.
+// one's own is openai, anthropic, gemini or ollama, and an
+// OpenAI-compatible one has its base.
 func checkKind(p providerEntry) error {
 	if n, ok := native(p.Name); ok {
 		return checkNative(p, n)
 	}
+	addressed, known := ownKinds[p.Kind]
 	switch {
-	case p.Kind != "" && p.Kind != providerOpenAI && p.Kind != providerAnthropic && p.Kind != providerOllama:
-		return errors.New(ErrUsage, "providers."+p.Name+": kind is openai (compatible), anthropic or ollama")
-	case p.Kind != providerAnthropic && p.Base == "":
+	case !known:
+		return errors.New(ErrUsage, "providers."+p.Name+": kind is openai (compatible), anthropic, gemini or ollama")
+	case !addressed && p.Base == "":
 		return errors.New(ErrUsage, "providers."+p.Name+": not a native provider ("+strings.Join(nativeNames(), ", ")+"): one of your own needs its base")
 	case nativeKey(p.Key):
 		// That key is a vendor's: it would go to this endpoint (audit 23/11).
@@ -384,14 +398,14 @@ func (c *cli) runEndpoint(ctx *orpheus.Context, res secrets.Resolver) (endpoint,
 }
 
 // keepImages is how many of the latest messages send their images: all
-// to Claude; to an OpenAI-compatible server only the latest, as local ones
+// to Claude and Gemini; to an OpenAI-compatible server only the latest, as local ones
 // (llama.cpp, some vLLM builds) take one image per request.
 func (c *cli) keepImages(ctx *orpheus.Context) int {
 	res, err := c.resolver(ctx)
 	if err != nil {
 		return 1
 	}
-	if ep, err := c.runEndpoint(ctx, res); err == nil && ep.kind == providerAnthropic {
+	if ep, err := c.runEndpoint(ctx, res); err == nil && (ep.kind == providerAnthropic || ep.kind == providerGemini) {
 		return 0
 	}
 	return 1

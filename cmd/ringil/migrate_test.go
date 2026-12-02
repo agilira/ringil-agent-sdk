@@ -269,3 +269,32 @@ func TestMigrateFollowsTheRunsProvider(t *testing.T) {
 		t.Errorf("the old variable was not said: %s", h.err)
 	}
 }
+
+// 02/12: google at its OpenAI-compatible address goes to its own API, at
+// its own address; the rest of the file stays.
+func TestMigrateGoogleToItsAPI(t *testing.T) {
+	for _, body := range []string{
+		"providers:\n  - name: google\n    base: https://generativelanguage.googleapis.com/v1beta/openai/\n    key: GEMINI_API_KEY\n    models:\n      - id: gemini-x\n        caps: [text, images]\n  - name: openai\n    models:\n      - id: m\nmax_turns: 3\n",
+		"models: [google:gemini-x]\nproviders:\n  google: {base: \"https://generativelanguage.googleapis.com/v1beta/openai\"}\n",
+	} {
+		movedGoogle(t, body)
+	}
+	w, _, _ := migrated(t, "providers:\n  - name: google\n    base: https://generativelanguage.googleapis.com/v1beta/openai\n    key: GEMINI_API_KEY\n    models:\n      - id: gemini-x\n        caps: [text, images]\nmax_turns: 3\n", "")
+	list := providersFrom(w.GetValue("providers"))
+	if list[0].Key != "GEMINI_API_KEY" || !reflect.DeepEqual(list[0].Models[0].Caps, []string{"text", "images"}) || w.GetValue("max_turns") != 3 {
+		t.Errorf("%+v %v", list, w.GetValue("max_turns"))
+	}
+}
+
+// movedGoogle moves body and wants google first, at its own address.
+func movedGoogle(t *testing.T, body string) {
+	t.Helper()
+	w, notes, err := migrated(t, body, "")
+	if err != nil || !w.HasChanges() || !strings.Contains(strings.Join(notes, " "), "Google's own API") {
+		t.Fatalf("%q: %v %v", body, notes, err)
+	}
+	list := providersFrom(w.GetValue("providers"))
+	if len(list) == 0 || list[0].Name != "google" || list[0].Base != "" || list[0].Models[0].ID != "gemini-x" {
+		t.Errorf("%q: %+v", body, list)
+	}
+}

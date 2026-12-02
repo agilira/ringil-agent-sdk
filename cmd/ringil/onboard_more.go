@@ -85,11 +85,11 @@ func expandHome(c *cli, p string) string {
 
 // chooseEmbedder offers, if wanted, an embedding model: the memory then
 // finds by meaning, not by words alone. At the chat model's server (an
-// OpenAI-compatible one), or at Ollama (with any provider: Anthropic has
+// OpenAI-compatible one, or Google), or at Ollama (with any provider: Anthropic has
 // no embedding models).
 func (s *setup) chooseEmbedder() error {
 	options := []string{"no (the memory finds by words)", "Ollama on this machine"}
-	if s.endpoint.kind == providerOpenAI {
+	if s.endpoint.kind == providerOpenAI || s.endpoint.kind == providerGemini {
 		options = append(options, "a model of the same server as the chat model")
 	}
 	i, err := s.choose("An embedding model too? The memory then finds by meaning (optional)", options)

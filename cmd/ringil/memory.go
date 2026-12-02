@@ -21,6 +21,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
 	"github.com/agilira/ringil-agent-sdk/memory/sqlite"
+	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/provider/ollama"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -134,7 +135,7 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 	switch {
 	case err != nil:
 		return nil, err
-	case ep.kind != providerOpenAI:
+	case !hearsAndSpeaks(ep.kind):
 		return nil, errors.New(ErrUsage, m.String()+": "+ep.name+" speaks "+ep.kind+", which has no embedding models here")
 	case ep.ollama:
 		e := c.conf().Embedder
@@ -150,6 +151,11 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 
 // endpointEmbedder is model at ep, with its key.
 func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {
+	if ep.kind == providerGemini {
+		cfg := c.geminiConfig(ctx, res, ep, model)
+		cfg.Dimensions = c.conf().Embedder.Dimensions
+		return gemini.NewEmbedder(cfg)
+	}
 	inputType, hasInputType, _ := secrets.Lookup(ctx.Context(), res, "RINGIL_EMBED_INPUT_TYPE")
 	return c.newEmbedder(openai.Config{
 		BaseURL:   ep.base,

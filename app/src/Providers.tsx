@@ -406,6 +406,13 @@ function entries(ps: Provider[], order: string[]): Entry[] {
   return out;
 }
 
+// keyPermission: the key is good but lacks the permission to list the
+// models (a scoped ElevenLabs key): that permission's name, else "".
+export const keyPermission = (e: unknown) =>
+  e instanceof ApiError && e.code === "PROVIDER_KEY_PERMISSION"
+    ? (/permission (\w+)/.exec(e.message)?.[1] ?? "")
+    : "";
+
 // keyRefused: the provider said no to the key.
 export const keyRefused = (e: unknown) =>
   e instanceof ApiError && e.code === "PROVIDER_KEY_REFUSED";

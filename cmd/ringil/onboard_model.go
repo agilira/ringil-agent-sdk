@@ -7,6 +7,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -25,6 +26,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
+	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 )
 
@@ -263,13 +265,13 @@ func (s *setup) models() ([]string, error) {
 		return nil, errors.New(ErrUsage, "the server did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- read below
-	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
+	if keyRefused(resp.StatusCode, body) {
 		return nil, errors.New(errKeyRefused, "the key was refused")
 	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, errors.New(ErrUsage, "the server answered "+strconv.Itoa(resp.StatusCode))
 	}
-	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
 	list, ok := parseModelList(body)
 	if err != nil || !ok {
 		return nil, errors.New(ErrUsage, "the server's list of models is not one")
@@ -277,17 +279,32 @@ func (s *setup) models() ([]string, error) {
 	return modelIDs(list), nil
 }
 
-// parseModelList reads OpenAI's {"data":[…]}, or the bare list some
-// compatible servers answer (Together's).
+// keyRefused: the server said no to the key: 401 or 403, or Google's
+// 400 for a key it does not know.
+func keyRefused(status int, body []byte) bool {
+	return status == http.StatusUnauthorized || status == http.StatusForbidden ||
+		status == http.StatusBadRequest && bytes.Contains(body, []byte("API_KEY_INVALID"))
+}
+
+// parseModelList reads OpenAI's {"data":[…]}, Google's {"models":
+// [{"name": "models/…"}]}, or the bare list some compatible servers
+// answer (Together's).
 func parseModelList(body []byte) ([]listedModel, bool) {
 	var out struct {
-		Data []listedModel `json:"data"`
+		Data   []listedModel `json:"data"`
+		Models []struct {
+			Name string `json:"name"`
+		} `json:"models"`
 	}
 	target := any(&out)
 	if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
 		target = &out.Data
 	}
-	return out.Data, json.Unmarshal(body, target) == nil
+	ok := json.Unmarshal(body, target) == nil
+	for _, m := range out.Models {
+		out.Data = append(out.Data, listedModel{ID: strings.TrimPrefix(m.Name, "models/")})
+	}
+	return out.Data, ok
 }
 
 // listedModel is a model as /models lists it: OpenAI's "created" (Unix
@@ -312,11 +329,11 @@ func (m listedModel) when() int64 {
 func (s *setup) modelsRequest(ctx context.Context) (*http.Request, error) {
 	base := strings.TrimRight(s.endpoint.base, "/")
 	url := base + "/models"
-	if s.endpoint.kind == providerAnthropic {
-		if base == "" {
-			base = anthropicAPI
-		}
-		url = base + "/v1/models?limit=100"
+	switch s.endpoint.kind {
+	case providerAnthropic:
+		url = cmp.Or(base, anthropicAPI) + "/v1/models?limit=100"
+	case providerGemini:
+		url = cmp.Or(base, gemini.DefaultBaseURL) + "/models?pageSize=1000"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -325,10 +342,13 @@ func (s *setup) modelsRequest(ctx context.Context) (*http.Request, error) {
 	if err := s.checkModelsHTTP(req.URL); err != nil {
 		return nil, err
 	}
-	if s.endpoint.kind == providerAnthropic {
+	switch {
+	case s.endpoint.kind == providerAnthropic:
 		req.Header.Set("x-api-key", s.key)
 		req.Header.Set("anthropic-version", "2023-06-01")
-	} else if s.key != "" {
+	case s.endpoint.kind == providerGemini && s.key != "":
+		req.Header.Set("x-goog-api-key", s.key)
+	case s.key != "":
 		req.Header.Set("Authorization", "Bearer "+s.key)
 	}
 	return req, nil
@@ -426,6 +446,8 @@ func (s *setup) newProvider() (agent.Provider, error) {
 		return s.c.newAnthropic(anthropic.Config{Model: s.model, KeyFunc: key})
 	case providerChatGPT:
 		return chatgpt.New(chatgpt.Config{Model: s.model, Session: s.session, BaseURL: s.c.chatgptBase})
+	case providerGemini:
+		return gemini.New(gemini.Config{BaseURL: s.endpoint.base, Model: s.model, KeyFunc: key, AllowHTTP: s.allowHTTP})
 	}
 	return s.c.newProvider(openai.Config{BaseURL: s.endpoint.base, Model: s.model, KeyFunc: key, AllowHTTP: s.allowHTTP})
 }

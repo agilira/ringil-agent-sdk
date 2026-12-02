@@ -7,7 +7,12 @@ package main
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
@@ -72,7 +77,7 @@ func TestBuiltinAndOwnProviders(t *testing.T) {
 		{Name: "own-ollama", Kind: providerOllama, Base: "http://gpu.lan:11434/v1"},
 	}}
 	for name, want := range map[string]endpoint{
-		"google":     {"google", providerOpenAI, "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", false, ""},
+		"google":     {"google", providerGemini, "https://generativelanguage.googleapis.com/v1beta", "GEMINI_API_KEY", false, ""},
 		"moonshot":   {"moonshot", providerOpenAI, "https://api.moonshot.ai/v1", "MOONSHOT_API_KEY", false, ""},
 		"xai":        {"xai", providerOpenAI, "https://api.x.ai/v1", "XAI_API_KEY", false, ""},
 		"mistral":    {"mistral", providerOpenAI, "https://api.mistral.ai/v1", "MISTRAL_API_KEY", false, ""},
@@ -365,5 +370,85 @@ func TestAzureModelsByHand(t *testing.T) {
 	}
 	if v := (&cli{}).verified("openai", endpoint{}, listed, false, catalog.Known{}); v.ByHand || len(v.Models) != 1 {
 		t.Fatalf("openai %+v", v)
+	}
+}
+
+// googleServer answers as Google's API would, to the key "g" alone, and
+// keeps the paths asked.
+func googleServer(t *testing.T) (*httptest.Server, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	paths := &[]string{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		*paths = append(*paths, r.URL.Path)
+		mu.Unlock()
+		if r.Header.Get("x-goog-api-key") != "g" || r.Header.Get("Authorization") != "" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, geminiReady)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, paths
+}
+
+// googleHarness has Google at srv, with a model for text, one for
+// speech, one for embeddings.
+func googleHarness(t *testing.T, srv *httptest.Server) *harness {
+	t.Helper()
+	h := newHarness(t, "")
+	env(h, map[string]string{"GEMINI_API_KEY": "g"})
+	writeProfiles(t, h.dir, `{"providers":[{"name":"google","base":"`+srv.URL+`","key":"GEMINI_API_KEY","models":[{"id":"gemini-x","caps":["text"]},{"id":"gemini-x-tts","caps":["speech"]},{"id":"gemini-embedding-2","caps":["embed"]}]}]}`)
+	return h
+}
+
+// 02/12: Google speaks its own API: a run and its memory's embeddings go
+// there, with Google's key.
+func TestGoogleRunsOnItsOwnAPI(t *testing.T) {
+	srv, paths := googleServer(t)
+	h := googleHarness(t, srv)
+	if code := h.run("--no-tools", "--allow-http", "run", "hi"); code != exitOK || !strings.Contains(h.out.String(), "ready") {
+		t.Fatalf("exit %d: %s %s", code, h.out.String(), h.err)
+	}
+	if !slices.Contains(*paths, "/interactions") || !slices.Contains(*paths, "/models/gemini-embedding-2:batchEmbedContents") {
+		t.Errorf("paths %v", *paths)
+	}
+}
+
+// Its voice and its embedder are Google's own.
+func TestGoogleVoiceAndMemory(t *testing.T) {
+	srv, _ := googleServer(t)
+	h := googleHarness(t, srv)
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		res, _ := h.c.resolver(ctx)
+		list := h.c.audioConfigs(ctx, res, catalog.Speech)
+		if len(list) != 1 || !list[0].gemini || list[0].cfg.Model != "gemini-x-tts" {
+			t.Fatalf("speech %+v", list)
+		}
+		if s, err := list[0].synthesizer(); err != nil || s == nil {
+			t.Errorf("synthesizer %v", err)
+		}
+		e, err := h.c.embedder(ctx)
+		if err != nil || e == nil || e.Model() != "gemini-embedding-2" {
+			t.Errorf("embedder %v %v", e, err)
+		}
+		return nil
+	})
+}
+
+// One's own provider may speak Google's API, at Google's address when it
+// gives none.
+func TestOwnGeminiProvider(t *testing.T) {
+	f := &config{Providers: []providerEntry{{Name: "mine", Kind: providerGemini, Key: "MINE_KEY", Models: []modelEntry{{ID: "gemini-x", Caps: []string{"text", "embed"}}}}}}
+	if err := f.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	if ep, err := f.endpointNamed("mine"); err != nil || ep.kind != providerGemini || ep.base != "" {
+		t.Errorf("%+v %v", ep, err)
+	}
+	f.Providers[0].Kind = "bard"
+	if err := f.Validate(); err == nil {
+		t.Error("an unknown kind")
 	}
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/agilira/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -380,18 +381,27 @@ func (c *cli) verifyProvider(octx *orpheus.Context) http.HandlerFunc {
 			return
 		}
 		listed, saved, err := c.listOrSaved(s)
-		switch {
-		case errors.HasCode(err, errKeyRefused):
-			fail(w, http.StatusBadRequest, "PROVIDER_KEY_REFUSED", "the key was refused")
-		case err != nil:
-			fail(w, http.StatusBadGateway, "SETTINGS_PROVIDER", describe(err))
-		default:
-			v := c.verified(name, ep, listed, saved, c.caps.refresh(r.Context(), c))
-			if s.key != "" {
-				v.KeyHint = keyHint(s.key)
-			}
-			writeJSON(w, http.StatusOK, v)
+		if err != nil {
+			listFailed(w, err)
+			return
 		}
+		v := c.verified(name, ep, listed, saved, c.caps.refresh(r.Context(), c))
+		if s.key != "" {
+			v.KeyHint = keyHint(s.key)
+		}
+		writeJSON(w, http.StatusOK, v)
+	}
+}
+
+// listFailed says why the list did not come.
+func listFailed(w http.ResponseWriter, err error) {
+	switch {
+	case errors.HasCode(err, errKeyRefused):
+		fail(w, http.StatusBadRequest, "PROVIDER_KEY_REFUSED", "the key was refused")
+	case errors.HasCode(err, errKeyPermission):
+		fail(w, http.StatusBadRequest, "PROVIDER_KEY_PERMISSION", strings.TrimPrefix(err.Error(), "["+string(errKeyPermission)+"]: "))
+	default:
+		fail(w, http.StatusBadGateway, "SETTINGS_PROVIDER", describe(err))
 	}
 }
 
@@ -399,7 +409,7 @@ func (c *cli) verifyProvider(octx *orpheus.Context) http.HandlerFunc {
 // does not answer (but for a refused key), as it listed them last.
 func (c *cli) listOrSaved(s *setup) ([]catalog.Listed, bool, error) {
 	listed, err := c.listModels(s)
-	if err == nil || errors.HasCode(err, errKeyRefused) {
+	if err == nil || errors.HasCode(err, errKeyRefused) || errors.HasCode(err, errKeyPermission) {
 		return listed, false, err
 	}
 	if old, ok := c.savedListing(s.endpoint.name, s.endpoint.base); ok {
@@ -504,17 +514,50 @@ func (s *setup) listing() (catalog.Format, []byte, error) {
 		return "", nil, errors.New(ErrUsage, "the server did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- read below
-	switch {
-	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
-		return "", nil, errors.New(errKeyRefused, "the key was refused")
-	case resp.StatusCode != http.StatusOK:
-		return "", nil, errors.New(ErrUsage, "the server answered "+http.StatusText(resp.StatusCode))
+	if err := listingStatus(resp); err != nil {
+		return "", nil, err
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxListing+1))
 	if err != nil || len(body) > maxListing {
 		return "", nil, errors.New(ErrUsage, "the server's list of models is not one")
 	}
 	return format, body, nil
+}
+
+// listingStatus is what a list's answer other than 200 says.
+func listingStatus(resp *http.Response) error {
+	switch {
+	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
+		if perm := missingPermission(resp.Body); perm != "" {
+			return errors.New(errKeyPermission, "the key lacks the permission "+perm)
+		}
+		return errors.New(errKeyRefused, "the key was refused")
+	case resp.StatusCode != http.StatusOK:
+		return errors.New(ErrUsage, "the server answered "+http.StatusText(resp.StatusCode))
+	}
+	return nil
+}
+
+// errKeyPermission: the key is good but may not list the models: a
+// scoped key without the permission its message names.
+const errKeyPermission errors.ErrorCode = "SETUP_KEY_PERMISSION"
+
+// missingPermission is the permission a scoped key lacks, as ElevenLabs
+// says it ("missing the permission models_read", 02/12); "" for another
+// refusal. Only a name of letters, digits and _ comes back.
+func missingPermission(body io.Reader) string {
+	b, _ := io.ReadAll(io.LimitReader(body, 4096))
+	_, after, ok := strings.Cut(string(b), "missing the permission ")
+	if !ok {
+		return ""
+	}
+	end := strings.IndexFunc(after, func(r rune) bool {
+		return !(r == '_' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+	})
+	if end < 0 {
+		end = len(after)
+	}
+	return after[:min(end, 64)]
 }
 
 // maxListing bounds a provider's list of models.
@@ -528,6 +571,8 @@ func (s *setup) listingURL() (catalog.Format, string) {
 	switch {
 	case s.endpoint.kind == providerAnthropic:
 		return catalog.FormatAnthropic, cmp.Or(base, anthropicAPI) + "/v1/models?limit=1000"
+	case s.endpoint.kind == providerGemini:
+		return catalog.FormatGoogle, cmp.Or(base, gemini.DefaultBaseURL) + "/models?pageSize=1000"
 	case s.endpoint.ollama:
 		return catalog.FormatOllama, strings.TrimSuffix(base, "/v1") + "/api/tags"
 	}

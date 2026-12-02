@@ -270,7 +270,8 @@ func TestResolveBuiltIn(t *testing.T) {
 	check("google", "gemini-2.5-flash-image", SetOf(ImageGen))
 	check("google", "gemini-3-pro-image-preview", SetOf(ImageGen))
 	el := Resolve("elevenlabs", nil, Known{OpenRouter: mod}, r)
-	if len(el) != 3 || el[0].ID != "scribe_v2" || !el[0].Caps.Has(Transcribe) {
+	// its image and video models are not in its list (02/12): from the docs
+	if len(el) != 19 || el[0].ID != "scribe_v2" || !el[0].Caps.Has(Transcribe) || !el[5].Caps.Has(ImageGen) || !el[18].Caps.Has(VideoGen) {
 		t.Errorf("elevenlabs extras: %+v", el)
 	}
 }
@@ -345,19 +346,22 @@ func TestDatedNameUnderVendor(t *testing.T) {
 	}
 }
 
-// A Google voice model does not write text or search; nor does it speak
-// through Google's OpenAI-compatible address, which has no audio (404 on
-// /audio/speech and /audio/transcriptions, 02/12): nothing to offer
-// until Google's own API.
-func TestGoogleVoiceHint(t *testing.T) {
+// Google's voice models speak, its transcription models hear, on its own
+// API (02/12): neither writes text nor searches; a chat model does both.
+func TestGoogleVoice(t *testing.T) {
 	l, err := ParseListing(FormatGoogle, []byte(`{"models":[{"name":"models/gemini-9-flash-preview-tts","supportedGenerationMethods":["generateContent"]},
-		{"name":"models/gemini-9-flash","supportedGenerationMethods":["generateContent"]}]}`))
+		{"name":"models/gemini-9-flash","supportedGenerationMethods":["generateContent"]},
+		{"name":"models/gemini-9-transcribe","supportedGenerationMethods":["generateContent"]},
+		{"name":"models/lyria-9","supportedGenerationMethods":["generateContent"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	got := Resolve("google", l, Known{}, BuiltIn())
-	if got[0].Caps.Len() != 0 || got[1].Caps != SetOf(Text, WebSearch) {
-		t.Fatalf("%v / %v", got[0].Caps.List(), got[1].Caps.List())
+	want := []Set{SetOf(Speech), SetOf(Text, WebSearch), SetOf(Transcribe), SetOf(AudioGen)}
+	for i, w := range want {
+		if got[i].Caps != w {
+			t.Errorf("%s: %v", got[i].ID, got[i].Caps.List())
+		}
 	}
 }
 
@@ -543,5 +547,52 @@ func kokoroSpeaks(t *testing.T) {
 		if m.Caps != SetOf(Speech) {
 			t.Errorf("kokoro %s: %v", m.ID, m.Caps.List())
 		}
+	}
+}
+
+// Google lists its oldest models first: the default is the newest of the
+// family, never the first listed (02/12: a retired gemini-2.5-pro).
+func TestDefaultIsTheNewest(t *testing.T) {
+	models := []Model{
+		{ID: "gemini-2.5-flash", Caps: SetOf(Text)},
+		{ID: "gemini-3.8-flash", Caps: SetOf(Text)},
+		{ID: "gemini-3.10-flash", Caps: SetOf(Text)},
+		{ID: "gemini-2.5-pro", Caps: SetOf(Text)},
+	}
+	if got := Defaults(models, map[string][]string{"text": {"gemini-*-flash", "gemini-*-pro"}})[Text]; got != "gemini-3.10-flash" {
+		t.Errorf("%q", got)
+	}
+	if got := Defaults(models, nil)[Text]; got != "gemini-2.5-flash" {
+		t.Errorf("no family: the first listed, %q", got)
+	}
+}
+
+// A snapshot's date is not a version (audit 02/12).
+func TestDatesAreNotVersions(t *testing.T) {
+	for _, c := range []struct {
+		family string
+		ids    []string
+		want   string
+	}{
+		{"claude-opus-*", []string{"claude-opus-4-6", "claude-opus-4-5-20251101", "claude-opus-4-20250514"}, "claude-opus-4-6"},
+		{"tts-*", []string{"tts-1", "tts-1-1106"}, "tts-1"},
+		{"sora-*", []string{"sora-2", "sora-2-2025-10-06"}, "sora-2"},
+	} {
+		var models []Model
+		for _, id := range c.ids {
+			models = append(models, Model{ID: id, Caps: SetOf(Text)})
+		}
+		if got := Defaults(models, map[string][]string{"text": {c.family}})[Text]; got != c.want {
+			t.Errorf("%s: %q", c.family, got)
+		}
+	}
+}
+
+// A family written with dots, as the model's name has them, matches it
+// (02/12: names are matched in normal form, the families were not).
+func TestFamiliesWithDots(t *testing.T) {
+	models := []Model{{ID: "gpt-image-2.5-sunburst", Caps: SetOf(ImageGen)}, {ID: "gemini-3.1-flash-image", Caps: SetOf(ImageGen)}}
+	if got := Defaults(models, map[string][]string{"image_gen": {"gemini-3.1-flash-image"}})[ImageGen]; got != "gemini-3.1-flash-image" {
+		t.Errorf("%q", got)
 	}
 }

@@ -8,6 +8,7 @@ package catalog
 import (
 	_ "embed"
 	"encoding/json"
+	"github.com/agilira/ringil-agent-sdk/internal/modelname"
 	"net/url"
 	"path"
 	"regexp"
@@ -40,7 +41,8 @@ type Native struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	// Kind is the API: anthropic, openai (also the compatible ones),
-	// chatgpt (a ChatGPT subscription), elevenlabs (voice and audio).
+	// chatgpt (a ChatGPT subscription), gemini (Google's own),
+	// elevenlabs (voice and audio).
 	Kind string `json:"kind"`
 	Base string `json:"base"`
 	// Key is the name of the secret that holds the key; "" for none
@@ -112,7 +114,7 @@ const (
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	keyRE  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	kinds  = map[string]bool{"anthropic": true, "openai": true, "chatgpt": true, "elevenlabs": true}
+	kinds  = map[string]bool{"anthropic": true, "openai": true, "chatgpt": true, "elevenlabs": true, "gemini": true}
 )
 
 // BuiltIn are the rules built into the program, for when there is no
@@ -306,6 +308,6 @@ func (r *Rules) Native(name string) (Native, bool) {
 
 // matches says whether a pattern matches a model's own name.
 func matches(pattern, id string) bool {
-	ok, err := path.Match(pattern, own(id))
+	ok, err := path.Match(modelname.Normal(pattern), own(id)) // both in normal form: veo-3.1-* is veo-3-1-* (02/12)
 	return err == nil && ok
 }

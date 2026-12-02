@@ -42,6 +42,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
+	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 	"github.com/agilira/ringil-agent-sdk/rules"
@@ -1057,7 +1058,7 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 }
 
 // newModel is the provider for model at ep: Anthropic's API, ChatGPT's,
-// or an OpenAI-compatible one, with ep's key and no other.
+// Google's, or an OpenAI-compatible one, with ep's key and no other.
 func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Provider, error) {
 	switch ep.kind {
 	case providerChatGPT:
@@ -1068,6 +1069,12 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		return c.priced(ctx.Context(), p, ep, model), nil
 	case providerAnthropic:
 		p, err := c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")})
+		if err != nil {
+			return nil, err
+		}
+		return c.priced(ctx.Context(), p, ep, model), nil
+	case providerGemini:
+		p, err := gemini.New(c.geminiConfig(ctx, res, ep, model))
 		if err != nil {
 			return nil, err
 		}
@@ -1086,6 +1093,11 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		return nil, err
 	}
 	return c.priced(ctx.Context(), p, ep, model), nil
+}
+
+// geminiConfig is model at ep, Google's API, with ep's key.
+func (c *cli) geminiConfig(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) gemini.Config {
+	return gemini.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}
 }
 
 // keyFunc reads a provider's key from name; nil, no key, for "". With a

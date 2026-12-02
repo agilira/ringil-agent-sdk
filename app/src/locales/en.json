@@ -337,6 +337,7 @@
   "verified": "Key works",
   "verifiedSaved": "The provider did not answer: the list it gave last time",
   "keyRefused": "The key was refused",
+  "keyPermission": "The key is valid but lacks the permission {perm}: enable it in the key's settings at the provider, then verify again",
   "providerModels": "Models",
   "addModel": "Add a model",
   "useModel": "Use",

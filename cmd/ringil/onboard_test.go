@@ -34,8 +34,16 @@ import (
 func modelServer(t *testing.T) string {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") != "Bearer good" {
+		if r.Header.Get("Authorization") != "Bearer good" && r.Header.Get("x-goog-api-key") != "good" {
 			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/interactions") { // Google's API
+			_, _ = io.WriteString(w, geminiReady)
+			return
+		}
+		if r.Header.Get("x-goog-api-key") != "" { // Google's list
+			_, _ = io.WriteString(w, `{"models":[{"name":"models/model-a"},{"name":"models/model-b"}]}`)
 			return
 		}
 		_, _ = io.WriteString(w, `{"data":[{"id":"model-a"},{"id":"model-b"}]}`)
@@ -43,6 +51,11 @@ func modelServer(t *testing.T) string {
 	t.Cleanup(srv.Close)
 	return srv.URL + "/v1"
 }
+
+// geminiReady is Google's API answering "ready", as it streams.
+const geminiReady = "data: {\"index\":0,\"step\":{\"type\":\"model_output\"},\"event_type\":\"step.start\"}\n\n" +
+	"data: {\"index\":0,\"delta\":{\"type\":\"text\",\"text\":\"ready\"},\"event_type\":\"step.delta\"}\n\n" +
+	"data: {\"interaction\":{\"status\":\"completed\"},\"event_type\":\"interaction.completed\"}\n\ndata: [DONE]\n\n"
 
 // fakeBot answers getMe as @ringil_test_bot; a /start from before the
 // pairing waits (dropped by Discard), then its chat brings a group
@@ -709,5 +722,26 @@ func TestParseModelList(t *testing.T) {
 	}
 	if _, ok := parseModelList([]byte(`not json`)); ok {
 		t.Error("not a list read as one")
+	}
+}
+
+// Google's list and its no to a key, as the setup reads them (audit
+// 02/12: it read OpenAI's alone, with the key in Bearer).
+func TestSetupReadsGoogle(t *testing.T) {
+	list, ok := parseModelList([]byte(`{"models":[{"name":"models/gemini-x"},{"name":"models/gemini-y"}]}`))
+	if !ok || len(list) != 2 || list[0].ID != "gemini-x" {
+		t.Errorf("%+v %v", list, ok)
+	}
+	if !keyRefused(400, []byte(`{"error":{"details":[{"reason":"API_KEY_INVALID"}]}}`)) || keyRefused(400, []byte(`{}`)) || !keyRefused(401, nil) {
+		t.Error("key refused")
+	}
+}
+
+// The setup asks Google for its list with the key in Google's header.
+func TestSetupAsksGoogle(t *testing.T) {
+	s := &setup{endpoint: endpoint{name: "google", kind: providerGemini}, key: "g"}
+	req, err := s.modelsRequest(context.Background())
+	if err != nil || req.URL.String() != "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000" || req.Header.Get("x-goog-api-key") != "g" || req.Header.Get("Authorization") != "" {
+		t.Errorf("%v %v", req, err)
 	}
 }

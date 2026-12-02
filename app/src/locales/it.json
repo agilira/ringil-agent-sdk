@@ -337,6 +337,7 @@
   "verified": "La chiave funziona",
   "verifiedSaved": "Il provider non ha risposto: l'elenco dell'ultima volta",
   "keyRefused": "La chiave è stata rifiutata",
+  "keyPermission": "La chiave è valida ma non ha il permesso {perm}: attivalo nelle impostazioni della chiave presso il provider, poi verifica di nuovo",
   "providerModels": "Modelli",
   "addModel": "Aggiungi un modello",
   "useModel": "Usa",
