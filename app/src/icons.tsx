@@ -568,7 +568,7 @@ export function ProviderLogo({
         focusable="false"
       >
         {logo.paths.map((p, i) => (
-          <path key={i} d={p.d} fill={p.fill} />
+          <path key={i} d={p.d} fill={p.fill} fillOpacity={p.opacity} />
         ))}
       </svg>
     </span>

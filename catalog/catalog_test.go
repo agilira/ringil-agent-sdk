@@ -105,6 +105,8 @@ func TestListings(t *testing.T) {
 	}{
 		{FormatOpenAI, `{"data":[{"id":"old","created":1},{"id":"new","created":9},{"id":"new","created":9},{"id":""}]}`,
 			[]Listed{{ID: "new", created: 9}, {ID: "old", created: 1}}},
+		{FormatOpenAI, ` [{"id":"old","created":1},{"id":"new","created":9}]`, // Together's bare list
+			[]Listed{{ID: "new", created: 9}, {ID: "old", created: 1}}},
 		{FormatAnthropic, `{"data":[
 			{"id":"claude-a","display_name":"A","created_at":"2026-01-01T00:00:00Z","max_input_tokens":200000,
 			 "capabilities":{"image_input":{"supported":true},"pdf_input":{"supported":false},"server_tools":{"web_search":{"supported":true}}}},
@@ -151,7 +153,8 @@ func TestListingRefuses(t *testing.T) {
 
 func TestBuiltInRules(t *testing.T) {
 	r := BuiltIn()
-	for _, name := range []string{"anthropic", "chatgpt", "openai", "google", "mistral", "elevenlabs", "ollama"} {
+	for _, name := range []string{"anthropic", "chatgpt", "openai", "google", "mistral", "elevenlabs", "ollama",
+		"huggingface", "vercel", "qwen", "minimax", "bytedance", "groq", "cerebras", "together", "fireworks", "perplexity", "lmstudio"} {
 		if _, ok := r.Native(name); !ok {
 			t.Errorf("no native %s", name)
 		}
@@ -376,6 +379,7 @@ func TestModelsDev(t *testing.T) {
 	    "tts-9": {"id": "tts-9", "type": "speech", "modalities": {"input": ["text"], "output": ["audio"]}},
 	    "rerank-9": {"id": "rerank-9", "type": "reranking", "modalities": {"input": ["text"], "output": ["text"]}}}},
 	  "moonshotai": {"models": {"kimi-k9": {"id": "kimi-k9", "modalities": {"input": ["text", "image"], "output": ["text"]}}}},
+	  "lmstudio": {"models": {"qwen/qwen9": {"id": "qwen/qwen9", "modalities": {"input": ["text"], "output": ["text"]}}}},
 	  "a": {"models": {"shared-9": {"id": "shared-9", "modalities": {"input": ["text"], "output": ["text"]}}}},
 	  "b": {"models": {"shared-9": {"id": "shared-9", "modalities": {"input": ["text", "image"], "output": ["text"]}}}}
 	}`)
@@ -398,6 +402,8 @@ func TestModelsDev(t *testing.T) {
 	check("moonshot", "kimi-k9", SetOf(Text, Images)) // models.dev's id for it
 	check("mine", "kimi-k9", SetOf(Text, Images))     // one's own: by the model's name
 	check("mine", "shared-9", 0)                      // providers disagree: never guessed
+	// a server on this machine runs any model: models.dev's sample of it is not its list (02/12)
+	check("lmstudio", "moonshotai/kimi-k9", SetOf(Text, Images))
 	if got := Resolve("openai", []Listed{{ID: "rerank-9"}}, Known{Dev: d}, r)[0].Caps; got != 0 {
 		t.Errorf("a reranker: %v", got.List())
 	}

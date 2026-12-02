@@ -115,7 +115,10 @@ Il provider di ogni modello si nomina prima dei due punti (`anthropic:…`, `--p
 Pronti senza configurazione, con il segreto della chiave: `anthropic` (`ANTHROPIC_API_KEY`),
 `chatgpt` (abbonamento, `ringil login chatgpt`), `openai` (`OPENAI_API_KEY`), `google`
 (Gemini, `GEMINI_API_KEY`), `openrouter`, `nvidia` (NIM), `deepseek`, `requesty`, `zai`,
-`moonshot`, `xai` (Grok), `mistral` (`<NOME>_API_KEY`), `ollama` (questa macchina, senza chiave). Altri, quanti se ne
+`moonshot`, `xai` (Grok), `mistral`, `huggingface`, `groq`, `cerebras`, `together`, `fireworks`, `perplexity`,
+`minimax` (`<NOME>_API_KEY`), `vercel` (AI Gateway, `AI_GATEWAY_API_KEY`), `qwen`
+(Alibaba Model Studio, `DASHSCOPE_API_KEY`), `bytedance` (BytePlus ModelArk, `ARK_API_KEY`), `ollama` e
+`lmstudio` (questa macchina, senza chiave). Altri, quanti se ne
 vuole, nella sezione `providers:` con un nome, l'indirizzo e il segreto della chiave; una
 voce con il nome di uno pronto ne cambia indirizzo o segreto. Profili e modelli audio
 scelgono il loro provider per nome. Ogni chiave va solo al suo provider.

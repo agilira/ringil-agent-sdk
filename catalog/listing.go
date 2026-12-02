@@ -6,6 +6,7 @@
 package catalog
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
 	"slices"
@@ -112,6 +113,8 @@ func printable(s string) bool {
 	return true
 }
 
+// parseOpenAI reads OpenAI's {"data":[…]}, or the bare list some
+// compatible servers answer (Together's).
 func parseOpenAI(body []byte) ([]Listed, error) {
 	var list struct {
 		Data []struct {
@@ -119,7 +122,11 @@ func parseOpenAI(body []byte) ([]Listed, error) {
 			Created int64  `json:"created"`
 		} `json:"data"`
 	}
-	if err := json.Unmarshal(body, &list); err != nil {
+	target := any(&list)
+	if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+		target = &list.Data
+	}
+	if err := json.Unmarshal(body, target); err != nil {
 		return nil, err
 	}
 	out := make([]Listed, 0, len(list.Data))

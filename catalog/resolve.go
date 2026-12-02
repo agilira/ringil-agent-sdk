@@ -46,7 +46,11 @@ func Resolve(provider string, listed []Listed, known Known, rules *Rules) []Mode
 func caps(provider string, n Native, l Listed, src Known, rules *Rules) Set {
 	have, known := l.Caps&l.Known, l.Known
 	found := false
-	if s, ok := src.Dev.Lookup(cmp.Or(n.Dev, n.Name), l.ID); ok {
+	dev := cmp.Or(n.Dev, n.Name)
+	if n.local() {
+		dev = "" // its models.dev list is a sample, not what it runs
+	}
+	if s, ok := src.Dev.Lookup(dev, l.ID); ok {
 		have |= s & devKnows &^ known
 		known |= devKnows
 		found = true

@@ -6,8 +6,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -41,7 +43,7 @@ var mainChoices = []providerChoice{
 	{label: "ChatGPT, with your subscription (Plus, Pro, Business: no API key)", name: "chatgpt"},
 	{label: "OpenAI", name: "openai"},
 	{label: "Google (Gemini)", name: "google"},
-	{label: "An OpenAI-compatible service (OpenRouter, NVIDIA NIM, DeepSeek, Requesty, Z.ai, Moonshot, xAI, Mistral, your own server)", name: compatible},
+	{label: "An OpenAI-compatible service (OpenRouter, Hugging Face, Groq, Together, Qwen, DeepSeek, Mistral, LM Studio and more, your own server)", name: compatible},
 	{label: "Ollama on this machine (no key)", name: "ollama"},
 }
 
@@ -56,7 +58,18 @@ var compatibleChoices = []providerChoice{
 	{label: "Moonshot (Kimi)", name: "moonshot"},
 	{label: "xAI (Grok)", name: "xai"},
 	{label: "Mistral", name: "mistral"},
-	{label: "Another server (vLLM, LM Studio, a gateway): its address", name: ""},
+	{label: "Hugging Face", name: "huggingface"},
+	{label: "Vercel AI Gateway", name: "vercel"},
+	{label: "Qwen (Alibaba Model Studio)", name: "qwen"},
+	{label: "MiniMax", name: "minimax"},
+	{label: "ByteDance (BytePlus ModelArk)", name: "bytedance"},
+	{label: "Groq", name: "groq"},
+	{label: "Cerebras", name: "cerebras"},
+	{label: "Together AI", name: "together"},
+	{label: "Fireworks", name: "fireworks"},
+	{label: "Perplexity", name: "perplexity"},
+	{label: "LM Studio on this machine (no key)", name: "lmstudio"},
+	{label: "Another server (vLLM, a gateway): its address", name: ""},
 }
 
 // anthropicAPI is where Anthropic's models are listed; tests replace it.
@@ -252,16 +265,28 @@ func (s *setup) models() ([]string, error) {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
 		return nil, errors.New(errKeyRefused, "the key was refused")
 	}
-	var out struct {
-		Data []listedModel `json:"data"`
-	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, errors.New(ErrUsage, "the server answered "+strconv.Itoa(resp.StatusCode))
 	}
-	if json.NewDecoder(http.MaxBytesReader(nil, resp.Body, 8<<20)).Decode(&out) != nil {
+	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
+	list, ok := parseModelList(body)
+	if err != nil || !ok {
 		return nil, errors.New(ErrUsage, "the server's list of models is not one")
 	}
-	return modelIDs(out.Data), nil
+	return modelIDs(list), nil
+}
+
+// parseModelList reads OpenAI's {"data":[…]}, or the bare list some
+// compatible servers answer (Together's).
+func parseModelList(body []byte) ([]listedModel, bool) {
+	var out struct {
+		Data []listedModel `json:"data"`
+	}
+	target := any(&out)
+	if trimmed := bytes.TrimLeft(body, " \t\r\n"); len(trimmed) > 0 && trimmed[0] == '[' {
+		target = &out.Data
+	}
+	return out.Data, json.Unmarshal(body, target) == nil
 }
 
 // listedModel is a model as /models lists it: OpenAI's "created" (Unix

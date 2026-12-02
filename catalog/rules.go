@@ -8,6 +8,7 @@ package catalog
 import (
 	_ "embed"
 	"encoding/json"
+	"net/url"
 	"path"
 	"regexp"
 	"strings"
@@ -61,6 +62,14 @@ type Native struct {
 	// Prefer are, by capability, the families to propose as its model,
 	// best first ("claude-opus-*").
 	Prefer map[string][]string `json:"prefer"`
+}
+
+// local: a native that is a server one runs (Ollama, LM Studio: no key,
+// a loopback address in the catalog), which runs whatever model its user
+// downloads; still so when ringil.yaml points it elsewhere.
+func (n Native) local() bool {
+	u, err := url.Parse(n.Base)
+	return err == nil && n.Key == "" && !n.SignIn && safehttp.Loopback(u.Hostname())
 }
 
 // Extra is a model a provider has that its list does not show.

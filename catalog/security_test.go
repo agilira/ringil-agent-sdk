@@ -39,6 +39,7 @@ func FuzzParseListing(f *testing.F) {
 	f.Add(uint8(1), []byte(`{"data":[{"id":"c","capabilities":{"image_input":{"supported":true}}}]}`))
 	f.Add(uint8(3), []byte(`{"models":[{"name":"models/"}]}`))
 	f.Add(uint8(4), []byte(`[{"model_id":"x"}]`))
+	f.Add(uint8(0), []byte(` [{"id":"a"},null,{"id":7}]`)) // the bare list (Together's)
 	formats := []Format{FormatOpenAI, FormatAnthropic, FormatMistral, FormatGoogle, FormatElevenLabs, FormatOllama}
 	f.Fuzz(func(t *testing.T, which uint8, b []byte) {
 		list, err := ParseListing(formats[int(which)%len(formats)], b)
