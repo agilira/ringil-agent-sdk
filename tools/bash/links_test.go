@@ -40,10 +40,15 @@ func TestLinksInsideAHomeBehindALink(t *testing.T) {
 	if !covers(out[0].Hide, "code/proj/.env") {
 		t.Fatalf("hide %v", out[0].Hide)
 	}
-	// two links to one place outside: one mount, at its own path
+	twoLinksToOnePlace(t, real("home"), at)
+}
+
+// Two links to one place outside: one mount, at its own path, hiding
+// what both hid.
+func twoLinksToOnePlace(t *testing.T, home string, at func(string) string) {
 	outside := t.TempDir()
-	out = linksInside([]sandbox.Mount{
-		{Source: real("home"), Target: at("home")},
+	out := linksInside([]sandbox.Mount{
+		{Source: home, Target: at("home")},
 		{Source: outside, Target: at("home/a"), Hide: []string{"k"}},
 		{Source: outside, Target: at("home/b"), Hide: []string{"k2"}},
 	})
