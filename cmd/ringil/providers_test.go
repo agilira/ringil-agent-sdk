@@ -452,3 +452,24 @@ func TestOwnGeminiProvider(t *testing.T) {
 		t.Error("an unknown kind")
 	}
 }
+
+// 02/12: a Vertex model answers on Vertex's generateContent, with the key
+// in Google's header.
+func TestVertexRuns(t *testing.T) {
+	var path string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path = r.URL.Path
+		if r.Header.Get("x-goog-api-key") != "v" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = io.WriteString(w, `data: {"candidates":[{"content":{"role":"model","parts":[{"text":"ready"}]},"finishReason":"STOP"}]}`+"\n\n")
+	}))
+	defer srv.Close()
+	h := newHarness(t, "")
+	env(h, map[string]string{"VX_KEY": "v"})
+	writeProfiles(t, h.dir, `{"providers":[{"name":"vertex","base":"`+srv.URL+`","key":"VX_KEY","models":[{"id":"gemini-x","caps":["text"]}]}]}`)
+	if code := h.run("--no-tools", "--no-memory", "--allow-http", "run", "hi"); code != exitOK || !strings.Contains(h.out.String(), "ready") || path != "/publishers/google/models/gemini-x:streamGenerateContent" {
+		t.Fatalf("exit %d %s: %s %s", code, path, h.out.String(), h.err)
+	}
+}

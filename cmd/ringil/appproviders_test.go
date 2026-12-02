@@ -324,3 +324,27 @@ func TestProvidersVerifyKeyPermission(t *testing.T) {
 		}
 	}
 }
+
+// 02/12: Vertex AI lists no models to an API key: the key is tried by
+// counting a word's tokens (a model the project lacks, 404, still says
+// the key is good), its models are named by hand.
+func TestProvidersVerifyVertex(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !strings.HasSuffix(r.URL.Path, ":countTokens"):
+			w.WriteHeader(http.StatusTeapot)
+		case r.Header.Get("x-goog-api-key") != "good":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	settingsAPI(t, "", map[string]string{"VX_GOOD": "good", "VX_BAD": "bad"}, func(call callFn, _ string) {
+		out := must(t, call, "POST", "/v1/settings/providers/vertex/verify", `{"base":"`+srv.URL+`","key":"VX_GOOD"}`, http.StatusOK)
+		if !strings.Contains(out, `"by_hand":true`) {
+			t.Fatalf("good key: %s", out)
+		}
+		must(t, call, "POST", "/v1/settings/providers/vertex/verify", `{"base":"`+srv.URL+`","key":"VX_BAD"}`, http.StatusBadRequest)
+	})
+}

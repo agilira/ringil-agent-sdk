@@ -11,24 +11,25 @@ import "sync"
 // provider at once, each in a round, with room to spare.
 const maxRounds = 1024
 
-// rounds keeps each turn that called tools, whole, by its first call's ID:
+// rounds keeps each turn that called tools, whole, by its first call's ID
+// (the Interactions API's steps, Vertex's parts):
 // the API wants its thought steps back as they came and where they were,
 // which a message's parts (reasoning, then text and calls) do not keep
 // when the model thought between its calls. A session resumed elsewhere
 // goes back from the parts: in the common order, thought first, that is
 // the same.
-type rounds struct {
+type rounds[T any] struct {
 	mu    sync.Mutex
-	byID  map[string][]step
+	byID  map[string][]T
 	order []string
 }
 
-func newRounds() *rounds {
-	return &rounds{byID: map[string][]step{}}
+func newRounds[T any]() *rounds[T] {
+	return &rounds[T]{byID: map[string][]T{}}
 }
 
 // keep remembers the turn whose first call is id.
-func (r *rounds) keep(id string, turn []step) {
+func (r *rounds[T]) keep(id string, turn []T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if _, ok := r.byID[id]; !ok {
@@ -43,7 +44,7 @@ func (r *rounds) keep(id string, turn []step) {
 }
 
 // turn is the turn whose first call is id, if kept.
-func (r *rounds) turn(id string) []step {
+func (r *rounds[T]) turn(id string) []T {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.byID[id]

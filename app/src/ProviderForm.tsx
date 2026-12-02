@@ -241,6 +241,17 @@ export function ProviderForm({
       }
     }
   }
+  // addModel puts the name typed among the models in use.
+  function addModel() {
+    const id = added.trim();
+    if (id && !rows.some((r) => r.id === id))
+      setRows((rs) => [
+        ...rs.filter(inUse),
+        { id, use: true, caps: ["text"], can: [] },
+        ...rs.filter((r) => !inUse(r)),
+      ]);
+    setAdded("");
+  }
   async function save(e: FormEvent) {
     e.preventDefault();
     const bad = native ? "" : nameError();
@@ -478,7 +489,11 @@ export function ProviderForm({
           : state === "refused"
             ? t("keyRefused")
             : state === "ok" && byHand
-              ? t("addDeployments")
+              ? t(
+                  native?.name === "azure"
+                    ? "addDeployments"
+                    : "addModelsByHand",
+                )
               : ""}
       </p>
       <ErrorBox error={error} />
@@ -499,23 +514,28 @@ export function ProviderForm({
         </label>
         <label className="grow">
           {t("addModel")}
-          <input
-            value={added}
-            placeholder="model-id"
-            onChange={(e) => setAdded(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key !== "Enter") return;
-              e.preventDefault();
-              const id = added.trim();
-              if (id && !rows.some((r) => r.id === id))
-                setRows((rs) => [
-                  ...rs.filter(inUse),
-                  { id, use: true, caps: ["text"], can: [] },
-                  ...rs.filter((r) => !inUse(r)),
-                ]);
-              setAdded("");
-            }}
-          />
+          <span className="add-model">
+            <input
+              value={added}
+              placeholder="model-id"
+              onChange={(e) => setAdded(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key !== "Enter") return;
+                e.preventDefault();
+                addModel();
+              }}
+            />
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t("addModel")}
+              title={t("addModel")}
+              disabled={!added.trim()}
+              onClick={addModel}
+            >
+              <PlusIcon size={18} />
+            </button>
+          </span>
         </label>
       </div>
       <ModelRows rows={all} onUse={onUse} />

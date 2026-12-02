@@ -113,14 +113,28 @@ type apiError struct {
 func statusError(resp *http.Response) error {
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	closeErr := httpcall.CloseError(resp)
-	var e apiError
-	_ = json.Unmarshal(body, &e)
+	e := decodeAPIError(body)
 	if err := geminiError(resp.StatusCode, e); err != nil {
 		return httpcall.WithSecondary(err, closeErr)
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	err := httpcall.StatusError(resp)
 	return httpcall.WithSecondary(httpcall.WithSecondary(err, readErr), closeErr)
+}
+
+// decodeAPIError reads the error body in either shape: an object, or
+// Vertex's array of one ([{"error": …}], measured 02/12).
+func decodeAPIError(body []byte) apiError {
+	var e apiError
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		var list []apiError
+		if json.Unmarshal(trimmed, &list) == nil && len(list) > 0 {
+			e = list[0]
+		}
+		return e
+	}
+	_ = json.Unmarshal(body, &e)
+	return e
 }
 
 func geminiError(status int, e apiError) error {

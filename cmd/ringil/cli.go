@@ -1058,7 +1058,8 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 }
 
 // newModel is the provider for model at ep: Anthropic's API, ChatGPT's,
-// Google's, or an OpenAI-compatible one, with ep's key and no other.
+// Google's, Vertex AI's, or an OpenAI-compatible one, with ep's key and no
+// other.
 func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Provider, error) {
 	switch ep.kind {
 	case providerChatGPT:
@@ -1073,8 +1074,12 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 			return nil, err
 		}
 		return c.priced(ctx.Context(), p, ep, model), nil
-	case providerGemini:
-		p, err := gemini.New(c.geminiConfig(ctx, res, ep, model))
+	case providerGemini, providerVertex:
+		build := gemini.New
+		if ep.kind == providerVertex {
+			build = gemini.NewVertex
+		}
+		p, err := build(c.geminiConfig(ctx, res, ep, model))
 		if err != nil {
 			return nil, err
 		}

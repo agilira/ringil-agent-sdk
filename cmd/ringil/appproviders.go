@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus"
 
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -482,6 +483,9 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 		}
 		return out, nil
 	}
+	if s.endpoint.kind == providerVertex {
+		return nil, s.checkVertex()
+	}
 	format, body, err := s.listing()
 	if err != nil {
 		return nil, err
@@ -492,6 +496,25 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 	}
 	c.saveListing(s.endpoint.name, s.endpoint.base, format, body)
 	return listed, nil
+}
+
+// vertexProbe is the model the key is tried on when the form has none: a
+// model the project lacks still says the key is good (404, not 401).
+const vertexProbe = "gemini-2.5-flash"
+
+// checkVertex tries the key on Vertex AI, which lists no models to an API
+// key (its models are named by hand): counting a word's tokens, free.
+func (s *setup) checkVertex() error {
+	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
+	defer cancel()
+	err := gemini.CheckVertex(ctx, gemini.Config{BaseURL: s.endpoint.base, Model: vertexProbe, APIKey: s.key, AllowHTTP: s.allowHTTP})
+	switch {
+	case err == nil || errors.HasCode(err, agent.ErrProviderNotFound):
+		return nil
+	case errors.HasCode(err, agent.ErrProviderAuth) || errors.HasCode(err, agent.ErrProviderConfig) && s.key == "":
+		return errors.New(errKeyRefused, "the key was refused")
+	}
+	return errors.New(ErrUsage, "Vertex AI did not answer")
 }
 
 // listing is the raw list of models and how it reads: a native's own list

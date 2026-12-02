@@ -373,5 +373,6 @@
   "dismiss": "Dismiss",
   "waitingFor": "Waiting for {p}",
   "waitingModel": "Waiting for the model",
+  "addModelsByHand": "This provider does not list its models: type a model's name below and press +.",
   "addDeployments": "Add your deployments' names below: here they are the models."
 }

@@ -28,6 +28,7 @@ const (
 	providerOpenAI    = "openai"
 	providerAnthropic = "anthropic"
 	providerGemini    = "gemini"
+	providerVertex    = "vertex"
 	// providerOllama is an Ollama server of one's own (another than the
 	// native's address): OpenAI-compatible, and its own API for embeddings.
 	providerOllama = "ollama"
@@ -282,10 +283,10 @@ func checkModelID(id string) error {
 
 // ownKinds are the APIs one's own provider may speak; those with true
 // have an address of their own (Anthropic's, Google's) when it gives none.
-var ownKinds = map[string]bool{"": false, providerOpenAI: false, providerOllama: false, providerAnthropic: true, providerGemini: true}
+var ownKinds = map[string]bool{"": false, providerOpenAI: false, providerOllama: false, providerAnthropic: true, providerGemini: true, providerVertex: true}
 
 // checkKind: a native keeps its kind (and ChatGPT signs in, with no key);
-// one's own is openai, anthropic, gemini or ollama, and an
+// one's own is openai, anthropic, gemini, vertex or ollama, and an
 // OpenAI-compatible one has its base.
 func checkKind(p providerEntry) error {
 	if n, ok := native(p.Name); ok {
@@ -294,7 +295,7 @@ func checkKind(p providerEntry) error {
 	addressed, known := ownKinds[p.Kind]
 	switch {
 	case !known:
-		return errors.New(ErrUsage, "providers."+p.Name+": kind is openai (compatible), anthropic, gemini or ollama")
+		return errors.New(ErrUsage, "providers."+p.Name+": kind is openai (compatible), anthropic, gemini, vertex or ollama")
 	case !addressed && p.Base == "":
 		return errors.New(ErrUsage, "providers."+p.Name+": not a native provider ("+strings.Join(nativeNames(), ", ")+"): one of your own needs its base")
 	case nativeKey(p.Key):
@@ -405,7 +406,7 @@ func (c *cli) keepImages(ctx *orpheus.Context) int {
 	if err != nil {
 		return 1
 	}
-	if ep, err := c.runEndpoint(ctx, res); err == nil && (ep.kind == providerAnthropic || ep.kind == providerGemini) {
+	if ep, err := c.runEndpoint(ctx, res); err == nil && (ep.kind == providerAnthropic || ep.kind == providerGemini || ep.kind == providerVertex) {
 		return 0
 	}
 	return 1

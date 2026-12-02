@@ -2839,3 +2839,14 @@ button.cap:disabled {
   border-left: 3px solid var(--danger);
   padding-left: 8px;
 }
+
+/* a model's name typed by hand, and its + */
+.add-model {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.add-model input {
+  flex: 1;
+  min-width: 0;
+}

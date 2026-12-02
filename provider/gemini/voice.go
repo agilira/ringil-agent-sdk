@@ -45,7 +45,7 @@ type synthesizer struct {
 // such as gemini-3.8-flash-tts) speaking with voice (DefaultVoice when
 // empty), in WAV.
 func NewSynthesizer(cfg Config, voice string) (agent.Synthesizer, error) {
-	c, err := newClient(cfg)
+	c, err := newClient(cfg, "google", DefaultBaseURL)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ type transcriber struct {
 // model (gemini-3.5-transcribe), which takes the audio alone, or any
 // model that reads audio, asked for the transcript in words.
 func NewTranscriber(cfg Config) (agent.Transcriber, error) {
-	c, err := newClient(cfg)
+	c, err := newClient(cfg, "google", DefaultBaseURL)
 	if err != nil {
 		return nil, err
 	}

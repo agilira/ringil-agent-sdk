@@ -78,6 +78,8 @@
     {"name": "cloudflare", "dev": "cloudflare-workers-ai", "title": "Cloudflare Workers AI", "kind": "openai",
      "base": "https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1", "key": "CLOUDFLARE_API_KEY", "listing": "cloudflare",
      "list_url": "https://api.cloudflare.com/client/v4/accounts/{account}/ai/models/search?per_page=100"},
+    {"name": "vertex", "vendor": "google", "dev": "google-vertex", "title": "Vertex AI", "kind": "vertex",
+     "base": "https://aiplatform.googleapis.com/v1", "key": "GOOGLE_CLOUD_API_KEY", "by_hand": true},
     {"name": "azure", "title": "Azure OpenAI", "kind": "openai", "base": "https://{resource}.openai.azure.com/openai/v1",
      "key": "AZURE_OPENAI_API_KEY", "listing": "openai", "by_hand": true},
     {"name": "bedrock", "dev": "amazon-bedrock", "title": "Amazon Bedrock", "kind": "openai",

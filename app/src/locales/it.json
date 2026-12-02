@@ -373,5 +373,6 @@
   "dismiss": "Ignora",
   "waitingFor": "In attesa di {p}",
   "waitingModel": "In attesa del modello",
+  "addModelsByHand": "Questo provider non elenca i suoi modelli: scrivi qui sotto il nome di un modello e premi +.",
   "addDeployments": "Aggiungi qui sotto i nomi dei tuoi deployment: qui i modelli sono loro."
 }

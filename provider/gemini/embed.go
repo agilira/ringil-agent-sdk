@@ -41,7 +41,7 @@ type embedder struct {
 // wants: gemini-embedding-001 by its task type, the newer ones (which
 // take no task type) by the prefixes Google gives.
 func NewEmbedder(cfg Config) (agent.QueryEmbedder, error) {
-	c, err := newClient(cfg)
+	c, err := newClient(cfg, "google", DefaultBaseURL)
 	if err != nil {
 		return nil, err
 	}

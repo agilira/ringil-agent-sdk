@@ -114,7 +114,7 @@ const (
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	keyRE  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	kinds  = map[string]bool{"anthropic": true, "openai": true, "chatgpt": true, "elevenlabs": true, "gemini": true}
+	kinds  = map[string]bool{"anthropic": true, "openai": true, "chatgpt": true, "elevenlabs": true, "gemini": true, "vertex": true}
 )
 
 // BuiltIn are the rules built into the program, for when there is no

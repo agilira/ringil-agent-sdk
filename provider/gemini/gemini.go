@@ -90,23 +90,26 @@ type client struct {
 	base  string
 	http  *http.Client
 	stall time.Duration
+	// service names the API in the reasoning parts' source (google,
+	// vertex); home is its default address.
+	service, home string
 }
 
 // provider talks to one Gemini model.
 type provider struct {
 	*client
-	rounds *rounds
+	rounds *rounds[step]
 }
 
 var _ agent.Provider = (*provider)(nil)
 
 // New validates cfg and returns a provider.
 func New(cfg Config) (agent.Provider, error) {
-	c, err := newClient(cfg)
+	c, err := newClient(cfg, "google", DefaultBaseURL)
 	if err != nil {
 		return nil, err
 	}
-	return &provider{client: c, rounds: newRounds()}, nil
+	return &provider{client: c, rounds: newRounds[step]()}, nil
 }
 
 // Info implements [agent.Provider].
@@ -114,11 +117,11 @@ func (p *provider) Info() agent.ModelInfo {
 	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow}
 }
 
-func newClient(cfg Config) (*client, error) {
+func newClient(cfg Config, service, home string) (*client, error) {
 	if err := checkSettings(cfg); err != nil {
 		return nil, err
 	}
-	base, err := baseURL(cmpOr(cfg.BaseURL, DefaultBaseURL), cfg.AllowHTTP)
+	base, err := baseURL(cmpOr(cfg.BaseURL, home), cfg.AllowHTTP)
 	if err != nil {
 		return nil, err
 	}
@@ -126,7 +129,7 @@ func newClient(cfg Config) (*client, error) {
 	if stall == 0 {
 		stall = DefaultStallTimeout
 	}
-	return &client{cfg: cfg, base: base, http: noRedirectClient(cfg.Client), stall: stall}, nil
+	return &client{cfg: cfg, base: base, http: noRedirectClient(cfg.Client), stall: stall, service: service, home: home}, nil
 }
 
 func cmpOr(a, b string) string {
@@ -240,8 +243,8 @@ func (c *client) apiKey(ctx context.Context) (string, error) {
 // source marks the reasoning parts this model made, at this endpoint:
 // thinking goes back only to the model and the service that wrote it.
 func (c *client) source() string {
-	if c.base == DefaultBaseURL {
-		return "google:" + c.cfg.Model
+	if c.base == c.home {
+		return c.service + ":" + c.cfg.Model
 	}
-	return "google:" + c.cfg.Model + "@" + c.base
+	return c.service + ":" + c.cfg.Model + "@" + c.base
 }
