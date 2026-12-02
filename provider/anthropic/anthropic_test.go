@@ -359,7 +359,7 @@ func TestErrorsAreClassified(t *testing.T) {
 		{429, `{"type":"error","error":{"type":"rate_limit_error","message":"slow"}}`, agent.ErrProviderRate, true},
 		{400, `{"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 2000000 tokens > 1000000 maximum"}}`, agent.ErrProviderContext, false},
 		{413, `{"type":"error","error":{"type":"request_too_large","message":"big"}}`, agent.ErrProviderContext, false},
-		{404, `{"type":"error","error":{"type":"not_found_error","message":"model: nope"}}`, agent.ErrProviderConfig, false},
+		{404, `{"type":"error","error":{"type":"not_found_error","message":"model: nope"}}`, agent.ErrProviderNotFound, false},
 		{529, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`, agent.ErrProviderUnavailable, true},
 		{500, `{"type":"error","error":{"type":"api_error","message":"boom"}}`, agent.ErrProviderUnavailable, true},
 		{400, `{"type":"error","error":{"type":"invalid_request_error","message":"secret prompt echoed"}}`, agent.ErrProviderInput, false},

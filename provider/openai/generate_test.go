@@ -149,7 +149,7 @@ func TestGenerateStatusClassification(t *testing.T) {
 		{413, `{}`, agent.ErrProviderContext, false},
 		{400, `{"error":"bad schema"}`, agent.ErrProviderInput, false},
 		{422, `{}`, agent.ErrProviderInput, false},
-		{404, `{}`, agent.ErrProviderConfig, false},
+		{404, `{}`, agent.ErrProviderNotFound, false},
 		{408, `{}`, agent.ErrProviderUnavailable, true},
 		{500, `{}`, agent.ErrProviderUnavailable, true},
 		{503, `{}`, agent.ErrProviderUnavailable, true},

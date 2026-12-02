@@ -310,6 +310,11 @@ func handOver(err error) bool {
 	for _, code := range []errors.ErrorCode{
 		agent.ErrProviderRate, agent.ErrProviderUnavailable, agent.ErrProviderInterrupted,
 		agent.ErrProviderResponse, agent.ErrProviderAuth, circuitOpen,
+		// the model or its address is not there (404): this model's
+		// fault, as a refused key is, not the request's (02/12: a voice
+		// that the provider does not have stopped the reading). A request
+		// that cannot be built (ErrProviderConfig) stays put.
+		agent.ErrProviderNotFound,
 	} {
 		if errors.HasCode(err, code) {
 			return true

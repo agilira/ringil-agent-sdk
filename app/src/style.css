@@ -1177,9 +1177,13 @@ span.picker {
    732 px column; the person's words in a grey bubble at the right, the
    agent's with no bubble from the left edge; between them one grey line
    of steps. */
+/* Room under the last message, as padding: a margin at the end of a
+   scroller was not scrolled to, and the thinking line sat on the box
+   (02/12; Claude keeps about 64 px, reference 25). */
 .messages {
   max-width: 732px;
-  margin: 32px auto 48px;
+  margin: 32px auto 0;
+  padding-bottom: 64px;
 }
 .turn {
   display: flow-root;

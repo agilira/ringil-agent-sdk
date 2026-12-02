@@ -162,7 +162,7 @@ func statusError(api *anthropic.Error) error {
 	case code == http.StatusRequestEntityTooLarge || code == http.StatusBadRequest && tooLong(api):
 		return errors.New(agent.ErrProviderContext, "request exceeds the model context")
 	case code == http.StatusNotFound:
-		return errors.New(agent.ErrProviderConfig, "endpoint or model not found "+status)
+		return errors.New(agent.ErrProviderNotFound, "endpoint or model not found "+status)
 	case serverSide(api):
 		return agent.WithRetryAfter(errors.New(agent.ErrProviderUnavailable, "server error "+status), retryAfter(api.Response)).AsRetryable()
 	}

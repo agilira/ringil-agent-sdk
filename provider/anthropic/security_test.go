@@ -215,7 +215,7 @@ func FuzzServerAnswers(f *testing.F) {
 }
 
 func providerCode(err error) bool {
-	for _, code := range []errors.ErrorCode{agent.ErrProviderConfig, agent.ErrProviderAuth, agent.ErrProviderRate, agent.ErrProviderUnavailable,
+	for _, code := range []errors.ErrorCode{agent.ErrProviderConfig, agent.ErrProviderNotFound, agent.ErrProviderAuth, agent.ErrProviderRate, agent.ErrProviderUnavailable,
 		agent.ErrProviderContext, agent.ErrProviderInput, agent.ErrProviderResponse, agent.ErrProviderInterrupted} {
 		if errors.HasCode(err, code) {
 			return true

@@ -103,8 +103,8 @@ func checkSwitches(t *testing.T, s []agent.ModelSwitch) {
 	}
 }
 
-// A request the provider refuses is the request's fault: no other model
-// gets it.
+// A request the provider refuses, or that cannot be built, is the
+// request's fault: no other model gets it.
 func TestRequestErrorsStay(t *testing.T) {
 	for _, code := range []errors.ErrorCode{agent.ErrProviderInput, agent.ErrProviderContext, agent.ErrProviderConfig} {
 		b := named("b", fake.Reply("never"))
@@ -121,6 +121,7 @@ func TestEveryKindOfNoAnswerHandsOver(t *testing.T) {
 		errors.New(agent.ErrProviderInterrupted, "cut").AsRetryable(),
 		errors.New(agent.ErrProviderResponse, "garbled"),
 		errors.New(agent.ErrProviderAuth, "bad key"),
+		errors.New(agent.ErrProviderNotFound, "model not found (404)"),
 		errors.New("CIRCUIT_OPEN", "open").AsRetryable(),
 	} {
 		p := mustNew(t, []agent.Provider{named("a", fake.Fail(err)), named("b", fake.Reply("b"))}, Config{})

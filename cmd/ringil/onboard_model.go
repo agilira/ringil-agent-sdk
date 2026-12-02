@@ -69,6 +69,7 @@ var compatibleChoices = []providerChoice{
 	{label: "Fireworks", name: "fireworks"},
 	{label: "Perplexity", name: "perplexity"},
 	{label: "LM Studio on this machine (no key)", name: "lmstudio"},
+	{label: "llama.cpp's server on this machine (no key)", name: "llamacpp"},
 	{label: "Another server (vLLM, a gateway): its address", name: ""},
 }
 

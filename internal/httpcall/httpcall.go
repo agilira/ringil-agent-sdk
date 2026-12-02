@@ -72,7 +72,7 @@ func knownStatus(resp *http.Response, body []byte) error {
 		return errors.New(agent.ErrProviderContext, "request exceeds the model context").
 			WithUserMessage("The conversation is too long for this model.")
 	case code == http.StatusNotFound:
-		return errors.New(agent.ErrProviderConfig, "endpoint or model not found (404)").
+		return errors.New(agent.ErrProviderNotFound, "endpoint or model not found (404)").
 			WithUserMessage("The provider has no such model, or its address is wrong (404).")
 	}
 	return nil

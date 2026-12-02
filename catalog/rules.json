@@ -13,7 +13,7 @@
     {"name": "google", "vendor": "google", "title": "Google", "kind": "openai", "base": "https://generativelanguage.googleapis.com/v1beta/openai",
      "key": "GEMINI_API_KEY", "listing": "google", "list_url": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
      "prefer": {"text": ["gemini-*-pro", "gemini-*-flash"], "image_gen": ["gemini-*-image*", "imagen-*"],
-                "video_gen": ["veo-*"], "speech": ["gemini-*-tts"], "embed": ["gemini-embedding-*"]}},
+                "video_gen": ["veo-*"], "embed": ["gemini-embedding-*"]}},
     {"name": "mistral", "vendor": "mistralai", "title": "Mistral", "kind": "openai", "base": "https://api.mistral.ai/v1",
      "key": "MISTRAL_API_KEY", "listing": "mistral",
      "prefer": {"text": ["mistral-large-latest", "mistral-medium-latest"], "transcribe": ["voxtral-*transcribe*"],
@@ -66,7 +66,12 @@
      "base": "https://bedrock-mantle.{region}.api.aws/v1", "key": "AWS_BEARER_TOKEN_BEDROCK", "listing": "openai"},
     {"name": "ollama", "title": "Ollama", "kind": "openai", "base": "http://127.0.0.1:11434/v1",
      "listing": "ollama", "list_url": "http://127.0.0.1:11434/api/tags"},
-    {"name": "lmstudio", "title": "LM Studio", "kind": "openai", "base": "http://127.0.0.1:1234/v1", "listing": "openai"}
+    {"name": "lmstudio", "title": "LM Studio", "kind": "openai", "base": "http://127.0.0.1:1234/v1", "listing": "openai"},
+    {"name": "llamacpp", "title": "llama.cpp", "kind": "openai", "base": "http://127.0.0.1:8080/v1", "listing": "openai"},
+    {"name": "whispercpp", "title": "whisper.cpp", "kind": "openai", "base": "http://127.0.0.1:8178/v1",
+     "listing": "none", "list_url": "http://127.0.0.1:8178/health", "extra": [{"id": "whisper", "caps": ["transcribe"]}]},
+    {"name": "kokoro", "title": "Kokoro", "kind": "openai", "base": "http://127.0.0.1:8880/v1", "listing": "openai",
+     "prefer": {"speech": ["kokoro"]}}
   ],
   "rules": [
     {"provider": "chatgpt", "match": "*", "force": ["text", "images"]},
@@ -74,6 +79,8 @@
     {"provider": "deepseek", "match": "deepseek-*", "add": ["text"]},
     {"provider": "ollama", "match": "*", "add": ["text"]},
     {"provider": "lmstudio", "match": "*", "add": ["text"]},
+    {"provider": "llamacpp", "match": "*", "add": ["text"]},
+    {"provider": "kokoro", "match": "*", "force": ["speech"]},
     {"match": "veo-*", "add": ["video_gen"]},
     {"match": "sora-*", "add": ["video_gen"]},
     {"match": "imagen-*", "add": ["image_gen"]},
@@ -96,6 +103,7 @@
     {"provider": "openai", "match": "o3*", "needs": ["text"], "add": ["web_search"]},
     {"provider": "openai", "match": "o4*", "needs": ["text"], "add": ["web_search"]},
     {"provider": "google", "match": "gemini-*", "needs": ["text"], "add": ["web_search"]},
+    {"provider": "google", "match": "*", "drop": ["speech", "transcribe"]},
     {"provider": "xai", "match": "grok-*", "needs": ["text"], "add": ["web_search"]},
     {"match": "sonar*", "force": ["web_search"]}
   ]

@@ -31,6 +31,9 @@ const (
 	FormatElevenLabs Format = "elevenlabs" // a bare array of voices' models
 	FormatOllama     Format = "ollama"     // /api/tags
 	FormatCloudflare Format = "cloudflare" // Workers AI's model search, with tasks
+	// FormatNone: the provider lists nothing (whisper.cpp's server); its
+	// address answering is all the list says, its models are its Extra.
+	FormatNone Format = "none"
 )
 
 // Listed is a model as its provider lists it. Known are the capabilities
@@ -67,7 +70,7 @@ func ParseListing(f Format, body []byte) ([]Listed, error) {
 var parsers = map[Format]func([]byte) ([]Listed, error){
 	FormatOpenAI: parseOpenAI, FormatAnthropic: parseAnthropic, FormatMistral: parseMistral,
 	FormatGoogle: parseGoogle, FormatElevenLabs: parseElevenLabs, FormatOllama: parseOllama,
-	FormatCloudflare: parseCloudflare,
+	FormatCloudflare: parseCloudflare, FormatNone: func([]byte) ([]Listed, error) { return nil, nil },
 }
 
 // clean drops empty, overlong and repeated names and sorts newest first,

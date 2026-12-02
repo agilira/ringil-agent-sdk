@@ -1242,7 +1242,7 @@ func describe(err error) string {
 		return "the API key was refused or is missing"
 	case errors.HasCode(err, secrets.ErrMissing), errors.HasCode(err, secrets.ErrSource), errors.HasCode(err, secrets.ErrValue):
 		return "secrets: " + err.Error()
-	case errors.HasCode(err, agent.ErrProviderConfig):
+	case errors.HasCode(err, agent.ErrProviderConfig), errors.HasCode(err, agent.ErrProviderNotFound):
 		return "provider configuration: " + err.Error()
 	}
 	return err.Error()

@@ -17,6 +17,10 @@ import (
 const (
 	// ErrProviderConfig: the adapter was configured badly.
 	ErrProviderConfig errors.ErrorCode = "PROVIDER_CONFIG"
+	// ErrProviderNotFound: the provider has no such model, or the address
+	// is wrong (404). The model's fault, not the request's: another model
+	// may answer.
+	ErrProviderNotFound errors.ErrorCode = "PROVIDER_NOT_FOUND"
 	// ErrProviderAuth: the credential is missing or was refused.
 	ErrProviderAuth errors.ErrorCode = "PROVIDER_AUTH"
 	// ErrProviderRate: the provider asked to slow down. Retryable.

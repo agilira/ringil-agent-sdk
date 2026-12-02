@@ -31,7 +31,7 @@ type globalFlag struct {
 // from here to a serve ringil starts in the background.
 var globals = []globalFlag{
 	{"model", "m", flagString, "model name (default: $RINGIL_MODEL)"},
-	{"provider", "", flagString, "the model's provider, by name: a native one (anthropic, chatgpt, openai, google, mistral, elevenlabs, openrouter, deepseek, xai, moonshot, zai, nvidia, requesty, huggingface, vercel, qwen, minimax, bytedance, groq, cerebras, together, fireworks, perplexity, cloudflare, azure, bedrock, ollama, lmstudio) or one of ringil.yaml's providers (or RINGIL_PROVIDER); with --model, that model answers first"},
+	{"provider", "", flagString, "the model's provider, by name: a native one (anthropic, chatgpt, openai, google, mistral, elevenlabs, openrouter, deepseek, xai, moonshot, zai, nvidia, requesty, huggingface, vercel, qwen, minimax, bytedance, groq, cerebras, together, fireworks, perplexity, cloudflare, azure, bedrock, ollama, lmstudio, llamacpp, whispercpp, kokoro) or one of ringil.yaml's providers (or RINGIL_PROVIDER); with --model, that model answers first"},
 	{"workflow-calls", "", flagInt, "most successful model calls one workflow may make, across resumes; 0 is no limit"},
 	{"workflow-tokens", "", flagInt, "most tokens one workflow may use, across resumes; 0 is no limit"},
 	{"workflow-cost", "", flagString, "most US dollars one workflow may spend, across resumes (5.00); empty is no limit"},

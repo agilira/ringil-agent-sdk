@@ -345,8 +345,10 @@ func TestDatedNameUnderVendor(t *testing.T) {
 	}
 }
 
-// Without OpenRouter's word, a Google voice model listed with
-// generateContent speaks and does not write text or search.
+// A Google voice model does not write text or search; nor does it speak
+// through Google's OpenAI-compatible address, which has no audio (404 on
+// /audio/speech and /audio/transcriptions, 02/12): nothing to offer
+// until Google's own API.
 func TestGoogleVoiceHint(t *testing.T) {
 	l, err := ParseListing(FormatGoogle, []byte(`{"models":[{"name":"models/gemini-9-flash-preview-tts","supportedGenerationMethods":["generateContent"]},
 		{"name":"models/gemini-9-flash","supportedGenerationMethods":["generateContent"]}]}`))
@@ -354,7 +356,7 @@ func TestGoogleVoiceHint(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := Resolve("google", l, Known{}, BuiltIn())
-	if got[0].Caps != SetOf(Speech) || got[1].Caps != SetOf(Text, WebSearch) {
+	if got[0].Caps.Len() != 0 || got[1].Caps != SetOf(Text, WebSearch) {
 		t.Fatalf("%v / %v", got[0].Caps.List(), got[1].Caps.List())
 	}
 }
@@ -511,5 +513,35 @@ func TestCloudflareListing(t *testing.T) {
 	}
 	if got[0].ID != "@cf/google/embeddinggemma-2" || got[0].ContextWindow != 0 {
 		t.Errorf("newest first: %+v", got[0])
+	}
+}
+
+// The servers on this machine: whisper.cpp lists nothing and hears with
+// "whisper"; Kokoro (Kokoro-FastAPI's list) speaks; llama.cpp writes.
+func TestLocalServers(t *testing.T) {
+	l, err := ParseListing(FormatNone, []byte("OK"))
+	if err != nil || len(l) != 0 {
+		t.Fatal(l, err)
+	}
+	if got := Resolve("whispercpp", l, Known{}, BuiltIn()); len(got) != 1 || got[0].ID != "whisper" || got[0].Caps != SetOf(Transcribe) {
+		t.Fatalf("whispercpp %+v", got)
+	}
+	kokoroSpeaks(t)
+	l, _ = ParseListing(FormatOpenAI, []byte(`{"data":[{"id":"qwen3-8b-q4_k_m.gguf"}]}`))
+	if got := Resolve("llamacpp", l, Known{}, BuiltIn()); len(got) != 1 || !got[0].Caps.Has(Text) {
+		t.Fatalf("llamacpp %+v", got)
+	}
+}
+
+// Every model of Kokoro-FastAPI's list speaks, and only that.
+func kokoroSpeaks(t *testing.T) {
+	l, err := ParseListing(FormatOpenAI, []byte(`{"data":[{"id":"kokoro"},{"id":"tts-1"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range Resolve("kokoro", l, Known{}, BuiltIn()) {
+		if m.Caps != SetOf(Speech) {
+			t.Errorf("kokoro %s: %v", m.ID, m.Caps.List())
+		}
 	}
 }

@@ -438,6 +438,7 @@ export function Chat({
   // it (a piece of the answer, a step, a card), it stays at the bottom;
   // scrolled up, it stays where the person put it.
   const stick = useRef(true);
+  const lastTop = useRef(0);
   // It follows the list growing and the view shrinking too (the box
   // taller with a file or a longer draft): watching the list alone, the
   // line under the last message went under the box (02/12, an image).
@@ -736,7 +737,13 @@ export function Chat({
           onScroll={(e) => {
             const el = e.currentTarget;
             const left = el.scrollHeight - el.scrollTop - el.clientHeight;
-            stick.current = left < 8;
+            // only the person going up lets go of the end: the event of
+            // the chat's own move arrives late, and an image grown in
+            // between made it look like a step up (02/12: a chat opened
+            // 627 px above its end)
+            if (left < 8) stick.current = true;
+            else if (el.scrollTop < lastTop.current - 1) stick.current = false;
+            lastTop.current = el.scrollTop;
             setBelow(left > 250);
           }}
         >
