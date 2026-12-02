@@ -622,6 +622,22 @@ func TestEmptyAnswerIsAskedAgain(t *testing.T) {
 	}
 }
 
+// 02/12: a model that only thought ("no tool is needed, I show the
+// code") is asked for its answer, not sent to the tools.
+func TestOnlyThoughtIsAskedForTheAnswer(t *testing.T) {
+	calls := 0
+	p := fake.New(fake.Thought("No tool is needed: I show the code."), fake.Reply("print(1)"))
+	res, err := newAgent(t, agent.Config{Provider: p, Tools: tools(t, adder(&calls))}).Run(context.Background(), nil, agent.UserText("show me"))
+	if err != nil || res.Text != "print(1)" {
+		t.Fatalf("result %q %v", res.Text, err)
+	}
+	last := p.Requests()[1].Messages
+	nudge := last[len(last)-1].Text()
+	if !strings.Contains(nudge, "only your reasoning") || strings.Contains(nudge, "tool names are") {
+		t.Fatalf("%q", nudge)
+	}
+}
+
 func TestNoEmptyRetry(t *testing.T) {
 	calls := 0
 	p := fake.New(fake.Reply(""), fake.Reply("ok"))

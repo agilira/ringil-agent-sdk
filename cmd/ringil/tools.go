@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"time"
 
@@ -27,8 +28,38 @@ type calcIn struct {
 	B  float64 `json:"b"`
 }
 
+// coreTools are sent whole with every request, as Claude Code keeps its
+// own loaded: files, the shell, search, the workers, the task list,
+// memory, artifacts and skills. The others (automations, skills' making,
+// MCP servers, workflows, notes, ...) are listed by a line and loaded
+// with tool_search when needed: their schemas, sent each time, drowned
+// the instructions of a mid-sized model (02/12).
+var coreTools = []string{
+	"read_file", "write_file", "edit_file", "glob", "grep", "list_directory", "read_document",
+	"bash", "bash_output", "bash_kill",
+	"explore", "general", "todo_write",
+	"remember", "recall", "add_artifact",
+	"load_skill", "read_skill_file", "run_skill_script",
+	"notes", // plan mode writes its plan there, and the mode changes mid-chat
+}
+
+// core are the tools sent whole for this run: coreTools, and the one a
+// /automate or /project run is told to call, with its parameters (audit
+// 02/12: a light entry left the model guessing them).
+func (c *cli) core() []string {
+	out := slices.Clone(coreTools)
+	if c.automating {
+		out = append(out, "create_trigger", "create_skill")
+	}
+	if c.projecting {
+		out = append(out, "start_project")
+	}
+	return out
+}
+
 // builtinTools are read-only and touch nothing outside the process: enough
 // to see the loop work without granting the model anything.
+
 func builtinTools() (agent.Registry, error) {
 	return agent.NewRegistry(
 		agent.NewTool("now", "Current date and time", now, agent.ReadOnly()),

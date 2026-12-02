@@ -32,7 +32,12 @@
 # minimax (MINIMAX_API_KEY), bytedance (BytePlus ModelArk, ARK_API_KEY),
 # groq (GROQ_API_KEY), cerebras (CEREBRAS_API_KEY), together
 # (TOGETHER_API_KEY), fireworks (FIREWORKS_API_KEY), perplexity
-# (PERPLEXITY_API_KEY), ollama and lmstudio (this machine, no key). Each key goes to its
+# (PERPLEXITY_API_KEY), ollama and lmstudio (this machine, no key).
+# Three take a part of their address in params: cloudflare (Workers AI,
+# CLOUDFLARE_API_KEY, params: {account: <id>}), azure (Azure OpenAI,
+# AZURE_OPENAI_API_KEY, params: {resource: <name>}; its models are your
+# deployments' names), bedrock (a Bedrock API key in
+# AWS_BEARER_TOKEN_BEDROCK, params: {region: <region>}). Each key goes to its
 # own provider and to no other. One of your own has a name, a kind
 # (openai, compatible, the default; or anthropic), its base and key (none
 # without key; never a native's). A native with another base says its key

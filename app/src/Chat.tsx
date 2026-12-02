@@ -33,10 +33,13 @@ import {
   CodeIcon,
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
-import { ErrorBox } from "./ui";
+import { notify } from "./notify";
+import { Markdown } from "./ui";
 import {
   turns,
   StepsLine,
+  segments,
+  waitLabel,
   UserBubble,
   SentFiles,
   Answer,
@@ -70,6 +73,10 @@ type Activity =
       worker?: string;
     }
   | { note: string };
+// setError tells an error as a notification, which goes by itself and
+// stays in the bell; "" (clearing) has nothing left to clear.
+const setError = (text: string) => notify("error", text);
+
 export function Chat({
   conversation,
   project,
@@ -139,7 +146,6 @@ export function Chat({
   const [run, setRun] = useState<Run | null>(null);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
-  const [error, setError] = useState("");
   const [lost, setLost] = useState(false);
   const [cost, setCost] = useState<number>();
   const [sending, setSending] = useState(false);
@@ -166,6 +172,16 @@ export function Chat({
   // below: the chat is scrolled up from its end; a round button goes back.
   const [below, setBelow] = useState(false);
   const active = !!run && ["running", "waiting"].includes(run.state);
+  // the time of the run's last event, and the provider that answered
+  // last: how long the model has been silent, and whose
+  const [lastAt, setLastAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const [provider, setProvider] = useState("");
+  useEffect(() => {
+    if (!active) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [active]);
   // announce is read by screen readers from one region always in the page
   // (one mounted with its text is often not read): an approval asked, a
   // reply starting and ending, the connection lost. Not the reply's words
@@ -234,10 +250,17 @@ export function Chat({
     setApprovals(snapshot.pending ?? []);
     setProfile(snapshot.profile);
     let final = "";
+    setProvider(""); // known again from this run's first answer
+    setLastAt(Date.now());
+    setNow(Date.now());
     streamRun(
       snapshot.id,
       (e: RunEvent) => {
         setApprovals((a) => approvalsAfter(a, e));
+        setLastAt(Date.now());
+        // the main agent's provider (a worker's is its own)
+        if (e.kind === "model" && e.provider && !e.parent)
+          setProvider(e.provider);
         if (e.kind === "text" && !e.parent) {
           final += e.text ?? "";
           setText(final);
@@ -271,7 +294,9 @@ export function Chat({
                 : x,
             ),
           );
-        if (e.kind === "failed") setError(e.error?.message ?? t("error"));
+        // stopped by the person: they know, nothing to tell
+        if (e.kind === "failed" && e.error?.code !== "CANCELLED")
+          setError(e.error?.message ?? t("error"));
         if (e.kind === "artifact" && e.artifact && snapshot.conversation) {
           const id = e.artifact.id;
           loadArtifacts(snapshot.conversation)
@@ -413,6 +438,9 @@ export function Chat({
   // it (a piece of the answer, a step, a card), it stays at the bottom;
   // scrolled up, it stays where the person put it.
   const stick = useRef(true);
+  // It follows the list growing and the view shrinking too (the box
+  // taller with a file or a longer draft): watching the list alone, the
+  // line under the last message went under the box (02/12, an image).
   const followList = useCallback((list: HTMLDivElement | null) => {
     const el = scroller.current;
     if (!el || !list) return;
@@ -422,6 +450,7 @@ export function Chat({
     follow();
     const watch = new ResizeObserver(follow);
     watch.observe(list);
+    watch.observe(el);
     return () => watch.disconnect();
   }, []);
   useEffect(() => {
@@ -758,6 +787,15 @@ export function Chat({
                 const stepGoing = turn.steps.some(
                   (st) => st.kind === "call" && st.running,
                 );
+                // the model's call going on, silent: whom it waits for
+                const wait =
+                  live && !waiting && !stepGoing
+                    ? waitLabel(
+                        Math.max(0, Math.floor((now - lastAt) / 1000)),
+                        provider,
+                        t,
+                      )
+                    : undefined;
                 const costLine =
                   last && cost !== undefined && !active ? (
                     <span className="cost">${cost.toFixed(4)}</span>
@@ -796,17 +834,36 @@ export function Chat({
                       />
                     )}
                     {live && !waiting && !turn.steps.length && !turn.answer && (
-                      <Thinking />
+                      <Thinking wait={wait} />
                     )}
-                    {turn.steps.length > 0 && (
-                      <StepsLine
-                        steps={turn.steps}
-                        running={
-                          last && active && !text && (!waiting || stepGoing)
-                        }
-                        paused={waiting}
-                      />
-                    )}
+                    {segments(turn.steps).map((sg, j, all) => {
+                      const end = j === all.length - 1;
+                      return sg.kind === "note" ? (
+                        <div key={`n${j}`} className="answer answer-note">
+                          <Markdown text={sg.text} />
+                        </div>
+                      ) : (
+                        <StepsLine
+                          key={`s${sg.steps[0].kind === "call" ? sg.steps[0].call.id : j}`}
+                          steps={sg.steps}
+                          running={
+                            end &&
+                            last &&
+                            active &&
+                            !text &&
+                            (!waiting || stepGoing)
+                          }
+                          paused={end && waiting}
+                          wait={end ? wait : undefined}
+                        />
+                      );
+                    })}
+                    {live &&
+                      !waiting &&
+                      !text &&
+                      turn.steps[turn.steps.length - 1]?.kind === "note" && (
+                        <Thinking wait={wait} />
+                      )}
                     {last &&
                       approvals.map((a) => (
                         <ApprovalCard
@@ -868,7 +925,6 @@ export function Chat({
               <ArrowDownIcon size={18} />
             </button>
           )}
-          <ErrorBox error={error} />
           <form
             className="composer"
             onSubmit={send}

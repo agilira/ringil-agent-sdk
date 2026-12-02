@@ -69,6 +69,8 @@ type NativeInfo struct {
 	// KeyHint: its key is in the store already, and which it is (its first
 	// and last four characters).
 	KeyHint string `json:"key_hint,omitzero"`
+	// Params are the parts of its address one gives (azure: resource).
+	Params []string `json:"params,omitzero"`
 }
 
 func (c *cli) getCatalog(octx *orpheus.Context) http.HandlerFunc {
@@ -79,7 +81,7 @@ func (c *cli) getCatalog(octx *orpheus.Context) http.HandlerFunc {
 		}
 		res, _ := c.resolver(octx)
 		for _, n := range natives.Providers {
-			info := NativeInfo{Name: n.Name, Title: n.Title, Kind: n.Kind, Key: n.Key, SignIn: n.SignIn, Local: !n.SignIn && n.Key == ""}
+			info := NativeInfo{Name: n.Name, Title: n.Title, Kind: n.Kind, Key: n.Key, SignIn: n.SignIn, Local: !n.SignIn && n.Key == "", Params: n.Params()}
 			if n.Key != "" {
 				_, info.KeyHint = c.keyState(r.Context(), res, endpoint{name: n.Name, kind: n.Kind, keyName: n.Key})
 			}
@@ -102,9 +104,10 @@ type ProviderView struct {
 	Key  string `json:"key,omitzero"`
 	// KeySet: the key is there, or none is needed. KeyHint shows which key
 	// it is, never the key: its first and last four characters.
-	KeySet  bool   `json:"key_set"`
-	KeyHint string `json:"key_hint,omitzero"`
-	Voice   string `json:"voice,omitzero"`
+	KeySet  bool              `json:"key_set"`
+	KeyHint string            `json:"key_hint,omitzero"`
+	Voice   string            `json:"voice,omitzero"`
+	Params  map[string]string `json:"params,omitzero"`
 	// Caps are those of its models together.
 	Caps   catalog.Set `json:"caps"`
 	Models []ModelView `json:"models"`
@@ -135,7 +138,7 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 			}
 			n, isNative := native(p.Name)
 			v := ProviderView{Name: p.Name, Title: cmp.Or(p.Title, n.Title), Kind: cmp.Or(p.Kind, ep.kind), Native: isNative, SignIn: n.SignIn,
-				Base: p.Base, Key: p.Key, Voice: p.Voice, Models: []ModelView{}, Defaults: map[string]string{}}
+				Base: p.Base, Key: p.Key, Voice: p.Voice, Params: p.Params, Models: []ModelView{}, Defaults: map[string]string{}}
 			v.KeySet, v.KeyHint = c.keyState(r.Context(), res, ep)
 			for _, m := range p.Models {
 				caps := f.capsOf(mods, modelRef{p.Name, m.ID})
@@ -217,12 +220,13 @@ func (c *cli) putOrder(w http.ResponseWriter, r *http.Request) {
 }
 
 type providerIn struct {
-	Title  string    `json:"title,omitempty"`
-	Kind   string    `json:"kind,omitempty"`
-	Base   string    `json:"base,omitempty"`
-	Key    string    `json:"key,omitempty"`
-	Voice  string    `json:"voice,omitempty"`
-	Models []modelIn `json:"models"`
+	Title  string            `json:"title,omitempty"`
+	Kind   string            `json:"kind,omitempty"`
+	Base   string            `json:"base,omitempty"`
+	Key    string            `json:"key,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
+	Voice  string            `json:"voice,omitempty"`
+	Models []modelIn         `json:"models"`
 }
 
 type modelIn struct {
@@ -242,7 +246,7 @@ func (c *cli) putProvider(w http.ResponseWriter, r *http.Request) {
 	}
 	var e providerEntry
 	written := c.changeProviders(w, func(next *config) *refusal {
-		e = providerEntry{Name: name, Title: in.Title, Kind: in.Kind, Base: in.Base, Key: in.Key, Voice: in.Voice}
+		e = providerEntry{Name: name, Title: in.Title, Kind: in.Kind, Base: in.Base, Key: in.Key, Params: in.Params, Voice: in.Voice}
 		for _, m := range in.Models {
 			e.Models = append(e.Models, modelEntry(m))
 		}
@@ -333,12 +337,16 @@ type Verified struct {
 	Saved    bool              `json:"saved,omitzero"`
 	// KeyHint is the key tried, as its first and last four characters.
 	KeyHint string `json:"key_hint,omitzero"`
+	// ByHand: the models are the user's to add (Azure's deployments); the
+	// list only checked the key and the address.
+	ByHand bool `json:"by_hand,omitzero"`
 }
 
 type verifyIn struct {
-	Kind string `json:"kind,omitempty"`
-	Base string `json:"base,omitempty"`
-	Key  string `json:"key,omitempty"`
+	Kind   string            `json:"kind,omitempty"`
+	Base   string            `json:"base,omitempty"`
+	Key    string            `json:"key,omitempty"`
+	Params map[string]string `json:"params,omitempty"`
 }
 
 // verifyProvider tries the provider's key by asking for its models: the
@@ -390,7 +398,7 @@ func (c *cli) listOrSaved(s *setup) ([]catalog.Listed, bool, error) {
 	if err == nil || errors.HasCode(err, errKeyRefused) {
 		return listed, false, err
 	}
-	if old, ok := c.savedListing(s.endpoint.name); ok {
+	if old, ok := c.savedListing(s.endpoint.name, s.endpoint.base); ok {
 		return old, true, nil
 	}
 	return nil, false, err
@@ -407,6 +415,9 @@ func (c *cli) verified(name string, ep endpoint, listed []catalog.Listed, saved 
 		}
 	}
 	n, _ := native(name)
+	if n.ByHand {
+		return Verified{Models: []catalog.Model{}, Defaults: map[string]string{}, Saved: saved, ByHand: true}
+	}
 	out := Verified{Models: models, Defaults: map[string]string{}, Saved: saved}
 	for cp, id := range catalog.Defaults(models, n.Prefer) {
 		out.Defaults[cp.String()] = id
@@ -421,8 +432,7 @@ func (c *cli) verified(name string, ep endpoint, listed []catalog.Listed, saved 
 // of the file, else the file's.
 func (c *cli) verifyEndpoint(name string, in verifyIn) (endpoint, error) {
 	f := c.conf().clone()
-	if in != (verifyIn{}) {
-		e := providerEntry{Name: name, Kind: in.Kind, Base: in.Base, Key: in.Key}
+	if e, ok := verifyEntry(f, name, in); ok {
 		if err := checkProvider(e); err != nil {
 			return endpoint{}, err
 		}
@@ -430,6 +440,18 @@ func (c *cli) verifyEndpoint(name string, in verifyIn) (endpoint, error) {
 		f.Providers = append(f.Providers, e)
 	}
 	return f.endpointNamed(name)
+}
+
+// verifyEntry is the entry a verify body describes: one's own provider
+// whole; a native's parts alone, on the file's entry (its key stays the
+// file's). None said: the file's.
+func verifyEntry(f *config, name string, in verifyIn) (providerEntry, bool) {
+	if _, isNative := native(name); isNative && in.Kind+in.Base+in.Key == "" && len(in.Params) > 0 {
+		e, _ := f.entry(name)
+		e.Name, e.Params = name, in.Params
+		return e, true
+	}
+	return providerEntry{Name: name, Kind: in.Kind, Base: in.Base, Key: in.Key, Params: in.Params}, in.Kind+in.Base+in.Key != "" || len(in.Params) > 0
 }
 
 // listModels asks the provider for its models, in its list's format, and
@@ -454,7 +476,7 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 	if err != nil {
 		return nil, errors.New(ErrUsage, "the server's list of models is not one")
 	}
-	c.saveListing(s.endpoint.name, format, body)
+	c.saveListing(s.endpoint.name, s.endpoint.base, format, body)
 	return listed, nil
 }
 
@@ -496,8 +518,8 @@ const maxListing = 8 << 20
 
 func (s *setup) listingURL() (catalog.Format, string) {
 	base := strings.TrimRight(s.endpoint.base, "/")
-	if n, ok := native(s.endpoint.name); ok && n.Listing != "" && base == strings.TrimRight(n.Base, "/") {
-		return n.Listing, cmp.Or(n.ListURL, base+"/models")
+	if n, ok := native(s.endpoint.name); ok && s.endpoint.listURL != "" {
+		return n.Listing, s.endpoint.listURL
 	}
 	switch {
 	case s.endpoint.kind == providerAnthropic:
@@ -528,6 +550,7 @@ func setListingKey(req *http.Request, format catalog.Format, kind, key string) {
 // directory (it outlives updates; never a cache).
 type savedList struct {
 	Format catalog.Format  `json:"format"`
+	Base   string          `json:"base,omitempty"`
 	Body   json.RawMessage `json:"body"`
 }
 
@@ -539,19 +562,22 @@ func (c *cli) listingPath(name string) (string, bool) {
 	return filepath.Join(dir, "models", name+".json"), true
 }
 
-func (c *cli) saveListing(name string, format catalog.Format, body []byte) {
+func (c *cli) saveListing(name, base string, format catalog.Format, body []byte) {
 	path, ok := c.listingPath(name)
 	if !ok || !json.Valid(body) {
 		return
 	}
-	b, err := json.Marshal(savedList{Format: format, Body: body})
+	b, err := json.Marshal(savedList{Format: format, Base: base, Body: body})
 	if err != nil {
 		return
 	}
 	_ = writePrivateFile(path, b) // a list not kept is asked again
 }
 
-func (c *cli) savedListing(name string) ([]catalog.Listed, bool) {
+// savedListing is name's list as last seen at base: another address
+// (Azure's other resource) has its own models. One kept before lists
+// said their address is taken as at base.
+func (c *cli) savedListing(name, base string) ([]catalog.Listed, bool) {
 	path, ok := c.listingPath(name)
 	if !ok {
 		return nil, false
@@ -561,7 +587,7 @@ func (c *cli) savedListing(name string) ([]catalog.Listed, bool) {
 		return nil, false
 	}
 	var s savedList
-	if json.Unmarshal(b, &s) != nil {
+	if json.Unmarshal(b, &s) != nil || s.Base != "" && s.Base != base {
 		return nil, false
 	}
 	listed, err := catalog.ParseListing(s.Format, s.Body)

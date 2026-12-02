@@ -52,8 +52,8 @@ func TestTypingWhileWorkingOnly(t *testing.T) {
 		t.Fatal("typing while waiting for the user")
 	}
 	app.in <- Message{Chat: room, From: me, Pressed: q.Buttons[2].ID}
-	app.next(t)
-	app.next(t)
+	app.next(t) // a plain no ends the run (02/12): "Refused." is the last word
+	app.quiet(t)
 	end := app.typed.Load()
 	time.Sleep(50 * time.Millisecond)
 	if app.typed.Load() != end {

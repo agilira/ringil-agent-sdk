@@ -46,6 +46,9 @@ type providerEntry struct {
 	Base string `argus:"base"`
 	// Key names the secret holding the key; "" sends none.
 	Key string `argus:"key"`
+	// Params are a native's parts of its address that are one's own
+	// (Azure's resource: params: {resource: my-res}).
+	Params map[string]string `argus:"params"`
 	// Voice is the voice its speech model reads with.
 	Voice string `argus:"voice"`
 	// Title is the name people read ("RouterHub"); Name is its id.
@@ -75,6 +78,9 @@ type endpoint struct {
 	// ollama: an Ollama server, whose own API embeds (with prefixes and
 	// dimensions); its kind is openai for everything else.
 	ollama bool
+	// listURL is a native's own list, at its own base with its parts in
+	// place; "" at another base, or with no list of its own.
+	listURL string
 }
 
 // natives are the providers the app knows, ready without an entry of
@@ -89,18 +95,29 @@ func native(name string) (catalog.Native, bool) { return natives.Native(name) }
 // nativeKey: name is the key of a native provider, or the generic
 // RINGIL_API_KEY of earlier versions, which people still have set.
 func nativeKey(name string) bool {
-	if name == "" {
-		return false
-	}
-	if strings.EqualFold(name, "RINGIL_API_KEY") {
-		return true
-	}
+	return name != "" && (strings.EqualFold(name, "RINGIL_API_KEY") || keyOwner(name) != "")
+}
+
+// keyOwner is the native whose key name is, "" for none.
+func keyOwner(name string) string {
 	for _, p := range natives.Providers {
-		if strings.EqualFold(p.Key, name) { // Windows reads variables in any case
-			return true
+		if name != "" && strings.EqualFold(p.Key, name) { // Windows reads variables in any case
+			return p.Name
 		}
 	}
-	return false
+	return ""
+}
+
+// ownKeyRefused says why an own provider cannot hold a native's key, and
+// what to do: an entry written before that native existed (my-azure with
+// AZURE_OPENAI_API_KEY) moves to the native, or names its own key.
+func ownKeyRefused(p providerEntry) error {
+	msg := "providers." + p.Name + ": key " + p.Key + " is a native provider's key; give this one's its own name"
+	if owner := keyOwner(p.Key); owner != "" {
+		msg = "providers." + p.Name + ": key " + p.Key + " is a native provider's key (" + owner + "'s): use " + owner +
+			", or give this one's key its own name"
+	}
+	return errors.New(ErrUsage, msg)
 }
 
 // nativeNames are the natives' names, sorted.
@@ -153,6 +170,9 @@ func checkProvider(p providerEntry) error {
 	}
 	if p.Key != "" && secrets.ValidateName(p.Key) != nil {
 		return errors.New(ErrUsage, "providers."+p.Name+": key is not a valid variable name")
+	}
+	if err := checkParams(p); err != nil {
+		return err
 	}
 	if p.Base != "" {
 		if _, err := parseBase(p.Base); err != nil {
@@ -215,6 +235,33 @@ func checkModelList(p providerEntry) error {
 	return nil
 }
 
+// checkParams: parts of an address are a native's, given all and as
+// names, unless another base replaces its own.
+func checkParams(p providerEntry) error {
+	n, _ := native(p.Name) // one's own: no params wanted
+	switch {
+	case len(p.Params) > 0 && len(n.Params()) == 0:
+		return errors.New(ErrUsage, "providers."+p.Name+": params are the parts of a native's address (cloudflare, azure, bedrock)")
+	case len(p.Params) > 0 && p.Base != "":
+		return errors.New(ErrUsage, "providers."+p.Name+": a base of its own, or its params; not both")
+	case p.Base != "":
+		return nil
+	}
+	if _, _, err := n.Address(p.Params); err != nil {
+		return errors.New(ErrUsage, "providers."+p.Name+": "+paramsWanted(n))
+	}
+	return nil
+}
+
+// paramsWanted says which parts a native's address needs.
+func paramsWanted(n catalog.Native) string {
+	parts := make([]string, 0, len(n.Params()))
+	for _, p := range n.Params() {
+		parts = append(parts, p+": <"+p+">")
+	}
+	return "its address needs, in its entry of ringil.yaml, params: {" + strings.Join(parts, ", ") + "}, each a name of letters, digits and hyphens"
+}
+
 // checkModelID: a model's name is text, without controls, of at most
 // 256 bytes.
 func checkModelID(id string) error {
@@ -238,7 +285,7 @@ func checkKind(p providerEntry) error {
 		return errors.New(ErrUsage, "providers."+p.Name+": not a native provider ("+strings.Join(nativeNames(), ", ")+"): one of your own needs its base")
 	case nativeKey(p.Key):
 		// That key is a vendor's: it would go to this endpoint (audit 23/11).
-		return errors.New(ErrUsage, "providers."+p.Name+": key "+p.Key+" is a native provider's key; give this one's its own name")
+		return ownKeyRefused(p)
 	}
 	return nil
 }
@@ -305,13 +352,25 @@ func (f *config) endpointNamed(name string) (endpoint, error) {
 	if kind == providerOllama {
 		kind, ollama = providerOpenAI, true
 	}
-	return endpoint{
-		name:    name,
-		kind:    kind,
-		base:    cmp.Or(own.Base, n.Base),
-		keyName: keyName,
-		ollama:  ollama,
-	}, nil
+	ep := endpoint{name: name, kind: kind, base: own.Base, keyName: keyName, ollama: ollama}
+	if isNative && (own.Base == "" || strings.TrimRight(own.Base, "/") == strings.TrimRight(n.Base, "/")) {
+		return ep, ep.atNative(n, own.Params)
+	}
+	return ep, nil
+}
+
+// atNative puts ep at a native's own address, with the parts one gives,
+// and its list there.
+func (ep *endpoint) atNative(n catalog.Native, params map[string]string) error {
+	base, list, err := n.Address(params)
+	if err != nil {
+		return errors.New(ErrUsage, "providers."+n.Name+": "+paramsWanted(n))
+	}
+	ep.base = base
+	if n.Listing != "" {
+		ep.listURL = cmp.Or(list, strings.TrimRight(base, "/")+"/models")
+	}
+	return nil
 }
 
 // runEndpoint is the provider of the run's main model: the role's, else

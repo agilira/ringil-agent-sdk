@@ -203,7 +203,7 @@ func (c *Crew) forget(t *task) {
 // started it, not the crew.
 func (c *Crew) start(ctx context.Context, t *task, message string) {
 	// The caller has taken this task's slot with reserve; finish releases it.
-	bg := context.WithoutCancel(ctx)
+	bg := agent.Detached(context.WithoutCancel(ctx)) // its own: a no inside it ends it alone
 	c.bg.Add(1)
 	go func() {
 		defer c.bg.Done()

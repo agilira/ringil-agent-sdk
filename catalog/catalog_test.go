@@ -263,8 +263,12 @@ func TestResolveBuiltIn(t *testing.T) {
 	check("nvidia", "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning", SetOf(Text, Images, Video))
 	check("nvidia", "nvidia/cosmos-reason2-8b", SetOf(Text, Images, Video))
 	check("nvidia", "nvidia/llama-3.2-nemoretriever-1b-vlm-embed-v1", SetOf(Embed))
-	check("openai", "omni-moderation-latest", 0)                              // nothing known: not a model that sees
-	check("google", "nano-banana-pro-preview", SetOf(Text, Images, ImageGen)) // Google's own name for an image model (01/12)
+	check("openai", "omni-moderation-latest", 0) // nothing known: not a model that sees
+	// Google's image models make images; on its OpenAI endpoint they do not
+	// chat (02/12: a 400, or an empty answer, failed the run)
+	check("google", "nano-banana-pro-preview", SetOf(ImageGen))
+	check("google", "gemini-2.5-flash-image", SetOf(ImageGen))
+	check("google", "gemini-3-pro-image-preview", SetOf(ImageGen))
 	el := Resolve("elevenlabs", nil, Known{OpenRouter: mod}, r)
 	if len(el) != 3 || el[0].ID != "scribe_v2" || !el[0].Caps.Has(Transcribe) {
 		t.Errorf("elevenlabs extras: %+v", el)
@@ -394,7 +398,7 @@ func TestModelsDev(t *testing.T) {
 			t.Errorf("%s %s: %v, want %v", provider, id, got.List(), want.List())
 		}
 	}
-	check("google", "nano-banana-pro-preview", SetOf(Text, Images, ImageGen))
+	check("google", "nano-banana-pro-preview", SetOf(ImageGen))                 // makes images, does not chat there (02/12)
 	check("google", "gemini-9-pro", SetOf(Text, Images, PDF, Video, WebSearch)) // web search: the rules'
 	check("google", "gemini-embedding-9", SetOf(Embed))
 	check("openai", "whisper-9", SetOf(Transcribe))
@@ -420,5 +424,92 @@ func TestModelsDev(t *testing.T) {
 		if _, err := ParseModelsDev([]byte(bad)); err == nil {
 			t.Errorf("%s: read", bad)
 		}
+	}
+}
+
+// 02/12: a native's address with the user's part (Cloudflare's account,
+// Azure's resource, Bedrock's region): every part given, as a name.
+func TestNativeAddress(t *testing.T) {
+	r := BuiltIn()
+	az, _ := r.Native("azure")
+	if got := az.Params(); len(got) != 1 || got[0] != "resource" {
+		t.Fatalf("params %v", got)
+	}
+	if base, _, err := az.Address(map[string]string{"resource": "my-res"}); err != nil || base != "https://my-res.openai.azure.com/openai/v1" {
+		t.Errorf("base %q %v", base, err)
+	}
+	cf, _ := r.Native("cloudflare")
+	base, list, err := cf.Address(map[string]string{"account": "0123abcd"})
+	if err != nil || base != "https://api.cloudflare.com/client/v4/accounts/0123abcd/ai/v1" ||
+		list != "https://api.cloudflare.com/client/v4/accounts/0123abcd/ai/models/search?per_page=100" {
+		t.Errorf("cloudflare %q %q %v", base, list, err)
+	}
+}
+
+// A native without parts is at its own address.
+func TestNativeAddressWithoutParts(t *testing.T) {
+	oa, _ := BuiltIn().Native("openai")
+	if base, _, err := oa.Address(nil); err != nil || base != oa.Base {
+		t.Errorf("no parts: %q %v", base, err)
+	}
+}
+
+// A part missing, empty, more than a name, or one it has not: refused.
+func TestNativeAddressRefused(t *testing.T) {
+	az, _ := BuiltIn().Native("azure")
+	for _, bad := range []map[string]string{
+		nil, {"resource": ""}, {"resource": "evil.com/x"}, {"resource": "a.b"}, {"resource": "a@b"},
+		{"resource": "-a"}, {"resource": "ok", "region": "eu"}, {"resource": strings.Repeat("a", 64)},
+	} {
+		if _, _, err := az.Address(bad); err == nil {
+			t.Errorf("%v taken", bad)
+		}
+	}
+}
+
+func TestNativeParamsRefused(t *testing.T) {
+	for _, mod := range []string{
+		`"base":"https://{a}.{b}.{c}.{d}.{e}.example/v1"`, // too many
+		`"base":"https://x.example/{acc}/v1","list_url":"https://x.example/{other}"`,
+		`"base":"https://x.example/{Bad}/v1"`, `"base":"https://{account}"`,
+		`"base":"http://{host}/v1"`, `"base":"https://{account}.x.example/v1","list_url":"https://{account}"`,
+		`"base":"https://{p}.com/v1"`, `"base":"https://{p}x.example/v1"`, `"base":"https://api.{p}.com/v1"`, // audit 02/12
+		`"base":"https://{p}.example.com./v1"`,
+	} {
+		body := `{"version":1,"providers":[{"name":"p","kind":"openai",` + mod + `}],"rules":[]}`
+		if _, err := ParseRules([]byte(body)); err == nil {
+			t.Errorf("taken: %s", mod)
+		}
+	}
+}
+
+// 02/12, from a real answer: Workers AI's search lists chat and embedding
+// models (the tasks its OpenAI-compatible API serves), which see by the
+// vision property, with their context; the other tasks are left out.
+func TestCloudflareListing(t *testing.T) {
+	body, err := os.ReadFile("testdata/cloudflare.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseListing(FormatCloudflare, body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]Set{
+		"@cf/zai-org/glm-4.7-flash":              SetOf(Text),
+		"@cf/meta/llama-3.2-11b-vision-instruct": SetOf(Text, Images),
+		"@cf/baai/bge-m3":                        SetOf(Embed),
+		"@cf/google/embeddinggemma-2":            SetOf(Embed),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("%d models: %+v", len(got), got)
+	}
+	for _, m := range got {
+		if m.Caps != want[m.ID] {
+			t.Errorf("%s: %v", m.ID, m.Caps.List())
+		}
+	}
+	if got[0].ID != "@cf/google/embeddinggemma-2" || got[0].ContextWindow != 0 {
+		t.Errorf("newest first: %+v", got[0])
 	}
 }

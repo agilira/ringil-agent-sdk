@@ -274,7 +274,29 @@ func userMessage(err error) string {
 	if stderrors.Is(err, context.Canceled) {
 		return "The run was cancelled."
 	}
+	for _, c := range byCode {
+		if errors.HasCode(err, c.code) {
+			return c.say
+		}
+	}
 	return "The run failed."
+}
+
+// byCode says what a provider's failure means when the provider's package
+// gave no sentence of its own (02/12: "The run failed." told nothing).
+// In order: the first that the error's chain holds.
+var byCode = []struct {
+	code errors.ErrorCode
+	say  string
+}{
+	{agent.ErrProviderAuth, "The provider refused the key."},
+	{agent.ErrProviderRate, "The provider asked to slow down, or its quota is exhausted."},
+	{agent.ErrProviderContext, "The conversation is too long for this model."},
+	{agent.ErrProviderConfig, "The provider has no such model, or its address is wrong."},
+	{agent.ErrProviderInput, "The provider refused the request."},
+	{agent.ErrProviderUnavailable, "The provider did not answer."},
+	{agent.ErrProviderResponse, "The provider's answer could not be read."},
+	{agent.ErrProviderInterrupted, "The provider's answer stopped before its end."},
 }
 
 // safeJSON is raw when it is valid JSON, else raw as a JSON string: a
@@ -344,7 +366,8 @@ func (j *job) since(id int) (out []entry, changed <-chan struct{}, missed int, o
 // yes or no, and why not (no rule is kept: that is a Policy's, see Ask).
 func (s *Server) Approve(ctx context.Context, call agent.ToolCall, _ agent.ToolSpec) (agent.Decision, error) {
 	a, err := s.ask(ctx, call, "", true)
-	return agent.Decision{Allow: a.Allow, Message: a.Message}, err
+	// a person's plain no ends the run, words go on with them (as Policy)
+	return agent.Decision{Allow: a.Allow, Message: a.Message, Stop: err == nil && !a.Allow && a.Stop && a.Message == ""}, err
 }
 
 // Ask is a Policy's Ask (agent.Policy.Ask): the API caller answers a

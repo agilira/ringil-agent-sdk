@@ -617,7 +617,7 @@ func (b *Bridge) follow(ctx context.Context, chatID, run string, typing *typer, 
 	typing.stop() // before the reply, which ends what the app shows
 	b.mu.Lock()
 	delete(b.chats, chatID)
-	if err == nil && !quiet(c.source, out.Text) {
+	if err == nil && tells(c.source, last, out.Text) {
 		b.queue(ctx, chatID, outgoing{out: out}) // under b.mu: queued before any later reply of the chat
 	}
 	b.mu.Unlock()
@@ -675,4 +675,12 @@ func (b *Bridge) Automated(chatID, name, answer, failure string) error {
 		return b.Notify(chatID, Out{Text: b.tr(chatID, mAutomationFailed, name, failure)})
 	}
 	return b.Notify(chatID, Out{Text: b.tr(chatID, mAutomationSays, name) + "\n\n" + answer, Markdown: true})
+}
+
+// tells: the run's end has something for the chat. Not when the
+// person's no ended it with nothing more said ("Refused." was the last
+// word, 02/12), nor when a check found nothing.
+func tells(source string, s serve.Snapshot, text string) bool {
+	refused := s.Stop == agent.StopDenied && strings.TrimSpace(s.Text) == ""
+	return !refused && !quiet(source, text)
 }

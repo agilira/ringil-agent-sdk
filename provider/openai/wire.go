@@ -359,11 +359,11 @@ func encodeResult(result *agent.ToolResult) wireMessage {
 	return wireMessage{Role: "tool", Content: text(result.Content), ToolCallID: result.CallID}
 }
 
+// encodeAssistant: its content is always a string, empty beside tool
+// calls alone: null is OpenAI's, but stricter schemas refuse it
+// (Cloudflare's Workers AI answered 400, 02/12).
 func encodeAssistant(msg agent.Message) wireMessage {
-	wire := wireMessage{Role: "assistant"}
-	if body := msg.Text(); body != "" || len(msg.Calls) == 0 {
-		wire.Content = text(body)
-	}
+	wire := wireMessage{Role: "assistant", Content: text(msg.Text())}
 	for _, call := range msg.Calls {
 		args := string(call.Input)
 		if args == "" {

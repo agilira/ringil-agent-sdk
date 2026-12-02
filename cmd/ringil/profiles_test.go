@@ -48,7 +48,7 @@ func TestProfileOverridesModelAndPrompt(t *testing.T) {
 	if h.config.Model != "big-model" || h.config.BaseURL != "http://localhost:2/v1" || h.key(t) != "wk" {
 		t.Fatalf("config %+v", h.config)
 	}
-	if sys := h.script.Requests()[0].System; !strings.HasPrefix(sys, agent.DefaultSystem) || !strings.HasSuffix(sys, "\n\nYou write prose.") {
+	if sys := h.script.Requests()[0].System; !strings.HasPrefix(sys, basePrompt) || !strings.HasSuffix(sys, "\n\nYou write prose.") {
 		t.Fatalf("system %q", sys)
 	}
 }
@@ -68,7 +68,7 @@ func TestInstructionsFollowTheBase(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	sys := h.script.Requests()[0].System
-	if !strings.HasPrefix(sys, agent.DefaultSystem) || !strings.HasSuffix(sys, "We are Acme.\n\nAnswer customers kindly.") {
+	if !strings.HasPrefix(sys, basePrompt) || !strings.HasSuffix(sys, "We are Acme.\n\nAnswer customers kindly.") {
 		t.Fatalf("system %q", sys)
 	}
 }

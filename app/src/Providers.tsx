@@ -5,7 +5,7 @@ import {
   capIcons,
   GripIcon,
   KeyIcon,
-  PlusIcon,
+  SquarePenIcon,
   ProviderLogo,
   XIcon,
 } from "./icons";
@@ -170,7 +170,27 @@ export function Providers({
     next.splice(to, 0, ...next.splice(from, 1));
     setRows(next);
   }
-  // endDrag keeps the new place when dropped on the list, else puts it back
+  // While a row is dragged the whole window takes its drop: taken to the
+  // top, it was let go over the bar above the list, and went back (02/12).
+  // Esc, or a drop outside the window, still puts it back.
+  useEffect(() => {
+    if (!dragged) return;
+    const overIt = (e: DragEvent) => {
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
+    };
+    const dropIt = (e: DragEvent) => {
+      e.preventDefault();
+      droppedRef.current = true;
+    };
+    window.addEventListener("dragover", overIt);
+    window.addEventListener("drop", dropIt);
+    return () => {
+      window.removeEventListener("dragover", overIt);
+      window.removeEventListener("drop", dropIt);
+    };
+  }, [dragged]);
+  // endDrag keeps the new place when dropped, else puts it back
   function endDrag(dropped: boolean) {
     setDragged(null);
     setArmed(null);
@@ -232,31 +252,19 @@ export function Providers({
         <p className="muted">{t("providersHelp")}</p>
         <button
           className="icon-button primary-icon"
-          aria-label={t("addProvider")}
-          title={t("addProvider")}
+          aria-label={t("manageProviders")}
+          title={t("manageProviders")}
           disabled={!catalog}
           onClick={() => setOpen("")}
         >
-          <PlusIcon size={18} />
+          <SquarePenIcon size={18} />
         </button>
       </div>
       <ErrorBox error={error} />
       {loaded && list.length === 0 && (
         <p className="muted">{t("noProviders")}</p>
       )}
-      <ol
-        className="provider-list"
-        aria-label={t("providers")}
-        onDragOver={(e) => {
-          if (!dragged) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "move";
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          droppedRef.current = true;
-        }}
-      >
+      <ol className="provider-list" aria-label={t("providers")}>
         {rows.map((r) => (
           <li
             key={r.ref}

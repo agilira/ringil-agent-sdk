@@ -8,6 +8,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -43,7 +44,8 @@ const defaultDiscoveryThreshold = 16 << 10
 type discovery struct {
 	deferred map[string]ToolSpec
 	order    []string
-	mu       sync.Mutex // tool_search is read-only, so it may run in parallel
+	whole    map[string]bool // the tools sent whole, for a search that asks one
+	mu       sync.Mutex      // tool_search is read-only, so it may run in parallel
 	loaded   map[string]bool
 }
 
@@ -52,8 +54,8 @@ func newDiscovery(cfg Config, history []Message) *discovery {
 	if cfg.Tools == nil || cfg.Discovery == DiscoveryOff {
 		return nil
 	}
-	d := &discovery{deferred: map[string]ToolSpec{}, loaded: map[string]bool{}}
-	size := d.collect(cfg.Tools.Specs())
+	d := &discovery{deferred: map[string]ToolSpec{}, loaded: map[string]bool{}, whole: map[string]bool{}}
+	size := d.collect(cfg.Tools.Specs(), cfg.Core)
 	threshold := cfg.DiscoveryThreshold
 	if threshold <= 0 {
 		threshold = defaultDiscoveryThreshold
@@ -66,12 +68,16 @@ func newDiscovery(cfg Config, history []Message) *discovery {
 	return d
 }
 
-// collect takes the deferrable tools and returns the size of their
-// schemas and descriptions.
-func (d *discovery) collect(specs []ToolSpec) int {
+// collect takes the deferrable tools (with a core, every other one) and
+// returns the size of their schemas and descriptions.
+func (d *discovery) collect(specs []ToolSpec, core []string) int {
 	size := 0
 	for _, s := range specs {
-		if s.Annotations.Deferrable && s.Name != SearchToolName {
+		deferrable := s.Annotations.Deferrable || (len(core) > 0 && !slices.Contains(core, s.Name))
+		if !deferrable {
+			d.whole[s.Name] = true
+		}
+		if deferrable && s.Name != SearchToolName {
 			d.deferred[s.Name] = s
 			d.order = append(d.order, s.Name)
 			size += len(s.InputSchema) + len(s.Description)
@@ -202,11 +208,23 @@ func (d *discovery) searchTool() Tool {
 			d.mark(names)
 			out := searchOut{Loaded: names, Tools: d.definitions(names), Note: "Call these tools with the parameters given here."}
 			if len(names) == 0 {
-				out.Note = "No deferred tool matches; try other words or the exact names listed in <deferred-tools>."
+				out.Note = d.noMatch(in.Names)
 			}
 			data, err := json.Marshal(out)
 			return string(data), err
 		}, ReadOnly())
+}
+
+// noMatch: a tool asked by name that is already there is to be called
+// as it is (02/12: a model searched for write_file, sent whole, and was
+// told nothing matched).
+func (d *discovery) noMatch(asked []string) string {
+	for _, n := range asked {
+		if d.whole[n] {
+			return n + " is already available with its parameters: call it directly, no search is needed."
+		}
+	}
+	return "No deferred tool matches; try other words or the exact names listed in <deferred-tools>."
 }
 
 // definitions are the full definitions of names.

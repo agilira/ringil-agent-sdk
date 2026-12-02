@@ -33,6 +33,8 @@ type Step struct {
 	Usage agent.Usage
 	// Err is returned instead of a response, after streaming Chunks.
 	Err error
+	// Reasoning is what the model thought, kept before its text.
+	Reasoning string
 }
 
 // Reply is a step that streams text in one chunk and ends the turn.
@@ -45,6 +47,9 @@ func Stream(chunks ...string) Step { return Step{Chunks: chunks} }
 func Call(name, input string) Step {
 	return Step{Calls: []agent.ToolCall{{Name: name, Input: json.RawMessage(input)}}}
 }
+
+// Thought is a step that only reasons: no text, no call.
+func Thought(reasoning string) Step { return Step{Reasoning: reasoning} }
 
 // Fail is a step that returns err.
 func Fail(err error) Step { return Step{Err: err} }
@@ -152,6 +157,9 @@ func (p *script) response(step Step) *agent.Response {
 	msg := agent.Message{Role: agent.RoleAssistant}
 	if text := strings.Join(step.Chunks, ""); text != "" {
 		msg = agent.AssistantText(text)
+	}
+	if step.Reasoning != "" {
+		msg.Parts = append([]agent.Part{{Type: agent.PartReasoning, Text: step.Reasoning, Source: "fake"}}, msg.Parts...)
 	}
 	msg.Calls = p.number(step.Calls)
 	stop := step.Stop

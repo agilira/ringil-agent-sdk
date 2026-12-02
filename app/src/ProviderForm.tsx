@@ -17,7 +17,7 @@ import {
   PlusIcon,
   ProviderLogo,
 } from "./icons";
-import { useI18n } from "./i18n";
+import { useI18n, type Key } from "./i18n";
 import type {
   Capability,
   Catalog,
@@ -95,6 +95,10 @@ export function ProviderForm({
   const [base, setBase] = useState(provider?.base ?? "");
   const [key, setKey] = useState("");
   const [voice, setVoice] = useState(provider?.voice ?? "");
+  // params: the parts of a native's address one gives (Azure's resource)
+  const [params, setParams] = useState<Record<string, string>>(
+    provider?.params ?? {},
+  );
   const [rows, setRows] = useState<Row[]>(
     (provider?.models ?? []).map((m) => ({
       id: m.id,
@@ -110,6 +114,8 @@ export function ProviderForm({
   const [state, setState] = useState<"" | "busy" | "ok" | "saved" | "refused">(
     "",
   );
+  // byHand: its models are the user's names (Azure's deployments)
+  const [byHand, setByHand] = useState(false);
   // hint shows which key is kept: its first and last four characters
   const [hint, setHint] = useState(provider?.key_hint ?? "");
   const [error, setError] = useState("");
@@ -140,6 +146,7 @@ export function ProviderForm({
     setBase(own?.base ?? "");
     setKey("");
     setVoice("");
+    setParams({});
     setRows([]);
     setListed([]);
     setSearch("");
@@ -147,7 +154,11 @@ export function ProviderForm({
     setHint("");
     if (p !== "compatible") setHint(p.key_hint ?? "");
     // its key is there already, or it needs none: its models at once
-    if (p !== "compatible" && (p.signin || p.local || p.key_hint))
+    if (
+      p !== "compatible" &&
+      !p.params?.length &&
+      (p.signin || p.local || p.key_hint)
+    )
       void verify(p.name);
     if (own) void verify(own.name, own.base, own.key);
   }
@@ -186,7 +197,9 @@ export function ProviderForm({
       // a native's address and key are its own; a name of one's own
       // never is a native's
       const body = nativeOf(as)
-        ? {}
+        ? nativeOf(as)?.params?.length && !provider?.base
+          ? { params }
+          : {}
         : {
             base: at,
             ...(keyAs && (key || provider?.key || ownKey || keyAs !== keyName)
@@ -203,6 +216,7 @@ export function ProviderForm({
       if (v.key_hint) setHint(v.key_hint);
       setListed(v.models.map((m) => m.id));
       setState(v.saved ? "saved" : "ok");
+      setByHand(!!v.by_hand);
       if (nativeOf(as)?.signin) setSignedIn(true);
     } catch (e) {
       if (req !== verifyReq.current) return;
@@ -233,6 +247,7 @@ export function ProviderForm({
       await api(`/v1/settings/providers/${enc(name)}`, "PUT", {
         ...(own ? { base, ...(title ? { title } : {}) } : {}),
         ...(!own && provider?.base ? { base: provider.base } : {}),
+        ...(asked.length ? { params } : {}),
         ...(hasKey
           ? { key: keyName }
           : provider?.key
@@ -258,6 +273,10 @@ export function ProviderForm({
     }
   }
   const used = rows.filter(inUse);
+  // asked: the parts of its address, unless ringil.yaml gives it another
+  // address of its own
+  const asked = provider?.base ? [] : (native?.params ?? []);
+  const paramsGiven = asked.every((p) => !!params[p]?.trim());
   const speaks = used.some((r) => r.caps.includes("speech"));
   // the whole list, as the provider gives it: what each model offers
   const all = rows
@@ -349,6 +368,19 @@ export function ProviderForm({
           </label>
         </>
       )}
+      {asked.map((p) => (
+        <label key={p}>
+          {t(`param_${p}` as Key)}
+          <input
+            required
+            value={params[p] ?? ""}
+            placeholder={paramExample[p]}
+            onChange={(e) =>
+              setParams({ ...params, [p]: e.target.value.trim() })
+            }
+          />
+        </label>
+      ))}
       {native?.signin ? (
         <SignInRow
           signedIn={signedIn}
@@ -383,6 +415,7 @@ export function ProviderForm({
               <button
                 type="button"
                 className="primary"
+                disabled={!paramsGiven}
                 onClick={() => void verify()}
               >
                 {t("save")}
@@ -390,7 +423,7 @@ export function ProviderForm({
             )}
             <button
               type="button"
-              disabled={state === "busy" || (!native && !base)}
+              disabled={state === "busy" || (!native && !base) || !paramsGiven}
               onClick={() => void verify()}
             >
               <RefreshIcon size={16} />{" "}
@@ -434,7 +467,9 @@ export function ProviderForm({
           ? t("verifiedSaved")
           : state === "refused"
             ? t("keyRefused")
-            : ""}
+            : state === "ok" && byHand
+              ? t("addDeployments")
+              : ""}
       </p>
       <ErrorBox error={error} />
       <ModelRows
@@ -860,3 +895,10 @@ export function Heading({
   const head = <div className="provider-form-head">{children}</div>;
   return slot ? createPortal(head, slot) : head;
 }
+
+// paramExample shows what each part of an address looks like.
+const paramExample: Record<string, string> = {
+  account: "0123456789abcdef0123456789abcdef",
+  resource: "my-resource",
+  region: "us-east-1",
+};

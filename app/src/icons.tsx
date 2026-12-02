@@ -1,6 +1,6 @@
 // One icon set for the whole app: 24-unit box, 1.5 stroke, currentColor.
 // Paths follow Lucide (ISC licence), drawn inline so nothing is fetched.
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { logos } from "./logos";
 
 function Svg({ size = 18, children }: { size?: number; children: ReactNode }) {
@@ -195,6 +195,13 @@ export const PlusIcon = (p: P) => (
   <Svg {...p}>
     <path d="M5 12h14" />
     <path d="M12 5v14" />
+  </Svg>
+);
+// SquarePenIcon: a square with a pen, to manage a set (lucide square-pen)
+export const SquarePenIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+    <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
   </Svg>
 );
 export const XIcon = (p: P) => (
@@ -545,6 +552,9 @@ export function ProviderLogo({
   name?: string;
   size?: number;
 }) {
+  // its gradients' ids: one per logo drawn, as a page shows a logo often
+  // (React's ids hold « » or colons, which url(#…) does not take bare)
+  const uid = "logo-" + useId().replace(/[^A-Za-z0-9_-]/g, "");
   const logo = name ? logos[name] : undefined;
   if (!logo)
     return (
@@ -567,8 +577,39 @@ export function ProviderLogo({
         aria-hidden="true"
         focusable="false"
       >
+        {logo.gradients && (
+          <defs>
+            {logo.gradients.map((g, i) => (
+              <linearGradient
+                key={i}
+                id={`${uid}-${i}`}
+                gradientUnits={g.user ? "userSpaceOnUse" : undefined}
+                x1={g.x1}
+                y1={g.y1}
+                x2={g.x2}
+                y2={g.y2}
+              >
+                {g.stops.map((s, j) => (
+                  <stop
+                    key={j}
+                    offset={s.offset ?? 0}
+                    stopColor={s.color}
+                    stopOpacity={s.opacity}
+                  />
+                ))}
+              </linearGradient>
+            ))}
+          </defs>
+        )}
         {logo.paths.map((p, i) => (
-          <path key={i} d={p.d} fill={p.fill} fillOpacity={p.opacity} />
+          <path
+            key={i}
+            d={p.d}
+            fill={
+              p.gradient === undefined ? p.fill : `url(#${uid}-${p.gradient})`
+            }
+            fillOpacity={p.opacity}
+          />
         ))}
       </svg>
     </span>

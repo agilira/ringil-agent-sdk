@@ -316,7 +316,6 @@
   "providers": "Providers",
   "providersHelp": "The order is the rule: for each capability the first model that has it answers, the next ones stand in. Drag each model where you want it.",
   "noProviders": "No providers yet. Add one to start.",
-  "addProvider": "Add provider",
   "manageProviders": "Manage providers",
   "editProvider": "Edit provider",
   "moveUp": "Move up",
@@ -325,6 +324,9 @@
   "compatible": "OpenAI-compatible",
   "addNew": "Add new",
   "addNewHelp": "Any OpenAI-compatible provider",
+  "param_account": "Account ID",
+  "param_resource": "Resource name",
+  "param_region": "Region",
   "searchProviders": "Search providers",
   "noProvidersMatch": "No provider matches.",
   "providerNameExample": "My provider",
@@ -366,5 +368,9 @@
   "signIn": "Sign in",
   "signingIn": "Waiting for the sign-in…",
   "signedIn": "Signed in",
-  "signInCode": "Type this code on the page:"
+  "signInCode": "Type this code on the page:",
+  "dismiss": "Dismiss",
+  "waitingFor": "Waiting for {p}",
+  "waitingModel": "Waiting for the model",
+  "addDeployments": "Add your deployments' names below: here they are the models."
 }

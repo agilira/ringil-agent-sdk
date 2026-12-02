@@ -78,7 +78,7 @@ export interface RunEvent {
   text?: string;
   call?: Call;
   output?: { content: string; is_error?: boolean };
-  error?: { message: string };
+  error?: { code?: string; message: string };
   ms?: number;
   approval?: Approval;
   decision?: { id: string; allowed: boolean };
@@ -87,6 +87,7 @@ export interface RunEvent {
   parent?: string;
   usage?: { cost?: number };
   state?: string;
+  provider?: string;
 }
 export interface Message {
   index?: number;
@@ -158,6 +159,8 @@ export interface Native {
   local?: boolean;
   // key_hint: its key is kept already (first and last four characters)
   key_hint?: string;
+  // params: the parts of its address one gives (azure: resource)
+  params?: string[];
 }
 // CustomProvider is an OpenAI-compatible provider one made, remembered to
 // add again: its address and its key's name, never the key.
@@ -198,6 +201,7 @@ export interface Provider {
   // key_hint: the key's first and last four characters, never the key
   key_hint?: string;
   voice?: string;
+  params?: Record<string, string>;
   caps: Capability[];
   models: ProviderModel[];
   defaults: Partial<Record<Capability, string>>;
@@ -210,6 +214,8 @@ export interface Verified {
   saved?: boolean;
   // key_hint: the key tried, as its first and last four characters
   key_hint?: string;
+  // by_hand: the models are the user's to add (Azure's deployments)
+  by_hand?: boolean;
 }
 export interface Settings {
   // models are the text models Automatic answers with, in order.

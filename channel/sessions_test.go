@@ -104,8 +104,8 @@ func TestNoNewDuringARun(t *testing.T) {
 		t.Fatalf("new during a run: %q", got)
 	}
 	r.app.press(q.Buttons[2].ID)
-	r.app.next(t)
-	r.app.next(t)
+	r.app.next(t) // a plain no ends the run (02/12): "Refused." is the last word
+	r.app.quiet(t)
 }
 
 func TestDamagedSessionsFile(t *testing.T) {

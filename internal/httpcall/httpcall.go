@@ -46,23 +46,34 @@ func StatusError(resp *http.Response) error {
 	if err := knownStatus(resp, bytes.ToLower(body)); err != nil {
 		return WithSecondary(err, readErr)
 	}
+	n := strconv.Itoa(code)
 	if code == http.StatusRequestTimeout || code >= 500 && code != http.StatusNotImplemented {
-		err := agent.WithRetryAfter(errors.New(agent.ErrProviderUnavailable, "server error ("+strconv.Itoa(code)+")"), RetryAfter(resp))
-		return WithSecondary(err.AsRetryable(), readErr)
+		err := agent.WithRetryAfter(errors.New(agent.ErrProviderUnavailable, "server error ("+n+")"), RetryAfter(resp))
+		return WithSecondary(err.AsRetryable().WithUserMessage("The provider did not answer ("+n+")."), readErr)
 	}
-	return WithSecondary(errors.New(agent.ErrProviderInput, "request refused ("+strconv.Itoa(code)+")").WithContext("status", code), readErr)
+	return WithSecondary(errors.New(agent.ErrProviderInput, "request refused ("+n+")").WithContext("status", code).
+		WithUserMessage("The provider refused the request ("+n+")."), readErr)
 }
 
 func knownStatus(resp *http.Response, body []byte) error {
 	switch code := resp.StatusCode; {
 	case code == http.StatusUnauthorized || code == http.StatusForbidden:
-		return errors.New(agent.ErrProviderAuth, "credential refused ("+strconv.Itoa(code)+")")
+		return errors.New(agent.ErrProviderAuth, "credential refused ("+strconv.Itoa(code)+")").
+			WithUserMessage("The provider refused the key (" + strconv.Itoa(code) + ").")
+	case code == http.StatusPaymentRequired:
+		// The account has no credit or plan for this model: waiting does
+		// not fix it, another model may answer (02/12: Google's image model
+		// on a key without billing failed the run).
+		return errors.New(agent.ErrProviderRate, "payment required (402)").
+			WithUserMessage("The provider asks for payment: its account has no credit or plan for this model (402).")
 	case code == http.StatusTooManyRequests:
 		return rateError(resp, body)
 	case code == http.StatusRequestEntityTooLarge || isContextError(code, body):
-		return errors.New(agent.ErrProviderContext, "request exceeds the model context")
+		return errors.New(agent.ErrProviderContext, "request exceeds the model context").
+			WithUserMessage("The conversation is too long for this model.")
 	case code == http.StatusNotFound:
-		return errors.New(agent.ErrProviderConfig, "endpoint or model not found (404)")
+		return errors.New(agent.ErrProviderConfig, "endpoint or model not found (404)").
+			WithUserMessage("The provider has no such model, or its address is wrong (404).")
 	}
 	return nil
 }
@@ -84,9 +95,11 @@ func isContextError(code int, body []byte) bool {
 // usage_limit_reached, reset after hours), so those are not retryable.
 func rateError(resp *http.Response, body []byte) error {
 	if bytes.Contains(body, []byte("insufficient_quota")) || bytes.Contains(body, []byte("usage_limit_reached")) {
-		return errors.New(agent.ErrProviderRate, "quota or usage limit exhausted")
+		return errors.New(agent.ErrProviderRate, "quota or usage limit exhausted").
+			WithUserMessage("The provider's quota or usage limit is exhausted.")
 	}
-	return agent.WithRetryAfter(errors.New(agent.ErrProviderRate, "rate limited"), RetryAfter(resp)).AsRetryable()
+	return agent.WithRetryAfter(errors.New(agent.ErrProviderRate, "rate limited"), RetryAfter(resp)).AsRetryable().
+		WithUserMessage("The provider asked to slow down.")
 }
 
 // RetryAfter is the wait a response asks for, if any.

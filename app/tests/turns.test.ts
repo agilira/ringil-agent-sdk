@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { turns, summary, stepWords } from "../src/Turns";
+import { turns, summary, stepWords, segments, waitLabel } from "../src/Turns";
 import type { Message } from "../src/types";
 import it_ from "../src/locales/it.json";
 
@@ -105,5 +105,44 @@ describe("stepWords", () => {
       verb: "Usato",
       object: "custom",
     });
+  });
+});
+
+// 02/12: what the agent says between its calls stays in its place, shown;
+// only calls one after the other share a closed line.
+describe("segments", () => {
+  it("keep the notes between the calls", () => {
+    const call = (id: string) => ({
+      kind: "call" as const,
+      call: { id, name: "bash", input: {} },
+    });
+    const got = segments([
+      { kind: "note", text: "I write the file:" },
+      call("a"),
+      call("b"),
+      { kind: "note", text: "Now I run it:" },
+      call("c"),
+    ]);
+    expect(
+      got.map((s) => (s.kind === "note" ? s.text : s.steps.length)),
+    ).toEqual(["I write the file:", 2, "Now I run it:", 1]);
+  });
+});
+
+// 02/12: a silent model shows whom it waits for and for how long.
+describe("waitLabel", () => {
+  const t = (k: string) =>
+    ({ waitingFor: "Waiting for {p}", waitingModel: "Waiting for the model" })[
+      k
+    ] ?? k;
+  it("is nothing for the first seconds", () => {
+    expect(waitLabel(2, "cloudflare", t as never)).toBeUndefined();
+  });
+  it("names the provider and counts", () => {
+    expect(waitLabel(23, "cloudflare", t as never)).toEqual({
+      who: "Waiting for cloudflare",
+      secs: 23,
+    });
+    expect(waitLabel(5, "", t as never)?.who).toBe("Waiting for the model");
   });
 });

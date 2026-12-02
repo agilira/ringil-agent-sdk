@@ -260,3 +260,23 @@ func TestDollars(t *testing.T) {
 		}
 	}
 }
+
+// A person's plain no to a worker's call ends the task: the worker's run
+// and the one that delegated it, which would otherwise do it itself
+// (audit 02/12).
+func TestPlainNoToAWorkerEndsTheParent(t *testing.T) {
+	var calls atomic.Int32
+	tools, err := agent.NewRegistry(lookup("x", &calls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	no := func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Decision, error) {
+		return agent.Decision{Stop: true}, nil
+	}
+	team := Team{Workers: []Worker{{Name: "w", Description: "w", Tools: tools, Provider: fake.New(fake.Call("lookup", `{}`), fake.Reply("unused"))}},
+		Config: agent.Config{Approve: no}}
+	res, p := parent(t, team, fake.Call(ToolName, `{"worker":"w","task":"t"}`), fake.Reply("I do it myself."))
+	if res.Stop != agent.StopDenied || len(p.Requests()) != 1 || calls.Load() != 0 {
+		t.Fatalf("stop %q, %d parent calls, %d tool runs", res.Stop, len(p.Requests()), calls.Load())
+	}
+}

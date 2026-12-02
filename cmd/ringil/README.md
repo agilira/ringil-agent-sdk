@@ -117,7 +117,10 @@ Pronti senza configurazione, con il segreto della chiave: `anthropic` (`ANTHROPI
 (Gemini, `GEMINI_API_KEY`), `openrouter`, `nvidia` (NIM), `deepseek`, `requesty`, `zai`,
 `moonshot`, `xai` (Grok), `mistral`, `huggingface`, `groq`, `cerebras`, `together`, `fireworks`, `perplexity`,
 `minimax` (`<NOME>_API_KEY`), `vercel` (AI Gateway, `AI_GATEWAY_API_KEY`), `qwen`
-(Alibaba Model Studio, `DASHSCOPE_API_KEY`), `bytedance` (BytePlus ModelArk, `ARK_API_KEY`), `ollama` e
+(Alibaba Model Studio, `DASHSCOPE_API_KEY`), `bytedance` (BytePlus ModelArk, `ARK_API_KEY`); con una parte
+dell'indirizzo in `params`: `cloudflare` (Workers AI, `CLOUDFLARE_API_KEY`, `params: {account: <id>}`), `azure`
+(Azure OpenAI, `AZURE_OPENAI_API_KEY`, `params: {resource: <nome>}`, i modelli sono i nomi dei deployment),
+`bedrock` (Amazon Bedrock, chiave API di Bedrock in `AWS_BEARER_TOKEN_BEDROCK`, `params: {region: <regione>}`); `ollama` e
 `lmstudio` (questa macchina, senza chiave). Altri, quanti se ne
 vuole, nella sezione `providers:` con un nome, l'indirizzo e il segreto della chiave; una
 voce con il nome di uno pronto ne cambia indirizzo o segreto. Profili e modelli audio

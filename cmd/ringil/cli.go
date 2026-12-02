@@ -453,8 +453,11 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		return nil, err
 	}
 	return agent.New(agent.Config{
-		Provider:      model,
-		Tools:         c.live,
+		Provider: model,
+		Tools:    c.live,
+		// a small set always whole, the rest found with tool_search
+		Core:          c.core(),
+		Discovery:     agent.DiscoveryAlways,
 		Memory:        mem,
 		Approve:       c.decide,
 		Hooks:         c.agentHooks(),
@@ -477,7 +480,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.projectSystem(c.automateSystem(c.chatSystem(agent.DefaultSystem)))
+	system = c.projectSystem(c.automateSystem(c.chatSystem(basePrompt)))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -862,7 +865,8 @@ func answered(answer string) agent.Answer {
 	case "p", "project", "progetto":
 		return agent.Answer{Allow: true, Remember: agent.RememberProject}
 	}
-	return agent.Answer{Allow: yes(answer)}
+	// a no typed (or Enter, the default) is the person's: it ends the run
+	return agent.Answer{Allow: yes(answer), Stop: !yes(answer)}
 }
 
 // holdTerminal takes the terminal for a question; when the chat prompt

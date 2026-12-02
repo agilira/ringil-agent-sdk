@@ -965,6 +965,24 @@ span.picker {
 .artifact-card:hover {
   background: var(--card-hover);
 }
+.artifact-inline {
+  display: block;
+  margin: 16px 0 0;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  overflow: hidden;
+  cursor: zoom-in;
+  max-width: min(75%, 512px);
+}
+.artifact-inline img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 512px;
+  object-fit: contain;
+}
 .artifact-card + .artifact-card {
   margin-top: 8px;
 }
@@ -1093,6 +1111,9 @@ span.picker {
   padding: 0 32px;
   /* no smooth scrolling: the chat follows the answer as it is written,
      and an animation started at each piece would stutter */
+  /* nor the browser's own anchoring: it moved the view as images loaded,
+     and the chat, thinking the person had scrolled, stopped following */
+  overflow-anchor: none;
 }
 /* The home: the greeting and the box together in the middle (a little
    above it), the box right under the greeting, as Claude, ChatGPT and
@@ -2739,4 +2760,72 @@ button.cap:disabled {
 }
 .providers-bar input[type="search"] {
   flex: 1;
+}
+
+/* Notifications: at the bottom right, over everything, gone by themselves
+   (notify.tsx); a note is neutral, an error red only at its edge. */
+.toasts {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 50;
+  display: grid;
+  gap: 8px;
+  width: min(360px, calc(100vw - 32px));
+}
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow);
+  line-height: 20px;
+  overflow-wrap: anywhere;
+  animation: toast-in 160ms ease-out;
+}
+.toast > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--muted);
+}
+.toast > span {
+  flex: 1;
+  min-width: 0;
+}
+.toast-error {
+  border-left: 3px solid var(--danger);
+}
+.toast button {
+  flex: none;
+  padding: 2px;
+}
+/* on a phone, at the top: the composer and its send button stay free */
+@media (max-width: 640px) {
+  .toasts {
+    top: 12px;
+    bottom: auto;
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast {
+    animation: none;
+  }
+}
+.bell-error {
+  grid-template-columns: 1fr auto;
+  align-items: start;
+}
+.bell-error p {
+  border-left: 3px solid var(--danger);
+  padding-left: 8px;
 }

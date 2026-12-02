@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { api, message, settingsChanged } from "./api";
 import { useI18n, type Key } from "./i18n";
 import { waitForServer, restarted } from "./restart";
-import { BellIcon, MonitorIcon, MoonIcon, SunIcon } from "./icons";
+import { BellIcon, MonitorIcon, MoonIcon, SunIcon, XIcon } from "./icons";
+import { forget, useKept } from "./notify";
 
 // ThemePill is the theme at the foot of the sidebar: the system's, dark or
 // light, as three icons in one grey pill (the settings no longer hold it).
@@ -46,6 +47,7 @@ type Notice = { id: string; kind: string; detail?: string };
 export function Bell({ onFolders }: { onFolders: () => void }) {
   const { t } = useI18n();
   const [list, setList] = useState<Notice[]>([]);
+  const kept = useKept();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -92,9 +94,8 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
       setBusy(false);
     }
   }
-  const name = list.length
-    ? `${t("notifications")}: ${list.length}`
-    : t("notifications");
+  const count = list.length + kept.length;
+  const name = count ? `${t("notifications")}: ${count}` : t("notifications");
   return (
     <div
       className="bell"
@@ -116,7 +117,7 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
         onClick={() => setOpen((o) => !o)}
       >
         <BellIcon size={16} />
-        {list.length > 0 && <span className="bell-dot" aria-hidden="true" />}
+        {count > 0 && <span className="bell-dot" aria-hidden="true" />}
       </button>
       {open && (
         <div
@@ -125,9 +126,7 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
           aria-label={t("notifications")}
         >
           <p className="picker-heading">{t("notifications")}</p>
-          {list.length === 0 && (
-            <p className="bell-empty">{t("noNotifications")}</p>
-          )}
+          {count === 0 && <p className="bell-empty">{t("noNotifications")}</p>}
           {list.map((n) => (
             <div key={n.id} className="bell-item">
               <p>
@@ -155,6 +154,20 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
                   {t(busy ? "restarting" : "restart")}
                 </button>
               )}
+            </div>
+          ))}
+          {kept.map((n) => (
+            <div key={n.id} className="bell-item bell-error">
+              <p>{n.text}</p>
+              <button
+                type="button"
+                className="quiet"
+                aria-label={t("dismiss")}
+                title={t("dismiss")}
+                onClick={() => forget(n.id)}
+              >
+                <XIcon size={14} />
+              </button>
             </div>
           ))}
           {error && <p className="error">{error}</p>}

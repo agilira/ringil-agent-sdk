@@ -80,3 +80,22 @@ func TestWithSecondary(t *testing.T) {
 		t.Fatalf("plain primary: %v", joined)
 	}
 }
+
+// 402: no credit or plan for this model. Not the request's fault, and not
+// fixed by waiting: another model may answer (02/12). Every refusal says
+// what happened in a sentence the person can read.
+func TestPaymentRequiredHandsOver(t *testing.T) {
+	resp := &http.Response{StatusCode: 402, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":"billing"}`))}
+	err := StatusError(resp)
+	var e *errors.Error
+	if !errors.HasCode(err, agent.ErrProviderRate) || errors.HasCode(err, agent.ErrProviderInput) || !stderrors.As(err, &e) ||
+		e.IsRetryable() || !strings.Contains(e.UserMsg, "402") {
+		t.Fatalf("%v", err)
+	}
+	for _, status := range []int{400, 401, 404, 429, 503} {
+		resp := &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}"))}
+		if !stderrors.As(StatusError(resp), &e) || e.UserMsg == "" {
+			t.Errorf("%d: no message for the person", status)
+		}
+	}
+}

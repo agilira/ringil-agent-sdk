@@ -513,7 +513,7 @@ func (s *Server) decide(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusBadRequest, fail(ErrInput, `"remember" is "session" or "always"`))
 		return
 	}
-	if err := s.Decide(r.PathValue("id"), r.PathValue("approval"), agent.Answer{Allow: *in.Allow, Remember: scope, Message: in.Message}); err != nil {
+	if err := s.Decide(r.PathValue("id"), r.PathValue("approval"), agent.Answer{Allow: *in.Allow, Remember: scope, Message: in.Message, Stop: !*in.Allow}); err != nil {
 		failure(w, status(err), err)
 		return
 	}

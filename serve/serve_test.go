@@ -261,14 +261,24 @@ func TestApprovalThroughTheAPI(t *testing.T) {
 		if code, out := a.do("POST", "/v1/runs/"+run.ID+"/approvals/"+w.Pending[0].ID, body); code != 204 {
 			t.Fatalf("%d %s", code, out)
 		}
-		a.until(run.ID, over)
-		kinds, _ := a.events(run.ID)
-		if ran != allow || !strings.Contains(strings.Join(kinds, ","), "tool_start,approval,approval_decided,tool_end") {
-			t.Fatalf("allow %v ran %v kinds %v", allow, ran, kinds)
-		}
+		decided(t, a, run.ID, allow, &ran)
 		if code, _ := a.do("POST", "/v1/runs/"+run.ID+"/approvals/"+w.Pending[0].ID, body); code != 404 {
 			t.Fatalf("decided twice: %d", code)
 		}
+	}
+}
+
+// decided: the call ran on a yes alone, and a plain no ended the run, the
+// model not asked again (02/12).
+func decided(t *testing.T, a *api, id string, allow bool, ran *bool) {
+	t.Helper()
+	done := a.until(id, over)
+	kinds, _ := a.events(id)
+	if *ran != allow || !strings.Contains(strings.Join(kinds, ","), "tool_start,approval,approval_decided,tool_end") {
+		t.Fatalf("allow %v ran %v kinds %v", allow, *ran, kinds)
+	}
+	if stopped := done.Stop == agent.StopDenied; stopped == allow {
+		t.Fatalf("allow %v: stop %q", allow, done.Stop)
 	}
 }
 
@@ -279,7 +289,25 @@ func TestApprovalTimesOut(t *testing.T) {
 	a := newAPI(t, Config{Profiles: []Profile{p}, ApprovalTimeout: 50 * time.Millisecond})
 	s = a.srv
 	run := a.start(`{"profile":"default","input":"x"}`)
-	if done := a.until(run.ID, over); done.State != Completed || ran {
+	// no one answered: refused, and the run goes on (it ends on its own)
+	if done := a.until(run.ID, over); done.State != Completed || ran || done.Stop == agent.StopDenied {
+		t.Fatalf("%+v ran %v", done, ran)
+	}
+}
+
+// A no with words is a direction, not an end: the agent goes on with it.
+func TestApprovalNoWithWordsGoesOn(t *testing.T) {
+	var s *Server
+	ran := false
+	p := approvalProfile(t, &s, &ran, fake.Call("delete_file", `{}`), fake.Reply("archived instead"))
+	a := newAPI(t, Config{Profiles: []Profile{p}})
+	s = a.srv
+	run := a.start(`{"profile":"default","input":"x"}`)
+	w := a.until(run.ID, func(s Snapshot) bool { return s.State == Waiting })
+	if code, out := a.do("POST", "/v1/runs/"+run.ID+"/approvals/"+w.Pending[0].ID, `{"allow":false,"message":"archive it"}`); code != 204 {
+		t.Fatalf("%d %s", code, out)
+	}
+	if done := a.until(run.ID, over); ran || done.Stop == agent.StopDenied || done.Text != "archived instead" {
 		t.Fatalf("%+v ran %v", done, ran)
 	}
 }

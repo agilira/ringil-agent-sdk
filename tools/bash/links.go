@@ -69,3 +69,61 @@ func grantedAt(sources []string, p string) (int, string, bool) {
 func covers(hide []string, rel string) bool {
 	return slices.ContainsFunc(hide, func(h string) bool { return rel == h || strings.HasPrefix(rel, h+"/") })
 }
+
+// linksInside: a link granted inside another grant (a toolchain's
+// ~/sdk/current in the granted home) is there already, as a link, and
+// bwrap cannot mount over it. What it points to is granted at its own
+// path instead, so the link resolves to it; or not at all, when another
+// grant shows it already (02/12: every command failed). Then what it
+// hides is hidden in the grant that shows it: a home's own list holds
+// only its top level, and ~/proj -> ~/code/proj would show its .env
+// (audit 02/12).
+func linksInside(mounts []sandbox.Mount) []sandbox.Mount {
+	out := make([]sandbox.Mount, 0, len(mounts))
+	var dropped []sandbox.Mount
+	for i, m := range mounts {
+		if m.Target != "" && holder(mounts, i, filepath.FromSlash(m.Target)) >= 0 {
+			if holder(mounts, i, m.Source) >= 0 {
+				dropped = append(dropped, m)
+				continue
+			}
+			m.Target = ""
+		}
+		out = append(out, m)
+	}
+	for _, d := range dropped {
+		rehide(out, d)
+	}
+	return out
+}
+
+// rehide hides what the dropped mount d hid in the mount that shows it.
+func rehide(out []sandbox.Mount, d sandbox.Mount) {
+	j := holder(out, -1, d.Source)
+	if j < 0 {
+		return
+	}
+	base, err := filepath.Rel(filepath.FromSlash(target(out[j])), d.Source)
+	if err != nil {
+		return
+	}
+	for _, h := range d.Hide {
+		rel := filepath.ToSlash(filepath.Join(base, filepath.FromSlash(h)))
+		if !covers(out[j].Hide, rel) {
+			out[j].Hide = append(out[j].Hide, rel)
+		}
+	}
+}
+
+// holder is the deepest mount other than the i-th that p lies in, as
+// granted; -1 for none.
+func holder(mounts []sandbox.Mount, i int, p string) int {
+	best := -1
+	for j, m := range mounts {
+		if j != i && within(p, filepath.FromSlash(target(m))) &&
+			(best < 0 || depth(target(m)) > depth(target(mounts[best]))) {
+			best = j
+		}
+	}
+	return best
+}

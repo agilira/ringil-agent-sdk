@@ -56,9 +56,16 @@ type Native struct {
 	// Dev is its id in models.dev's catalog when not its name
 	// ("moonshotai"); its models are looked up there under it.
 	Dev string `json:"dev"`
+	// Base and ListURL may hold parts the user gives ({account},
+	// {resource}, {region}: Params, Address).
 	// ListURL is the list's address; empty, Base + "/models".
-	ListURL string  `json:"list_url"`
-	Extra   []Extra `json:"extra"`
+	ListURL string `json:"list_url"`
+	// ByHand: its models are names the user gave them (Azure's
+	// deployments), which its list does not hold: the list checks the
+	// key and the address, and the user adds the models (audit 02/12:
+	// Azure lists the models it offers, a chat takes a deployment's name).
+	ByHand bool    `json:"by_hand"`
+	Extra  []Extra `json:"extra"`
 	// Prefer are, by capability, the families to propose as its model,
 	// best first ("claude-opus-*").
 	Prefer map[string][]string `json:"prefer"`
@@ -175,7 +182,7 @@ func (n Native) goodNames() bool {
 // goodAccess: the key's name, the list's format and the addresses.
 func (n Native) goodAccess() bool {
 	return (n.Key == "" || keyRE.MatchString(n.Key)) && (n.Listing == "" || parsers[n.Listing] != nil) &&
-		goodBase(n.Base) && goodBase(n.ListURL)
+		n.goodParams()
 }
 
 func checkExtra(extra []Extra) error {
@@ -278,7 +285,7 @@ func (r *Rules) Pinned(builtIn *Rules) *Rules {
 		if !ok {
 			continue
 		}
-		n.Kind, n.Base, n.Key, n.SignIn, n.Listing, n.ListURL = b.Kind, b.Base, b.Key, b.SignIn, b.Listing, b.ListURL
+		n.Kind, n.Base, n.Key, n.SignIn, n.Listing, n.ListURL, n.ByHand = b.Kind, b.Base, b.Key, b.SignIn, b.Listing, b.ListURL, b.ByHand
 		out.Providers = append(out.Providers, n)
 	}
 	return out

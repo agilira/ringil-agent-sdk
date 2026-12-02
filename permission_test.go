@@ -335,3 +335,31 @@ func mustRules(t *testing.T, by map[agent.Effect][]string) []agent.Rule {
 	}
 	return rules
 }
+
+// 02/12: a person's plain no ends the run (a model asked the same refused
+// call 15 times in 90 s); a no with words goes on with them; a rule's no
+// is the model's to work around.
+func TestPolicyPlainNoStops(t *testing.T) {
+	said := ""
+	person := &agent.Policy{Ask: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Answer, error) {
+		return agent.Answer{Message: said, Stop: true}, nil
+	}}
+	refusal(t, "plain no", person, true)
+	said = "show it in the chat instead"
+	refusal(t, "no with words", person, false)
+	refusal(t, "a refusal made for them", &agent.Policy{Ask: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Answer, error) {
+		return agent.Answer{}, nil // no one could answer
+	}}, false)
+	refusal(t, "a rule's no", &agent.Policy{Mode: agent.ModePlan}, false)
+	refusal(t, "no one to ask", &agent.Policy{}, false) // fails closed, the run goes on
+	refusal(t, "the question failed", &agent.Policy{Ask: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Answer, error) {
+		return agent.Answer{Stop: true}, context.DeadlineExceeded
+	}}, false)
+}
+
+func refusal(t *testing.T, what string, p *agent.Policy, stop bool) {
+	t.Helper()
+	if d, _ := p.Approve(context.Background(), call("write_file", `{"path":"a"}`), writeSpec); d.Allow || d.Stop != stop {
+		t.Fatalf("%s: %+v", what, d)
+	}
+}

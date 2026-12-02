@@ -43,6 +43,19 @@ export function ArtifactCard({
   onOpen: () => void;
 }) {
   const { t } = useI18n();
+  // an image shows itself in the chat, as ChatGPT and Claude show one
+  // (02/12: a card with its name hid it); a click opens it beside
+  if (a.kind === "image")
+    return (
+      <button
+        className="artifact-inline"
+        onClick={onOpen}
+        aria-label={a.title}
+        title={a.title}
+      >
+        <img src={content(a)} alt={a.title} loading="lazy" />
+      </button>
+    );
   return (
     <button className="artifact-card" onClick={onOpen}>
       <KindTile category={categoryOf(a)} />

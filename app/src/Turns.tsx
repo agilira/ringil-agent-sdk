@@ -65,6 +65,24 @@ export function turns(messages: Message[]): Turn[] {
   return out;
 }
 
+// A segment is a stretch of a turn's steps: what the agent said on the
+// way, shown as it said it, or calls one after the other, on one line.
+export type Segment =
+  { kind: "note"; text: string } | { kind: "calls"; steps: Step[] };
+
+// segments keeps what the agent said in the turn, in its place between its
+// calls (02/12: folded into the closed line, it appeared and was gone).
+export function segments(steps: Step[]): Segment[] {
+  const out: Segment[] = [];
+  for (const s of steps) {
+    const last = out[out.length - 1];
+    if (s.kind === "note") out.push({ kind: "note", text: s.text });
+    else if (last?.kind === "calls") last.steps.push(s);
+    else out.push({ kind: "calls", steps: [s] });
+  }
+  return out;
+}
+
 // verbs: what a tool did, as a person says it; its object is the input's
 // file, command, address or search, and its noun what the closed line
 // counts. Any other tool: "Used" and its name.
@@ -163,23 +181,32 @@ export function StepsLine({
   steps,
   running,
   paused = false,
+  wait,
 }: {
   steps: Step[];
   running: boolean;
   paused?: boolean;
+  // wait says the model has been silent a while (who, for how long)
+  wait?: Wait;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   // while the run goes: the call going on, else it is thinking
   const going = steps.find((s) => s.kind === "call" && s.running);
-  const label = running
-    ? going?.kind === "call"
-      ? (() => {
-          const w = stepWords(going.call, t);
-          return `${w.verb} ${w.object}…`;
-        })()
-      : t("thinkingNow")
-    : summary(steps, t);
+  const label = running ? (
+    going?.kind === "call" ? (
+      (() => {
+        const w = stepWords(going.call, t);
+        return `${w.verb} ${w.object}…`;
+      })()
+    ) : wait ? (
+      <WaitText wait={wait} />
+    ) : (
+      t("thinkingNow")
+    )
+  ) : (
+    summary(steps, t)
+  );
   return (
     <div className="steps">
       <button
@@ -233,9 +260,38 @@ function StepRow({ step }: { step: Extract<Step, { kind: "call" }> }) {
   );
 }
 
+// Wait is whom the run waits for and for how many seconds.
+export type Wait = { who: string; secs: number };
+
+// waitLabel: after 3 s with nothing from the model, whom it waits for and
+// for how long, the seconds going up (02/12: a provider's queue looked
+// like a frozen app).
+export function waitLabel(
+  quiet: number,
+  provider: string,
+  t: (k: Key) => string,
+): Wait | undefined {
+  if (quiet < 3) return undefined;
+  const who = provider
+    ? t("waitingFor").replace("{p}", provider)
+    : t("waitingModel");
+  return { who, secs: quiet };
+}
+
+// WaitText shows a wait: the seconds are for the eyes only, so a screen
+// reader says "Waiting for X" once, not each second.
+function WaitText({ wait }: { wait: Wait }) {
+  return (
+    <>
+      {wait.who}
+      <span aria-hidden="true"> · {wait.secs} s</span>
+    </>
+  );
+}
+
 // Thinking is the line shown as soon as a message is sent, before the
 // agent has said or done anything (reference 03).
-export function Thinking() {
+export function Thinking({ wait }: { wait?: Wait }) {
   const { t } = useI18n();
   return (
     <div className="steps" role="status">
@@ -245,7 +301,9 @@ export function Thinking() {
           <i />
           <i />
         </span>
-        <span className="steps-label">{t("thinkingNow")}</span>
+        <span className="steps-label">
+          {wait ? <WaitText wait={wait} /> : t("thinkingNow")}
+        </span>
       </span>
     </div>
   );

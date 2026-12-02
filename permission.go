@@ -63,6 +63,10 @@ type Answer struct {
 	Remember Scope
 	// Message, without Allow, is what the model is told.
 	Message string
+	// Stop, without Allow, ends the run: a person said no and nothing
+	// more, as the coding agents people know take it (a refusal made for
+	// them, such as one no one could answer, leaves the model to go on).
+	Stop bool
 }
 
 // Policy is the standard Config.Approve: a mode and rules, as the coding
@@ -109,7 +113,7 @@ func (p *Policy) Approve(ctx context.Context, call ToolCall, spec ToolSpec) (Dec
 	}
 	answer, err := p.Ask(ctx, call, spec)
 	if err != nil || !answer.Allow {
-		return Deny(answer.Message), err
+		return personSaid(answer, err), err
 	}
 	return Allow(), p.learn(call, spec, answer.Remember)
 }
@@ -204,4 +208,13 @@ func (c *Config) approver() func(ctx context.Context, call ToolCall, spec ToolSp
 		return c.Approve
 	}
 	return defaultPolicy.Approve
+}
+
+// personSaid is a person's no: it ends the run when they said so (Stop)
+// without words; with words, the model goes on with them (02/12: a model
+// asked the same refused call 15 times in 90 s).
+func personSaid(answer Answer, err error) Decision {
+	d := Deny(answer.Message)
+	d.Stop = err == nil && answer.Stop && answer.Message == ""
+	return d
 }

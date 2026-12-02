@@ -621,9 +621,16 @@ func TestDestructiveToolsAskFirst(t *testing.T) {
 		if !strings.Contains(h.err.String(), "wants to run forget") {
 			t.Fatalf("not asked: %q", h.err)
 		}
-		msgs := h.script.Requests()[1].Messages
-		got := msgs[len(msgs)-1].Result.Content
-		if ran := !strings.Contains(got, "did not approve"); ran != wantRun {
+		// 02/12: a no ends the run, the model is not called again
+		reqs := h.script.Requests()
+		if !wantRun {
+			if len(reqs) != 1 {
+				t.Errorf("answer %q: %d model calls after a no", answer, len(reqs))
+			}
+			continue
+		}
+		msgs := reqs[1].Messages
+		if got := msgs[len(msgs)-1].Result.Content; strings.Contains(got, "did not approve") {
 			t.Errorf("answer %q: result %q", answer, got)
 		}
 	}
@@ -655,7 +662,7 @@ func TestSkillInstallListUseRemove(t *testing.T) {
 	if strings.Contains(reqs[0].System, "invoice") || !strings.Contains(fmt.Sprintf("%+v", reqs[0].Messages), `{"name":"invoice"`) {
 		t.Fatalf("skill not listed in the turn's context: %q / %+v", reqs[0].System, reqs[0].Messages)
 	}
-	if !strings.HasPrefix(reqs[0].System, agent.DefaultSystem) { // 20/11: the skills' list took the base's place
+	if !strings.HasPrefix(reqs[0].System, basePrompt) { // 20/11: the skills' list took the base's place
 		t.Fatalf("the base prompt is gone: %q", reqs[0].System)
 	}
 	if got := reqs[1].Messages[len(reqs[1].Messages)-1].Result.Content; !strings.Contains(got, "Add the lines") {

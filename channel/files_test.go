@@ -230,8 +230,8 @@ func TestACaptionIsNotAnAnswer(t *testing.T) {
 		t.Fatalf("a caption answered the question: %q", got)
 	}
 	r.app.press(q.Buttons[2].ID)
-	r.app.next(t)
-	r.app.next(t)
+	r.app.next(t) // a plain no ends the run (02/12): "Refused." is the last word
+	r.app.quiet(t)
 }
 
 // An inbox among the agent's own places is refused at once: the agent's

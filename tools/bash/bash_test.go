@@ -353,3 +353,60 @@ func TestBackgroundCommands(t *testing.T) {
 		t.Fatalf("%q", out)
 	}
 }
+
+// 02/12: the server grants the home and, from PATH, a toolchain behind a
+// link (~/sdk/current -> go1.27.4). bwrap could not mount the toolchain
+// over the link the home already shows, and every command failed. The
+// link works through the home's own mount, and a link pointing outside it
+// shows what it points to at its own path.
+func TestToolchainLinkInsideGrantedHome(t *testing.T) {
+	box := boxOrSkip(t)
+	home, outside := t.TempDir(), t.TempDir()
+	write(t, home, map[string]string{"sdk/go1/bin/tool": "IN"})
+	write(t, outside, map[string]string{"bin/tool": "OUT"})
+	if err := os.Symlink("go1", filepath.Join(home, "sdk", "current")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(home, "ext")); err != nil {
+		t.Fatal(err)
+	}
+	// a chain of links, and one into the working directory
+	work := t.TempDir()
+	write(t, work, map[string]string{"tools/bin/tool": "WORK"})
+	for link, to := range map[string]string{"latest": "sdk/current", "w": filepath.Join(work, "tools")} {
+		if err := os.Symlink(to, filepath.Join(home, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := []string{filepath.Join(home, "sdk", "current"), filepath.Join(home, "ext"), filepath.Join(home, "latest"), filepath.Join(home, "w"), home}
+	tl := newBash(t, Config{Dir: work, Home: home, Sandbox: box, Read: read})
+	out := mustCall(t, tl, "cat ~/sdk/current/bin/tool ~/ext/bin/tool ~/latest/bin/tool ~/w/bin/tool")
+	if out != "INOUTINWORK" {
+		t.Fatalf("%q", out)
+	}
+	// without the home granted, each link is there on its own
+	tl = newBash(t, Config{Dir: work, Home: home, Sandbox: box, Read: read[:4]})
+	if out := mustCall(t, tl, "cat ~/sdk/current/bin/tool ~/ext/bin/tool ~/latest/bin/tool ~/w/bin/tool"); out != "INOUTINWORK" {
+		t.Fatalf("no home: %q", out)
+	}
+}
+
+// A granted link whose files another grant already shows keeps its
+// secrets hidden there (audit 02/12: ~/proj -> ~/code/proj showed .env).
+func TestLinkInsideGrantKeepsItsSecrets(t *testing.T) {
+	box := boxOrSkip(t)
+	home := t.TempDir()
+	write(t, home, map[string]string{"code/proj/.env": "SECRET", "code/proj/main.go": "OK"})
+	if err := os.Symlink(filepath.Join("code", "proj"), filepath.Join(home, "proj")); err != nil {
+		t.Fatal(err)
+	}
+	tl := newBash(t, Config{Dir: t.TempDir(), Home: home, Sandbox: box, Read: []string{filepath.Join(home, "proj"), home}})
+	if out := mustCall(t, tl, "cat ~/proj/main.go"); out != "OK" {
+		t.Fatalf("%q", out)
+	}
+	for _, p := range []string{"~/proj/.env", "~/code/proj/.env"} {
+		if out := mustCall(t, tl, "cat "+p+" 2>/dev/null; true"); strings.Contains(out, "SECRET") {
+			t.Fatalf("%s shown: %q", p, out)
+		}
+	}
+}

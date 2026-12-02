@@ -40,7 +40,7 @@ func comeBack(t *testing.T, b *Bridge, conv string) {
 }
 
 func TestACheckComesBackToItsPrivateChat(t *testing.T) {
-	r := newRig(t, true, fake.Call("delete_file", `{}`), fake.Reply("cleaned"), fake.Reply("the download is done"), fake.Reply(" [quiet]\n"))
+	r := newRig(t, true, fake.Call("delete_file", `{}`), fake.Reply("the download is done"), fake.Reply(" [quiet]\n"))
 	r.app.say("clean up")
 	r.app.next(t) // the question: the chat is in a run
 	conv := r.bridge.current(room)
@@ -51,8 +51,9 @@ func TestACheckComesBackToItsPrivateChat(t *testing.T) {
 		t.Fatalf("came back into a run: %v", err)
 	}
 	r.app.say("no")
-	for r.app.next(t).Text != "cleaned" {
+	for r.app.next(t).Text != "Refused." { // a plain no ends the run (02/12): "Refused." is the last word
 	}
+	r.app.quiet(t)
 	comeBack(t, r.bridge, conv)
 	if got := r.app.next(t).Text; got != "the download is done" {
 		t.Fatalf("%q", got)
@@ -65,7 +66,7 @@ func TestACheckComesBackToItsPrivateChat(t *testing.T) {
 }
 
 func TestACheckEndsWithItsConversation(t *testing.T) {
-	r := newRig(t, true, fake.Call("delete_file", `{}`), fake.Reply("cleaned"))
+	r := newRig(t, true, fake.Call("delete_file", `{}`))
 	r.app.say("clean up")
 	r.app.next(t) // Run runs
 	if err := r.bridge.ComeBack("test-9", "look"); codeOf(err) != ErrGone {
@@ -74,8 +75,9 @@ func TestACheckEndsWithItsConversation(t *testing.T) {
 	conv := r.bridge.current(room)
 	r.bridge.Private(conv)
 	r.app.say("no")
-	for r.app.next(t).Text != "cleaned" {
+	for r.app.next(t).Text != "Refused." { // a plain no ends the run (02/12): "Refused." is the last word
 	}
+	r.app.quiet(t)
 	r.app.say("/new")
 	r.app.next(t)
 	if err := r.bridge.ComeBack(conv, "look"); codeOf(err) != ErrGone {
@@ -114,21 +116,23 @@ func TestBacksAreBounded(t *testing.T) {
 
 // A check's run asks in its chat as any other run does.
 func TestACheckAsksInItsChat(t *testing.T) {
-	r := newRig(t, true, fake.Call("delete_file", `{}`), fake.Reply("cleaned"), fake.Call("delete_file", `{}`), fake.Reply("not now"))
+	r := newRig(t, true, fake.Call("delete_file", `{}`), fake.Call("delete_file", `{}`))
 	r.app.say("clean up")
 	r.app.next(t)
 	conv := r.bridge.current(room)
 	r.bridge.Private(conv)
 	r.app.say("no")
-	for r.app.next(t).Text != "cleaned" {
+	for r.app.next(t).Text != "Refused." { // a plain no ends the run (02/12): "Refused." is the last word
 	}
+	r.app.quiet(t)
 	comeBack(t, r.bridge, conv)
 	if q := r.app.next(t); len(q.Buttons) == 0 {
 		t.Fatalf("the check's call was not asked: %+v", q)
 	}
 	r.app.say("no")
-	for r.app.next(t).Text != "not now" {
+	for r.app.next(t).Text != "Refused." {
 	}
+	r.app.quiet(t)
 	if r.ran.Load() {
 		t.Fatal("the tool ran unasked")
 	}

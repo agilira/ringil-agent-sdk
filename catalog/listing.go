@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -29,6 +30,7 @@ const (
 	FormatGoogle     Format = "google"     // Gemini's own /v1beta/models
 	FormatElevenLabs Format = "elevenlabs" // a bare array of voices' models
 	FormatOllama     Format = "ollama"     // /api/tags
+	FormatCloudflare Format = "cloudflare" // Workers AI's model search, with tasks
 )
 
 // Listed is a model as its provider lists it. Known are the capabilities
@@ -65,6 +67,7 @@ func ParseListing(f Format, body []byte) ([]Listed, error) {
 var parsers = map[Format]func([]byte) ([]Listed, error){
 	FormatOpenAI: parseOpenAI, FormatAnthropic: parseAnthropic, FormatMistral: parseMistral,
 	FormatGoogle: parseGoogle, FormatElevenLabs: parseElevenLabs, FormatOllama: parseOllama,
+	FormatCloudflare: parseCloudflare,
 }
 
 // clean drops empty, overlong and repeated names and sorts newest first,
@@ -301,4 +304,76 @@ func parseOllama(body []byte) ([]Listed, error) {
 		out = append(out, Listed{ID: m.Name, created: unix(m.Modified)})
 	}
 	return out, nil
+}
+
+// cloudflareModel is a model of Workers AI's search: its task says what
+// it does, its properties whether it sees and its context.
+type cloudflareModel struct {
+	Name    string `json:"name"`
+	Created string `json:"created_at"`
+	Task    struct {
+		Name string `json:"name"`
+	} `json:"task"`
+	Properties []struct {
+		ID    string          `json:"property_id"`
+		Value json.RawMessage `json:"value"`
+	} `json:"properties"`
+}
+
+// cloudflareTasks are the tasks its OpenAI-compatible API serves (chat
+// and embeddings); the others it serves only on its own API, so they are
+// not listed.
+var cloudflareTasks = map[string]Set{
+	"Text Generation":       SetOf(Text),
+	"Text Embeddings":       SetOf(Embed),
+	"Multimodal Embeddings": SetOf(Embed),
+}
+
+func parseCloudflare(body []byte) ([]Listed, error) {
+	var list struct {
+		Result []cloudflareModel `json:"result"`
+	}
+	if err := json.Unmarshal(body, &list); err != nil {
+		return nil, err
+	}
+	out := make([]Listed, 0, len(list.Result))
+	for _, m := range list.Result {
+		if caps, ok := cloudflareTasks[m.Task.Name]; ok {
+			out = append(out, m.listed(caps))
+		}
+	}
+	return out, nil
+}
+
+// listed is the model with what its task does and its properties say.
+func (m cloudflareModel) listed(caps Set) Listed {
+	l := Listed{ID: m.Name, Caps: caps, Known: caps | SetOf(Text, Embed)}
+	if caps.Has(Text) {
+		l.Known |= SetOf(Images)
+	}
+	for _, p := range m.Properties {
+		var v string
+		if json.Unmarshal(p.Value, &v) != nil {
+			continue
+		}
+		switch {
+		case p.ID == "vision" && v == "true" && caps.Has(Text):
+			l.Caps |= SetOf(Images)
+		case p.ID == "context_window":
+			l.ContextWindow = positive(v)
+		}
+	}
+	if t, err := time.Parse("2006-01-02 15:04:05", strings.SplitN(m.Created, ".", 2)[0]); err == nil {
+		l.created = t.Unix()
+	}
+	return l
+}
+
+// positive is a count written as text; else 0.
+func positive(v string) int {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }

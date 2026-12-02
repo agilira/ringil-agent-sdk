@@ -97,6 +97,24 @@ func (a *chatApp) quiet(t *testing.T) {
 	}
 }
 
+// denied waits for the run to end and checks it ended on the no, the
+// model not asked again.
+func (r *rig) denied(t *testing.T) {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if runs := r.srv.List(); len(runs) == 1 && runs[0].Stop != "" {
+			if runs[0].Stop != agent.StopDenied || len(r.model.Requests()) != 1 {
+				t.Fatalf("stop %q after %d model calls", runs[0].Stop, len(r.model.Requests()))
+			}
+			r.app.quiet(t)
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("the run did not end")
+}
+
 type rig struct {
 	app    *chatApp
 	srv    *serve.Server
@@ -234,7 +252,9 @@ func TestApprovalByButton(t *testing.T) {
 		if got := r.app.next(t).Text; got != want {
 			t.Fatalf("after the button: %q", got)
 		}
-		if got := r.app.next(t).Text; got != "finished" {
+		if !allow { // 02/12: a plain no ends the run, with nothing more to say
+			r.denied(t)
+		} else if got := r.app.next(t).Text; got != "finished" {
 			t.Fatalf("end %q", got)
 		}
 		if r.ran.Load() != allow {
@@ -270,8 +290,7 @@ func TestButtonsOfAnotherChatDoNothing(t *testing.T) {
 func TestAButtonCountsOnce(t *testing.T) {
 	r, q := approval(t, fake.Reply("finished"))
 	r.app.press(q.Buttons[2].ID)
-	r.app.next(t) // Refused.
-	r.app.next(t) // finished
+	r.app.next(t) // Refused., which ends the run
 	r.app.press(q.Buttons[0].ID)
 	if got := r.app.next(t).Text; got != "That question is closed." {
 		t.Fatalf("second press: %q", got)
@@ -288,10 +307,8 @@ func TestOneRunAtATimePerChat(t *testing.T) {
 		t.Fatalf("busy: %q", got)
 	}
 	r.app.press(q.Buttons[2].ID)
-	r.app.next(t)
-	if got := r.app.next(t).Text; got != "finished" {
-		t.Fatalf("end %q", got)
-	}
+	r.app.next(t) // Refused., which ends the run
+	r.denied(t)
 }
 
 func TestStop(t *testing.T) {

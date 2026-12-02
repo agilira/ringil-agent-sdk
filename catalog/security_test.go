@@ -7,6 +7,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"net/url"
 	"os"
 	"strings"
 	"testing"
@@ -40,7 +41,8 @@ func FuzzParseListing(f *testing.F) {
 	f.Add(uint8(3), []byte(`{"models":[{"name":"models/"}]}`))
 	f.Add(uint8(4), []byte(`[{"model_id":"x"}]`))
 	f.Add(uint8(0), []byte(` [{"id":"a"},null,{"id":7}]`)) // the bare list (Together's)
-	formats := []Format{FormatOpenAI, FormatAnthropic, FormatMistral, FormatGoogle, FormatElevenLabs, FormatOllama}
+	f.Add(uint8(6), []byte(`{"result":[{"name":"@cf/a","task":{"name":"Text Generation"},"properties":[{"property_id":"context_window","value":"-1"},{"property_id":"vision","value":[1]}]}]}`))
+	formats := []Format{FormatOpenAI, FormatAnthropic, FormatMistral, FormatGoogle, FormatElevenLabs, FormatOllama, FormatCloudflare}
 	f.Fuzz(func(t *testing.T, which uint8, b []byte) {
 		list, err := ParseListing(formats[int(which)%len(formats)], b)
 		if err != nil {
@@ -151,4 +153,34 @@ func FuzzParseModelsDev(f *testing.F) {
 			}
 		}
 	})
+}
+
+// A part of an address taken is a name in its place: the address keeps
+// the provider's own host, path and no query of the user's (02/12).
+func FuzzNativeAddress(f *testing.F) {
+	for _, s := range []string{"my-res", "evil.com", "a/b", "x?y", "x#", "@h", "%2e", "a\nb", "ü", ""} {
+		f.Add(s)
+	}
+	r := BuiltIn()
+	f.Fuzz(func(t *testing.T, v string) {
+		for name, part := range map[string]string{"azure": "resource", "cloudflare": "account", "bedrock": "region"} {
+			n, _ := r.Native(name)
+			base, list, err := n.Address(map[string]string{part: v})
+			if err == nil && (!inPlace(n, base) || list != "" && !inPlace(n, list)) {
+				t.Fatalf("%s %q gave %q %q", name, v, base, list)
+			}
+		}
+	})
+}
+
+// inPlace: address has the native's own host (as many labels, the same
+// domain), no credentials or fragment, and no query but the catalog's.
+func inPlace(n Native, address string) bool {
+	u, err := url.Parse(address)
+	if err != nil || u.User != nil || u.Fragment != "" || u.RawQuery != "" && u.RawQuery != "per_page=100" {
+		return false
+	}
+	own := strings.Split(strings.Split(n.Base, "://")[1], "/")[0]
+	_, domain, _ := strings.Cut(own, "}")
+	return strings.HasSuffix(u.Host, domain) && strings.Count(u.Host, ".") == strings.Count(own, ".")
 }

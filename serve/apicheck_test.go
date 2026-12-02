@@ -606,3 +606,16 @@ func TestSessionsFileEACCESFailsClosed(t *testing.T) {
 		t.Fatalf("unreadable sessions file still let session in: %d", code)
 	}
 }
+
+// A provider's failure without a sentence of its own still says what
+// happened (02/12: "The run failed." told nothing); one with a sentence
+// keeps it.
+func TestFailureSaysWhatHappened(t *testing.T) {
+	if got := userMessage(errors.New(agent.ErrProviderAuth, "credential refused (401)")); got != "The provider refused the key." {
+		t.Fatalf("%q", got)
+	}
+	own := errors.New(agent.ErrProviderRate, "payment required (402)").WithUserMessage("pay")
+	if got := userMessage(errors.Wrap(own, agent.ErrProviderInput, "x")); got != "pay" {
+		t.Fatalf("%q", got)
+	}
+}

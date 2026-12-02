@@ -183,3 +183,47 @@ func sameListWithParameters(t *testing.T, first []agent.ToolSpec, next *agent.Re
 		t.Fatalf("the search gave no parameters: %+v", last)
 	}
 }
+
+// 02/12: with a core, the core goes whole and every other tool, even one
+// not marked deferrable, is a light entry loaded with tool_search.
+func TestCoreToolsWholeTheRestDeferred(t *testing.T) {
+	plain := func(name string) agent.Tool {
+		return agent.NewTool(name, name+" does a thing", func(context.Context, noIn) (string, error) { return "ok", nil })
+	}
+	reg, err := agent.NewRegistry(plain("read_file"), plain("create_trigger"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := fake.New(fake.Reply("ok"))
+	cfg := agent.Config{Provider: p, Tools: reg, Core: []string{"read_file"}, Discovery: agent.DiscoveryAlways}
+	if _, err := newAgent(t, cfg).Run(context.Background(), nil, agent.UserText("x")); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, s := range p.Requests()[0].Tools {
+		got[s.Name] = s.Description
+	}
+	if got["read_file"] != "read_file does a thing" || !strings.Contains(got["create_trigger"], "call tool_search") || got["tool_search"] == "" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// 02/12: a search for a tool already sent whole says to call it.
+func TestSearchForAWholeTool(t *testing.T) {
+	plain := func(name string) agent.Tool {
+		return agent.NewTool(name, name+" does a thing", func(context.Context, noIn) (string, error) { return "ok", nil })
+	}
+	reg, err := agent.NewRegistry(plain("write_file"), plain("create_trigger"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := fake.New(fake.Call(agent.SearchToolName, `{"names":["write_file"]}`), fake.Reply("ok"))
+	cfg := agent.Config{Provider: p, Tools: reg, Core: []string{"write_file"}, Discovery: agent.DiscoveryAlways}
+	if _, err := newAgent(t, cfg).Run(context.Background(), nil, agent.UserText("x")); err != nil {
+		t.Fatal(err)
+	}
+	msgs := p.Requests()[1].Messages
+	if got := msgs[len(msgs)-1].Result.Content; !strings.Contains(got, "write_file is already available") {
+		t.Fatalf("%q", got)
+	}
+}

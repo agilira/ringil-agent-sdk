@@ -10,13 +10,14 @@ import "go.yaml.in/yaml/v4"
 // providerYAML and modelYAML are the entries as written: the name first,
 // empty fields left out, capabilities on one line.
 type providerYAML struct {
-	Name   string      `yaml:"name"`
-	Title  string      `yaml:"title,omitempty"`
-	Kind   string      `yaml:"kind,omitempty"`
-	Base   string      `yaml:"base,omitempty"`
-	Key    string      `yaml:"key,omitempty"`
-	Voice  string      `yaml:"voice,omitempty"`
-	Models []modelYAML `yaml:"models,omitempty"`
+	Name   string            `yaml:"name"`
+	Title  string            `yaml:"title,omitempty"`
+	Kind   string            `yaml:"kind,omitempty"`
+	Base   string            `yaml:"base,omitempty"`
+	Key    string            `yaml:"key,omitempty"`
+	Params map[string]string `yaml:"params,omitempty,flow"`
+	Voice  string            `yaml:"voice,omitempty"`
+	Models []modelYAML       `yaml:"models,omitempty"`
 }
 
 type modelYAML struct {
@@ -33,7 +34,7 @@ func providersYAML(list []providerEntry) interface{} {
 	}
 	out := make([]providerYAML, 0, len(list))
 	for _, p := range list {
-		e := providerYAML{Name: p.Name, Title: p.Title, Kind: p.Kind, Base: p.Base, Key: p.Key, Voice: p.Voice}
+		e := providerYAML{Name: p.Name, Title: p.Title, Kind: p.Kind, Base: p.Base, Key: p.Key, Params: p.Params, Voice: p.Voice}
 		for _, m := range p.Models {
 			e.Models = append(e.Models, modelYAML(m))
 		}
@@ -54,13 +55,28 @@ func providersFrom(v interface{}) []providerEntry {
 	out := make([]providerEntry, 0, len(items))
 	for _, item := range items {
 		p := asMap(item)
-		e := providerEntry{Name: stringOf(p["name"]), Kind: stringOf(p["kind"]), Base: stringOf(p["base"]), Key: stringOf(p["key"]), Voice: stringOf(p["voice"]), Title: stringOf(p["title"])}
+		e := providerEntry{Name: stringOf(p["name"]), Kind: stringOf(p["kind"]), Base: stringOf(p["base"]), Key: stringOf(p["key"]), Voice: stringOf(p["voice"]), Title: stringOf(p["title"]), Params: paramsOf(p["params"])}
 		models, _ := p["models"].([]interface{})
 		for _, mv := range models {
 			m := asMap(mv)
 			e.Models = append(e.Models, modelEntry{ID: stringOf(m["id"]), Caps: stringsOf(m["caps"]), OnlyChosen: m["only_chosen"] == true})
 		}
 		out = append(out, e)
+	}
+	return out
+}
+
+// paramsOf reads a provider's params, the strings among them.
+func paramsOf(v interface{}) map[string]string {
+	m := asMap(v)
+	if len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, x := range m {
+		if s, ok := x.(string); ok {
+			out[k] = s
+		}
 	}
 	return out
 }

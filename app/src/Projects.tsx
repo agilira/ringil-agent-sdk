@@ -176,7 +176,11 @@ export function Projects({
                 setDeleting(false);
                 onRefresh();
               })
-              .catch((e) => setError(message(e)))
+              .catch((e) => {
+                // the dialog closes: what went wrong shows outside it
+                setDeleting(false);
+                setError(message(e));
+              })
           }
         />
       )}

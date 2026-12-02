@@ -176,7 +176,7 @@ func TestEncodeConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"max_tokens":100,"messages":[{"content":"sei utile","role":"system"},{"content":"meteo a Roma?","role":"user"},` +
-		`{"content":null,"role":"assistant","tool_calls":[{"function":{"arguments":"{\"citta\":\"Roma\"}","name":"meteo"},"id":"c1","type":"function"}]},` +
+		`{"content":"","role":"assistant","tool_calls":[{"function":{"arguments":"{\"citta\":\"Roma\"}","name":"meteo"},"id":"c1","type":"function"}]},` +
 		`{"content":"18 gradi","role":"tool","tool_call_id":"c1"},{"content":"18 gradi","role":"assistant"}],"model":"m","temperature":0.3,` +
 		`"tool_choice":"auto","tools":[{"function":{"description":"d","name":"meteo","parameters":{"type":"object"}},"type":"function"}]}`
 	if string(got) != want {

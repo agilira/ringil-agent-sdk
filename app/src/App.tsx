@@ -8,6 +8,7 @@ import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
 import { ThemePill, Bell } from "./TopTools";
+import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
 import {
   Sidebar,
@@ -30,7 +31,7 @@ import { Connections } from "./Connections";
 import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
-import { ErrorBox, Confirm } from "./ui";
+import { Confirm } from "./ui";
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -133,7 +134,8 @@ export function App() {
   // signedout: the session expired (or never began), or the person ended it
   const [signedout, setSignedout] = useState<"" | "expired" | "out">("");
   const [setup, setSetup] = useState<boolean | null>(null);
-  const [error, setError] = useState("");
+  // errors are notifications: they go by themselves and stay in the bell
+  const setError = (text: string) => notify("error", text);
   const [deleting, setDeleting] = useState("");
   const [editing, setEditing] = useState<Conversation | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -457,7 +459,6 @@ export function App() {
               </div>
             </header>
             <div className="main-body">
-              <ErrorBox error={error} />
               {deleting && (
                 <Confirm
                   text={t("deleteConfirm")}
@@ -472,7 +473,11 @@ export function App() {
                         setDeleting("");
                         refresh();
                       })
-                      .catch((e) => setError(message(e)))
+                      .catch((e) => {
+                        // the dialog closes: what went wrong shows outside it
+                        setDeleting("");
+                        setError(message(e));
+                      })
                   }
                 />
               )}{" "}
@@ -577,6 +582,7 @@ export function App() {
                 </div>
               )}
             </div>
+            <Toaster />
           </main>
         </div>
       )}
