@@ -250,14 +250,15 @@ export function Providers({
     <div className="providers">
       <div className="providers-bar">
         <p className="muted">{t("providersHelp")}</p>
+        {/* a word with the icon: the pen alone did not say it (02/12) */}
         <button
-          className="icon-button primary-icon"
-          aria-label={t("manageProviders")}
+          className="primary icon-text"
           title={t("manageProviders")}
           disabled={!catalog}
           onClick={() => setOpen("")}
         >
-          <SquarePenIcon size={18} />
+          <SquarePenIcon size={16} />
+          {t("edit")}
         </button>
       </div>
       <ErrorBox error={error} />

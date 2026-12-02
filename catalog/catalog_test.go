@@ -249,7 +249,7 @@ func TestResolveBuiltIn(t *testing.T) {
 			t.Errorf("%s %s: %+v, want %v", provider, id, got, want.List())
 		}
 	}
-	check("chatgpt", "gpt-5-5", SetOf(Text, Images))
+	check("chatgpt", "gpt-5-5", SetOf(Text, Images, WebSearch))
 	check("ollama", "qwen3.8:27b", SetOf(Text, Images))
 	check("ollama", "my-model", SetOf(Text))
 	check("ollama", "nomic-embed-text", SetOf(Embed))

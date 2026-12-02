@@ -113,7 +113,7 @@ func TestProvidersModelOrder(t *testing.T) {
 }
 
 // A model of the list taken out alone: its provider keeps the others,
-// and stays with none; a name with a slash is one model.
+// and goes with the last; a name with a slash is one model.
 func TestProvidersModelTakenOut(t *testing.T) {
 	body := "providers:\n  - name: nvidia\n    title: NVIDIA\n    models:\n      - {id: z-ai/glm, caps: [text]}\n      - {id: nv-embed, caps: [embed]}\n" +
 		"order: [\"nvidia:nv-embed\", \"nvidia:z-ai/glm\"]\n"
@@ -126,7 +126,9 @@ func TestProvidersModelTakenOut(t *testing.T) {
 			t.Errorf("after taking glm out: %s", out)
 		}
 		must(t, call, "DELETE", "/v1/settings/providers/nvidia/models/nv-embed", "", http.StatusNoContent)
-		fileHas(t, path, "name: nvidia")
+		if out := must(t, call, "GET", "/v1/settings/providers", "", http.StatusOK); strings.Contains(out, "nvidia") {
+			t.Errorf("a provider without models stayed: %s", out)
+		}
 	})
 }
 

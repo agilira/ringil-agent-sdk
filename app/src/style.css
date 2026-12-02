@@ -2465,6 +2465,12 @@ select {
 .providers-bar p {
   margin: 0;
 }
+.icon-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex-shrink: 0;
+}
 .icon-button.primary-icon {
   width: 36px;
   min-height: 36px;

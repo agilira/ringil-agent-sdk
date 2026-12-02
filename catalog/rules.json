@@ -74,7 +74,7 @@
      "prefer": {"speech": ["kokoro"]}}
   ],
   "rules": [
-    {"provider": "chatgpt", "match": "*", "force": ["text", "images"]},
+    {"provider": "chatgpt", "match": "*", "force": ["text", "images", "web_search"]},
     {"provider": "xai", "match": "grok-*", "add": ["text"]},
     {"provider": "deepseek", "match": "deepseek-*", "add": ["text"]},
     {"provider": "ollama", "match": "*", "add": ["text"]},

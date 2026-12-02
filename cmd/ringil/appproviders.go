@@ -276,7 +276,8 @@ func (c *cli) deleteProvider(w http.ResponseWriter, r *http.Request) {
 }
 
 // deleteModel takes a model out of its provider's list, and so out of the
-// order; the provider stays, with the others or none.
+// order; the provider goes with its last model (02/12: it stayed, empty, at
+// the end of the list, and its x seemed not to work). Its key stays.
 func (c *cli) deleteModel(w http.ResponseWriter, r *http.Request) {
 	name, id := r.PathValue("name"), r.PathValue("id")
 	c.changeProviders(w, func(next *config) *refusal {
@@ -290,6 +291,9 @@ func (c *cli) deleteModel(w http.ResponseWriter, r *http.Request) {
 			return notFound("no model " + id + " for " + name)
 		}
 		p.Models = slices.Delete(slices.Clone(p.Models), j, j+1)
+		if len(p.Models) == 0 {
+			next.Providers = slices.Delete(next.Providers, i, i+1)
+		}
 		return nil
 	})
 }

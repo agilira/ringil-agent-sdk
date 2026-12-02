@@ -199,6 +199,27 @@ export function ArtifactsPage({
     () => setShown(null),
     () => onPath([], { replace: true }), // an artifact no longer there
   );
+  // Esc goes back to the list, as it closes the panel: only from the page
+  // itself, never while something else is open (a dialog, a menu, the
+  // bell, the sidebar: Esc is theirs; audit 02/12) or a field has it
+  useEffect(() => {
+    if (!shown) return;
+    const back = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const el = e.target as HTMLElement | null;
+      const onPage =
+        el === document.body || !!el?.closest(".artifact-page, .page-header");
+      if (
+        !onPage ||
+        el?.closest("input, textarea, select, [contenteditable]") ||
+        document.querySelector("dialog[open], details[open], [role=dialog]")
+      )
+        return;
+      onPath([]);
+    };
+    document.addEventListener("keydown", back);
+    return () => document.removeEventListener("keydown", back);
+  }, [shown, onPath]);
   if (shown)
     return (
       <>
@@ -218,12 +239,19 @@ export function ArtifactsPage({
               onPath([], { replace: true });
             }}
             extra={
-              <BarButton
-                label={t("openChat")}
-                onClick={() => onChat(shown.scope)}
-              >
-                <MessageIcon size={16} />
-              </BarButton>
+              <>
+                <BarButton
+                  label={t("openChat")}
+                  onClick={() => onChat(shown.scope)}
+                >
+                  <MessageIcon size={16} />
+                </BarButton>
+                {/* the way back, as the panel's: the breadcrumb alone was
+                    not seen (02/12) */}
+                <BarButton label={t("close")} onClick={() => onPath([])}>
+                  <XIcon size={16} />
+                </BarButton>
+              </>
             }
           />
         </div>
