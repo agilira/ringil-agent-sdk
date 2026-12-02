@@ -48,6 +48,8 @@ export function Settings({
   const [data, setData] = useState<SettingsData>();
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+  // heading: the page title's place, for a screen that has its own
+  const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [max, setMax] = useState(0);
   const [workflow, setWorkflow] = useState(0);
   const [instructions, setInstructions] = useState("");
@@ -148,7 +150,10 @@ export function Settings({
     <>
       {confirmDialog}
       <div className="page-header">
-        <h1>{t(tab)}</h1>
+        {/* an open provider's screen puts its own title here */}
+        <div className="page-title" ref={setHeading}>
+          {!(tab === "providers" && path.length > 0) && <h1>{t(tab)}</h1>}
+        </div>
         <span className="page-actions">
           {(restartTabs.includes(tab) || data?.restart) && (
             <RestartControl why={data?.restart} />
@@ -187,7 +192,7 @@ export function Settings({
             </label>
           </div>
         ) : tab === "providers" ? (
-          <Providers path={path} onPath={onPath} />
+          <Providers path={path} onPath={onPath} heading={heading} />
         ) : tab === "limits" ? (
           <form
             className="surface stack"

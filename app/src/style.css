@@ -2565,9 +2565,13 @@ button.cap:hover {
   align-items: center;
   gap: 0.5rem;
 }
-.provider-form-head h2 {
+.provider-form-head h1 {
   margin: 0;
   flex: 1;
+}
+.page-title {
+  flex: 1;
+  min-width: 0;
 }
 .model-rows,
 .defaults {
@@ -2732,4 +2736,7 @@ button.cap:disabled {
 /* the line under a name with a logo starts where the name does */
 .with-logo + .muted {
   padding-left: calc(18px + 0.5rem);
+}
+.providers-bar input[type="search"] {
+  flex: 1;
 }

@@ -1,4 +1,11 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 import { api, enc, message } from "./api";
 import {
   BackIcon,
@@ -55,6 +62,7 @@ export function ProviderForm({
   onOpen,
   onForgot,
   onDone,
+  heading,
 }: {
   catalog: Catalog;
   provider?: Provider;
@@ -64,6 +72,8 @@ export function ProviderForm({
   // onForgot: a remembered provider was forgotten (the catalog is old)
   onForgot?: (name: string) => void;
   onDone: () => void;
+  // heading is the page's title, where the screen's own goes (Heading)
+  heading?: HTMLElement | null;
 }) {
   const taken = list.map((p) => p.name);
   const { t } = useI18n();
@@ -273,12 +283,13 @@ export function ProviderForm({
           }
         }}
         onBack={onDone}
+        heading={heading}
       />
     );
   return (
     <form className="provider-form stack" onSubmit={save}>
       {confirmDialog}
-      <div className="provider-form-head">
+      <Heading slot={heading}>
         <button
           type="button"
           className="icon-button"
@@ -295,10 +306,10 @@ export function ProviderForm({
         >
           <BackIcon size={18} />
         </button>
-        <h2 className="with-logo">
+        <h1 className="with-logo">
           <ProviderLogo name={native?.name} size={22} />
           {native?.title || title || name || t("compatible")}
-        </h2>
+        </h1>
         {provider && (
           <button
             type="button"
@@ -310,7 +321,7 @@ export function ProviderForm({
             <TrashIcon size={18} />
           </button>
         )}
-      </div>
+      </Heading>
       {!native && (
         <>
           <label>
@@ -483,6 +494,7 @@ function Pick({
   onOpen,
   onForget,
   onBack,
+  heading,
 }: {
   catalog: Catalog;
   list: Provider[];
@@ -490,8 +502,13 @@ function Pick({
   onOpen: (name: string) => void;
   onForget: (name: string) => void;
   onBack: () => void;
+  heading?: HTMLElement | null;
 }) {
   const { t } = useI18n();
+  const [search, setSearch] = useState("");
+  const q = search.trim().toLowerCase();
+  const found = (name: string, title: string) =>
+    !q || title.toLowerCase().includes(q) || name.toLowerCase().includes(q);
   const inList = (name: string) => list.some((p) => p.name === name);
   // one's own: those remembered, and those of the list made before
   const own: CustomProvider[] = [
@@ -507,6 +524,8 @@ function Pick({
         key: p.key,
       })),
   ];
+  const natives = catalog.natives.filter((n) => found(n.name, n.title));
+  const owned = own.filter((c) => found(c.name, c.title || c.name));
   const tile = (
     name: string,
     title: string,
@@ -541,7 +560,7 @@ function Pick({
   );
   return (
     <div className="stack provider-pick">
-      <div className="provider-form-head">
+      <Heading slot={heading}>
         <button
           type="button"
           className="icon-button"
@@ -551,13 +570,31 @@ function Pick({
         >
           <BackIcon size={18} />
         </button>
-        <h2>{t("manageProviders")}</h2>
+        <h1>{t("manageProviders")}</h1>
+      </Heading>
+      <div className="providers-bar">
+        <input
+          type="search"
+          value={search}
+          placeholder={t("searchProviders")}
+          aria-label={t("searchProviders")}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <button
+          className="icon-button primary-icon"
+          aria-label={`${t("addNew")}: ${t("addNewHelp")}`}
+          title={`${t("addNew")}: ${t("addNewHelp")}`}
+          onClick={() => onPick("compatible")}
+        >
+          <PlusIcon size={18} />
+        </button>
       </div>
+      {natives.length + owned.length === 0 && (
+        <p className="muted">{t("noProvidersMatch")}</p>
+      )}
       <div className="card-list">
-        {catalog.natives.map((n) =>
-          tile(n.name, n.title, n.name, () => onPick(n)),
-        )}
-        {own.map((c) =>
+        {natives.map((n) => tile(n.name, n.title, n.name, () => onPick(n)))}
+        {owned.map((c) =>
           tile(
             c.name,
             c.title || c.name,
@@ -568,17 +605,6 @@ function Pick({
               : undefined,
           ),
         )}
-        <button className="item-card" onClick={() => onPick("compatible")}>
-          <span className="item-card-text">
-            <strong className="with-logo">
-              <span className="provider-logo">
-                <PlusIcon size={18} />
-              </span>
-              {t("addNew")}
-            </strong>
-            <span className="muted">{t("addNewHelp")}</span>
-          </span>
-        </button>
       </div>
     </div>
   );
@@ -820,4 +846,17 @@ function merged(rows: Row[], v: Verified): Row[] {
     (inUse(row) ? used : rest).push(row);
   }
   return [...used, ...rest];
+}
+
+// Heading is a screen's own title with its back arrow: in the page's
+// title when the page gives its place (slot), else where it stands.
+export function Heading({
+  slot,
+  children,
+}: {
+  slot?: HTMLElement | null;
+  children: ReactNode;
+}) {
+  const head = <div className="provider-form-head">{children}</div>;
+  return slot ? createPortal(head, slot) : head;
 }

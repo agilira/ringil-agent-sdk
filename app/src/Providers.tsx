@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, enc, message } from "./api";
 import {
+  BackIcon,
   capIcons,
   GripIcon,
   KeyIcon,
@@ -12,7 +13,7 @@ import { useI18n, type Key } from "./i18n";
 import type { Capability, Catalog, Provider, ProviderModel } from "./types";
 import { newItem, type PathSetter } from "./state";
 import { ErrorBox } from "./ui";
-import { ProviderForm } from "./ProviderForm";
+import { Heading, ProviderForm } from "./ProviderForm";
 
 // capKey is a capability's name for the tooltip and screen readers.
 export const capKey = (c: Capability) => `cap_${c}` as Key;
@@ -84,10 +85,13 @@ type Entry = { ref: string; provider: Provider; model: ProviderModel };
 export function Providers({
   path,
   onPath,
+  heading,
 }: {
   // path names the provider open in its form (newItem: a new one)
   path: string[];
   onPath: PathSetter;
+  // heading is the page's title, where an open form puts its own
+  heading?: HTMLElement | null;
 }) {
   const { t } = useI18n();
   const [list, setList] = useState<Provider[]>([]);
@@ -182,7 +186,29 @@ export function Providers({
       setError(message(e));
     }
   }
-  if (open !== null && catalog)
+  // an open form waits for the catalog and the list (it starts from the
+  // provider it opens); meanwhile, or if they fail, the page keeps its
+  // title and the way back
+  if (open !== null && (!catalog || !loaded))
+    return (
+      <div className="stack">
+        <Heading slot={heading}>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("back")}
+            title={t("back")}
+            onClick={() => setOpen(null)}
+          >
+            <BackIcon size={18} />
+          </button>
+          <h1>{t("providers")}</h1>
+        </Heading>
+        <ErrorBox error={error} />
+        {!error && <p className="muted">{t("loading")}</p>}
+      </div>
+    );
+  if (open !== null && catalog && loaded)
     return (
       <ProviderForm
         key={open}
@@ -191,6 +217,7 @@ export function Providers({
         list={list}
         onOpen={(n) => onPath([n])}
         onForgot={loadCatalog}
+        heading={heading}
         onDone={() => {
           setOpen(null);
           load();

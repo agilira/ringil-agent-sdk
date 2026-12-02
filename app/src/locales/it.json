@@ -325,6 +325,8 @@
   "compatible": "Compatibile OpenAI",
   "addNew": "Aggiungi nuovo",
   "addNewHelp": "Qualsiasi provider compatibile con OpenAI",
+  "searchProviders": "Cerca provider",
+  "noProvidersMatch": "Nessun provider corrisponde.",
   "providerNameExample": "Il mio provider",
   "providerName": "Nome",
   "endpoint": "Endpoint",
