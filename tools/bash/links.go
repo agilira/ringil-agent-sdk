@@ -77,33 +77,69 @@ func covers(hide []string, rel string) bool {
 // grant shows it already (02/12: every command failed). Then what it
 // hides is hidden in the grant that shows it: a home's own list holds
 // only its top level, and ~/proj -> ~/code/proj would show its .env
-// (audit 02/12).
+// (audit 02/12). What a grant shows is told by real paths: a home behind
+// a link (macOS's /var -> /private/var) matched none, and two links to
+// one place made two mounts at one path (CI 02/12).
 func linksInside(mounts []sandbox.Mount) []sandbox.Mount {
+	real := realSources(mounts)
 	out := make([]sandbox.Mount, 0, len(mounts))
+	keep := make([]string, 0, len(mounts))
 	var dropped []sandbox.Mount
 	for i, m := range mounts {
 		if m.Target != "" && holder(mounts, i, filepath.FromSlash(m.Target)) >= 0 {
-			if holder(mounts, i, m.Source) >= 0 {
+			if shownBy(real, i, real[i]) >= 0 {
 				dropped = append(dropped, m)
 				continue
 			}
 			m.Target = ""
 		}
-		out = append(out, m)
+		out, keep = append(out, m), append(keep, real[i])
 	}
 	for _, d := range dropped {
-		rehide(out, d)
+		rehide(out, keep, d)
 	}
 	return out
 }
 
+// realSources are the mounts' sources with every link resolved.
+func realSources(mounts []sandbox.Mount) []string {
+	out := make([]string, len(mounts))
+	for i, m := range mounts {
+		out[i] = m.Source
+		if r, err := filepath.EvalSymlinks(m.Source); err == nil {
+			out[i] = r
+		}
+	}
+	return out
+}
+
+// shownBy is the deepest mount other than the i-th whose files hold p: one
+// above it, or one before it at the same place (of two links to one
+// place, the first is granted); -1 for none.
+func shownBy(real []string, i int, p string) int {
+	best := -1
+	for j, s := range real {
+		if j == i || !within(p, s) || p == s && j > i {
+			continue
+		}
+		if best < 0 || len(s) > len(real[best]) {
+			best = j
+		}
+	}
+	return best
+}
+
 // rehide hides what the dropped mount d hid in the mount that shows it.
-func rehide(out []sandbox.Mount, d sandbox.Mount) {
-	j := holder(out, -1, d.Source)
+func rehide(out []sandbox.Mount, real []string, d sandbox.Mount) {
+	src := d.Source
+	if r, err := filepath.EvalSymlinks(src); err == nil {
+		src = r
+	}
+	j := shownBy(real, len(real), src)
 	if j < 0 {
 		return
 	}
-	base, err := filepath.Rel(filepath.FromSlash(target(out[j])), d.Source)
+	base, err := filepath.Rel(real[j], src)
 	if err != nil {
 		return
 	}
