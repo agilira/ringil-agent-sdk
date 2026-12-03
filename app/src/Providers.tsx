@@ -3,14 +3,19 @@ import { api, ApiError, enc, message } from "./api";
 import {
   BackIcon,
   capIcons,
+  ChevronRightIcon,
   GripIcon,
-  KeyIcon,
-  SquarePenIcon,
   ProviderLogo,
   XIcon,
 } from "./icons";
 import { useI18n, type Key } from "./i18n";
-import type { Capability, Catalog, Provider, ProviderModel } from "./types";
+import type {
+  Capability,
+  Catalog,
+  KeyCheck,
+  Provider,
+  ProviderModel,
+} from "./types";
 import { newItem, type PathSetter } from "./state";
 import { ErrorBox } from "./ui";
 import { Heading, ProviderForm } from "./ProviderForm";
@@ -250,15 +255,14 @@ export function Providers({
     <div className="providers">
       <div className="providers-bar">
         <p className="muted">{t("providersHelp")}</p>
-        {/* a word with the icon: the pen alone did not say it (02/12) */}
+        {/* another page: its name and an arrow, not "Edit" (03/12) */}
         <button
           className="primary icon-text"
-          title={t("manageProviders")}
           disabled={!catalog}
           onClick={() => setOpen("")}
         >
-          <SquarePenIcon size={16} />
-          {t("edit")}
+          {t("manageProviders")}
+          <ChevronRightIcon size={16} />
         </button>
       </div>
       <ErrorBox error={error} />
@@ -346,31 +350,74 @@ function ProviderButton({
   onOpen: () => void;
 }) {
   const { t } = useI18n();
+  // the label replaces the button's content: the dot's word goes in it
+  const said = rowSaid(p);
   return (
     <button
       className="provider-open"
       onClick={onOpen}
-      aria-label={`${t("editProvider")}: ${p.title || p.name}${model ? ` · ${model.id}` : ""}`}
+      aria-label={`${t("editProvider")}: ${p.title || p.name}${model ? ` · ${model.id}` : ""}${said ? ` · ${t(said.label)}` : ""}`}
     >
       <span className="provider-name">
         <ProviderLogo name={p.native ? p.name : undefined} />
         {p.title || p.name}
       </span>
-      <span className="model-id">{model?.id ?? t("noModels")}</span>
+      <span className="model-cell">
+        <span className="model-id">{model?.id ?? t("noModels")}</span>
+        <StateDot said={said} />
+      </span>
       <CapIcons caps={model?.caps ?? []} all={allCaps} />
-      {!p.key_set && (
-        <span
-          className="key-missing"
-          role="img"
-          aria-label={t("keyMissing")}
-          title={t("keyMissing")}
-        >
-          <KeyIcon size={15} />
-        </span>
-      )}
     </button>
   );
 }
+
+// Reach is whether a server on this machine answers.
+export type Reach = "up" | "down";
+
+// Said is a dot's state: green, it works; red, it cannot answer; grey, a
+// key kept but not tried yet; light, no key.
+type Said = { cls: "ok" | "bad" | "unchecked" | "none"; label: Key };
+
+// dotSaid is what a provider's dot says (03/12): a server on this machine
+// by whether it answers, a key by its last answer. missingBad: a key
+// missing is red (the list's rows: that model cannot answer), else light.
+export function dotSaid(
+  k: { set: boolean; check?: KeyCheck; local?: boolean; reach?: Reach },
+  missingBad = false,
+): Said | null {
+  if (k.local)
+    return k.reach === "up"
+      ? { cls: "ok", label: "serverUp" }
+      : k.reach === "down"
+        ? { cls: "bad", label: "serverDown" }
+        : null;
+  if (!k.set) return { cls: missingBad ? "bad" : "none", label: "keyMissing" };
+  if (k.check === "ok") return { cls: "ok", label: "verified" };
+  if (k.check === "refused") return { cls: "bad", label: "keyRefused" };
+  return { cls: "unchecked", label: "keyUnchecked" };
+}
+
+// StateDot is a provider at a glance: green, red, grey, light (03/12:
+// dots everywhere, clearer than keys).
+export function StateDot({ said }: { said: Said | null }) {
+  const { t } = useI18n();
+  if (!said) return null;
+  return (
+    <span
+      className={`key-dot ${said.cls}`}
+      role="img"
+      aria-label={t(said.label)}
+      title={t(said.label)}
+    />
+  );
+}
+
+// rowSaid is a list row's dot: its provider's server or key.
+export const rowSaid = (p: Provider) =>
+  dotSaid(
+    { set: p.key_set, check: p.key_check, local: p.no_key, reach: p.reach },
+    true,
+  );
 
 // RemoveButton is the x at a row's end.
 export function RemoveButton({

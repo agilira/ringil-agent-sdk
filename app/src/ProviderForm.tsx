@@ -31,6 +31,8 @@ import { ErrorBox, useConfirm } from "./ui";
 import {
   allCaps,
   CapIcons,
+  dotSaid,
+  StateDot,
   keyPermission,
   keyRefused,
   order,
@@ -591,38 +593,67 @@ function Pick({
   ];
   const natives = catalog.natives.filter((n) => found(n.name, n.title));
   const owned = own.filter((c) => found(c.name, c.title || c.name));
+  // saidOf is a tile's dot: the list's provider first (it may use a key
+  // of another name, or another address), else the catalog's (03/12)
+  const saidOf = (name: string, n?: Native, c?: CustomProvider) => {
+    const p = list.find((x) => x.name === name);
+    if (p)
+      return dotSaid({
+        set: p.key_set,
+        check: p.key_check,
+        local: p.no_key,
+        reach: p.reach,
+      });
+    if (n?.local) return dotSaid({ set: true, local: true, reach: n.reach });
+    if (n && !n.signin)
+      return dotSaid({ set: !!n.key_hint, check: n.key_check });
+    // a sign-in not in the list: the catalog does not say it (audit 03/12)
+    if (n) return null;
+    if (!c) return null;
+    return c.key
+      ? dotSaid({ set: !!c.key_set, check: c.key_check })
+      : dotSaid({ set: true, local: true, reach: c.reach });
+  };
   const tile = (
     name: string,
     title: string,
     logo: string | undefined,
     pick: () => void,
     forget?: () => void,
-  ) => (
-    <div key={name} className="pick-tile">
-      <button
-        className="item-card"
-        onClick={inList(name) ? () => onOpen(name) : pick}
-      >
-        <span className="item-card-text">
-          <strong className="with-logo">
-            <ProviderLogo name={logo} />
-            {title}
-          </strong>
-        </span>
-      </button>
-      {forget && !inList(name) && (
+    n?: Native,
+    c?: CustomProvider,
+  ) => {
+    const said = saidOf(name, n, c);
+    return (
+      <div key={name} className="pick-tile">
         <button
-          type="button"
-          className="icon-button pick-forget"
-          aria-label={`${t("forgetProvider")}: ${title}`}
-          title={t("forgetProvider")}
-          onClick={forget}
+          className="item-card"
+          onClick={inList(name) ? () => onOpen(name) : pick}
         >
-          <XIcon size={14} />
+          <span className="item-card-text">
+            <strong className="with-logo">
+              <ProviderLogo name={logo} />
+              {title}
+            </strong>
+          </span>
         </button>
-      )}
-    </div>
-  );
+        <span className="pick-side">
+          <StateDot said={said} />
+          {forget && !inList(name) && (
+            <button
+              type="button"
+              className="icon-button pick-forget"
+              aria-label={`${t("forgetProvider")}: ${title}`}
+              title={t("forgetProvider")}
+              onClick={forget}
+            >
+              <XIcon size={14} />
+            </button>
+          )}
+        </span>
+      </div>
+    );
+  };
   return (
     <div className="stack provider-pick">
       <Heading slot={heading}>
@@ -658,7 +689,9 @@ function Pick({
         <p className="muted">{t("noProvidersMatch")}</p>
       )}
       <div className="card-list">
-        {natives.map((n) => tile(n.name, n.title, n.name, () => onPick(n)))}
+        {natives.map((n) =>
+          tile(n.name, n.title, n.name, () => onPick(n), undefined, n),
+        )}
         {owned.map((c) =>
           tile(
             c.name,
@@ -668,6 +701,8 @@ function Pick({
             catalog.custom.some((x) => x.name === c.name)
               ? () => onForget(c.name)
               : undefined,
+            undefined,
+            c,
           ),
         )}
       </div>

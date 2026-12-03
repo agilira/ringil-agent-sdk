@@ -8,6 +8,7 @@ package websearch
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -63,6 +64,8 @@ func TestServices(t *testing.T) {
 			sentExa},
 		{"perplexity", NewPerplexity, `{"results":[{"title":"T","url":"https://a.example","snippet":"the text","date":"2026-12-01"}]}`,
 			sentPerplexity},
+		{"serpapi", NewSerpAPI, `{"search_metadata":{"status":"Success"},"organic_results":[{"position":1,"title":"T","link":"https://a.example","snippet":"the text","date":"2026-12-01"}]}`,
+			sentSerpAPI},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -110,6 +113,12 @@ func sentPerplexity(t *testing.T, s *seen) {
 	}
 }
 
+func sentSerpAPI(t *testing.T, s *seen) {
+	if s.method != "GET" || s.path != "/search.json" || s.query != "api_key=k&engine=google&q=go" {
+		t.Errorf("%+v", s)
+	}
+}
+
 // A refusal is classed as the agent's providers class theirs, the
 // services' own words first: a key refused, a quota spent hand over; a
 // query refused does not.
@@ -127,6 +136,8 @@ func TestRefusals(t *testing.T) {
 		{"brave credit", NewBrave, 402, `{"error":{"code":"CREDIT_EXHAUSTED"}}`, agent.ErrProviderRate},
 		{"exa credit", NewExa, 402, `{"error":"no credits"}`, agent.ErrProviderRate},
 		{"perplexity rate", NewPerplexity, 429, `{"error":{"message":"slow"}}`, agent.ErrProviderRate},
+		{"serpapi key", NewSerpAPI, 401, `{"error":"Invalid API key. Your API key should be here: https://serpapi.com/manage-api-key"}`, agent.ErrProviderAuth},
+		{"serpapi searches spent", NewSerpAPI, 429, `{"error":"Your account has run out of searches."}`, agent.ErrProviderRate},
 		{"down", NewExa, 503, `oops`, agent.ErrProviderUnavailable},
 		{"query refused", NewPerplexity, 400, `{"error":{"message":"bad query"}}`, agent.ErrProviderInput},
 	}
@@ -255,4 +266,30 @@ func TestRenderDropsABrokenAddress(t *testing.T) {
 	if strings.Contains(out, "a.example") || !strings.Contains(out, "\n   https://b.example/ok\n") {
 		t.Fatalf("%q", out)
 	}
+}
+
+// SerpApi says both its searches spent and its hour's limit with 429: the
+// first is waited out by no retry, the second is (audit 03/12); its free
+// check says a key whose searches are spent.
+func TestSerpAPISpentOrSlow(t *testing.T) {
+	for body, retry := range map[string]bool{`{"error":"Your account has run out of searches."}`: false, `{"error":"Hourly limit reached."}`: true} {
+		srv, _ := fakeService(t, 429, body)
+		s, _ := NewSerpAPI(Config{Key: key("k"), BaseURL: srv.URL})
+		_, err := s.Search(context.Background(), "go", 1)
+		if !errors.HasCode(err, agent.ErrProviderRate) || retryable(err) != retry {
+			t.Errorf("%s: %v retryable %v", body, err, retryable(err))
+		}
+	}
+	for body, ok := range map[string]bool{`{"total_searches_left":0}`: false, `{"total_searches_left":12}`: true, `{}`: true} {
+		srv, got := fakeService(t, 200, body)
+		s, _ := NewSerpAPI(Config{Key: key("k"), BaseURL: srv.URL})
+		if err := Verify(context.Background(), s); (err == nil) != ok || got.path != "/account.json" {
+			t.Errorf("%s: %v, %s", body, err, got.path)
+		}
+	}
+}
+
+func retryable(err error) bool {
+	var r errors.Retryable
+	return stderrors.As(err, &r) && r.IsRetryable()
 }

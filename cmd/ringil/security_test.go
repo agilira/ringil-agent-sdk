@@ -335,3 +335,24 @@ func FuzzMigrate(f *testing.F) {
 		}
 	})
 }
+
+// The keys' register, whatever its file holds, is a bounded map of known
+// states, and a note on it never panics (03/12).
+func FuzzKeyMarks(f *testing.F) {
+	for _, s := range []string{`null`, `{}`, `{"a":{"state":"ok","at":1}}`, `{"a":{"state":"maybe"}}`, `[]`, `{"a":null}`} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		seen := readMarks(b)
+		if seen == nil || len(seen) > maxKeyChecks {
+			t.Fatalf("%v", seen)
+		}
+		for _, m := range seen {
+			if m.State != keyGood && m.State != keyBad {
+				t.Fatalf("%+v", m)
+			}
+		}
+		k := &keyChecks{seen: seen, loaded: true}
+		k.note(func() string { return "" }, "K", "key", keyGood)
+	})
+}

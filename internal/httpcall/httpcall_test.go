@@ -148,3 +148,25 @@ func TestStallKeepAlivesAreSilence(t *testing.T) {
 		t.Fatal("a stream of data was cut")
 	}
 }
+
+// 03/12: xAI and Google refuse a key with 400, in their own words; the key
+// is refused as with 401 (the next model answers, the settings say it). A
+// 400 of another kind stays the request's.
+func TestBadKeyWith400(t *testing.T) {
+	for body, code := range map[string]errors.ErrorCode{
+		`{"code":"invalid-argument","error":"Incorrect API key provided. You can obtain an API key from https://console.x.ai."}`: agent.ErrProviderAuth,
+		`{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT"}}`:         agent.ErrProviderAuth,
+		`{"error":{"message":"messages: required"}}`: agent.ErrProviderInput,
+		`{"error":{"code":400,"message":"API key expired. Please renew the API key.","details":[{"reason":"API_KEY_EXPIRED"}]}}`: agent.ErrProviderAuth,
+		// the request echoed: a prompt about a key is not the key refused
+		`{"object":"error","message":"bad input","detail":[{"input":"why do I get Invalid API key from stripe?"}]}`: agent.ErrProviderInput,
+		`{"error":{"message":"too long","param":"incorrect api key in your text"}}`:                                 agent.ErrProviderInput,
+		`not json, incorrect api key`: agent.ErrProviderInput,
+	} {
+		resp := &http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))}
+		err := StatusError(resp)
+		if !errors.HasCode(err, code) || code == agent.ErrProviderAuth && !strings.Contains(err.Error(), "credential refused (400)") {
+			t.Errorf("%s: %v", body, err)
+		}
+	}
+}

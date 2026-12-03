@@ -3,12 +3,12 @@ import { api, enc, message } from "./api";
 import {
   BackIcon,
   CheckIcon,
+  ChevronRightIcon,
   GripIcon,
-  KeyIcon,
   KeyOffIcon,
+  PlusIcon,
   ProviderLogo,
   RefreshIcon,
-  SquarePenIcon,
   TrashIcon,
   XIcon,
 } from "./icons";
@@ -16,7 +16,14 @@ import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
 import { ErrorBox, useConfirm } from "./ui";
 import { Heading, maskKey } from "./ProviderForm";
-import { keyRefused, RemoveButton, secretPath } from "./Providers";
+import {
+  dotSaid,
+  StateDot,
+  keyRefused,
+  RemoveButton,
+  secretPath,
+} from "./Providers";
+import type { KeyCheck } from "./types";
 
 // SearchNative is a search provider ringil knows, with its key's state.
 export type SearchNative = {
@@ -25,6 +32,7 @@ export type SearchNative = {
   key: string;
   key_set: boolean;
   key_hint?: string;
+  key_check?: KeyCheck;
 };
 type SearchSettings = { natives: SearchNative[]; list: string[] };
 
@@ -65,6 +73,7 @@ export function SearchProviders({
   // open says it, as the page's own box is not shown then)
   async function putList(next: string[], focus?: string): Promise<string> {
     const before = data?.list ?? [];
+    setError("");
     setRows(next);
     try {
       await api("/v1/settings/search", "PUT", { order: next });
@@ -127,6 +136,8 @@ export function SearchProviders({
         heading={heading}
         onBack={() => onPath([])}
         onOpen={(n) => onPath([n])}
+        onAdd={(n) => void putList([...data.list.filter((x) => x !== n), n])}
+        error={error}
       />
     );
   const opened = open ? native(open) : undefined;
@@ -157,12 +168,11 @@ export function SearchProviders({
         <p className="muted">{t("searchProvidersHelp")}</p>
         <button
           className="primary icon-text"
-          title={t("manageSearchProviders")}
           disabled={!data}
           onClick={() => onPath([newItem])}
         >
-          <SquarePenIcon size={16} />
-          {t("edit")}
+          {t("manageSearchProviders")}
+          <ChevronRightIcon size={16} />
         </button>
       </div>
       <ErrorBox error={error} />
@@ -173,6 +183,7 @@ export function SearchProviders({
         {rows.map((name) => {
           const n = native(name);
           if (!n) return null;
+          const said = dotSaid({ set: n.key_set, check: n.key_check }, true);
           return (
             <li
               key={name}
@@ -211,22 +222,13 @@ export function SearchProviders({
               <button
                 className="provider-open"
                 onClick={() => onPath([name])}
-                aria-label={`${t("editProvider")}: ${n.title}`}
+                aria-label={`${t("editProvider")}: ${n.title}${said ? ` · ${t(said.label)}` : ""}`}
               >
-                <span className="provider-name">
+                <span className="provider-name model-cell">
                   <ProviderLogo name={n.name} />
                   {n.title}
+                  <StateDot said={said} />
                 </span>
-                {!n.key_set && (
-                  <span
-                    className="key-missing"
-                    role="img"
-                    aria-label={t("keyMissing")}
-                    title={t("keyMissing")}
-                  >
-                    <KeyIcon size={15} />
-                  </span>
-                )}
               </button>
               <RemoveButton
                 label={`${t("removeFromList")}: ${n.title}`}
@@ -241,17 +243,23 @@ export function SearchProviders({
 }
 
 // SearchPick is the choice of a search provider, as the models' Pick: one
-// in the list opens its form, another opens it to add.
+// in the list opens its form, another opens it to add; one with a key
+// not in the list is added with its + at once (03/12).
 function SearchPick({
   data,
   heading,
   onBack,
   onOpen,
+  onAdd,
+  error,
 }: {
   data: SearchSettings;
   heading?: HTMLElement | null;
   onBack: () => void;
   onOpen: (name: string) => void;
+  onAdd: (name: string) => void;
+  // error: why the last add failed
+  error: string;
 }) {
   const { t } = useI18n();
   return (
@@ -268,9 +276,10 @@ function SearchPick({
         </button>
         <h1>{t("manageSearchProviders")}</h1>
       </Heading>
+      <ErrorBox error={error} />
       <div className="card-list">
         {data.natives.map((n) => (
-          <div key={n.name} className="pick-tile">
+          <div key={n.name} className="pick-tile wide-side">
             <button className="item-card" onClick={() => onOpen(n.name)}>
               <span className="item-card-text">
                 <strong className="with-logo">
@@ -279,6 +288,22 @@ function SearchPick({
                 </strong>
               </span>
             </button>
+            <span className="pick-side">
+              {n.key_set && !data.list.includes(n.name) && (
+                <button
+                  type="button"
+                  className="icon-text pick-add"
+                  aria-label={`${t("addToList")}: ${n.title}`}
+                  onClick={() => onAdd(n.name)}
+                >
+                  <PlusIcon size={14} />
+                  {t("addToList")}
+                </button>
+              )}
+              <StateDot
+                said={dotSaid({ set: n.key_set, check: n.key_check })}
+              />
+            </span>
           </div>
         ))}
       </div>

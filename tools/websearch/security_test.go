@@ -7,6 +7,8 @@ package websearch
 
 import (
 	"context"
+	stderrors "errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -37,14 +39,15 @@ func FuzzRender(f *testing.F) {
 func TestKeyStaysWithItsService(t *testing.T) {
 	var leaked bool
 	other := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		leaked = r.Header.Get("Authorization") != "" || r.Header.Get("X-Subscription-Token") != "" || r.Header.Get("X-Api-Key") != ""
+		leaked = r.Header.Get("Authorization") != "" || r.Header.Get("X-Subscription-Token") != "" || r.Header.Get("X-Api-Key") != "" ||
+			strings.Contains(r.URL.RawQuery, "secret-key")
 	}))
 	defer other.Close()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, other.URL+"/search", http.StatusTemporaryRedirect)
 	}))
 	defer srv.Close()
-	for _, make := range []func(Config) (Service, error){NewTavily, NewBrave, NewExa, NewPerplexity} {
+	for _, make := range []func(Config) (Service, error){NewTavily, NewBrave, NewExa, NewPerplexity, NewSerpAPI} {
 		s, err := make(Config{Key: key("secret-key"), BaseURL: srv.URL})
 		if err != nil {
 			t.Fatal(err)
@@ -89,5 +92,31 @@ func TestRenderKeepsTheBlock(t *testing.T) {
 	}
 	if strings.ContainsAny(out, "\r\u2028\u2029") {
 		t.Fatalf("breaks left: %q", out)
+	}
+}
+
+// A key in the address (SerpApi's) is in no error: a service not reached
+// says so without its address's query (03/12).
+func TestKeyInAddressNotInErrors(t *testing.T) {
+	down := httptest.NewServer(http.NotFoundHandler())
+	base := down.URL
+	down.Close()
+	s, err := NewSerpAPI(Config{Key: key("secret-key"), BaseURL: base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, try := range []func() error{
+		func() error { _, err := s.Search(context.Background(), "go", 1); return err },
+		func() error { return Verify(context.Background(), s) },
+	} {
+		err := try()
+		if err == nil {
+			t.Fatal("no error")
+		}
+		for e := err; e != nil; e = stderrors.Unwrap(e) { // every cause a log may print
+			if strings.Contains(fmt.Sprintf("%v %+v", e, e), "secret-key") {
+				t.Fatalf("the key in %T: %v", e, e)
+			}
+		}
 	}
 }

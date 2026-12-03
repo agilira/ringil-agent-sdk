@@ -1,4 +1,4 @@
-// services.go: Tavily, Brave, Exa and Perplexity, as their docs say them
+// services.go: Tavily, Brave, Exa, Perplexity and SerpApi, as their docs say them
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -32,6 +32,7 @@ const (
 	BraveURL      = "https://api.search.brave.com"
 	ExaURL        = "https://api.exa.ai"
 	PerplexityURL = "https://api.perplexity.ai"
+	SerpAPIURL    = "https://serpapi.com"
 )
 
 // service is one search service: how its request is made and its answer
@@ -101,11 +102,11 @@ func (s *service) call(parent context.Context, make func(ctx context.Context, ke
 	}
 	req, err := make(ctx, key)
 	if err != nil {
-		return nil, errors.Wrap(err, agent.ErrProviderConfig, s.name+": request not built")
+		return nil, errors.Wrap(withoutQuery(err), agent.ErrProviderConfig, s.name+": request not built")
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, httpcall.NetworkError(parent, err)
+		return nil, httpcall.NetworkError(parent, withoutQuery(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode/100 != 2 {
@@ -113,9 +114,25 @@ func (s *service) call(parent context.Context, make func(ctx context.Context, ke
 	}
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, httpcall.NetworkError(parent, err)
+		return nil, httpcall.NetworkError(parent, withoutQuery(err))
 	}
 	return body, nil
+}
+
+// withoutQuery is err without its address's query: a service that takes
+// its key there (SerpApi) never has it in an error, nor in a log.
+func withoutQuery(err error) error {
+	ue, ok := err.(*url.Error)
+	if !ok {
+		return err
+	}
+	c := *ue
+	c.URL = ""
+	if u, perr := url.Parse(ue.URL); perr == nil {
+		u.RawQuery, u.Fragment = "", ""
+		c.URL = u.String()
+	}
+	return &c
 }
 
 // statusError is a refusal, the service's own words first.
@@ -316,4 +333,74 @@ func NewPerplexity(cfg Config) (Service, error) {
 		return list, nil
 	}
 	return s, nil
+}
+
+// NewSerpAPI is SerpApi's Google search: GET /search.json, its key in the
+// address as its docs want (never in an error: withoutQuery); its own
+// count of searches, GET /account.json, is free (docs read 03/12).
+func NewSerpAPI(cfg Config) (Service, error) {
+	s, err := newService("serpapi", SerpAPIURL, cfg)
+	if err != nil {
+		return nil, err
+	}
+	s.request = func(ctx context.Context, base, key, query string, _ int) (*http.Request, error) {
+		q := url.Values{"engine": {"google"}, "q": {query}, "api_key": {key}}
+		return getJSON(ctx, base+"/search.json?"+q.Encode())
+	}
+	s.parse = func(body []byte) ([]Result, error) {
+		var out struct {
+			Organic []struct{ Title, Link, Snippet, Date string } `json:"organic_results"`
+		}
+		if err := json.Unmarshal(body, &out); err != nil {
+			return nil, err
+		}
+		list := make([]Result, 0, len(out.Organic))
+		for _, r := range out.Organic {
+			list = append(list, Result{Title: r.Title, URL: r.Link, Text: r.Snippet, Date: r.Date})
+		}
+		return list, nil
+	}
+	s.refused = serpRefused
+	s.verify = serpVerify
+	return s, nil
+}
+
+// serpRefused is SerpApi's own word: a key refused, its searches spent
+// (429 also says the hour's limit, waited out as any).
+func serpRefused(status int, body []byte) error {
+	var out struct{ Error string }
+	_ = json.Unmarshal(body, &out)
+	switch {
+	case status == http.StatusUnauthorized || strings.Contains(out.Error, "Invalid API key"):
+		return keyRefused("serpapi")
+	case strings.Contains(out.Error, "run out of searches"):
+		return quotaSpent("serpapi")
+	}
+	return nil
+}
+
+// serpVerify reads the account, free: the key is good, its searches may
+// be spent, which is said (audit 03/12).
+func serpVerify(ctx context.Context, s *service) error {
+	body, err := s.call(ctx, func(ctx context.Context, key string) (*http.Request, error) {
+		return getJSON(ctx, s.base+"/account.json?"+url.Values{"api_key": {key}}.Encode())
+	})
+	if err != nil {
+		return err
+	}
+	var acct struct {
+		Left *int `json:"total_searches_left"`
+	}
+	if json.Unmarshal(body, &acct) == nil && acct.Left != nil && *acct.Left <= 0 {
+		return quotaSpent(s.name)
+	}
+	return nil
+}
+
+func getJSON(ctx context.Context, endpoint string) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err == nil {
+		req.Header = http.Header{"Accept": {"application/json"}}
+	}
+	return req, err
 }

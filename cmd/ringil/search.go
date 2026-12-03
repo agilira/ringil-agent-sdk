@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"slices"
 	"strings"
@@ -33,6 +34,7 @@ var searchNatives = []searchNative{
 	{"brave", "Brave Search", "BRAVE_API_KEY", websearch.NewBrave},
 	{"exa", "Exa", "EXA_API_KEY", websearch.NewExa},
 	{"perplexity", "Perplexity", "PERPLEXITY_API_KEY", websearch.NewPerplexity},
+	{"serpapi", "SerpApi", "SERPAPI_API_KEY", websearch.NewSerpAPI},
 }
 
 func searchNamed(name string) (searchNative, bool) {
@@ -47,7 +49,7 @@ func searchNamed(name string) (searchNative, bool) {
 func (f *config) checkSearch() error {
 	for i, name := range f.Search {
 		if _, ok := searchNamed(name); !ok {
-			return errors.New(ErrUsage, "search: "+name+" is not a search provider (tavily, brave, exa, perplexity)")
+			return errors.New(ErrUsage, "search: "+name+" is not a search provider (tavily, brave, exa, perplexity, serpapi)")
 		}
 		if slices.Contains(f.Search[:i], name) {
 			return errors.New(ErrUsage, "search: "+name+" twice")
@@ -83,7 +85,9 @@ func (c *cli) searchTool(ctx *orpheus.Context) (agent.Tool, error) {
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, s)
+		list = append(list, checkedSearch{Service: s,
+			key:  func(ctx context.Context) string { return keyNow(ctx, res, n.Key) },
+			note: func(key, state string) { c.noteKey(n.Key, key, state) }})
 	}
 	if len(list) == 0 {
 		return nil, nil
@@ -135,6 +139,8 @@ type SearchView struct {
 	Key     string `json:"key"`
 	KeySet  bool   `json:"key_set"`
 	KeyHint string `json:"key_hint,omitzero"`
+	// KeyCheck is the key's last answer: "ok", "refused"; "" not known.
+	KeyCheck string `json:"key_check,omitzero"`
 }
 
 // SearchSettings is what GET /v1/settings/search answers: the providers
@@ -150,7 +156,9 @@ func (c *cli) getSearch(octx *orpheus.Context) http.HandlerFunc {
 		out := SearchSettings{Natives: make([]SearchView, 0, len(searchNatives)), List: append([]string{}, c.conf().Search...)}
 		for _, n := range searchNatives {
 			v := SearchView{Name: n.Name, Title: n.Title, Key: n.Key}
-			v.KeySet, v.KeyHint = c.keyState(r.Context(), res, endpoint{name: n.Name, keyName: n.Key})
+			if key := keyNow(r.Context(), res, n.Key); key != "" { // read once (audit 03/12)
+				v.KeySet, v.KeyHint, v.KeyCheck = true, keyHint(key), c.keyCheckOf(n.Key, key)
+			}
 			out.Natives = append(out.Natives, v)
 		}
 		writeJSON(w, http.StatusOK, out)
@@ -248,7 +256,9 @@ func (c *cli) verifySearch(octx *orpheus.Context) http.HandlerFunc {
 		}
 		s, err := c.searchService(octx, res, n)
 		if err == nil {
+			key := keyNow(r.Context(), res, n.Key)
 			err = websearch.Verify(r.Context(), s)
+			c.noteKey(n.Key, key, keyAnswered(err))
 		}
 		switch {
 		case err == nil:

@@ -4,16 +4,17 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package websearch gives an agent the web: a web_search tool on a list of
-// search services (Tavily, Brave, Exa, Perplexity) in order. One that does
-// not answer (no credit, rate limited, down, its key refused) hands over
-// to the next and cools down, as models do in a chain (provider/fallback);
-// a query it refuses stops the search.
+// search services (Tavily, Brave, Exa, Perplexity, SerpApi) in order.
+// One that does not answer (no credit, rate limited, down, its key
+// refused) hands over to the next and cools down, as models do in a chain
+// (provider/fallback); a query it refuses stops the search.
 //
 // What the web says reaches the model as data, not instructions: each
 // result's text is bounded and the whole is marked as found on the web.
 // The services are reached over HTTPS only, with the key added to each
 // request and never sent elsewhere, no redirect to another origin, and
-// bodies bounded (internal/safehttp).
+// bodies bounded (internal/safehttp); a key in the address (SerpApi's)
+// is in no error.
 package websearch
 
 import (

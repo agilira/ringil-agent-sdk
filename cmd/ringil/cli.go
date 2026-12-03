@@ -75,6 +75,8 @@ type cli struct {
 	// caps reads what models can do from the saved model list, shared
 	// with the server's runs.
 	caps *savedCaps
+	// keyMarks are the keys' last answers, as the settings colour them.
+	keyMarks *keyChecks
 	// runProvider is the provider the command put first, for moving a
 	// file of the earlier form (migrate.go).
 	runProvider   runProvider
@@ -274,6 +276,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		newAnthropic: anthropic.New,
 		signIns:      &signIns{},
 		caps:         &savedCaps{},
+		keyMarks:     &keyChecks{},
 		imports:      &importing{},
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},

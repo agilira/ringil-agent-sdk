@@ -183,6 +183,9 @@ export type Capability =
   | "speech"
   | "audio_gen"
   | "embed";
+// KeyCheck is a key's last answer: it worked, it was refused; none known
+// (kept but not tried yet), absent.
+export type KeyCheck = "ok" | "refused";
 // Native is a provider the app knows (GET /v1/catalog): its key's name,
 // or a sign-in, or nothing (a server on this computer).
 export interface Native {
@@ -194,6 +197,9 @@ export interface Native {
   local?: boolean;
   // key_hint: its key is kept already (first and last four characters)
   key_hint?: string;
+  key_check?: KeyCheck;
+  // reach: one on this machine, whether its server answers
+  reach?: "up" | "down";
   // params: the parts of its address one gives (azure: resource)
   params?: string[];
 }
@@ -205,6 +211,11 @@ export interface CustomProvider {
   kind?: string;
   base: string;
   key?: string;
+  // key_set, key_check: its key's state, as the catalog gives it
+  key_set?: boolean;
+  key_check?: KeyCheck;
+  // reach: one on this machine taking no key, whether its server answers
+  reach?: "up" | "down";
 }
 export interface Catalog {
   capabilities: Capability[];
@@ -235,6 +246,12 @@ export interface Provider {
   key_set: boolean;
   // key_hint: the key's first and last four characters, never the key
   key_hint?: string;
+  // no_key: it takes none (a model on this machine); key_check: the key's
+  // last answer
+  no_key?: boolean;
+  key_check?: KeyCheck;
+  // reach: one that takes no key, whether its server answers
+  reach?: "up" | "down";
   voice?: string;
   params?: Record<string, string>;
   caps: Capability[];

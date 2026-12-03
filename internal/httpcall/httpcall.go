@@ -13,7 +13,9 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -57,7 +59,7 @@ func StatusError(resp *http.Response) error {
 
 func knownStatus(resp *http.Response, body []byte) error {
 	switch code := resp.StatusCode; {
-	case code == http.StatusUnauthorized || code == http.StatusForbidden:
+	case keyRefused(code, body):
 		return errors.New(agent.ErrProviderAuth, "credential refused ("+strconv.Itoa(code)+")").
 			WithUserMessage("The provider refused the key (" + strconv.Itoa(code) + ").")
 	case code == http.StatusPaymentRequired:
@@ -76,6 +78,70 @@ func knownStatus(resp *http.Response, body []byte) error {
 			WithUserMessage("The provider has no such model, or its address is wrong (404).")
 	}
 	return nil
+}
+
+// badKeyMarkers are a 400's words for a key refused (xAI's, Google's).
+var badKeyMarkers = []string{
+	"incorrect api key",
+	"invalid api key",
+	"api key not valid",
+	"api key expired",
+	"api_key_invalid",
+	"api_key_expired",
+}
+
+// errorWords are the provider's own words in an error body: its message,
+// code, status and reasons, not the rest, which may echo the request (a
+// prompt about an "invalid API key" is not a key refused: audit 03/12).
+func errorWords(body []byte) string {
+	if trimmed := bytes.TrimSpace(body); len(trimmed) > 0 && trimmed[0] == '[' {
+		var list []json.RawMessage
+		if json.Unmarshal(trimmed, &list) == nil && len(list) > 0 {
+			body = list[0]
+		}
+	}
+	var e struct {
+		Error   json.RawMessage `json:"error"`
+		Message string          `json:"message"`
+	}
+	if json.Unmarshal(body, &e) != nil {
+		return ""
+	}
+	var said string
+	var inner struct {
+		Message string `json:"message"`
+		Status  string `json:"status"`
+		Code    any    `json:"code"`
+		Details []struct {
+			Reason string `json:"reason"`
+		} `json:"details"`
+	}
+	switch {
+	case json.Unmarshal(e.Error, &said) == nil:
+	case json.Unmarshal(e.Error, &inner) == nil:
+		said = inner.Message + " " + inner.Status + " " + fmt.Sprint(inner.Code)
+		for _, d := range inner.Details {
+			said += " " + d.Reason
+		}
+	}
+	return strings.ToLower(said + " " + e.Message)
+}
+
+// keyRefused: 401, 403; a 400 whose own words say so (xAI and Google
+// refuse a key with 400: 03/12).
+func keyRefused(code int, body []byte) bool {
+	return code == http.StatusUnauthorized || code == http.StatusForbidden || code == http.StatusBadRequest && badKey(body)
+}
+
+// badKey: body's own words say the key is refused.
+func badKey(body []byte) bool {
+	words := errorWords(body)
+	for _, marker := range badKeyMarkers {
+		if strings.Contains(words, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func isContextError(code int, body []byte) bool {

@@ -555,6 +555,12 @@ export function ProviderLogo({
   // its gradients' ids: one per logo drawn, as a page shows a logo often
   // (React's ids hold « » or colons, which url(#…) does not take bare)
   const uid = "logo-" + useId().replace(/[^A-Za-z0-9_-]/g, "");
+  if (name === "whispercpp")
+    return (
+      <span className="provider-logo">
+        <SpeakerIcon size={size} />
+      </span>
+    );
   const logo = name ? logos[name] : undefined;
   if (!logo)
     return (

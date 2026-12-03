@@ -2643,7 +2643,7 @@ select {
 }
 .provider-open {
   display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr) auto 20px;
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
   align-items: center;
   justify-content: flex-start;
   width: 100%;
@@ -2705,9 +2705,32 @@ button.cap.on {
 button.cap:hover {
   color: var(--text);
 }
-.key-missing {
-  margin-left: auto;
-  color: var(--danger);
+/* a provider at a glance (03/12): green it works, red it cannot answer
+   (key refused, server off), grey a key not tried yet, hollow no key */
+.model-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.key-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.key-dot.ok {
+  background: var(--ok);
+}
+.key-dot.bad {
+  background: var(--danger);
+}
+.key-dot.unchecked {
+  background: var(--muted);
+}
+.key-dot.none {
+  border: 1.5px solid var(--muted);
+  opacity: 0.5;
 }
 .provider-form-head {
   display: flex;
@@ -2853,12 +2876,37 @@ button.cap:disabled {
 .pick-tile .item-card {
   width: 100%;
 }
-.pick-forget {
+/* a tile's right side: its key, its + when it can be added at once, the
+   x to forget one's own */
+.pick-side {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  /* a click on the key, or between, opens the tile as anywhere on it */
+  pointer-events: none;
+}
+.pick-side button {
+  pointer-events: auto;
+}
+/* the title stops before the right side: the key and the x; the + too */
+.pick-tile .item-card {
+  padding-right: 4.5rem;
+}
+.pick-tile.wide-side .item-card {
+  padding-right: 9rem;
+}
+.pick-forget {
   width: 24px;
   min-height: 24px;
+}
+.pick-add {
+  min-height: 28px;
+  padding: 0 0.6rem;
+  font-size: 0.85rem;
 }
 .provider-id {
   font-size: 0.8rem;

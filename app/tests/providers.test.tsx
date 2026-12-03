@@ -15,3 +15,29 @@ describe("providers' screens", () => {
     expect(h1s([])).toBe(0);
   });
 });
+
+// 03/12: a provider at a glance, dots everywhere. A row: green it works,
+// red it cannot answer (key refused or missing, server off), grey a key
+// not tried yet. The manage pages: a key missing is hollow, not red.
+import { dotSaid } from "../src/Providers";
+describe("a provider at a glance", () => {
+  const cls = (k: Parameters<typeof dotSaid>[0], row = false) =>
+    dotSaid(k, row)?.cls;
+  it("dots a row by what it can do", () => {
+    expect(cls({ set: true, check: "ok" }, true)).toBe("ok");
+    expect(cls({ set: true, check: "refused" }, true)).toBe("bad");
+    expect(cls({ set: false }, true)).toBe("bad");
+    expect(cls({ set: true }, true)).toBe("unchecked");
+  });
+  it("dots a server on this machine by whether it answers", () => {
+    expect(cls({ set: true, local: true, reach: "up" }, true)).toBe("ok");
+    expect(cls({ set: true, local: true, reach: "down" }, true)).toBe("bad");
+    expect(dotSaid({ set: true, local: true })).toBeNull();
+  });
+  it("leaves a key missing hollow in the manage pages", () => {
+    expect(cls({ set: false })).toBe("none");
+    expect(dotSaid({ set: false, local: true, reach: "down" })?.label).toBe(
+      "serverDown",
+    );
+  });
+});

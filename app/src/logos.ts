@@ -1,6 +1,10 @@
 // Providers' logos, from lobe-icons (github.com/lobehub/lobe-icons,
 // @lobehub/icons-static-svg 1.107.0): in the brand's colours, or in the
-// text's colour for the brands drawn in black. Generated; do not edit.
+// text's colour for the brands drawn in black. Generated, then three
+// added by hand at the end of the list, to keep when it is generated again:
+// serpapi, from serpapi.com/favicon.svg (the brand's own mark); llamacpp,
+// from github.com/ggml-org/llama-brand (CC BY-NC 4.0, the ggml
+// authors); kokoro, drawn for ringil (no brand mark exists).
 //
 // MIT License. Copyright (c) 2023 LobeHub.
 // Permission is hereby granted, free of charge, to any person obtaining a
@@ -560,6 +564,66 @@ export const logos: Record<string, Logo> = {
       {
         d: "M3 0h19v1.791L13.892 12 22 22.209V24H3V0zm9.62 10.348l6.589-8.557H6.03l6.59 8.557zM5.138 3.935v7.17h5.52l-5.52-7.17zm5.52 8.96h-5.52v7.17l5.52-7.17zM6.03 22.21l6.59-8.557 6.589 8.557H6.03z",
         fill: "#1F40ED",
+      },
+    ],
+  },
+  // From serpapi.com/favicon.svg (not in lobe-icons), scaled to 24x24.
+  serpapi: {
+    even: false,
+    paths: [
+      {
+        d: "M6.9 0H17.1A6.9 6.9 0 0 1 24 6.9V17.1A6.9 6.9 0 0 1 17.1 24H6.9A6.9 6.9 0 0 1 0 17.1V6.9A6.9 6.9 0 0 1 6.9 0Z",
+        gradient: 0,
+      },
+      {
+        d: "M6.96 0h1.5v4.5h-1.5zM6.96 19.5h1.5V24h-1.5zM15.48 19.5h1.5V24h-1.5zM15.48 9.78h1.5v4.5h-1.5zM0 16.02h4.8v1.5H0zM19.2 6.54H24v1.5h-4.8zM4.56 7.26a3.15 3 0 1 0 6.3 0a3.15 3 0 1 0-6.3 0M4.56 16.74a3.15 3 0 1 0 6.3 0a3.15 3 0 1 0-6.3 0M13.08 7.26a3.15 3 0 1 0 6.3 0a3.15 3 0 1 0-6.3 0M13.08 16.74a3.15 3 0 1 0 6.3 0a3.15 3 0 1 0-6.3 0",
+        fill: "#fff",
+      },
+    ],
+    gradients: [
+      {
+        user: true,
+        x1: "2.43",
+        y1: "23.76",
+        x2: "21.6",
+        y2: "2.1",
+        stops: [{ color: "#377FEA" }, { offset: "1", color: "#8C45EF" }],
+      },
+    ],
+  },
+  // From ggml-org/llama-brand (logo/svg/icon/icon-dark.svg), scaled to 24x24.
+  llamacpp: {
+    even: false,
+    paths: [
+      {
+        d: "M24 15.68L20.17 22.32L20.165 22.317C19.49 23.363 18.328 24 17.075 24H4.8L9.6 15.68H24Z",
+      },
+      {
+        d: "M9.6 15.68H0L7.984 1.841C8.641 0.702 9.856 0 11.172 0H18.646L9.6 15.68Z",
+      },
+    ],
+  },
+  // Kokoro TTS (not in lobe-icons): heart + voice bars.
+  kokoro: {
+    even: false,
+    paths: [
+      {
+        d: "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z",
+        gradient: 0,
+      },
+      {
+        d: "M9 9a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 9 9zm3-1.5a.75.75 0 0 1 .75.75v5a.75.75 0 0 1-1.5 0v-5a.75.75 0 0 1 .75-.75zm3 1.5a.75.75 0 0 1 .75.75v2a.75.75 0 0 1-1.5 0v-2A.75.75 0 0 1 15 9z",
+        fill: "#fff",
+      },
+    ],
+    gradients: [
+      {
+        user: true,
+        x1: "2",
+        y1: "3",
+        x2: "22",
+        y2: "21",
+        stops: [{ color: "#F472B6" }, { offset: "1", color: "#9333EA" }],
       },
     ],
   },

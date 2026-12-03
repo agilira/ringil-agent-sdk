@@ -44,7 +44,7 @@ func TestSearchSettings(t *testing.T) {
 	})
 }
 
-// searchListed: the list in order, the four providers, tavily's key set.
+// searchListed: the list in order, the five providers, tavily's key set.
 func searchListed(t *testing.T, call func(string, string, string) (int, string)) {
 	t.Helper()
 	code, out := call("GET", "/v1/settings/search", "")
@@ -52,7 +52,7 @@ func searchListed(t *testing.T, call func(string, string, string) (int, string))
 	if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil {
 		t.Fatalf("%d %s", code, out)
 	}
-	if !slices.Equal(got.List, []string{"brave", "tavily"}) || len(got.Natives) != 4 {
+	if !slices.Equal(got.List, []string{"brave", "tavily"}) || len(got.Natives) != 5 {
 		t.Fatalf("%+v", got)
 	}
 	for _, n := range got.Natives {

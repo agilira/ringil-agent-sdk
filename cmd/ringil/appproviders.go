@@ -56,7 +56,7 @@ type Catalog struct {
 	Capabilities []string     `json:"capabilities"`
 	Natives      []NativeInfo `json:"natives"`
 	// Custom are the OpenAI-compatible providers one made, to add again.
-	Custom []customProvider `json:"custom"`
+	Custom []CustomView `json:"custom"`
 }
 
 // NativeInfo is a provider the app knows: no address or key to give, only
@@ -72,6 +72,10 @@ type NativeInfo struct {
 	// KeyHint: its key is in the store already, and which it is (its first
 	// and last four characters).
 	KeyHint string `json:"key_hint,omitzero"`
+	// KeyCheck is that key's last answer: "ok", "refused"; "" not known.
+	KeyCheck string `json:"key_check,omitzero"`
+	// Reach, for one on this machine: "up", its server answers; "down".
+	Reach string `json:"reach,omitzero"`
 	// Params are the parts of its address one gives (azure: resource).
 	Params []string `json:"params,omitzero"`
 }
@@ -84,13 +88,10 @@ func (c *cli) getCatalog(octx *orpheus.Context) http.HandlerFunc {
 		}
 		res, _ := c.resolver(octx)
 		for _, n := range natives.Providers {
-			info := NativeInfo{Name: n.Name, Title: n.Title, Kind: n.Kind, Key: n.Key, SignIn: n.SignIn, Local: !n.SignIn && n.Key == "", Params: n.Params()}
-			if n.Key != "" {
-				_, info.KeyHint = c.keyState(r.Context(), res, endpoint{name: n.Name, kind: n.Kind, keyName: n.Key})
-			}
-			out.Natives = append(out.Natives, info)
+			out.Natives = append(out.Natives, NativeInfo{Name: n.Name, Title: n.Title, Kind: n.Kind, Key: n.Key, SignIn: n.SignIn, Local: !n.SignIn && n.Key == "", Params: n.Params()})
 		}
-		out.Custom = append([]customProvider{}, c.customProviders()...)
+		c.nativeStates(r.Context(), res, out.Natives)
+		out.Custom = c.customViews(r.Context(), res)
 		writeJSON(w, http.StatusOK, out)
 	}
 }
@@ -107,10 +108,17 @@ type ProviderView struct {
 	Key  string `json:"key,omitzero"`
 	// KeySet: the key is there, or none is needed. KeyHint shows which key
 	// it is, never the key: its first and last four characters.
-	KeySet  bool              `json:"key_set"`
-	KeyHint string            `json:"key_hint,omitzero"`
-	Voice   string            `json:"voice,omitzero"`
-	Params  map[string]string `json:"params,omitzero"`
+	KeySet  bool   `json:"key_set"`
+	KeyHint string `json:"key_hint,omitzero"`
+	// NoKey: it takes none (a model on this machine); KeyCheck is the
+	// key's last answer: "ok", "refused"; "" not known.
+	NoKey    bool   `json:"no_key,omitzero"`
+	KeyCheck string `json:"key_check,omitzero"`
+	// Reach, for one on this machine taking no key: "up", its server
+	// answers; "down".
+	Reach  string            `json:"reach,omitzero"`
+	Voice  string            `json:"voice,omitzero"`
+	Params map[string]string `json:"params,omitzero"`
 	// Caps are those of its models together.
 	Caps   catalog.Set `json:"caps"`
 	Models []ModelView `json:"models"`
@@ -134,6 +142,7 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 		f, mods := c.conf(), c.caps.get(c)
 		res, _ := c.resolver(octx)
 		out := make([]ProviderView, 0, len(f.Providers))
+		eps := make([]endpoint, 0, len(f.Providers))
 		for _, p := range f.Providers {
 			ep, err := f.endpointNamed(p.Name)
 			if err != nil {
@@ -142,7 +151,7 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 			n, isNative := native(p.Name)
 			v := ProviderView{Name: p.Name, Title: cmp.Or(p.Title, n.Title), Kind: cmp.Or(p.Kind, ep.kind), Native: isNative, SignIn: n.SignIn,
 				Base: p.Base, Key: p.Key, Voice: p.Voice, Params: p.Params, Models: []ModelView{}, Defaults: map[string]string{}}
-			v.KeySet, v.KeyHint = c.keyState(r.Context(), res, ep)
+			eps = append(eps, ep)
 			for _, m := range p.Models {
 				caps := f.capsOf(mods, modelRef{p.Name, m.ID})
 				v.Models = append(v.Models, ModelView{ID: m.ID, Caps: caps, Can: f.knownCaps(mods, modelRef{p.Name, m.ID}),
@@ -160,7 +169,39 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 		for _, m := range f.listed() {
 			order = append(order, m.String())
 		}
+		c.keyViews(r.Context(), res, eps, out)
 		writeJSON(w, http.StatusOK, map[string]any{"providers": out, "order": order})
+	}
+}
+
+// keyViews fills each provider's key, out[i] at eps[i], one after the
+// other (the keyring answers one call at a time); then, all at once,
+// whether the servers on this machine taking no key answer (one elsewhere
+// is not dialled: a proxy, a slow network would say it down).
+func (c *cli) keyViews(ctx context.Context, res secrets.Resolver, eps []endpoint, out []ProviderView) {
+	var reach []func()
+	for i := range out {
+		v, ep := &out[i], eps[i]
+		c.keyView(ctx, res, ep, v)
+		if v.NoKey && local(ep.base) {
+			reach = append(reach, func() { v.Reach = reachOf(ctx, ep.base) })
+		}
+	}
+	atOnce(reach)
+}
+
+// keyView fills v's key: there, its hint, none needed, its last answer.
+func (c *cli) keyView(ctx context.Context, res secrets.Resolver, ep endpoint, v *ProviderView) {
+	v.NoKey = ep.keyName == "" && ep.kind != providerChatGPT
+	if ep.kind == providerChatGPT || ep.keyName == "" {
+		v.KeySet, v.KeyHint = c.keyState(ctx, res, ep)
+		if v.KeySet && !v.NoKey { // signed in: its sign-in is its key
+			v.KeyCheck = keyGood
+		}
+		return
+	}
+	if key := keyNow(ctx, res, ep.keyName); key != "" { // read once (audit 03/12)
+		v.KeySet, v.KeyHint, v.KeyCheck = true, keyHint(key), c.keyCheckOf(ep.keyName, key)
 	}
 }
 
@@ -383,6 +424,7 @@ func (c *cli) verifyProvider(octx *orpheus.Context) http.HandlerFunc {
 			return
 		}
 		listed, saved, err := c.listOrSaved(s)
+		c.noteVerified(ep, s.key, saved, err)
 		if err != nil {
 			listFailed(w, err)
 			return
@@ -555,6 +597,9 @@ func listingStatus(resp *http.Response) error {
 		if perm := missingPermission(resp.Body); perm != "" {
 			return errors.New(errKeyPermission, "the key lacks the permission "+perm)
 		}
+		return errors.New(errKeyRefused, "the key was refused")
+	case resp.StatusCode == http.StatusBadRequest && keyNotValid(resp.Body):
+		// Google and xAI refuse a key with 400 (measured 03/12)
 		return errors.New(errKeyRefused, "the key was refused")
 	case resp.StatusCode != http.StatusOK:
 		return errors.New(ErrUsage, "the server answered "+http.StatusText(resp.StatusCode))

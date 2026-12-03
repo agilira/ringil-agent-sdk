@@ -6,6 +6,7 @@
 package httpcall
 
 import (
+	"bytes"
 	stderrors "errors"
 	"io"
 	"net/http"
@@ -93,6 +94,20 @@ func FuzzEvents(f *testing.F) {
 		})
 		if total > len(stream) {
 			t.Fatalf("more data than the stream held")
+		}
+	})
+}
+
+// A 400's words are read from its own fields only, whatever the body:
+// never a panic, and nothing of the body outside them (03/12).
+func FuzzErrorWords(f *testing.F) {
+	for _, s := range []string{`{"error":"x"}`, `{"error":{"message":"m","details":[{"reason":"r"}]}}`, `{"error":null}`, `[]`, `{"error":{"code":{"a":1}}}`, `{"detail":"invalid api key"}`} {
+		f.Add([]byte(s))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		w := errorWords(b)
+		if bytes.Contains(b, []byte(`"detail"`)) && !bytes.Contains(b, []byte(`"error"`)) && !bytes.Contains(b, []byte(`"message"`)) && strings.TrimSpace(w) != "" {
+			t.Fatalf("%q from %s", w, b)
 		}
 	})
 }
