@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, enc, message } from "./api";
 import {
-  BackIcon,
   CheckIcon,
   ChevronRightIcon,
   GripIcon,
@@ -15,7 +14,7 @@ import {
 import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
 import { ErrorBox, useConfirm } from "./ui";
-import { Heading, maskKey } from "./ProviderForm";
+import { BackButton, Heading, maskKey } from "./ProviderForm";
 import {
   dotSaid,
   StateDot,
@@ -265,15 +264,7 @@ function SearchPick({
   return (
     <div className="stack provider-pick">
       <Heading slot={heading}>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("back")}
-          title={t("back")}
-          onClick={onBack}
-        >
-          <BackIcon size={18} />
-        </button>
+        <BackButton onClick={onBack} />
         <h1>{t("manageSearchProviders")}</h1>
       </Heading>
       <ErrorBox error={error} />
@@ -394,15 +385,7 @@ function SearchForm({
     >
       {confirmDialog}
       <Heading slot={heading}>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("back")}
-          title={t("back")}
-          onClick={onBack}
-        >
-          <BackIcon size={18} />
-        </button>
+        <BackButton onClick={onBack} />
         <h1 className="with-logo">
           <ProviderLogo name={n.name} size={22} />
           {n.title}

@@ -8,7 +8,7 @@ import {
 import { createPortal } from "react-dom";
 import { api, enc, message } from "./api";
 import {
-  BackIcon,
+  ChevronLeftIcon,
   CheckIcon,
   KeyOffIcon,
   RefreshIcon,
@@ -332,11 +332,7 @@ export function ProviderForm({
     <form className="provider-form stack" onSubmit={save}>
       {confirmDialog}
       <Heading slot={heading}>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("back")}
-          title={t("back")}
+        <BackButton
           onClick={
             provider
               ? onDone
@@ -345,9 +341,7 @@ export function ProviderForm({
                   setPicked(null);
                 }
           }
-        >
-          <BackIcon size={18} />
-        </button>
+        />
         <h1 className="with-logo">
           <ProviderLogo name={native?.name} size={22} />
           {native?.title || title || name || t("compatible")}
@@ -657,15 +651,7 @@ function Pick({
   return (
     <div className="stack provider-pick">
       <Heading slot={heading}>
-        <button
-          type="button"
-          className="icon-button"
-          aria-label={t("back")}
-          title={t("back")}
-          onClick={onBack}
-        >
-          <BackIcon size={18} />
-        </button>
+        <BackButton onClick={onBack} />
         <h1>{t("manageProviders")}</h1>
       </Heading>
       <div className="providers-bar">
@@ -959,6 +945,19 @@ export function Heading({
 }) {
   const head = <div className="provider-form-head">{children}</div>;
   return slot ? createPortal(head, slot) : head;
+}
+
+// BackButton is the way back of a page inside a page: a word with its
+// arrow, apart from the title, as the way forward ("Manage … ›") is a
+// word with its arrow (03/12: the arrow alone read as the title's).
+export function BackButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="icon-text back-button" onClick={onClick}>
+      <ChevronLeftIcon size={16} />
+      {t("back")}
+    </button>
+  );
 }
 
 // paramExample shows what each part of an address looks like.

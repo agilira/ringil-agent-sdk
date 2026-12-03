@@ -2737,6 +2737,13 @@ button.cap:hover {
   align-items: center;
   gap: 0.5rem;
 }
+/* the way back, a word apart from the title (03/12) */
+.back-button {
+  margin-right: 1rem;
+  padding: 0 0.75rem 0 0.5rem;
+  min-height: 32px;
+  font-size: 0.9rem;
+}
 .provider-form-head h1 {
   margin: 0;
   flex: 1;

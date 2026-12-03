@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError, enc, message } from "./api";
 import {
-  BackIcon,
   capIcons,
   ChevronRightIcon,
   GripIcon,
@@ -18,7 +17,7 @@ import type {
 } from "./types";
 import { newItem, type PathSetter } from "./state";
 import { ErrorBox } from "./ui";
-import { Heading, ProviderForm } from "./ProviderForm";
+import { BackButton, Heading, ProviderForm } from "./ProviderForm";
 
 // capKey is a capability's name for the tooltip and screen readers.
 export const capKey = (c: Capability) => `cap_${c}` as Key;
@@ -218,15 +217,7 @@ export function Providers({
     return (
       <div className="stack">
         <Heading slot={heading}>
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("back")}
-            title={t("back")}
-            onClick={() => setOpen(null)}
-          >
-            <BackIcon size={18} />
-          </button>
+          <BackButton onClick={() => setOpen(null)} />
           <h1>{t("providers")}</h1>
         </Heading>
         <ErrorBox error={error} />
