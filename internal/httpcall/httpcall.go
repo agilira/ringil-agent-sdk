@@ -178,6 +178,10 @@ type StallReader struct {
 	r     io.Reader
 	timer *time.Timer
 	d     time.Duration
+	// events: read by Events, only an event with data counts as an
+	// answer; a keep-alive comment does not (03/12: Bedrock sent ":"
+	// every 15 s for a model that never answered, and the run hung).
+	events bool
 }
 
 // ErrStalled is the cause a stalled request is cancelled with.
@@ -195,10 +199,17 @@ func NewStallReader(r io.Reader, d time.Duration, cancel context.CancelCauseFunc
 
 func (s *StallReader) Read(b []byte) (int, error) {
 	n, err := s.r.Read(b)
-	if n > 0 && s.timer != nil {
-		s.timer.Reset(s.d)
+	if n > 0 && !s.events {
+		s.alive()
 	}
 	return n, err
+}
+
+// alive starts the silence over.
+func (s *StallReader) alive() {
+	if s.timer != nil {
+		s.timer.Reset(s.d)
+	}
 }
 
 // Stop disarms the timer.
@@ -210,8 +221,18 @@ func (s *StallReader) Stop() {
 
 // Events splits server-sent events: each event's data lines, joined, go
 // to fn, which says when the stream is done. Comments and other fields
-// are skipped. An event larger than maxEvent is refused.
+// are skipped. An event larger than maxEvent is refused. Read from a
+// StallReader, only an event with data ends a silence: comments
+// (keep-alives) and empty events do not.
 func Events(r io.Reader, maxEvent int, fn func(data []byte) (done bool, err error)) error {
+	if s, ok := r.(*StallReader); ok {
+		s.events = true
+		inner := fn
+		fn = func(data []byte) (bool, error) {
+			s.alive()
+			return inner(data)
+		}
+	}
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64<<10), maxEvent)
 	var data []byte

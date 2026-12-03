@@ -23,6 +23,8 @@ export interface Conversation {
   // mode is the approvals chosen for it: "accept-edits" (Auto),
   // "default" (Manual); none, the host's own.
   mode?: string;
+  // model is the model chosen for it, provider:model; none, Automatic.
+  model?: string;
   updated: string;
   running?: boolean;
 }
@@ -88,14 +90,33 @@ export interface RunEvent {
   usage?: { cost?: number };
   state?: string;
   provider?: string;
+  // model answered (a model event), switched the models left on the way
+  model?: string;
+  switched?: ModelSwitch[];
+}
+// ModelSwitch is a model left for another on the way to an answer, and
+// why (the router's reserve).
+export interface ModelSwitch {
+  from: string;
+  to: string;
+  reason?: string;
 }
 export interface Message {
+  // notice: not the person's words (a background task's report)
+  notice?: boolean;
   index?: number;
   role: string;
   text?: string;
   calls?: Call[];
   result?: { call_id: string; content: string; is_error?: boolean };
   attachments?: Sent[];
+  // who wrote an assistant message: the model, where it runs, the
+  // models left on the way
+  model?: string;
+  provider?: string;
+  switched?: ModelSwitch[];
+  // cost: what the call that wrote it cost, in US dollars
+  cost?: number;
 }
 // Sent is what a message took with it: an image or a PDF (its url, where
 // it is shown from when just sent), a file or folder kept where the agent

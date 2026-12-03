@@ -216,7 +216,8 @@ func quote(s string) string {
 	for _, r := range s {
 		switch {
 		case r == '"' || r == '\\':
-			b.WriteString("\\" + string(r))
+			b.WriteByte('\\')
+			b.WriteRune(r)
 		case r == ' ' || (unicode.IsGraphic(r) && !unicode.IsSpace(r)):
 			b.WriteRune(r)
 		default:

@@ -182,6 +182,79 @@ func TestMainModelRules(t *testing.T) {
 	}
 }
 
+// The model chosen for a chat answers first, the list after it as
+// reserve; one the run does not have is never reached: the list's first answers.
+func TestChosenModelGoesFirst(t *testing.T) {
+	for chosen, want := range map[string]string{
+		"":                 "openai:m,deepseek:d,ollama:q:8b",
+		"deepseek:d":       "deepseek:d,openai:m,ollama:q:8b",
+		"ollama:q:8b":      "ollama:q:8b,openai:m,deepseek:d",
+		"openai:m":         "openai:m,deepseek:d,ollama:q:8b",
+		"deepseek: d":      "deepseek:d,openai:m,ollama:q:8b",
+		"anthropic:claude": "openai:m,deepseek:d,ollama:q:8b",
+		"deepseek:D":       "openai:m,deepseek:d,ollama:q:8b",
+	} {
+		h := newHarness(t, "")
+		env(h, map[string]string{"OPENAI_API_KEY": "k", "DEEPSEEK_API_KEY": "dk"})
+		writeConfig(t, h.dir, "models: [openai:m, deepseek:d, ollama:q:8b]\n")
+		h.c.chosenModel = chosen
+		var got string
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			res, err := h.c.resolver(ctx)
+			if err != nil {
+				return err
+			}
+			list, err := h.c.runModels(ctx, res)
+			if err != nil {
+				got = "error"
+				return nil
+			}
+			names := make([]string, len(list))
+			for i, m := range list {
+				names[i] = m.String()
+			}
+			got = strings.Join(names, ",")
+			return nil
+		})
+		if got != want {
+			t.Errorf("%q: %s, want %s", chosen, got, want)
+		}
+	}
+}
+
+// A profile kept on its own models stays on them whatever the chat
+// chose: a model of the providers section is never reached.
+func TestChosenModelStaysInTheProfile(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENAI_API_KEY": "k", "DEEPSEEK_API_KEY": "dk"})
+	writeConfig(t, h.dir, "models: [openai:m, deepseek:d]\nprofiles:\n  local:\n    models: [ollama:q, ollama:r]\n")
+	for chosen, want := range map[string]string{"ollama:r": "ollama:r,ollama:q", "openai:m": "ollama:q,ollama:r", "": "ollama:q,ollama:r"} {
+		h.c.chosenModel = chosen
+		var got string
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			p := h.c.conf().Profiles["local"]
+			h.c.role = &p
+			res, err := h.c.resolver(ctx)
+			if err != nil {
+				return err
+			}
+			list, err := h.c.runModels(ctx, res)
+			if err != nil {
+				return err
+			}
+			names := make([]string, len(list))
+			for i, m := range list {
+				names[i] = m.String()
+			}
+			got = strings.Join(names, ",")
+			return nil
+		})
+		if got != want {
+			t.Errorf("%q: %s, want %s", chosen, got, want)
+		}
+	}
+}
+
 // The settings of before the list are refused, saying where they went.
 func TestOldModelSettingsSayWhereTheyWent(t *testing.T) {
 	h := newHarness(t, "", fake.Reply("ok"))

@@ -202,7 +202,8 @@ func (c *cli) inboxDir() (string, error) {
 
 // transcriber hears voice messages with the run's models that
 // transcribe, at OpenAI-compatible providers and Google's, in order: one
-// that does not answer hands over to the next. Nil without one.
+// that does not answer hands over to the next, said in the log. Nil
+// without one.
 func (c *cli) transcriber(ctx *orpheus.Context, res secrets.Resolver) (agent.Transcriber, error) {
 	var list []agent.Transcriber
 	var names []string
@@ -216,7 +217,7 @@ func (c *cli) transcriber(ctx *orpheus.Context, res secrets.Resolver) (agent.Tra
 	if len(list) == 0 {
 		return nil, nil
 	}
-	return fallback.Transcriber(list, names, fallback.Config{Reason: describe})
+	return fallback.Transcriber(list, names, fallback.Config{OnSwitch: c.switched, Reason: describe})
 }
 
 // synthesizer speaks answers with the run's models that speak, each in
@@ -234,7 +235,7 @@ func (c *cli) synthesizer(ctx *orpheus.Context, res secrets.Resolver) (agent.Syn
 	if len(list) == 0 {
 		return nil, nil
 	}
-	return fallback.Synthesizer(list, names, fallback.Config{Reason: describe})
+	return fallback.Synthesizer(list, names, fallback.Config{OnSwitch: c.switched, Reason: describe})
 }
 
 // audioModel is a model that hears or speaks: where, with which key, the

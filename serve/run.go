@@ -106,6 +106,16 @@ func ProjectOf(ctx context.Context) string {
 	return ""
 }
 
+// ModelOf is the model the person chose for a run, provider:model
+// (Request.Model, or its conversation's Labels.Model), from the context
+// its profile's New gets; "" lets the host choose.
+func ModelOf(ctx context.Context) string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		return j.model
+	}
+	return ""
+}
+
 // SourceOf is what started a run, as the host labelled it with
 // StartFrom ("trigger:mail", "telegram"); "" for a run of the API, which
 // never sets it.
@@ -132,6 +142,8 @@ type job struct {
 	source                    string     // who started it, the host's label
 	project                   string     // the project it works on
 	mode                      agent.Mode // the approvals chosen for its conversation, if any
+	model                     string     // the model chosen, provider:model; "" the host's
+	askedModel                string     // the model the request asked, kept by a new conversation
 	title                     string     // first message's title while opening
 	srv                       *Server
 

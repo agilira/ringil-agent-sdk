@@ -115,3 +115,27 @@ func TestToolSpecOmitsEmptyAnnotations(t *testing.T) {
 		t.Fatalf("unexpected encoding %s", data)
 	}
 }
+
+// 03/12: a notice is the host's, marked; the person's words are not. The
+// context the agent adds is told apart from what the person sent.
+func TestNoticeAndAdded(t *testing.T) {
+	if n := NoticeText("task", "report"); !n.Notice() || n.Text() != "report" || n.Role != RoleUser {
+		t.Errorf("notice %+v", n)
+	}
+	if UserText("hi").Notice() || (Message{Role: RoleAssistant, Parts: []Part{{Type: PartText, Source: "notice:x"}}}).Notice() {
+		t.Error("not a notice")
+	}
+	for _, c := range []struct {
+		p    Part
+		want bool
+	}{
+		{Part{Type: PartContext, Source: ContextMemory}, true},
+		{Part{Type: PartContext, Source: "host:now"}, true},
+		{Part{Type: PartContext, Source: "attached:file"}, false},
+		{Part{Type: PartText, Source: ContextMemory}, false},
+	} {
+		if c.p.Added() != c.want {
+			t.Errorf("%+v added %v", c.p, !c.want)
+		}
+	}
+}

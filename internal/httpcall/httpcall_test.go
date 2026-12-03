@@ -6,11 +6,13 @@
 package httpcall
 
 import (
+	"context"
 	stderrors "errors"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -97,5 +99,52 @@ func TestPaymentRequiredHandsOver(t *testing.T) {
 		if !stderrors.As(StatusError(resp), &e) || e.UserMsg == "" {
 			t.Errorf("%d: no message for the person", status)
 		}
+	}
+}
+
+// feed writes each line to w, wait apart, then closes it when stop is.
+func feed(w *io.PipeWriter, line string, wait time.Duration, stop <-chan struct{}) {
+	defer func() { _ = w.Close() }()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-time.After(wait):
+			if _, err := io.WriteString(w, line); err != nil {
+				return
+			}
+		}
+	}
+}
+
+// stalled reads a stream of line, wait apart, through a stall guard of
+// 60 ms for 300 ms: whether the guard cut it.
+func stalled(t *testing.T, line string) bool {
+	t.Helper()
+	r, w := io.Pipe()
+	stop := make(chan struct{})
+	go feed(w, line, 10*time.Millisecond, stop)
+	ctx, cancel := context.WithCancelCause(context.Background())
+	s := NewStallReader(r, 60*time.Millisecond, cancel)
+	defer s.Stop()
+	go func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(300 * time.Millisecond):
+		}
+		close(stop)
+	}()
+	_ = Events(s, 1<<10, func([]byte) (bool, error) { return false, nil })
+	return stderrors.Is(context.Cause(ctx), ErrStalled)
+}
+
+// A stream of keep-alive comments is silence, cut by the stall guard;
+// one of events with data is not.
+func TestStallKeepAlivesAreSilence(t *testing.T) {
+	if !stalled(t, ": keep-alive\n\n") {
+		t.Fatal("keep-alives kept a silent stream open")
+	}
+	if stalled(t, "data: {}\n\n") {
+		t.Fatal("a stream of data was cut")
 	}
 }

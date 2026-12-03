@@ -6,13 +6,16 @@
 package channel
 
 import (
+	"context"
 	stderrors "errors"
 	"testing"
 	"time"
 
 	"github.com/agilira/go-errors"
 
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
+	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
 func codeOf(err error) errors.ErrorCode {
@@ -27,7 +30,7 @@ func codeOf(err error) errors.ErrorCode {
 func comeBack(t *testing.T, b *Bridge, conv string) {
 	t.Helper()
 	for range 500 {
-		err := b.ComeBack(conv, "<check-later>look</check-later>")
+		err := b.ComeBack(conv, agent.NoticeText("check", "<check-later>look</check-later>"))
 		if err == nil {
 			return
 		}
@@ -47,7 +50,7 @@ func TestACheckComesBackToItsPrivateChat(t *testing.T) {
 	if !r.bridge.Private(conv) {
 		t.Fatal("a private chat's run is not private")
 	}
-	if err := r.bridge.ComeBack(conv, "look"); codeOf(err) != ErrBusy {
+	if err := r.bridge.ComeBack(conv, agent.NoticeText("check", "look")); codeOf(err) != ErrBusy {
 		t.Fatalf("came back into a run: %v", err)
 	}
 	r.app.say("no")
@@ -57,6 +60,11 @@ func TestACheckComesBackToItsPrivateChat(t *testing.T) {
 	comeBack(t, r.bridge, conv)
 	if got := r.app.next(t).Text; got != "the download is done" {
 		t.Fatalf("%q", got)
+	}
+	// the check is kept as the host's notice, not as words of the chat
+	// (03/12: the app's send again would have sent it as the person's)
+	if h, err := r.srv.History(context.Background(), conv, -1, 0); err != nil || !lastUser(h).Notice {
+		t.Fatalf("the check kept as %+v %v", lastUser(h), err)
 	}
 	comeBack(t, r.bridge, conv)
 	r.app.quiet(t) // nothing new: nothing sent
@@ -69,7 +77,7 @@ func TestACheckEndsWithItsConversation(t *testing.T) {
 	r := newRig(t, true, fake.Call("delete_file", `{}`))
 	r.app.say("clean up")
 	r.app.next(t) // Run runs
-	if err := r.bridge.ComeBack("test-9", "look"); codeOf(err) != ErrGone {
+	if err := r.bridge.ComeBack("test-9", agent.NoticeText("check", "look")); codeOf(err) != ErrGone {
 		t.Fatalf("a conversation never seen: %v", err)
 	}
 	conv := r.bridge.current(room)
@@ -80,7 +88,7 @@ func TestACheckEndsWithItsConversation(t *testing.T) {
 	r.app.quiet(t)
 	r.app.say("/new")
 	r.app.next(t)
-	if err := r.bridge.ComeBack(conv, "look"); codeOf(err) != ErrGone {
+	if err := r.bridge.ComeBack(conv, agent.NoticeText("check", "look")); codeOf(err) != ErrGone {
 		t.Fatalf("came back to a conversation the chat left: %v", err)
 	}
 }
@@ -136,4 +144,14 @@ func TestACheckAsksInItsChat(t *testing.T) {
 	if r.ran.Load() {
 		t.Fatal("the tool ran unasked")
 	}
+}
+
+// lastUser is h's last user message.
+func lastUser(h serve.History) serve.HistoryMessage {
+	for i := len(h.Messages) - 1; i >= 0; i-- {
+		if h.Messages[i].Role == agent.RoleUser {
+			return h.Messages[i]
+		}
+	}
+	return serve.HistoryMessage{}
 }

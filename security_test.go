@@ -76,3 +76,33 @@ func FuzzParse(f *testing.F) {
 		}
 	})
 }
+
+// Whatever a session's model label holds, one that is taken is
+// provider:model, in bounds, valid UTF-8, with no control or format
+// character (a terminal's colours, a direction override) to show.
+func FuzzLabelModel(f *testing.F) {
+	for _, s := range []string{"", "anthropic:claude-opus-5-5", "ollama:qwen3:8b", "a:\x1b[31m", "a:\u202ex", "A:x", ":x", "a:\xff"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, m string) {
+		if agent.LabelModel(m) && m != "" && !shownModel(m) {
+			t.Fatalf("took %q", m)
+		}
+	})
+}
+
+// shownModel: m is provider:model in bounds, valid UTF-8, all shown.
+func shownModel(m string) bool {
+	prov, model, ok := strings.Cut(m, ":")
+	return ok && prov != "" && len(prov) <= 64 && model != "" && utf8.RuneCountInString(model) <= 256 &&
+		utf8.ValidString(m) && strings.IndexFunc(m, unshown) < 0
+}
+
+// unshown: r is a control or format character, or not a character.
+func unshown(r rune) bool {
+	switch {
+	case r < 0x20, r == 0x7f, r >= 0x80 && r < 0xa0:
+		return true
+	}
+	return r == 0x202e || r == 0x200b || r == 0x2028 || r == 0x2029 || r == utf8.RuneError
+}

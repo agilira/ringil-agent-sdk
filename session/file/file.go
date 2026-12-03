@@ -283,7 +283,7 @@ func sessionEntry(root *os.Root, e os.DirEntry) (agent.SessionInfo, bool) {
 		return agent.SessionInfo{}, false // removed while listing
 	}
 	l := readLabels(root, id)
-	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode}, true
+	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model}, true
 }
 
 // Delete removes a session that nobody has open.
@@ -439,11 +439,14 @@ func readLabels(root *os.Root, id string) agent.Labels {
 		if !agent.LabelMode(l.Mode) { // a hand edit of the mode costs only the mode
 			l.Mode = ""
 		}
+		if !agent.LabelModel(l.Model) { // and of the model, only the model
+			l.Model = ""
+		}
 		if l.Check() != nil { // a hand edit: the rules first (the person is asked again), then the rest
 			l.Allowed = nil
 		}
 		if l.Check() != nil {
-			l.Profile, l.Project, l.Mode = "", "", ""
+			l.Profile, l.Project, l.Mode, l.Model = "", "", "", ""
 		}
 		return l
 	}

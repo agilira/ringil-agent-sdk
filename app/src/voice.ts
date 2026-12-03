@@ -14,6 +14,12 @@ export function useVoice(
   const [audio, setAudio] = useState({ transcribe: false, speech: false });
   const [recording, setRecording] = useState(false);
   const [on, setOn] = useState(false);
+  // reading is the text being read aloud, by its key: waiting for the
+  // voice, then playing; null when nothing is read
+  const [reading, setReading] = useState<{
+    key: string;
+    playing: boolean;
+  } | null>(null);
   const recorder = useRef<MediaRecorder | null>(null);
   const media = useRef<MediaStream | null>(null);
   const playback = useRef<HTMLAudioElement | null>(null);
@@ -30,6 +36,7 @@ export function useVoice(
     speakAbort.current = null;
     playback.current?.pause();
     playback.current = null;
+    setReading(null);
   }
   useEffect(() => {
     api<typeof audio>("/v1/audio")
@@ -46,14 +53,17 @@ export function useVoice(
     conversing.current = false;
     setOn(false);
   }
-  async function speak(value: string) {
+  // speak reads value aloud; true once it was read to the end, false
+  // when it was stopped or failed.
+  async function speak(value: string, key = ""): Promise<boolean> {
     stopPlayback();
     const seq = speakSeq.current;
     const abort = new AbortController();
     speakAbort.current = abort;
+    setReading({ key, playing: false });
     try {
       for (const part of speechParts(value, 4096)) {
-        if (speakSeq.current !== seq) return;
+        if (speakSeq.current !== seq) return false;
         const r = await response("/v1/audio/speech", {
           method: "POST",
           signal: abort.signal,
@@ -62,7 +72,7 @@ export function useVoice(
         });
         const url = URL.createObjectURL(await r.blob());
         try {
-          if (speakSeq.current !== seq) return;
+          if (speakSeq.current !== seq) return false;
           await new Promise<void>((resolve, reject) => {
             const a = new Audio(url);
             playback.current = a;
@@ -79,14 +89,23 @@ export function useVoice(
               abort.signal.removeEventListener("abort", onAbort);
               reject(new Error(t("error")));
             };
-            a.play().catch(reject);
+            a.play()
+              .then(() => {
+                if (speakSeq.current === seq)
+                  setReading({ key, playing: true });
+              })
+              .catch(reject);
           });
         } finally {
           URL.revokeObjectURL(url);
         }
       }
+      return speakSeq.current === seq;
     } catch (e) {
       if (!abort.signal.aborted) stopConversing(e);
+      return false;
+    } finally {
+      if (speakSeq.current === seq) setReading(null);
     }
   }
   async function listen() {
@@ -132,7 +151,12 @@ export function useVoice(
     audio,
     recording,
     on,
-    speak,
+    reading,
+    // read reads value aloud under key, or stops it if it is being read.
+    // key names it for its button: the answer's own text, which stays
+    // the same when the conversation is loaded again.
+    read: (value: string, key: string) =>
+      reading?.key === key ? stopPlayback() : void speak(value, key),
     // toggleRecording starts or stops the microphone.
     toggleRecording: () =>
       recording ? recorder.current?.stop() : void listen(),
@@ -149,7 +173,9 @@ export function useVoice(
     },
     // afterReply reads a reply aloud and listens again, in voice mode.
     afterReply: async (text?: string) => {
-      if (conversing.current && text) await speak(text);
+      // a reply stopped by another read is not followed by listening:
+      // it would cut that read off
+      if (conversing.current && text && !(await speak(text))) return;
       if (conversing.current) void listen();
     },
   };

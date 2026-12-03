@@ -80,8 +80,8 @@ func checkLater(t *testing.T, crew *Crew) {
 	if !ok || f.Task != 1 || !strings.Contains(f.Report, "background report") || crew.Pending() != 0 {
 		t.Fatalf("next %+v %v", f, ok)
 	}
-	if text := Notice(f).Text(); !strings.Contains(text, "not a message from the user") {
-		t.Fatalf("notice %q", text)
+	if n := Notice(f); !strings.Contains(n.Text(), "not a message from the user") || !n.Notice() {
+		t.Fatalf("notice %+v", n)
 	}
 	if _, ok := crew.Next(bg); ok {
 		t.Fatal("Next with nothing pending")

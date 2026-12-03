@@ -65,13 +65,14 @@ type SessionInfo struct {
 	ID      string
 	Updated time.Time
 	Size    int64
-	// Title, Pinned, Profile, Project and Mode are the session's Labels, set by the host
-	// (LabelStore): zero when none were.
+	// Title, Pinned, Profile, Project, Mode and Model are the session's
+	// Labels, set by the host (LabelStore): zero when none were.
 	Title   string
 	Pinned  bool
 	Profile string
 	Project string
 	Mode    Mode
+	Model   string
 }
 
 // Labels are what a host keeps of a session beside its history, for a
@@ -97,6 +98,10 @@ type Labels struct {
 	// (Manual) or accept-edits (Auto). Never bypass: a label cannot turn
 	// the approvals off.
 	Mode Mode `json:"mode,omitempty"`
+	// Model is the model the person chose for this session's answers, as
+	// provider:model (the host's names): "" lets the host choose (its
+	// router). The host decides what it does with a model it does not have.
+	Model string `json:"model,omitempty"`
 }
 
 // Bounds of Labels.Allowed: at most MaxAllowedRules rules of MaxAllowedRule
@@ -110,7 +115,7 @@ const (
 
 // IsZero: no label at all (a store keeps no file for it).
 func (l Labels) IsZero() bool {
-	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.Mode == ""
+	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.Mode == "" && l.Model == ""
 }
 
 // Check validates labels as a store keeps them.
@@ -124,6 +129,9 @@ func (l Labels) Check() error {
 	if !LabelMode(l.Mode) {
 		return inputError("a session's mode is default, accept-edits or none")
 	}
+	if !LabelModel(l.Model) {
+		return inputError("a session's model is provider:model (a provider of 1-64 a-z, 0-9, _ -, a model of 1-256 printable characters) or none")
+	}
 	return checkAllowed(l.Allowed)
 }
 
@@ -136,6 +144,10 @@ func LabelMode(m Mode) bool {
 	}
 	return false
 }
+
+// LabelModel: m may be a session's Model ("" the host's choice, else
+// provider:model).
+func LabelModel(m string) bool { return utf8.ValidString(m) && validModel.MatchString(m) }
 
 func checkAllowed(allowed map[string][]string) error {
 	if len(allowed) > MaxAllowedAskers {
@@ -172,7 +184,10 @@ func allowedBytes(asker string, rules []string) (int, error) {
 var (
 	validProfile = regexp.MustCompile(`^[A-Za-z0-9_-]{0,64}$`)
 	validProject = regexp.MustCompile(`^([A-Za-z0-9][A-Za-z0-9._-]{0,79})?$`)
-	validAsker   = regexp.MustCompile(`^[A-Za-z0-9 _.-]{0,64}$`)
+	// a model: shown characters (no control, format, line or paragraph
+	// separator), no space at its ends
+	validModel = regexp.MustCompile(`^([a-z0-9][a-z0-9_-]{0,63}:[^\p{C}\p{Zl}\p{Zp}\s]([^\p{C}\p{Zl}\p{Zp}]{0,254}[^\p{C}\p{Zl}\p{Zp}\s])?)?$`)
+	validAsker = regexp.MustCompile(`^[A-Za-z0-9 _.-]{0,64}$`)
 )
 
 // LabelStore is a Store that keeps Labels for each session, beside its
@@ -310,14 +325,22 @@ func checkMessage(msg Message, open, seen map[string]bool) error {
 // checkAnswered: who answered is an assistant message's, text of bounded
 // length without controls (the app and the terminal show it).
 func checkAnswered(msg Message) error {
-	if msg.Model == "" && msg.Provider == "" && len(msg.Switched) == 0 {
+	if !answered(msg) {
 		return nil
 	}
-	if msg.Role != RoleAssistant || !shownName(msg.Model, maxModelName) || !shownName(msg.Provider, maxModelName) || !goodSwitches(msg.Switched) {
+	if msg.Role != RoleAssistant || !shownName(msg.Model, maxModelName) || !shownName(msg.Provider, maxModelName) || !goodSwitches(msg.Switched) || !goodCost(msg.Cost) {
 		return errors.New(ErrSessionCorrupt, "who answered is malformed")
 	}
 	return nil
 }
+
+// answered: msg says who answered, or what it cost.
+func answered(msg Message) bool {
+	return msg.Model != "" || msg.Provider != "" || len(msg.Switched) > 0 || msg.Cost != 0
+}
+
+// goodCost: a cost of 0 to maxCost US dollars, a number.
+func goodCost(v float64) bool { return v >= 0 && v <= maxCost }
 
 func goodSwitches(list []ModelSwitch) bool {
 	if len(list) > maxSwitches {

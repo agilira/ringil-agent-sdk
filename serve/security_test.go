@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
+
+	agent "github.com/agilira/ringil-agent-sdk"
 )
 
 func FuzzServeHTTP(f *testing.F) {
@@ -172,5 +174,31 @@ func TestSecurityServeRefusesNonLoopbackListener(t *testing.T) {
 		if err := s.Serve(t.Context(), ln); !errors.HasCode(err, ErrConfig) || ln.accepted {
 			t.Errorf("addr %v: err=%v accepted=%v", addr, err, ln.accepted)
 		}
+	}
+}
+
+// What is sent again is the person's last message as they sent it: what
+// they attached kept, the context the agent added dropped; never an
+// earlier message, never a notice (a task's report), never another than
+// the page showed.
+func TestLastSentIsThePersons(t *testing.T) {
+	memory := agent.Part{Type: agent.PartContext, Source: agent.ContextMemory, Text: "old memory"}
+	file := agent.Part{Type: agent.PartContext, Source: attachedFile, Text: "/x/report.pdf"}
+	got, err := lastSent([]agent.Message{{Role: agent.RoleUser, Parts: []agent.Part{memory, {Type: agent.PartText, Text: "hi"}, file}}}, 0)
+	if err != nil || got.Text() != "hi" || len(got.Parts) != 2 || got.Parts[1].Source != attachedFile {
+		t.Errorf("sent again %+v %v", got, err)
+	}
+	refused := map[string][]agent.Message{
+		"context alone":   {agent.UserText("hi"), {Role: agent.RoleUser, Parts: []agent.Part{memory}}},
+		"a notice":        {agent.UserText("hi"), agent.AssistantText("ok"), agent.NoticeText("task", "<task-report>")},
+		"no user message": {agent.AssistantText("ok")},
+	}
+	for name, msgs := range refused {
+		if got, err := lastSent(msgs, len(msgs)-1); err == nil {
+			t.Errorf("%s: sent %+v", name, got)
+		}
+	}
+	if _, err := lastSent([]agent.Message{agent.UserText("hi"), agent.AssistantText("ok"), agent.UserText("later")}, 0); err == nil {
+		t.Error("an earlier message sent in place of the last")
 	}
 }

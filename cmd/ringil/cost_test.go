@@ -11,6 +11,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agilira/orpheus"
 
@@ -232,4 +233,30 @@ func TestReadsImages(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+// A model in the cloud has a minute of silence before the router leaves
+// it; one on this machine or network keeps the provider's own wait.
+func TestStallFor(t *testing.T) {
+	for base, want := range map[string]time.Duration{
+		"": cloudStall, // the provider's own address
+		"https://bedrock-mantle.eu-north-1.api.aws/v1": cloudStall,
+		"https://api.openai.com/v1":                    cloudStall,
+		"https://8.8.8.8/v1":                           cloudStall,
+		"https://ollama.example.com/v1":                cloudStall,
+		"http://localhost:11434/v1":                    0,
+		"http://127.0.0.1:8080/v1":                     0,
+		"http://[::1]:8080/v1":                         0,
+		"http://192.168.1.20:11434/v1":                 0,
+		"http://10.0.0.5/v1":                           0,
+		"http://ollama:11434/v1":                       0,
+		"http://gpu.lan:8000/v1":                       0,
+		"http://box.local/v1":                          0,
+		"http://llm.internal/v1":                       0,
+		"http://LOCALHOST./v1":                         0,
+	} {
+		if got := stallFor(base); got != want {
+			t.Errorf("%q: %v, want %v", base, got, want)
+		}
+	}
 }

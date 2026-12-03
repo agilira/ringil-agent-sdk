@@ -36,9 +36,12 @@ type ConversationInfo struct {
 	Profile string `json:"profile,omitzero"`
 	// Mode is the person's choice of approvals for it (Labels.Mode): ""
 	// the host's own.
-	Mode    agent.Mode `json:"mode,omitzero"`
-	Updated time.Time  `json:"updated"`
-	Size    int64      `json:"size"`
+	Mode agent.Mode `json:"mode,omitzero"`
+	// Model is the model the person chose for it, provider:model
+	// (Labels.Model): "" the host's choice (its list's first).
+	Model   string    `json:"model,omitzero"`
+	Updated time.Time `json:"updated"`
+	Size    int64     `json:"size"`
 	// Running: a run of it is going; its messages are read from its events
 	// until it ends.
 	Running bool `json:"running,omitzero"`
@@ -75,12 +78,13 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Updated: i.Updated, Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Updated: i.Updated, Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
 		c.Project = cmp.Or(c.Project, j.project)
 		c.Mode = cmp.Or(c.Mode, j.mode)
+		c.Model = cmp.Or(c.Model, j.model)
 	}
 	return c
 }
@@ -92,7 +96,7 @@ func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	for _, j := range s.runs {
 		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
 			seen[strings.ToLower(j.conversation)] = true
-			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Updated: j.started, Running: true})
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Updated: j.started, Running: true})
 		}
 	}
 	return out
@@ -122,6 +126,11 @@ type HistoryMessage struct {
 	Model    string              `json:"model,omitzero"`
 	Provider string              `json:"provider,omitzero"`
 	Switched []agent.ModelSwitch `json:"switched,omitzero"`
+	// Cost is what the call that wrote it cost, in US dollars.
+	Cost float64 `json:"cost,omitzero"`
+	// Notice marks a user message that is not the person's: a background
+	// task's report, a check (agent.NoticeText).
+	Notice bool `json:"notice,omitzero"`
 }
 
 // HistoryResult is a tool's result in the history.
@@ -181,6 +190,59 @@ func (s *Server) storedHistory(ctx context.Context, id string, from, limit int) 
 	return out, nil
 }
 
+// LastInput is the person's last message in conversation, at index (the
+// one the page shows, so that one changed since is not sent in its place),
+// as they sent it: without the context the agent added to it, which a run
+// adds afresh. Sent again, it tries that turn once more; the history keeps
+// the first try, so the model knows what it already did.
+func (s *Server) LastInput(ctx context.Context, id string, index int) (agent.Message, error) {
+	if id == "" {
+		return agent.Message{}, fail(ErrInput, "again needs the conversation")
+	}
+	if err := s.checkConversation(id); err != nil {
+		return agent.Message{}, err
+	}
+	release, err := s.hold(id, holdRead)
+	if err != nil {
+		return agent.Message{}, err
+	}
+	defer release()
+	if !s.exists(ctx, id) { // Open would create it
+		return agent.Message{}, fail(ErrNotFound, "no conversation "+id)
+	}
+	sess, err := s.cfg.Store.Open(ctx, id)
+	if err != nil {
+		return agent.Message{}, err
+	}
+	defer func() { _ = sess.Close() }()
+	return lastSent(sess.Messages(), index)
+}
+
+// lastSent is msgs' last user message, at index, without the context
+// added to it; never an earlier one, nor a notice (not the person's).
+func lastSent(msgs []agent.Message, index int) (agent.Message, error) {
+	last := -1
+	for i := len(msgs) - 1; i >= 0 && last < 0; i-- {
+		if msgs[i].Role == agent.RoleUser {
+			last = i
+		}
+	}
+	switch {
+	case last < 0:
+		return agent.Message{}, fail(ErrInput, "the conversation has no message to send again")
+	case last != index:
+		return agent.Message{}, fail(ErrBusy, "the conversation changed: its last message is another")
+	case msgs[last].Notice():
+		return agent.Message{}, fail(ErrInput, "the last message is a notice, not one the person sent")
+	}
+	msg := msgs[last].Clone()
+	msg.Parts = slices.DeleteFunc(msg.Parts, agent.Part.Added)
+	if len(msg.Parts) == 0 {
+		return agent.Message{}, fail(ErrInput, "the last message has nothing to send again")
+	}
+	return msg, nil
+}
+
 func (s *Server) runningJob(conversation string) *job {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -228,7 +290,7 @@ func page(total, from, limit int) (int, int) {
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
 	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts),
-		Model: m.Model, Provider: m.Provider, Switched: m.Switched}
+		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Cost: m.Cost, Notice: m.Notice()}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
 	}
@@ -287,9 +349,13 @@ type ConversationChange struct {
 	// Mode sets how much its runs do without asking (Labels.Mode), ""
 	// the host's own; a run going takes it from its next call.
 	Mode *agent.Mode `json:"mode,omitempty"`
+	// Model sets the model its runs answer with, provider:model
+	// (Labels.Model), "" the host's choice; a run going keeps its own.
+	Model *string `json:"model,omitempty"`
 }
 
-// ChangeConversation changes a conversation's title, pin, project or mode.
+// ChangeConversation changes a conversation's title, pin, project, mode or
+// model.
 func (s *Server) ChangeConversation(ctx context.Context, id string, c ConversationChange) error {
 	if err := agent.ValidateSessionID(id); err != nil {
 		return err
@@ -320,14 +386,21 @@ func (s *Server) ChangeConversation(ctx context.Context, id string, c Conversati
 // check: c changes something, and its project is a name.
 func (c ConversationChange) check() error {
 	switch {
-	case c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil:
-		return fail(ErrInput, "nothing to change: give a title, pinned, project or mode")
+	case c.empty():
+		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode or model")
 	case c.Mode != nil && !agent.LabelMode(*c.Mode):
 		return fail(ErrInput, "bad mode: default, accept-edits or none")
+	case c.Model != nil && !agent.LabelModel(*c.Model):
+		return fail(ErrInput, "bad model: provider:model or none")
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
 		return fail(ErrInput, "bad project name")
 	}
 	return nil
+}
+
+// empty: c changes nothing.
+func (c ConversationChange) empty() bool {
+	return c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil && c.Model == nil
 }
 
 // apply makes the change on l.
@@ -343,6 +416,9 @@ func (c ConversationChange) apply(l *agent.Labels) {
 	}
 	if c.Mode != nil {
 		l.Mode = *c.Mode
+	}
+	if c.Model != nil {
+		l.Model = *c.Model
 	}
 }
 
@@ -394,7 +470,7 @@ func (s *Server) exists(ctx context.Context, id string) bool {
 // the user wrote, or what they attached. A new one starts with no answer
 // kept (Allowed): labels a conversation of the same id left are not its.
 // Only that is worth failing the run for.
-func (s *Server) labelRun(ctx context.Context, id, profile, project string, mode agent.Mode, conv agent.Conversation, input agent.Message) error {
+func (s *Server) labelRun(ctx context.Context, id string, j *job, conv agent.Conversation, input agent.Message) error {
 	ls, ok := s.cfg.Store.(agent.LabelStore)
 	if !ok || id == "" {
 		return nil
@@ -404,7 +480,7 @@ func (s *Server) labelRun(ctx context.Context, id, profile, project string, mode
 	if fresh {
 		title = firstTitle(input)
 	}
-	err := ls.Label(ctx, id, func(l *agent.Labels) { runLabels(l, fresh, title, profile, project, mode) })
+	err := ls.Label(ctx, id, func(l *agent.Labels) { runLabels(l, fresh, title, j) })
 	if err != nil && fresh {
 		return fail(ErrInput, "cannot start the conversation's labels: "+userMessage(err))
 	}
@@ -412,12 +488,13 @@ func (s *Server) labelRun(ctx context.Context, id, profile, project string, mode
 }
 
 // runLabels marks l for a run: its agent, the project asked if any; a
-// new conversation's title and mode, and no answer kept from before. A
-// conversation going on changes its mode with ChangeConversation only.
-func runLabels(l *agent.Labels, fresh bool, title, profile, project string, mode agent.Mode) {
-	l.Profile = profile
-	if project != "" {
-		l.Project = project
+// new conversation's title, mode and model, and no answer kept from
+// before. A conversation going on changes its mode and model with
+// ChangeConversation only.
+func runLabels(l *agent.Labels, fresh bool, title string, j *job) {
+	l.Profile = j.profile
+	if j.project != "" {
+		l.Project = j.project
 	}
 	if l.Title == "" {
 		l.Title = title
@@ -425,7 +502,7 @@ func runLabels(l *agent.Labels, fresh bool, title, profile, project string, mode
 	if fresh {
 		// labels a conversation of the same id left are not its; its mode
 		// is the one asked with its first message, else the host's
-		l.Allowed, l.Mode = nil, mode
+		l.Allowed, l.Mode, l.Model = nil, j.mode, j.askedModel
 	}
 }
 
@@ -482,6 +559,17 @@ func (s *Server) conversationProject(ctx context.Context, conversation string) (
 	}
 	l, err := ls.Labels(ctx, conversation)
 	return l.Project, err
+}
+
+// modelOf is the model of a run: the one asked, else its conversation's
+// (none for a store without labels).
+func (s *Server) modelOf(ctx context.Context, conversation, asked string) (string, error) {
+	ls, ok := s.cfg.Store.(agent.LabelStore)
+	if asked != "" || conversation == "" || !ok {
+		return asked, nil
+	}
+	l, err := ls.Labels(ctx, conversation)
+	return l.Model, err
 }
 
 // firstTitle is a new conversation's title from its first message.

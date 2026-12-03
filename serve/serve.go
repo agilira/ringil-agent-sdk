@@ -359,7 +359,12 @@ type Request struct {
 	// (Labels.Mode: default or accept-edits), kept with it before the run's
 	// first call; a conversation going on keeps its own (change it with
 	// ChangeConversation).
-	Mode  agent.Mode
+	Mode agent.Mode
+	// Model is the model the run answers with, provider:model (the host's
+	// names, ModelOf); "" the conversation's choice, else the host's. A new
+	// conversation keeps it (Labels.Model); one going on changes it with
+	// ChangeConversation.
+	Model string
 	Input agent.Message
 }
 
@@ -389,8 +394,13 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	if err != nil {
 		return Snapshot{}, err
 	}
+	model, err := s.modelOf(context.Background(), conversation, r.Model)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	j := newJob(rand.Text()[:20], p.Name, conversation, s)
-	j.source, j.project, j.mode, j.title = source, project, r.Mode, firstTitle(input)
+	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, firstTitle(input)
+	j.askedModel = r.Model
 	// The run's context exists before Start returns: a Cancel right away
 	// reaches it.
 	ctx, cancel := context.WithCancel(context.WithValue(s.ctx, jobKey{}, j))
@@ -412,9 +422,18 @@ func (s *Server) checkRequest(r Request) error {
 		return fail(ErrInput, "bad mode: default, accept-edits or none")
 	case r.Mode != "" && r.Conversation == "":
 		return fail(ErrInput, "a mode is kept with a conversation: give one")
-	case r.Conversation != "" && s.cfg.Store == nil:
+	case !agent.LabelModel(r.Model):
+		return fail(ErrInput, "bad model: provider:model or none")
+	}
+	return s.checkConversation(r.Conversation)
+}
+
+// checkConversation: a conversation named can be kept here.
+func (s *Server) checkConversation(id string) error {
+	switch {
+	case id != "" && s.cfg.Store == nil:
 		return fail(ErrInput, "this server keeps no conversations")
-	case r.Conversation != "" && agent.ValidateSessionID(r.Conversation) != nil:
+	case id != "" && agent.ValidateSessionID(id) != nil:
 		return fail(ErrInput, "bad conversation ID")
 	}
 	return nil
@@ -558,7 +577,7 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		return err
 	}
 	defer closeConv()
-	if err := s.labelRun(ctx, j.conversation, p.Name, j.project, j.mode, conv, input); err != nil {
+	if err := s.labelRun(ctx, j.conversation, j, conv, input); err != nil {
 		return err
 	}
 	j.setHistory(conv.Messages(), input)

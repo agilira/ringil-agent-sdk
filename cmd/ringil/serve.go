@@ -400,6 +400,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 			r.events = slices.Concat(r.events, []agent.Observer{c.metrics.Observer(name)})
 		}
 		r.runConversation, r.project = serve.ConversationOf(run), serve.ProjectOf(run)
+		r.chosenModel = serve.ModelOf(run)
 		r.handDepth = handDepthOf(serve.SourceOf(run))
 		if err := r.checkRunProject(); err != nil {
 			return serve.Instance{}, err

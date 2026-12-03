@@ -11,6 +11,50 @@ const call = (id: string, name: string, input: unknown) => ({
 });
 
 describe("turns", () => {
+  it("says who answered, and every reserve on the way", () => {
+    const m: Message[] = [
+      { role: "user", text: "ciao" },
+      {
+        role: "assistant",
+        calls: [call("a", "read_file", { path: "x" })],
+        model: "gpt-x",
+        provider: "openai",
+      },
+      { role: "tool", result: { call_id: "a", content: "ok" } },
+      {
+        role: "assistant",
+        text: "Ciao.",
+        model: "claude-x",
+        provider: "anthropic",
+        switched: [
+          { from: "openai:gpt-x", to: "anthropic:claude-x", reason: "429" },
+        ],
+      },
+      { role: "user", text: "senza" },
+      { role: "assistant", text: "Ok." },
+    ];
+    const [one, two] = turns(m);
+    expect(one.by).toEqual({
+      model: "claude-x",
+      provider: "anthropic",
+      switched: [
+        { from: "openai:gpt-x", to: "anthropic:claude-x", reason: "429" },
+      ],
+    });
+    expect(two.by).toBeUndefined();
+  });
+  it("adds up what each answer of a turn cost, as it kept it", () => {
+    const [one, two] = turns([
+      { role: "user", text: "leggi" },
+      { role: "assistant", calls: [call("a", "read_file", {})], cost: 0.01 },
+      { role: "tool", result: { call_id: "a", content: "ok" } },
+      { role: "assistant", text: "Fatto.", cost: 0.0037 },
+      { role: "user", text: "gratis" },
+      { role: "assistant", text: "Ok." },
+    ]);
+    expect(one.cost).toBeCloseTo(0.0137);
+    expect(two.cost).toBeUndefined();
+  });
   it("groups a question, the steps on the way and the answer", () => {
     const m: Message[] = [
       { role: "user", text: "fammi un file" },
@@ -146,3 +190,4 @@ describe("waitLabel", () => {
     expect(waitLabel(5, "", t as never)?.who).toBe("Waiting for the model");
   });
 });
+

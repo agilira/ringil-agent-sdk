@@ -820,6 +820,7 @@ func (r *run) keep(ctx context.Context, resp *Response) (*Response, error) {
 	msg := resp.Message.Clone()
 	msg.Role = RoleAssistant
 	msg.Model, msg.Provider, msg.Switched = answeredBy(resp, r.cfg.Provider)
+	msg.Cost = min(validCost(resp.Usage.Cost), maxCost)
 	r.uniqueIDs(msg.Calls)
 	// Recorded before any tool runs: after a crash the record shows what
 	// was about to be done.

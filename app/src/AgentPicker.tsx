@@ -1,11 +1,16 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "./i18n";
 import { agentTitle } from "./state";
-import type { Profile } from "./types";
-import { CheckIcon, ChevronDownIcon } from "./icons";
+import type { Profile, Provider } from "./types";
+import { CheckIcon, ChevronDownIcon, ProviderLogo } from "./icons";
 
-// Choice is one entry of a picker's menu.
-export type Choice = { value: string; title: string; description?: string };
+// Choice is one entry of a picker's menu, with an icon before its title.
+export type Choice = {
+  value: string;
+  title: string;
+  description?: string;
+  icon?: ReactNode;
+};
 
 // Picker is a choice under the message being written: a button with the
 // current one that opens the list (an optional heading, then title,
@@ -115,6 +120,7 @@ export function Picker({
                 shut();
               }}
             >
+              {c.icon}
               <span className="picker-text">
                 <span className="picker-title">{c.title}</span>
                 {c.description && (
@@ -204,4 +210,63 @@ export function ModePicker({
       onChange={onChange}
     />
   );
+}
+
+// ModelPicker is the model that answers the chat: the one the person
+// chose, else the first of the list (the router's, which still sends
+// what it cannot do, audio or images, to the models that can). A
+// row for each model that writes text, with its provider's logo.
+// models are provider:model, in order.
+export function ModelPicker({
+  models,
+  providers,
+  value,
+  onChange,
+}: {
+  models: string[];
+  providers: Provider[];
+  value: string;
+  onChange: (model: string) => void;
+}) {
+  const { t } = useI18n();
+  if (models.length === 0) return null;
+  const titleOf = (m: string) => {
+    const { model, title } = modelNamed(m, providers);
+    return title || model;
+  };
+  const shown = models.includes(value) ? value : models[0];
+  const choices: Choice[] = models.map((m) => {
+    const p = providers.find(
+      (x) => x.name === modelNamed(m, providers).provider,
+    );
+    return {
+      value: m,
+      title: titleOf(m),
+      icon: <ProviderLogo name={p?.native ? p.name : undefined} size={16} />,
+    };
+  });
+  return (
+    <Picker
+      className="model-picker"
+      label={titleOf(shown)}
+      name={`${t("model")}: ${titleOf(shown)}`}
+      menuLabel={t("model")}
+      heading={t("model")}
+      choices={choices}
+      value={shown}
+      onChange={onChange}
+    />
+  );
+}
+
+// modelNamed splits provider:model and finds the title the provider's
+// list gives it.
+export function modelNamed(ref: string, providers: Provider[]) {
+  const at = ref.indexOf(":");
+  const provider = at < 0 ? "" : ref.slice(0, at);
+  const model = at < 0 ? ref : ref.slice(at + 1);
+  const title = providers
+    .find((p) => p.name === provider)
+    ?.models.find((m) => m.id === model)?.title;
+  return { provider, model, title };
 }

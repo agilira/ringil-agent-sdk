@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,6 +50,7 @@ func SystemText(text string) Message {
 const (
 	ContextMemory = "memory"
 	contextHost   = "host:"
+	noticeSource  = "notice:"
 )
 
 // PartType identifies the kind of content a [Part] carries.
@@ -103,7 +105,7 @@ type Part struct {
 	MIME string `json:"mime,omitempty"`
 	Data []byte `json:"data,omitempty"`
 	// Signature and Redacted are a reasoning part's; Source a reasoning
-	// part's or a context part's.
+	// part's, a context part's, or a notice's text (NoticeText).
 	Signature string `json:"signature,omitempty"`
 	Redacted  bool   `json:"redacted,omitempty"`
 	Source    string `json:"source,omitempty"`
@@ -270,6 +272,10 @@ type Message struct {
 	Model    string        `json:"model,omitempty"`
 	Provider string        `json:"provider,omitempty"`
 	Switched []ModelSwitch `json:"switched,omitempty"`
+	// Cost is what the call that wrote an assistant message cost, in US
+	// dollars (its Usage.Cost), kept with it: what an answer cost stays
+	// known when the prices or the providers change.
+	Cost float64 `json:"cost,omitempty"`
 }
 
 // ModelSwitch is a model left for another during one call: From did not
@@ -286,7 +292,29 @@ const (
 	maxModelName = 256
 	maxSwitches  = 16
 	maxReason    = 512
+	maxCost      = 1e6 // a message's cost, in US dollars
 )
+
+// Added says whether p is context the agent added to an input: a memory
+// recalled, a host's block. A run adds them afresh to what it is sent.
+func (p Part) Added() bool {
+	return p.Type == PartContext && (p.Source == ContextMemory || strings.HasPrefix(p.Source, contextHost))
+}
+
+// NoticeText returns a user message that is not the person's words but
+// the host's, for the model to act on: a background task's report, a check
+// set for later. kind says which ("task", "check"); the model reads text
+// as any user text.
+func NoticeText(kind, text string) Message {
+	return Message{Role: RoleUser, Parts: []Part{{Type: PartText, Text: text, Source: noticeSource + kind}}}
+}
+
+// Notice says whether m is a notice (NoticeText), not the person's words.
+func (m Message) Notice() bool {
+	return m.Role == RoleUser && slices.ContainsFunc(m.Parts, func(p Part) bool {
+		return p.Type == PartText && strings.HasPrefix(p.Source, noticeSource)
+	})
+}
 
 // UserText returns a user message holding text.
 func UserText(text string) Message {

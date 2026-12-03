@@ -237,9 +237,35 @@ func (c *cli) runModels(ctx *orpheus.Context, res secrets.Resolver) ([]modelRef,
 		if len(list) == 0 {
 			return nil, errors.New(ErrUsage, "none of the profile's models writes text: give it one, or caps: [text] to one of them")
 		}
-		return list, nil
+		return chosenFirst(list, c.chosenModel), nil
 	}
-	return c.mainModels(ctx, res)
+	list, err := c.mainModels(ctx, res)
+	if err != nil {
+		return nil, err
+	}
+	return chosenFirst(list, c.chosenModel), nil
+}
+
+// chosenFirst puts the model chosen for the chat (provider:model) first,
+// the others after it as reserve. Only one of list is taken: a chat never
+// reaches a model its agent does not have (a profile kept on its own
+// models stays on them). One that is not there (the chat moved to
+// another agent, the model taken off the list) leaves list as it is,
+// its first answers: the chat goes on, and the line under the answer says who
+// answered. "" keeps list as it is.
+func chosenFirst(list []modelRef, chosen string) []modelRef {
+	want, err := parseModel(chosen)
+	if chosen == "" || err != nil {
+		return list
+	}
+	at := slices.IndexFunc(list, func(m modelRef) bool { return m == want })
+	if at < 0 {
+		return list
+	}
+	out := make([]modelRef, 0, len(list))
+	out = append(out, list[at])
+	out = append(out, list[:at]...)
+	return append(out, list[at+1:]...)
 }
 
 // mainModels is the main role's list of models that write text.

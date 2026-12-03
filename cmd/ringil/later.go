@@ -97,7 +97,7 @@ func (c *cli) comeBack(ch later.Check) bool {
 	if b == nil {
 		return false
 	}
-	err := b.ComeBack(ch.Conversation, later.Notice(ch).Text())
+	err := b.ComeBack(ch.Conversation, later.Notice(ch))
 	var e *errors.Error
 	if err == nil || (stderrors.As(err, &e) && e.Code == channel.ErrBusy) {
 		return err == nil

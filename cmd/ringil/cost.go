@@ -9,11 +9,13 @@ import (
 	"context"
 	"maps"
 	"math"
+	"net"
 	"net/url"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus"
@@ -129,6 +131,52 @@ func (c *cli) priced(ctx context.Context, p agent.Provider, ep endpoint, model s
 func local(base string) bool {
 	u, err := url.Parse(base)
 	return err == nil && (u.Hostname() == "localhost" || loopback(u.Hostname()))
+}
+
+// cloudStall is how long a model in the cloud may stay silent (no text,
+// no call, no thinking: keep-alives do not count) before its call is cut
+// and the router hands over to the next model (03/12: Bedrock kept a run
+// waiting with keep-alives, and nothing came). A model on this machine
+// or this network keeps the provider's own wait (5 minutes): a large
+// prompt on a CPU may take that long before its first word.
+const cloudStall = time.Minute
+
+// stallFor is the silence a model at base may keep: 0 (the provider's
+// own) on the premises, cloudStall elsewhere.
+func stallFor(base string) time.Duration {
+	if onPremises(base) {
+		return 0
+	}
+	return cloudStall
+}
+
+// onPremises says whether base is on this machine or this network: a
+// loopback, private or link-local address, a name of the local network
+// (.local, .lan, .internal, .home.arpa, localhost) or one without a dot
+// (a container's service). "" is a provider's own address, in the cloud.
+func onPremises(base string) bool {
+	u, err := url.Parse(base)
+	if err != nil || base == "" {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+	}
+	return localName(host)
+}
+
+// localName: host is a name of the local network, or one without a dot.
+func localName(host string) bool {
+	if host == "" {
+		return false
+	}
+	if !strings.Contains(host, ".") {
+		return true
+	}
+	return slices.ContainsFunc([]string{".local", ".lan", ".internal", ".home.arpa", ".localhost"}, func(suffix string) bool {
+		return strings.HasSuffix(host, suffix)
+	})
 }
 
 // readsPDF: the API takes PDFs as files in Chat Completions (OpenAI's,

@@ -214,6 +214,9 @@ type chat struct {
 	run    string
 	cancel context.CancelFunc // stops the preparing
 	open   []*ask             // oldest first
+	// notice is the run's input when the host starts it (a check come
+	// back): not words of the chat, nil for those
+	notice *agent.Message
 }
 
 // NewBridge checks cfg and returns a Bridge.
@@ -555,7 +558,15 @@ func (b *Bridge) converse(ctx, prep context.Context, chatID, text string, files 
 // launch builds the message and starts its run; without a run, the chat
 // is free again and reply says why.
 func (b *Bridge) launch(ctx, prep context.Context, chatID, text string, files []File) (run, reply string) {
-	msg, problem := b.message(prep, chatID, text, files)
+	b.mu.Lock()
+	notice := b.chats[chatID].notice
+	b.mu.Unlock()
+	msg, problem := agent.Message{}, ""
+	if notice != nil {
+		msg = *notice
+	} else {
+		msg, problem = b.message(prep, chatID, text, files)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	c := b.chats[chatID]

@@ -10,6 +10,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/later"
 )
 
@@ -68,12 +69,12 @@ func (b *Bridge) dropOldestBack() {
 	}
 }
 
-// ComeBack starts a run of a check come due (text, later.Notice's) in the
-// chat of conversation, as the person who set it, with the usual
+// ComeBack starts a run of a check come due (notice, later.Notice's) in
+// the chat of conversation, as the person who set it, with the usual
 // approvals. Its answer goes to the chat unless it is later.Quiet. It
 // fails with ErrBusy while the chat is in a run and with ErrGone when the
 // check should end.
-func (b *Bridge) ComeBack(conversation, text string) error {
+func (b *Bridge) ComeBack(conversation string, notice agent.Message) error {
 	b.mu.Lock()
 	ctx, at := b.running, b.backs[conversation]
 	b.mu.Unlock()
@@ -97,9 +98,9 @@ func (b *Bridge) ComeBack(conversation, text string) error {
 		return errors.New(ErrBusy, "the chat is in a run")
 	}
 	prep, cancel := context.WithCancel(ctx)
-	b.chats[at.chat] = &chat{conv: conversation, role: r, from: at.from, cancel: cancel, source: Later}
+	b.chats[at.chat] = &chat{conv: conversation, role: r, from: at.from, cancel: cancel, source: Later, notice: &notice}
 	b.wg.Add(1)
-	go b.converse(ctx, prep, at.chat, text, nil)
+	go b.converse(ctx, prep, at.chat, "", nil)
 	return nil
 }
 

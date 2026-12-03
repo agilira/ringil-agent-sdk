@@ -1,10 +1,18 @@
 import { useState, type ReactNode } from "react";
-import type { Call, Message, Sent } from "./types";
+import type { Call, Message, ModelSwitch, Provider, Sent } from "./types";
 import { SentCard } from "./Attach";
 import { useI18n, type Key } from "./i18n";
 import { Markdown } from "./ui";
 import { splitStable, useSmoothText } from "./smooth";
-import { ChevronRightIcon, CopyIcon, CheckIcon, SpeakerIcon } from "./icons";
+import {
+  ChevronRightIcon,
+  CopyIcon,
+  CheckIcon,
+  ProviderLogo,
+  RefreshIcon,
+  SpeakerIcon,
+  StopIcon,
+} from "./icons";
 
 // A step is what the agent did between the question and the answer: a
 // tool's call with its answer, or what it said on the way.
@@ -26,7 +34,15 @@ export type Turn = {
   answer?: string;
   // calls are every call of the turn, for the cards of what it added.
   calls: Call[];
+  // by is who answered: the model of its last message, where it runs,
+  // and every switch to a reserve on the way.
+  by?: By;
+  // cost is what its answers cost, in US dollars, as each kept it
+  cost?: number;
 };
+
+// By is who answered a turn.
+export type By = { model: string; provider?: string; switched: ModelSwitch[] };
 
 // turns groups a conversation's messages: each user message opens one;
 // the agent's text before its last call is a step, the text after it
@@ -48,6 +64,13 @@ export function turns(messages: Message[]): Turn[] {
       out.push(turn);
     }
     if (m.role !== "assistant") continue; // tool results go with their calls
+    if (m.cost) turn.cost = (turn.cost ?? 0) + m.cost;
+    if (m.model)
+      turn.by = {
+        model: m.model,
+        provider: m.provider,
+        switched: [...(turn.by?.switched ?? []), ...(m.switched ?? [])],
+      };
     if (m.text) {
       // a text seen before is a step: there was more after it
       if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
@@ -315,13 +338,17 @@ export function UserBubble({
   text,
   who,
   files,
+  onAgain,
 }: {
   text: string;
   // who says it, for screen readers (the eye sees the bubble)
   who: string;
   // files: the images (and documents) sent with it, above the bubble
   files?: ReactNode;
+  // onAgain sends it once more: the last message, its run over
+  onAgain?: () => void;
 }) {
+  const { t } = useI18n();
   return (
     <div className="user-turn">
       {!text && files && <p className="sr-only">{who}</p>}
@@ -332,9 +359,20 @@ export function UserBubble({
           <Markdown text={text} />
         </div>
       )}
-      {text && (
+      {(text || onAgain) && (
         <div className="turn-actions">
-          <CopyAction text={text} />
+          {onAgain && (
+            <button
+              type="button"
+              className="action"
+              aria-label={t("sendAgain")}
+              title={t("sendAgain")}
+              onClick={onAgain}
+            >
+              <RefreshIcon size={14} />
+            </button>
+          )}
+          {text && <CopyAction text={text} />}
         </div>
       )}
     </div>
@@ -381,6 +419,7 @@ export function Answer({
   who,
   live,
   onSpeak,
+  reading,
   extra,
 }: {
   text: string;
@@ -389,6 +428,9 @@ export function Answer({
   // live: still being written; copied or read aloud once it is whole
   live: boolean;
   onSpeak?: () => void;
+  // reading: the answer is being read aloud, waiting for the voice or
+  // playing; its button then stops it
+  reading?: "waiting" | "playing";
   extra?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -401,17 +443,32 @@ export function Answer({
         {!live && onSpeak && (
           <button
             type="button"
-            className="action"
-            aria-label={t("read")}
-            title={t("read")}
+            className={"action" + (reading === "waiting" ? " waiting" : "")}
+            aria-label={reading ? t("stop") : t("read")}
+            title={reading ? t("stop") : t("read")}
+            aria-pressed={!!reading}
             onClick={onSpeak}
           >
-            <SpeakerIcon size={14} />
+            {reading ? <StopIcon size={14} /> : <SpeakerIcon size={14} />}
           </button>
         )}
         {extra}
       </div>
     </div>
+  );
+}
+
+// AnsweredBy is who answered, under the answer: the provider's logo and
+// the model. A reserve that stood in is in the server's log.
+export function AnsweredBy({ by, listed }: { by: By; listed?: Provider }) {
+  // the logo of a provider listed is a native's own; one no longer
+  // listed keeps the logo of its name (the answer is still its)
+  const logo = listed ? (listed.native ? listed.name : undefined) : by.provider;
+  return (
+    <span className="answered-by">
+      <ProviderLogo name={logo} size={14} />
+      <span>{by.model}</span>
+    </span>
   );
 }
 

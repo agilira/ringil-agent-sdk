@@ -29,7 +29,10 @@ type Hooks struct {
 	// BeforeRun sees the user's input before anything is recorded and
 	// returns the input the run records and answers (as is, or changed: a
 	// note added, a word redacted). An error ends the run before it
-	// starts, with ErrAgentHook: nothing is recorded.
+	// starts, with ErrAgentHook: nothing is recorded. An input the host
+	// sends again as it was recorded (serve's again) comes back through
+	// it: what it adds, it adds once (a note it finds already there, it
+	// does not add again).
 	BeforeRun func(ctx context.Context, input Message) (Message, error)
 	// BeforeModel is called before each model call with what is about to
 	// be sent (read it, do not change it: its slices are the run's). An

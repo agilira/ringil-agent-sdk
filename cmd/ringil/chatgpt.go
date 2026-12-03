@@ -9,6 +9,7 @@ import (
 	"context"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
@@ -105,8 +106,8 @@ type signIns struct {
 }
 
 // newChatGPT is the provider for a model of the subscription; base, when
-// set, replaces the ChatGPT backend.
-func (c *cli) newChatGPT(ctx *orpheus.Context, model, base string) (agent.Provider, error) {
+// set, replaces the ChatGPT backend; stall cuts an answer silent that long.
+func (c *cli) newChatGPT(ctx *orpheus.Context, model, base string, stall time.Duration) (agent.Provider, error) {
 	res, err := c.baseResolver(ctx)
 	if err != nil {
 		return nil, err
@@ -115,7 +116,7 @@ func (c *cli) newChatGPT(ctx *orpheus.Context, model, base string) (agent.Provid
 	if err != nil {
 		return nil, err
 	}
-	return chatgpt.New(chatgpt.Config{Model: model, Session: s, BaseURL: cmpOr(base, c.chatgptBase)})
+	return chatgpt.New(chatgpt.Config{Model: model, Session: s, BaseURL: cmpOr(base, c.chatgptBase), StallTimeout: stall})
 }
 
 // cmdLogin signs in with a ChatGPT subscription: in the browser, or with

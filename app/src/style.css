@@ -285,8 +285,7 @@ summary {
   background: transparent;
 }
 .muted,
-.cost,
-.composer-caption {
+.cost {
   color: var(--muted);
   font-size: 0.875rem;
 }
@@ -1130,9 +1129,6 @@ span.picker {
 .chat.home .composer-wrap {
   max-width: 724px; /* the box 660 px */
 }
-.chat.home .composer-caption {
-  display: none;
-}
 .welcome {
   max-width: 750px;
   margin: 0 auto 24px;
@@ -1345,6 +1341,37 @@ button.sent-card:hover {
 .turn-actions .cost {
   margin-left: 6px;
   font-size: 11px;
+  color: var(--nav-muted);
+}
+/* who answered, beside the actions: the provider's logo and the model,
+   small and grey like the cost */
+.answered-by {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 11px;
+  color: var(--nav-muted);
+  cursor: default;
+}
+.answered-by .provider-logo {
+  display: inline-flex;
+}
+/* the model picker: a logo before each model, its provider over them */
+.model-picker .picker-menu {
+  width: 300px;
+}
+.model-picker .picker-menu button {
+  justify-content: flex-start;
+}
+.model-picker .picker-text {
+  flex: 1;
+}
+.model-picker .picker-menu .provider-logo {
+  display: inline-flex;
+  margin-top: 1px;
+}
+.picker-menu .provider-logo .ico {
   color: var(--nav-muted);
 }
 .steps {
@@ -1778,13 +1805,6 @@ button.sent-card:hover {
   align-items: center;
   gap: 2px;
 }
-.composer-under .composer-caption {
-  flex: 1;
-  margin: 0;
-  text-align: center;
-  font-size: 12px;
-  color: var(--nav-muted);
-}
 .under-choices {
   display: flex;
   align-items: center;
@@ -2090,12 +2110,9 @@ form.stack,
   .artifact-card {
     width: 100%;
   }
-  /* under the box: the choices on a line of their own, no notice */
+  /* under the box: the choices on a line of their own */
   .composer-under {
     flex-wrap: wrap;
-  }
-  .composer-under .composer-caption {
-    display: none;
   }
   .backdrop {
     display: block;
@@ -2712,6 +2729,15 @@ button.cap:disabled {
 }
 .icon-button.restart.busy .ico {
   animation: spin 1s linear infinite;
+}
+/* an answer waiting for its voice: the stop button breathes */
+.action.waiting {
+  animation: breathe 1.2s ease-in-out infinite;
+}
+@keyframes breathe {
+  50% {
+    opacity: 0.35;
+  }
 }
 @keyframes spin {
   to {

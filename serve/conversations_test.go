@@ -259,6 +259,59 @@ func TestConversationProject(t *testing.T) {
 	a.onlyConversation("?project=", "c2")
 }
 
+// A model asked with a new conversation's first run is kept with it: the
+// next runs get it (ModelOf), one may ask another for itself, PATCH
+// changes it ("" Automatic), the list says it; a bad one is refused.
+func TestConversationModel(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	p := Profile{Name: "default", New: func(ctx context.Context) (Instance, error) {
+		seen = append(seen, ModelOf(ctx))
+		a, err := agent.New(agent.Config{Provider: fake.New(fake.Reply("ok"))})
+		return Instance{Agent: a}, err
+	}}
+	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
+	a.runBody(`{"profile":"default","conversation":"c1","model":"openai:gpt-5.5","input":"hi"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","input":"again"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","model":"anthropic:claude-x","input":"once"}`, http.StatusCreated)
+	if got := first(t, a.conversations(), "c1", false); got.Model != "openai:gpt-5.5" {
+		t.Fatalf("listed %+v", got)
+	}
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"model":""}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	a.runBody(`{"profile":"default","conversation":"c1","input":"auto"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","model":"ollama:qwen3:8b","input":"one-off"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","model":"Bad","input":"x"}`, http.StatusBadRequest)
+	if code, _ := a.do("PATCH", "/v1/conversations/c1", `{"model":"x\u001b"}`); code != http.StatusBadRequest {
+		t.Fatalf("a bad model changed: %d", code)
+	}
+	if strings.Join(seen, ",") != "openai:gpt-5.5,openai:gpt-5.5,anthropic:claude-x,,ollama:qwen3:8b" {
+		t.Fatalf("ModelOf %q", seen)
+	}
+}
+
+// A new conversation keeps the model its first run asked, not one a
+// conversation of the same id left in its labels.
+func TestConversationModelFresh(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ls := store.(agent.LabelStore)
+	if err := ls.Label(context.Background(), "c9", func(l *agent.Labels) { l.Model = "old:left" }); err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})}, Store: store})
+	a.runBody(`{"profile":"default","conversation":"c9","input":"hi"}`, http.StatusCreated)
+	if l, _ := ls.Labels(context.Background(), "c9"); l.Model != "" {
+		t.Fatalf("kept %q", l.Model)
+	}
+}
+
 // runBody posts a run and waits for its end when it starts.
 func (a *api) runBody(body string, want int) {
 	a.t.Helper()
@@ -416,4 +469,55 @@ func TestProfilesSayImages(t *testing.T) {
 	if !*list[1].Images {
 		t.Fatal("not asked anew")
 	}
+}
+
+// 03/12: "again" sends a conversation's last message once more, as it was
+// sent: without the context the agent added to it, which the new run adds
+// afresh. The history keeps the first try. With an index that is not the
+// last message's (a page left behind), it is refused; so with an input of
+// its own, or no conversation.
+func TestRunAgain(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	cfg := agent.Config{
+		Provider: fake.New(fake.Reply("one"), fake.Reply("two")),
+		Context: func(context.Context) ([]agent.ContextBlock, error) {
+			n++
+			return []agent.ContextBlock{{Name: "now", Text: "turn " + strconv.Itoa(n)}}, nil
+		},
+	}
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", cfg)}, Store: store})
+	a.runBody(`{"profile":"default","conversation":"c1","input":"hi"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","again":2}`, http.StatusConflict) // not the last
+	a.runBody(`{"profile":"default","conversation":"c1","again":0}`, http.StatusCreated)
+	sess, err := store.Open(context.Background(), "c1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	msgs := sess.Messages()
+	_ = sess.Close()
+	if len(msgs) != 4 || msgs[0].Text() != "hi" || msgs[2].Text() != "hi" {
+		t.Fatalf("history %+v", msgs)
+	}
+	if ctxs := contextOf(msgs[2]); len(ctxs) != 1 || ctxs[0] != "turn 2" {
+		t.Fatalf("the context sent again: %q", ctxs)
+	}
+	a.runBody(`{"profile":"default","conversation":"c1","again":2,"input":"other"}`, http.StatusBadRequest)
+	a.runBody(`{"profile":"default","conversation":"none","again":0}`, http.StatusNotFound)
+	a.runBody(`{"profile":"default","again":0}`, http.StatusBadRequest)
+	a.runBody(`{"profile":"default","conversation":"c1","again":-1}`, http.StatusBadRequest)
+}
+
+// contextOf is the text of msg's context parts.
+func contextOf(msg agent.Message) []string {
+	var out []string
+	for _, p := range msg.Parts {
+		if p.Type == agent.PartContext {
+			out = append(out, p.Text)
+		}
+	}
+	return out
 }

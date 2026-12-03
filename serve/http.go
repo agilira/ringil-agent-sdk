@@ -42,8 +42,9 @@ var writeTimeout = 30 * time.Second
 // Handler is the API:
 //
 //	GET    /v1/profiles                          the profiles
-//	POST   /v1/runs                              {"profile","input","conversation"?,"project"?,"mode"?,"attachments"?} starts a run;
+//	POST   /v1/runs                              {"profile","input","conversation"?,"project"?,"mode"?,"model"?,"attachments"?} starts a run;
 //	                                             attachments: [{"mime","data"}], data in base64, images and PDFs
+//	                                             {"again":index} in place of the input sends the conversation's last message once more
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
 //	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume)
@@ -55,7 +56,7 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/messages/{index}/attachments/{n}  a message's n-th image (as itself) or PDF (downloaded)
 //	POST   /v1/conversations/{id}/messages/{index}/attachments/{n}/open  {"folder"?} opens a file or folder sent, where the host opens files
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
-//	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?,"mode"?} rename it, pin or unpin it, move it to a project ("" out of one), set its approvals
+//	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, move it to a project ("" out of one), set its approvals or its model
 //	DELETE /v1/conversations/{id}                delete it
 //	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest first, each with its conversation and state (present, changed, missing); open: this server opens them (else the app downloads)
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
@@ -363,9 +364,13 @@ type startIn struct {
 	Conversation string         `json:"conversation,omitempty"`
 	Project      string         `json:"project,omitempty"`
 	Mode         agent.Mode     `json:"mode,omitempty"`
+	Model        string         `json:"model,omitempty"`
 	Attachments  []attachmentIn `json:"attachments,omitempty"`
 	Files        []sentIn       `json:"files,omitempty"` // uploaded first
 	Links        []string       `json:"links,omitempty"`
+	// Again is the index of the conversation's last message, to send it
+	// once more (LastInput) in place of an input of its own.
+	Again *int `json:"again,omitempty"`
 }
 
 // attachmentIn is an image or a PDF sent with the input; its type is its
@@ -438,18 +443,33 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer again()
-	msg, err := s.input(in)
+	msg, err := s.runInput(r.Context(), in)
 	if err != nil {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Input: msg})
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Input: msg})
 	if err != nil {
 		failure(w, status(err), err)
 		return
 	}
 	w.Header().Set("Location", "/v1/runs/"+snap.ID)
 	respond(w, http.StatusCreated, snap)
+}
+
+// runInput is what the run is sent: its input, or the conversation's last
+// message when it asks for that again.
+func (s *Server) runInput(ctx context.Context, in startIn) (agent.Message, error) {
+	if in.Again == nil {
+		return s.input(in)
+	}
+	switch {
+	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links) > 0:
+		return agent.Message{}, fail(ErrInput, "again sends the last message as it was: no input with it")
+	case *in.Again < 0:
+		return agent.Message{}, fail(ErrInput, "again is the index of the last message, from 0")
+	}
+	return s.LastInput(ctx, in.Conversation, *in.Again)
 }
 
 // input is a run's input as a user message: its text and attachments,

@@ -16,9 +16,11 @@ import type {
   Call,
   Message,
   Profile,
+  Provider,
   Run,
   RunEvent,
   Sent,
+  Settings,
 } from "./types";
 import { useI18n } from "./i18n";
 import {
@@ -43,7 +45,9 @@ import {
   UserBubble,
   SentFiles,
   Answer,
+  AnsweredBy,
   Thinking,
+  type By,
   type Step,
 } from "./Turns";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
@@ -61,7 +65,13 @@ import {
   type Kept,
   type Pending,
 } from "./Attach";
-import { AgentPicker, ModePicker, modeAuto, modeManual } from "./AgentPicker";
+import {
+  AgentPicker,
+  ModePicker,
+  ModelPicker,
+  modeAuto,
+  modeManual,
+} from "./AgentPicker";
 // Activity is the run going on, as it streams: the tools' calls, and what
 // the agent said before each (a step, not the answer).
 type Activity =
@@ -89,6 +99,7 @@ export function Chat({
   initialRun,
   profileOf,
   modeOf,
+  modelOf,
   title,
 }: {
   conversation: string;
@@ -109,6 +120,8 @@ export function Chat({
   profileOf?: string;
   // modeOf is its approvals, from App's list.
   modeOf?: string;
+  // modelOf is the model chosen for it ("" the list's first), from App's list.
+  modelOf?: string;
   // title is the conversation's, from App's list.
   title?: string;
 }) {
@@ -147,7 +160,6 @@ export function Chat({
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
   const [lost, setLost] = useState(false);
-  const [cost, setCost] = useState<number>();
   const [sending, setSending] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
   // a link being typed (the + menu's Link), "" none open
@@ -177,6 +189,8 @@ export function Chat({
   const [lastAt, setLastAt] = useState(0);
   const [now, setNow] = useState(0);
   const [provider, setProvider] = useState("");
+  // liveBy: who answers the run going on, until its messages are read
+  const [liveBy, setLiveBy] = useState<By>();
   useEffect(() => {
     if (!active) return;
     const tick = setInterval(() => setNow(Date.now()), 1000);
@@ -251,6 +265,7 @@ export function Chat({
     setProfile(snapshot.profile);
     let final = "";
     setProvider(""); // known again from this run's first answer
+    setLiveBy(undefined);
     setLastAt(Date.now());
     setNow(Date.now());
     streamRun(
@@ -261,6 +276,12 @@ export function Chat({
         // the main agent's provider (a worker's is its own)
         if (e.kind === "model" && e.provider && !e.parent)
           setProvider(e.provider);
+        if (e.kind === "model" && e.model && !e.parent)
+          setLiveBy((b) => ({
+            model: e.model!,
+            provider: e.provider,
+            switched: [...(b?.switched ?? []), ...(e.switched ?? [])],
+          }));
         if (e.kind === "text" && !e.parent) {
           final += e.text ?? "";
           setText(final);
@@ -308,7 +329,6 @@ export function Chat({
             .then(async (r) => {
               if (controller.signal.aborted) return;
               setRun(r);
-              setCost(r.usage ? (r.usage.cost ?? 0) : undefined);
               if (r.error && r.state !== "cancelled") setError(r.error.message);
               if (snapshot.conversation) {
                 const loaded = await load(snapshot.conversation).catch(
@@ -351,7 +371,6 @@ export function Chat({
     setApprovals([]);
     setRun(null);
     setError("");
-    setCost(undefined);
     setArts({ open: false, artifacts: [] });
     setShown("");
     setProfile("default");
@@ -431,6 +450,44 @@ export function Chat({
         .then(onRefresh)
         .catch((e) => {
           setMode(before);
+          setError(message(e));
+        });
+  }
+  // The model: the one chosen for this chat, kept with it, else the
+  // list's first (a new chat starts there). The list is the agent's own
+  // models when it has them, else the text models of the Providers page.
+  const [model, setModel] = useState("");
+  const [autoModels, setAutoModels] = useState<string[]>([]);
+  const [providerList, setProviderList] = useState<Provider[]>([]);
+  useEffect(() => {
+    api<Settings>("/v1/settings")
+      .then((s) => setAutoModels(s.models ?? []))
+      .catch(() => {}); // no list: no picker, the list's first answers
+    api<{ providers: Provider[] }>("/v1/settings/providers")
+      .then((p) => setProviderList(p.providers ?? []))
+      .catch(() => {}); // the names alone, without logos
+  }, []);
+  useEffect(() => {
+    if (conversation && modelOf !== undefined && !initialRun) setModel(modelOf);
+  }, [conversation, modelOf]);
+  const own = profiles.find((p) => p.name === profile)?.models;
+  const models = (own?.length ? own : autoModels)
+    .map(modelRef)
+    .filter((m) => writesText(m, providerList));
+  // answering: the model that answers, as the server takes it. One not in
+  // the agent's list (another agent chosen, the model taken off the
+  // list) is the list's first there: so it is here.
+  const answering = models.includes(model) ? model : "";
+  function chooseModel(next: string) {
+    const before = model;
+    setModel(next);
+    // a conversation going on keeps it from its next run; a new one
+    // with its first message
+    if (conversation)
+      api(`/v1/conversations/${enc(conversation)}`, "PATCH", { model: next })
+        .then(onRefresh)
+        .catch((e) => {
+          setModel(before);
           setError(message(e));
         });
   }
@@ -514,6 +571,10 @@ export function Chat({
         // the approvals are a new conversation's: one going on keeps its
         // own (changed with PATCH), so a stale page cannot put one back
         ...(!conversation ? { mode } : {}),
+        // the model chosen, at each run: a new conversation keeps it, and
+        // one whose first run failed before keeping it still answers with
+        // it (a conversation going on changes it with PATCH)
+        ...(answering ? { model: answering } : {}),
         // The project is a new conversation's: one going on keeps its own
         // (a stale one would move it, or be refused).
         ...(project && !conversation ? { project } : {}),
@@ -578,10 +639,47 @@ export function Chat({
       setCites([]);
       setText("");
       setActivity([]);
-      setCost(undefined);
       if (!conversation) {
         onCreated(id, userMessage, r);
       } else attach(r);
+      onRefresh();
+    } catch (e) {
+      setError(message(e));
+    } finally {
+      setSending(false);
+    }
+  }
+  // again sends the last message once more, as the server keeps it (its
+  // attachments too): after a stop, or a run that failed
+  async function again(user: Message) {
+    stick.current = true;
+    if (active || sending || !conversation) return;
+    setSending(true);
+    setError("");
+    try {
+      const r = await api<Run>("/v1/runs", "POST", {
+        profile,
+        conversation,
+        // the message the page shows: one changed since is not sent
+        again: user.index,
+        ...(answering ? { model: answering } : {}),
+      });
+      // shown at once as it was, its images read from the first one
+      const from = `/v1/conversations/${enc(conversation)}/messages/${user.index}/attachments/`;
+      setMessages((m) => [
+        ...m,
+        {
+          role: "user",
+          text: user.text,
+          attachments: user.attachments?.map((f, i) =>
+            f.type === "image" && !f.url ? { ...f, url: from + i } : f,
+          ),
+        },
+      ]);
+      setCites([]);
+      setText("");
+      setActivity([]);
+      attach(r);
       onRefresh();
     } catch (e) {
       setError(message(e));
@@ -617,6 +715,7 @@ export function Chat({
   if (activity.length || text) {
     if (!view.length) view.push({ steps: [], calls: [] });
     const turn = view[view.length - 1];
+    if (liveBy) turn.by = liveBy;
     if (turn.answer && activity.length) {
       turn.steps.push({ kind: "note", text: turn.answer });
       turn.answer = undefined;
@@ -803,9 +902,11 @@ export function Chat({
                         t,
                       )
                     : undefined;
+                // what the turn cost, kept with its answers: known when
+                // the prices or the providers changed since
                 const costLine =
-                  last && cost !== undefined && !active ? (
-                    <span className="cost">${cost.toFixed(4)}</span>
+                  !live && turn.cost ? (
+                    <span className="cost">${turn.cost.toFixed(4)}</span>
                   ) : undefined;
                 // a turn's key is its question's place in the history (an
                 // older page put before does not move it), else its first
@@ -826,6 +927,16 @@ export function Chat({
                       <UserBubble
                         text={turn.user.text ?? ""}
                         who={t("you")}
+                        onAgain={
+                          last &&
+                          !active &&
+                          !sending &&
+                          conversation &&
+                          turn.user.index !== undefined &&
+                          !turn.user.notice
+                            ? () => void again(turn.user!)
+                            : undefined
+                        }
                         files={
                           turn.user.attachments?.length ? (
                             <SentFiles
@@ -886,10 +997,29 @@ export function Chat({
                         live={live}
                         onSpeak={
                           voice.audio.speech
-                            ? () => voice.speak(turn.answer!)
+                            ? () => voice.read(turn.answer!, turn.answer!)
                             : undefined
                         }
-                        extra={costLine}
+                        reading={
+                          voice.reading?.key === turn.answer
+                            ? voice.reading.playing
+                              ? "playing"
+                              : "waiting"
+                            : undefined
+                        }
+                        extra={
+                          <>
+                            {!live && turn.by && (
+                              <AnsweredBy
+                                by={turn.by}
+                                listed={providerList.find(
+                                  (p) => p.name === turn.by!.provider,
+                                )}
+                              />
+                            )}
+                            {costLine}
+                          </>
+                        }
                       />
                     )}
                     {!turn.answer && costLine && (
@@ -1104,15 +1234,18 @@ export function Chat({
                 {voiceButton}
               </span>
             )}
-            {!home && (
-              <p className="composer-caption">Ringil · {t("localAgent")}</p>
-            )}
             <span className="under-choices">
               <AgentPicker
                 profiles={profiles}
                 value={profile}
                 disabled={active}
                 onChange={setProfile}
+              />
+              <ModelPicker
+                models={models}
+                providers={providerList}
+                value={answering}
+                onChange={chooseModel}
               />
               {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
             </span>
@@ -1160,4 +1293,23 @@ export function Chat({
       })()}
     </div>
   );
+}
+
+// writesText: m (provider:model) is one the list says writes text; one
+// the list does not know is kept (the server decides).
+function writesText(m: string, providers: Provider[]) {
+  const at = m.indexOf(":");
+  const found = providers
+    .find((p) => p.name === m.slice(0, at))
+    ?.models.find((x) => x.id === m.slice(at + 1));
+  return !found || found.caps.includes("text");
+}
+
+// modelRef is provider:model with no space around its parts, as the
+// server reads an agent's list.
+function modelRef(m: string) {
+  const at = m.indexOf(":");
+  return at < 0
+    ? m.trim()
+    : `${m.slice(0, at).trim()}:${m.slice(at + 1).trim()}`;
 }

@@ -192,6 +192,10 @@ type cli struct {
 	inboxRoot, inbox string
 	// runConversation, in a run of serve, is the one it continues.
 	runConversation string
+	// chosenModel, in a run of serve, is the model the person chose for
+	// its chat (serve.ModelOf, provider:model): it answers first, the
+	// others of the list stay as reserve. "" is Automatic.
+	chosenModel string
 	// remote are the MCP and remote agents' tools, connected once when
 	// shared (under serve) for every run.
 	remote []agent.Tool
@@ -1063,13 +1067,13 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Provider, error) {
 	switch ep.kind {
 	case providerChatGPT:
-		p, err := c.newChatGPT(ctx, model, ep.base)
+		p, err := c.newChatGPT(ctx, model, ep.base, stallFor(ep.base))
 		if err != nil {
 			return nil, err
 		}
 		return c.priced(ctx.Context(), p, ep, model), nil
 	case providerAnthropic:
-		p, err := c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")})
+		p, err := c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base)})
 		if err != nil {
 			return nil, err
 		}
@@ -1086,13 +1090,14 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		return c.priced(ctx.Context(), p, ep, model), nil
 	}
 	p, err := c.newProvider(openai.Config{
-		BaseURL:    ep.base,
-		Model:      model,
-		KeyFunc:    keyFunc(res, ep.keyName),
-		AllowHTTP:  c.flagBool(ctx, "allow-http"),
-		Images:     c.capsOf(modelRef{ep.name, model}).Has(catalog.Images),
-		StatesCost: statesCost(ep.base),
-		Documents:  readsPDF(ep.base),
+		BaseURL:      ep.base,
+		Model:        model,
+		KeyFunc:      keyFunc(res, ep.keyName),
+		AllowHTTP:    c.flagBool(ctx, "allow-http"),
+		Images:       c.capsOf(modelRef{ep.name, model}).Has(catalog.Images),
+		StatesCost:   statesCost(ep.base),
+		Documents:    readsPDF(ep.base),
+		StallTimeout: stallFor(ep.base),
 	})
 	if err != nil {
 		return nil, err
@@ -1102,7 +1107,7 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 
 // geminiConfig is model at ep, Google's API, with ep's key.
 func (c *cli) geminiConfig(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) gemini.Config {
-	return gemini.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}
+	return gemini.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base)}
 }
 
 // keyFunc reads a provider's key from name; nil, no key, for "". With a

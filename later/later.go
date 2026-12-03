@@ -282,7 +282,7 @@ func Notice(c Check) agent.Message {
 		b.WriteString("If nothing changed that the user needs to know, answer exactly " + Quiet + " and nothing else.\n")
 	}
 	b.WriteString("</check-later>")
-	return agent.UserText(b.String())
+	return agent.NoticeText("check", b.String())
 }
 
 var closeTag = regexp.MustCompile(`(?i)<\s*/\s*check-later\s*>`)

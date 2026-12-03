@@ -543,6 +543,7 @@ export function App() {
                     // "" a listed one without its own; undefined not listed yet
                     open ? (open.mode ?? "") : undefined
                   }
+                  modelOf={open ? (open.model ?? "") : undefined}
                   title={
                     conversations.find((c) => c.id === conversation)?.title
                   }

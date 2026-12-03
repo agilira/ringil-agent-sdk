@@ -181,3 +181,20 @@ func TestLabelsMode(t *testing.T) {
 		t.Fatal("a mode is a label")
 	}
 }
+
+// A session's model is provider:model in bounds, printable, or none.
+func TestLabelsModel(t *testing.T) {
+	for _, m := range []string{"", "anthropic:claude-opus-5-5", "ollama:qwen3:8b", "openrouter:anthropic/claude-x", "azure:my deploy", "a:" + strings.Repeat("é", 256)} {
+		if (Labels{Model: m}).Check() != nil {
+			t.Errorf("refused %q", m)
+		}
+	}
+	for _, m := range []string{"claude", ":x", "Anthropic:x", "a: x", "a:x ", "a:   ", "a:x\u2028y", "a:x\u2029", "a:", "a:x\n", "a:x\x1b[31m", "a:\u202ex", "a:" + strings.Repeat("x", 257), strings.Repeat("a", 65) + ":x"} {
+		if (Labels{Model: m}).Check() == nil {
+			t.Errorf("accepted %q", m)
+		}
+	}
+	if (Labels{Model: "a:b"}).IsZero() {
+		t.Fatal("a model is a label")
+	}
+}

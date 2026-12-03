@@ -518,6 +518,27 @@ func TestLabels(t *testing.T) {
 	}
 }
 
+// A conversation's model is on disk, listed; one written by hand that is
+// not provider:model is not taken.
+func TestLabelsModelOutlivesTheStore(t *testing.T) {
+	ts, dir := titled(t)
+	label(t, ts, func(l *agent.Labels) { l.Model = "openai:gpt-5.5" })
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := again.List(context.Background())
+	if len(list) != 1 || list[0].Model != "openai:gpt-5.5" {
+		t.Fatalf("the model did not outlive the store: %+v", list)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.labels"), []byte(`{"title":"x","model":"bad\u001b[31m"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := again.(agent.LabelStore).Labels(context.Background(), "a"); l.Model != "" || l.Title != "x" {
+		t.Fatalf("a bad model written by hand was taken, or cost the rest: %+v", l)
+	}
+}
+
 // A conversation's mode is on disk: a store opened again on the folder
 // (a restart, an update of the program) reads it; one written by hand as
 // bypass is not taken.

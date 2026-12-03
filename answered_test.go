@@ -7,6 +7,7 @@ package agent_test
 
 import (
 	"context"
+	"math"
 	"strings"
 	"testing"
 
@@ -63,13 +64,18 @@ func TestAnsweredChecked(t *testing.T) {
 	good := agent.AssistantText("ok")
 	good.Model, good.Provider = "m", "p"
 	good.Switched = []agent.ModelSwitch{{From: "a:b", To: "p:m", Reason: "down"}}
+	good.Cost = 0.0137
 	long := strings.Repeat("x", 257)
 	for name, msgs := range map[string][]agent.Message{
-		"user's":   {{Role: agent.RoleUser, Parts: []agent.Part{{Type: agent.PartText, Text: "hi"}}, Model: "m"}},
-		"control":  {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Model: "m\n"}},
-		"too long": {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Provider: long}},
-		"switch":   {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Switched: []agent.ModelSwitch{{From: "\x00"}}}},
-		"switches": {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Switched: make([]agent.ModelSwitch, 17)}},
+		"user's":    {{Role: agent.RoleUser, Parts: []agent.Part{{Type: agent.PartText, Text: "hi"}}, Model: "m"}},
+		"control":   {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Model: "m\n"}},
+		"too long":  {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Provider: long}},
+		"switch":    {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Switched: []agent.ModelSwitch{{From: "\x00"}}}},
+		"switches":  {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Switched: make([]agent.ModelSwitch, 17)}},
+		"cost":      {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Cost: -1}},
+		"costly":    {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Cost: 2e6}},
+		"nan":       {agent.UserText("hi"), {Role: agent.RoleAssistant, Parts: good.Parts, Cost: math.NaN()}},
+		"user cost": {{Role: agent.RoleUser, Parts: []agent.Part{{Type: agent.PartText, Text: "hi"}}, Cost: 1}},
 	} {
 		var h agent.HistoryChecker
 		if err := h.Add(msgs...); !errors.HasCode(err, agent.ErrSessionCorrupt) {
@@ -79,5 +85,33 @@ func TestAnsweredChecked(t *testing.T) {
 	var h agent.HistoryChecker
 	if err := h.Add(agent.UserText("hi"), good, agent.UserText("again"), agent.AssistantText("plain")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// costs answers as a priced provider does: what the call cost.
+type costs struct {
+	agent.Provider
+	cost float64
+}
+
+func (c costs) Generate(ctx context.Context, req *agent.Request, sink agent.TextSink) (*agent.Response, error) {
+	resp, err := c.Provider.Generate(ctx, req, sink)
+	if err == nil {
+		resp.Usage.Cost = c.cost
+	}
+	return resp, err
+}
+
+// What an answer cost is kept on its message: known after the run, when
+// the prices or the providers changed; none, a cost that is not one.
+func TestAnswerKeepsItsCost(t *testing.T) {
+	for cost, want := range map[float64]float64{0.0137: 0.0137, 0: 0, -3: 0, math.Inf(1): 0, 5e6: 1e6} {
+		res, err := newAgent(t, agent.Config{Provider: costs{fake.New(fake.Reply("hi")), cost}}).Run(context.Background(), nil, agent.UserText("hi"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := res.Messages[len(res.Messages)-1].Cost; got != want {
+			t.Errorf("%v: kept %v, want %v", cost, got, want)
+		}
 	}
 }

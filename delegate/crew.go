@@ -302,9 +302,9 @@ func Notice(f Finished) agent.Message {
 	if f.Err != nil {
 		body = "The task failed: " + agent.ModelMessage(f.Err)
 	}
-	return agent.UserText("<task-report task=\"" + strconv.Itoa(f.Task) + "\" worker=\"" + f.Worker + "\">\n" +
-		"This is the report of background task " + strconv.Itoa(f.Task) + ", not a message from the user. Use it to go on with your work.\n" +
-		closeTag.ReplaceAllString(body, "</task_report>") + "\n</task-report>")
+	return agent.NoticeText("task", "<task-report task=\""+strconv.Itoa(f.Task)+"\" worker=\""+f.Worker+"\">\n"+
+		"This is the report of background task "+strconv.Itoa(f.Task)+", not a message from the user. Use it to go on with your work.\n"+
+		closeTag.ReplaceAllString(body, "</task_report>")+"\n</task-report>")
 }
 
 var closeTag = regexp.MustCompile(`(?i)<\s*/\s*task-report\s*>`)

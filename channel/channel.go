@@ -217,7 +217,10 @@ func fields(raw json.RawMessage) string {
 	}
 	var b strings.Builder
 	for _, name := range order(raw, obj) {
-		b.WriteString(label(name) + ":" + field(obj[name]) + "\n")
+		b.WriteString(label(name))
+		b.WriteByte(':')
+		b.WriteString(field(obj[name]))
+		b.WriteByte('\n')
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
