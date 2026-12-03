@@ -57,6 +57,14 @@ func TestKeyChecksBounded(t *testing.T) {
 	if len(k.seen) != maxKeyChecks || k.state(at, "K", "x") != "" || k.state(at, "K", strings.Repeat("x", maxKeyChecks+10)) != keyGood {
 		t.Fatalf("%d", len(k.seen))
 	}
+	// on a clock that gives them all the same time (Windows), the same
+	k2 := &keyChecks{last: 1 << 62}
+	for i := range maxKeyChecks + 10 {
+		k2.note(at, "K", strings.Repeat("x", i+1), keyGood)
+	}
+	if len(k2.seen) != maxKeyChecks || k2.state(at, "K", strings.Repeat("x", 10)) != "" || k2.state(at, "K", strings.Repeat("x", 11)) != keyGood {
+		t.Fatal("not the oldest gone first")
+	}
 }
 
 // A model's answer marks the key it was called with: an answer, good; the

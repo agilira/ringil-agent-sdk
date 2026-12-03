@@ -52,6 +52,10 @@ type keyChecks struct {
 	mu     sync.Mutex
 	seen   map[string]keyMark
 	loaded bool
+	// last is the latest mark's At: each later than the one before, as a
+	// clock may give two marks the same time (Windows's coarse one: CI
+	// 04/12), and the oldest go first.
+	last int64
 }
 
 func keyFingerprint(name, key string) string {
@@ -74,6 +78,9 @@ func (k *keyChecks) load(at func() string) {
 		return
 	}
 	k.seen = readMarks(b)
+	for _, m := range k.seen {
+		k.last = max(k.last, m.At)
+	}
 }
 
 // readMarks are the register's marks as written: a register too long, or
@@ -114,7 +121,8 @@ func (k *keyChecks) note(at func() string, name, key, state string) {
 	if k.seen[f].State == state {
 		return
 	}
-	k.seen[f] = keyMark{State: state, At: time.Now().UnixNano()}
+	k.last = max(time.Now().UnixNano(), k.last+1)
+	k.seen[f] = keyMark{State: state, At: k.last}
 	k.bound()
 	if path := at(); path != "" {
 		b, _ := json.Marshal(k.seen)
