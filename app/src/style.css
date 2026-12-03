@@ -26,6 +26,7 @@
   --strong: #1a1a1a;
   --strong-soft: #f0f0f0;
   --accent: #2c67c5;
+  --link-icon: #2c67c5; /* 4.8:1 on a chip */
   --accent-hover: #2558ab;
   --accent-text: #ffffff;
   --focus: #1a1a1a;
@@ -83,6 +84,7 @@
   --strong: #ececec;
   --strong-soft: #242424;
   --accent: #2c67c5;
+  --link-icon: #7aa7ee; /* the accent is 2.9:1 on a dark chip; this 6.3:1 */
   --accent-hover: #3a74d1;
   --accent-text: #ffffff;
   --focus: #ececec;
@@ -1455,6 +1457,82 @@ button.sent-card:hover {
 }
 .step.failed .step-object {
   color: var(--danger);
+}
+/* The pages a web search found, under its row: the site grey, the title
+   dark, one a line (as Claude, 27-claude-search-results.png). */
+.step-sources {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.step-sources a {
+  display: flex;
+  gap: 10px;
+  padding: 3px 0;
+  color: var(--text);
+  text-decoration: none;
+  min-width: 0;
+}
+.step-sources a:hover .step-title {
+  text-decoration: underline;
+}
+.step-site {
+  flex: none;
+  width: 130px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--step);
+}
+.step-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A source in an answer: a small grey chip after the sentence, as Claude's
+   and Gemini's, never a long address in the text. */
+/* the link's icon first: grey and plain, it did not look like a link
+   (Antonio, 03/12) */
+.markdown a.source-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: baseline;
+  margin: 0 2px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--strong-soft);
+  /* the text's own colour: 12 px grey on grey (4.7:1) read with effort
+     (Antonio, 03/12); this 14:1 */
+  color: var(--text);
+  font-size: 12px;
+  line-height: 20px;
+  text-decoration: none;
+}
+/* the same chip in an emphasis or a bold the model wrote around it */
+.markdown a.source-chip,
+.markdown a.source-chip * {
+  font-style: normal;
+  font-weight: 400;
+}
+/* the icon in the buttons' blue: a link at a glance, also for weak eyes
+   and screens of low contrast (Antonio, 03/12) */
+.markdown a.source-chip > svg {
+  flex: none;
+  color: var(--link-icon);
+  stroke-width: 2.5;
+}
+.markdown a.source-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.markdown a.source-chip:hover {
+  background: var(--hover);
+  color: var(--text);
 }
 .answer {
   margin-top: 16px;

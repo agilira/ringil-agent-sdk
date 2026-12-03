@@ -512,7 +512,9 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	reg = c.addEach(reg, remote)
+	if reg, err = c.withRemote(ctx, reg, remote); err != nil {
+		return nil, err
+	}
 	dirs, err := c.workspaceDirs(ctx)
 	if err != nil {
 		return nil, err

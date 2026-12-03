@@ -373,7 +373,7 @@ function ProviderButton({
 }
 
 // RemoveButton is the x at a row's end.
-function RemoveButton({
+export function RemoveButton({
   label,
   onRemove,
 }: {

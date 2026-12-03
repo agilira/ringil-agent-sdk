@@ -5,6 +5,7 @@ import { useI18n } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { screens, type Page, type Screen } from "./state";
 import {
+  GlobeIcon,
   Logo,
   NewChatIcon,
   PlugIcon,
@@ -211,6 +212,7 @@ export function Sidebar({
   };
   const settingsIcons: Record<SettingsTab, ReactNode> = {
     providers: <ModelsIcon size={16} />,
+    webSearch: <GlobeIcon size={16} />,
     limits: <WalletIcon size={16} />,
     instructions: <InstructionsIcon size={16} />,
     folders: <FolderIcon size={16} />,

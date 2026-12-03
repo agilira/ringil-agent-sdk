@@ -7,6 +7,7 @@ package fallback
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -113,4 +114,36 @@ type partial struct{}
 
 func (partial) Transcribe(context.Context, []byte, string) (string, error) {
 	return "half", errors.New(agent.ErrProviderInterrupted, "cut").AsRetryable()
+}
+
+// 03/12: Each hands any kind of model over as a chain does (a search
+// service): the first that does not answer cools down, the next answers;
+// a refused request stays with the first.
+func TestEachHandsOver(t *testing.T) {
+	type svc struct{ name string }
+	list := []*svc{{"a"}, {"b"}}
+	var switched []agent.ModelSwitch
+	e, err := NewEach(list, []string{"a", "b"}, Config{OnSwitch: func(s agent.ModelSwitch) { switched = append(switched, s) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tried []string
+	err = e.Try(context.Background(), func(i int) error {
+		tried = append(tried, list[i].name)
+		if i == 0 {
+			return errors.New(agent.ErrProviderRate, "quota")
+		}
+		return nil
+	})
+	if err != nil || strings.Join(tried, ",") != "a,b" || len(switched) != 1 || switched[0].From != "a" {
+		t.Fatalf("%v %v %+v", err, tried, switched)
+	}
+	tried = nil
+	_ = e.Try(context.Background(), func(i int) error { tried = append(tried, list[i].name); return nil })
+	if strings.Join(tried, ",") != "b" {
+		t.Fatalf("a cooling down was asked first: %v", tried)
+	}
+	if _, err := NewEach(list, []string{"a"}, Config{}); err == nil {
+		t.Error("a name missing")
+	}
 }

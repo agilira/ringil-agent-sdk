@@ -1,5 +1,13 @@
 import { waitForServer } from "./restart";
-import { memo, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type AnchorHTMLAttributes,
+  type ReactNode,
+} from "react";
 import { newItem } from "./state";
 import ReactMarkdown from "react-markdown";
 import sanitize from "rehype-sanitize";
@@ -7,7 +15,7 @@ import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import codeLines from "./codelines";
 import { useI18n } from "./i18n";
-import { CheckIcon, CopyIcon, RefreshIcon } from "./icons";
+import { CheckIcon, CopyIcon, LinkIcon, RefreshIcon } from "./icons";
 import { api, message } from "./api";
 export function ErrorBox({ error }: { error: string }) {
   return error ? (
@@ -45,26 +53,213 @@ export function Copy({ text }: { text: string }) {
     </>
   );
 }
+// siteOf is an address's site, as a chip says it: "gsmarena.com".
+export function siteOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+// source is what a link's chip says, when it is one: a source found by a
+// web search keeps its words (a site's name); a bare address, never fit to
+// read, says its site; any other link is no chip ("").
+function source(
+  href: string | undefined,
+  children: ReactNode,
+  known?: Set<string>,
+) {
+  // only in an answer: elsewhere (what the person wrote, a note, an
+  // artifact) an address stays whole (audit 03/12)
+  if (known === undefined || !href || !/^https?:\/\//i.test(href)) return "";
+  if (children === href) return siteOf(href);
+  // the Markdown escapes an address (an accent becomes %C3%A0): both
+  // compared as the browser writes them
+  return known.has(sameURL(href)) ? children : "";
+}
+
+function sameURL(u: string) {
+  try {
+    return new URL(u).href;
+  } catch {
+    return u;
+  }
+}
+
+// MdNode is a node of the Markdown's tree, as far as sourceRefs reads it.
+type MdNode = {
+  type: string;
+  value?: string;
+  url?: string;
+  children?: MdNode[];
+};
+
+// sourceRefs: a site's name in brackets with no address ("[Releasebot]",
+// as gpt-oss wrote it, 03/12) is a link to the source found on that site;
+// a name of no site found stays as written. Code is not text: untouched.
+function sourceRefs(sources?: string) {
+  const sites = (sources ? sources.split("\n").filter(Boolean) : []).map(
+    (url) => ({
+      url,
+      labels: siteOf(url).toLowerCase().split(".").slice(0, -1),
+    }),
+  );
+  return (tree: MdNode) => {
+    if (sites.length) linkNames(tree, sites);
+  };
+}
+
+// Site is a source's address and the parts of its name ("blog",
+// "langchain"), read once.
+type Site = { url: string; labels: string[] };
+
+function linkNames(node: MdNode, sites: Site[]) {
+  if (!node.children) return;
+  node.children = node.children.flatMap((c) => {
+    if (c.type === "text") return linked(c.value ?? "", sites);
+    if (c.type !== "link" && c.type !== "linkReference") linkNames(c, sites);
+    return [c];
+  });
+}
+
+// a name in brackets: not an image's ("![x]"), nor a note's ("[^1]")
+const bracketed = /(?<!!)\[([^[\]\n^][^[\]\n]{1,59})\]/g;
+
+function linked(text: string, sites: Site[]): MdNode[] {
+  const out: MdNode[] = [];
+  let at = 0;
+  for (const m of text.matchAll(bracketed)) {
+    const url = siteNamed(m[1], sites);
+    if (!url) continue;
+    if (m.index > at)
+      out.push({ type: "text", value: text.slice(at, m.index) });
+    out.push({ type: "link", url, children: [{ type: "text", value: m[1] }] });
+    at = m.index + m[0].length;
+  }
+  if (!out.length) return [{ type: "text", value: text }];
+  if (at < text.length) out.push({ type: "text", value: text.slice(at) });
+  return out;
+}
+
+// generic are parts of an address that name no site ("[Il mio blog]"
+// is no source on blog.langchain.com).
+const generic = new Set([
+  "blog",
+  "blogs",
+  "news",
+  "docs",
+  "help",
+  "support",
+  "info",
+  "home",
+  "shop",
+  "store",
+  "forum",
+  "wiki",
+  "mail",
+  "maps",
+  "apps",
+  "developer",
+  "developers",
+  "community",
+  "learn",
+  "about",
+  "www",
+  "com",
+  "org",
+  "net",
+]);
+
+// siteNamed is the source whose site the name says ("LangChain Blog":
+// blog.langchain.com), the one that says most of it; "" when none does.
+// A part of the site is said by whole words of the name, one or more in a
+// row ("GSM Arena": gsmarena), never by a piece of a word ("pineapple" is
+// not apple.com, audit 03/12).
+function siteNamed(name: string, sites: Site[]): string {
+  const words = name
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  const said = new Set<string>();
+  for (let i = 0; i < words.length; i++)
+    for (let j = i + 1; j <= words.length; j++)
+      said.add(words.slice(i, j).join(""));
+  let best = "";
+  let most = 0;
+  for (const { url, labels } of sites) {
+    const own = labels.filter(
+      (l) => l.length >= 3 && !generic.has(l) && said.has(l),
+    );
+    if (!own.length) continue;
+    const n = labels
+      .filter((l) => said.has(l))
+      .reduce((n, l) => n + l.length, 0);
+    if (n > most) [best, most] = [url, n];
+  }
+  return best;
+}
+
+// OutLink is a link out, in a new tab: a chip when it is a source.
+function OutLink({
+  p,
+  chip,
+  children,
+}: {
+  p: AnchorHTMLAttributes<HTMLAnchorElement>;
+  chip: ReactNode;
+  children: ReactNode;
+}) {
+  return chip ? (
+    <a
+      {...p}
+      className="source-chip"
+      rel="noreferrer"
+      target="_blank"
+      title={p.href}
+    >
+      <LinkIcon size={13} />
+      <span>{chip}</span>
+    </a>
+  ) : (
+    <a {...p} rel="noreferrer" target="_blank">
+      {children}
+    </a>
+  );
+}
+
 // Markdown is made again only when its text changes (a finished part of
 // an answer being written is not).
 export const Markdown = memo(function Markdown({
   text,
   plain,
   lines,
+  sources,
 }: {
   text: string;
+  // sources: the addresses web searches found, one a line: a link to one
+  // is a source, a chip as Claude shows it (03/12)
+  sources?: string;
   // plain: no colours for code (a block still being written)
   plain?: boolean;
   // lines: code numbered by line (a file's code view)
   lines?: boolean;
 }) {
   const { t } = useI18n();
+  // the sources, as the browser writes their addresses: read once
+  const known = useMemo(
+    () =>
+      sources === undefined
+        ? undefined
+        : new Set(sources.split("\n").filter(Boolean).map(sameURL)),
+    [sources],
+  );
   return (
     <div className="markdown">
       <ReactMarkdown
         // GitHub's Markdown, as the models write it: tables, strikethrough,
         // task lists, bare links
-        remarkPlugins={[gfm]}
+        remarkPlugins={[gfm, [sourceRefs, sources]]}
         // the sanitizer prefixes ids itself: once (the links reach them
         // by click, below)
         remarkRehypeOptions={{
@@ -136,9 +331,9 @@ export const Markdown = memo(function Markdown({
                 {children}
               </a>
             ) : (
-              <a {...p} rel="noreferrer" target="_blank">
+              <OutLink p={p} chip={source(p.href, children, known)}>
                 {children}
-              </a>
+              </OutLink>
             ),
           pre: ({ children }) => (
             <div className="code-block">

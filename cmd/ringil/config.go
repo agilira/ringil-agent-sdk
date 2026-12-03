@@ -32,7 +32,10 @@ type config struct {
 	// Order is the models' order across providers ("ollama:nomic-embed"):
 	// for each capability the first that has it answers. Models it does
 	// not name follow, by provider in order; none, the providers' order.
-	Order          []string `argus:"order"`
+	Order []string `argus:"order"`
+	// Search are the search providers, in order (search.go): the first
+	// with a key searches, the others stand in.
+	Search         []string `argus:"search"`
 	Instructions   string   `argus:"instructions"`
 	MaxTurns       int      `argus:"max_turns"`
 	ContextWindow  int      `argus:"context_window"`
@@ -302,7 +305,7 @@ func (s serveConfig) fixed() serveConfig {
 // Validate is what a file must be to be applied at all: a reload that
 // fails it is refused and the last good file stays.
 func (f *config) Validate() error {
-	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
+	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err

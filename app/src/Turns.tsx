@@ -2,7 +2,7 @@ import { useState, type ReactNode } from "react";
 import type { Call, Message, ModelSwitch, Provider, Sent } from "./types";
 import { SentCard } from "./Attach";
 import { useI18n, type Key } from "./i18n";
-import { Markdown } from "./ui";
+import { Markdown, siteOf } from "./ui";
 import { splitStable, useSmoothText } from "./smooth";
 import {
   ChevronRightIcon,
@@ -109,7 +109,7 @@ export function segments(steps: Step[]): Segment[] {
 // verbs: what a tool did, as a person says it; its object is the input's
 // file, command, address or search, and its noun what the closed line
 // counts. Any other tool: "Used" and its name.
-type Noun = "file" | "folder" | "command" | "search" | "page" | "tool";
+type Noun = "file" | "folder" | "command" | "search" | "web" | "page" | "tool";
 const verbs: Record<
   string,
   { verb: Key; summary?: Key; noun: Noun; object?: string[]; empty?: string }
@@ -139,13 +139,39 @@ const verbs: Record<
   bash: { verb: "stepRan", noun: "command", object: ["command"] },
   add_artifact: { verb: "stepShared", noun: "file", object: ["title", "path"] },
   web_fetch: { verb: "stepRead", noun: "page", object: ["url"] },
-  web_search: {
-    verb: "stepSearched",
-    summary: "stepRan",
-    noun: "search",
-    object: ["query"],
-  },
+  // as Claude says it: "Searched the web" and what (03/12)
+  web_search: { verb: "stepSearchedWeb", noun: "web", object: ["query"] },
 };
+
+// WebResult is a page a web search found.
+export type WebResult = { title: string; url: string };
+
+// a result of web_search's block (tools/websearch Render): its number and
+// title, then its address on the next line
+const resultLine = /^\d+\. (.*)\n {3}(https?:\/\/\S+)$/gm;
+
+// webResults are the pages a web search found, read from its answer.
+export function webResults(content: string): WebResult[] {
+  return [...content.matchAll(resultLine)].map((m) => ({
+    title: m[1],
+    url: m[2],
+  }));
+}
+
+// sourcesOf are the addresses the turn's web searches found: the answer
+// shows a link to one as a source.
+export function sourcesOf(steps: Step[]): string[] {
+  return steps.flatMap((s) =>
+    s.kind === "call" &&
+    s.call.name === "web_search" &&
+    s.result &&
+    !s.result.is_error
+      ? webResults(s.result.content).map((r) => r.url)
+      : [],
+  );
+}
+
+export { siteOf };
 
 // stepWords are a call's verb and object.
 export function stepWords(
@@ -185,6 +211,12 @@ export function summary(steps: Step[], t: (k: Key) => string) {
     counts.set(key, c);
   }
   if (!counts.size) return t("stepThought");
+  // one search alone says what it searched, as Claude does
+  const only = done.length === 1 ? done[0] : undefined;
+  if (only?.kind === "call" && verbs[only.call.name]?.noun === "web") {
+    const w = stepWords(only.call, t);
+    return `${w.verb} ${w.object}`;
+  }
   return [...counts.values()]
     .map((c, i) => {
       const verb = i === 0 ? c.verb : c.verb.toLowerCase();
@@ -192,7 +224,7 @@ export function summary(steps: Step[], t: (k: Key) => string) {
         c.n === 1
           ? t(`noun_${c.noun}_1` as Key)
           : t(`noun_${c.noun}_n` as Key).replace("{n}", String(c.n));
-      return `${verb} ${what}`;
+      return `${verb} ${what}`.trim();
     })
     .join(", ");
 }
@@ -279,7 +311,31 @@ function StepRow({ step }: { step: Extract<Step, { kind: "call" }> }) {
       {step.result?.is_error && (
         <span className="step-verb"> · {t("stepFailed")}</span>
       )}
+      {step.call.name === "web_search" &&
+        step.result &&
+        !step.result.is_error && (
+          <WebResults results={webResults(step.result.content)} />
+        )}
     </li>
+  );
+}
+
+// WebResults are the pages a search found, under its row: the site, then
+// the title, each opening the page.
+function WebResults({ results }: { results: WebResult[] }) {
+  if (!results.length) return null;
+  return (
+    <ul className="step-sources">
+      {results.map((r, i) => (
+        <li key={i}>
+          <a href={r.url} target="_blank" rel="noreferrer" title={r.url}>
+            <span className="step-site">{siteOf(r.url)}</span>
+            <span className="sr-only">: </span>
+            <span className="step-title">{r.title}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -421,6 +477,7 @@ export function Answer({
   onSpeak,
   reading,
   extra,
+  sources,
 }: {
   text: string;
   // who answers, for screen readers
@@ -432,12 +489,18 @@ export function Answer({
   // playing; its button then stops it
   reading?: "waiting" | "playing";
   extra?: ReactNode;
+  // sources: the addresses the turn's web searches found, one a line
+  sources?: string;
 }) {
   const { t } = useI18n();
   return (
     <div className="answer">
       <p className="sr-only">{who}</p>
-      {live ? <LiveMarkdown text={text} /> : <Markdown text={text} />}
+      {live ? (
+        <LiveMarkdown text={text} sources={sources} />
+      ) : (
+        <Markdown text={text} sources={sources} />
+      )}
       <div className="turn-actions answer-actions">
         {!live && <CopyAction text={text} />}
         {!live && onSpeak && (
@@ -476,13 +539,13 @@ export function AnsweredBy({ by, listed }: { by: By; listed?: Provider }) {
 // once, then the block still growing.
 // It alone renders at each frame of the reveal. The code still being
 // written is shown plain, coloured once its block is finished.
-function LiveMarkdown({ text }: { text: string }) {
+function LiveMarkdown({ text, sources }: { text: string; sources?: string }) {
   const shown = useSmoothText(text);
   const { head, tail, open } = splitStable(shown);
   return (
     <>
-      {head && <Markdown text={head} />}
-      <Markdown text={tail} plain={open} />
+      {head && <Markdown text={head} sources={sources} />}
+      <Markdown text={tail} plain={open} sources={sources} />
     </>
   );
 }

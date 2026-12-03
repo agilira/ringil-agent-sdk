@@ -157,3 +157,24 @@ func (s *synthesizers) Synthesize(ctx context.Context, text string) ([]byte, str
 	}
 	return audio, mime, nil
 }
+
+// Each hands one call down a list of models of any kind (a search
+// service, a voice) as a chain does: one that does not answer hands over
+// and cools down, said with OnSwitch; one that refuses the request (bad
+// input) stops the call. names say each in switches.
+type Each struct{ v voice }
+
+// NewEach is [Each] over list, in order.
+func NewEach[T any](list []T, names []string, cfg Config) (*Each, error) {
+	keys, err := voiceKeys(list, names)
+	if err != nil {
+		return nil, err
+	}
+	return &Each{voice{cfg: settle(cfg), keys: keys, names: slices.Clone(names)}}, nil
+}
+
+// Try calls call with each model's index, the ready ones first, until one
+// answers; the error is the most telling of those that did not.
+func (e *Each) Try(ctx context.Context, call func(i int) error) error {
+	return e.v.try(ctx, call)
+}

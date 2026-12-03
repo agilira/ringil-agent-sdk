@@ -49,6 +49,7 @@ import {
   Thinking,
   type By,
   type Step,
+  sourcesOf,
 } from "./Turns";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
 import {
@@ -877,6 +878,9 @@ export function Chat({
             <div className="messages" ref={followList}>
               {view.map((turn, i) => {
                 const last = i === view.length - 1;
+                // the pages the turn's searches found: its notes and answer
+                // show a link to one as a source
+                const sources = sourcesOf(turn.steps).join("\n");
                 // one card for each artifact, however many times added
                 const made = [
                   ...new Map(
@@ -958,7 +962,7 @@ export function Chat({
                       const end = j === all.length - 1;
                       return sg.kind === "note" ? (
                         <div key={`n${j}`} className="answer answer-note">
-                          <Markdown text={sg.text} />
+                          <Markdown text={sg.text} sources={sources} />
                         </div>
                       ) : (
                         <StepsLine
@@ -994,6 +998,7 @@ export function Chat({
                       <Answer
                         text={turn.answer}
                         who={name}
+                        sources={sources}
                         live={live}
                         onSpeak={
                           voice.audio.speech

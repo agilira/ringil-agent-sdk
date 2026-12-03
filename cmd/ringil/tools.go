@@ -29,8 +29,8 @@ type calcIn struct {
 }
 
 // coreTools are sent whole with every request, as Claude Code keeps its
-// own loaded: files, the shell, search, the workers, the task list,
-// memory, artifacts and skills. The others (automations, skills' making,
+// own loaded: files, the shell, search, the web, the workers, the task
+// list, memory, artifacts and skills. The others (automations, skills' making,
 // MCP servers, workflows, notes, ...) are listed by a line and loaded
 // with tool_search when needed: their schemas, sent each time, drowned
 // the instructions of a mid-sized model (02/12).
@@ -40,7 +40,8 @@ var coreTools = []string{
 	"explore", "general", "todo_write",
 	"remember", "recall", "add_artifact",
 	"load_skill", "read_skill_file", "run_skill_script",
-	"notes", // plan mode writes its plan there, and the mode changes mid-chat
+	"notes",      // plan mode writes its plan there, and the mode changes mid-chat
+	"web_search", // when a search provider has a key; found through tool_search, it cost a step (03/12)
 }
 
 // core are the tools sent whole for this run: coreTools, and the one a

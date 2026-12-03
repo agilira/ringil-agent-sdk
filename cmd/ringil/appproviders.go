@@ -48,6 +48,7 @@ func (c *cli) mountProviders(ctx *orpheus.Context, mount func(string, http.Handl
 	mount("DELETE /v1/settings/providers/{name}/models/{id...}", c.deleteModel)
 	mount("POST /v1/settings/providers/{name}/verify", c.verifyProvider(ctx))
 	c.mountSignIn(ctx, mount)
+	c.mountSearch(ctx, mount)
 }
 
 // Catalog is what GET /v1/catalog answers.

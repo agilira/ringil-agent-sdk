@@ -2,6 +2,7 @@ import { waitForServer, restarted } from "./restart";
 import { Channels } from "./Channels";
 import { Composio, Folders } from "./SettingsSections";
 import { Providers } from "./Providers";
+import { SearchProviders } from "./SearchProviders";
 import { useEffect, useState } from "react";
 import { api, enc, message, response, settingsChanged } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
@@ -11,6 +12,7 @@ import { ErrorBox, JsonEditor, useConfirm, RestartControl } from "./ui";
 // The settings sections, in the order the sidebar lists them.
 export const settingsTabs = [
   "providers",
+  "webSearch",
   "limits",
   "instructions",
   "folders",
@@ -152,7 +154,10 @@ export function Settings({
       <div className="page-header">
         {/* an open provider's screen puts its own title here */}
         <div className="page-title" ref={setHeading}>
-          {!(tab === "providers" && path.length > 0) && <h1>{t(tab)}</h1>}
+          {!(
+            (tab === "providers" || tab === "webSearch") &&
+            path.length > 0
+          ) && <h1>{t(tab)}</h1>}
         </div>
         <span className="page-actions">
           {(restartTabs.includes(tab) || data?.restart) && (
@@ -193,6 +198,8 @@ export function Settings({
           </div>
         ) : tab === "providers" ? (
           <Providers path={path} onPath={onPath} heading={heading} />
+        ) : tab === "webSearch" ? (
+          <SearchProviders path={path} onPath={onPath} heading={heading} />
         ) : tab === "limits" ? (
           <form
             className="surface stack"

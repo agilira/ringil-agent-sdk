@@ -847,7 +847,7 @@ const offers = (r: Row): Capability[] => (r.can.length ? r.can : ["text"]);
 
 // maskKey is a key as the server hints it: its first and last four
 // characters (keyHint in appproviders.go).
-const maskKey = (key: string) =>
+export const maskKey = (key: string) =>
   key.length < 20 ? "••••••••" : `${key.slice(0, 4)}••••••••${key.slice(-4)}`;
 
 // rank is id's place in the provider's list; one not there, after.
