@@ -68,3 +68,19 @@ func TestCutKeepsLoadedTools(t *testing.T) {
 		t.Fatal("startsTurn")
 	}
 }
+
+// Audit 03/12: a search kept with an answer is not sent, so it does not
+// count toward the conversation's length.
+func TestSearchesDoNotCount(t *testing.T) {
+	plain := Message{Role: RoleAssistant, Parts: []Part{{Type: PartText, Text: "a"}}}
+	searched := plain.Clone()
+	s := SearchPart("q", []Page{{URL: "https://a.example"}})
+	s.SetWidget(strings.Repeat("x", 100<<10))
+	searched.Parts = append([]Part{s}, searched.Parts...)
+	if a, b := requestBytes(&Request{Messages: []Message{plain}}), requestBytes(&Request{Messages: []Message{searched}}); a != b {
+		t.Fatalf("%d != %d", a, b)
+	}
+	if len(searched.Searches()) != 1 {
+		t.Fatal("the message itself keeps its search")
+	}
+}

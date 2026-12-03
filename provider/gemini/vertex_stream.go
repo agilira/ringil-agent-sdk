@@ -23,8 +23,9 @@ import (
 // turn, the finish reason and the usage in the last).
 type chunk struct {
 	Candidates []struct {
-		Content      content `json:"content"`
-		FinishReason string  `json:"finishReason"`
+		Content      content    `json:"content"`
+		FinishReason string     `json:"finishReason"`
+		Grounding    *grounding `json:"groundingMetadata"`
 	} `json:"candidates"`
 	PromptFeedback *struct {
 		BlockReason string `json:"blockReason"`
@@ -49,6 +50,7 @@ type vertexStream struct {
 	block  string
 	usage  agent.Usage
 	size   int
+	ground *grounding
 }
 
 func newVertexStream(sink agent.TextSink, source string) *vertexStream {
@@ -77,9 +79,7 @@ func (s *vertexStream) add(c chunk) error {
 	if c.Error != nil {
 		return vertexStreamError(c.Error.Status)
 	}
-	if c.PromptFeedback != nil && c.PromptFeedback.BlockReason != "" {
-		s.block = c.PromptFeedback.BlockReason
-	}
+	s.note(c)
 	if c.Usage != nil {
 		s.usage = agent.Usage{
 			Input:     max(c.Usage.Prompt, 0) + max(c.Usage.ToolUse, 0),
@@ -90,16 +90,29 @@ func (s *vertexStream) add(c chunk) error {
 	if len(c.Candidates) == 0 {
 		return nil
 	}
-	cand := c.Candidates[0]
-	if cand.FinishReason != "" {
-		s.finish = cand.FinishReason
-	}
-	for _, p := range cand.Content.Parts {
+	for _, p := range c.Candidates[0].Content.Parts {
 		if err := s.addPart(p); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// note keeps what a chunk says of the whole: a block, the finish, the
+// search it was grounded on.
+func (s *vertexStream) note(c chunk) {
+	if c.PromptFeedback != nil && c.PromptFeedback.BlockReason != "" {
+		s.block = c.PromptFeedback.BlockReason
+	}
+	if len(c.Candidates) == 0 {
+		return
+	}
+	if cand := c.Candidates[0]; cand.FinishReason != "" {
+		s.finish = cand.FinishReason
+	}
+	if g := c.Candidates[0].Grounding; g != nil {
+		s.ground = s.ground.merge(g)
+	}
 }
 
 // addPart adds a part to the turn: text to the text before it of the same
@@ -164,10 +177,17 @@ func (s *vertexStream) result() (*agent.Response, []part, error) {
 			turn = append(turn, p)
 		}
 	}
-	if text.Len() > 0 {
-		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartText, Text: text.String()})
+	usage := s.usage
+	answer := text.String()
+	if g := s.ground; g != nil {
+		msg.Parts = append(msg.Parts, g.search()...)
+		answer = agent.CiteAt(answer, g.cited())
+		usage.Searches = len(g.Queries)
 	}
-	return &agent.Response{Message: msg, Usage: s.usage, Stop: s.stop(len(msg.Calls))}, turn, nil
+	if answer != "" {
+		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartText, Text: answer})
+	}
+	return &agent.Response{Message: msg, Usage: usage, Stop: s.stop(len(msg.Calls))}, turn, nil
 }
 
 // unfinished: the stream ended with no answer to give: cut short, or a

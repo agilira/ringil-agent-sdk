@@ -34,6 +34,10 @@ type ModelInfo struct {
 	Name string
 	// ContextWindow is the model's context size in tokens; zero means unknown.
 	ContextWindow int
+	// OwnSearch: the adapter has a web search of its own (Request.WebSearch);
+	// only such a one may refuse a request for it, and be asked again
+	// without (audit 03/12).
+	OwnSearch bool
 }
 
 // Request is the input of one model call.
@@ -52,6 +56,15 @@ type Request struct {
 	// with structured output constrains it; the host's Parse checks it
 	// either way.
 	Format *Format
+	// WebSearch lets the model search the web by itself, where its
+	// provider has a search of its own (Anthropic's web search, Google
+	// Search, OpenAI's web search): a search it runs comes back as a
+	// PartSearch, its sources as links in the text. Its own search goes
+	// first: an adapter that has one leaves out a tool of the host named
+	// web_search (SearchTools), unless the conversation already called
+	// it (OwnSearch); one without ignores WebSearch, and the host's tool
+	// searches.
+	WebSearch bool
 }
 
 // ToolChoice tells the model whether it may, must or must not call tools.

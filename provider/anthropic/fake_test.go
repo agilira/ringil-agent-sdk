@@ -85,7 +85,8 @@ func thinkingThenCall(signature, id, tool, input string) map[string]any {
 func message(answer map[string]any) map[string]any {
 	return map[string]any{"id": "msg_1", "type": "message", "role": "assistant", "model": "claude-test",
 		"content": answer["content"], "stop_reason": answer["stop_reason"], "stop_sequence": nil,
-		"usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 2}}
+		"usage": map[string]any{"input_tokens": 10, "output_tokens": 5, "cache_read_input_tokens": 3, "cache_creation_input_tokens": 2,
+			"server_tool_use": map[string]any{"web_search_requests": answer["searches"]}}}
 }
 
 // writeStream sends msg as the API's events: start, each block (text in
@@ -115,6 +116,15 @@ func streamBlock(w http.ResponseWriter, i int, block map[string]any) {
 		for _, piece := range []string{s[:len(s)/2], s[len(s)/2:]} {
 			event(w, "content_block_delta", map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "text_delta", "text": piece}})
 		}
+		cites, _ := block["citations"].([]any)
+		for _, c := range cites {
+			event(w, "content_block_delta", map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "citations_delta", "citation": c}})
+		}
+	case "server_tool_use":
+		event(w, "content_block_start", map[string]any{"type": "content_block_start", "index": i, "content_block": map[string]any{"type": "server_tool_use", "id": block["id"], "name": block["name"], "input": map[string]any{}}})
+		event(w, "content_block_delta", map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "input_json_delta", "partial_json": string(block["input"].(json.RawMessage))}})
+	case "web_search_tool_result": // whole in its start, as the API sends it
+		event(w, "content_block_start", map[string]any{"type": "content_block_start", "index": i, "content_block": block})
 	case "thinking":
 		event(w, "content_block_start", map[string]any{"type": "content_block_start", "index": i, "content_block": map[string]any{"type": "thinking", "thinking": "", "signature": ""}})
 		event(w, "content_block_delta", map[string]any{"type": "content_block_delta", "index": i, "delta": map[string]any{"type": "signature_delta", "signature": block["signature"]}})

@@ -170,7 +170,7 @@ func (c *counts) toolName(name string) string {
 // host's may say anything, and labels must stay few.
 func stopReason(s agent.StopReason) string {
 	switch s {
-	case agent.StopEnd, agent.StopToolUse, agent.StopMaxTokens, agent.StopFiltered, agent.StopMaxTurns, agent.StopMaxCost,
+	case agent.StopEnd, agent.StopToolUse, agent.StopMaxTokens, agent.StopPaused, agent.StopFiltered, agent.StopMaxTurns, agent.StopMaxCost,
 		agent.StopCancelled, agent.StopLoop, agent.StopDenied:
 		return string(s)
 	}

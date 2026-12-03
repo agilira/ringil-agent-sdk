@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -168,8 +169,13 @@ func requestBytes(req *Request) int {
 	return len(data) + tokens*bytesPerToken
 }
 
-// withoutImageData is m with its images' bytes left out, for measuring.
+// withoutImageData is m with its images' bytes left out, and its
+// searches, which no adapter sends (audit 03/12: a search's pages and
+// rendering made the conversation look longer), for measuring.
 func withoutImageData(m Message) Message {
+	if len(m.Searches()) > 0 {
+		m.Parts = slices.DeleteFunc(slices.Clone(m.Parts), func(p Part) bool { return p.Type == PartSearch })
+	}
 	if m.Images() == 0 {
 		return m
 	}

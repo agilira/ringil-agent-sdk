@@ -118,6 +118,10 @@ type Config struct {
 	// with structured output constrain it, and Parse decodes Result.Text
 	// after checking it. Tools are called as usual on the way.
 	Format *Format
+	// WebSearch lets the model search the web by itself where its provider
+	// can (Request.WebSearch), first: a tool of the agent named web_search
+	// searches for a model without its own, or one that refuses it.
+	WebSearch bool
 	// Approve is asked before every tool call. Its Decision may run the
 	// call (with other arguments, if it sets Input), or refuse it, telling
 	// the model why (Message), and end the run after the calls of this
@@ -428,6 +432,7 @@ type run struct {
 	batch      *loopDetector // the detector plus the calls admitted in the current batch
 	modelStart time.Time     // when the current model call began
 	ended      bool          // finish ran: AfterRun was told
+	noSearch   bool          // the model refused its own web search: not offered again in this run
 }
 
 func newRun(cfg Config, conv Conversation, events *eventer) *run {
@@ -744,7 +749,7 @@ func (r *run) callModel(ctx context.Context) (*Response, error) {
 		// empty call is reported and counted, not recorded.
 		r.result.Usage = r.result.Usage.Add(resp.Usage)
 		model, provider, switched := answeredBy(resp, r.cfg.Provider)
-		if err := r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: model, Provider: provider, Switched: switched}); err != nil {
+		if err := r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: model, Provider: provider, Switched: switched}); err != nil { // an empty answer's searches go with it: it is not kept
 			return nil, err
 		}
 		r.modelStart = time.Now()
@@ -796,17 +801,40 @@ func empty(resp *Response) bool {
 
 // request sends the conversation with the given system prompt.
 func (r *run) request(ctx context.Context, system string) (*Response, error) {
-	full := &Request{System: system, Messages: r.msgs, Tools: r.toolSpecs(), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format}
+	full := &Request{System: system, Messages: r.msgs, Tools: r.toolSpecs(), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format,
+		WebSearch: r.searchOn()}
 	if err := r.cfg.Hooks.beforeModel(ctx, ModelCall{Turn: r.result.Turns, Usage: r.result.Usage, Request: full}); err != nil {
 		return nil, err
 	}
-	resp, streamed, err := r.generate(ctx, full, r.compactor.budget(r.cfg.MaxTokens))
+	budget := r.compactor.budget(r.cfg.MaxTokens)
+	resp, streamed, err := r.generate(ctx, full, budget)
 	if errors.HasCode(err, ErrProviderContext) && !streamed && !r.cfg.Compaction.Disabled {
 		// The estimate was wrong or the window unknown: compact harder,
 		// to half of what was just refused, and try once more. Not after
 		// text was shown: the retry would show it twice.
-		resp, _, err = r.generate(ctx, full, max(1, r.compactor.tokens(r.lastBytes)/2))
+		budget = max(1, r.compactor.tokens(r.lastBytes)/2)
+		resp, streamed, err = r.generate(ctx, full, budget) // shown once (audit 03/12)
 	}
+	if errors.HasCode(err, ErrProviderInput) && full.WebSearch && !streamed && r.cfg.Provider.Info().OwnSearch {
+		return r.withoutSearch(ctx, full, budget)
+	}
+	return resp, err
+}
+
+// searchOn: the model is asked to search by itself, first (its search is
+// made for it; the host's web_search stands in where it has none): the
+// host wants it and the model has not refused it in this run.
+func (r *run) searchOn() bool {
+	return r.cfg.WebSearch && !r.noSearch
+}
+
+// withoutSearch asks once more without the model's own web search: a
+// model or a gateway without one refuses a request that asks for it
+// (audit 03/12). When that was it, it is not asked again in this run.
+func (r *run) withoutSearch(ctx context.Context, full *Request, budget int) (*Response, error) {
+	full.WebSearch = false
+	resp, _, err := r.generate(ctx, full, budget)
+	r.noSearch = err == nil
 	return resp, err
 }
 
@@ -828,7 +856,8 @@ func (r *run) keep(ctx context.Context, resp *Response) (*Response, error) {
 		return nil, err
 	}
 	resp.Message = msg
-	return resp, r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: msg.Model, Provider: msg.Provider, Switched: msg.Switched})
+	return resp, r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: msg.Model, Provider: msg.Provider, Switched: msg.Switched,
+		Searches: msg.Searches()})
 }
 
 // answeredBy is who answered resp, as the message keeps it: the model

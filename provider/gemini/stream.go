@@ -62,8 +62,15 @@ type delta struct {
 	Type      string `json:"type"`
 	Text      string `json:"text"`
 	Signature string `json:"signature"`
-	Arguments string `json:"arguments"`
-	Content   *block `json:"content"`
+	// a call's arguments: a piece of their text (arguments_delta), or a
+	// search's, whole (google_search_call, live 03/12)
+	Arguments json.RawMessage `json:"arguments"`
+	Content   *block          `json:"content"`
+	// a search's: its queries, its result, the pages a text cites
+	Queries     []string         `json:"queries"`
+	Result      any              `json:"result"`
+	IsError     bool             `json:"is_error"`
+	Annotations []wireAnnotation `json:"annotations"`
 }
 
 // partial is a step as it streams in.
@@ -71,6 +78,7 @@ type partial struct {
 	typ, id, name                      string
 	args                               json.RawMessage
 	argsText, text, summary, signature strings.Builder
+	search                             searchStep
 }
 
 type stream struct {
@@ -83,6 +91,8 @@ type stream struct {
 	blocked   bool
 	completed bool
 	size      int
+	searches  int // the queries run, each paid
+	calls     []searchCall
 }
 
 func newStream(sink agent.TextSink, source string) *stream {
@@ -144,7 +154,8 @@ func newPartial(raw json.RawMessage) (*partial, error) {
 	if err := json.Unmarshal(raw, &st); err != nil {
 		return nil, errors.New(agent.ErrProviderResponse, "stream step is not valid JSON")
 	}
-	p := &partial{typ: st.Type, id: st.ID, name: st.Name, args: st.Arguments}
+	p := &partial{typ: st.Type, id: st.ID, name: st.Name, args: st.Arguments,
+		search: searchStep{callID: st.CallID, result: st.Result, isError: st.IsError}}
 	p.signature.WriteString(st.Signature)
 	for _, b := range st.Content {
 		p.text.WriteString(b.Text)
@@ -161,7 +172,11 @@ func (s *stream) delta(e event) error {
 	}
 	var d delta
 	if err := json.Unmarshal(e.Delta, &d); err != nil {
-		return errors.New(agent.ErrProviderResponse, "stream delta is not valid JSON")
+		var kind struct {
+			Type string `json:"type"`
+		}
+		_ = json.Unmarshal(e.Delta, &kind)
+		return errors.New(agent.ErrProviderResponse, "stream delta is not in the expected form ("+safeType(kind.Type)+")")
 	}
 	if err := s.grow(len(e.Delta)); err != nil {
 		return err
@@ -190,7 +205,12 @@ func (p *partial) apply(d delta) string {
 	case "thought_signature":
 		p.signature.WriteString(d.Signature)
 	case "arguments_delta":
-		p.argsText.WriteString(d.Arguments)
+		var piece string
+		_ = json.Unmarshal(d.Arguments, &piece)
+		p.argsText.WriteString(piece)
+	case stepSearchCall, stepSearchResult, "text_annotation_delta":
+		p.signature.WriteString(d.Signature)
+		p.search.apply(d)
 	}
 	return ""
 }
@@ -288,7 +308,9 @@ func (s *stream) result() (*agent.Response, []step, error) {
 	if text.Len() > 0 {
 		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartText, Text: text.String()})
 	}
-	return &agent.Response{Message: msg, Usage: s.usage, Stop: s.stop(len(msg.Calls))}, turn, nil
+	usage := s.usage
+	usage.Searches = s.searches
+	return &agent.Response{Message: msg, Usage: usage, Stop: s.stop(len(msg.Calls))}, turn, nil
 }
 
 // decodeStep adds what a step holds to msg (its text to text); the step,
@@ -299,8 +321,10 @@ func (s *stream) decodeStep(p *partial, msg *agent.Message, text *strings.Builde
 		sig := p.signature.String()
 		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartReasoning, Text: p.summary.String(), Signature: sig, Source: s.source})
 		return thoughtStep(sig, p.summary.String()), true
+	case stepSearchCall, stepSearchResult:
+		return s.searchStep(p, msg), true
 	case stepOutput:
-		text.WriteString(p.text.String())
+		text.WriteString(agent.CiteAt(p.text.String(), found(msg, p.search.cites)))
 		return step{Type: stepOutput, Content: []block{{Type: blockText, Text: p.text.String()}}}, p.text.Len() > 0
 	case stepCall:
 		call := decodeCall(p)
@@ -340,4 +364,12 @@ func (s *stream) stop(calls int) agent.StopReason {
 		return agent.StopMaxTokens
 	}
 	return agent.StopEnd
+}
+
+// safeType is a delta's type fit for an error: a short name, else "?".
+func safeType(t string) string {
+	if len(t) > 40 || strings.ContainsFunc(t, func(r rune) bool { return !(r == '_' || r == '.' || r >= 'a' && r <= 'z') }) {
+		return "?"
+	}
+	return t
 }

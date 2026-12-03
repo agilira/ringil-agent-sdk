@@ -50,6 +50,9 @@ import {
   type By,
   type Step,
   sourcesOf,
+  searchSteps,
+  widgetsOf,
+  type WebResult,
 } from "./Turns";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
 import {
@@ -82,6 +85,10 @@ type Activity =
       ms?: number;
       error?: boolean;
       worker?: string;
+      // found: the pages of a search the model ran by itself; widget: its
+      // own rendering
+      found?: WebResult[];
+      widget?: string;
     }
   | { note: string };
 // setError tells an error as a notification, which goes by itself and
@@ -94,6 +101,7 @@ export function Chat({
   profiles,
   onCreated,
   onRefresh,
+  onModel,
   onSetUpVoice,
   onArtifacts,
   initialMessage,
@@ -108,6 +116,8 @@ export function Chat({
   profiles: Profile[];
   onCreated: (id: string, message: Message, run: Run) => void;
   onRefresh: () => void;
+  // onModel: the model the chat shows, "provider:model", as it changes
+  onModel?: (model: string) => void;
   // onSetUpVoice opens the voice's settings, for the mic and voice mode
   // when no voice is set up.
   onSetUpVoice: () => void;
@@ -283,6 +293,26 @@ export function Chat({
             provider: e.provider,
             switched: [...(b?.switched ?? []), ...(e.switched ?? [])],
           }));
+        // the searches the model ran by itself: steps, as the host's
+        if (e.kind === "model" && e.searches?.length && !e.parent) {
+          // a number of the chat's own: two in one millisecond are two
+          const at = ++liveSearches.current;
+          setActivity((a) => [
+            ...a,
+            ...searchSteps(e.searches!, `live${at}`).flatMap((s) =>
+              s.kind === "call"
+                ? [
+                    {
+                      call: s.call,
+                      output: "",
+                      found: s.found,
+                      widget: s.widget,
+                    },
+                  ]
+                : [],
+            ),
+          ]);
+        }
         if (e.kind === "text" && !e.parent) {
           final += e.text ?? "";
           setText(final);
@@ -458,6 +488,7 @@ export function Chat({
   // list's first (a new chat starts there). The list is the agent's own
   // models when it has them, else the text models of the Providers page.
   const [model, setModel] = useState("");
+  const liveSearches = useRef(0);
   const [autoModels, setAutoModels] = useState<string[]>([]);
   const [providerList, setProviderList] = useState<Provider[]>([]);
   useEffect(() => {
@@ -479,6 +510,9 @@ export function Chat({
   // the agent's list (another agent chosen, the model taken off the
   // list) is the list's first there: so it is here.
   const answering = models.includes(model) ? model : "";
+  // the model shown, told to the page (its globe says who searches for it)
+  const chatModel = answering || models[0] || "";
+  useEffect(() => onModel?.(chatModel), [chatModel, onModel]);
   function chooseModel(next: string) {
     const before = model;
     setModel(next);
@@ -730,6 +764,8 @@ export function Chat({
         kind: "call",
         call: a.call,
         worker: a.worker,
+        found: a.found,
+        widget: a.widget,
         running: a.output === undefined && !a.error,
         result: a.error
           ? { content: a.output ?? "", is_error: true }
@@ -999,6 +1035,7 @@ export function Chat({
                         text={turn.answer}
                         who={name}
                         sources={sources}
+                        suggestions={widgetsOf(turn.steps)}
                         live={live}
                         onSpeak={
                           voice.audio.speech

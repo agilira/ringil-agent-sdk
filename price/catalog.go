@@ -128,6 +128,7 @@ type wirePricing struct {
 	Completion string        `json:"completion"`
 	CacheRead  string        `json:"input_cache_read"`
 	CacheWrite string        `json:"input_cache_write"`
+	WebSearch  string        `json:"web_search"` // dollars per search
 	MinPrompt  int           `json:"min_prompt_tokens"`
 	Overrides  []wirePricing `json:"overrides"`
 }
@@ -196,6 +197,12 @@ func (w wirePricing) price() (Price, bool) {
 	}
 	if v, ok := perMillion(w.CacheWrite); ok {
 		p.CacheWrite = v
+	}
+	if v, ok := perMillion(w.WebSearch); ok {
+		p.Search = v / 1e6
+		// a list that says its searches cost nothing is believed, not
+		// taken for one that does not say (audit 03/12)
+		p.FreeSearch = v == 0
 	}
 	tiers := append([]wirePricing(nil), w.Overrides...)
 	sort.Slice(tiers, func(i, j int) bool { return tiers[i].MinPrompt < tiers[j].MinPrompt })

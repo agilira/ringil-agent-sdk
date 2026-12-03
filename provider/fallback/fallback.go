@@ -41,6 +41,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -156,7 +157,7 @@ func New(providers []agent.Provider, cfg Config) (agent.Provider, error) {
 	if len(providers) == 1 && cfg.Health == nil {
 		return providers[0], nil // alone, and no one else keeps its health
 	}
-	return &chain{cfg: settle(cfg), providers: slices.Clone(providers), key: keys, current: -1}, nil
+	return &chain{cfg: settle(cfg), providers: slices.Clone(providers), key: keys, current: -1, noSearch: make([]atomic.Int64, len(providers))}, nil
 }
 
 type chain struct {
@@ -166,6 +167,10 @@ type chain struct {
 
 	mu      sync.Mutex
 	current int // the one that answered last; -1 none yet
+	// noSearch: until when (Unix nanoseconds) each provider is asked
+	// without its own web search, having refused it; MaxCooldown, then
+	// tried again (audit 03/12: a refusal by chance is not for ever)
+	noSearch []atomic.Int64
 }
 
 // keyOf is m as a key of Health: itself (a pointer, mostly), or for a
@@ -194,7 +199,7 @@ func (c *chain) Generate(ctx context.Context, req *agent.Request, sink agent.Tex
 	order := c.order()
 	for k, i := range order {
 		streamed, aborted, attempt := track(sink)
-		resp, err := c.providers[i].Generate(ctx, req, attempt)
+		resp, err := c.generate(ctx, i, req, attempt, streamed)
 		if err == nil {
 			c.answered(i, best)
 			resp.Switched = append(switched, resp.Switched...)
@@ -221,6 +226,31 @@ func (c *chain) Generate(ctx context.Context, req *agent.Request, sink agent.Tex
 		}
 	}
 	return nil, best
+}
+
+// generate asks provider i. One with a search of its own that refuses it
+// (a model or a gateway without it) is asked once more without, and not
+// asked for it again for a while: a model that can answer is not passed
+// for it (audit 03/12).
+func (c *chain) generate(ctx context.Context, i int, req *agent.Request, sink agent.TextSink, streamed *bool) (*agent.Response, error) {
+	if req.WebSearch && c.cfg.Now().UnixNano() < c.noSearch[i].Load() {
+		req = withoutSearch(req)
+	}
+	resp, err := c.providers[i].Generate(ctx, req, sink)
+	if err == nil || !req.WebSearch || *streamed || !errors.HasCode(err, agent.ErrProviderInput) || !c.providers[i].Info().OwnSearch {
+		return resp, err
+	}
+	resp, err = c.providers[i].Generate(ctx, withoutSearch(req), sink)
+	if err == nil {
+		c.noSearch[i].Store(c.cfg.Now().Add(c.cfg.MaxCooldown).UnixNano())
+	}
+	return resp, err
+}
+
+func withoutSearch(req *agent.Request) *agent.Request {
+	r := *req
+	r.WebSearch = false
+	return &r
 }
 
 func isStandIn(best, err error, streamed bool) bool {

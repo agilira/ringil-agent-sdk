@@ -44,7 +44,7 @@ func NewVertex(cfg Config) (agent.Provider, error) {
 
 // Info implements [agent.Provider].
 func (v *vertex) Info() agent.ModelInfo {
-	return agent.ModelInfo{Name: v.cfg.Model, ContextWindow: v.cfg.ContextWindow}
+	return agent.ModelInfo{Name: v.cfg.Model, ContextWindow: v.cfg.ContextWindow, OwnSearch: OwnSearch(v.cfg.Model)}
 }
 
 // modelPath is the model's address under the base, for method.

@@ -337,7 +337,7 @@ func TestBadInput(t *testing.T) {
 
 func TestStopReasons(t *testing.T) {
 	for reason, want := range map[string]agent.StopReason{"end_turn": agent.StopEnd, "max_tokens": agent.StopMaxTokens,
-		"refusal": agent.StopFiltered, "stop_sequence": agent.StopEnd, "model_context_window_exceeded": agent.StopMaxTokens, "pause_turn": agent.StopEnd} {
+		"refusal": agent.StopFiltered, "stop_sequence": agent.StopEnd, "model_context_window_exceeded": agent.StopMaxTokens} {
 		answer := text("x")
 		answer["stop_reason"] = reason
 		_, url := newFake(t, answer)
@@ -539,7 +539,7 @@ func TestThinkingStaysWithItsModel(t *testing.T) {
 		{Type: agent.PartText, Text: "hi"},
 	}}
 	p := open(t, url, Config{}).(*provider)
-	blocks := p.encodeAssistant(msg)
+	blocks := p.encodeAssistant(msg, false)
 	if len(blocks) != 2 || blocks[0].OfThinking == nil || blocks[0].OfThinking.Thinking != "mine" {
 		t.Fatalf("blocks %+v", blocks)
 	}

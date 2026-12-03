@@ -153,6 +153,11 @@ func hasTool(req *agent.Request, name string) bool {
 
 // Hand-offs are bounded per card, per project and along a chain.
 func TestHandOffsAreBounded(t *testing.T) {
+	// the counts are the process's: a test run again (-count) starts
+	// from none (03/12: refused at 0 from the second run)
+	handOffs.mu.Lock()
+	clear(handOffs.runs)
+	handOffs.mu.Unlock()
 	for i := range maxHandOffs {
 		if !takeHandOff("pb", "cbounded1") {
 			t.Fatalf("refused at %d", i)

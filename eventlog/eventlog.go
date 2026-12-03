@@ -152,7 +152,7 @@ func CallID(ev agent.Event) string {
 // pass anything.
 func Stop(s agent.StopReason) string {
 	switch s {
-	case agent.StopEnd, agent.StopToolUse, agent.StopMaxTokens, agent.StopFiltered, agent.StopMaxTurns, agent.StopMaxCost, agent.StopCancelled, agent.StopLoop, agent.StopDenied:
+	case agent.StopEnd, agent.StopToolUse, agent.StopMaxTokens, agent.StopPaused, agent.StopFiltered, agent.StopMaxTurns, agent.StopMaxCost, agent.StopCancelled, agent.StopLoop, agent.StopDenied:
 		return string(s)
 	}
 	return "(other)"

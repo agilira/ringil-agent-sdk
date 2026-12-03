@@ -124,6 +124,9 @@ func (c *cli) priced(ctx context.Context, p agent.Provider, ep endpoint, model s
 		c.unpriced = model
 		return p
 	}
+	// the Gemini API's own searches: the first 5,000 a month are free
+	// (03/12), which most accounts stay under
+	pr.FreeSearch = ep.kind == providerGemini
 	return price.Wrap(p, pr)
 }
 

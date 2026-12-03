@@ -109,3 +109,29 @@ func searchToolIs(t *testing.T, c *cli, ctx *orpheus.Context, withKey bool) {
 		t.Fatalf("key %v: the web_search kept is the wrong one: %+v", withKey, specs)
 	}
 }
+
+// 03/12: who searches for a model: its own search (Claude, ChatGPT,
+// Gemini), and the search providers with a key, in order; neither is a
+// red dot in the app.
+func TestSearchStatus(t *testing.T) {
+	settingsAPI(t, "models: [openai:m]\nsearch: [exa, tavily]\nproviders:\n  - name: gw\n    kind: anthropic\n    base: \"https://gw.example\"\n    key: GW_KEY\n", map[string]string{"OPENAI_API_KEY": "k", "TAVILY_API_KEY": "tvly-abcdefghijklmnopqrstuvwxyz"}, func(call func(string, string, string) (int, string), _ string) {
+		tavily := []SearchNamed{{"tavily", "Tavily"}}
+		for model, want := range map[string]SearchStatus{
+			"anthropic:claude-x":      {Own: true, List: tavily},
+			"google:gemini-x":         {Own: true, List: tavily},
+			"google:gemini-2.5-flash": {Own: false, List: tavily}, // audit 03/12
+			"chatgpt:gpt-x":           {Own: true, List: tavily},
+			"openai:m":                {Own: false, List: tavily},
+			"ollama:qwen3:8b":         {Own: false, List: tavily},
+		} {
+			code, out := call("GET", "/v1/settings/search/status?model="+model, "")
+			var got SearchStatus
+			if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil || got.Own != want.Own || !slices.Equal(got.List, want.List) {
+				t.Errorf("%s: %d %s", model, code, out)
+			}
+		}
+		if code, _ := call("GET", "/v1/settings/search/status?model=nowhere:x", ""); code != http.StatusBadRequest {
+			t.Errorf("an unknown provider: %d", code)
+		}
+	})
+}

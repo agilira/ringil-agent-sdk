@@ -8,11 +8,15 @@ package agent
 import (
 	"encoding/json"
 	"math"
+	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
 )
@@ -94,14 +98,291 @@ const (
 	// It is part of an assistant message, before its text; [Message.Text]
 	// and [Message.ModelText] leave it out.
 	PartReasoning PartType = "reasoning"
+	// PartSearch is a web search the model ran by itself
+	// (Request.WebSearch): Text is what it searched, Found the pages it
+	// found. Part of an assistant message, before its text, which cites
+	// them as links; adapters do not send it back, and [Message.Text] and
+	// [Message.ModelText] leave it out. Make one with [SearchPart].
+	PartSearch PartType = "search"
 )
+
+// webSearchName is the name of the host's web search tool: with one, the
+// model's own search is not asked.
+const webSearchName = "web_search"
+
+// Page is a page a web search found.
+type Page struct {
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url"`
+	// Site names the page's site when its link does not (a redirect): set
+	// only from what the provider says of the site, never from the page's
+	// own title, which its author writes (audit 03/12).
+	Site string `json:"site,omitempty"`
+}
+
+// CiteSources is text followed by a link to each page that supports it,
+// once each, named by its site: "… [9to5google.com](<https://…>)", as the
+// app shows a source. An address that is not http(s), or has spaces or
+// angle brackets, is left out.
+func CiteSources(text string, pages []Page) string {
+	var b strings.Builder
+	b.WriteString(text)
+	seen := map[string]bool{}
+	for _, p := range pages {
+		site, ok := sourceSite(p)
+		if !ok || seen[p.URL] {
+			continue
+		}
+		seen[p.URL] = true
+		b.WriteString(" [")
+		b.WriteString(site)
+		b.WriteString("](<")
+		b.WriteString(p.URL)
+		b.WriteString(">)")
+	}
+	return b.String()
+}
+
+// Cite is a page a text cites, after its byte End: where the cited part
+// ends (Gemini's citations say it).
+type Cite struct {
+	End  int
+	Page Page
+}
+
+// CiteAt is text with each page it cites as a link right after the part
+// it supports, as CiteSources writes them; a site once at each place (a
+// sentence backed by two pages of one site has one chip). An End out of
+// the text is its end; one inside a character, after it.
+func CiteAt(text string, cites []Cite) string {
+	at := map[int][]Page{}
+	var places []int
+	for _, c := range cites {
+		end := placeAfter(text, c.End)
+		if _, ok := at[end]; !ok {
+			places = append(places, end)
+		}
+		at[end] = append(at[end], c.Page)
+	}
+	slices.Sort(places)
+	var b strings.Builder
+	from := 0
+	for _, end := range places {
+		b.WriteString(text[from:end])
+		b.WriteString(CiteSources("", oneASite(at[end])))
+		from = end
+	}
+	b.WriteString(text[from:])
+	return b.String()
+}
+
+// placeAfter is where a citation ending at end goes: inside the text,
+// after a character it falls in, and after the punctuation that closes
+// the part (live 03/12: a chip before the full stop left it alone).
+func placeAfter(text string, end int) int {
+	end = min(max(end, 0), len(text))
+	for end < len(text) && !utf8.RuneStart(text[end]) {
+		end++
+	}
+	for end < len(text) {
+		r, n := utf8.DecodeRuneInString(text[end:])
+		if !strings.ContainsRune(".,;:!?)]»\"'", r) {
+			break
+		}
+		end += n
+	}
+	return end
+}
+
+// oneASite is pages with one page of each site.
+func oneASite(pages []Page) []Page {
+	var out []Page
+	seen := map[string]bool{}
+	for _, p := range pages {
+		site, ok := sourceSite(p)
+		if ok && !seen[site] {
+			seen[site] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// sourceSite is the site a page is named by: its host, or its Site when
+// that is a domain (a link through a redirect); not ok for a link that is
+// not one (not http, spaces, angle brackets).
+func sourceSite(p Page) (string, bool) {
+	u, err := url.Parse(p.URL)
+	if err != nil || !webLink(u, p.URL) {
+		return "", false
+	}
+	site := u.Hostname()
+	if len(p.Site) <= 253 && domainName.MatchString(p.Site) {
+		site = p.Site
+	}
+	return strings.TrimPrefix(strings.ToLower(site), "www."), true
+}
+
+// webLink: link, parsed as u, is a whole web address of a site: http(s),
+// valid text without spaces or angle brackets, its host a name or an
+// address (url.Parse takes "evil](x)", which would break the link, audit
+// 03/12).
+func webLink(u *url.URL, link string) bool {
+	if (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(link, " \t\r\n<>") || !utf8.ValidString(link) {
+		return false
+	}
+	host := u.Hostname()
+	return len(host) <= 253 && (domainName.MatchString(host) || net.ParseIP(host) != nil) // a DNS name at most
+}
+
+// domainName is a site's name ("blog.google").
+var domainName = regexp.MustCompile(`^(?i)[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$`)
+
+// SearchPart is a web search the model ran: what it searched and the
+// pages found.
+func SearchPart(query string, found []Page) Part {
+	p := Part{Type: PartSearch, Text: query}
+	for _, pg := range found {
+		p.AddPage(pg)
+	}
+	return p
+}
+
+// maxFound bounds the pages kept of one search, far above any answer's.
+const maxFound = 50
+
+// maxWidget bounds a search's own rendering (Google's is a few KiB).
+const maxWidget = 256 << 10
+
+// SetWidget keeps the search's own rendering, HTML its provider wants shown
+// as it is under the answer (Google's Search Suggestions); one too big is
+// left out.
+func (p *Part) SetWidget(html string) {
+	if html == "" || len(html) > maxWidget {
+		return
+	}
+	p.MIME, p.Data = "text/html", []byte(html)
+}
+
+// Widget is the search's own rendering, "" when it has none.
+func (p Part) Widget() string {
+	if p.Type != PartSearch || p.MIME != "text/html" {
+		return ""
+	}
+	return string(p.Data)
+}
+
+// OwnSearch says whether an adapter with a search of its own uses it for
+// req: WebSearch, and the conversation has no call of the host's
+// web_search (audit 03/12: a call to a tool not sent, or one named as the
+// provider's own, may be refused; the host's then goes on searching).
+func OwnSearch(req *Request) bool {
+	if !req.WebSearch {
+		return false
+	}
+	for _, m := range req.Messages {
+		for _, c := range m.Calls {
+			if c.Name == webSearchName {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// SearchTools are req's tools for an adapter with a search of its own:
+// with OwnSearch, the host's web_search is left out, the model's own
+// searching instead.
+func SearchTools(req *Request) []ToolSpec {
+	if !OwnSearch(req) {
+		return req.Tools
+	}
+	out := make([]ToolSpec, 0, len(req.Tools))
+	for _, t := range req.Tools {
+		if t.Name != webSearchName {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// SearchParts are a search of several queries as parts, one a query (at
+// least one), as the app shows each; the pages found go with the last.
+func SearchParts(queries []string, found []Page) []Part {
+	queries = DistinctQueries(queries)
+	if len(queries) == 0 {
+		queries = []string{""}
+	}
+	out := make([]Part, len(queries))
+	for i, q := range queries {
+		out[i] = SearchPart(q, nil)
+	}
+	for _, pg := range found {
+		out[len(out)-1].AddPage(pg)
+	}
+	return out
+}
+
+// MaxQueries bounds the queries of one search a provider says: past it a
+// stream that would pile parts, and a cost, up is cut (audit 03/12: 60,000
+// queries in one delta).
+const MaxQueries = 16
+
+// DistinctQueries are the queries, each once and not empty, in order, at
+// most MaxQueries: a query said twice is one search, paid once.
+func DistinctQueries(qs []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, q := range qs {
+		if len(out) == MaxQueries {
+			break
+		}
+		if q != "" && !seen[q] {
+			seen[q] = true
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+// AddPage adds a page a search found, once, up to maxFound; a link that is not one
+// (not http, spaces, angle brackets) is left out: the app shows each as
+// a link.
+func (p *Part) AddPage(pg Page) {
+	if _, ok := sourceSite(pg); !ok || len(p.Found) >= maxFound {
+		return
+	}
+	// the title and the site come from the web: on one line, bounded
+	pg.Title, pg.Site = oneLine(pg.Title, maxPageTitle), oneLine(pg.Site, maxPageTitle)
+	for _, f := range p.Found {
+		if f.URL == pg.URL {
+			return
+		}
+	}
+	p.Found = append(p.Found, pg)
+}
+
+// maxPageTitle bounds a page's title and site, in runes.
+const maxPageTitle = 300
+
+// oneLine is s on one line, its controls made spaces, at most n runes.
+func oneLine(s string, n int) string {
+	s = strings.Join(strings.FieldsFunc(strings.ToValidUTF8(s, ""), func(r rune) bool {
+		return unicode.IsSpace(r) || unicode.IsControl(r)
+	}), " ")
+	if utf8.RuneCountInString(s) > n {
+		s = string([]rune(s)[:n])
+	}
+	return s
+}
 
 // Part is one piece of message content.
 type Part struct {
 	Type PartType `json:"type"`
 	Text string   `json:"text,omitempty"`
 	// MIME and Data are an image's: image/jpeg, image/png, image/gif or
-	// image/webp, and its bytes.
+	// image/webp, and its bytes; or a search's own rendering, text/html,
+	// that its provider wants shown as it is (Google's Search Suggestions).
 	MIME string `json:"mime,omitempty"`
 	Data []byte `json:"data,omitempty"`
 	// Signature and Redacted are a reasoning part's; Source a reasoning
@@ -109,6 +390,8 @@ type Part struct {
 	Signature string `json:"signature,omitempty"`
 	Redacted  bool   `json:"redacted,omitempty"`
 	Source    string `json:"source,omitempty"`
+	// Found are a search's pages (PartSearch).
+	Found []Page `json:"found,omitempty"`
 }
 
 // Reasoning is m's reasoning parts made by source, exactly (a provider's
@@ -331,6 +614,18 @@ func ToolMessage(result ToolResult) Message {
 	return Message{Role: RoleTool, Result: &result}
 }
 
+// AnswerText is the text of an answer as the model wrote it: without the
+// source links an adapter adds (CiteSources, CiteAt), which go back to
+// no model: one that reads them learns to write them, links made up
+// (audit 03/12).
+func (m Message) AnswerText() string {
+	return addedCite.ReplaceAllString(m.Text(), "")
+}
+
+// addedCite is a source link as CiteSources writes it, " [site](<url>)";
+// a model's own links have no angle brackets.
+var addedCite = regexp.MustCompile(` \[[^\]\n]{1,253}\]\(<(?i:https?)://[^<>\s]+>\)`)
+
 // ModelText is what the model reads of m's text: its context parts, then
 // its text parts.
 func (m Message) ModelText() string {
@@ -345,6 +640,18 @@ func (m Message) ModelText() string {
 		}
 	}
 	return ctx.String() + text.String()
+}
+
+// Searches are the web searches the model ran by itself in m
+// (PartSearch), nil when none.
+func (m Message) Searches() []Part {
+	var out []Part
+	for _, p := range m.Parts {
+		if p.Type == PartSearch {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // Text concatenates the text parts of m.
@@ -365,6 +672,9 @@ func (m Message) Clone() Message {
 	for i := range m.Parts {
 		if m.Parts[i].Data != nil {
 			m.Parts[i].Data = append([]byte(nil), m.Parts[i].Data...)
+		}
+		if m.Parts[i].Found != nil {
+			m.Parts[i].Found = append([]Page(nil), m.Parts[i].Found...)
 		}
 	}
 	if m.Calls != nil {
@@ -396,6 +706,9 @@ type Usage struct {
 	Output     int `json:"output"`
 	CacheRead  int `json:"cache_read,omitempty"`
 	CacheWrite int `json:"cache_write,omitempty"`
+	// Searches are the web searches the model ran by itself
+	// (Request.WebSearch), paid apart from the tokens.
+	Searches int `json:"searches,omitempty"`
 	// Cost is what the call cost in US dollars: a provider whose API
 	// states it fills it, otherwise the price package computes it from
 	// the model's price. Zero means not known.
@@ -409,6 +722,7 @@ func (u Usage) Add(other Usage) Usage {
 		Output:     u.Output + other.Output,
 		CacheRead:  u.CacheRead + other.CacheRead,
 		CacheWrite: u.CacheWrite + other.CacheWrite,
+		Searches:   u.Searches + other.Searches,
 		Cost:       validCost(u.Cost) + validCost(other.Cost),
 	}
 }
@@ -428,6 +742,7 @@ const (
 	StopEnd       StopReason = "end"        // the model finished its answer
 	StopToolUse   StopReason = "tool_use"   // the model asked for tools
 	StopMaxTokens StopReason = "max_tokens" // the output token limit was reached
+	StopPaused    StopReason = "paused"     // the provider paused the answer more often than it is let go on: cut short
 	StopFiltered  StopReason = "filtered"   // the provider withheld content
 	StopMaxTurns  StopReason = "max_turns"  // the host's turn limit was reached
 	StopMaxCost   StopReason = "max_cost"   // the host's cost limit was reached

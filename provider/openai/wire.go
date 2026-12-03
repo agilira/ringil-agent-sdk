@@ -363,7 +363,7 @@ func encodeResult(result *agent.ToolResult) wireMessage {
 // calls alone: null is OpenAI's, but stricter schemas refuse it
 // (Cloudflare's Workers AI answered 400, 02/12).
 func encodeAssistant(msg agent.Message) wireMessage {
-	wire := wireMessage{Role: "assistant", Content: text(msg.Text())}
+	wire := wireMessage{Role: "assistant", Content: text(msg.AnswerText())}
 	for _, call := range msg.Calls {
 		args := string(call.Input)
 		if args == "" {

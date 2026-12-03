@@ -35,9 +35,13 @@ type wireEvent struct {
 type wireOutput struct {
 	Type    string `json:"type"`
 	Content []struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
+		Type        string           `json:"type"`
+		Text        string           `json:"text"`
+		Annotations []wireAnnotation `json:"annotations"`
 	} `json:"content"`
+	// web_search_call
+	Status           string        `json:"status"`
+	Action           *wireAction   `json:"action"`
 	CallID           string        `json:"call_id"`
 	Name             string        `json:"name"`
 	Arguments        string        `json:"arguments"`
@@ -67,6 +71,7 @@ type streamState struct {
 	streamed  strings.Builder
 	text      strings.Builder
 	reasoning []agent.Part
+	searches  searches
 	calls     []agent.ToolCall
 	usage     agent.Usage
 	stop      agent.StopReason
@@ -123,16 +128,18 @@ func (s *streamState) item(it *wireOutput) error {
 	if it == nil {
 		return nil
 	}
-	if len(s.calls)+len(s.reasoning) >= maxItems {
+	if len(s.calls)+len(s.reasoning)+len(s.searches.parts) >= maxItems {
 		return errors.New(agent.ErrProviderResponse, "the response has too many items")
 	}
 	switch it.Type {
 	case "message":
 		for _, c := range it.Content {
 			if c.Type == "output_text" {
-				s.text.WriteString(c.Text)
+				s.text.WriteString(s.searches.cite(c.Text, c.Annotations))
 			}
 		}
+	case "web_search_call":
+		s.searches.call(it)
 	case "function_call":
 		s.calls = append(s.calls, decodeCall(it.CallID, it.Name, it.Arguments))
 	case "reasoning":
@@ -207,7 +214,8 @@ func (s *streamState) result() *agent.Response {
 	if text == "" {
 		text = s.streamed.String()
 	}
-	msg := agent.Message{Role: agent.RoleAssistant, Parts: s.reasoning, Calls: s.calls}
+	msg := agent.Message{Role: agent.RoleAssistant, Parts: append(s.reasoning, s.searches.parts...), Calls: s.calls}
+	s.usage.Searches = s.searches.paid
 	if text != "" {
 		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartText, Text: text})
 	}

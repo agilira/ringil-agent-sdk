@@ -19,7 +19,7 @@ type wireRequest struct {
 	Model             string         `json:"model"`
 	Instructions      string         `json:"instructions,omitempty"`
 	Input             []wireItem     `json:"input"`
-	Tools             []wireTool     `json:"tools,omitempty"`
+	Tools             []any          `json:"tools,omitempty"` // wireTool, or webSearchTool
 	ToolChoice        string         `json:"tool_choice"`
 	ParallelToolCalls bool           `json:"parallel_tool_calls"`
 	Reasoning         *wireReasoning `json:"reasoning,omitempty"`
@@ -99,12 +99,15 @@ func (p *provider) encode(req *agent.Request) ([]byte, error) {
 	if f := req.Format; f != nil {
 		w.Text = &wireText{Format: wireFormat{Type: "json_schema", Name: f.Name, Schema: f.Schema, Strict: f.Strict}}
 	}
-	for _, t := range req.Tools {
+	for _, t := range agent.SearchTools(req) { // its own search in place of the host's
 		schema := t.InputSchema
 		if len(schema) == 0 {
 			schema = json.RawMessage(`{"type":"object","properties":{}}`)
 		}
 		w.Tools = append(w.Tools, wireTool{Type: "function", Name: t.Name, Description: t.Description, Parameters: schema})
+	}
+	if agent.OwnSearch(req) {
+		w.Tools = append(w.Tools, webSearchTool{Type: "web_search", Live: true})
 	}
 	return json.Marshal(w)
 }
@@ -193,7 +196,7 @@ func (p *provider) assistantItems(m agent.Message) []wireItem {
 		}
 		out = append(out, wireItem{Type: "reasoning", Summary: &summary, EncryptedContent: r.Signature})
 	}
-	if text := m.Text(); text != "" {
+	if text := m.AnswerText(); text != "" {
 		out = append(out, wireItem{Type: "message", Role: "assistant", Content: []wireContent{{Type: "output_text", Text: text}}})
 	}
 	for _, call := range m.Calls {

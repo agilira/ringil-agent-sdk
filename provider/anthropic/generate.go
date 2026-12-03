@@ -11,6 +11,7 @@ import (
 	stderrors "errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -45,7 +46,8 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	}
 	msg, err := p.stream(ctx, params, key, sink)
 	if p.refusedForcing(req, err) {
-		msg, err = p.unforcedRetry(ctx, req, key, sink)
+		// the answer goes on as asked again: without the forcing (audit 03/12)
+		msg, params, err = p.unforcedRetry(ctx, req, key, sink)
 	}
 	if err != nil {
 		return nil, failure(ctx, err)
@@ -53,7 +55,51 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if msg == nil || msg.StopReason == "" { // every message the API ends says why
 		return nil, errors.New(agent.ErrProviderResponse, "the answer is not a whole message")
 	}
+	if msg, err = p.goOn(ctx, params, key, sink, msg); err != nil {
+		return nil, failure(ctx, err)
+	}
 	return p.decode(msg), nil
+}
+
+// maxPauses bounds how often one answer may pause.
+const maxPauses = 4
+
+// goOn continues an answer the API paused (a long web search): the paused
+// part goes back as it came, the next goes on from it; the whole is one
+// answer, its usage the sum.
+func (p *provider) goOn(ctx context.Context, params anthropic.BetaMessageNewParams, key string, sink agent.TextSink, msg *anthropic.BetaMessage) (*anthropic.BetaMessage, error) {
+	whole := *msg
+	params.Messages = slices.Clone(params.Messages)
+	for i := 0; msg.StopReason == anthropic.BetaStopReasonPauseTurn && i < maxPauses; i++ {
+		// the parts so far are one turn of the model's, not one a pause
+		// (audit 03/12: two of its turns in a row)
+		if i == 0 {
+			params.Messages = append(params.Messages, whole.ToParam())
+		} else {
+			params.Messages[len(params.Messages)-1] = whole.ToParam()
+		}
+		next, err := p.stream(ctx, params, key, sink)
+		if err != nil {
+			return nil, err
+		}
+		if next == nil || next.StopReason == "" {
+			return nil, errors.New(agent.ErrProviderResponse, "the answer is not a whole message")
+		}
+		whole.Content = append(whole.Content, next.Content...)
+		whole.StopReason = next.StopReason
+		whole.Usage = addUsage(whole.Usage, next.Usage)
+		msg = next
+	}
+	return &whole, nil
+}
+
+func addUsage(a, b anthropic.BetaUsage) anthropic.BetaUsage {
+	a.InputTokens += b.InputTokens
+	a.OutputTokens += b.OutputTokens
+	a.CacheReadInputTokens += b.CacheReadInputTokens
+	a.CacheCreationInputTokens += b.CacheCreationInputTokens
+	a.ServerToolUse.WebSearchRequests += b.ServerToolUse.WebSearchRequests
+	return a
 }
 
 // sinkError carries the sink's own error out of the stream, to be
@@ -107,13 +153,14 @@ func forward(event anthropic.BetaRawMessageStreamEventUnion, sink agent.TextSink
 
 // unforcedRetry asks again with "required" in words: this model takes no
 // forced choice, now or later.
-func (p *provider) unforcedRetry(ctx context.Context, req *agent.Request, key string, sink agent.TextSink) (*anthropic.BetaMessage, error) {
+func (p *provider) unforcedRetry(ctx context.Context, req *agent.Request, key string, sink agent.TextSink) (*anthropic.BetaMessage, anthropic.BetaMessageNewParams, error) {
 	p.unforced.Store(true)
 	params, err := p.params(req)
 	if err != nil {
-		return nil, err
+		return nil, params, err
 	}
-	return p.stream(ctx, params, key, sink)
+	msg, err := p.stream(ctx, params, key, sink)
+	return msg, params, err
 }
 
 // refusedForcing: the call failed because the model takes no forced tool

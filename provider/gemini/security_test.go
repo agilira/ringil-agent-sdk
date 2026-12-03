@@ -20,6 +20,7 @@ import (
 func FuzzStream(f *testing.F) {
 	f.Add(textStream)
 	f.Add(callStream)
+	f.Add(searchStream)
 	f.Add(sse(`{"index":5,"delta":{"type":"text","text":"x"},"event_type":"step.delta"}`))
 	f.Add(sse(`{"index":0,"step":{"type":"function_call","arguments":"[1"},"event_type":"step.start"}`, completed))
 	f.Fuzz(func(t *testing.T, data string) {

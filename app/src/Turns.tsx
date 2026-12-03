@@ -1,5 +1,12 @@
-import { useState, type ReactNode } from "react";
-import type { Call, Message, ModelSwitch, Provider, Sent } from "./types";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type {
+  Call,
+  Message,
+  ModelSwitch,
+  Provider,
+  Sent,
+  Search,
+} from "./types";
 import { SentCard } from "./Attach";
 import { useI18n, type Key } from "./i18n";
 import { Markdown, siteOf } from "./ui";
@@ -23,6 +30,10 @@ export type Step =
       result?: { content: string; is_error?: boolean };
       running?: boolean;
       worker?: string;
+      // found: the pages of a search the model ran by itself; widget:
+      // its own rendering, shown under the answer
+      found?: WebResult[];
+      widget?: string;
     }
   | { kind: "note"; text: string };
 
@@ -71,6 +82,12 @@ export function turns(messages: Message[]): Turn[] {
         provider: m.provider,
         switched: [...(turn.by?.switched ?? []), ...(m.switched ?? [])],
       };
+    if (m.searches?.length) {
+      // its own searches came before its text
+      if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
+      turn.answer = undefined;
+      turn.steps.push(...searchSteps(m.searches, `s${m.index ?? out.length}`));
+    }
     if (m.text) {
       // a text seen before is a step: there was more after it
       if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
@@ -144,7 +161,67 @@ const verbs: Record<
 };
 
 // WebResult is a page a web search found.
-export type WebResult = { title: string; url: string };
+export type WebResult = { title: string; url: string; site?: string };
+
+// searchSteps are the searches a model ran by itself, as steps of
+// web_search with their pages: shown as the host's searches are.
+export function searchSteps(searches: Search[], id: string): Step[] {
+  return searches.map((s, i) => ({
+    kind: "call",
+    call: { id: `${id}-${i}`, name: "web_search", input: { query: s.query } },
+    result: { content: "" },
+    // a link only to the web: what a provider sends is not trusted
+    found: (s.found ?? [])
+      .filter((f) => /^https?:\/\//i.test(f.url))
+      .map((f) => ({ title: f.title ?? "", url: f.url, site: f.site })),
+    widget: s.widget,
+  }));
+}
+
+// widgetsOf are the renderings of the turn's searches that their provider
+// wants shown with the answer, each once.
+export function widgetsOf(steps: Step[]): string[] {
+  return [
+    ...new Set(
+      steps.flatMap((s) => (s.kind === "call" && s.widget ? [s.widget] : [])),
+    ),
+  ];
+}
+
+// SearchSuggestions is a search's own rendering, as its provider sends it
+// (Google's terms: shown as it is, with the answer, as wide): in a frame
+// where nothing runs, its links opening a new tab.
+export function SearchSuggestions({ html }: { html: string }) {
+  const { t } = useI18n();
+  const [height, setHeight] = useState(56);
+  const frame = useRef<HTMLIFrameElement>(null);
+  // measured when it loads and when its width changes: chips that wrap
+  // are not cut (audit 03/12)
+  const measure = () => {
+    const doc = frame.current?.contentDocument;
+    if (doc) setHeight(Math.min(doc.documentElement.scrollHeight, 400));
+  };
+  useEffect(() => {
+    const el = frame.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <iframe
+      ref={frame}
+      className="search-suggestions"
+      title={t("searchSuggestions")}
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      // a thin scrollbar on Google's row of chips, which hides its own:
+      // without, the chips past the edge look cut off (03/12)
+      srcDoc={`<!doctype html><meta charset="utf-8"><base target="_blank"><style>body{margin:0}</style>${html}<style>.carousel{scrollbar-width:thin!important;padding-bottom:4px}</style>`}
+      style={{ height }}
+      onLoad={measure}
+    />
+  );
+}
 
 // a result of web_search's block (tools/websearch Render): its number and
 // title, then its address on the next line
@@ -166,7 +243,7 @@ export function sourcesOf(steps: Step[]): string[] {
     s.call.name === "web_search" &&
     s.result &&
     !s.result.is_error
-      ? webResults(s.result.content).map((r) => r.url)
+      ? (s.found ?? webResults(s.result.content)).map((r) => r.url)
       : [],
   );
 }
@@ -211,11 +288,17 @@ export function summary(steps: Step[], t: (k: Key) => string) {
     counts.set(key, c);
   }
   if (!counts.size) return t("stepThought");
-  // one search alone says what it searched, as Claude does
-  const only = done.length === 1 ? done[0] : undefined;
-  if (only?.kind === "call" && verbs[only.call.name]?.noun === "web") {
-    const w = stepWords(only.call, t);
-    return `${w.verb} ${w.object}`;
+  // searches alone say the first thing searched, as Claude does; the
+  // others, how many (each has its row when open)
+  const first = done[0];
+  if (
+    first?.kind === "call" &&
+    done.every((s) => s.kind === "call" && verbs[s.call.name]?.noun === "web")
+  ) {
+    const w = stepWords(first.call, t);
+    // "+2": the same in every language (03/12)
+    const more = done.length > 1 ? ` +${done.length - 1}` : "";
+    return `${w.verb} ${w.object}${more}`;
   }
   return [...counts.values()]
     .map((c, i) => {
@@ -314,7 +397,7 @@ function StepRow({ step }: { step: Extract<Step, { kind: "call" }> }) {
       {step.call.name === "web_search" &&
         step.result &&
         !step.result.is_error && (
-          <WebResults results={webResults(step.result.content)} />
+          <WebResults results={step.found ?? webResults(step.result.content)} />
         )}
     </li>
   );
@@ -329,7 +412,7 @@ function WebResults({ results }: { results: WebResult[] }) {
       {results.map((r, i) => (
         <li key={i}>
           <a href={r.url} target="_blank" rel="noreferrer" title={r.url}>
-            <span className="step-site">{siteOf(r.url)}</span>
+            <span className="step-site">{r.site || siteOf(r.url)}</span>
             <span className="sr-only">: </span>
             <span className="step-title">{r.title}</span>
           </a>
@@ -478,6 +561,7 @@ export function Answer({
   reading,
   extra,
   sources,
+  suggestions,
 }: {
   text: string;
   // who answers, for screen readers
@@ -491,6 +575,8 @@ export function Answer({
   extra?: ReactNode;
   // sources: the addresses the turn's web searches found, one a line
   sources?: string;
+  // suggestions: the searches' own renderings, under the answer
+  suggestions?: string[];
 }) {
   const { t } = useI18n();
   return (
@@ -501,6 +587,9 @@ export function Answer({
       ) : (
         <Markdown text={text} sources={sources} />
       )}
+      {suggestions?.map((html) => (
+        <SearchSuggestions key={html} html={html} />
+      ))}
       <div className="turn-actions answer-actions">
         {!live && <CopyAction text={text} />}
         {!live && onSpeak && (

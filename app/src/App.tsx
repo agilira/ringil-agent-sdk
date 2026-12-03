@@ -7,7 +7,7 @@ import { Settings, settingsTabs, type SettingsTab } from "./Settings";
 import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
-import { ThemePill, Bell } from "./TopTools";
+import { ThemePill, Bell, SearchGlobe } from "./TopTools";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
 import {
@@ -98,6 +98,9 @@ export function App() {
   const [screen, setScreen] = useState<Page>(start.screen);
   // Settings has its own sidebar view; back returns to the screen it was
   // opened from.
+  // chatModel: the model the chat shows, for the globe that says who
+  // searches the web for it
+  const [chatModel, setChatModel] = useState("");
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
     start.tab ?? "providers",
   );
@@ -449,6 +452,16 @@ export function App() {
                   )}
               {/* at the right: what the person should know */}
               <div className="topbar-tools">
+                {screen === "newChat" && chatModel && (
+                  <SearchGlobe
+                    model={chatModel}
+                    onSettings={() => {
+                      setBack(screen);
+                      setSettingsTab("webSearch");
+                      go("settings");
+                    }}
+                  />
+                )}
                 <Bell
                   onFolders={() => {
                     setBack(screen === "settings" ? back : screen);
@@ -558,6 +571,7 @@ export function App() {
                     setConversation(id);
                   }}
                   onRefresh={refresh}
+                  onModel={setChatModel}
                   onArtifacts={() => go("artifacts")}
                   onSetUpVoice={() => {
                     setBack(screen);

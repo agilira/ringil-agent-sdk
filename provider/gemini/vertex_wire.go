@@ -77,7 +77,8 @@ type functionResp struct {
 }
 
 type vertexTools struct {
-	FunctionDeclarations []functionDecl `json:"functionDeclarations"`
+	FunctionDeclarations []functionDecl `json:"functionDeclarations,omitempty"`
+	GoogleSearch         *struct{}      `json:"googleSearch,omitempty"`
 }
 
 type functionDecl struct {
@@ -120,6 +121,7 @@ var vertexModes = map[agent.ToolChoice]string{
 
 // request is generateContent's request for req.
 func (v *vertex) request(req *agent.Request) vertexRequest {
+	req = searchFor(v.cfg.Model, req)
 	out := vertexRequest{
 		Contents: v.encodeContents(fitImages(req.Messages)),
 		GenerationConfig: vertexGenConfig{
@@ -135,14 +137,10 @@ func (v *vertex) request(req *agent.Request) vertexRequest {
 	if req.System != "" {
 		out.SystemInstruction = &content{Parts: []part{{Text: req.System}}}
 	}
-	if len(req.Tools) > 0 {
-		decls := make([]functionDecl, 0, len(req.Tools))
-		for _, t := range encodeTools(req.Tools) {
-			decls = append(decls, functionDecl{Name: t.Name, Description: t.Description, Parameters: t.Parameters})
-		}
-		out.Tools = []vertexTools{{FunctionDeclarations: decls}}
-	}
-	if mode := vertexModes[req.ToolChoice]; mode != "" {
+	out.Tools = vertexToolsOf(req)
+	// a mode for the functions, only with functions (Google's search
+	// alone takes none, audit 03/12)
+	if mode := vertexModes[req.ToolChoice]; mode != "" && len(out.Tools) > 0 && out.Tools[0].GoogleSearch == nil {
 		out.ToolConfig = &toolConfig{}
 		out.ToolConfig.FunctionCalling.Mode = mode
 	}
@@ -245,7 +243,7 @@ func (v *vertex) encodeModel(m agent.Message) []part {
 		}
 	}
 	signed := len(out) > 0
-	if text := m.Text(); text != "" {
+	if text := m.AnswerText(); text != "" {
 		out = append(out, part{Text: text})
 	}
 	calls := callParts(m.Calls)
@@ -283,4 +281,22 @@ func samePartCalls(turn []part, calls []agent.ToolCall) bool {
 		i++
 	}
 	return i == len(calls)
+}
+
+// vertexToolsOf are req's tools as Vertex takes them. Vertex takes Google
+// Search with no other tool (docs read 03/12): its own when the host's
+// web_search is the only one, else the host's.
+func vertexToolsOf(req *agent.Request) []vertexTools {
+	if agent.OwnSearch(req) && len(agent.SearchTools(req)) == 0 {
+		return []vertexTools{{GoogleSearch: &struct{}{}}}
+	}
+	if len(req.Tools) == 0 {
+		return nil
+	}
+	decls := make([]functionDecl, 0, len(req.Tools))
+	for _, t := range encodeTools(req.Tools, false) {
+		w := t.(wireTool)
+		decls = append(decls, functionDecl{Name: w.Name, Description: w.Description, Parameters: w.Parameters})
+	}
+	return []vertexTools{{FunctionDeclarations: decls}}
 }

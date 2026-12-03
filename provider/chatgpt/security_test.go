@@ -153,10 +153,15 @@ func FuzzDecodeStream(f *testing.F) {
 	f.Add(`data: {"type":"response.output_text.delta","delta":"hi"}` + "\n\n" + `data: ` + completed + "\n\n")
 	f.Add(`data: {"type":"response.output_item.done","item":{"type":"reasoning","encrypted_content":"x","summary":[{"text":"t"}]}}` + "\n\ndata: {\"type\":\"response.failed\"}\n\n")
 	f.Add("data: {\"type\":\"response.output_item.done\",\"item\":null}\n\n")
+	f.Add(`data: {"type":"response.output_item.done","item":{"type":"web_search_call","status":"completed","action":{"type":"search","queries":["q"],"sources":[{"url":"javascript:x"}]}}}` + "\n\n" +
+		`data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"t","annotations":[{"type":"url_citation","url":"https://a.example"}]}]}}` + "\n\ndata: " + completed + "\n\n")
 	f.Fuzz(func(t *testing.T, stream string) {
 		resp, err := decodeStream(strings.NewReader(stream), func(string) error { return nil }, "s")
 		if err == nil && resp == nil {
 			t.Fatal("no response and no error")
+		}
+		if resp != nil {
+			webLinksOnly(t, resp.Message)
 		}
 	})
 }
@@ -172,5 +177,17 @@ func TestSecurityIssuerMustBeHTTPS(t *testing.T) {
 	s := &Session{Store: &memStore{t: Tokens{Access: "a", Refresh: "r", Account: "acct"}, ok: true}, Issuer: "http://auth.example.com"}
 	if _, err := s.Renew(bg, Tokens{Access: "a"}); err == nil {
 		t.Fatal("Session.Renew accepted plain http issuer")
+	}
+}
+
+// webLinksOnly: every page a search found is a link to the web.
+func webLinksOnly(t *testing.T, m agent.Message) {
+	t.Helper()
+	for _, s := range m.Searches() {
+		for _, p := range s.Found {
+			if !strings.HasPrefix(p.URL, "https://") && !strings.HasPrefix(p.URL, "http://") {
+				t.Fatalf("not a web link: %q", p.URL)
+			}
+		}
 	}
 }

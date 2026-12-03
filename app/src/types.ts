@@ -93,6 +93,8 @@ export interface RunEvent {
   // model answered (a model event), switched the models left on the way
   model?: string;
   switched?: ModelSwitch[];
+  // searches the model ran by itself in the call (a model event)
+  searches?: Search[];
 }
 // ModelSwitch is a model left for another on the way to an answer, and
 // why (the router's reserve).
@@ -117,6 +119,18 @@ export interface Message {
   switched?: ModelSwitch[];
   // cost: what the call that wrote it cost, in US dollars
   cost?: number;
+  // searches: the web searches the model ran by itself, before its text
+  searches?: Search[];
+}
+// Search is a web search the model ran by itself: what it searched and
+// the pages found.
+export interface Search {
+  query: string;
+  // site: the page's site when its link does not say it (a redirect)
+  found?: { title?: string; url: string; site?: string }[];
+  // widget: the search's own rendering, shown as it is under the answer
+  // (Google's Search Suggestions)
+  widget?: string;
 }
 // Sent is what a message took with it: an image or a PDF (its url, where
 // it is shown from when just sent), a file or folder kept where the agent

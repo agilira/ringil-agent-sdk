@@ -126,7 +126,7 @@ func New(cfg Config) (agent.Provider, error) {
 
 // Info implements [agent.Provider].
 func (p *provider) Info() agent.ModelInfo {
-	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow}
+	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow, OwnSearch: true}
 }
 
 func configError(msg string) error { return errors.New(agent.ErrProviderConfig, msg) }

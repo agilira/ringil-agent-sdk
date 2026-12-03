@@ -114,7 +114,7 @@ func New(cfg Config) (agent.Provider, error) {
 
 // Info implements [agent.Provider].
 func (p *provider) Info() agent.ModelInfo {
-	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow}
+	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow, OwnSearch: OwnSearch(p.cfg.Model)}
 }
 
 func newClient(cfg Config, service, home string) (*client, error) {

@@ -1543,6 +1543,14 @@ button.sent-card:hover {
 .answer .turn-actions {
   margin-top: 6px;
 }
+/* Google's Search Suggestions, as it sends them: as wide as the answer */
+.search-suggestions {
+  display: block;
+  width: 100%;
+  border: 0;
+  margin-top: 10px;
+  background: transparent;
+}
 /* Reading text: 16 px on 26 (1.625, as ChatGPT), a hair of tracking.
    Measured side by side on a long answer: 15 on 21 was cramped. */
 .markdown {
@@ -2508,6 +2516,21 @@ select {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg);
+}
+/* the globe's: no search for the chat's model, a thing to fix */
+.search-dot {
+  background: var(--danger);
+}
+.search-menu {
+  width: auto;
+  min-width: 200px;
+}
+.search-by {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 6px 10px 8px;
 }
 .bell-menu {
   position: absolute;

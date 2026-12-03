@@ -35,6 +35,9 @@ type Step struct {
 	Err error
 	// Reasoning is what the model thought, kept before its text.
 	Reasoning string
+	// Searches are web searches the model ran by itself, kept before its
+	// text (agent.PartSearch).
+	Searches []agent.Part
 }
 
 // Reply is a step that streams text in one chunk and ends the turn.
@@ -157,6 +160,9 @@ func (p *script) response(step Step) *agent.Response {
 	msg := agent.Message{Role: agent.RoleAssistant}
 	if text := strings.Join(step.Chunks, ""); text != "" {
 		msg = agent.AssistantText(text)
+	}
+	if len(step.Searches) > 0 {
+		msg.Parts = append(append([]agent.Part(nil), step.Searches...), msg.Parts...)
 	}
 	if step.Reasoning != "" {
 		msg.Parts = append([]agent.Part{{Type: agent.PartReasoning, Text: step.Reasoning, Source: "fake"}}, msg.Parts...)

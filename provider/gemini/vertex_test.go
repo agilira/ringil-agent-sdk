@@ -166,6 +166,7 @@ func TestCheckVertex(t *testing.T) {
 func FuzzVertexStream(f *testing.F) {
 	f.Add(vertexText)
 	f.Add(vertexCall)
+	f.Add(vertexSearched)
 	f.Fuzz(func(t *testing.T, data string) {
 		s := newVertexStream(func(string) error { return nil }, "vertex:m")
 		if err := s.read(strings.NewReader(data)); err != nil {

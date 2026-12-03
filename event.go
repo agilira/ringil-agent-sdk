@@ -46,7 +46,8 @@ const (
 	// of the conversation; Text says what was left out, Usage what a
 	// summary cost.
 	EventCompacted EventKind = "compacted"
-	// EventModel follows every model call, with its usage.
+	// EventModel follows every model call, with its usage, and the web
+	// searches the model ran by itself in it (Searches).
 	EventModel EventKind = "model"
 	// EventToolStart precedes a tool call.
 	EventToolStart EventKind = "tool_start"
@@ -104,6 +105,9 @@ type Event struct {
 	Err   error
 	Usage Usage
 	Stop  StopReason
+	// Searches are the web searches the model ran by itself, on
+	// EventModel (PartSearch parts).
+	Searches []Part
 	// Result is set on EventDone.
 	Result *Result
 	// Model is the model that answered, on EventModel (the router's

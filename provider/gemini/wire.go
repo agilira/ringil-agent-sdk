@@ -8,6 +8,7 @@ package gemini
 import (
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 )
@@ -37,7 +38,7 @@ type wireRequest struct {
 	Model             string          `json:"model"`
 	Input             []step          `json:"input"`
 	SystemInstruction string          `json:"system_instruction,omitempty"`
-	Tools             []wireTool      `json:"tools,omitempty"`
+	Tools             []any           `json:"tools,omitempty"` // wireTool, or googleSearch
 	GenerationConfig  *genConfig      `json:"generation_config,omitempty"`
 	ResponseFormat    *responseFormat `json:"response_format,omitempty"`
 	// Store is always sent, false: Google keeps nothing of the call.
@@ -98,11 +99,12 @@ var toolChoices = map[agent.ToolChoice]string{
 
 // request is the API's request for req.
 func (p *provider) request(req *agent.Request) wireRequest {
+	req = searchFor(p.cfg.Model, req)
 	out := wireRequest{
 		Model:             p.cfg.Model,
-		Input:             p.encodeMessages(fitImages(req.Messages)),
+		Input:             p.encodeMessages(fitImages(req.Messages), agent.OwnSearch(req)),
 		SystemInstruction: req.System,
-		Tools:             encodeTools(req.Tools),
+		Tools:             encodeTools(agent.SearchTools(req), agent.OwnSearch(req)), // its own search in place of the host's
 		Stream:            true,
 		GenerationConfig: &genConfig{
 			MaxOutputTokens:   cmpInt(req.MaxTokens, p.cfg.MaxTokens),
@@ -125,8 +127,8 @@ func cmpInt(a, b int) int {
 }
 
 // encodeTools sends each tool's schema as it is; none is an empty object.
-func encodeTools(specs []agent.ToolSpec) []wireTool {
-	out := make([]wireTool, 0, len(specs))
+func encodeTools(specs []agent.ToolSpec, search bool) []any {
+	out := make([]any, 0, len(specs)+1)
 	for _, s := range specs {
 		params := s.InputSchema
 		if len(params) == 0 {
@@ -134,13 +136,18 @@ func encodeTools(specs []agent.ToolSpec) []wireTool {
 		}
 		out = append(out, wireTool{Type: "function", Name: s.Name, Description: s.Description, Parameters: params})
 	}
+	if search {
+		out = append(out, googleSearch{Type: "google_search"})
+	}
 	return out
 }
 
 // encodeMessages turns the conversation into the API's steps. A tool's
 // result names its call's tool, which the API wants: the names come from
 // the calls before it.
-func (p *provider) encodeMessages(msgs []agent.Message) []step {
+// A turn kept with its search steps goes back whole only while the search
+// is on: else as its parts (audit 03/12, as Claude's).
+func (p *provider) encodeMessages(msgs []agent.Message, search bool) []step {
 	var out []step
 	names := map[string]string{}
 	for _, m := range msgs {
@@ -149,7 +156,7 @@ func (p *provider) encodeMessages(msgs []agent.Message) []step {
 			for _, c := range m.Calls {
 				names[c.ID] = c.Name
 			}
-			out = append(out, p.encodeAssistant(m)...)
+			out = append(out, p.encodeAssistant(m, search)...)
 		case agent.RoleTool:
 			if m.Result != nil {
 				out = append(out, toolResult(*m.Result, names[m.Result.CallID]))
@@ -222,11 +229,9 @@ func toolResult(res agent.ToolResult, name string) step {
 // kept it (a round of tool calls); else its thinking (this model's, from
 // the message), its text and its calls. Calls with no thought of this
 // model's before them get the marker that skips the check.
-func (p *provider) encodeAssistant(m agent.Message) []step {
-	if len(m.Calls) > 0 {
-		if turn := p.rounds.turn(m.Calls[0].ID); sameCalls(turn, m.Calls) {
-			return turn
-		}
+func (p *provider) encodeAssistant(m agent.Message, search bool) []step {
+	if turn := p.kept(m, search); turn != nil {
+		return turn
 	}
 	var out []step
 	for _, r := range m.Reasoning(p.source()) {
@@ -237,7 +242,7 @@ func (p *provider) encodeAssistant(m agent.Message) []step {
 	if len(out) == 0 && len(m.Calls) > 0 {
 		out = append(out, step{Type: stepThought, Signature: skipSignature})
 	}
-	if text := m.Text(); text != "" {
+	if text := m.AnswerText(); text != "" {
 		out = append(out, step{Type: stepOutput, Content: []block{{Type: blockText, Text: text}}})
 	}
 	for _, c := range m.Calls {
@@ -260,6 +265,22 @@ func callStep(c agent.ToolCall) step {
 		args = json.RawMessage("{}")
 	}
 	return step{Type: stepCall, ID: c.ID, Name: c.Name, Arguments: args}
+}
+
+// kept is m's turn as this provider kept it, when it can go back whole.
+func (p *provider) kept(m agent.Message, search bool) []step {
+	if len(m.Calls) == 0 {
+		return nil
+	}
+	if turn := p.rounds.turn(m.Calls[0].ID); sameCalls(turn, m.Calls) && (search || !searched(turn)) {
+		return turn
+	}
+	return nil
+}
+
+// searched: turn holds a search step.
+func searched(turn []step) bool {
+	return slices.ContainsFunc(turn, func(s step) bool { return s.Type == stepSearchCall || s.Type == stepSearchResult })
 }
 
 // sameCalls: turn holds exactly calls, in order.

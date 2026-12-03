@@ -2,8 +2,18 @@ import { useEffect, useRef, useState } from "react";
 import { api, message, settingsChanged } from "./api";
 import { useI18n, type Key } from "./i18n";
 import { waitForServer, restarted } from "./restart";
-import { BellIcon, MonitorIcon, MoonIcon, SunIcon, XIcon } from "./icons";
+import {
+  BellIcon,
+  GlobeIcon,
+  MonitorIcon,
+  ProviderLogo,
+  MoonIcon,
+  SunIcon,
+  XIcon,
+} from "./icons";
 import { forget, useKept } from "./notify";
+import { modelNamed } from "./AgentPicker";
+import type { Provider } from "./types";
 
 // ThemePill is the theme at the foot of the sidebar: the system's, dark or
 // light, as three icons in one grey pill (the settings no longer hold it).
@@ -34,6 +44,160 @@ export function ThemePill({
           {x.icon}
         </button>
       ))}
+    </div>
+  );
+}
+
+// SearchStatus is who searches the web for a model (GET
+// /v1/settings/search/status).
+export type SearchStatus = {
+  own: boolean;
+  list: { name: string; title: string }[];
+};
+
+// Searcher is who searches the web now for the chat's model: its own
+// search (the model, with its provider's logo), else the first search
+// provider with a key; undefined when nothing can.
+export type Searcher = { logo?: string; title: string };
+
+export function searcher(
+  status: SearchStatus,
+  model: string,
+  providers: Provider[],
+): Searcher | undefined {
+  if (status.own) {
+    const { provider, model: id, title } = modelNamed(model, providers);
+    const p = providers.find((x) => x.name === provider);
+    return { logo: p?.native ? p.name : undefined, title: title || id };
+  }
+  const first = status.list[0];
+  return first && { logo: first.name, title: first.title };
+}
+
+// SearchGlobe says who searches the web now for the chat's model: one
+// name with its logo, as the model picker shows it; a red dot and the way
+// to add a key when nothing can, so a model that does not search is not
+// taken for a broken app (03/12).
+export function SearchGlobe({
+  model,
+  onSettings,
+}: {
+  // model: "provider:model", the one the chat shows
+  model: string;
+  onSettings: () => void;
+}) {
+  const { t } = useI18n();
+  const [status, setStatus] = useState<SearchStatus>();
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  // the status of this model, the last asked only (an answer that comes
+  // late does not undo a newer one); none while it is asked: another
+  // model's is not shown for this one (audit 03/12)
+  useEffect(() => {
+    let live = true;
+    let asked = 0;
+    setStatus(undefined);
+    const load = () => {
+      const n = ++asked;
+      api<SearchStatus>(
+        `/v1/settings/search/status?model=${encodeURIComponent(model)}`,
+      )
+        .then((s) => {
+          if (live && n === asked) setStatus(s);
+        })
+        .catch(() => {}); // the last known stays; none: no globe
+    };
+    load();
+    window.addEventListener("focus", load);
+    window.addEventListener(settingsChanged, load);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", load);
+      window.removeEventListener(settingsChanged, load);
+    };
+  }, [model]);
+  // the providers, for the model's title and logo: not the model's own
+  useEffect(() => {
+    let live = true;
+    const load = () =>
+      api<{ providers: Provider[] }>("/v1/settings/providers")
+        .then((p) => {
+          if (live) setProviders(p.providers ?? []);
+        })
+        .catch(() => {}); // the name without its logo
+    load();
+    window.addEventListener(settingsChanged, load);
+    return () => {
+      live = false;
+      window.removeEventListener(settingsChanged, load);
+    };
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  if (!status) return null;
+  const by = searcher(status, model, providers);
+  const label = by
+    ? `${t("searchStatus")}: ${by.title}`
+    : `${t("searchStatus")}: ${t("searchNone")}`;
+  return (
+    <div
+      className="bell"
+      ref={box}
+      onKeyDown={(e) => {
+        if (e.key === "Escape" && open) {
+          setOpen(false);
+          button.current?.focus();
+        }
+      }}
+    >
+      <button
+        ref={button}
+        type="button"
+        className="bar-button"
+        aria-label={label}
+        title={label}
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <GlobeIcon size={16} />
+        {!by && <span className="bell-dot search-dot" aria-hidden="true" />}
+      </button>
+      {open && (
+        <div
+          className="bell-menu search-menu"
+          role="dialog"
+          aria-label={t("searchStatus")}
+        >
+          <p className="picker-heading">{t("searchStatus")}</p>
+          {by ? (
+            <p className="search-by">
+              <ProviderLogo name={by.logo} size={16} />
+              {by.title}
+            </p>
+          ) : (
+            <div className="bell-item">
+              <p>{t("searchNone")}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onSettings();
+                }}
+              >
+                {t("searchAdd")}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

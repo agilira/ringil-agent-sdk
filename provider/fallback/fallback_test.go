@@ -8,6 +8,7 @@ package fallback
 import (
 	"context"
 	"math"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -358,4 +359,47 @@ func TestHealthKeysAndOne(t *testing.T) {
 	if got, _ := call(three); got != "c" || len(told) != 0 {
 		t.Fatalf("%q, told %+v", got, told)
 	}
+}
+
+// Audit 03/12: a model that refuses its own web search is asked once more
+// without, and not asked for it again; the next is not reached for it.
+func TestRefusedOwnSearchGoesOnWithout(t *testing.T) {
+	a := fake.NewWithInfo(agent.ModelInfo{Name: "a", OwnSearch: true}, fake.Fail(errors.New(agent.ErrProviderInput, "unknown tool")), fake.Reply("a1"), fake.Reply("a2"), fake.Reply("a3"))
+	b := named("b", fake.Reply("never"))
+	clk := &clock{t: time.Unix(1000, 0)}
+	p := mustNew(t, []agent.Provider{a, b}, Config{Now: clk.now, MaxCooldown: time.Hour})
+	for i, want := range []string{"a1", "a2", "a3"} {
+		if i == 2 { // a while after: asked for it again (audit 03/12)
+			clk.t = clk.t.Add(time.Hour + time.Second)
+		}
+		resp, err := p.Generate(context.Background(), &agent.Request{WebSearch: true}, nil)
+		if err != nil || resp.Message.Text() != want {
+			t.Fatalf("%v %v", resp, err)
+		}
+	}
+	if asked := searchAsked(a); asked != "true false false true" || b.Remaining() != 1 {
+		t.Fatalf("asked %v, b %d", asked, b.Remaining())
+	}
+}
+
+// audit 03/12: a model without a search of its own did not refuse one:
+// its refusal hands over as any, not asked again without.
+func TestRefusalWithoutOwnSearchHandsOver(t *testing.T) {
+	a := named("a", fake.Fail(errors.New(agent.ErrProviderInput, "bad request")), fake.Reply("never"))
+	b := named("b", fake.Reply("b1"))
+	p := mustNew(t, []agent.Provider{a, b}, Config{})
+	resp, err := p.Generate(context.Background(), &agent.Request{WebSearch: true}, nil)
+	if err == nil && resp.Message.Text() == "never" || a.Remaining() != 1 {
+		t.Fatalf("%v %v, a %d", resp, err, a.Remaining())
+	}
+}
+
+// searchAsked is whether each request to s asked for the model's own
+// search.
+func searchAsked(s fake.Script) string {
+	var asked []string
+	for _, r := range s.Requests() {
+		asked = append(asked, strconv.FormatBool(r.WebSearch))
+	}
+	return strings.Join(asked, " ")
 }

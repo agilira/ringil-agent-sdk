@@ -130,7 +130,7 @@ func noRedirect(c *http.Client) *http.Client {
 
 // Info implements [agent.Provider].
 func (p *provider) Info() agent.ModelInfo {
-	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow}
+	return agent.ModelInfo{Name: p.cfg.Model, ContextWindow: p.cfg.ContextWindow, OwnSearch: true}
 }
 
 // Generate implements [agent.Provider]. The backend only streams: with a

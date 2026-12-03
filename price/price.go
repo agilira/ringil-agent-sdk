@@ -41,7 +41,20 @@ type Price struct {
 	// longer tier of its own.
 	LongFrom int    `json:"long_from,omitempty"`
 	Long     *Price `json:"long,omitempty"`
+	// Search is the price of one web search the model runs by itself, in
+	// US dollars (not per million): the same for a long prompt. Zero is
+	// not known: DefaultSearchPrice, or none for a model priced at zero (a
+	// subscription's, a local one's).
+	Search float64 `json:"search,omitempty"`
+	// FreeSearch: the provider does not charge its searches (the Gemini
+	// API's first 5,000 a month, 03/12: most accounts stay under them).
+	FreeSearch bool `json:"free_search,omitempty"`
 }
+
+// DefaultSearchPrice is a search's price when the list does not say it:
+// the highest of the vendors' (Google's, 14 USD a thousand, 03/12), so a
+// spending limit is never passed by searches priced at none.
+const DefaultSearchPrice = 0.014
 
 // Cost returns what u cost at this price. The prompt is u.Input, cache
 // included: the part read from the cache and the part written to it pay
@@ -55,14 +68,31 @@ func (p Price) Cost(u agent.Usage) float64 {
 	if !cur.ratesOK() {
 		return 0
 	}
+	search := p.searchPrice()
 	read, write := max(u.CacheRead, 0), max(u.CacheWrite, 0)
 	plain := max(u.Input-read-write, 0)
 	c := (float64(plain)*cur.Input + float64(read)*cur.CacheRead +
 		float64(write)*cur.CacheWrite + float64(max(u.Output, 0))*cur.Output) / 1e6
+	c += float64(max(u.Searches, 0)) * search
 	if !(c >= 0) || math.IsInf(c, 0) {
 		return 0
 	}
 	return c
+}
+
+// searchPrice is what one search costs: the list's, else
+// DefaultSearchPrice; a free model's are free too (a subscription's, a
+// local one's).
+func (p Price) searchPrice() float64 {
+	switch {
+	case p.FreeSearch:
+		return 0
+	case p.Search > 0 && !math.IsInf(p.Search, 0):
+		return p.Search
+	case p.Input > 0 || p.Output > 0:
+		return DefaultSearchPrice
+	}
+	return 0
 }
 
 func validRate(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }

@@ -126,6 +126,9 @@ type HistoryMessage struct {
 	Model    string              `json:"model,omitzero"`
 	Provider string              `json:"provider,omitzero"`
 	Switched []agent.ModelSwitch `json:"switched,omitzero"`
+	// Searches are the web searches the model ran by itself, before its
+	// text.
+	Searches []wireSearch `json:"searches,omitzero"`
 	// Cost is what the call that wrote it cost, in US dollars.
 	Cost float64 `json:"cost,omitzero"`
 	// Notice marks a user message that is not the person's: a background
@@ -290,7 +293,7 @@ func page(total, from, limit int) (int, int) {
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
 	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts),
-		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Cost: m.Cost, Notice: m.Notice()}
+		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice()}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
 	}

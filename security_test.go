@@ -106,3 +106,43 @@ func unshown(r rune) bool {
 	}
 	return r == 0x202e || r == 0x200b || r == 0x2028 || r == 0x2029 || r == utf8.RuneError
 }
+
+// pageKept: a page from the web is kept on one line and bounded, or not
+// at all; whether it was.
+func pageKept(t *testing.T, pg agent.Page) bool {
+	t.Helper()
+	var p agent.Part
+	p.AddPage(pg)
+	for _, f := range p.Found {
+		if strings.ContainsAny(f.Title+f.Site, "\n\r\x00") || utf8.RuneCountInString(f.Title) > 300 {
+			t.Fatalf("page %+v", f)
+		}
+	}
+	return len(p.Found) > 0
+}
+
+// FuzzCite: a page from the web is a link of its own site or nothing, its
+// title and site on one line and bounded; a citation at any place keeps
+// the text and its characters whole (audit 03/12).
+func FuzzCite(f *testing.F) {
+	f.Add("Neon è uscito.", "https://evil](x)", "blog.google", "t", 7)
+	f.Add("«Sì»», ok", "https://a.example/p", "", "a\nb\x00", 4)
+	f.Add("\xff\xfe", "javascript:alert(1)", "x.example", "", -3)
+	f.Fuzz(func(t *testing.T, text, link, site, title string, end int) {
+		found := pageKept(t, agent.Page{URL: link, Site: site, Title: title})
+		out := agent.CiteAt(text, []agent.Cite{{End: end, Page: agent.Page{URL: link, Site: site}}})
+		if !found && out != text {
+			t.Fatalf("a page refused was cited: %q", out)
+		}
+		if utf8.ValidString(text) && !utf8.ValidString(out) {
+			t.Fatalf("a character cut: %q", out)
+		}
+		if strings.Count(out, "](") > strings.Count(text, "](")+1 {
+			t.Fatalf("more than one link: %q", out)
+		}
+		back := agent.Message{Parts: []agent.Part{{Type: agent.PartText, Text: out}}}.AnswerText()
+		if !strings.Contains(text, "](<") && utf8.ValidString(text) && back != text {
+			t.Fatalf("the model would read %q of %q", back, text)
+		}
+	})
+}

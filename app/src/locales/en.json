@@ -377,5 +377,9 @@
   "waitingFor": "Waiting for {p}",
   "waitingModel": "Waiting for the model",
   "addModelsByHand": "This provider does not list its models: type a model's name below and press +.",
-  "addDeployments": "Add your deployments' names below: here they are the models."
+  "addDeployments": "Add your deployments' names below: here they are the models.",
+  "searchStatus": "Web search",
+  "searchNone": "No web search for this model: add a search provider key.",
+  "searchAdd": "Add a key",
+  "searchSuggestions": "Google Search suggestions"
 }

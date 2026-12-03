@@ -8,12 +8,14 @@ package main
 import (
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
+	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/tools/websearch"
 )
@@ -113,6 +115,7 @@ func (c *cli) withRemote(ctx *orpheus.Context, reg agent.Registry, remote []agen
 //
 //	GET    /v1/settings/search                the providers ringil knows, and the list in order
 //	PUT    /v1/settings/search                {"order":[name,...]} the list: added, removed, ordered
+//	GET    /v1/settings/search/status?model=  who searches for that model ("provider:model"): its own search, and the providers with a key
 //	POST   /v1/settings/search/{name}/verify  try its key (Tavily's check is free; the others search once):
 //	                                          204; 400 PROVIDER_KEY_REFUSED (none, or refused); 502 SETTINGS_VERIFY (anything else)
 //
@@ -120,6 +123,7 @@ func (c *cli) withRemote(ctx *orpheus.Context, reg agent.Registry, remote []agen
 func (c *cli) mountSearch(ctx *orpheus.Context, mount func(string, http.HandlerFunc)) {
 	mount("GET /v1/settings/search", c.getSearch(ctx))
 	mount("PUT /v1/settings/search", c.putSearch)
+	mount("GET /v1/settings/search/status", c.searchStatus(ctx))
 	mount("POST /v1/settings/search/{name}/verify", c.verifySearch(ctx))
 }
 
@@ -148,6 +152,62 @@ func (c *cli) getSearch(octx *orpheus.Context) http.HandlerFunc {
 			v := SearchView{Name: n.Name, Title: n.Title, Key: n.Key}
 			v.KeySet, v.KeyHint = c.keyState(r.Context(), res, endpoint{name: n.Name, keyName: n.Key})
 			out.Natives = append(out.Natives, v)
+		}
+		writeJSON(w, http.StatusOK, out)
+	}
+}
+
+// SearchStatus is who searches the web for a model, as the app's globe
+// shows it: Own, its own search (Claude, ChatGPT, Gemini: first); List,
+// the search providers with a key, in order, for the others. Neither:
+// the model cannot search.
+type SearchStatus struct {
+	Own  bool          `json:"own"`
+	List []SearchNamed `json:"list"`
+}
+
+// SearchNamed is a search provider by its name and its title.
+type SearchNamed struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+}
+
+// ownSearch are the kinds whose adapter has a search of its own (Vertex's
+// takes no other tool with it: ringil always has some).
+var ownSearch = []string{providerAnthropic, providerChatGPT, providerGemini}
+
+// searchesItself: m's adapter searches by itself, as the globe says it:
+// a native provider at its own address (a gateway of the same kind may
+// not, audit 03/12), Gemini from 3 on.
+func searchesItself(ep endpoint, m modelRef) bool {
+	n, isNative := native(m.provider)
+	atNative := isNative && (ep.base == "" || strings.TrimRight(ep.base, "/") == strings.TrimRight(n.Base, "/"))
+	return atNative && slices.Contains(ownSearch, ep.kind) && (ep.kind != providerGemini || gemini.OwnSearch(m.model))
+}
+
+func (c *cli) searchStatus(octx *orpheus.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		m, err := parseModel(r.URL.Query().Get("model"))
+		var ep endpoint
+		if err == nil {
+			ep, err = c.conf().endpointNamed(m.provider)
+		}
+		if err != nil {
+			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
+			return
+		}
+		res, err := c.resolver(octx)
+		if err != nil { // the keys not read: said, not taken for none (audit 03/12)
+			fail(w, http.StatusInternalServerError, "SETTINGS_SECRETS", describe(err))
+			return
+		}
+		out := SearchStatus{Own: searchesItself(ep, m), List: []SearchNamed{}}
+		for _, name := range c.conf().Search {
+			if n, ok := searchNamed(name); ok {
+				if set, _ := c.keyState(r.Context(), res, endpoint{name: n.Name, keyName: n.Key}); set {
+					out.List = append(out.List, SearchNamed{n.Name, n.Title})
+				}
+			}
 		}
 		writeJSON(w, http.StatusOK, out)
 	}

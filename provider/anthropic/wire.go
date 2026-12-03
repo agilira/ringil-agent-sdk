@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/agilira/go-errors"
@@ -23,14 +24,14 @@ var betas = []anthropic.AnthropicBeta{anthropic.AnthropicBetaThinkingBindingCont
 
 // params is the request for req.
 func (p *provider) params(req *agent.Request) (anthropic.BetaMessageNewParams, error) {
-	tools, err := encodeTools(req.Tools)
+	tools, err := requestTools(req)
 	if err != nil {
 		return anthropic.BetaMessageNewParams{}, err
 	}
 	params := anthropic.BetaMessageNewParams{
 		Model:     anthropic.Model(p.cfg.Model),
 		MaxTokens: int64(p.maxTokens(req)),
-		Messages:  p.encodeMessages(req.Messages),
+		Messages:  p.encodeMessages(req.Messages, agent.OwnSearch(req)),
 		Tools:     tools,
 		Betas:     betas,
 		// The prefix up to the last message is cached: in an agent loop
@@ -152,7 +153,7 @@ func extras(fields map[string]json.RawMessage) map[string]any {
 // travel as user turns, all the results of a round in one (and the text
 // that follows them in the same turn, as the API asks); the thinking of
 // the current round of tool calls goes back with the turn that made it.
-func (p *provider) encodeMessages(msgs []agent.Message) []anthropic.BetaMessageParam {
+func (p *provider) encodeMessages(msgs []agent.Message, search bool) []anthropic.BetaMessageParam {
 	msgs = fitImages(msgs)
 	var turns []turn
 	for _, msg := range msgs {
@@ -164,7 +165,7 @@ func (p *provider) encodeMessages(msgs []agent.Message) []anthropic.BetaMessageP
 		if msg.Role == agent.RoleAssistant {
 			role = roleAssistant
 		}
-		blocks := p.encodeMessage(msg)
+		blocks := p.encodeMessage(msg, search)
 		if len(blocks) == 0 {
 			continue
 		}
@@ -243,7 +244,7 @@ func appendSystem(turns []turn, msg agent.Message) []turn {
 	return append(turns, turn{role: roleUser, blocks: []anthropic.BetaContentBlockParamUnion{note}})
 }
 
-func (p *provider) encodeMessage(msg agent.Message) []anthropic.BetaContentBlockParamUnion {
+func (p *provider) encodeMessage(msg agent.Message, search bool) []anthropic.BetaContentBlockParamUnion {
 	switch msg.Role {
 	case agent.RoleTool:
 		if msg.Result == nil {
@@ -251,7 +252,7 @@ func (p *provider) encodeMessage(msg agent.Message) []anthropic.BetaContentBlock
 		}
 		return []anthropic.BetaContentBlockParamUnion{toolResult(*msg.Result)}
 	case agent.RoleAssistant:
-		return p.encodeAssistant(msg)
+		return p.encodeAssistant(msg, search)
 	default:
 		return encodeUser(msg)
 	}
@@ -311,17 +312,15 @@ func encodeUser(msg agent.Message) []anthropic.BetaContentBlockParamUnion {
 // block the API finds otherwise is dropped by it (block_binding). With
 // NoThinking none goes back: without block_binding a changed history
 // would be refused instead.
-func (p *provider) encodeAssistant(msg agent.Message) []anthropic.BetaContentBlockParamUnion {
-	if !p.cfg.NoThinking && len(msg.Calls) > 0 {
-		if turn := p.rounds.turn(msg.Calls[0].ID); sameCalls(turn, msg.Calls) {
-			return turn
-		}
+func (p *provider) encodeAssistant(msg agent.Message, search bool) []anthropic.BetaContentBlockParamUnion {
+	if turn, ok := p.kept(msg, search); ok {
+		return turn
 	}
 	var out []anthropic.BetaContentBlockParamUnion
 	if !p.cfg.NoThinking {
 		out = append(out, encodeReasoning(msg.Reasoning(p.source()))...)
 	}
-	if text := msg.Text(); text != "" {
+	if text := msg.AnswerText(); text != "" {
 		out = append(out, anthropic.NewBetaTextBlock(text))
 	}
 	for _, call := range msg.Calls {
@@ -332,6 +331,17 @@ func (p *provider) encodeAssistant(msg agent.Message) []anthropic.BetaContentBlo
 		out = append(out, anthropic.NewBetaToolUseBlock(call.ID, input, call.Name))
 	}
 	return out
+}
+
+// kept is msg's turn as the model made it, when kept and fit to go back:
+// one with Claude's own searches only with its search on, else from its
+// parts (audit 03/12).
+func (p *provider) kept(msg agent.Message, search bool) ([]anthropic.BetaContentBlockParamUnion, bool) {
+	if p.cfg.NoThinking || len(msg.Calls) == 0 {
+		return nil, false
+	}
+	turn := p.rounds.turn(msg.Calls[0].ID)
+	return turn, sameCalls(turn, msg.Calls) && (search || !ownSearch(turn))
 }
 
 // source marks the reasoning parts this model made, at this endpoint:
@@ -383,31 +393,70 @@ func sameCalls(turn []anthropic.BetaContentBlockParamUnion, calls []agent.ToolCa
 // thinking back unchanged and in its place, which a message's parts do not
 // keep when it is interleaved with the calls).
 func (p *provider) decode(msg *anthropic.BetaMessage) *agent.Response {
-	var text string
-	var calls []agent.ToolCall
-	var reasoning []agent.Part
+	d := decoded{source: p.source()}
+	for _, block := range msg.Content {
+		d.add(block)
+	}
+	d.found.settle()
 	turn := make([]anthropic.BetaContentBlockParamUnion, 0, len(msg.Content))
 	for _, block := range msg.Content {
-		switch b := block.AsAny().(type) {
-		case anthropic.BetaTextBlock:
-			text += b.Text
-		case anthropic.BetaToolUseBlock:
-			calls = append(calls, decodeCall(b.ID, b.Name, json.RawMessage(b.JSON.Input.Raw())))
-		case anthropic.BetaThinkingBlock:
-			reasoning = append(reasoning, agent.Part{Type: agent.PartReasoning, Text: b.Thinking, Signature: b.Signature, Source: p.source()})
-		case anthropic.BetaRedactedThinkingBlock:
-			reasoning = append(reasoning, agent.Part{Type: agent.PartReasoning, Signature: b.Data, Redacted: true, Source: p.source()})
+		if !d.found.orphan(block) {
+			turn = append(turn, block.ToParam())
 		}
-		turn = append(turn, block.ToParam())
 	}
-	if len(calls) > 0 && len(reasoning) > 0 {
-		p.rounds.keep(calls[0].ID, turn)
+	// a turn with its thinking or its own searches goes back as made: the
+	// API checks both
+	if len(d.calls) > 0 && (len(d.reasoning) > 0 || len(d.found.parts) > 0) {
+		p.rounds.keep(d.calls[0].ID, turn)
 	}
-	out := agent.Message{Role: agent.RoleAssistant, Calls: calls, Parts: reasoning}
-	if text != "" {
-		out.Parts = append(out.Parts, agent.Part{Type: agent.PartText, Text: text})
+	out := agent.Message{Role: agent.RoleAssistant, Calls: d.calls, Parts: append(d.reasoning, d.found.parts...)}
+	if d.text != "" {
+		out.Parts = append(out.Parts, agent.Part{Type: agent.PartText, Text: d.text})
 	}
-	return &agent.Response{Message: out, Usage: decodeUsage(msg.Usage), Stop: decodeStop(msg.StopReason, len(calls))}
+	return &agent.Response{Message: out, Usage: decodeUsage(msg.Usage), Stop: decodeStop(msg.StopReason, len(d.calls))}
+}
+
+// decoded is a message's blocks as the agent's: text, calls, thinking,
+// searches.
+type decoded struct {
+	source    string
+	text      string
+	calls     []agent.ToolCall
+	reasoning []agent.Part
+	found     searches
+	// before are the pages the text block before cited: the next block
+	// that cites them again goes without them (audit 03/12, a chip once)
+	before []agent.Page
+}
+
+func (d *decoded) add(block anthropic.BetaContentBlockUnion) {
+	switch b := block.AsAny().(type) {
+	case anthropic.BetaTextBlock:
+		pages := cited(b.Citations)
+		d.text += agent.CiteSources(b.Text, notIn(pages, d.before))
+		d.before = pages
+	case anthropic.BetaServerToolUseBlock:
+		d.found.use(b)
+	case anthropic.BetaWebSearchToolResultBlock:
+		d.found.result(b)
+	case anthropic.BetaToolUseBlock:
+		d.calls = append(d.calls, decodeCall(b.ID, b.Name, json.RawMessage(b.JSON.Input.Raw())))
+	case anthropic.BetaThinkingBlock:
+		d.reasoning = append(d.reasoning, agent.Part{Type: agent.PartReasoning, Text: b.Thinking, Signature: b.Signature, Source: d.source})
+	case anthropic.BetaRedactedThinkingBlock:
+		d.reasoning = append(d.reasoning, agent.Part{Type: agent.PartReasoning, Signature: b.Data, Redacted: true, Source: d.source})
+	}
+}
+
+// notIn are the pages of pages whose link is not one of before's.
+func notIn(pages, before []agent.Page) []agent.Page {
+	var out []agent.Page
+	for _, p := range pages {
+		if !slices.ContainsFunc(before, func(b agent.Page) bool { return b.URL == p.URL }) {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // decodeCall keeps the model's input as it came; input that is not a JSON
@@ -433,6 +482,7 @@ func decodeUsage(u anthropic.BetaUsage) agent.Usage {
 		Output:     int(max(u.OutputTokens, 0)),
 		CacheRead:  read,
 		CacheWrite: write,
+		Searches:   int(max(u.ServerToolUse.WebSearchRequests, 0)),
 	}
 }
 
@@ -443,6 +493,8 @@ func decodeStop(reason anthropic.BetaStopReason, calls int) agent.StopReason {
 	switch reason {
 	case anthropic.BetaStopReasonMaxTokens, anthropic.BetaStopReasonModelContextWindowExceeded:
 		return agent.StopMaxTokens
+	case anthropic.BetaStopReasonPauseTurn: // paused once more than goOn goes on (audit 03/12)
+		return agent.StopPaused
 	case anthropic.BetaStopReasonRefusal:
 		return agent.StopFiltered
 	}

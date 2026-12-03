@@ -521,3 +521,20 @@ func contextOf(msg agent.Message) []string {
 	}
 	return out
 }
+
+// 03/12: a search the model ran by itself is in the history, and in its
+// model event while the run goes: what it searched and the pages found.
+func TestHistoryAndEventSay(t *testing.T) {
+	search := agent.SearchPart("neon", []agent.Page{{Title: "N", URL: "https://a.example/n"}})
+	m := agent.Message{Role: agent.RoleAssistant, Parts: []agent.Part{search, {Type: agent.PartText, Text: "ok"}}}
+	h := historyMessage(1, m)
+	w := wire(agent.Event{Kind: agent.EventModel, Searches: []agent.Part{search}})
+	for _, got := range [][]wireSearch{h.Searches, w.Searches} {
+		if len(got) != 1 || got[0].Query != "neon" || got[0].Found[0].URL != "https://a.example/n" {
+			t.Fatalf("%+v", got)
+		}
+	}
+	if h.Text != "ok" {
+		t.Fatalf("%q", h.Text)
+	}
+}

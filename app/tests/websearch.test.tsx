@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { Markdown } from "../src/ui";
-import { summary, webResults, sourcesOf, siteOf } from "../src/Turns";
+import {
+  SearchSuggestions,
+  summary,
+  webResults,
+  sourcesOf,
+  siteOf,
+  turns,
+  widgetsOf,
+} from "../src/Turns";
 import it_ from "../src/locales/it.json";
 
 const t = (k: string) => (it_ as Record<string, string>)[k] ?? k;
@@ -41,12 +49,12 @@ describe("a web search, as Claude shows it", () => {
     ]);
     expect(siteOf("https://www.gsmarena.com/x")).toBe("gsmarena.com");
   });
-  it("says one search with what it searched, more with how many", () => {
+  it("says the first search, the others how many", () => {
     expect(summary([search("a", "gemini 4 neon")], t)).toBe(
       "Cercato sul web gemini 4 neon",
     );
     expect(summary([search("a", "x"), search("b", "y")], t)).toBe(
-      "Cercato sul web 2 volte",
+      "Cercato sul web x +1",
     );
   });
   it("keeps the turn's sources, a failed search giving none", () => {
@@ -151,5 +159,69 @@ describe("a web search, as Claude shows it", () => {
     expect(renderToStaticMarkup(<Markdown text={"[Releasebot]"} />)).toContain(
       "[Releasebot]",
     );
+  });
+  // 03/12: the model's own search (Anthropic's, Google's, OpenAI's) comes
+  // in the history as searches of its message: a step, and its sources
+  it("shows a search the model ran by itself", () => {
+    const [turn] = turns([
+      { role: "user", text: "neon?" },
+      {
+        role: "assistant",
+        index: 1,
+        text: "Neon è uscito [9to5Google](https://9to5google.com/n).",
+        searches: [
+          {
+            query: "gemini 4 neon",
+            found: [{ title: "Neon", url: "https://9to5google.com/n" }],
+          },
+        ],
+      },
+    ]);
+    expect(turn.answer).toContain("Neon è uscito");
+    expect(summary(turn.steps, t)).toBe("Cercato sul web gemini 4 neon");
+    expect(sourcesOf(turn.steps)).toEqual(["https://9to5google.com/n"]);
+  });
+
+  it("says the first search, and how many more", () => {
+    const [turn] = turns([
+      { role: "user", text: "neon?" },
+      {
+        role: "assistant",
+        index: 1,
+        text: "Neon.",
+        searches: [
+          { query: "gemini neon" },
+          { query: "neon prezzo" },
+          { query: "neon data" },
+        ],
+      },
+    ]);
+    expect(summary(turn.steps, t)).toBe("Cercato sul web gemini neon +2");
+  });
+
+  it("shows Google's suggestions as sent, where nothing runs", () => {
+    const [turn] = turns([
+      { role: "user", text: "neon?" },
+      {
+        role: "assistant",
+        index: 1,
+        text: "Neon è uscito.",
+        searches: [
+          {
+            query: "a",
+            found: [{ url: "javascript:alert(1)" }],
+            widget: "<div>chip</div>",
+          },
+          { query: "b", widget: "<div>chip</div>" },
+        ],
+      },
+    ]);
+    expect(sourcesOf(turn.steps)).toEqual([]);
+    const widgets = widgetsOf(turn.steps);
+    expect(widgets).toEqual(["<div>chip</div>"]);
+    const html = renderToStaticMarkup(<SearchSuggestions html={widgets[0]} />);
+    expect(html).toMatch(/sandbox="[^"]*allow-popups[^"]*"/);
+    expect(html).not.toContain("allow-scripts");
+    expect(html).toContain("&lt;div&gt;chip&lt;/div&gt;");
   });
 });

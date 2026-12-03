@@ -40,17 +40,40 @@ type wireEvent struct {
 	Model    string              `json:"model,omitzero"`
 	Provider string              `json:"provider,omitzero"`
 	Switched []agent.ModelSwitch `json:"switched,omitzero"`
-	Turns    int                 `json:"turns,omitzero"`
-	State    string              `json:"state,omitzero"`
-	Approval *Approval           `json:"approval,omitzero"`
-	Decision *Decision           `json:"decision,omitzero"`
-	Artifact *artifact.Artifact  `json:"artifact,omitzero"`
+	// Searches are the web searches the model ran by itself (a model
+	// event).
+	Searches []wireSearch       `json:"searches,omitzero"`
+	Turns    int                `json:"turns,omitzero"`
+	State    string             `json:"state,omitzero"`
+	Approval *Approval          `json:"approval,omitzero"`
+	Decision *Decision          `json:"decision,omitzero"`
+	Artifact *artifact.Artifact `json:"artifact,omitzero"`
 }
 
 type wireCall struct {
 	ID    string          `json:"id"`
 	Name  string          `json:"name"`
 	Input json.RawMessage `json:"input,omitzero"`
+}
+
+// wireSearch is a web search the model ran by itself: what it searched
+// and the pages found.
+type wireSearch struct {
+	Query string       `json:"query"`
+	Found []agent.Page `json:"found,omitzero"`
+	// Widget is the search's own rendering, to show as it is under the
+	// answer (Google's Search Suggestions).
+	Widget string `json:"widget,omitzero"`
+}
+
+func wireSearches(parts []agent.Part) []wireSearch {
+	var out []wireSearch
+	for _, p := range parts {
+		if p.Type == agent.PartSearch {
+			out = append(out, wireSearch{Query: p.Text, Found: p.Found, Widget: p.Widget()})
+		}
+	}
+	return out
 }
 
 type wireOutput struct {
@@ -61,7 +84,7 @@ type wireOutput struct {
 func wire(ev agent.Event) wireEvent {
 	w := wireEvent{Kind: string(ev.Kind), Run: ev.Run, Seq: ev.Seq, Time: ev.Time, Parent: ev.Parent,
 		Worker: ev.Worker, Task: ev.Task, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model,
-		Provider: ev.Provider, Switched: ev.Switched}
+		Provider: ev.Provider, Switched: ev.Switched, Searches: wireSearches(ev.Searches)}
 	if ev.Call != nil {
 		w.Call = &wireCall{ID: ev.Call.ID, Name: ev.Call.Name, Input: safeJSON(ev.Call.Input)}
 	}

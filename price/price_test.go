@@ -293,3 +293,42 @@ func TestFetchNeedsNoStateDir(t *testing.T) {
 		t.Fatalf("%d %v", len(tab), err)
 	}
 }
+
+// 03/12: a model's own web searches are paid apart from its tokens: at the
+// list's price per search, else at the highest of the vendors' (Google's,
+// 14 USD a thousand), never at none.
+func TestSearchesArePaid(t *testing.T) {
+	u := agent.Usage{Output: 1_000_000, Searches: 3}
+	if c := (Price{Output: 1, Search: 0.01}).Cost(u); math.Abs(c-1.03) > 1e-9 {
+		t.Fatalf("listed: %v", c)
+	}
+	if c := (Price{Output: 1}).Cost(u); math.Abs(c-(1+3*DefaultSearchPrice)) > 1e-9 {
+		t.Fatalf("not listed: %v", c)
+	}
+	if c := (Price{}).Cost(u); c != 0 { // live 03/12: a subscription's search was priced
+		t.Fatalf("free: %v", c)
+	}
+	if c := (Price{Output: 1, Search: 0.01, FreeSearch: true}).Cost(u); c != 1 { // live 03/12: Gemini's
+		t.Fatalf("free searches: %v", c)
+	}
+	long := Price{Output: 1, Search: 0.01, LongFrom: 10, Long: &Price{Output: 2}}
+	if c := long.Cost(agent.Usage{Input: 20, Searches: 1}); math.Abs(c-0.01) > 1e-9 {
+		t.Fatalf("a long prompt keeps the search's price: %v", c)
+	}
+	if s := (agent.Usage{Searches: 1}).Add(agent.Usage{Searches: 2}); s.Searches != 3 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+// the list's search price: as said, its zero free (audit 03/12)
+func TestListedSearchPrice(t *testing.T) {
+	tbl, err := Parse([]byte(`{"data":[{"id":"anthropic/claude-x","pricing":{"prompt":"0.000003","completion":"0.000015","web_search":"0.01"}}]}`))
+	if err != nil || tbl["claude-x"].Search != 0.01 {
+		t.Fatalf("%+v %v", tbl, err)
+	}
+	// audit 03/12: a list's zero is free, not unknown
+	tbl, err = Parse([]byte(`{"data":[{"id":"x/m","pricing":{"prompt":"0.000003","completion":"0.000015","web_search":"0"}}]}`))
+	if err != nil || tbl["m"].Cost(agent.Usage{Searches: 4}) != 0 {
+		t.Fatalf("%+v %v", tbl["m"], err)
+	}
+}

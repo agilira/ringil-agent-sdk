@@ -182,7 +182,9 @@ func FuzzServerAnswers(f *testing.F) {
 		`{"content":[{"type":"unknown_block"}],"stop_reason":"weird"}`, "\xff",
 		"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
 		"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":5,\"delta\":{\"type\":\"text_delta\",\"text\":\"x\"}}\n\n",
-		"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"o\"}}\n\n"} {
+		"event: error\ndata: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"o\"}}\n\n",
+		`{"content":[{"type":"server_tool_use","id":"s","name":"web_search","input":{"query":1}},{"type":"web_search_tool_result","tool_use_id":"s","content":[{"type":"web_search_result","url":"javascript:x"}]},` +
+			`{"type":"text","text":"t","citations":[{"type":"web_search_result_location","url":"data:x"}]}],"stop_reason":"pause_turn"}`} {
 		f.Add(s, false)
 		f.Add(s, true)
 	}
