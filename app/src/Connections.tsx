@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Settings } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox, RestartControl, useConfirm } from "./ui";
+import { RestartControl, useConfirm } from "./ui";
 import { RemoteAgents } from "./RemoteAgents";
+import { notify, useErrorNote } from "./notify";
 export function Connections() {
   const { t } = useI18n();
   const [confirmDialog, , remove] = useConfirm();
@@ -12,8 +13,7 @@ export function Connections() {
   const [url, setUrl] = useState("");
   const [command, setCommand] = useState("");
   const [skill, setSkill] = useState("");
-  const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [, setError] = useErrorNote();
   function reload() {
     api<Settings>("/v1/settings")
       .then(setData)
@@ -27,8 +27,6 @@ export function Connections() {
         <h1>{t("connections")}</h1>
         <RestartControl onRestart={reload} why={data?.restart} />
       </div>
-      <ErrorBox error={error} />
-      <p role="status">{notice}</p>
       <section className="surface">
         <h2>{t("mcp")}</h2>
         {data?.mcp_servers?.map((s) => (
@@ -73,11 +71,11 @@ export function Connections() {
               },
             )
               .then((r) => {
-                setNotice(
-                  [r.warning, ...(r.missing ?? [])]
-                    .filter(Boolean)
-                    .join(" · ") || t("saved"),
-                );
+                // saved; what it still lacks is a note to read, not a success
+                const more = [r.warning, ...(r.missing ?? [])]
+                  .filter(Boolean)
+                  .join(" · ");
+                if (more) notify("info", more); // "saved": api says it
                 setName("");
                 setUrl("");
                 setCommand("");

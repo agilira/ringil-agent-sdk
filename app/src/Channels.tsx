@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import { useI18n } from "./i18n";
 import type { Obj, Profile } from "./types";
-import { ErrorBox, ListInput } from "./ui";
+import { ListInput } from "./ui";
 import { agentTitle } from "./state";
+import { useErrorNote } from "./notify";
 type Channel = {
   owners: string[];
   members: string[];
@@ -22,8 +23,7 @@ interface ChannelsData extends Obj {
 export function Channels({ profiles }: { profiles: Profile[] }) {
   const { t } = useI18n();
   const [data, setData] = useState<ChannelsData>();
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [, setError] = useErrorNote();
   const [tokens, setTokens] = useState<Record<string, string>>({});
   function load() {
     api<ChannelsData>("/v1/settings/channels")
@@ -49,8 +49,7 @@ export function Channels({ profiles }: { profiles: Profile[] }) {
         delete clean[k].token_set;
         delete clean[k].running;
       }
-      await api("/v1/settings/channels", "PUT", clean);
-      setSaved(true);
+      await api("/v1/settings/channels", "PUT", clean); // "saved": api says it
       load();
     } catch (e) {
       setError(message(e));
@@ -64,7 +63,6 @@ export function Channels({ profiles }: { profiles: Profile[] }) {
         void save();
       }}
     >
-      <ErrorBox error={error} />
       {data && (
         <>
           {(["telegram", "slack"] as const).map((kind) => (
@@ -85,7 +83,6 @@ export function Channels({ profiles }: { profiles: Profile[] }) {
                         ...data,
                         [kind]: { ...data[kind], [field]: list },
                       });
-                      setSaved(false);
                     }}
                   />
                 </label>
@@ -131,7 +128,6 @@ export function Channels({ profiles }: { profiles: Profile[] }) {
             ))}
           </section>
           <button className="primary">{t("save")}</button>
-          <p role="status">{saved ? t("saved") : ""}</p>
           <p className="muted">{t("restartHelp")}</p>
         </>
       )}

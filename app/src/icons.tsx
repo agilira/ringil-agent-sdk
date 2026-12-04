@@ -399,6 +399,21 @@ export const LayersIcon = (p: P) => (
     <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
   </Svg>
 );
+export const AlertIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="M12 8v4" />
+    <path d="M12 16h.01" />
+  </Svg>
+);
+
+export const CircleCheckIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m9 12 2 2 4-4" />
+  </Svg>
+);
+
 export const InfoIcon = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="10" />

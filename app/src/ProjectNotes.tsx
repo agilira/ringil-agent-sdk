@@ -4,6 +4,7 @@ import type { Project } from "./types";
 import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
 import { Markdown, useOpened } from "./ui";
+import { notify } from "./notify";
 // ProjectNotes are a project's notes: the list, and the note the address
 // opens ([id, notes, ...path], ~new for a new one) to read, edit and save.
 export function ProjectNotes({
@@ -33,7 +34,6 @@ export function ProjectNotes({
   const [note, setNote] = useState("");
   const [noteText, setNoteText] = useState("");
   const [preview, setPreview] = useState(false);
-  const [saved, setSaved] = useState(false);
   // The note open is the address's: [id, notes, ...path]; ~new for a new
   // one.
   const noteKey = path.slice(2).join("/");
@@ -51,7 +51,6 @@ export function ProjectNotes({
         noteAsked.current = ""; // a note still loading is dropped
         setNote("untitled.md");
         setNoteText("");
-        setSaved(false);
       }
     },
     () => {
@@ -71,7 +70,6 @@ export function ProjectNotes({
   async function openNote(path: string) {
     noteAsked.current = path;
     setNote(path);
-    setSaved(false);
     try {
       const data = await api<{ text: string }>(noteURL(path));
       if (noteAsked.current === path) setNoteText(data.text);
@@ -113,7 +111,6 @@ export function ProjectNotes({
                 value={noteText}
                 onChange={(e) => {
                   setNoteText(e.target.value);
-                  setSaved(false);
                 }}
               />
             </label>
@@ -124,7 +121,7 @@ export function ProjectNotes({
               onClick={() =>
                 api(noteURL(note), "PUT", { text: noteText })
                   .then(() => {
-                    setSaved(true);
+                    notify("success", t("saved"));
                     // the address takes a new name: the note is already
                     // in the editor, not to be read again (only then)
                     if (note !== noteKey) justSaved.current = note;
@@ -158,7 +155,6 @@ export function ProjectNotes({
               {t("delete")}
             </button>
           </div>
-          <p role="status">{saved ? t("saved") : ""}</p>
         </>
       )}
     </div>

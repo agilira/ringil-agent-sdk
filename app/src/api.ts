@@ -27,6 +27,23 @@ export async function response(path: string, init: RequestInit = {}) {
 }
 // settingsChanged is the window's event when a setting is saved.
 export const settingsChanged = "ringil:settings";
+// settingsSaved is the window's event when a setting is saved for good
+// (its detail the method: a DELETE is "removed"): the app says it once,
+// in one place (App), for every switch and form (04/12). Not for a key
+// kept (its form says whether it works), a key tried (verify), a folder
+// chosen in a dialog (pick), a sign-in or sign-out, or the chat's own
+// approval mode beside the composer (audit 04/12).
+export const settingsSaved = "ringil:saved";
+export function savesSetting(method: string, path: string) {
+  const p = path.split("?")[0];
+  return (
+    method !== "GET" &&
+    p.startsWith("/v1/settings") &&
+    !p.startsWith("/v1/settings/secrets/") &&
+    p !== "/v1/settings/chat_mode" &&
+    !/\/(pick|verify|signin|signout)$/.test(p)
+  );
+}
 export async function api<T = void>(
   path: string,
   method = "GET",
@@ -52,6 +69,8 @@ export async function api<T = void>(
   ) {
     window.dispatchEvent(new Event(settingsChanged));
   }
+  if (typeof window !== "undefined" && savesSetting(method, path))
+    window.dispatchEvent(new CustomEvent(settingsSaved, { detail: method }));
   return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }
 export const enc = encodeURIComponent;

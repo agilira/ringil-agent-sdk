@@ -17,17 +17,36 @@ import codeLines from "./codelines";
 import { useI18n } from "./i18n";
 import { CheckIcon, CopyIcon, LinkIcon, RefreshIcon } from "./icons";
 import { api, message } from "./api";
-export function ErrorBox({ error }: { error: string }) {
-  return error ? (
-    <div className="error" role="alert">
-      {error}
+import { ToastIcon, useErrorNote } from "./notify";
+// Notice is what stays true on a page, inline, in the toasts' own look
+// (notify.tsx): a run's last error, a folder missing, the connection
+// lost. How an action went is a toast instead (04/12).
+export function Notice({
+  kind = "error",
+  children,
+}: {
+  kind?: "error" | "warn" | "info";
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={`notice notice-${kind}`}
+      role={kind === "error" ? "alert" : "status"}
+    >
+      <ToastIcon kind={kind} />
+      <span>{children}</span>
     </div>
-  ) : null;
+  );
+}
+
+// ErrorBox is an error that stays on the page (Notice), none when empty.
+export function ErrorBox({ error }: { error: string }) {
+  return error ? <Notice>{error}</Notice> : null;
 }
 export function Copy({ text }: { text: string }) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   return (
     <>
       {/* an icon, the same in every language (its name for screen
@@ -49,7 +68,6 @@ export function Copy({ text }: { text: string }) {
       >
         {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
       </button>
-      <ErrorBox error={error} />
     </>
   );
 }
@@ -491,8 +509,7 @@ export function JsonEditor({
 }) {
   const { t } = useI18n();
   const [value, setValue] = useState("");
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [, setError] = useErrorNote();
   useEffect(() => {
     api<Record<string, unknown>>(path)
       .then((x) => setValue(JSON.stringify(clean ? clean(x) : x, null, 2)))
@@ -509,20 +526,16 @@ export function JsonEditor({
           value={value}
           onChange={(e) => {
             setValue(e.target.value);
-            setSaved(false);
           }}
         />
       </label>
-      <ErrorBox error={error} />
       <button
         className="primary"
         onClick={() => {
           setError("");
           try {
             const body = JSON.parse(value);
-            api(path, "PUT", body)
-              .then(() => setSaved(true))
-              .catch((e) => setError(message(e)));
+            api(path, "PUT", body).catch((e) => setError(message(e))); // "saved": api says it
           } catch (e) {
             setError(message(e));
           }
@@ -530,7 +543,6 @@ export function JsonEditor({
       >
         {t("save")}
       </button>
-      <span role="status">{saved ? t("saved") : ""}</span>
     </section>
   );
 }
@@ -660,7 +672,7 @@ export function RestartControl({
 }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const label = `${t("restart")}: ${t("restartHelp")}${why ? ` (${why})` : ""}`;
   return (
     <>
@@ -688,7 +700,6 @@ export function RestartControl({
       <span role="status" className="sr-only">
         {busy ? t("restarting") : ""}
       </span>
-      <ErrorBox error={error} />
     </>
   );
 }

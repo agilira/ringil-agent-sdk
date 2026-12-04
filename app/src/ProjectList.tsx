@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, message } from "./api";
 import type { Project } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox } from "./ui";
+import { useErrorNote } from "./notify";
 // ProjectList: the projects (or the archived ones), and the form of a new
 // one when the address asks it; a project made is opened.
 export function ProjectList({
@@ -21,7 +21,7 @@ export function ProjectList({
   const [archived, setArchived] = useState(false);
   const [name, setName] = useState("");
   const [brief, setBrief] = useState("");
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   function list() {
     api<Project[]>(`/v1/projects${archived ? "?archived=true" : ""}`)
       .then((x) => setItems(x ?? []))
@@ -44,7 +44,6 @@ export function ProjectList({
         />
         {t("archived")}
       </label>
-      <ErrorBox error={error} />
       {creating && (
         <form
           className="surface stack"

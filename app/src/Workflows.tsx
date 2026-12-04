@@ -12,6 +12,7 @@ import {
   usePolling,
 } from "./ui";
 import { agentTitle, newItem, type PathSetter } from "./state";
+import { notify, useErrorNote } from "./notify";
 // runItem opens a run: [~run, id] in the address.
 const runItem = "~run";
 interface Step {
@@ -58,7 +59,7 @@ export function Workflows({
   const [brief, setBrief] = useState("");
   const [steps, setSteps] = useState<Step[]>([]);
   const [output, setOutput] = useState("");
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [report, setReport] = useState("");
   const [resolve, setResolve] = useState("");
   const [loaded, setLoaded] = useState(false);
@@ -154,7 +155,6 @@ export function Workflows({
           {t("create")}
         </button>
       </div>
-      <ErrorBox error={error} />
       {editing && (
         <form
           className="surface stack"
@@ -171,6 +171,7 @@ export function Workflows({
               plan: { steps, output: output || steps.at(-1)?.name },
             })
               .then(() => {
+                notify("success", t("saved"));
                 onPath([]);
                 reload();
               })

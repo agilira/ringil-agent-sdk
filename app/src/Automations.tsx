@@ -11,6 +11,7 @@ import {
   usePolling,
 } from "./ui";
 import { agentTitle, newItem, type PathSetter } from "./state";
+import { notify, useErrorNote } from "./notify";
 interface Trigger extends Obj {
   name: string;
   kind: string;
@@ -68,7 +69,7 @@ export function Automations({
     when: "",
     time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone,
   });
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [secret, setSecret] = useState<{
     secret: string;
     url?: string;
@@ -124,6 +125,7 @@ export function Automations({
         `/v1/triggers/${enc(name)}${action ? "/" + action : ""}`,
         action ? "POST" : "DELETE",
       );
+      if (!action) notify("success", t("removed"));
       reload();
     } catch (e) {
       setError(message(e));
@@ -172,7 +174,6 @@ export function Automations({
           {t("create")}
         </button>
       </div>
-      <ErrorBox error={error} />
       {secret && (
         <section className="approval">
           <p>{t("secretOnce")}</p>
@@ -218,6 +219,7 @@ export function Automations({
                 signature_header?: string;
               }>(`/v1/triggers/${enc(name)}`, "PUT", sent)
                 .then((r) => {
+                  notify("success", t("saved"));
                   if (r?.secret)
                     setSecret({
                       secret: r.secret,

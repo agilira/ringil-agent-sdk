@@ -1,15 +1,21 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useRef, useState, useSyncExternalStore } from "react";
 import { useI18n } from "./i18n";
-import { InfoIcon, XIcon } from "./icons";
+import { AlertIcon, CircleCheckIcon, InfoIcon, XIcon } from "./icons";
 
 // notify.tsx: what the person should know for a moment, at the corner of
-// the window and gone by itself: a note (a run cancelled) or an error.
-// Errors stay in the bell too, until dismissed there: never a banner over
-// the chat (02/12).
+// the window and gone by itself: a note (a run cancelled), a success
+// (saved) or an error. Errors stay in the bell too, until dismissed
+// there: never a banner over the chat (02/12). The one way the app tells
+// how an action went (04/12): a page keeps inline only what stays true
+// (Notice, ui.tsx).
 
-export type Toast = { id: number; kind: "info" | "error"; text: string };
+export type Toast = {
+  id: number;
+  kind: "info" | "success" | "error";
+  text: string;
+};
 
-const life = { info: 4000, error: 8000 };
+const life = { info: 4000, success: 3000, error: 8000 };
 const maxShown = 3;
 const maxKept = 20;
 
@@ -50,6 +56,21 @@ export function notify(kind: Toast["kind"], text: string) {
     kept = [toast, ...kept.filter((x) => x.text !== text)].slice(0, maxKept);
   emit();
   start(toast.id);
+}
+
+// useErrorNote is a component's last error, told as a toast: setError
+// with the words shows it, "" clears what the component keeps (the toast
+// goes by itself). The same error again (a list polled while the server
+// is down) is told once, not a toast that never goes (audit 04/12).
+export function useErrorNote(): [string, (text: string) => void] {
+  const [error, setError] = useState("");
+  const last = useRef("");
+  const set = useCallback((text: string) => {
+    setError(text);
+    if (text !== last.current) notify("error", text);
+    last.current = text;
+  }, []);
+  return [error, set];
 }
 
 // start runs a toast's whole time again, unless someone holds it.
@@ -106,7 +127,7 @@ export function useShown() {
   return useSyncExternalStore(subscribe, get, get);
 }
 
-// Toaster shows the notes, newest last, each with a close button. Each
+// Toaster shows the notes, newest first (at the top), each with a close button. Each
 // toast is its own live region (a status, an error an alert): never one
 // inside another.
 export function Toaster() {
@@ -114,7 +135,7 @@ export function Toaster() {
   const list = useShown();
   return (
     <div className="toasts">
-      {list.map((x) => (
+      {[...list].reverse().map((x) => (
         <div
           key={x.id}
           className={`toast toast-${x.kind}`}
@@ -125,7 +146,7 @@ export function Toaster() {
           }}
           onBlur={() => release(x.id, "focus")}
         >
-          {x.kind === "info" && <InfoIcon size={16} />}
+          <ToastIcon kind={x.kind} />
           <span>{x.text}</span>
           <button
             type="button"
@@ -140,6 +161,13 @@ export function Toaster() {
       ))}
     </div>
   );
+}
+
+// ToastIcon says the kind at a glance, the same in every language.
+export function ToastIcon({ kind }: { kind: Toast["kind"] | "warn" }) {
+  if (kind === "error" || kind === "warn") return <AlertIcon size={18} />;
+  if (kind === "success") return <CircleCheckIcon size={18} />;
+  return <InfoIcon size={18} />;
 }
 
 // test only: a clean slate between tests.

@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -28,6 +29,9 @@ func TestSearchConfig(t *testing.T) {
 		if err := f.checkSearch(); (err == nil) != ok {
 			t.Errorf("%q: %v", list, err)
 		}
+	}
+	if err := (&config{SearchAlways: []string{"google"}}).checkSearch(); err == nil {
+		t.Error("search_always: an unknown provider taken")
 	}
 }
 
@@ -132,6 +136,95 @@ func TestSearchStatus(t *testing.T) {
 		}
 		if code, _ := call("GET", "/v1/settings/search/status?model=nowhere:x", ""); code != http.StatusBadRequest {
 			t.Errorf("an unknown provider: %d", code)
+		}
+	})
+}
+
+// 04/12: a search provider marked always, with a key, searches for every
+// model: Claude's own search is off, in the globe and in the agent; the
+// mark is kept in ringil.yaml and taken off again.
+func TestSearchAlways(t *testing.T) {
+	settingsAPI(t, "models: [openai:m]\nsearch: [exa, tavily]\n", map[string]string{"OPENAI_API_KEY": "k", "TAVILY_API_KEY": "tvly-abcdefghijklmnopqrstuvwxyz"}, func(call func(string, string, string) (int, string), path string) {
+		ownIs(t, call, true)
+		if code, out := call("PUT", "/v1/settings/search/exa", `{"always":true}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		fileHas(t, path, "search_always:", "- exa")
+		ownIs(t, call, true) // exa has no key: Claude still searches by itself
+		if code, out := call("PUT", "/v1/settings/search/tavily", `{"always":true}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		ownIs(t, call, false)
+		code, out := call("GET", "/v1/settings/search", "")
+		var got SearchSettings
+		if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil {
+			t.Fatalf("%d %s", code, out)
+		}
+		for _, n := range got.Natives {
+			if n.Always != (n.Name == "exa" || n.Name == "tavily") {
+				t.Errorf("%+v", n)
+			}
+		}
+		if code, _ := call("PUT", "/v1/settings/search/tavily", `{"always":false}`); code != http.StatusNoContent {
+			t.Fatal(code)
+		}
+		ownIs(t, call, true)
+		if code, _ := call("PUT", "/v1/settings/search/google", `{"always":true}`); code != http.StatusNotFound {
+			t.Errorf("an unknown provider: %d", code)
+		}
+	})
+}
+
+func ownIs(t *testing.T, call func(string, string, string) (int, string), want bool) {
+	t.Helper()
+	code, out := call("GET", "/v1/settings/search/status?model=anthropic:claude-x", "")
+	var got SearchStatus
+	if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil || got.Own != want {
+		t.Errorf("own search %v: %d %s", want, code, out)
+	}
+}
+
+// 04/12: the agent asks the model to search by itself unless a search
+// provider of the list, with a key, is marked always.
+func TestOwnSearchOn(t *testing.T) {
+	for yaml, want := range map[string]bool{
+		"search: [tavily]\n":                          true,
+		"search: [tavily]\nsearch_always: [tavily]\n": false,
+		"search: [tavily]\nsearch_always: [exa]\n":    true, // exa not in the list
+		"search: [exa]\nsearch_always: [exa]\n":       true, // exa has no key
+	} {
+		h := newHarness(t, "")
+		env(h, map[string]string{"OPENAI_API_KEY": "k", "TAVILY_API_KEY": "tvly-key"})
+		writeConfig(t, h.dir, "models: [openai:m]\n"+yaml)
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			if got := h.c.ownSearchOn(ctx); got != want {
+				t.Errorf("%q: %v", yaml, got)
+			}
+			return nil
+		})
+	}
+}
+
+// audit 04/12: the one ticked always searches first; one taken off the
+// list loses its mark; one not in the list cannot be ticked.
+func TestSearchAlwaysOrder(t *testing.T) {
+	settingsAPI(t, "models: [openai:m]\nsearch: [tavily, exa]\n", map[string]string{"OPENAI_API_KEY": "k", "TAVILY_API_KEY": "tvly-abcdefghijklmnopqrstuvwxyz", "EXA_API_KEY": "exa-key"}, func(call func(string, string, string) (int, string), path string) {
+		if code, out := call("PUT", "/v1/settings/search/exa", `{"always":true}`); code != http.StatusNoContent {
+			t.Fatalf("%d %s", code, out)
+		}
+		code, out := call("GET", "/v1/settings/search/status?model=openai:m", "")
+		var got SearchStatus
+		if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil || len(got.List) != 2 || got.List[0].Name != "exa" {
+			t.Fatalf("exa ticked, not first: %d %s", code, out)
+		}
+		if code, _ := call("PUT", "/v1/settings/search/brave", `{"always":true}`); code != http.StatusBadRequest {
+			t.Errorf("one not in the list ticked: %d", code)
+		}
+		if code, _ := call("PUT", "/v1/settings/search", `{"order":["tavily"]}`); code != http.StatusNoContent {
+			t.Fatal(code)
+		}
+		if b, _ := os.ReadFile(path); strings.Contains(string(b), "search_always") {
+			t.Errorf("the mark outlived the list:\n%s", b)
 		}
 	})
 }

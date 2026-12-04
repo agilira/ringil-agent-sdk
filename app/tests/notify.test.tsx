@@ -101,3 +101,31 @@ describe("a toast being read", () => {
     expect(toasts()).not.toContain("kept");
   });
 });
+
+// 04/12: one look for all the app tells: a success is a toast that goes
+// by itself and is not kept in the bell; a notice on a page has the
+// toast's form, its kind in the icon.
+describe("one style", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetNotifications();
+  });
+  afterEach(() => vi.useRealTimers());
+  it("a success goes by itself, out of the bell", () => {
+    notify("success", "Saved");
+    expect(toasts()).toContain('class="toast toast-success"');
+    expect(toasts()).toContain('role="status"');
+    expect(kept()).toBe("");
+    vi.advanceTimersByTime(3000);
+    expect(toasts()).not.toContain("Saved");
+  });
+  it("a notice is the toast's card, inline", async () => {
+    const { Notice } = await import("../src/ui");
+    const html = renderToStaticMarkup(<Notice kind="warn">Lost</Notice>);
+    expect(html).toContain('class="notice notice-warn"');
+    expect(html).toContain("<svg");
+    expect(renderToStaticMarkup(<Notice>Broken</Notice>)).toContain(
+      'role="alert"',
+    );
+  });
+});

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, enc, message } from "./api";
+import { api, ApiError, enc, message } from "./api";
 import {
   CheckIcon,
   ChevronRightIcon,
@@ -13,7 +13,7 @@ import {
 } from "./icons";
 import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
-import { ErrorBox, useConfirm } from "./ui";
+import { useConfirm } from "./ui";
 import { BackButton, Heading, maskKey } from "./ProviderForm";
 import {
   dotSaid,
@@ -23,6 +23,7 @@ import {
   secretPath,
 } from "./Providers";
 import type { KeyCheck } from "./types";
+import { useErrorNote } from "./notify";
 
 // SearchNative is a search provider ringil knows, with its key's state.
 export type SearchNative = {
@@ -32,6 +33,8 @@ export type SearchNative = {
   key_set: boolean;
   key_hint?: string;
   key_check?: KeyCheck;
+  // always: it searches for every model, those that search by themselves too
+  always?: boolean;
 };
 type SearchSettings = { natives: SearchNative[]; list: string[] };
 
@@ -51,7 +54,7 @@ export function SearchProviders({
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<SearchSettings>();
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [dragged, setDragged] = useState<string | null>(null);
   const [armed, setArmed] = useState<string | null>(null);
   const [rows, setRows] = useState<string[]>([]);
@@ -76,7 +79,17 @@ export function SearchProviders({
     setRows(next);
     try {
       await api("/v1/settings/search", "PUT", { order: next });
-      setData((d) => d && { ...d, list: next });
+      // one taken off the list loses its mark, as on the server
+      setData(
+        (d) =>
+          d && {
+            ...d,
+            list: next,
+            natives: d.natives.map((x) =>
+              next.includes(x.name) ? x : { ...x, always: false },
+            ),
+          },
+      );
       if (focus) handles.current.get(focus)?.focus();
       return "";
     } catch (e) {
@@ -136,7 +149,6 @@ export function SearchProviders({
         onBack={() => onPath([])}
         onOpen={(n) => onPath([n])}
         onAdd={(n) => void putList([...data.list.filter((x) => x !== n), n])}
-        error={error}
       />
     );
   const opened = open ? native(open) : undefined;
@@ -147,6 +159,17 @@ export function SearchProviders({
         n={opened}
         inList={data.list.includes(opened.name)}
         heading={heading}
+        onAlways={(always) =>
+          setData(
+            (d) =>
+              d && {
+                ...d,
+                natives: d.natives.map((x) =>
+                  x.name === opened.name ? { ...x, always } : x,
+                ),
+              },
+          )
+        }
         onAdd={() =>
           putList([...data.list.filter((x) => x !== opened.name), opened.name])
         }
@@ -174,7 +197,6 @@ export function SearchProviders({
           <ChevronRightIcon size={16} />
         </button>
       </div>
-      <ErrorBox error={error} />
       {data && rows.length === 0 && (
         <p className="muted">{t("noSearchProviders")}</p>
       )}
@@ -250,15 +272,12 @@ function SearchPick({
   onBack,
   onOpen,
   onAdd,
-  error,
 }: {
   data: SearchSettings;
   heading?: HTMLElement | null;
   onBack: () => void;
   onOpen: (name: string) => void;
   onAdd: (name: string) => void;
-  // error: why the last add failed
-  error: string;
 }) {
   const { t } = useI18n();
   return (
@@ -267,7 +286,6 @@ function SearchPick({
         <BackButton onClick={onBack} />
         <h1>{t("manageSearchProviders")}</h1>
       </Heading>
-      <ErrorBox error={error} />
       <div className="card-list">
         {data.natives.map((n) => (
           <div key={n.name} className="pick-tile wide-side">
@@ -308,6 +326,7 @@ function SearchForm({
   n,
   inList,
   heading,
+  onAlways,
   onAdd,
   onRemove,
   onBack,
@@ -315,6 +334,7 @@ function SearchForm({
   n: SearchNative;
   inList: boolean;
   heading?: HTMLElement | null;
+  onAlways: (always: boolean) => void;
   // onAdd, onRemove: "" when done, else why not
   onAdd: () => Promise<string>;
   onRemove: () => Promise<string>;
@@ -325,7 +345,8 @@ function SearchForm({
   const [key, setKey] = useState("");
   const [hint, setHint] = useState(n.key_hint ?? (n.key_set ? "••••••••" : ""));
   const [state, setState] = useState<"" | "busy" | "ok" | "refused">("");
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
+  const [alwaysBusy, setAlwaysBusy] = useState(false);
   // verifyReq: only the last verify started says how it went
   const verifyReq = useRef(0);
   async function keepKey() {
@@ -363,6 +384,23 @@ function SearchForm({
       if (why) return setError(why);
     }
     await verify();
+  }
+  // setAlways: it searches for every model, or only for those that do
+  // not search by themselves
+  // (saved but not in force yet is still saved: the box keeps the tick)
+  async function setAlways(always: boolean) {
+    setError("");
+    setAlwaysBusy(true);
+    try {
+      await api(`/v1/settings/search/${enc(n.name)}`, "PUT", { always });
+      onAlways(always);
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "SETTINGS_NOT_APPLIED")
+        onAlways(always);
+      setError(message(e));
+    } finally {
+      setAlwaysBusy(false);
+    }
   }
   async function forgetKey() {
     if (!(await ask(t("deleteKeyConfirm"), t("delete")))) return;
@@ -462,7 +500,17 @@ function SearchForm({
           </button>
         )}
       </div>
-      <ErrorBox error={error} />
+      {inList && hint && (
+        <label>
+          <input
+            type="checkbox"
+            checked={!!n.always}
+            disabled={alwaysBusy}
+            onChange={(e) => void setAlways(e.target.checked)}
+          />
+          {t("useAlways")}
+        </label>
+      )}
     </form>
   );
 }

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Obj } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox, useConfirm } from "./ui";
+import { useConfirm } from "./ui";
+import { useErrorNote } from "./notify";
 // RemoteAgents are the agents of other servers this one calls over A2A,
 // and whether it offers its own agent there.
 export function RemoteAgents() {
@@ -12,7 +13,7 @@ export function RemoteAgents() {
     [],
   );
   const [expose, setExpose] = useState(false);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [remoteName, setRemoteName] = useState("");
   const [remoteUrl, setRemoteUrl] = useState("");
   const [remoteHeaders, setRemoteHeaders] = useState("{}");
@@ -78,7 +79,6 @@ export function RemoteAgents() {
     <section className="surface">
       {confirmDialog}
       <h2>{t("remote")}</h2>
-      <ErrorBox error={error} />
       {remote.map((a) => (
         <div className="list-row" key={a.name}>
           <p>

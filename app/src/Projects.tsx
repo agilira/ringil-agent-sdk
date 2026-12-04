@@ -6,7 +6,8 @@ import { api, ApiError, enc, message } from "./api";
 import type { Conversation, Profile, Project, Timeline } from "./types";
 import { useI18n, tOr } from "./i18n";
 import { newItem, type PathSetter } from "./state";
-import { ErrorBox, Confirm, tabKeys, useConfirm, usePolling } from "./ui";
+import { Confirm, tabKeys, useConfirm, usePolling, Notice } from "./ui";
+import { notify, useErrorNote } from "./notify";
 // projectTabs are a project's views, the second part of its address.
 const projectTabs = ["board", "timeline", "notes", "projectChats"] as const;
 // Projects: the list, or the project the address names ([id, tab]); [~new]
@@ -33,7 +34,7 @@ export function Projects({
   const setTab = (next: string) => onPath(next === "board" ? [id] : [id, next]);
   const setCreating = (on: boolean) => onPath(on ? [newItem] : []);
   const [project, setProject] = useState<Project>();
-  const [error, setError] = useState("");
+  const [error, setError] = useErrorNote();
   const [timeline, setTimeline] = useState<Timeline[]>([]);
   const [hasOlder, setHasOlder] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -153,6 +154,7 @@ export function Projects({
             onClick={() =>
               api(base, "PATCH", { archived: !project?.archived })
                 .then(() => {
+                  notify("success", t("saved"));
                   reload();
                   onRefresh();
                 })
@@ -164,7 +166,7 @@ export function Projects({
           <button onClick={() => setDeleting(true)}>{t("delete")}</button>
         </div>
       </div>
-      <ErrorBox error={error} />
+      {!project && error && <Notice>{error}</Notice>}
       {deleting && (
         <Confirm
           text={t("deleteConfirm")}

@@ -8,7 +8,8 @@ import { api, enc, message, response, settingsChanged } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
 import type { PathSetter } from "./state";
 import { useI18n, type Key, type Language } from "./i18n";
-import { ErrorBox, JsonEditor, useConfirm, RestartControl } from "./ui";
+import { JsonEditor, useConfirm, RestartControl, Notice } from "./ui";
+import { useErrorNote, notify } from "./notify";
 // The settings sections, in the order the sidebar lists them.
 export const settingsTabs = [
   "providers",
@@ -48,8 +49,7 @@ export function Settings({
   const { t } = useI18n();
   const [confirmDialog, ask] = useConfirm();
   const [data, setData] = useState<SettingsData>();
-  const [error, setError] = useState("");
-  const [saved, setSaved] = useState(false);
+  const [, setError] = useErrorNote();
   // heading: the page title's place, for a screen that has its own
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
   const [max, setMax] = useState(0);
@@ -91,7 +91,6 @@ export function Settings({
   }
   useEffect(reload, []);
   useEffect(() => {
-    setSaved(false);
     setError("");
     if (tab === "instructions")
       api<{ text: string }>("/v1/settings/instructions")
@@ -103,10 +102,8 @@ export function Settings({
   // done only then.
   async function save(path: string, body: unknown): Promise<boolean> {
     setError("");
-    setSaved(false);
     try {
-      await api(path, "PUT", body);
-      setSaved(true);
+      await api(path, "PUT", body); // "saved": api says it
       onRefresh();
       return true;
     } catch (e) {
@@ -141,7 +138,7 @@ export function Settings({
         "/v1/state/import",
       );
       if (!result.ok) throw new Error(result.error || t("error"));
-      setSaved(true);
+      notify("success", t("saved"));
     } catch (e) {
       setError(message(e));
     } finally {
@@ -178,10 +175,7 @@ export function Settings({
           </button>
         </span>
       </div>
-      <ErrorBox error={error} />
-      <p role="status">
-        {restarting ? t("restarting") : saved ? t("saved") : ""}
-      </p>
+      {restarting && <Notice kind="info">{t("restarting")}</Notice>}
       <section aria-label={t(tab)}>
         {tab === "appearance" ? (
           <div className="surface stack">
@@ -275,6 +269,7 @@ export function Settings({
                 e.preventDefault();
                 api("/v1/memories", "POST", { content: memory })
                   .then(() => {
+                    notify("success", t("saved"));
                     setMemory("");
                     search();
                   })
@@ -297,7 +292,10 @@ export function Settings({
                     type="button"
                     onClick={() =>
                       api(`/v1/memories/${enc(m.id)}`, "DELETE")
-                        .then(search)
+                        .then(() => {
+                          notify("success", t("removed"));
+                          search();
+                        })
                         .catch((e) => setError(message(e)))
                     }
                   >

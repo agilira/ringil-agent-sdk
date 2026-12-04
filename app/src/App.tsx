@@ -1,5 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api, enc, message } from "./api";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
+import { api, enc, message, settingsSaved } from "./api";
 import type { Conversation, Profile, Project, Message, Run } from "./types";
 import { I18n, translate, type Language, type Key } from "./i18n";
 import { Chat } from "./Chat";
@@ -99,8 +105,12 @@ export function App() {
   // Settings has its own sidebar view; back returns to the screen it was
   // opened from.
   // chatModel: the model the chat shows, for the globe that says who
-  // searches the web for it
+  // searches the web for it; a chat opening, its model not known yet,
+  // keeps the last (the globe stayed away a moment: a flash, 04/12)
   const [chatModel, setChatModel] = useState("");
+  const keepModel = useCallback((m: string) => {
+    if (m) setChatModel(m);
+  }, []);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
     start.tab ?? "providers",
   );
@@ -280,6 +290,16 @@ export function App() {
     const c = conversations.find((c) => c.id === conversation);
     if (c?.project) setChatProject(c.project);
   }, [conversations, conversation, chatProject]);
+  // every setting saved says so, once, from here (api.ts settingsSaved)
+  useEffect(() => {
+    const said = (e: Event) =>
+      notify(
+        "success",
+        t((e as CustomEvent).detail === "DELETE" ? "removed" : "saved"),
+      );
+    window.addEventListener(settingsSaved, said);
+    return () => window.removeEventListener(settingsSaved, said);
+  }, [t]);
   useEffect(() => {
     document.documentElement.lang = language;
     localStorage.setItem("ringil.language", language);
@@ -571,7 +591,7 @@ export function App() {
                     setConversation(id);
                   }}
                   onRefresh={refresh}
-                  onModel={setChatModel}
+                  onModel={keepModel}
                   onArtifacts={() => go("artifacts")}
                   onSetUpVoice={() => {
                     setBack(screen);
@@ -588,7 +608,11 @@ export function App() {
                       onPath={onPath}
                       profiles={profiles}
                       language={language}
-                      onLanguage={setLanguage}
+                      onLanguage={(l) => {
+                        setLanguage(l);
+                        // kept in this browser, said in the new language
+                        notify("success", translate(l, "saved"));
+                      }}
                       onRefresh={refresh}
                     />
                   ) : (
@@ -597,10 +621,11 @@ export function App() {
                 </div>
               )}
             </div>
-            <Toaster />
           </main>
         </div>
       )}
+      {/* every screen's notes, the first run's and sign-in's too */}
+      <Toaster />
     </I18n.Provider>
   );
 }

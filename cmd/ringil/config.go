@@ -35,7 +35,10 @@ type config struct {
 	Order []string `argus:"order"`
 	// Search are the search providers, in order (search.go): the first
 	// with a key searches, the others stand in.
-	Search         []string `argus:"search"`
+	Search []string `argus:"search"`
+	// SearchAlways are the search providers that search for every model,
+	// those with a search of their own too (search.go).
+	SearchAlways   []string `argus:"search_always"`
 	Instructions   string   `argus:"instructions"`
 	MaxTurns       int      `argus:"max_turns"`
 	ContextWindow  int      `argus:"context_window"`

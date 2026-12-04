@@ -425,6 +425,7 @@ func (f *config) clone() *config {
 	next.Providers = slices.Clone(f.Providers)
 	next.Order = slices.Clone(f.Order)
 	next.Search = slices.Clone(f.Search)
+	next.SearchAlways = slices.Clone(f.SearchAlways)
 	next.MCPServers = maps.Clone(f.MCPServers)
 	next.Profiles = maps.Clone(f.Profiles)
 	return &next

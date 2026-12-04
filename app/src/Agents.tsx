@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Profile, Obj } from "./types";
 import { useI18n } from "./i18n";
-import { ErrorBox, Markdown, useOpened, useConfirm } from "./ui";
+import { Markdown, useOpened, useConfirm } from "./ui";
 import { agentTitle, agentID, newItem, type PathSetter } from "./state";
 import { BotIcon, InfoIcon } from "./icons";
+import { useErrorNote } from "./notify";
 // Agents lists the user's agents, the main one first; one opened is edited
 // in place: its name, description and instructions, and for the others
 // their models, tools and memory under Advanced. Which one is open is the
@@ -32,7 +33,7 @@ export function Agents({
   const [memory, setMemory] = useState("");
   const [extra, setExtra] = useState<Obj>({});
   const [preview, setPreview] = useState(false);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [loaded, setLoaded] = useState(false);
   function reload() {
     api<Profile[]>("/v1/settings/profiles")
@@ -96,7 +97,6 @@ export function Agents({
         <div className="page-header">
           <h1>{open.name ? agentTitle(open, t) : t("newAgent")}</h1>
         </div>
-        <ErrorBox error={error} />
         <form
           className="surface stack"
           onSubmit={(e) => {
@@ -242,7 +242,6 @@ export function Agents({
           {t("create")}
         </button>
       </div>
-      <ErrorBox error={error} />
       <div className="card-list">
         {items.map((p) => (
           <button

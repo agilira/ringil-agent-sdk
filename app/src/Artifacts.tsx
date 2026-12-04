@@ -19,6 +19,7 @@ import type { Artifact, Artifacts } from "./types";
 import { Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
+import { useErrorNote } from "./notify";
 
 // An artifact is a file an agent made for the user, where the user
 // wanted it; the app shows it and, on one's own computer, opens it with
@@ -179,7 +180,7 @@ export function ArtifactsPage({
   const [list, setList] = useState<Artifacts>({ open: false, artifacts: [] });
   const [loaded, setLoaded] = useState(false);
   const [shown, setShown] = useState<Artifact | null>(null);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   useEffect(() => {
     api<Artifacts>("/v1/artifacts")
       .then((x) => {
@@ -262,7 +263,6 @@ export function ArtifactsPage({
       <div className="page-header">
         <h1>{t("artifacts")}</h1>
       </div>
-      <ErrorBox error={error} />
       {loaded && list.artifacts.length === 0 && (
         <p className="muted">{t("noArtifacts")}</p>
       )}
@@ -308,7 +308,7 @@ function ArtifactView({
   onAsk?: () => void;
 }) {
   const { t } = useI18n();
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [code, setCode] = useState(false);
   // text is the file's, once read: Copy in the bar while its code is shown
   const [text, setText] = useState<string | null>(null);
@@ -398,7 +398,6 @@ function ArtifactView({
           {extra}
         </span>
       </div>
-      <ErrorBox error={error} />
       <div className="artifact-body">
         {missing ? (
           // a file gone: say so, and take it off the list (nothing else is lost)

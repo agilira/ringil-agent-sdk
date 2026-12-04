@@ -29,7 +29,10 @@
   --link-icon: #2c67c5; /* 4.8:1 on a chip */
   --accent-hover: #2558ab;
   --accent-text: #ffffff;
-  --focus: #1a1a1a;
+  /* the focus ring, as HashiCorp's Helios: a thin edge and a halo (03/12:
+     the black line was heavy) */
+  --focus: #0c56e9;
+  --focus-halo: #8cb0ff;
   --danger: #b42318;
   --shadow: 0 8px 24px #0000000f, 0 1px 2px #0000000a;
   /* the frame's, from the reference */
@@ -87,7 +90,8 @@
   --link-icon: #7aa7ee; /* the accent is 2.9:1 on a dark chip; this 6.3:1 */
   --accent-hover: #3a74d1;
   --accent-text: #ffffff;
-  --focus: #ececec;
+  --focus: #6fa0ff;
+  --focus-halo: #1f4fa8;
   --danger: #ff8a80;
   --shadow: 0 8px 24px #00000066, 0 1px 2px #00000040;
   --frame-line: #303030;
@@ -238,13 +242,22 @@ summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline: 3px solid var(--focus-halo);
+  outline-offset: 0;
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+/* a field shows its focus even to the mouse (one types there): its edge
+   turns, the halo around */
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  border-color: var(--focus);
 }
 /* the code view, reached by Tab to pick lines */
 .artifact-code:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: 3px solid var(--focus-halo);
+  outline-offset: -3px;
+  box-shadow: inset 0 0 0 4px var(--focus);
 }
 h1,
 h2,
@@ -290,20 +303,6 @@ summary {
 .cost {
   color: var(--muted);
   font-size: 0.875rem;
-}
-.error {
-  border: 1px solid var(--danger);
-  color: var(--danger);
-  background: var(--surface);
-  border-radius: 8px;
-  padding: 0.8rem 1rem;
-  margin: 0.5rem 0;
-  overflow-wrap: anywhere;
-}
-.banner {
-  padding: 0.75rem;
-  background: var(--strong-soft);
-  text-align: center;
 }
 /* The frame, measured on the reference (docs/app-reference.md §1): the
    sidebar full height, 279 px and its line; the four controls at the top
@@ -923,7 +922,7 @@ span.picker {
   z-index: 1;
 }
 .ask-lines:focus-visible {
-  outline-offset: -2px; /* over neither the number nor the code */
+  outline-offset: -3px; /* over neither the number nor the code */
 }
 .ask-lines:hover {
   background: var(--ask-hover);
@@ -1286,6 +1285,7 @@ button.sent-card:hover {
 }
 .link-field input:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 .link-field:focus-within {
   border-color: var(--focus);
@@ -1901,6 +1901,7 @@ button.sent-card:hover {
 .composer textarea:focus,
 .composer textarea:focus-visible {
   outline: none;
+  box-shadow: none;
 }
 .composer:focus-within {
   border-color: var(--composer-focus);
@@ -2281,8 +2282,9 @@ form.stack,
   border-radius: inherit;
 }
 .tile-link:focus-visible::after {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline: 3px solid var(--focus-halo);
+  outline-offset: 0;
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 .card > h3 > button {
   padding: 0;
@@ -2461,12 +2463,6 @@ select {
 .folders .grow {
   flex: 1;
   min-width: 240px;
-}
-.folder-missing {
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: var(--warn-bg);
-  color: var(--warn-text);
 }
 /* The bell at the top right with what the person should know, and the
    theme as three icons in a pill at the foot of the sidebar. */
@@ -2954,58 +2950,85 @@ button.cap:disabled {
   flex: 1;
 }
 
-/* Notifications: at the bottom right, over everything, gone by themselves
-   (notify.tsx); a note is neutral, an error red only at its edge. */
+/* Notifications and notices: one look for everything the app tells
+   (04/12). A card on the surface with a hairline and an icon whose colour
+   says the kind; the words stay in the text's colour. Toasts come in at
+   the top right, under the bell that keeps the errors, where the eye
+   looks (04/12), and go by themselves (notify.tsx); a notice sits in the
+   page for what stays true (ui.tsx Notice). */
 .toasts {
   position: fixed;
   right: 16px;
-  bottom: 16px;
+  top: 52px;
   z-index: 50;
   display: grid;
   gap: 8px;
-  width: min(360px, calc(100vw - 32px));
+  width: min(380px, calc(100vw - 32px));
 }
-.toast {
+.toast,
+.notice {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 10px 10px 10px 14px;
+  padding: 10px 12px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow);
+  font-size: 14px;
   line-height: 20px;
   overflow-wrap: anywhere;
+}
+.toast {
+  padding-right: 8px;
+  box-shadow: var(--shadow);
   animation: toast-in 160ms ease-out;
 }
-.toast > svg {
+.notice {
+  width: fit-content;
+  max-width: 100%;
+  margin: 4px 0;
+}
+.toast > svg,
+.notice > svg {
   flex: none;
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--muted);
 }
-.toast > span {
+.toast-success > svg {
+  color: var(--ok);
+}
+.toast-error > svg,
+.notice-error > svg {
+  color: var(--danger);
+}
+.notice-warn > svg {
+  color: var(--warn-text);
+}
+.toast > span,
+.notice > span {
   flex: 1;
   min-width: 0;
 }
-.toast-error {
-  border-left: 3px solid var(--danger);
+/* the connection lost: over the chat's top, centred */
+.chat > .notice {
+  align-self: center;
+  margin: 8px auto 0;
 }
 .toast button {
   flex: none;
   padding: 2px;
 }
-/* on a phone, at the top: the composer and its send button stay free */
+/* on a phone, at the very top */
 @media (max-width: 640px) {
   .toasts {
     top: 12px;
-    bottom: auto;
   }
 }
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(-6px);
   }
 }
 @media (prefers-reduced-motion: reduce) {

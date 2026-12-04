@@ -16,8 +16,9 @@ import type {
   ProviderModel,
 } from "./types";
 import { newItem, type PathSetter } from "./state";
-import { ErrorBox } from "./ui";
 import { BackButton, Heading, ProviderForm } from "./ProviderForm";
+import { useErrorNote } from "./notify";
+import { Notice } from "./ui";
 
 // capKey is a capability's name for the tooltip and screen readers.
 export const capKey = (c: Capability) => `cap_${c}` as Key;
@@ -102,7 +103,7 @@ export function Providers({
   const [rows, setRows] = useState<Entry[]>([]);
   const [catalog, setCatalog] = useState<Catalog>();
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useErrorNote();
   // the form: a provider of the list, or "" for a new one; the address
   // says which
   const open = path.length === 0 ? null : path[0] === newItem ? "" : path[0];
@@ -210,6 +211,8 @@ export function Providers({
       setError(message(e));
     }
   }
+  // a form opened starts clean: an earlier action's error is not its own
+  useEffect(() => setError(""), [open, setError]);
   // an open form waits for the catalog and the list (it starts from the
   // provider it opens); meanwhile, or if they fail, the page keeps its
   // title and the way back
@@ -220,8 +223,11 @@ export function Providers({
           <BackButton onClick={() => setOpen(null)} />
           <h1>{t("providers")}</h1>
         </Heading>
-        <ErrorBox error={error} />
-        {!error && <p className="muted">{t("loading")}</p>}
+        {error ? (
+          <Notice>{error}</Notice>
+        ) : (
+          <p className="muted">{t("loading")}</p>
+        )}
       </div>
     );
   if (open !== null && catalog && loaded)
@@ -256,7 +262,6 @@ export function Providers({
           <ChevronRightIcon size={16} />
         </button>
       </div>
-      <ErrorBox error={error} />
       {loaded && list.length === 0 && (
         <p className="muted">{t("noProviders")}</p>
       )}

@@ -3,8 +3,8 @@ import { api, message } from "./api";
 import type { Catalog, Provider } from "./types";
 import { useI18n } from "./i18n";
 import { Logo } from "./icons";
-import { ErrorBox } from "./ui";
 import { ProviderForm } from "./ProviderForm";
+import { useErrorNote } from "./notify";
 // Setup is the first run: the first provider, in the same form as
 // Settings → Providers, then the user's own instructions.
 export function Setup({ onReady }: { onReady: () => void }) {
@@ -12,7 +12,7 @@ export function Setup({ onReady }: { onReady: () => void }) {
   const [catalog, setCatalog] = useState<Catalog>();
   const [providers, setProviders] = useState<Provider[]>();
   const [instructions, setInstructions] = useState("");
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const [busy, setBusy] = useState(false);
   function load() {
     api<{ providers: Provider[] }>("/v1/settings/providers")
@@ -47,7 +47,6 @@ export function Setup({ onReady }: { onReady: () => void }) {
       </div>
       <h1>{first ? t("firstProvider") : t("setup")}</h1>
       <p>{t("setupText")}</p>
-      <ErrorBox error={error} />
       {first && catalog ? (
         <ProviderForm catalog={catalog} list={[]} onDone={load} />
       ) : (

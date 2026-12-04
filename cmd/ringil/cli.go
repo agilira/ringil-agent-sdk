@@ -465,9 +465,10 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		Tools:    c.live,
 		// a small set always whole, the rest found with tool_search
 		Core: c.core(),
-		// the model's own search first where its provider has one (03/12);
-		// the search providers' web_search serves the other models
-		WebSearch:     true,
+		// the model's own search first where its provider has one (03/12),
+		// unless a search provider is to search always (04/12); the search
+		// providers' web_search serves the other models
+		WebSearch:     c.ownSearchOn(ctx),
 		Discovery:     agent.DiscoveryAlways,
 		Memory:        mem,
 		Approve:       c.decide,

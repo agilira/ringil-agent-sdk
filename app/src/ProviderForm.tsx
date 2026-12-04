@@ -27,7 +27,7 @@ import type {
   ProviderModel,
   Verified,
 } from "./types";
-import { ErrorBox, useConfirm } from "./ui";
+import { useConfirm } from "./ui";
 import {
   allCaps,
   CapIcons,
@@ -38,6 +38,7 @@ import {
   order,
   secretPath,
 } from "./Providers";
+import { useErrorNote } from "./notify";
 
 // Row is a model in the form: use, it is chosen, and caps are what it is
 // used for; not chosen, caps are what it can do. can is what the catalog
@@ -127,7 +128,7 @@ export function ProviderForm({
   const [byHand, setByHand] = useState(false);
   // hint shows which key is kept: its first and last four characters
   const [hint, setHint] = useState(provider?.key_hint ?? "");
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const verifyReq = useRef(0);
   // the key's secret: a native's own (or the one its entry names), else
   // NAME_API_KEY
@@ -492,7 +493,6 @@ export function ProviderForm({
                 )
               : ""}
       </p>
-      <ErrorBox error={error} />
       <ModelRows
         title={t("providerModels")}
         rows={used}
@@ -712,7 +712,7 @@ function SignInRow({
 }) {
   const { t } = useI18n();
   const [flow, setFlow] = useState<SignInState>({ state: "" });
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   useEffect(() => {
     if (flow.state !== "pending") return;
     const id = window.setInterval(async () => {
@@ -788,7 +788,6 @@ function SignInRow({
           </a>
         </p>
       )}
-      <ErrorBox error={error} />
     </div>
   );
 }

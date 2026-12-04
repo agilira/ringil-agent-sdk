@@ -36,7 +36,7 @@ import {
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
 import { notify } from "./notify";
-import { Markdown } from "./ui";
+import { Markdown, Notice } from "./ui";
 import {
   turns,
   StepsLine,
@@ -866,7 +866,7 @@ export function Chat({
         <p className="sr-only" role="status">
           {announce}
         </p>
-        {lost && <div className="banner">{t("reconnecting")}</div>}
+        {lost && <Notice kind="warn">{t("reconnecting")}</Notice>}
         <div
           className="chat-scroll"
           ref={scroller}

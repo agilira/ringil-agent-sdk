@@ -11,7 +11,7 @@ import {
   SunIcon,
   XIcon,
 } from "./icons";
-import { forget, useKept } from "./notify";
+import { forget, useKept, useErrorNote } from "./notify";
 import { modelNamed } from "./AgentPicker";
 import type { Provider } from "./types";
 
@@ -87,25 +87,25 @@ export function SearchGlobe({
   onSettings: () => void;
 }) {
   const { t } = useI18n();
-  const [status, setStatus] = useState<SearchStatus>();
+  // status: the last answer, with the model it is for
+  const [status, setStatus] = useState<{ model: string; s: SearchStatus }>();
   const [providers, setProviders] = useState<Provider[]>([]);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   // the status of this model, the last asked only (an answer that comes
-  // late does not undo a newer one); none while it is asked: another
-  // model's is not shown for this one (audit 03/12)
+  // late does not undo a newer one); while it is asked the globe stays,
+  // saying nothing of another model's (audit 03/12; no flash, 04/12)
   useEffect(() => {
     let live = true;
     let asked = 0;
-    setStatus(undefined);
     const load = () => {
       const n = ++asked;
       api<SearchStatus>(
         `/v1/settings/search/status?model=${encodeURIComponent(model)}`,
       )
         .then((s) => {
-          if (live && n === asked) setStatus(s);
+          if (live && n === asked) setStatus({ model, s });
         })
         .catch(() => {}); // the last known stays; none: no globe
     };
@@ -143,10 +143,14 @@ export function SearchGlobe({
     return () => document.removeEventListener("mousedown", close);
   }, [open]);
   if (!status) return null;
-  const by = searcher(status, model, providers);
-  const label = by
-    ? `${t("searchStatus")}: ${by.title}`
-    : `${t("searchStatus")}: ${t("searchNone")}`;
+  // known: the answer is this model's; else it is on its way
+  const known = status.model === model;
+  const by = known ? searcher(status.s, model, providers) : undefined;
+  const label = !known
+    ? t("searchStatus")
+    : by
+      ? `${t("searchStatus")}: ${by.title}`
+      : `${t("searchStatus")}: ${t("searchNone")}`;
   return (
     <div
       className="bell"
@@ -168,7 +172,9 @@ export function SearchGlobe({
         onClick={() => setOpen((o) => !o)}
       >
         <GlobeIcon size={16} />
-        {!by && <span className="bell-dot search-dot" aria-hidden="true" />}
+        {known && !by && (
+          <span className="bell-dot search-dot" aria-hidden="true" />
+        )}
       </button>
       {open && (
         <div
@@ -177,7 +183,9 @@ export function SearchGlobe({
           aria-label={t("searchStatus")}
         >
           <p className="picker-heading">{t("searchStatus")}</p>
-          {by ? (
+          {!known ? (
+            <p className="muted">{t("loading")}</p>
+          ) : by ? (
             <p className="search-by">
               <ProviderLogo name={by.logo} size={16} />
               {by.title}
@@ -214,7 +222,7 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
   const kept = useKept();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   function load() {
@@ -334,7 +342,6 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
               </button>
             </div>
           ))}
-          {error && <p className="error">{error}</p>}
         </div>
       )}
     </div>

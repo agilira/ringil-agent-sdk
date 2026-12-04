@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, message } from "./api";
 import { useI18n } from "./i18n";
-import { ErrorBox } from "./ui";
+import { useErrorNote } from "./notify";
+import { Notice } from "./ui";
 // The settings sections with state of their own.
 export function Composio() {
   const { t } = useI18n();
   const [key, setKey] = useState("");
   const [set, setSet] = useState(false);
-  const [error, setError] = useState("");
+  const [, setError] = useErrorNote();
   useEffect(() => {
     api<{ key_set: boolean }>("/v1/settings/composio")
       .then((x) => setSet(x.key_set))
@@ -37,7 +38,6 @@ export function Composio() {
           onChange={(e) => setKey(e.target.value)}
         />
       </label>
-      <ErrorBox error={error} />
       <button className="primary">{t("save")}</button>
       <button
         type="button"
@@ -73,7 +73,7 @@ export function Folders({ onChanged }: { onChanged?: () => void }) {
   const [typed, setTyped] = useState("");
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useErrorNote();
   function load() {
     api<Workdir>("/v1/settings/workdir")
       .then(setW)
@@ -111,7 +111,7 @@ export function Folders({ onChanged }: { onChanged?: () => void }) {
       setBusy(false);
     }
   }
-  if (!w) return <ErrorBox error={error} />;
+  if (!w) return error ? <Notice>{error}</Notice> : null;
   // what the next start takes: the folder set, else the default
   const next = w.set || w.default || w.dir;
   return (
@@ -124,11 +124,11 @@ export function Folders({ onChanged }: { onChanged?: () => void }) {
         {w.dir}
       </p>
       {w.missing && (
-        <p className="folder-missing" role="status">
+        <Notice kind="warn">
           {t("workdirMissing")} <span className="folder-path">{w.missing}</span>
           {". "}
           {t("workdirMissingHelp")}
-        </p>
+        </Notice>
       )}
       {!w.fixed && !w.missing && next !== w.dir && (
         <p className="muted">
@@ -185,7 +185,6 @@ export function Folders({ onChanged }: { onChanged?: () => void }) {
           )}
         </>
       )}
-      <ErrorBox error={error} />
     </div>
   );
 }
