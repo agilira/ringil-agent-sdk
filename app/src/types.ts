@@ -8,6 +8,8 @@ export interface Profile {
   main?: boolean;
   description?: string;
   models?: string[];
+  // model: the one its chats start with; none, the first of its models
+  model?: string;
   instructions?: string;
   tools?: string[] | null;
   memory?: string;

@@ -5,6 +5,7 @@ import { useI18n } from "./i18n";
 import { RestartControl, useConfirm } from "./ui";
 import { RemoteAgents } from "./RemoteAgents";
 import { notify, useErrorNote } from "./notify";
+import { TrashIcon } from "./icons";
 export function Connections() {
   const { t } = useI18n();
   const [confirmDialog, , remove] = useConfirm();
@@ -40,6 +41,7 @@ export function Connections() {
               </p>
             </div>
             <button
+              className="danger-button"
               onClick={() =>
                 remove(
                   `/v1/settings/mcp_servers/${enc(s.name)}`,
@@ -48,6 +50,7 @@ export function Connections() {
                 )
               }
             >
+              <TrashIcon size={16} />
               {t("delete")}
             </button>
           </div>
@@ -123,10 +126,12 @@ export function Connections() {
               <p>{s.description}</p>
             </div>
             <button
+              className="danger-button"
               onClick={() =>
                 remove(`/v1/settings/skills/${enc(s.name)}`, reload, setError)
               }
             >
+              <TrashIcon size={16} />
               {t("delete")}
             </button>
           </div>

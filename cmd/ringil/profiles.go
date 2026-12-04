@@ -35,6 +35,11 @@ type profile struct {
 	// for every capability (its memories and voice too: they never go to
 	// another provider). What each can do is the providers section's.
 	Models []string `argus:"models"`
+	// Model (default_model: model is an earlier form's, migrate.go) is the
+	// one a chat with the role starts with (provider:model),
+	// first of its models; "" the first. A chat that chose another keeps
+	// it (models.go chosenFirst).
+	Model string `argus:"default_model"`
 	// Instructions is a file of the role's own instructions, added to
 	// the prompt after the base and after --instructions; a relative
 	// path is from the directory of ringil.yaml.

@@ -12,6 +12,7 @@ import {
   MessagePlusIcon,
   CopyIcon,
   CheckIcon,
+  TrashIcon,
 } from "./icons";
 import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
@@ -404,12 +405,14 @@ function ArtifactView({
           <div className="artifact-note">
             <p className="muted">{t("artifactGone")}</p>
             <button
+              className="danger-button"
               onClick={() =>
                 api(`/v1/artifacts/${enc(a.id)}`, "DELETE")
                   .then(onForget)
                   .catch((e) => setError(message(e)))
               }
             >
+              <TrashIcon size={16} />
               {t("removeFromList")}
             </button>
           </div>

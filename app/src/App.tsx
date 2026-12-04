@@ -38,6 +38,7 @@ import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { Confirm } from "./ui";
+import { SelectField } from "./AgentPicker";
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -538,24 +539,27 @@ export function App() {
                       onChange={(e) => setEditTitle(e.target.value)}
                     />
                   </label>
-                  <label>
+                  <div className="select-label">
                     {t("moveProject")}
-                    <select
+                    <SelectField
+                      name={t("moveProject")}
                       value={moveProject}
-                      onChange={(e) => setMoveProject(e.target.value)}
-                    >
-                      <option value="">{t("noProject")}</option>
-                      {projects.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <button className="primary">{t("save")}</button>
-                  <button type="button" onClick={() => setEditing(null)}>
-                    {t("cancel")}
-                  </button>
+                      options={[
+                        { value: "", title: t("noProject") },
+                        ...projects.map((p) => ({
+                          value: p.id,
+                          title: p.name,
+                        })),
+                      ]}
+                      onChange={setMoveProject}
+                    />
+                  </div>
+                  <div className="actions">
+                    <button className="primary">{t("save")}</button>
+                    <button type="button" onClick={() => setEditing(null)}>
+                      {t("cancel")}
+                    </button>
+                  </div>
                 </form>
               )}
               {screen === "newChat" ? (

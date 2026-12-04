@@ -3,8 +3,9 @@ import { api, enc, message } from "./api";
 import type { Project } from "./types";
 import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
-import { Markdown, useOpened } from "./ui";
+import { Markdown, useOpened, SwitchRow } from "./ui";
 import { notify } from "./notify";
+import { TrashIcon } from "./icons";
 // ProjectNotes are a project's notes: the list, and the note the address
 // opens ([id, notes, ...path], ~new for a new one) to read, edit and save.
 export function ProjectNotes({
@@ -79,7 +80,7 @@ export function ProjectNotes({
   }
   return (
     <div className="surface stack">
-      <div className="actions">
+      <div className="note-list">
         {notes.map((p) => (
           <button key={p} onClick={() => openNotePath(p)}>
             {p}
@@ -93,14 +94,7 @@ export function ProjectNotes({
             {t("path")}
             <input value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={preview}
-              onChange={(e) => setPreview(e.target.checked)}
-            />
-            {t("preview")}
-          </label>
+          <SwitchRow label={t("preview")} on={preview} onChange={setPreview} />
           {preview ? (
             <Markdown text={noteText} />
           ) : (
@@ -140,6 +134,7 @@ export function ProjectNotes({
               {t("save")}
             </button>
             <button
+              className="danger-button"
               disabled={project?.archived}
               onClick={() =>
                 remove(
@@ -152,6 +147,7 @@ export function ProjectNotes({
                 )
               }
             >
+              <TrashIcon size={16} />
               {t("delete")}
             </button>
           </div>

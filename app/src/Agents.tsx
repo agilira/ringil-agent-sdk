@@ -1,14 +1,15 @@
 import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
-import type { Profile, Obj } from "./types";
+import type { Profile, Provider } from "./types";
+import { modelNamed } from "./AgentPicker";
 import { useI18n } from "./i18n";
-import { Markdown, useOpened, useConfirm } from "./ui";
+import { useOpened, useConfirm, AddButton } from "./ui";
+import { AgentForm } from "./AgentForm";
 import { agentTitle, agentID, newItem, type PathSetter } from "./state";
-import { BotIcon, InfoIcon } from "./icons";
+import { BotIcon, InfoIcon, ProviderLogo } from "./icons";
 import { useErrorNote } from "./notify";
 // Agents lists the user's agents, the main one first; one opened is edited
-// in place: its name, description and instructions, and for the others
-// their models, tools and memory under Advanced. Which one is open is the
+// in place (AgentForm). Which one is open is the
 // address's: path [id], or [~new] for a new one.
 export function Agents({
   path,
@@ -24,17 +25,9 @@ export function Agents({
   const [items, setItems] = useState<Profile[]>([]);
   // open is the agent being edited: null for none, {} for a new one.
   const [open, setOpen] = useState<Profile | null>(null);
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [models, setModels] = useState("");
-  const [instructions, setInstructions] = useState("");
-  const [tools, setTools] = useState("");
-  const [noTools, setNoTools] = useState(false);
-  const [memory, setMemory] = useState("");
-  const [extra, setExtra] = useState<Obj>({});
-  const [preview, setPreview] = useState(false);
   const [, setError] = useErrorNote();
   const [loaded, setLoaded] = useState(false);
+  const [providers, setProviders] = useState<Provider[]>([]);
   function reload() {
     api<Profile[]>("/v1/settings/profiles")
       .then((p) => {
@@ -44,6 +37,18 @@ export function Agents({
       .catch((e) => setError(message(e)));
   }
   useEffect(reload, []);
+  useEffect(() => {
+    api<{ providers: Provider[] }>("/v1/settings/providers")
+      .then((x) => setProviders(x.providers ?? []))
+      .catch(() => {}); // the robot, without logos
+  }, []);
+  // startOf is the model an agent's chats start with: its own start, else
+  // the first of its models, else the main agent's
+  const mainModels = items.find((p) => p.main)?.models ?? [];
+  const startOf = (p: Profile) =>
+    p.model ||
+    (p.models?.length && !p.main ? p.models[0] : mainModels[0]) ||
+    "";
   useOpened(
     path[0] ?? "",
     items,
@@ -56,27 +61,6 @@ export function Agents({
   function edit(p: Profile | null) {
     setOpen(p);
     setError("");
-    setPreview(false);
-    setTitle(p?.title ?? (p?.main ? "" : (p?.name ?? "")));
-    setDescription(p?.description ?? "");
-    setModels(p?.models?.join("\n") ?? "");
-    setInstructions(p?.instructions ?? "");
-    setTools(p?.tools?.join("\n") ?? "");
-    setNoTools(Array.isArray(p?.tools) && p.tools.length === 0);
-    setMemory(p?.memory ?? "");
-    const {
-      name,
-      title,
-      main,
-      description,
-      models,
-      instructions,
-      instructions_path,
-      tools,
-      memory,
-      ...rest
-    } = (p ?? {}) as unknown as Obj;
-    setExtra(rest);
   }
   function done() {
     onPath([]);
@@ -84,153 +68,38 @@ export function Agents({
     onRefresh();
   }
   if (open) {
-    const main = open.main === true;
-    const id =
-      open.name ||
-      agentID(
-        title,
-        items.map((p) => p.name),
-      );
     return (
-      <>
+      <div className="agent-page">
         {confirmDialog}
         <div className="page-header">
           <h1>{open.name ? agentTitle(open, t) : t("newAgent")}</h1>
         </div>
-        <form
-          className="surface stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            api(
-              `/v1/settings/profiles/${enc(id)}`,
-              "PUT",
-              main
-                ? { title: title.trim(), description, instructions }
-                : {
-                    ...extra,
-                    title: title.trim(),
-                    description,
-                    models: models
-                      .split("\n")
-                      .map((s) => s.trim())
-                      .filter(Boolean),
-                    instructions,
-                    ...(noTools
-                      ? { tools: [] }
-                      : tools.trim()
-                        ? {
-                            tools: tools
-                              .split("\n")
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          }
-                        : {}),
-                    ...(memory ? { memory } : {}),
-                  },
+        <AgentForm
+          key={open.name || newItem}
+          agent={open}
+          idFor={(title) =>
+            open.name ||
+            agentID(
+              title,
+              items.map((p) => p.name),
             )
-              .then(done)
-              .catch((e) => setError(message(e)));
-          }}
-        >
-          <label>
-            {t("name")}
-            <input
-              required={!main}
-              maxLength={64}
-              placeholder={main ? t("mainAgent") : undefined}
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </label>
-          <label>
-            {t("description")}
-            <input
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </label>
-          <label>
-            {t("agentInstructions")}
-            <textarea
-              rows={10}
-              value={instructions}
-              onChange={(e) => setInstructions(e.target.value)}
-            />
-          </label>
-          <label>
-            <input
-              type="checkbox"
-              checked={preview}
-              onChange={(e) => setPreview(e.target.checked)}
-            />
-            {t("preview")}
-          </label>
-          {preview && <Markdown text={instructions} />}
-          {main ? (
-            <p className="muted">{t("mainAgentSettings")}</p>
-          ) : (
-            <details>
-              <summary>{t("advanced")}</summary>
-              <div className="stack">
-                <label>
-                  {t("models")}
-                  <textarea
-                    value={models}
-                    onChange={(e) => setModels(e.target.value)}
-                  />
-                </label>
-                <label>
-                  {t("tools")}
-                  <textarea
-                    disabled={noTools}
-                    value={tools}
-                    onChange={(e) => setTools(e.target.value)}
-                  />
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={noTools}
-                    onChange={(e) => setNoTools(e.target.checked)}
-                  />
-                  {t("noTools")}
-                </label>
-                <label>
-                  {t("memory")}
-                  <select
-                    value={memory}
-                    onChange={(e) => setMemory(e.target.value)}
-                  >
-                    <option value="">{t("system")}</option>
-                    <option value="chat">{t("conversations")}</option>
-                    <option value="off">{t("off")}</option>
-                  </select>
-                </label>
-              </div>
-            </details>
-          )}
-          <div className="actions">
-            <button className="primary">{t("save")}</button>
-            <button type="button" onClick={() => onPath([])}>
-              {t("cancel")}
-            </button>
-            {open.name && !main && (
-              <button
-                type="button"
-                onClick={() =>
+          }
+          mainModels={items.find((p) => p.main)?.models ?? []}
+          onSaved={done}
+          onCancel={() => onPath([])}
+          onError={setError}
+          onDelete={
+            open.name && !open.main
+              ? () =>
                   remove(
                     `/v1/settings/profiles/${enc(open.name)}`,
                     done,
                     setError,
                   )
-                }
-              >
-                {t("delete")}
-              </button>
-            )}
-          </div>
-        </form>
-      </>
+              : undefined
+          }
+        />
+      </div>
     );
   }
   return (
@@ -238,9 +107,7 @@ export function Agents({
       {confirmDialog}
       <div className="page-header">
         <h1>{t("agents")}</h1>
-        <button className="primary" onClick={() => onPath([newItem])}>
-          {t("create")}
-        </button>
+        <AddButton onClick={() => onPath([newItem])} />
       </div>
       <div className="card-list">
         {items.map((p) => (
@@ -256,8 +123,19 @@ export function Agents({
             onMouseLeave={(e) => e.currentTarget.classList.remove("tip-off")}
             aria-describedby={p.description ? `agent-${p.name}` : undefined}
           >
-            <BotIcon />
-            <strong>{agentTitle(p, t)}</strong>
+            {startOf(p) ? (
+              <ProviderLogo name={logoOf(startOf(p), providers)} size={20} />
+            ) : (
+              <BotIcon />
+            )}
+            <span className="item-card-text">
+              <strong>{agentTitle(p, t)}</strong>
+              {startOf(p) && (
+                <span className="muted agent-model">
+                  {titleOf(startOf(p), providers)}
+                </span>
+              )}
+            </span>
             {p.description && (
               // aria-hidden: out of the card's name (read once, as its
               // description, through aria-describedby)
@@ -273,4 +151,19 @@ export function Agents({
       </div>
     </>
   );
+}
+
+// logoOf is the provider of model (provider:model) whose logo it has, a
+// native one; none, the generic mark.
+function logoOf(model: string, providers: Provider[]) {
+  const p = providers.find(
+    (x) => x.name === modelNamed(model, providers).provider,
+  );
+  return p?.native ? p.name : undefined;
+}
+
+// titleOf is model's name as its provider's list gives it, else its id.
+function titleOf(model: string, providers: Provider[]) {
+  const { model: bare, title } = modelNamed(model, providers);
+  return title || bare;
 }

@@ -10,9 +10,12 @@ import {
   useOpened,
   useConfirm,
   usePolling,
+  AddButton,
 } from "./ui";
 import { agentTitle, newItem, type PathSetter } from "./state";
 import { notify, useErrorNote } from "./notify";
+import { SelectField } from "./AgentPicker";
+import { TrashIcon } from "./icons";
 // runItem opens a run: [~run, id] in the address.
 const runItem = "~run";
 interface Step {
@@ -151,9 +154,7 @@ export function Workflows({
               ? t("newWorkflow")
               : path[0] || t("workflows")}
         </h1>
-        <button className="primary" onClick={() => onPath([newItem])}>
-          {t("create")}
-        </button>
+        {path.length === 0 && <AddButton onClick={() => onPath([newItem])} />}
       </div>
       {editing && (
         <form
@@ -222,19 +223,18 @@ export function Workflows({
                   }}
                 />
               </label>
-              <label>
+              <div className="select-label">
                 {t("agent")}
-                <select
+                <SelectField
+                  name={t("agent")}
                   value={s.worker}
-                  onChange={(e) => update(i, { worker: e.target.value })}
-                >
-                  {profiles.map((p) => (
-                    <option key={p.name} value={p.name}>
-                      {agentTitle(p, t)}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  options={profiles.map((p) => ({
+                    value: p.name,
+                    title: agentTitle(p, t),
+                  }))}
+                  onChange={(v) => update(i, { worker: v })}
+                />
+              </div>
               <label>
                 {t("task")}
                 <textarea
@@ -260,10 +260,12 @@ export function Workflows({
                 />
               </label>
               <button
+                className="danger-button"
                 type="button"
                 disabled={steps.length === 1}
                 onClick={() => setSteps((ss) => ss.filter((_, j) => j !== i))}
               >
+                <TrashIcon size={16} />
                 {t("remove")}
               </button>
             </fieldset>
@@ -276,19 +278,15 @@ export function Workflows({
           >
             {t("addStep")}
           </button>
-          <label>
+          <div className="select-label">
             {t("output")}
-            <select
+            <SelectField
+              name={t("output")}
               value={output || steps.at(-1)?.name || ""}
-              onChange={(e) => setOutput(e.target.value)}
-            >
-              {steps.map((s, i) => (
-                <option key={i} value={s.name}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={steps.map((s) => ({ value: s.name, title: s.name }))}
+              onChange={setOutput}
+            />
+          </div>
           <div className="actions">
             <button className="primary">{t("save")}</button>
             <button type="button" onClick={() => onPath([])}>
@@ -321,10 +319,12 @@ export function Workflows({
             </button>
             <button onClick={() => onPath([w.name])}>{t("edit")}</button>
             <button
+              className="danger-button"
               onClick={() =>
                 remove(`/v1/workflows/${enc(w.name)}`, reload, setError)
               }
             >
+              <TrashIcon size={16} />
               {t("delete")}
             </button>
           </div>
@@ -395,7 +395,9 @@ export function Workflows({
                   onChange={(e) => setReport(e.target.value)}
                 />
               </label>
-              <button className="primary">{t("save")}</button>
+              <div className="actions">
+                <button className="primary">{t("save")}</button>
+              </div>
             </form>
           )}
           <div className="actions">
@@ -404,6 +406,7 @@ export function Workflows({
             )}
             {run.state !== "running" && (
               <button
+                className="danger-button"
                 onClick={() =>
                   remove(
                     `/v1/workflow-runs/${enc(run.id)}`,
@@ -415,6 +418,7 @@ export function Workflows({
                   )
                 }
               >
+                <TrashIcon size={16} />
                 {t("delete")}
               </button>
             )}

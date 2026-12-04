@@ -10,6 +10,8 @@ import type { PathSetter } from "./state";
 import { useI18n, type Key, type Language } from "./i18n";
 import { JsonEditor, useConfirm, RestartControl, Notice } from "./ui";
 import { useErrorNote, notify } from "./notify";
+import { SelectField } from "./AgentPicker";
+import { TrashIcon } from "./icons";
 // The settings sections, in the order the sidebar lists them.
 export const settingsTabs = [
   "providers",
@@ -125,7 +127,7 @@ export function Settings({
     }
   }
   async function importState(file: File) {
-    if (!(await ask(t("importConfirm"), t("import")))) return;
+    if (!(await ask(t("importConfirm"), t("import"), true))) return;
     setRestarting(true);
     try {
       await response("/v1/state/import", {
@@ -179,16 +181,18 @@ export function Settings({
       <section aria-label={t(tab)}>
         {tab === "appearance" ? (
           <div className="surface stack">
-            <label>
+            <div className="select-label">
               {t("language")}
-              <select
+              <SelectField
+                name={t("language")}
                 value={language}
-                onChange={(e) => onLanguage(e.target.value as Language)}
-              >
-                <option value="en">English</option>
-                <option value="it">Italiano</option>
-              </select>
-            </label>
+                options={[
+                  { value: "en", title: "English" },
+                  { value: "it", title: "Italiano" },
+                ]}
+                onChange={(v) => onLanguage(v as Language)}
+              />
+            </div>
           </div>
         ) : tab === "providers" ? (
           <Providers path={path} onPath={onPath} heading={heading} />
@@ -225,7 +229,9 @@ export function Settings({
                 onChange={(e) => setWorkflow(Number(e.target.value))}
               />
             </label>
-            <button className="primary">{t("save")}</button>
+            <div className="actions">
+              <button className="primary">{t("save")}</button>
+            </div>
           </form>
         ) : tab === "instructions" ? (
           <form
@@ -243,7 +249,9 @@ export function Settings({
                 onChange={(e) => setInstructions(e.target.value)}
               />
             </label>
-            <button className="primary">{t("save")}</button>
+            <div className="actions">
+              <button className="primary">{t("save")}</button>
+            </div>
           </form>
         ) : tab === "memory" ? (
           <>
@@ -289,6 +297,7 @@ export function Settings({
                 <div className="list-row" key={m.id}>
                   <p>{m.content}</p>
                   <button
+                    className="danger-button"
                     type="button"
                     onClick={() =>
                       api(`/v1/memories/${enc(m.id)}`, "DELETE")
@@ -299,6 +308,7 @@ export function Settings({
                         .catch((e) => setError(message(e)))
                     }
                   >
+                    <TrashIcon size={16} />
                     {t("forget")}
                   </button>
                 </div>

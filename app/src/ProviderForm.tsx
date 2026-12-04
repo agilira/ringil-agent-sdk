@@ -12,7 +12,6 @@ import {
   CheckIcon,
   KeyOffIcon,
   RefreshIcon,
-  TrashIcon,
   XIcon,
   PlusIcon,
   ProviderLogo,
@@ -27,7 +26,7 @@ import type {
   ProviderModel,
   Verified,
 } from "./types";
-import { useConfirm } from "./ui";
+import { useConfirm, DeleteButton, Switch } from "./ui";
 import {
   allCaps,
   CapIcons,
@@ -347,17 +346,6 @@ export function ProviderForm({
           <ProviderLogo name={native?.name} size={22} />
           {native?.title || title || name || t("compatible")}
         </h1>
-        {provider && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("removeProvider")}
-            title={t("removeProvider")}
-            onClick={remove}
-          >
-            <TrashIcon size={18} />
-          </button>
-        )}
       </Heading>
       {!native && (
         <>
@@ -541,7 +529,12 @@ export function ProviderForm({
           <input value={voice} onChange={(e) => setVoice(e.target.value)} />
         </label>
       )}
-      <button className="primary">{t("save")}</button>
+      <div className="actions">
+        {/* only one's own provider is deleted here: an app's own one
+            leaves the list with its x there (04/12) */}
+        {provider && !native && <DeleteButton onClick={remove} />}
+        <button className="primary">{t("save")}</button>
+      </div>
     </form>
   );
 }
@@ -833,18 +826,17 @@ function ModelRows({
       {title && <legend>{title}</legend>}
       {rows.map((r) => (
         <div key={r.id} className={`model-row${r.use ? " used" : ""}`}>
-          <label className="model-use">
-            <input
-              type="checkbox"
-              checked={r.use}
-              aria-label={`${t("useModel")}: ${r.id}`}
+          <span className="model-use">
+            <Switch
+              label={`${t("useModel")}: ${r.id}`}
+              on={r.use}
               onChange={() => onUse(r.id)}
             />
             <span className="model-id">{r.id}</span>
             {r.title && r.title !== r.id && (
               <span className="muted model-title">{r.title}</span>
             )}
-          </label>
+          </span>
           {onCaps ? (
             <CapIcons
               caps={r.caps}

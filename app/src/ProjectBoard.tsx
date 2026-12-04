@@ -4,6 +4,8 @@ import type { Card, Profile, Project } from "./types";
 import { useI18n } from "./i18n";
 import { boardMove, agentTitle, newItem, type PathSetter } from "./state";
 import { useOpened } from "./ui";
+import { SelectField } from "./AgentPicker";
+import { TrashIcon } from "./icons";
 // ProjectBoard is a project's board: its columns and cards, the form of the
 // card the address opens, moves by drag, by keys and by the column picker.
 export function ProjectBoard({
@@ -151,31 +153,33 @@ export function ProjectBoard({
             />
           </label>
           <div className="grid">
-            <label>
+            <div className="select-label">
               {t("column")}
-              <select
-                value={card.column}
-                onChange={(e) => setCard({ ...card, column: e.target.value })}
-              >
-                {project?.columns.map((c) => (
-                  <option key={c.name}>{c.name}</option>
-                ))}
-              </select>
-            </label>
-            <label>
+              <SelectField
+                name={t("column")}
+                value={card.column ?? ""}
+                options={(project?.columns ?? []).map((c) => ({
+                  value: c.name,
+                  title: c.name,
+                }))}
+                onChange={(v) => setCard({ ...card, column: v })}
+              />
+            </div>
+            <div className="select-label">
               {t("agent")}
-              <select
+              <SelectField
+                name={t("agent")}
                 value={card.agent ?? ""}
-                onChange={(e) => setCard({ ...card, agent: e.target.value })}
-              >
-                <option value="">{t("unassigned")}</option>
-                {agents.map((a) => (
-                  <option key={a.name} value={a.name}>
-                    {agentTitle(a, t)}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={[
+                  { value: "", title: t("unassigned") },
+                  ...agents.map((a) => ({
+                    value: a.name,
+                    title: agentTitle(a, t),
+                  })),
+                ]}
+                onChange={(v) => setCard({ ...card, agent: v })}
+              />
+            </div>
             <label>
               {t("person")}
               <input
@@ -191,6 +195,7 @@ export function ProjectBoard({
             </button>
             {card.id && (
               <button
+                className="danger-button"
                 type="button"
                 onClick={() =>
                   remove(
@@ -203,6 +208,7 @@ export function ProjectBoard({
                   )
                 }
               >
+                <TrashIcon size={16} />
                 {t("delete")}
               </button>
             )}
@@ -339,18 +345,16 @@ function ColumnPicker({
   useEffect(() => setColumn(card.column), [card.column]);
   return (
     <div className="actions">
-      <label>
+      <div className="select-label">
         {t("column")}
-        <select
+        <SelectField
+          name={t("column")}
           disabled={disabled}
           value={column}
-          onChange={(e) => setColumn(e.target.value)}
-        >
-          {columns.map((name) => (
-            <option key={name}>{name}</option>
-          ))}
-        </select>
-      </label>
+          options={columns.map((name) => ({ value: name, title: name }))}
+          onChange={setColumn}
+        />
+      </div>
       <button
         type="button"
         disabled={disabled || column === card.column}

@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 	"github.com/agilira/ringil-agent-sdk/workflow"
@@ -32,7 +33,8 @@ const profilesDir = "profiles"
 // ringil.yaml, with its own models, instructions, tools and memory.
 //
 //	GET    /v1/settings/profiles         every agent, the main one first, with its instructions
-//	PUT    /v1/settings/profiles/{name}  {"title"?,"description","models"?,"instructions"?,"tools"?,"memory"?,"max_turns"?} make or replace one
+//	PUT    /v1/settings/profiles/{name}  {"title"?,"description","models"?,"model"?,"instructions"?,"tools"?,"memory"?,"max_turns"?} make or replace one
+//	GET    /v1/settings/tools            the tools an agent can be given, by name, with what each does
 //	DELETE /v1/settings/profiles/{name}  remove one no trigger or chat uses
 //
 // serve takes a change at once: a new agent answers its next run, one
@@ -43,6 +45,7 @@ func (c *cli) mountProfiles(octx *orpheus.Context, srv *serve.Server) {
 	srv.Mount("GET /v1/settings/profiles", http.HandlerFunc(c.getProfiles))
 	srv.Mount("PUT /v1/settings/profiles/{name}", c.putProfile(octx))
 	srv.Mount("DELETE /v1/settings/profiles/{name}", http.HandlerFunc(c.deleteProfile))
+	srv.Mount("GET /v1/settings/tools", c.getTools(octx))
 }
 
 // ProfileOut is an agent as the app shows it.
@@ -54,6 +57,8 @@ type ProfileOut struct {
 	Title       string   `json:"title,omitzero"`
 	Description string   `json:"description,omitzero"`
 	Models      []string `json:"models"`
+	// Model is the one its chats start with, "" the first of its models.
+	Model string `json:"model,omitzero"`
 	// Instructions is the text of its instructions file; InstructionsPath
 	// where it is.
 	Instructions     string `json:"instructions"`
@@ -72,13 +77,13 @@ func (c *cli) getProfiles(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := make([]ProfileOut, 0, 1+len(f.Profiles))
 	out = append(out, ProfileOut{Name: "default", Main: true, Title: f.Agent.Title, Description: f.Agent.Description,
-		Models: nonNil(f.textModels(c.caps.get(c))), Instructions: text, InstructionsPath: f.Agent.Instructions})
+		Models: nonNil(f.textModels(c.caps.get(c))), Model: f.Agent.Model, Instructions: text, InstructionsPath: f.Agent.Instructions})
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
 		if text, ok = agentInstructions(w, name, p.Instructions); !ok {
 			return
 		}
-		out = append(out, ProfileOut{Name: name, Title: p.Title, Description: p.Description, Models: nonNil(p.Models), Instructions: text,
+		out = append(out, ProfileOut{Name: name, Title: p.Title, Description: p.Description, Models: nonNil(p.Models), Model: p.Model, Instructions: text,
 			InstructionsPath: p.Instructions, Tools: p.Tools, Memory: p.Memory, MaxTurns: p.MaxTurns})
 	}
 	writeJSON(w, http.StatusOK, out)
@@ -104,6 +109,7 @@ type profileIn struct {
 	Title        string    `json:"title"`
 	Description  string    `json:"description"`
 	Models       []string  `json:"models,omitempty"`
+	Model        string    `json:"model,omitempty"`
 	Instructions *string   `json:"instructions,omitempty"`
 	Tools        *[]string `json:"tools,omitempty"`
 	Memory       string    `json:"memory,omitempty"`
@@ -137,7 +143,10 @@ func (c *cli) putProfile(octx *orpheus.Context) http.HandlerFunc {
 // nothing: its name, its description, its instructions, its tools.
 func (c *cli) checkProfileIn(octx *orpheus.Context, name string, in profileIn) string {
 	if name == "default" {
-		return checkMainIn(in)
+		if msg := checkMainIn(in); msg != "" {
+			return msg
+		}
+		return c.unknownModel(in.Model, c.conf().textModels(c.caps.get(c)))
 	}
 	if !profileName.MatchString(name) || strings.EqualFold(name, "default") {
 		return "an agent's name is 1-64 letters, digits, - and _, and not default"
@@ -148,8 +157,40 @@ func (c *cli) checkProfileIn(octx *orpheus.Context, name string, in profileIn) s
 	if twin := caseTwin(c.conf().Profiles, name); twin != "" {
 		return "agent " + twin + " differs only in case: its instructions file would be the same on some systems"
 	}
-	if in.Tools != nil {
-		return c.unknownTools(octx, *in.Tools, in.Memory != "off")
+	return c.checkModelAndTools(octx, name, in)
+}
+
+// checkModelAndTools: the model it starts with is one of its models (its
+// own, else the main agent's), and its tools are there. A tool already
+// in its list that is not there now (an MCP server away) stays: the app
+// sends back what it had (audit 04/12).
+func (c *cli) checkModelAndTools(octx *orpheus.Context, name string, in profileIn) string {
+	own := in.Models
+	if len(own) == 0 {
+		own = c.conf().textModels(c.caps.get(c))
+	}
+	if msg := c.unknownModel(in.Model, own); msg != "" || in.Tools == nil {
+		return msg
+	}
+	var had []string
+	if old := c.conf().Profiles[name].Tools; old != nil {
+		had = *old
+	}
+	added := slices.DeleteFunc(slices.Clone(*in.Tools), func(n string) bool { return slices.Contains(had, n) })
+	return c.unknownTools(octx, added, in.Memory != "off")
+}
+
+// unknownModel says why model cannot be an agent's start, "" when it can
+// (or is ""): one of the models it answers with, provider:model.
+func (c *cli) unknownModel(model string, models []string) string {
+	if model == "" {
+		return ""
+	}
+	if _, err := parseModel(model); err != nil {
+		return "model: " + describe(err)
+	}
+	if !slices.Contains(models, model) {
+		return "model " + model + " is not one of the agent's models"
 	}
 	return ""
 }
@@ -187,7 +228,7 @@ func (c *cli) writeMain(w http.ResponseWriter, in profileIn) bool {
 		fail(w, http.StatusConflict, "SETTINGS_NO_FILE", "serve runs without a configuration directory: there is no ringil.yaml for the agents")
 		return false
 	}
-	p := profile{Title: in.Title, Description: in.Description}
+	p := profile{Title: in.Title, Description: in.Description, Model: in.Model}
 	own, undo := "", func() {}
 	if in.Instructions != nil {
 		own = filepath.Join(filepath.Dir(c.settings.path), profilesDir, "default.md")
@@ -204,6 +245,7 @@ func (c *cli) writeMain(w http.ResponseWriter, in profileIn) bool {
 		ed.set("agent", map[string]interface{}{})
 		ed.set("agent.title", p.Title)
 		ed.set("agent.description", p.Description)
+		ed.set("agent.default_model", p.Model)
 		ed.set("agent.instructions", c.asWritten(p.Instructions))
 	}); err != nil {
 		undo()
@@ -234,7 +276,7 @@ func (c *cli) writeProfile(w http.ResponseWriter, name string, in profileIn) boo
 		fail(w, http.StatusConflict, "SETTINGS_NO_FILE", "serve runs without a configuration directory: there is no ringil.yaml for the agents")
 		return false
 	}
-	p := profile{Title: in.Title, Description: in.Description, Models: in.Models, Tools: in.Tools,
+	p := profile{Title: in.Title, Description: in.Description, Models: in.Models, Model: in.Model, Tools: in.Tools,
 		Memory: in.Memory, MaxTurns: in.MaxTurns}
 	own, undo := "", func() {}
 	if in.Instructions != nil {
@@ -265,6 +307,7 @@ func setProfile(ed *edit, at string, p profile, instructions string) {
 	ed.set(at+".title", p.Title)
 	ed.set(at+".description", p.Description)
 	ed.set(at+".models", listOrNil(p.Models))
+	ed.set(at+".default_model", p.Model)
 	ed.set(at+".instructions", instructions)
 	if p.Tools != nil {
 		ed.set(at+".tools", *p.Tools)
@@ -504,4 +547,63 @@ func trueOrNone(v bool) interface{} {
 func joinNames(list []string) string {
 	slices.Sort(list)
 	return strings.Join(list, ", ")
+}
+
+// ToolOut is a tool an agent can be given, as the app's switches show it.
+type ToolOut struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitzero"`
+	// Memory: one of the memory's own, there only with a memory on.
+	Memory bool `json:"memory,omitzero"`
+}
+
+// getTools lists the tools an agent's list may name, by name: those that
+// reach the user's own artifacts never (an agent with all its tools has
+// them), a companion goes with its tool (bash_output with bash), the
+// memory's own with a memory on.
+func (c *cli) getTools(octx *orpheus.Context) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		r := c.forRun()
+		defer r.shutdown()
+		r.role = &profile{Tools: &[]string{}}
+		reg, err := r.tools(octx, nil, nil)
+		if err != nil {
+			fail(w, http.StatusInternalServerError, "SETTINGS_TOOLS", "the tools cannot be listed: "+describe(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, profileTools(reg))
+	}
+}
+
+// profileTools are reg's tools an agent's list may name, sorted by name,
+// and the memory's own.
+func profileTools(reg agent.Registry) []ToolOut {
+	follow := map[string]bool{}
+	for _, list := range companions {
+		for _, n := range list {
+			follow[n] = true
+		}
+	}
+	out := []ToolOut{}
+	var specs []agent.ToolSpec
+	if reg != nil {
+		specs = reg.Specs()
+	}
+	for _, s := range specs {
+		if !ownersOnly[s.Name] && !follow[s.Name] && !memoryTools[s.Name] {
+			out = append(out, ToolOut{Name: s.Name, Description: firstLine(s.Description)})
+		}
+	}
+	for _, t := range memory.Tools(nil) { // their words, no memory reached
+		s := t.Spec()
+		out = append(out, ToolOut{Name: s.Name, Description: firstLine(s.Description), Memory: true})
+	}
+	slices.SortFunc(out, func(a, b ToolOut) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
+
+// firstLine is s up to its first line break, what a switch shows.
+func firstLine(s string) string {
+	line, _, _ := strings.Cut(strings.TrimSpace(s), "\n")
+	return line
 }

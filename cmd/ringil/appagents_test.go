@@ -466,3 +466,114 @@ func TestDependencyChecksFailClosed(t *testing.T) {
 		t.Fatal("workflowsWith failed open on savedWorkflows error")
 	}
 }
+
+// 04/12: an agent has the model its chats start with, the main one too;
+// the chat's list says it with the agent's own models, and a run without
+// a choice answers with it first.
+func TestAppAgentStartModel(t *testing.T) {
+	appAPI(t, "models: [openai:a, openai:b]\n", []fake.Step{fake.Reply("ok")}, func(h *harness, srv *serve.Server, call appCall) {
+		must(t, call, "PUT", "/v1/settings/profiles/default", `{"description":"x","model":"openai:b"}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"w","models":["openai:a","openai:b"],"model":"openai:b"}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/profiles/x", `{"description":"x","model":"openai:nowhere"}`, http.StatusBadRequest)
+		must(t, call, "PUT", "/v1/settings/profiles/x", `{"description":"x","models":["openai:a"],"model":"openai:b"}`, http.StatusBadRequest)
+		fileHas(t, filepath.Join(h.dir, "ringil", "ringil.yaml"), "default_model: 'openai:b'")
+		waitFor(t, func() bool { return hasProfile(srv, "writer") })
+		var list []ProfileOut
+		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/settings/profiles", "", http.StatusOK)), &list); err != nil {
+			t.Fatal(err)
+		}
+		if len(list) != 2 || list[0].Model != "openai:b" || list[1].Model != "openai:b" {
+			t.Fatalf("%+v", list)
+		}
+		startShown(t, call)
+	})
+}
+
+// startShown: the chat's list of agents says each one's start, and the
+// models of one that has its own.
+func startShown(t *testing.T, call appCall) {
+	t.Helper()
+	var shown []serve.ProfileInfo
+	if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/profiles", "", http.StatusOK)), &shown); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range shown {
+		if p.Model != "openai:b" || (p.Name == "writer" && len(p.Models) != 2) {
+			t.Errorf("%+v", p)
+		}
+	}
+}
+
+// startModel: the chat's choice, else the agent's own, else none.
+func TestStartModel(t *testing.T) {
+	c := &cli{}
+	c.settings = nil
+	for _, tc := range []struct {
+		chosen string
+		role   *profile
+		want   string
+	}{
+		{"openai:a", &profile{Model: "openai:b"}, "openai:a"},
+		{"", &profile{Model: "openai:b"}, "openai:b"},
+		{"", &profile{}, ""},
+	} {
+		c.chosenModel, c.role = tc.chosen, tc.role
+		if got := c.startModel(); got != tc.want {
+			t.Errorf("%+v: %q", tc, got)
+		}
+	}
+}
+
+// 04/12: the tools an agent's switches show: no owner-only tool, no
+// companion apart from its tool, the memory's own marked.
+func TestAppAgentTools(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		var list []ToolOut
+		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/settings/tools", "", http.StatusOK)), &list); err != nil {
+			t.Fatal(err)
+		}
+		toolsListed(t, list)
+	})
+}
+
+// toolsListed: bash there, no owner-only tool, no companion apart, the
+// memory's own marked, each description one line.
+func toolsListed(t *testing.T, list []ToolOut) {
+	t.Helper()
+	names := map[string]ToolOut{}
+	for _, x := range list {
+		names[x.Name] = x
+		if strings.Contains(x.Description, "\n") {
+			t.Errorf("%s: more than a line", x.Name)
+		}
+	}
+	if _, ok := names["bash"]; !ok || len(list) < 4 {
+		t.Fatalf("%+v", list)
+	}
+	noneOf(t, names)
+	if !names["remember"].Memory || names["remember"].Description == "" {
+		t.Errorf("%+v", names["remember"])
+	}
+}
+
+// noneOf: no owner-only tool listed, no companion apart from its tool.
+func noneOf(t *testing.T, names map[string]ToolOut) {
+	t.Helper()
+	for n := range ownersOnly {
+		if _, ok := names[n]; ok {
+			t.Errorf("owner-only %s listed", n)
+		}
+	}
+	if _, ok := names["bash_output"]; ok {
+		t.Error("a companion listed apart")
+	}
+}
+
+// audit 04/12: a tool already in an agent's list that is not there now
+// (an MCP server away) does not stop a save; a new unknown one does.
+func TestAppAgentToolKeptWhileAway(t *testing.T) {
+	appAPI(t, "models: [openai:m]\nprofiles:\n  w:\n    description: w\n    tools: [bash, mcp_away]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		must(t, call, "PUT", "/v1/settings/profiles/w", `{"description":"w2","tools":["bash","mcp_away"]}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/profiles/w", `{"description":"w3","tools":["bash","mcp_away","mcp_new"]}`, http.StatusBadRequest)
+	})
+}

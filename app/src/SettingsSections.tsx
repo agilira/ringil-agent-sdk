@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError, message } from "./api";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
-import { Notice } from "./ui";
+import { Notice, DeleteButton } from "./ui";
 // The settings sections with state of their own.
 export function Composio() {
   const { t } = useI18n();
@@ -38,17 +38,16 @@ export function Composio() {
           onChange={(e) => setKey(e.target.value)}
         />
       </label>
-      <button className="primary">{t("save")}</button>
-      <button
-        type="button"
-        onClick={() =>
-          api("/v1/settings/composio", "DELETE")
-            .then(() => setSet(false))
-            .catch((e) => setError(message(e)))
-        }
-      >
-        {t("delete")}
-      </button>
+      <div className="actions">
+        <DeleteButton
+          onClick={() =>
+            api("/v1/settings/composio", "DELETE")
+              .then(() => setSet(false))
+              .catch((e) => setError(message(e)))
+          }
+        />
+        <button className="primary">{t("save")}</button>
+      </div>
     </form>
   );
 }

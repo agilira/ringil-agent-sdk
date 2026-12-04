@@ -136,6 +136,43 @@ export function Picker({
   );
 }
 
+// SelectField is the app's one select (04/12): a field with the chosen
+// option, its icon when it has one, that opens the list under it, as
+// wide; the same in every page. name says what is chosen, for screen
+// readers and the menu.
+export function SelectField({
+  name,
+  value,
+  options,
+  disabled = false,
+  onChange,
+}: {
+  name: string;
+  value: string;
+  options: Choice[];
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const current = options.find((o) => o.value === value) ?? options[0];
+  return (
+    <Picker
+      className="field-picker"
+      label={
+        <span className="field-picker-value">
+          {current?.icon}
+          {current?.title ?? ""}
+        </span>
+      }
+      name={`${name}: ${current?.title ?? ""}`}
+      menuLabel={name}
+      choices={options}
+      value={current?.value ?? ""}
+      disabled={disabled}
+      onChange={onChange}
+    />
+  );
+}
+
 // AgentPicker is the chat's agent: its name alone when there is one
 // agent; with more, the list of them.
 export function AgentPicker({
@@ -269,4 +306,23 @@ export function modelNamed(ref: string, providers: Provider[]) {
     .find((p) => p.name === provider)
     ?.models.find((m) => m.id === model)?.title;
   return { provider, model, title };
+}
+
+// writesText: m (provider:model) is one the list says writes text; one
+// the list does not know is kept (the server decides).
+export function writesText(m: string, providers: Provider[]) {
+  const at = m.indexOf(":");
+  const found = providers
+    .find((p) => p.name === m.slice(0, at))
+    ?.models.find((x) => x.id === m.slice(at + 1));
+  return !found || found.caps.includes("text");
+}
+
+// modelRef is provider:model with no space around its parts, as the
+// server reads an agent's list.
+export function modelRef(m: string) {
+  const at = m.indexOf(":");
+  return at < 0
+    ? m.trim()
+    : `${m.slice(0, at).trim()}:${m.slice(at + 1).trim()}`;
 }

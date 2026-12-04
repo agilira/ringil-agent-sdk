@@ -5,6 +5,7 @@ import type { Obj, Profile } from "./types";
 import { ListInput } from "./ui";
 import { agentTitle } from "./state";
 import { useErrorNote } from "./notify";
+import { SelectField } from "./AgentPicker";
 type Channel = {
   owners: string[];
   members: string[];
@@ -107,27 +108,27 @@ export function Channels({ profiles }: { profiles: Profile[] }) {
           ))}
           <section className="surface stack">
             {(["member_profile", "public_profile"] as const).map((field) => (
-              <label key={field}>
+              <div className="select-label" key={field}>
                 {t(field === "member_profile" ? "memberAgent" : "publicAgent")}
-                <select
+                <SelectField
+                  name={t(
+                    field === "member_profile" ? "memberAgent" : "publicAgent",
+                  )}
                   value={data[field] ?? ""}
-                  onChange={(e) =>
-                    setData({ ...data, [field]: e.target.value })
-                  }
-                >
-                  <option value="">{t("unassigned")}</option>
-                  {profiles
-                    .filter((p) => p.name !== "default")
-                    .map((p) => (
-                      <option key={p.name} value={p.name}>
-                        {agentTitle(p, t)}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                  options={[
+                    { value: "", title: t("unassigned") },
+                    ...profiles
+                      .filter((p) => p.name !== "default")
+                      .map((p) => ({ value: p.name, title: agentTitle(p, t) })),
+                  ]}
+                  onChange={(v) => setData({ ...data, [field]: v })}
+                />
+              </div>
             ))}
           </section>
-          <button className="primary">{t("save")}</button>
+          <div className="actions">
+            <button className="primary">{t("save")}</button>
+          </div>
           <p className="muted">{t("restartHelp")}</p>
         </>
       )}

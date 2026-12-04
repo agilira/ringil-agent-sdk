@@ -8,6 +8,8 @@ import { useI18n, tOr } from "./i18n";
 import { newItem, type PathSetter } from "./state";
 import { Confirm, tabKeys, useConfirm, usePolling, Notice } from "./ui";
 import { notify, useErrorNote } from "./notify";
+import { SelectField } from "./AgentPicker";
+import { TrashIcon } from "./icons";
 // projectTabs are a project's views, the second part of its address.
 const projectTabs = ["board", "timeline", "notes", "projectChats"] as const;
 // Projects: the list, or the project the address names ([id, tab]); [~new]
@@ -163,7 +165,10 @@ export function Projects({
           >
             {t(project?.archived ? "restore" : "archive")}
           </button>
-          <button onClick={() => setDeleting(true)}>{t("delete")}</button>
+          <button className="danger-button" onClick={() => setDeleting(true)}>
+            <TrashIcon size={16} />
+            {t("delete")}
+          </button>
         </div>
       </div>
       {!project && error && <Notice>{error}</Notice>}
@@ -282,13 +287,18 @@ export function Projects({
                   .catch((e) => setError(message(e)));
               }}
             >
-              <label>
+              <div className="select-label">
                 {t("kind")}
-                <select value={kind} onChange={(e) => setKind(e.target.value)}>
-                  <option value="comment">{t("comment")}</option>
-                  <option value="decision">{t("decision")}</option>
-                </select>
-              </label>
+                <SelectField
+                  name={t("kind")}
+                  value={kind}
+                  options={[
+                    { value: "comment", title: t("comment") },
+                    { value: "decision", title: t("decision") },
+                  ]}
+                  onChange={setKind}
+                />
+              </div>
               <label>
                 {t("content")}
                 <textarea
@@ -297,9 +307,11 @@ export function Projects({
                   onChange={(e) => setComment(e.target.value)}
                 />
               </label>
-              <button className="primary" disabled={project?.archived}>
-                {t("save")}
-              </button>
+              <div className="actions">
+                <button className="primary" disabled={project?.archived}>
+                  {t("save")}
+                </button>
+              </div>
             </form>
           </>
         ) : tab === "notes" ? (

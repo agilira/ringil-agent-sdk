@@ -8,12 +8,11 @@ import {
   PlusIcon,
   ProviderLogo,
   RefreshIcon,
-  TrashIcon,
   XIcon,
 } from "./icons";
 import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
-import { useConfirm } from "./ui";
+import { useConfirm, SwitchRow } from "./ui";
 import { BackButton, Heading, maskKey } from "./ProviderForm";
 import {
   dotSaid,
@@ -173,11 +172,6 @@ export function SearchProviders({
         onAdd={() =>
           putList([...data.list.filter((x) => x !== opened.name), opened.name])
         }
-        onRemove={async () => {
-          const why = await putList(data.list.filter((x) => x !== opened.name));
-          if (!why) onPath([]);
-          return why;
-        }}
         onBack={() => {
           onPath([]);
           load();
@@ -328,16 +322,14 @@ function SearchForm({
   heading,
   onAlways,
   onAdd,
-  onRemove,
   onBack,
 }: {
   n: SearchNative;
   inList: boolean;
   heading?: HTMLElement | null;
   onAlways: (always: boolean) => void;
-  // onAdd, onRemove: "" when done, else why not
+  // onAdd: "" when done, else why not
   onAdd: () => Promise<string>;
-  onRemove: () => Promise<string>;
   onBack: () => void;
 }) {
   const { t } = useI18n();
@@ -428,17 +420,6 @@ function SearchForm({
           <ProviderLogo name={n.name} size={22} />
           {n.title}
         </h1>
-        {inList && (
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("removeFromList")}
-            title={t("removeFromList")}
-            onClick={() => void onRemove().then(setError)}
-          >
-            <TrashIcon size={18} />
-          </button>
-        )}
       </Heading>
       <div className="actions key-row">
         <label className="grow">
@@ -501,15 +482,12 @@ function SearchForm({
         )}
       </div>
       {inList && hint && (
-        <label>
-          <input
-            type="checkbox"
-            checked={!!n.always}
-            disabled={alwaysBusy}
-            onChange={(e) => void setAlways(e.target.checked)}
-          />
-          {t("useAlways")}
-        </label>
+        <SwitchRow
+          label={t("useAlways")}
+          on={!!n.always}
+          disabled={alwaysBusy}
+          onChange={(on) => void setAlways(on)}
+        />
       )}
     </form>
   );

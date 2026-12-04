@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
   type AnchorHTMLAttributes,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { newItem } from "./state";
@@ -15,7 +16,14 @@ import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import codeLines from "./codelines";
 import { useI18n } from "./i18n";
-import { CheckIcon, CopyIcon, LinkIcon, RefreshIcon } from "./icons";
+import {
+  CheckIcon,
+  CopyIcon,
+  LinkIcon,
+  PlusIcon,
+  RefreshIcon,
+  TrashIcon,
+} from "./icons";
 import { api, message } from "./api";
 import { ToastIcon, useErrorNote } from "./notify";
 // Notice is what stays true on a page, inline, in the toasts' own look
@@ -35,6 +43,102 @@ export function Notice({
     >
       <ToastIcon kind={kind} />
       <span>{children}</span>
+    </div>
+  );
+}
+
+// Switch is an on/off, as a small track and its knob (role switch: a
+// screen reader says on or off); label names it for screen readers and
+// the tooltip.
+export function Switch({
+  on,
+  label,
+  disabled = false,
+  onChange,
+}: {
+  on: boolean;
+  label: string;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      className="switch"
+      aria-checked={on}
+      aria-label={label}
+      title={label}
+      disabled={disabled}
+      onClick={() => onChange(!on)}
+    >
+      <span className="switch-knob" aria-hidden="true" />
+    </button>
+  );
+}
+
+// SwitchRow is an on/off setting in words: its text at the left, its
+// switch at the right (the app's one on/off, 04/12: no checkboxes).
+export function SwitchRow({
+  label,
+  on,
+  disabled,
+  onChange,
+}: {
+  label: string;
+  on: boolean;
+  disabled?: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  return (
+    <div className="switch-row">
+      <span>{label}</span>
+      <Switch label={label} on={on} disabled={disabled} onChange={onChange} />
+    </div>
+  );
+}
+
+// Segmented is one of a few choices side by side, the chosen one raised
+// (a radio group: arrows move between them).
+export function Segmented({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+}) {
+  function move(e: ReactKeyboardEvent, at: number) {
+    const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
+      e.key
+    ];
+    if (!by) return;
+    e.preventDefault();
+    const next = options[(at + by + options.length) % options.length];
+    onChange(next.value);
+    const group = e.currentTarget.parentElement;
+    requestAnimationFrame(() =>
+      group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus(),
+    );
+  }
+  return (
+    <div className="choice-group" role="radiogroup" aria-label={label}>
+      {options.map((o, i) => (
+        <button
+          key={o.value}
+          type="button"
+          role="radio"
+          aria-checked={o.value === value}
+          tabIndex={o.value === value ? 0 : -1}
+          onClick={() => onChange(o.value)}
+          onKeyDown={(e) => move(e, i)}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
@@ -529,21 +633,58 @@ export function JsonEditor({
           }}
         />
       </label>
-      <button
-        className="primary"
-        onClick={() => {
-          setError("");
-          try {
-            const body = JSON.parse(value);
-            api(path, "PUT", body).catch((e) => setError(message(e))); // "saved": api says it
-          } catch (e) {
-            setError(message(e));
-          }
-        }}
-      >
-        {t("save")}
-      </button>
+      <div className="actions">
+        <button
+          className="primary"
+          onClick={() => {
+            setError("");
+            try {
+              const body = JSON.parse(value);
+              api(path, "PUT", body).catch((e) => setError(message(e))); // "saved": api says it
+            } catch (e) {
+              setError(message(e));
+            }
+          }}
+        >
+          {t("save")}
+        </button>
+      </div>
     </section>
+  );
+}
+// AddButton is the app's one way to start a new item (04/12): "+ Add
+// new", at the top right of a list's page, shown on the list only.
+export function AddButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button className="primary" onClick={onClick}>
+      <PlusIcon size={16} />
+      {t("addNew")}
+    </button>
+  );
+}
+// DeleteButton is the app's one delete (04/12): soft red, its bin and its
+// word; in an .actions row it goes first, the farthest from the save.
+export function DeleteButton({
+  label,
+  disabled,
+  onClick,
+}: {
+  label?: string;
+  disabled?: boolean;
+  onClick: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <button
+      type="button"
+      className="danger-button"
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <TrashIcon size={16} />
+      {label ?? t("delete")}
+    </button>
   );
 }
 // useConfirm is Confirm for a handler: ask(text) shows it and resolves
@@ -554,10 +695,12 @@ export function useConfirm() {
   const [asked, setAsked] = useState<{
     text: string;
     action?: string;
+    safe?: boolean;
     answer: (yes: boolean) => void;
   } | null>(null);
-  const ask = (text: string, action?: string) =>
-    new Promise<boolean>((answer) => setAsked({ text, action, answer }));
+  // safe: the action deletes nothing (an import): the plain primary
+  const ask = (text: string, action?: string, safe?: boolean) =>
+    new Promise<boolean>((answer) => setAsked({ text, action, safe, answer }));
   const reply = (yes: boolean) => {
     asked?.answer(yes);
     setAsked(null);
@@ -566,6 +709,7 @@ export function useConfirm() {
     <Confirm
       text={asked.text}
       action={asked.action}
+      safe={asked.safe}
       onConfirm={() => reply(true)}
       onCancel={() => reply(false)}
     />
@@ -589,12 +733,15 @@ export function useConfirm() {
 export function Confirm({
   text,
   action,
+  safe = false,
   onConfirm,
   onCancel,
 }: {
   text: string;
   // action names what is confirmed (Delete, unless told)
   action?: string;
+  // safe: what is confirmed deletes nothing, the primary without the bin
+  safe?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }) {
@@ -623,12 +770,17 @@ export function Confirm({
       }}
     >
       <p>{text}</p>
-      <div className="actions">
-        <button className="danger" onClick={onConfirm}>
-          {action ?? t("delete")}
-        </button>
+      {/* a dialog's own order: cancel, then what it asks */}
+      <div className="actions dialog-actions">
         <button ref={cancel} onClick={onCancel}>
           {t("cancel")}
+        </button>
+        <button
+          className={safe ? "primary" : "danger-button"}
+          onClick={onConfirm}
+        >
+          {!safe && <TrashIcon size={16} />}
+          {action ?? t("delete")}
         </button>
       </div>
     </dialog>

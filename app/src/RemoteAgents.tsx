@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Obj } from "./types";
 import { useI18n } from "./i18n";
-import { useConfirm } from "./ui";
+import { useConfirm, SwitchRow } from "./ui";
 import { useErrorNote } from "./notify";
+import { TrashIcon } from "./icons";
 // RemoteAgents are the agents of other servers this one calls over A2A,
 // and whether it offers its own agent there.
 export function RemoteAgents() {
@@ -113,6 +114,7 @@ export function RemoteAgents() {
               {t(a.disabled ? "resume" : "pause")}
             </button>
             <button
+              className="danger-button"
               onClick={() =>
                 remove(
                   `/v1/settings/remote_agents/${enc(a.name)}`,
@@ -121,6 +123,7 @@ export function RemoteAgents() {
                 )
               }
             >
+              <TrashIcon size={16} />
               {t("delete")}
             </button>
           </div>
@@ -180,18 +183,15 @@ export function RemoteAgents() {
           )}
         </div>
       </form>
-      <label>
-        <input
-          type="checkbox"
-          checked={expose}
-          onChange={(e) =>
-            api("/v1/settings/a2a", "PUT", { expose: e.target.checked })
-              .then(reload)
-              .catch((e) => setError(message(e)))
-          }
-        />
-        {t("expose")}
-      </label>
+      <SwitchRow
+        label={t("expose")}
+        on={expose}
+        onChange={(on) =>
+          api("/v1/settings/a2a", "PUT", { expose: on })
+            .then(reload)
+            .catch((e) => setError(message(e)))
+        }
+      />
     </section>
   );
 }

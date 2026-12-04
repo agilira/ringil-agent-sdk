@@ -9,9 +9,12 @@ import {
   useOpened,
   useConfirm,
   usePolling,
+  AddButton,
 } from "./ui";
 import { agentTitle, newItem, type PathSetter } from "./state";
 import { notify, useErrorNote } from "./notify";
+import { SelectField } from "./AgentPicker";
+import { TrashIcon } from "./icons";
 interface Trigger extends Obj {
   name: string;
   kind: string;
@@ -170,9 +173,7 @@ export function Automations({
             ? t("newAutomation")
             : path[0] || t("automations")}
         </h1>
-        <button className="primary" onClick={() => onPath([newItem])}>
-          {t("create")}
-        </button>
+        {path.length === 0 && <AddButton onClick={() => onPath([newItem])} />}
       </div>
       {secret && (
         <section className="approval">
@@ -247,12 +248,15 @@ export function Automations({
               onChange={(e) => setName(e.target.value)}
             />
           </label>
-          <label>
+          <div className="select-label">
             {t("kind")}
-            <select
+            <SelectField
+              name={t("kind")}
               value={String(body.kind ?? "time")}
-              onChange={(e) => {
-                const k = e.target.value;
+              options={(
+                ["time", "tool", "file", "message", "webhook"] as const
+              ).map((k) => ({ value: k, title: t(k) }))}
+              onChange={(k) => {
                 const next: Obj = { ...body, kind: k };
                 if (k === "webhook" || k === "message") delete next.when;
                 if (k !== "file") delete next.path;
@@ -260,16 +264,8 @@ export function Automations({
                 if (k !== "message") delete next.chat;
                 setBody(next);
               }}
-            >
-              {(["time", "tool", "file", "message", "webhook"] as const).map(
-                (k) => (
-                  <option value={k} key={k}>
-                    {t(k)}
-                  </option>
-                ),
-              )}
-            </select>
-          </label>
+            />
+          </div>
           {!["message", "webhook"].includes(String(body.kind)) && (
             <>
               <label>
@@ -324,19 +320,18 @@ export function Automations({
               />
             </label>
           )}
-          <label>
+          <div className="select-label">
             {t("agent")}
-            <select
+            <SelectField
+              name={t("agent")}
               value={String(body.profile ?? "default")}
-              onChange={(e) => setBody({ ...body, profile: e.target.value })}
-            >
-              {profiles.map((p) => (
-                <option key={p.name} value={p.name}>
-                  {agentTitle(p, t)}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={profiles.map((p) => ({
+                value: p.name,
+                title: agentTitle(p, t),
+              }))}
+              onChange={(v) => setBody({ ...body, profile: v })}
+            />
+          </div>
           <label>
             {t("prompt")}
             <textarea
@@ -396,10 +391,12 @@ export function Automations({
               {t(item.paused ? "resume" : "pause")}
             </button>
             <button
+              className="danger-button"
               onClick={async () => {
                 if (await ask(t("deleteConfirm"))) void action(item.name, "");
               }}
             >
+              <TrashIcon size={16} />
               {t("delete")}
             </button>
             {item.status?.last_run && (

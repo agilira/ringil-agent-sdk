@@ -64,6 +64,12 @@ type Profile struct {
 	// Title is the name people read, free text; empty, Name.
 	Title       string
 	Description string
+	// Models, when set, are the only models the agent answers with
+	// (provider:model, in order); Model the one a chat starts with: the
+	// app shows them in its picker, and moves a chat to Model when the
+	// agent is chosen.
+	Models []string
+	Model  string
 	// Images, when set, says whether the agent's model reads images: the
 	// app warns before an image goes to one that does not (asked anew at
 	// each listing: the settings may have changed).
@@ -274,6 +280,9 @@ type ProfileInfo struct {
 	Name        string `json:"name"`
 	Title       string `json:"title,omitzero"`
 	Description string `json:"description,omitzero"`
+	// Models, Model: as Profile's.
+	Models []string `json:"models,omitempty"`
+	Model  string   `json:"model,omitzero"`
 	// Images: its model reads images; nil when the host does not say
 	Images *bool `json:"images,omitempty"`
 }
@@ -285,7 +294,7 @@ func (s *Server) profilesForApp() []ProfileInfo {
 	out := make([]ProfileInfo, 0, len(s.profiles))
 	asks := make([]func() bool, 0, len(s.profiles))
 	for _, p := range s.profiles { // one listing: names and asks together
-		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description})
+		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model})
 		asks = append(asks, p.Images)
 	}
 	s.profileMu.RUnlock()
@@ -326,7 +335,7 @@ func (s *Server) Profiles() []ProfileInfo {
 	defer s.profileMu.RUnlock()
 	out := make([]ProfileInfo, 0, len(s.profiles))
 	for _, p := range s.profiles {
-		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description})
+		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

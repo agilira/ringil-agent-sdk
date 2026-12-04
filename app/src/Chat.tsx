@@ -75,6 +75,8 @@ import {
   ModelPicker,
   modeAuto,
   modeManual,
+  modelRef,
+  writesText,
 } from "./AgentPicker";
 // Activity is the run going on, as it streams: the tools' calls, and what
 // the agent said before each (a step, not the answer).
@@ -511,8 +513,21 @@ export function Chat({
   // list) is the list's first there: so it is here.
   const answering = models.includes(model) ? model : "";
   // the model shown, told to the page (its globe says who searches for it)
-  const chatModel = answering || models[0] || "";
+  // the agent's own start (agent's model), else the list's first
+  const start = profiles.find((p) => p.name === profile)?.model ?? "";
+  const chatModel =
+    answering || (models.includes(start) ? start : models[0]) || "";
   useEffect(() => onModel?.(chatModel), [chatModel, onModel]);
+  // chooseAgent moves the chat to an agent, and to the model it starts
+  // with when it has one: an agent is tied to its model for a reason
+  // (04/12); one without keeps the model chosen, where it has it. Both go
+  // with the next message, as the agent does: nothing is saved for a
+  // choice not sent (audit 04/12).
+  function chooseAgent(next: string) {
+    setProfile(next);
+    const own = profiles.find((p) => p.name === next)?.model;
+    if (own) setModel(own);
+  }
   function chooseModel(next: string) {
     const before = model;
     setModel(next);
@@ -1281,12 +1296,12 @@ export function Chat({
                 profiles={profiles}
                 value={profile}
                 disabled={active}
-                onChange={setProfile}
+                onChange={chooseAgent}
               />
               <ModelPicker
                 models={models}
                 providers={providerList}
-                value={answering}
+                value={chatModel}
                 onChange={chooseModel}
               />
               {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
@@ -1335,23 +1350,4 @@ export function Chat({
       })()}
     </div>
   );
-}
-
-// writesText: m (provider:model) is one the list says writes text; one
-// the list does not know is kept (the server decides).
-function writesText(m: string, providers: Provider[]) {
-  const at = m.indexOf(":");
-  const found = providers
-    .find((p) => p.name === m.slice(0, at))
-    ?.models.find((x) => x.id === m.slice(at + 1));
-  return !found || found.caps.includes("text");
-}
-
-// modelRef is provider:model with no space around its parts, as the
-// server reads an agent's list.
-function modelRef(m: string) {
-  const at = m.indexOf(":");
-  return at < 0
-    ? m.trim()
-    : `${m.slice(0, at).trim()}:${m.slice(at + 1).trim()}`;
 }

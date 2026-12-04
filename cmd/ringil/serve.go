@@ -313,10 +313,11 @@ func (c *cli) checkProfileFlag(ctx *orpheus.Context) error {
 // environment) and every profile.
 func (c *cli) profilesFor(ctx *orpheus.Context, f *config) []serve.Profile {
 	out := []serve.Profile{{Name: "default", Title: f.Agent.Title, Description: cmp.Or(f.Agent.Description, "the agent of ringil run"),
-		New: c.runInstance(ctx, "default"), Images: c.readsImages(ctx, "default")}}
+		Model: f.Agent.Model,
+		New:   c.runInstance(ctx, "default"), Images: c.readsImages(ctx, "default")}}
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
-		out = append(out, serve.Profile{Name: name, Title: p.Title, Description: p.Description, New: c.runInstance(ctx, name),
+		out = append(out, serve.Profile{Name: name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model, New: c.runInstance(ctx, name),
 			Images: c.readsImages(ctx, name)})
 	}
 	return out

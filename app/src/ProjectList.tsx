@@ -3,6 +3,7 @@ import { api, message } from "./api";
 import type { Project } from "./types";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
+import { SwitchRow, AddButton } from "./ui";
 // ProjectList: the projects (or the archived ones), and the form of a new
 // one when the address asks it; a project made is opened.
 export function ProjectList({
@@ -32,18 +33,9 @@ export function ProjectList({
     <>
       <div className="page-header">
         <h1>{t("projects")}</h1>
-        <button className="primary" onClick={() => onCreating(!creating)}>
-          {t("newProject")}
-        </button>
+        {!creating && <AddButton onClick={() => onCreating(true)} />}
       </div>
-      <label>
-        <input
-          type="checkbox"
-          checked={archived}
-          onChange={(e) => setArchived(e.target.checked)}
-        />
-        {t("archived")}
-      </label>
+      <SwitchRow label={t("archived")} on={archived} onChange={setArchived} />
       {creating && (
         <form
           className="surface stack"
@@ -76,7 +68,12 @@ export function ProjectList({
               onChange={(e) => setBrief(e.target.value)}
             />
           </label>
-          <button className="primary">{t("create")}</button>
+          <div className="actions">
+            <button type="button" onClick={() => onCreating(false)}>
+              {t("cancel")}
+            </button>
+            <button className="primary">{t("create")}</button>
+          </div>
         </form>
       )}
       <div className="grid">

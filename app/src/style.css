@@ -34,6 +34,11 @@
   --focus: #0c56e9;
   --focus-halo: #8cb0ff;
   --danger: #b42318;
+  --delete-bg: #ffebeb;
+  --delete-bg-hover: #ffdcdc;
+  --delete-text: #d11c5c; /* 4.6:1 on its background */
+  --quiet-bg: #f1f2f3;
+  --quiet-bg-hover: #e6e7e9;
   --shadow: 0 8px 24px #0000000f, 0 1px 2px #0000000a;
   /* the frame's, from the reference */
   --frame-line: #e5e5e5;
@@ -93,6 +98,11 @@
   --focus: #6fa0ff;
   --focus-halo: #1f4fa8;
   --danger: #ff8a80;
+  --delete-bg: #3a1620;
+  --delete-bg-hover: #4a1b28;
+  --delete-text: #ff8fb0;
+  --quiet-bg: #2a2b2d;
+  --quiet-bg-hover: #333437;
   --shadow: 0 8px 24px #00000066, 0 1px 2px #00000040;
   --frame-line: #303030;
   --bar-line: #343434;
@@ -198,9 +208,36 @@ button.primary:hover,
   width: 32px;
   min-height: 32px;
   color: var(--muted);
+  /* an icon alone: no frame, a grey under the pointer (04/12) */
+  border-color: transparent;
+  background: transparent;
 }
 .icon-button:hover {
   color: var(--text);
+  background: var(--quiet-bg);
+}
+/* The app's buttons, one look for each role (04/12): the main action
+   blue (.primary), a delete soft red (.danger-button), an icon alone bare
+   (.icon-button), a word in a bar or menu bare (.quiet), and every other
+   button in words, the secondary, quiet grey: cancel, verify, back, sign
+   out, add. */
+button:not([class]),
+button[class=""],
+.back-button,
+.outline-button {
+  border-color: transparent;
+  background: var(--quiet-bg);
+  color: var(--text);
+}
+button:not([class]):hover,
+button[class=""]:hover,
+.back-button:hover,
+.outline-button:hover {
+  background: var(--quiet-bg-hover);
+}
+button:not([class]):disabled:hover,
+button[class=""]:disabled:hover {
+  background: var(--quiet-bg);
 }
 input,
 textarea,
@@ -219,7 +256,8 @@ textarea {
   resize: vertical;
   line-height: 1.6;
 }
-label {
+label,
+.select-label {
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -1161,6 +1199,7 @@ span.picker {
   flex-wrap: wrap;
 }
 .suggestions button {
+  border-color: var(--line);
   max-width: 220px;
   font-size: 0.875rem;
   font-weight: 400;
@@ -1828,6 +1867,34 @@ button.sent-card:hover {
   gap: 0.6rem;
   flex-wrap: wrap;
 }
+/* A row of a form's buttons, as the agent's (04/12): at the right,
+   delete first, then the rest, the save last; the rest quiet grey, the
+   save alone stands out. A row with a field in it (.grow) keeps its
+   order: its buttons go with the field. */
+.actions:not(:has(> .grow)) {
+  justify-content: flex-end;
+}
+.actions:not(:has(> .grow)):not(.dialog-actions) > .primary {
+  order: 2;
+}
+.actions:not(.dialog-actions) > .danger-button {
+  order: -1;
+}
+/* a project's notes, one button each, then the new one: a list, at
+   the left */
+.note-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+/* an on/off setting: its words, its switch at the right */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 40px;
+}
 /* The box to write in (reference 18 in a chat, 01 on the home): in a
    chat one line, 768 px, send inside at the right, the rest under it; on
    the home taller, its tools inside. */
@@ -2034,6 +2101,11 @@ form.stack,
 .stack {
   display: grid;
   gap: 1rem;
+}
+/* a form's own button (create, install, save), alone at its end: at the
+   right, as every form's (04/12) */
+.stack > button.primary:last-child {
+  justify-self: end;
 }
 .grid {
   display: grid;
@@ -2337,6 +2409,13 @@ select {
   /* the robot's body sits low in its box (the antenna above): centred by
      eye on the text, not by its box */
   transform: translateY(-2px);
+}
+/* an agent's model under its name, in grey */
+.agent-model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
 }
 .item-card strong {
   overflow: hidden;
@@ -3054,4 +3133,256 @@ button.cap:disabled {
 .add-model input {
   flex: 1;
   min-width: 0;
+}
+
+/* The agent's page (AgentForm, 04/12): a settings page, not a box of
+   fields. One column of readable width; sections apart by a hairline and
+   air, each with a 14 px label; the actions at the foot, the delete
+   alone on the left. */
+.agent-page {
+  max-width: 720px;
+  margin: 0 auto;
+}
+.agent-form {
+  display: grid;
+}
+.form-section {
+  display: grid;
+  gap: 20px;
+  padding: 28px 0;
+  border-top: 1px solid var(--soft-line);
+}
+.form-section:first-child {
+  padding-top: 4px;
+  border-top: 0;
+}
+.field {
+  display: grid;
+  gap: 8px;
+}
+.field-label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+.field-help,
+.form-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--muted);
+}
+.form-note {
+  padding: 20px 0 4px;
+  border-top: 1px solid var(--soft-line);
+}
+.agent-form input:not([type="checkbox"]),
+.agent-form textarea {
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 15px;
+  transition: border-color 150ms;
+}
+.agent-form input:hover:not(:focus-visible),
+.agent-form textarea:hover:not(:focus-visible) {
+  border-color: var(--line-strong);
+}
+.agent-form textarea {
+  min-height: 200px;
+}
+.form-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 24px;
+  border-top: 1px solid var(--soft-line);
+}
+.form-actions button:not(.icon-button) {
+  min-height: 36px;
+  padding: 0 16px;
+}
+/* the delete, soft red with its bin; the cancel, a quiet grey: the save
+   alone stands out (04/12) */
+.danger-button {
+  gap: 6px;
+  border-color: transparent;
+  background: var(--delete-bg);
+  color: var(--delete-text);
+}
+.danger-button:hover {
+  background: var(--delete-bg-hover);
+}
+
+/* A choice that looks like a field: the model with its logo, the menu
+   under it, as wide. */
+.field-picker {
+  color: var(--text);
+  font-size: 15px;
+}
+.field-picker > button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: space-between;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+}
+.field-picker > button:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  background: var(--bg);
+}
+.field-picker > button .ico {
+  color: var(--muted);
+}
+.field-picker-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.field-picker .picker-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  right: auto;
+  width: 100%;
+}
+.field-picker .picker-menu button {
+  justify-content: flex-start;
+  min-height: 36px;
+}
+/* the name next to its logo, the check at the far end */
+.field-picker .picker-text {
+  flex: 1;
+}
+
+/* A switch: a 36 x 20 track, its knob sliding to the accent when on. */
+.switch {
+  flex: none;
+  justify-self: end;
+  width: 36px;
+  min-height: 20px;
+  height: 20px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--line-strong);
+  justify-content: flex-start;
+  transition: background-color 160ms ease;
+}
+.switch:hover {
+  background: color-mix(in srgb, var(--line-strong) 80%, var(--text));
+}
+.switch[aria-checked="true"] {
+  background: var(--accent);
+}
+.switch[aria-checked="true"]:hover {
+  background: var(--accent-hover);
+}
+.switch:disabled:hover {
+  background: var(--line-strong);
+}
+.switch-knob {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow:
+    0 1px 2px #00000033,
+    0 0 0 0.5px #0000000d;
+  transition: transform 160ms ease;
+}
+.switch[aria-checked="true"] .switch-knob {
+  transform: translateX(16px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .switch,
+  .switch-knob {
+    transition: none;
+  }
+}
+
+/* A few choices side by side in a soft track, the chosen one raised. */
+.choice-group {
+  display: inline-flex;
+  justify-self: start;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--panel);
+}
+.choice-group button {
+  min-height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+.choice-group button:hover {
+  background: transparent;
+  color: var(--text);
+}
+.choice-group button[aria-checked="true"] {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 1px 2px #0000001a,
+    0 0 0 0.5px #0000000f;
+}
+
+/* The tools: a head with the count and the switch for all, then a list
+   in a soft frame, a row each. */
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.section-count {
+  margin-right: auto;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.switch-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.switch-list li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 16px;
+}
+.switch-list li + li {
+  border-top: 1px solid var(--soft-line);
+}
+.switch-text {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+.switch-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  color: var(--text);
+}
+.switch-description {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }

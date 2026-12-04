@@ -237,13 +237,25 @@ func (c *cli) runModels(ctx *orpheus.Context, res secrets.Resolver) ([]modelRef,
 		if len(list) == 0 {
 			return nil, errors.New(ErrUsage, "none of the profile's models writes text: give it one, or caps: [text] to one of them")
 		}
-		return chosenFirst(list, c.chosenModel), nil
+		return chosenFirst(list, c.startModel()), nil
 	}
 	list, err := c.mainModels(ctx, res)
 	if err != nil {
 		return nil, err
 	}
-	return chosenFirst(list, c.chosenModel), nil
+	return chosenFirst(list, c.startModel()), nil
+}
+
+// startModel is the model the run answers with first: the chat's choice,
+// else its agent's own (profile model:, agent.model for the main one).
+func (c *cli) startModel() string {
+	if c.chosenModel != "" {
+		return c.chosenModel
+	}
+	if c.role != nil {
+		return c.role.Model
+	}
+	return c.conf().Agent.Model
 }
 
 // chosenFirst puts the model chosen for the chat (provider:model) first,
