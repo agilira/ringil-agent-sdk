@@ -155,16 +155,7 @@ func TestSearchAlways(t *testing.T) {
 			t.Fatalf("%d %s", code, out)
 		}
 		ownIs(t, call, false)
-		code, out := call("GET", "/v1/settings/search", "")
-		var got SearchSettings
-		if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil {
-			t.Fatalf("%d %s", code, out)
-		}
-		for _, n := range got.Natives {
-			if n.Always != (n.Name == "exa" || n.Name == "tavily") {
-				t.Errorf("%+v", n)
-			}
-		}
+		alwaysAre(t, call, "exa", "tavily")
 		if code, _ := call("PUT", "/v1/settings/search/tavily", `{"always":false}`); code != http.StatusNoContent {
 			t.Fatal(code)
 		}
@@ -173,6 +164,21 @@ func TestSearchAlways(t *testing.T) {
 			t.Errorf("an unknown provider: %d", code)
 		}
 	})
+}
+
+// alwaysAre: the settings mark always the providers named, no other.
+func alwaysAre(t *testing.T, call func(string, string, string) (int, string), names ...string) {
+	t.Helper()
+	code, out := call("GET", "/v1/settings/search", "")
+	var got SearchSettings
+	if code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil {
+		t.Fatalf("%d %s", code, out)
+	}
+	for _, n := range got.Natives {
+		if n.Always != slices.Contains(names, n.Name) {
+			t.Errorf("%+v", n)
+		}
+	}
 }
 
 func ownIs(t *testing.T, call func(string, string, string) (int, string), want bool) {
