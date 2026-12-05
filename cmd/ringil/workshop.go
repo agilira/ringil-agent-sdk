@@ -439,6 +439,14 @@ func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 	})
 }
 
+// shopTools is new_artifact, when the run has a workshop.
+func (c *cli) shopTools() []agent.Tool {
+	if c.shop == nil {
+		return nil
+	}
+	return []agent.Tool{c.shop.tool()}
+}
+
 // shopWrites are the write tools, guarded by the workshop when there is one.
 func (c *cli) shopWrites(tools []agent.Tool) []agent.Tool {
 	if c.shop == nil {

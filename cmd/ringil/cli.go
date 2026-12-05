@@ -740,10 +740,7 @@ func (c *cli) cmdRules(*orpheus.Context) error {
 
 // extraTools: memory and skill tools, when there is something to use.
 func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
-	extra := append([]agent.Tool{todo.Tool()}, c.artifactTools(false, true)...)
-	if c.shop != nil {
-		extra = append(extra, c.shop.tool())
-	}
+	extra := append(append([]agent.Tool{todo.Tool()}, c.artifactTools(false, true)...), c.shopTools()...)
 	if c.notes != nil {
 		extra = append(extra, c.notes.Tool())
 	}
