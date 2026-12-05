@@ -365,7 +365,7 @@ type Request struct {
 	// conversation's, if it has one.
 	Project string
 	// Mode is the approvals the person chose for a new conversation
-	// (Labels.Mode: default or accept-edits), kept with it before the run's
+	// (Labels.Mode: default, accept-edits or plan), kept with it before the run's
 	// first call; a conversation going on keeps its own (change it with
 	// ChangeConversation).
 	Mode agent.Mode
@@ -428,7 +428,7 @@ func (s *Server) checkRequest(r Request) error {
 	}
 	switch {
 	case !agent.LabelMode(r.Mode):
-		return fail(ErrInput, "bad mode: default, accept-edits or none")
+		return fail(ErrInput, "bad mode: default, accept-edits, plan or none")
 	case r.Mode != "" && r.Conversation == "":
 		return fail(ErrInput, "a mode is kept with a conversation: give one")
 	case !agent.LabelModel(r.Model):

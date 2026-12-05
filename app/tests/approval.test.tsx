@@ -54,3 +54,36 @@ describe("approval question", () => {
     ).toBe("use send mail?");
   });
 });
+
+describe("plan card", () => {
+  it("shows the plan as it reads, and the two ways on", async () => {
+    const { ApprovalCard, planTool } = await import("../src/ApprovalCard");
+    const html = renderToStaticMarkup(
+      <ApprovalCard
+        approval={
+          {
+            id: "a",
+            call_id: "c",
+            tool: planTool,
+            input: { plan: "1. **write** notes/a.txt" },
+          } as Approval
+        }
+        onDecide={async () => {}}
+      />,
+    );
+    expect(html).toContain("<strong>write</strong>");
+    expect(html).not.toContain("**");
+    expect(html).toContain('class="primary"');
+    expect(html.match(/<button/g)?.length).toBe(2);
+  });
+  it("says the step as a person does", async () => {
+    const { stepWords } = await import("../src/Turns");
+    const t = (k: string) => k;
+    expect(
+      stepWords(
+        { id: "c", name: "present_plan", input: { plan: "x" } },
+        t as never,
+      ),
+    ).toEqual({ verb: "stepPresentedPlan", object: "" });
+  });
+});

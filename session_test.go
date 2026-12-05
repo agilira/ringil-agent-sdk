@@ -165,14 +165,15 @@ func TestLabelsAllowed(t *testing.T) {
 	}
 }
 
-// A session's mode is one a person may choose in a chat: never bypass.
+// A session's mode is one a person may choose in a chat, plan included
+// (it only narrows): never bypass.
 func TestLabelsMode(t *testing.T) {
-	for _, m := range []Mode{"", ModeDefault, ModeAcceptEdits} {
+	for _, m := range []Mode{"", ModeDefault, ModeAcceptEdits, ModePlan} {
 		if (Labels{Mode: m}).Check() != nil {
 			t.Errorf("refused %q", m)
 		}
 	}
-	for _, m := range []Mode{ModeBypass, ModePlan, "auto", "Default"} {
+	for _, m := range []Mode{ModeBypass, "auto", "Default", "Plan"} {
 		if (Labels{Mode: m}).Check() == nil {
 			t.Errorf("accepted %q", m)
 		}

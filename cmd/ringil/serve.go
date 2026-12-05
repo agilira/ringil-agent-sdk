@@ -435,7 +435,7 @@ func (c *cli) forRun() *cli {
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
 		traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife,
-		keepLock: c.keepLock, learned: &learnedRules{}, labels: c.labels, spend: c.ledger(), budget: newRunBudget()} // a run's own answers: an "always" lasts in ringil.yaml, revoked by editing it
+		keepLock: c.keepLock, learned: &learnedRules{}, actedIn: c.actedIn, labels: c.labels, spend: c.ledger(), budget: newRunBudget()} // a run's own answers: an "always" lasts in ringil.yaml, revoked by editing it
 }
 
 // exposeA2A offers a profile (--profile, else default) to other agents, at /a2a on the

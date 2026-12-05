@@ -127,7 +127,7 @@ func (l Labels) Check() error {
 		return inputError("a session's project is 1-80 letters, digits, . _ -, from a letter or digit, or none")
 	}
 	if !LabelMode(l.Mode) {
-		return inputError("a session's mode is default, accept-edits or none")
+		return inputError("a session's mode is default, accept-edits, plan or none")
 	}
 	if !LabelModel(l.Model) {
 		return inputError("a session's model is provider:model (a provider of 1-64 a-z, 0-9, _ -, a model of 1-256 printable characters) or none")
@@ -136,10 +136,10 @@ func (l Labels) Check() error {
 }
 
 // LabelMode: m may be a session's Mode ("" the host's, default,
-// accept-edits; never bypass).
+// accept-edits, plan: it only narrows; never bypass).
 func LabelMode(m Mode) bool {
 	switch m {
-	case "", ModeDefault, ModeAcceptEdits:
+	case "", ModeDefault, ModeAcceptEdits, ModePlan:
 		return true
 	}
 	return false

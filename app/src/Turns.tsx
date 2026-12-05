@@ -146,6 +146,7 @@ type Noun =
   | "memory_searched"
   | "memory_deleted"
   | "memory_file"
+  | "plan"
   | "tool";
 type Verb = {
   verb: Key;
@@ -206,6 +207,13 @@ const verbs: Record<string, Verb> = {
     verb: "stepDeletedMemory",
     summary: "stepDeleted",
     noun: "memory_deleted",
+    bare: true,
+  },
+  // plan mode's end (cmd/ringil plan.go): "Presented a plan"
+  present_plan: {
+    verb: "stepPresentedPlan",
+    summary: "stepPresented",
+    noun: "plan",
     bare: true,
   },
 };

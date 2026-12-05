@@ -395,7 +395,7 @@ func (c ConversationChange) check() error {
 	case c.empty():
 		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode or model")
 	case c.Mode != nil && !agent.LabelMode(*c.Mode):
-		return fail(ErrInput, "bad mode: default, accept-edits or none")
+		return fail(ErrInput, "bad mode: default, accept-edits, plan or none")
 	case c.Model != nil && !agent.LabelModel(*c.Model):
 		return fail(ErrInput, "bad model: provider:model or none")
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:

@@ -214,6 +214,11 @@ export function AgentPicker({
 // Manual asks before every change (default).
 export const modeAuto = "accept-edits";
 export const modeManual = "default";
+// modePlan: the agent reads and plans, changes nothing; its plan is
+// approved in the chat (cmd/ringil plan.go)
+export const modePlan = "plan";
+const modeWord = (m: string) =>
+  m === modeAuto ? "modeAuto" : m === modePlan ? "modePlan" : "modeManual";
 
 // ModePicker is the chat's approvals, Auto or Manual.
 export function ModePicker({
@@ -227,8 +232,8 @@ export function ModePicker({
   return (
     <Picker
       className="mode-picker"
-      label={t(value === modeAuto ? "modeAuto" : "modeManual")}
-      name={`${t("modeHeading")}: ${t(value === modeAuto ? "modeAuto" : "modeManual")}`}
+      label={t(modeWord(value))}
+      name={`${t("modeHeading")}: ${t(modeWord(value))}`}
       menuLabel={t("modeHeading")}
       heading={t("modeHeading")}
       choices={[
@@ -241,6 +246,11 @@ export function ModePicker({
           value: modeAuto,
           title: t("modeAuto"),
           description: t("modeAutoText"),
+        },
+        {
+          value: modePlan,
+          title: t("modePlan"),
+          description: t("modePlanText"),
         },
       ]}
       value={value}

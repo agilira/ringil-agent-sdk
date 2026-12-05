@@ -1930,6 +1930,11 @@ button.sent-card:hover {
 .approval-body > * {
   margin: 0;
 }
+/* the plan to carry out: read whole, scrolled when long */
+.approval-plan {
+  max-height: 50vh;
+  overflow: auto;
+}
 .approval-row {
   display: flex;
   align-items: center;
@@ -2974,6 +2979,16 @@ select {
   margin-bottom: 1rem;
 }
 .providers-bar p {
+  margin: 0;
+}
+/* a setting: what it does, its button at the right (General › Session) */
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.setting-row p {
   margin: 0;
 }
 .icon-text {

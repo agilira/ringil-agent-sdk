@@ -148,6 +148,9 @@ type cli struct {
 	// learned are the rules the user's "always" added, by asker: one for
 	// every run of serve (forRun shares it).
 	learned *learnedRules
+	// actedIn is each conversation's last mode before plan (Auto or
+	// Manual), where an approved plan takes it back: shared by serve's runs
+	actedIn *actModes
 	// labels are serve's conversations' labels, where "yes, in this
 	// conversation" is kept; nil outside serve.
 	labels   agent.LabelStore
@@ -293,6 +296,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		imports:      &importing{},
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},
+		actedIn:      &actModes{},
 		restart:      restart,
 		inImage:      inImage,
 		openURL:      openBrowser,
@@ -672,6 +676,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules bool) func(context.Context) 
 		// Each block comes back to the model only when it changes: a new
 		// note does not send the rules again, a new day only the date.
 		blocks := []agent.ContextBlock{{Name: "environment", Text: c.environment()}}
+		blocks = append(blocks, c.planBlock(ctx))
 		if ok {
 			blocks = append(blocks, agent.ContextBlock{Name: "rules", Text: rules.Render(rules.Load(cfg))})
 		}
@@ -771,6 +776,7 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 		extra = append(extra, c.workflowTools()...)
 	}
 	extra = append(extra, c.projectTools()...)
+	extra = append(extra, c.planTools()...)
 	extra = append(extra, c.startProjectTool()...)
 	return append(extra, c.laterTools()...)
 }

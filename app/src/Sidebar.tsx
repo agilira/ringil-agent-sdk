@@ -27,7 +27,6 @@ import {
   ComposioIcon,
   HooksIcon,
   ArchiveIcon,
-  PaletteIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -221,7 +220,7 @@ export function Sidebar({
     composio: <ComposioIcon size={16} />,
     hooks: <HooksIcon size={16} />,
     state: <ArchiveIcon size={16} />,
-    appearance: <PaletteIcon size={16} />,
+    general: <SettingsIcon size={16} />,
   };
   if (screen === "settings")
     return (

@@ -30,7 +30,7 @@ func TestCoreToolsGoWhole(t *testing.T) {
 	}
 	c := &cli{automating: true, projecting: true}
 	// web_search too: found through tool_search, it cost a step (03/12)
-	for _, name := range []string{"create_trigger", "create_skill", "start_project", "notes", "web_search", newArtifactTool} {
+	for _, name := range []string{"create_trigger", "create_skill", "start_project", "notes", planTool, "web_search", newArtifactTool} {
 		if !slices.Contains(c.core(), name) {
 			t.Errorf("%s not core", name)
 		}

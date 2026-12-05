@@ -9,7 +9,7 @@ import {
   WorkersDock,
   type Tasks,
 } from "./Workers";
-import { ApprovalCard, budgetTool } from "./ApprovalCard";
+import { ApprovalCard, budgetTool, planTool } from "./ApprovalCard";
 import { approvalQuestion } from "./ApprovalDetails";
 import {
   useCallback,
@@ -26,6 +26,7 @@ import type {
   Approval,
   Artifacts,
   Call,
+  Conversation,
   Message,
   Profile,
   Provider,
@@ -89,6 +90,7 @@ import {
   ModelPicker,
   modeAuto,
   modeManual,
+  modePlan,
   modelRef,
   writesText,
 } from "./AgentPicker";
@@ -260,7 +262,9 @@ export function Chat({
       setAnnounce(
         added.tool === budgetTool
           ? t("budgetReached")
-          : approvalQuestion(added, t).text,
+          : added.tool === planTool
+            ? t("planReady")
+            : approvalQuestion(added, t).text,
       );
   }, [approvals]);
   const wasActive = useRef(false);
@@ -387,7 +391,7 @@ export function Chat({
             { call: e.call!, worker: e.worker },
           ]);
         }
-        if (e.kind === "tool_end" && e.call)
+        if (e.kind === "tool_end" && e.call) {
           setActivity((a) =>
             a.map((x) =>
               "call" in x && x.call.id === e.call!.id
@@ -403,6 +407,27 @@ export function Chat({
                 : x,
             ),
           );
+          // a plan carried out: the server moved the chat back to the
+          // mode it acted in; read once tool_end arrives so leavePlan
+          // has already finished
+          if (
+            e.call.name === planTool &&
+            !e.output?.is_error &&
+            !e.error &&
+            !e.parent &&
+            snapshot.conversation
+          )
+            api<Conversation[]>("/v1/conversations")
+              .then((all) => {
+                if (controller.signal.aborted) return;
+                const c = all?.find((x) => x.id === snapshot.conversation);
+                if (c) setMode(c.mode || lastSaid.mode?.host || hostMode);
+                onRefresh();
+              })
+              .catch((x) => {
+                if (!controller.signal.aborted) setError(message(x));
+              });
+        }
         // stopped by the person: they know, nothing to tell
         // a worker's failure is the agent's to tell, in its words
         if (e.kind === "failed" && e.error?.code !== "CANCELLED" && !e.parent)
@@ -535,13 +560,15 @@ export function Chat({
     const before = mode;
     chosen.current = true;
     setMode(next);
-    if (lastSaid.mode) lastSaid.mode = { ...lastSaid.mode, mode: next }; // the next chat starts with it
-    // the next new chat starts with it; a server without ringil.yaml
-    // keeps it for this chat only
-    api("/v1/settings/chat_mode", "PUT", { mode: next }).catch((e) => {
-      if (!(e instanceof ApiError && e.code === "SETTINGS_NO_FILE"))
-        setError(message(e));
-    });
+    // the next new chat starts with it (Auto or Manual; Plan is this
+    // chat's only); a server without ringil.yaml keeps it for this chat
+    if (next !== modePlan) {
+      if (lastSaid.mode) lastSaid.mode = { ...lastSaid.mode, mode: next };
+      api("/v1/settings/chat_mode", "PUT", { mode: next }).catch((e) => {
+        if (!(e instanceof ApiError && e.code === "SETTINGS_NO_FILE"))
+          setError(message(e));
+      });
+    }
     // a conversation going on takes it at once (a run, from its next
     // call); a new one with its first message
     if (conversation)

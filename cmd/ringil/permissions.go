@@ -64,7 +64,7 @@ type chatModeIO struct {
 
 // The chat mode's API, mounted with the settings:
 //
-//	GET /v1/settings/chat_mode   {"mode","host"?,"fixed"?} a new chat's approvals: accept-edits (Auto) or default (Manual); fixed: the host's plan or bypass, which the chats cannot change
+//	GET /v1/settings/chat_mode   {"mode","host"?,"fixed"?} a new chat's approvals: accept-edits (Auto) or default (Manual); a chat may also plan (its own label, never a new chat's); fixed: the host's plan or bypass, which the chats cannot change
 //	PUT /v1/settings/chat_mode   {"mode"} keep it in ringil.yaml (permissions.chat_mode)
 func (c *cli) mountChatMode(octx *orpheus.Context, srv interface {
 	Mount(pattern string, h http.Handler)
@@ -154,6 +154,20 @@ func (c *cli) policy(ctx context.Context) *agent.Policy {
 	rules = append(rules, c.learned.of(who)...)
 	kept, chosen := c.conversationLabels(ctx, who)
 	rules = append(rules, kept...)
+	c.actedIn.saw(serve.ConversationOf(ctx), chosen)
+	return &agent.Policy{Mode: c.modeWith(chosen), Rules: rules, Ask: c.askPerson,
+		Remember: func(r agent.Rule, scope agent.Scope) error { return c.remember(ctx, who, r, scope) }}
+}
+
+// modeNow is the mode the run's next call is decided by: the host's, or
+// the one the person chose for the conversation (Auto, Manual, Plan).
+func (c *cli) modeNow(ctx context.Context) agent.Mode {
+	_, chosen := c.conversationLabels(ctx, askerKey(ctx))
+	return c.modeWith(chosen)
+}
+
+// modeWith is the run's mode with the conversation's chosen one ("" none).
+func (c *cli) modeWith(chosen agent.Mode) agent.Mode {
 	mode := c.mode()
 	if chosen != "" && c.personChooses(mode) {
 		mode = chosen
@@ -161,8 +175,7 @@ func (c *cli) policy(ctx context.Context) *agent.Policy {
 	if c.inTrigger && (mode == agent.ModeBypass || mode == agent.ModeAcceptEdits) {
 		mode = agent.ModeDefault // --no-approvals or --accept-edits never widens what an automation was allowed
 	}
-	return &agent.Policy{Mode: mode, Rules: rules, Ask: c.askPerson,
-		Remember: func(r agent.Rule, scope agent.Scope) error { return c.remember(ctx, who, r, scope) }}
+	return mode
 }
 
 // askerKey names who asks: the parent "", or a worker.

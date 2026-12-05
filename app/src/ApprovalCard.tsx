@@ -2,10 +2,13 @@ import { useId, useState, type ReactNode } from "react";
 import type { Approval } from "./types";
 import { useI18n } from "./i18n";
 import { ApprovalDetails, approvalQuestion } from "./ApprovalDetails";
-import { KeyIcon, WalletIcon } from "./icons";
+import { FileTextIcon, KeyIcon, WalletIcon } from "./icons";
+import { Markdown } from "./ui";
 
 // budgetTool is the question at the monthly limit (cmd/ringil spend.go).
 export const budgetTool = "monthly_budget";
+// planTool is plan mode's plan, to carry out (cmd/ringil plan.go).
+export const planTool = "present_plan";
 
 type Decide = (
   a: Approval,
@@ -31,6 +34,8 @@ export function ApprovalCard({
 }) {
   return a.tool === budgetTool ? (
     <BudgetQuestion approval={a} onDecide={onDecide} onLimits={onLimits} />
+  ) : a.tool === planTool ? (
+    <PlanQuestion approval={a} onDecide={onDecide} />
   ) : (
     <ToolQuestion approval={a} onDecide={onDecide} />
   );
@@ -115,6 +120,64 @@ function BudgetQuestion({
             onClick={() => run(() => onDecide(a, true))}
           >
             {t("budgetGoOn")}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// PlanQuestion is the plan made in plan mode, read as it is written: to
+// carry out, or to plan on (what to change, if the person says it).
+function PlanQuestion({
+  approval: a,
+  onDecide,
+}: {
+  approval: Approval;
+  onDecide: Decide;
+}) {
+  const { t } = useI18n();
+  const [change, setChange] = useState("");
+  const [busy, run] = useBusy();
+  const plan = String((a.input as { plan?: unknown } | undefined)?.plan ?? "");
+  return (
+    <Card icon={<FileTextIcon size={16} />} title={t("planReady")}>
+      <div className="approval-body">
+        <div
+          className="approval-plan"
+          role="region"
+          aria-label={t("planReady")}
+          // focusable: a long plan scrolls from the keyboard
+          tabIndex={0}
+        >
+          <Markdown text={plan} />
+        </div>
+        <label>
+          {t("planChange")}
+          <textarea
+            maxLength={1000}
+            value={change}
+            onChange={(e) => setChange(e.target.value)}
+          />
+        </label>
+      </div>
+      <div className="approval-row">
+        <span />
+        <div className="actions">
+          <button
+            disabled={busy}
+            onClick={() =>
+              run(() => onDecide(a, false, undefined, change || undefined))
+            }
+          >
+            {t("planKeep")}
+          </button>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => run(() => onDecide(a, true))}
+          >
+            {t("planGo")}
           </button>
         </div>
       </div>

@@ -26,7 +26,7 @@ export const settingsTabs = [
   "composio",
   "hooks",
   "state",
-  "appearance",
+  "general",
 ] as const satisfies readonly Key[];
 export type SettingsTab = (typeof settingsTabs)[number];
 // restartTabs are the sections whose changes a restart takes (the folder,
@@ -179,21 +179,45 @@ export function Settings({
       </div>
       {restarting && <Notice kind="info">{t("restarting")}</Notice>}
       <section aria-label={t(tab)}>
-        {tab === "appearance" ? (
-          <div className="surface stack">
-            <div className="select-label">
-              {t("language")}
-              <SelectField
-                name={t("language")}
-                value={language}
-                options={[
-                  { value: "en", title: "English" },
-                  { value: "it", title: "Italiano" },
-                ]}
-                onChange={(v) => onLanguage(v as Language)}
-              />
+        {tab === "general" ? (
+          <>
+            <div className="surface stack">
+              <div className="select-label">
+                {t("language")}
+                <SelectField
+                  name={t("language")}
+                  value={language}
+                  options={[
+                    { value: "en", title: "English" },
+                    { value: "it", title: "Italiano" },
+                  ]}
+                  onChange={(v) => onLanguage(v as Language)}
+                />
+              </div>
             </div>
-          </div>
+            {/* out of the way, there when wanted: a browser reached from
+              another computer (Docker, a server) ends its session here */}
+            <section className="surface stack">
+              <h3>{t("session")}</h3>
+              <div className="setting-row">
+                <p className="muted">{t("signOutHelp")}</p>
+                <button
+                  type="button"
+                  onClick={() =>
+                    api("/v1/signout", "POST")
+                      .then(() =>
+                        window.dispatchEvent(
+                          new CustomEvent("signedout", { detail: "out" }),
+                        ),
+                      )
+                      .catch((e) => setError(message(e)))
+                  }
+                >
+                  {t("signout")}
+                </button>
+              </div>
+            </section>
+          </>
         ) : tab === "providers" ? (
           <Providers
             path={path}

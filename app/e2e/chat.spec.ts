@@ -127,7 +127,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       "Composio",
       "Hooks (advanced)",
       "Export and import",
-      "Appearance",
+      "General",
     ]) {
       await page.getByRole("button", { name: tab, exact: true }).click();
       await expect(
