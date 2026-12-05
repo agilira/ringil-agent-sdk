@@ -310,7 +310,7 @@ func pruneCopies(dir string) {
 	old, _ := filepath.Glob(filepath.Join(dir, "before-import-*.tar.gz"))
 	sort.Strings(old) // their names sort by time
 	for len(old) >= keptCopies {
-		_ = os.Remove(old[0])
+		_ = os.Remove(old[0]) // #nosec G703 -- a before-import copy found in Ringil's own folder
 		old = old[1:]
 	}
 }

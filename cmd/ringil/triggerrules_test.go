@@ -26,7 +26,7 @@ func TestTriggerTakesNoConversationAnswers(t *testing.T) {
 			t.Fatalf("%+v", sn)
 		}
 		t.Logf("rule offered: %q", sn.Pending[0].Rule)
-		must(t, call, "POST", "/v1/runs/"+r1+"/approvals/"+sn.Pending[0].ID, `{"allow":true,"remember":"session"}`, http.StatusNoContent)
+		answer(t, call, r1, sn.Pending[0].ID, `{"allow":true,"remember":"session"}`)
 		settled(t, call, r1)
 		key := "nothing-allowed"
 		allowed.Store(key, []string{}) // the trigger was allowed nothing

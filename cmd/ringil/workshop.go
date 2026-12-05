@@ -371,12 +371,12 @@ const staleLockAge = time.Hour
 // git of Ringil's is in the repository meanwhile.
 func clearStaleLock(dir string) {
 	path := filepath.Join(dir, ".git", "index.lock")
-	info, err := os.Lstat(path)
+	info, err := os.Lstat(path) // #nosec G703 -- the index lock of an artifact's own repository
 	if err != nil || !info.Mode().IsRegular() {
 		return
 	}
 	if _, stopped := stoppedRepos.LoadAndDelete(dir); stopped || time.Since(info.ModTime()) > staleLockAge {
-		_ = os.Remove(path)
+		_ = os.Remove(path) // #nosec G703 -- as above: a regular file, the lock git left
 	}
 }
 

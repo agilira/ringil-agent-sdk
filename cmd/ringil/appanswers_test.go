@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -34,6 +35,23 @@ func settled(t *testing.T, call appCall, id string) serve.Snapshot {
 	return serve.Snapshot{}
 }
 
+// answer answers a run's question and waits until the run has taken it:
+// a run read at once may still show the question (audit 05/12, a macOS
+// runner started the next run while this one was still going).
+func answer(t *testing.T, call appCall, run, id, body string) {
+	t.Helper()
+	must(t, call, "POST", "/v1/runs/"+run+"/approvals/"+id, body, http.StatusNoContent)
+	for range 400 {
+		var sn serve.Snapshot
+		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/runs/"+run, "", http.StatusOK)), &sn)
+		if !slices.ContainsFunc(sn.Pending, func(a serve.Approval) bool { return a.ID == id }) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the answer was not taken")
+}
+
 func startIn(t *testing.T, call appCall, conversation string) string {
 	t.Helper()
 	var sn serve.Snapshot
@@ -52,7 +70,7 @@ func TestAppAnswersSessionAndAlways(t *testing.T) {
 		if len(sn.Pending) != 1 || sn.Pending[0].Rule == "" {
 			t.Fatalf("the first call: %+v", sn)
 		}
-		must(t, call, "POST", "/v1/runs/"+r1+"/approvals/"+sn.Pending[0].ID, `{"allow":true,"remember":"session"}`, http.StatusNoContent)
+		answer(t, call, r1, sn.Pending[0].ID, `{"allow":true,"remember":"session"}`)
 		settled(t, call, r1)
 		if end := settled(t, call, startIn(t, call, "c1")); end.State == serve.Waiting {
 			t.Fatalf("asked again in the same conversation: %+v", end)
@@ -73,7 +91,7 @@ func TestAppAnswersSessionAndAlways(t *testing.T) {
 		if len(sn.Pending) != 1 {
 			t.Fatalf("another conversation was not asked: %+v", sn)
 		}
-		must(t, call, "POST", "/v1/runs/"+r3+"/approvals/"+sn.Pending[0].ID, `{"allow":true,"remember":"always"}`, http.StatusNoContent)
+		answer(t, call, r3, sn.Pending[0].ID, `{"allow":true,"remember":"always"}`)
 		settled(t, call, r3)
 		data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
 		if !strings.Contains(string(data), sn.Pending[0].Rule) {
@@ -106,7 +124,7 @@ func TestKeepRuleWithoutConfigAndImmediateSettle(t *testing.T) {
 	appAPIFlags(t, nil, "models: [openai:m]\n", []fake.Step{write, fake.Reply("ok"), write, fake.Reply("ok")}, func(h *harness, _ *serve.Server, call appCall) {
 		r := startIn(t, call, "c1")
 		sn := settled(t, call, r)
-		must(t, call, "POST", "/v1/runs/"+r+"/approvals/"+sn.Pending[0].ID, `{"allow":true,"remember":"always"}`, http.StatusNoContent)
+		answer(t, call, r, sn.Pending[0].ID, `{"allow":true,"remember":"always"}`)
 		settled(t, call, r)
 		if end := settled(t, call, startIn(t, call, "c-other")); end.State == serve.Waiting {
 			t.Fatalf("always rule not in force on immediate next run: %+v", end.State)
@@ -228,7 +246,7 @@ func TestRunModeOnlyForNewConversation(t *testing.T) {
 		var sn serve.Snapshot
 		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"c1","mode":"default","input":"note it"}`, http.StatusCreated)), &sn)
 		first := settled(t, call, sn.ID)
-		must(t, call, "POST", "/v1/runs/"+sn.ID+"/approvals/"+first.Pending[0].ID, `{"allow":true}`, http.StatusNoContent)
+		answer(t, call, sn.ID, first.Pending[0].ID, `{"allow":true}`)
 		settled(t, call, sn.ID)
 		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"c1","mode":"accept-edits","input":"note it"}`, http.StatusCreated)), &sn)
 		if end := settled(t, call, sn.ID); end.State != serve.Waiting {

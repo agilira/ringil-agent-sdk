@@ -6,7 +6,6 @@
 package main
 
 import (
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,7 +23,7 @@ func TestAlwaysRemovedIsRevoked(t *testing.T) {
 		r := startIn(t, call, "c1")
 		sn := settled(t, call, r)
 		rule := sn.Pending[0].Rule
-		must(t, call, "POST", "/v1/runs/"+r+"/approvals/"+sn.Pending[0].ID, `{"allow":true,"remember":"always"}`, http.StatusNoContent)
+		answer(t, call, r, sn.Pending[0].ID, `{"allow":true,"remember":"always"}`)
 		settled(t, call, r)
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
 		for i := 0; i < 300 && !slices.Contains(h.c.conf().Permissions.Allow, rule); i++ {

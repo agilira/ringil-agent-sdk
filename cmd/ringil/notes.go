@@ -134,6 +134,7 @@ func clearStale(scratch string) {
 		if ierr != nil || !e.IsDir() || !strings.HasPrefix(e.Name(), "run-") || time.Since(info.ModTime()) < 7*24*time.Hour {
 			continue
 		}
+		// #nosec G703 -- a run-* folder listed in Ringil's own scratch directory
 		if rerr := os.RemoveAll(filepath.Join(scratch, e.Name())); rerr != nil {
 			continue // left for the next start
 		}
