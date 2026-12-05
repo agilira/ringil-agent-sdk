@@ -1,3 +1,4 @@
+import { listWrite, openTodos, TodoPanel } from "./Todos";
 import { ApprovalCard } from "./ApprovalCard";
 import {
   useCallback,
@@ -847,6 +848,8 @@ export function Chat({
     }
     if (text) turn.answer = text;
   }
+  // the task list of the last turn, over the box while it has items to do
+  const todos = openTodos(view, active);
   // home: nothing said yet, so the greeting and the box stand together in
   // the middle, as people know it from the other assistants.
   const home =
@@ -1074,6 +1077,7 @@ export function Chat({
                         <StepsLine
                           key={`s${sg.steps[0].kind === "call" ? sg.steps[0].call.id : j}`}
                           steps={sg.steps}
+                          listID={listWrite(turn.steps)?.call.id}
                           running={
                             end &&
                             last &&
@@ -1156,6 +1160,14 @@ export function Chat({
           )}
         </div>
         <div className="composer-wrap">
+          {todos && (
+            <TodoPanel
+              key={conversation}
+              items={todos}
+              // still while it waits for an approval, as the dots
+              live={active && !approvals.length}
+            />
+          )}
           {below && !home && (
             <button
               type="button"

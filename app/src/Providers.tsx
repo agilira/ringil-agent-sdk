@@ -367,7 +367,9 @@ function ProviderButton({
     <button
       className="provider-open"
       onClick={onOpen}
-      aria-label={`${t("editProvider")}: ${p.title || p.name}${model ? ` · ${model.id}` : ""}${said ? ` · ${t(said.label)}` : ""}`}
+      // its name is what it shows (its dot says its state), then what it
+      // does, for screen readers only: a name that starts elsewhere is not the
+      // one a voice user says (WCAG 2.5.3, axe 05/12)
     >
       <span className="provider-name">
         <ProviderLogo name={p.native ? p.name : undefined} />
@@ -378,6 +380,7 @@ function ProviderButton({
         <StateDot said={said} />
       </span>
       <CapIcons caps={model?.caps ?? []} all={allCaps} />
+      <span className="sr-only"> · {t("editProvider")}</span>
     </button>
   );
 }

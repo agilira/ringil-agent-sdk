@@ -428,6 +428,25 @@ export const CircleCheckIcon = (p: P) => (
   </Svg>
 );
 
+// the marks of a task list: to do, going on (turning while the run goes),
+// done (CircleCheckIcon)
+export const CircleIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="10" />
+  </Svg>
+);
+export const CircleDotIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="10" />
+    <circle cx="12" cy="12" r="1" />
+  </Svg>
+);
+export const LoaderIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+  </Svg>
+);
+
 export const InfoIcon = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="10" />

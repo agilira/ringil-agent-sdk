@@ -117,12 +117,11 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     }
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     for (const tab of [
-      "Models",
-      "API keys",
+      "LLM providers",
+      "Search providers",
       "Spending limits (USD)",
       "About you / instructions",
       "Folders",
-      "Voice mode",
       "Memory",
       "Chat apps",
       "Composio",
@@ -145,7 +144,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     .getByRole("button", { name: "Projects", exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: "New project", exact: true }).click();
+  await page.getByRole("button", { name: "Add new", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("Acceptance " + unique);
   await page
     .getByLabel("Brief", { exact: true })
@@ -156,15 +155,10 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
   await page
     .getByLabel("Content", { exact: true })
     .fill("Say hello briefly. Do not call tools.");
-  await page
-    .getByRole("combobox", { name: "Agent", exact: true })
-    .selectOption("default");
+  await choose(page, "Agent", "Main agent");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".card")).toContainText("Confirm the handoff");
-  await page
-    .locator(".card")
-    .getByRole("combobox", { name: "Column", exact: true })
-    .selectOption("Review");
+  await choose(page.locator(".card"), "Column", "Review");
   // the select only chooses; the button moves (an arrow does not move it)
   await page
     .getByRole("button", { name: "Move: Confirm the handoff", exact: true })
@@ -198,7 +192,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     .getByRole("button", { name: "Automations", exact: true })
     .first()
     .click();
-  await page.getByRole("button", { name: "Create", exact: true }).click();
+  await page.getByRole("button", { name: "Add new", exact: true }).click();
   await page.getByLabel("Name", { exact: true }).fill("acceptance-" + unique);
   await page.getByLabel("Schedule", { exact: true }).fill("@yearly");
   await page
@@ -259,6 +253,23 @@ async function signin(page: import("@playwright/test").Page) {
     page.getByRole("heading", { name: "What shall we work on?" }),
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+}
+
+// choose picks an option of one of the app's menus (SelectField): the
+// button named "<name>: <current>", then the item.
+async function choose(
+  scope: import("@playwright/test").Page | import("@playwright/test").Locator,
+  name: string,
+  option: string,
+) {
+  await scope
+    .getByRole("button", { name: new RegExp(`^${name}: `) })
+    .first()
+    .click();
+  await scope
+    .getByRole("menu", { name, exact: true })
+    .getByRole("menuitemradio", { name: option })
+    .click();
 }
 
 async function settle(page: import("@playwright/test").Page) {

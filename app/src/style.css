@@ -1453,7 +1453,7 @@ button.sent-card:hover {
   background: transparent;
   color: var(--step);
 }
-.steps-line[aria-expanded="true"] .ico {
+.steps-line[aria-expanded="true"] > .ico {
   transform: rotate(90deg);
 }
 .dots {
@@ -1929,6 +1929,10 @@ button.sent-card:hover {
   margin: 0 auto;
 }
 .composer {
+  /* over the task list tucked behind its top edge: the list is
+     positioned, so without this it hid the box's border (Antonio 05/12) */
+  position: relative;
+  z-index: 1;
   border: 1px solid var(--composer-line);
   border-radius: 12px;
   background: var(--surface);
@@ -1957,6 +1961,134 @@ button.sent-card:hover {
 .to-end:hover {
   background: var(--surface);
   color: var(--text);
+}
+/* The agent's task list, fixed over the box (todo_write): a tab tucked
+   behind the box's top edge, a little narrower, the header with how far
+   it is; it opens upward, so its chevron points down to close it. */
+.todo-panel {
+  position: relative;
+  margin: 0 12px -1px;
+  border: 1px solid var(--composer-line);
+  border-bottom: 0;
+  border-radius: 12px 12px 0 0;
+  background: var(--sidebar);
+}
+.todo-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 12px 12px 0 0;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--muted);
+  text-align: left;
+}
+.todo-head:hover,
+.todo-head:active {
+  background: transparent;
+  color: var(--text);
+}
+.todo-title {
+  font-weight: 500;
+  color: var(--text);
+}
+.todo-count {
+  font-variant-numeric: tabular-nums;
+}
+.todo-now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.todo-head .ico {
+  margin-left: auto;
+  flex: none;
+  transition: transform 150ms;
+}
+.todo-head[aria-expanded="false"] .ico {
+  transform: rotate(180deg);
+}
+.todo-body {
+  position: relative;
+  max-height: min(216px, 30vh); /* eight items, then it scrolls */
+  overflow-y: auto;
+  padding: 0 12px 8px;
+  scrollbar-width: thin;
+}
+.todo-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.todo-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 3px 0;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--text);
+}
+.todo-mark {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  height: 20px;
+  color: var(--muted);
+}
+.todo-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.todo-item.in_progress .todo-text {
+  font-weight: 500;
+}
+.todo-item.in_progress .todo-mark {
+  color: var(--text);
+}
+.todo-item.in_progress .todo-mark .ico {
+  animation: todo-turn 1s linear infinite;
+}
+.todo-item.completed .todo-text {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+@keyframes todo-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .todo-item.in_progress .todo-mark .ico {
+    animation: none;
+  }
+  .todo-head .ico {
+    transition: none;
+  }
+}
+/* In the chat: the list under its last write, and the check of one all
+   done on its line ("Todo 5/5" and the check). */
+.step .todo-list {
+  margin-top: 6px;
+}
+.step .todo-item {
+  padding: 2px 0;
+}
+.todo-check {
+  display: inline-flex;
+  align-items: center;
+  color: var(--step);
+}
+.step .todo-check {
+  margin-left: 6px;
+  vertical-align: -2px;
 }
 .composer-row {
   display: flex;

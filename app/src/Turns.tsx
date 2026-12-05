@@ -12,6 +12,7 @@ import { SentCard } from "./Attach";
 import { useI18n, type Key } from "./i18n";
 import { Markdown, siteOf } from "./ui";
 import { splitStable, useSmoothText } from "./smooth";
+import { latestTodos, listWrite, progress, TodoList, todosOf } from "./Todos";
 import {
   ChevronRightIcon,
   CopyIcon,
@@ -396,6 +397,12 @@ export function stepWords(
   // known: what each memory says, for forget (remembered)
   known?: Map<string, string>,
 ): { verb: string; object: string } {
+  // the task list: how far it is, "Todo 3/5"
+  const todos = todosOf(call);
+  if (todos) {
+    const p = progress(todos);
+    return { verb: t("todoTitle"), object: p.all ? `${p.done}/${p.all}` : "" };
+  }
   const v = verbOf(call);
   const input = (call.input ?? {}) as Record<string, unknown>;
   const found =
@@ -419,12 +426,34 @@ export function stepWords(
 
 // summary is the closed line, as a person says it: "Created a file,
 // shared a file", each verb with how many of what, in the order done.
-export function summary(steps: Step[], t: (k: Key) => string) {
+export function summary(
+  steps: Step[],
+  t: (k: Key) => string,
+  // tellList: the task list is told here (a turn tells it on the line
+  // of its last write only, audit 05/12)
+  tellList = true,
+) {
   const counts = new Map<string, { verb: string; noun: Noun; n: number }>();
-  // what failed did not happen: counted only when nothing else did
-  const calls = steps.filter((s) => s.kind === "call");
-  const done = calls.filter((s) => !s.running && !s.result?.is_error);
-  for (const s of done.length ? done : calls) {
+  // the task list is told once, last, as it stands: "Todo 5/5" (each
+  // write of it is the same list, not one more thing done)
+  const all = steps.filter((s) => s.kind === "call");
+  const list = latestTodos(all);
+  const todo = list?.length ? progress(list) : undefined;
+  const done = all.filter(
+    (s) =>
+      s.kind === "call" &&
+      !todosOf(s.call) &&
+      !s.running &&
+      !s.result?.is_error,
+  );
+  // what failed did not happen: counted only when nothing else did (a
+  // list kept is something done)
+  // (a list written, even emptied, is not a failure to tell)
+  const kept = listWrite(all);
+  const failed = all.filter(
+    (s) => s.kind !== "call" || !todosOf(s.call) || s.result?.is_error,
+  );
+  for (const s of done.length || kept ? done : failed) {
     if (s.kind !== "call") continue;
     const v = verbOf(s.call);
     const verb = t(v?.summary ?? v?.verb ?? "stepUsed");
@@ -434,7 +463,12 @@ export function summary(steps: Step[], t: (k: Key) => string) {
     c.n++;
     counts.set(key, c);
   }
-  if (!counts.size) return t("stepThought");
+  const listPart = todo
+    ? `${t("todoTitle")} ${todo.done}/${todo.all}`
+    : undefined;
+  if (!counts.size)
+    return listPart ?? (kept ? t("todoTitle") : t("stepThought"));
+  const todoPart = tellList ? listPart : undefined;
   // searches alone say the first thing searched, as Claude does; the
   // others, how many (each has its row when open)
   const first = done[0];
@@ -445,18 +479,28 @@ export function summary(steps: Step[], t: (k: Key) => string) {
     const w = stepWords(first.call, t);
     // "+2": the same in every language (03/12)
     const more = done.length > 1 ? ` +${done.length - 1}` : "";
-    return `${w.verb} ${w.object}${more}`;
+    const searched = `${w.verb} ${w.object}${more}`;
+    return todoPart ? `${searched}, ${todoPart.toLowerCase()}` : searched;
   }
-  return [...counts.values()]
-    .map((c, i) => {
-      const verb = i === 0 ? c.verb : c.verb.toLowerCase();
-      const what =
-        c.n === 1
-          ? t(`noun_${c.noun}_1` as Key)
-          : t(`noun_${c.noun}_n` as Key).replace("{n}", String(c.n));
-      return `${verb} ${what}`.trim();
-    })
-    .join(", ");
+  const parts = [...counts.values()].map((c, i) => {
+    const verb = i === 0 ? c.verb : c.verb.toLowerCase();
+    const what =
+      c.n === 1
+        ? t(`noun_${c.noun}_1` as Key)
+        : t(`noun_${c.noun}_n` as Key).replace("{n}", String(c.n));
+    return `${verb} ${what}`.trim();
+  });
+  if (todoPart) parts.push(todoPart.toLowerCase());
+  return parts.join(", ");
+}
+
+// listDone: the steps' task list as it stands is all done (its line gets
+// the check)
+export function listDone(steps: Step[]): boolean {
+  const list = latestTodos(steps);
+  if (!list?.length) return false;
+  const p = progress(list);
+  return p.done === p.all;
 }
 
 // StepsLine is the turn's steps on one grey line with a small chevron;
@@ -467,16 +511,25 @@ export function StepsLine({
   running,
   paused = false,
   wait,
+  listID,
 }: {
   steps: Step[];
   running: boolean;
   paused?: boolean;
+  // listID: the turn's last write of its task list, which tells it; a
+  // line without it does not (one turn, one "Todo")
+  listID?: string;
   // wait says the model has been silent a while (who, for how long)
   wait?: Wait;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const known = remembered(steps);
+  // the list is shown once, under its last write: the earlier ones say
+  // only how far it was
+  const lastListID = listWrite(steps)?.call.id;
+  const tells =
+    !listID || steps.some((s) => s.kind === "call" && s.call.id === listID);
   // while the run goes: the call going on, else it is thinking
   const going = steps.find((s) => s.kind === "call" && s.running);
   const label = running ? (
@@ -491,7 +544,7 @@ export function StepsLine({
       t("thinkingNow")
     )
   ) : (
-    summary(steps, t)
+    summary(steps, t, tells)
   );
   return (
     <div className="steps">
@@ -509,17 +562,32 @@ export function StepsLine({
           </span>
         )}
         <span className="steps-label">{label}</span>
+        {!running && tells && listDone(steps) && (
+          <span className="todo-check" aria-hidden="true">
+            <CheckIcon size={14} />
+          </span>
+        )}
         <ChevronRightIcon size={12} />
       </button>
       {open && (
         <ol className="steps-box">
           {steps.map((s, i) =>
-            s.kind === "note" ? (
+            // the list's earlier writes are the same list: only its last
+            // has a row, with the list under it
+            s.kind === "call" &&
+            todosOf(s.call) &&
+            !s.result?.is_error &&
+            s.call.id !== lastListID ? null : s.kind === "note" ? (
               <li key={i} className="step-note">
                 {s.text}
               </li>
             ) : (
-              <StepRow key={s.call.id} step={s} known={known} />
+              <StepRow
+                key={s.call.id}
+                step={s}
+                known={known}
+                list={tells && s.call.id === lastListID}
+              />
             ),
           )}
         </ol>
@@ -533,12 +601,16 @@ export function StepsLine({
 function StepRow({
   step,
   known,
+  list = false,
 }: {
   step: Extract<Step, { kind: "call" }>;
   known?: Map<string, string>;
+  // list: the task list it wrote goes under it
+  list?: boolean;
 }) {
   const { t } = useI18n();
   const w = stepWords(step.call, t, known);
+  const todos = step.result?.is_error ? undefined : todosOf(step.call);
   return (
     <li className={"step" + (step.result?.is_error ? " failed" : "")}>
       {step.worker && <span className="step-verb">{step.worker} · </span>}
@@ -553,6 +625,12 @@ function StepRow({
         !step.result.is_error && (
           <WebResults results={step.found ?? webResults(step.result.content)} />
         )}
+      {todos && listDone([step]) && (
+        <span className="todo-check" aria-hidden="true">
+          <CheckIcon size={14} />
+        </span>
+      )}
+      {list && todos && todos.length > 0 && <TodoList items={todos} />}
       {step.call.name === "recall" && step.result && !step.result.is_error && (
         <Memories found={step.memories ?? memories(step.result.content)} />
       )}

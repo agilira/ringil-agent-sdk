@@ -164,6 +164,9 @@ type cli struct {
 	// serveStarter starts serve in the background for ringil (the app);
 	// nil, startServe. Tests replace it.
 	serveStarter func(ctx context.Context, addr, token string, given []string) error
+	// shop is serve's working folder for one run: each artifact in its
+	// own folder, committed when the run ends (workshop.go).
+	shop *workshop
 	// workdirMissing is the folder chosen for the chats' files when serve
 	// found it not there at its start, and works in the default instead.
 	workdirMissing string
@@ -497,7 +500,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.projectSystem(c.automateSystem(c.chatSystem(c.memorySystem(basePrompt))))
+	system = c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt)))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -517,6 +520,11 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
+	dirs, err := c.workspaceDirs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	c.openShop(ctx, dirs)
 	if reg, err = reg.With(append(c.extraTools(mem, cat), c.installTools(ctx, cat)...)...); err != nil {
 		return nil, err
 	}
@@ -525,10 +533,6 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 		return nil, err
 	}
 	if reg, err = c.withRemote(ctx, reg, remote); err != nil {
-		return nil, err
-	}
-	dirs, err := c.workspaceDirs(ctx)
-	if err != nil {
 		return nil, err
 	}
 	ws, err := files.New(files.Config{Dirs: dirs, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: ownStateExcluded,
@@ -541,7 +545,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(append(append(c.readTools, ws.WriteTools()...), sh...)...)
+	return reg.With(append(append(c.readTools, c.shopWrites(ws.WriteTools())...), sh...)...)
 }
 
 func (c *cli) ownDirs() []string {
@@ -737,6 +741,9 @@ func (c *cli) cmdRules(*orpheus.Context) error {
 // extraTools: memory and skill tools, when there is something to use.
 func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 	extra := append([]agent.Tool{todo.Tool()}, c.artifactTools(false, true)...)
+	if c.shop != nil {
+		extra = append(extra, c.shop.tool())
+	}
 	if c.notes != nil {
 		extra = append(extra, c.notes.Tool())
 	}

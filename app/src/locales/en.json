@@ -436,5 +436,8 @@
   "moreInfo": "More information",
   "importInstructionsHelp": "Markdown or plain text (.md, .txt), up to 1 MB.",
   "tokensApprox": "~{n} tokens",
-  "tokensApproxHelp": "An estimate, about 4 characters a token: each provider counts its own way."
+  "tokensApproxHelp": "An estimate, about 4 characters a token: each provider counts its own way.",
+  "todoTitle": "Todo",
+  "todoDone": "done",
+  "todoGoing": "in progress"
 }
