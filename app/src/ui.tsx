@@ -2,6 +2,7 @@ import { waitForServer } from "./restart";
 import {
   memo,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -18,7 +19,9 @@ import codeLines from "./codelines";
 import { useI18n } from "./i18n";
 import {
   CheckIcon,
+  ChevronLeftIcon,
   CopyIcon,
+  InfoIcon,
   LinkIcon,
   PlusIcon,
   RefreshIcon,
@@ -772,10 +775,12 @@ export function Confirm({
       <p>{text}</p>
       {/* a dialog's own order: cancel, then what it asks */}
       <div className="actions dialog-actions">
-        <button ref={cancel} onClick={onCancel}>
+        {/* type button: a dialog asked from inside a form submits nothing */}
+        <button type="button" ref={cancel} onClick={onCancel}>
           {t("cancel")}
         </button>
         <button
+          type="button"
           className={safe ? "primary" : "danger-button"}
           onClick={onConfirm}
         >
@@ -938,4 +943,51 @@ export function usePolling(poll: () => void, every: number, deps: unknown[]) {
     }, every);
     return () => clearInterval(timer);
   }, deps);
+}
+
+// BackButton is the way back of a page inside a page: a word with its
+// arrow, apart from the title, as the way forward ("Manage … ›") is a
+// word with its arrow (03/12: the arrow alone read as the title's).
+export function BackButton({ onClick }: { onClick: () => void }) {
+  const { t } = useI18n();
+  return (
+    <button type="button" className="icon-text back-button" onClick={onClick}>
+      <ChevronLeftIcon size={16} />
+      {t("back")}
+    </button>
+  );
+}
+
+// InfoTip is an (i) that tells a field's detail: on the pointer, on the
+// focus of Tab and on a tap, and Esc or leaving hides it. The same bubble
+// as an agent card's description (05/12).
+export function InfoTip({ text }: { text: string }) {
+  const { t } = useI18n();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  return (
+    <span
+      className="info-tip"
+      onMouseEnter={() => setOpen(true)}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        className="icon-button"
+        aria-label={t("moreInfo")}
+        aria-describedby={id}
+        onClick={() => setOpen(true)}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") setOpen(false);
+        }}
+      >
+        <InfoIcon size={16} />
+      </button>
+      <span role="tooltip" id={id} className="tip-bubble" hidden={!open}>
+        {text}
+      </span>
+    </span>
+  );
 }

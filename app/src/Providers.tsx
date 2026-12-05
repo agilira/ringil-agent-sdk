@@ -16,9 +16,9 @@ import type {
   ProviderModel,
 } from "./types";
 import { newItem, type PathSetter } from "./state";
-import { BackButton, Heading, ProviderForm } from "./ProviderForm";
+import { Heading, ProviderForm } from "./ProviderForm";
 import { useErrorNote } from "./notify";
-import { Notice } from "./ui";
+import { BackButton, Notice } from "./ui";
 
 // capKey is a capability's name for the tooltip and screen readers.
 export const capKey = (c: Capability) => `cap_${c}` as Key;
@@ -91,12 +91,15 @@ export function Providers({
   path,
   onPath,
   heading,
+  onNames,
 }: {
   // path names the provider open in its form (newItem: a new one)
   path: string[];
   onPath: PathSetter;
   // heading is the page's title, where an open form puts its own
   heading?: HTMLElement | null;
+  // onNames gets the names people read, by id, for the breadcrumb
+  onNames?: (names: Record<string, string>) => void;
 }) {
   const { t } = useI18n();
   const [list, setList] = useState<Provider[]>([]);
@@ -213,6 +216,18 @@ export function Providers({
   }
   // a form opened starts clean: an earlier action's error is not its own
   useEffect(() => setError(""), [open, setError]);
+  useEffect(() => {
+    onNames?.(
+      Object.fromEntries(
+        list.map((p) => [
+          p.name,
+          catalog?.natives.find((n) => n.name === p.name)?.title ||
+            p.title ||
+            p.name,
+        ]),
+      ),
+    );
+  }, [list, catalog, onNames]);
   // an open form waits for the catalog and the list (it starts from the
   // provider it opens); meanwhile, or if they fail, the page keeps its
   // title and the way back

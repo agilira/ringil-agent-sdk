@@ -12,8 +12,8 @@ import {
 } from "./icons";
 import { useI18n } from "./i18n";
 import { newItem, type PathSetter } from "./state";
-import { useConfirm, SwitchRow } from "./ui";
-import { BackButton, Heading, maskKey } from "./ProviderForm";
+import { BackButton, useConfirm, SwitchRow } from "./ui";
+import { Heading, maskKey } from "./ProviderForm";
 import {
   dotSaid,
   StateDot,
@@ -46,10 +46,13 @@ export function SearchProviders({
   path,
   onPath,
   heading,
+  onNames,
 }: {
   path: string[];
   onPath: PathSetter;
   heading?: HTMLElement | null;
+  // onNames gets the names people read, by id, for the breadcrumb
+  onNames?: (names: Record<string, string>) => void;
 }) {
   const { t } = useI18n();
   const [data, setData] = useState<SearchSettings>();
@@ -69,6 +72,10 @@ export function SearchProviders({
       .catch((e) => setError(message(e)));
   }
   useEffect(load, []);
+  useEffect(() => {
+    if (data)
+      onNames?.(Object.fromEntries(data.natives.map((n) => [n.name, n.title])));
+  }, [data, onNames]);
   const native = (name: string) => data?.natives.find((n) => n.name === name);
   // putList puts the list in order; "" when done, else why not (the form
   // open says it, as the page's own box is not shown then)

@@ -11,6 +11,7 @@ import {
   useConfirm,
   usePolling,
   AddButton,
+  BackButton,
 } from "./ui";
 import { agentTitle, newItem, type PathSetter } from "./state";
 import { notify, useErrorNote } from "./notify";
@@ -147,13 +148,16 @@ export function Workflows({
       <div className="page-header">
         {/* the title is what is open: a run, the workflow, a new one, or the
             list */}
-        <h1>
-          {runID
-            ? `${t("run")} ${runID}`
-            : path[0] === newItem
-              ? t("newWorkflow")
-              : path[0] || t("workflows")}
-        </h1>
+        <div className="title-head page-title">
+          {path.length > 0 && <BackButton onClick={() => onPath([])} />}
+          <h1>
+            {runID
+              ? `${t("run")} ${runID}`
+              : path[0] === newItem
+                ? t("newWorkflow")
+                : path[0] || t("workflows")}
+          </h1>
+        </div>
         {path.length === 0 && <AddButton onClick={() => onPath([newItem])} />}
       </div>
       {editing && (

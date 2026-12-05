@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Obj, Profile, Provider } from "./types";
 import { useI18n } from "./i18n";
-import { ProviderLogo, TrashIcon } from "./icons";
+import { ChevronRightIcon, ProviderLogo, TrashIcon, UploadIcon } from "./icons";
 import {
   modelNamed,
   modelRef,
@@ -10,13 +10,15 @@ import {
   writesText,
   type Choice,
 } from "./AgentPicker";
-import { Segmented, Switch } from "./ui";
+import { InfoTip, Segmented, Switch, useConfirm } from "./ui";
 
 // AgentForm edits one agent in place, in sections as a settings page: who
 // it is (name, description), the model its chats start with, its
 // instructions, and for an agent other than the main one its tools, a
-// switch each, and its memory in plain words (04/12: no Advanced, no
-// preview box, no list typed by hand).
+// switch each, and its memory in plain words (04/12: no list typed by
+// hand, no preview box). Memory and tools wait under Advanced, closed, its
+// line saying what is in it: a new agent is a name, a model and its
+// instructions, and Save is in sight (05/12).
 export type Tool = { name: string; description?: string; memory?: boolean };
 
 const memoryKinds = ["", "chat", "off"] as const;
@@ -26,6 +28,8 @@ const memoryWord = {
   chat: "memoryChat",
   off: "memoryOff",
 } as const;
+// instructionsMax: an instructions file is text, not a book
+const instructionsMax = 1 << 20;
 const memoryHelp = {
   "": "memorySharedHelp",
   chat: "memoryChatHelp",
@@ -53,7 +57,7 @@ export function AgentForm({
   onDelete?: () => void;
   onError: (why: string) => void;
 }) {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const main = agent.main === true;
   const [title, setTitle] = useState(
     agent.title ?? (main ? "" : (agent.name ?? "")),
@@ -74,6 +78,30 @@ export function AgentForm({
   const [tools, setTools] = useState<Tool[]>([]);
   const [providers, setProviders] = useState<Provider[]>([]);
   const [busy, setBusy] = useState(false);
+  // advanced: open from the start when this agent's memory or tools are
+  // not the plain ones (its own choice is shown), else closed (05/12)
+  const [advanced, setAdvanced] = useState(
+    () => memory !== "" || allowed !== null,
+  );
+  const [confirmDialog, ask] = useConfirm();
+  const file = useRef<HTMLInputElement>(null);
+  // importInstructions puts a file's text (a system prompt of another
+  // framework, in Markdown) in the instructions, asked before it replaces
+  async function importInstructions(f: File) {
+    if (f.size > instructionsMax) return onError(t("instructionsTooBig"));
+    let text: string;
+    try {
+      text = await f.text();
+    } catch (e) {
+      return onError(message(e));
+    }
+    if (
+      instructions.trim() &&
+      !(await ask(t("replaceInstructions"), t("replace"), true))
+    )
+      return;
+    setInstructions(text);
+  }
   useEffect(() => {
     api<{ providers: Provider[] }>("/v1/settings/providers")
       .then((p) => setProviders(p.providers ?? []))
@@ -168,6 +196,7 @@ export function AgentForm({
         void save();
       }}
     >
+      {confirmDialog}
       <section className="form-section">
         <label className="field">
           <span className="field-label">{t("name")}</span>
@@ -201,71 +230,124 @@ export function AgentForm({
         </section>
       )}
       <section className="form-section">
-        <label className="field">
-          <span className="field-label">{t("agentInstructions")}</span>
+        <div className="field">
+          <div className="section-head">
+            <label className="field-label" htmlFor="agent-instructions">
+              {t("agentInstructions")}
+            </label>
+            <button
+              type="button"
+              className="icon-text outline-button head-end"
+              onClick={() => file.current?.click()}
+            >
+              <UploadIcon size={16} />
+              {t("importInstructions")}
+            </button>
+            <InfoTip text={t("importInstructionsHelp")} />
+            <input
+              ref={file}
+              type="file"
+              hidden
+              accept=".md,.markdown,.txt,text/markdown,text/plain"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void importInstructions(f);
+              }}
+            />
+          </div>
           <textarea
+            id="agent-instructions"
             rows={10}
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
           />
-        </label>
+          {instructions.trim() && (
+            <p className="token-count" title={t("tokensApproxHelp")}>
+              {t("tokensApprox").replace(
+                "{n}",
+                tokensAbout(instructions).toLocaleString(language),
+              )}
+            </p>
+          )}
+        </div>
       </section>
       {main ? (
         <p className="muted form-note">{t("mainAgentSettings")}</p>
       ) : (
-        <>
-          <section className="form-section">
-            <div className="field">
-              <span className="field-label">{t("memory")}</span>
-              <Segmented
-                label={t("memory")}
-                value={memory}
-                options={memoryKinds.map((k) => ({
-                  value: k,
-                  label: t(memoryWord[k]),
-                }))}
-                onChange={(v) => setMemory(v as MemoryKind)}
-              />
-              <p className="field-help">{t(memoryHelp[memory])}</p>
-            </div>
-          </section>
-          {shown.length > 0 && (
-            <section className="form-section">
-              <div className="section-head">
-                <span className="field-label" id="agent-tools">
-                  {t("agentTools")}
-                </span>
-                <span className="section-count">
-                  {onCount}/{shown.length}
-                </span>
-                <Switch
-                  label={t("allTools")}
-                  on={onCount === shown.length}
-                  onChange={toggleAll}
+        <section className="form-section">
+          <button
+            type="button"
+            className="advanced-toggle"
+            aria-expanded={advanced}
+            aria-controls="agent-advanced"
+            onClick={() => setAdvanced(!advanced)}
+          >
+            <ChevronRightIcon size={16} />
+            <span className="field-label">{t("advanced")}</span>
+            {!advanced && (
+              <span className="advanced-summary">
+                {t("memory")}: {t(memoryWord[memory])}
+                {shown.length > 0 &&
+                  ` · ${t("agentTools")}: ${onCount}/${shown.length}`}
+              </span>
+            )}
+          </button>
+          {/* kept, hidden while closed: aria-controls names it */}
+          <div className="advanced-body" id="agent-advanced" hidden={!advanced}>
+            <div className="advanced-part">
+              <div className="field">
+                <span className="field-label">{t("memory")}</span>
+                <Segmented
+                  label={t("memory")}
+                  value={memory}
+                  options={memoryKinds.map((k) => ({
+                    value: k,
+                    label: t(memoryWord[k]),
+                  }))}
+                  onChange={(v) => setMemory(v as MemoryKind)}
                 />
+                <p className="field-help">{t(memoryHelp[memory])}</p>
               </div>
-              <ul className="switch-list" aria-labelledby="agent-tools">
-                {shown.map((x) => (
-                  <li key={x.name}>
-                    <span className="switch-text">
-                      <span className="switch-name">{x.name}</span>
-                      {x.description && (
-                        <span className="switch-description">
-                          {x.description}
-                        </span>
-                      )}
-                    </span>
-                    <Switch
-                      label={x.name}
-                      on={isOn(x.name)}
-                      onChange={() => toggle(x.name)}
-                    />
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
-        </>
+            </div>
+            {shown.length > 0 && (
+              <div className="advanced-part">
+                <div className="section-head">
+                  <span className="field-label" id="agent-tools">
+                    {t("agentTools")}
+                  </span>
+                  <span className="section-count">
+                    {onCount}/{shown.length}
+                  </span>
+                  <Switch
+                    label={t("allTools")}
+                    on={onCount === shown.length}
+                    onChange={toggleAll}
+                  />
+                </div>
+                <ul className="switch-list" aria-labelledby="agent-tools">
+                  {shown.map((x) => (
+                    <li key={x.name}>
+                      <span className="switch-text">
+                        <span className="switch-name">{x.name}</span>
+                        {x.description && (
+                          <span className="switch-description">
+                            {x.description}
+                          </span>
+                        )}
+                      </span>
+                      <Switch
+                        label={x.name}
+                        on={isOn(x.name)}
+                        onChange={() => toggle(x.name)}
+                      />
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        </section>
       )}
       {/* all at the right: delete, cancel, save; the primary last, where
           the eye ends, the delete farthest from it (04/12) */}
@@ -292,4 +374,10 @@ function pick(o: Obj, keys: string[]): Obj {
   const out: Obj = {};
   for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
   return out;
+}
+
+// tokensAbout is about how many tokens text weighs: 4 characters a token,
+// the common rule; each provider's own count differs by some 10-20%.
+export function tokensAbout(text: string): number {
+  return Math.ceil(text.length / 4);
 }

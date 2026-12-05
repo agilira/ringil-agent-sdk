@@ -21,6 +21,10 @@
   --muted: #6b6b6b;
   --line: #e5e5e5;
   --line-strong: #cfcfcf; /* a table head's line */
+  /* a field's edge: darker than the lines between things, what one fills
+     in stands out (05/12) */
+  --field-line: #c4c4c4;
+  --field-hover: #9a9a9a;
   --hover: #ececec;
   --selected: #e6e6e6;
   --strong: #1a1a1a;
@@ -87,6 +91,8 @@
   --muted: #a0a0a0;
   --line: #2e2e2e;
   --line-strong: #454545;
+  --field-line: #555555;
+  --field-hover: #707070;
   --hover: #262626;
   --selected: #2c2c2c;
   --strong: #ececec;
@@ -243,7 +249,7 @@ input,
 textarea,
 select {
   background: var(--bg);
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-line);
   border-radius: 8px;
   padding: 0.65rem 0.8rem;
   max-width: 100%;
@@ -251,6 +257,12 @@ select {
 input:not([type="checkbox"]),
 textarea {
   width: 100%;
+}
+/* every field darkens under the pointer, as the select (05/12) */
+input:hover:not(:focus-visible):not(:disabled),
+textarea:hover:not(:focus-visible):not(:disabled),
+select:hover:not(:focus-visible):not(:disabled) {
+  border-color: var(--field-hover);
 }
 textarea {
   resize: vertical;
@@ -2430,11 +2442,14 @@ select {
 }
 .item-card-info [role="tooltip"] {
   display: none;
+}
+.item-card-info [role="tooltip"],
+.tip-bubble {
   position: absolute;
   right: 0.5rem;
   bottom: calc(100% + 6px);
   z-index: 5;
-  max-width: min(320px, 90%);
+  max-width: 320px;
   padding: 0.5rem 0.65rem;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -2807,7 +2822,7 @@ button.cap:hover {
   border: 1.5px solid var(--muted);
   opacity: 0.5;
 }
-.provider-form-head {
+.title-head {
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -2819,7 +2834,7 @@ button.cap:hover {
   min-height: 32px;
   font-size: 0.9rem;
 }
-.provider-form-head h1 {
+.title-head h1 {
   margin: 0;
   flex: 1;
 }
@@ -3183,10 +3198,6 @@ button.cap:disabled {
   font-size: 15px;
   transition: border-color 150ms;
 }
-.agent-form input:hover:not(:focus-visible),
-.agent-form textarea:hover:not(:focus-visible) {
-  border-color: var(--line-strong);
-}
 .agent-form textarea {
   min-height: 200px;
 }
@@ -3225,14 +3236,14 @@ button.cap:disabled {
   min-height: 44px;
   justify-content: space-between;
   padding: 0 12px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-line);
   border-radius: 10px;
   background: var(--bg);
   color: var(--text);
   font-size: 15px;
 }
 .field-picker > button:hover:not(:disabled) {
-  border-color: var(--line-strong);
+  border-color: var(--field-hover);
   background: var(--bg);
 }
 .field-picker > button .ico {
@@ -3337,6 +3348,75 @@ button.cap:disabled {
     0 0 0 0.5px #0000000f;
 }
 
+/* an (i) and its bubble, at its right edge */
+.info-tip {
+  position: relative;
+  display: inline-flex;
+}
+.info-tip .tip-bubble {
+  right: 0;
+  bottom: calc(100% + 6px);
+  width: max-content;
+}
+.tip-bubble[hidden] {
+  display: none;
+}
+/* the instructions' weight, under them at the right */
+.token-count {
+  margin: 0;
+  justify-self: end;
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* a head's control at its far end (the instructions' import) */
+.section-head .head-end {
+  margin-left: auto;
+}
+/* Advanced: a line with its arrow, saying what is inside while closed */
+.advanced-toggle,
+.advanced-toggle:hover {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: left;
+}
+.advanced-toggle .ico {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.advanced-toggle[aria-expanded="true"] .ico {
+  transform: rotate(90deg);
+}
+.advanced-summary {
+  margin-left: auto;
+  font-size: 13px;
+  color: var(--muted);
+}
+.advanced-body[hidden] {
+  display: none;
+}
+.advanced-body {
+  display: grid;
+  gap: 28px;
+  padding-top: 8px;
+}
+.advanced-part {
+  display: grid;
+  gap: 20px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .advanced-toggle .ico {
+    transition: none;
+  }
+}
 /* The tools: a head with the count and the switch for all, then a list
    in a soft frame, a row each. */
 .section-head {

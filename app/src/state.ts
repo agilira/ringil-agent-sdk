@@ -170,6 +170,9 @@ export function crumbs(
     projects: "newProject",
     automations: "newAutomation",
     workflows: "newWorkflow",
+    // settings: the section's own choice of one to add
+    providers: "manageProviders",
+    webSearch: "manageSearchProviders",
   };
   const out: Crumb[] = [{ label: label(screen), to: [] }];
   if (item === newItem)

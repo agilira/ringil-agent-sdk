@@ -29,4 +29,15 @@ describe("breadcrumb", () => {
   it("in artifacts, the artifact", () => {
     expect(text("artifacts", ["a1"])).toBe("[artifacts]→list › artifacts:a1");
   });
+  it("in settings, the section's provider and its choice of one to add", () => {
+    expect(text("providers", ["anthropic"])).toBe(
+      "[providers]→list › providers:anthropic",
+    );
+    expect(text("providers", ["~new"])).toBe(
+      "[providers]→list › [manageProviders]",
+    );
+    expect(text("webSearch", ["~new"])).toBe(
+      "[webSearch]→list › [manageSearchProviders]",
+    );
+  });
 });

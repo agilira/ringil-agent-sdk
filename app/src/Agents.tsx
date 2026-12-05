@@ -3,7 +3,7 @@ import { api, enc, message } from "./api";
 import type { Profile, Provider } from "./types";
 import { modelNamed } from "./AgentPicker";
 import { useI18n } from "./i18n";
-import { useOpened, useConfirm, AddButton } from "./ui";
+import { useOpened, useConfirm, AddButton, BackButton } from "./ui";
 import { AgentForm } from "./AgentForm";
 import { agentTitle, agentID, newItem, type PathSetter } from "./state";
 import { BotIcon, InfoIcon, ProviderLogo } from "./icons";
@@ -72,7 +72,10 @@ export function Agents({
       <div className="agent-page">
         {confirmDialog}
         <div className="page-header">
-          <h1>{open.name ? agentTitle(open, t) : t("newAgent")}</h1>
+          <div className="title-head page-title">
+            <BackButton onClick={() => onPath([])} />
+            <h1>{open.name ? agentTitle(open, t) : t("newAgent")}</h1>
+          </div>
         </div>
         <AgentForm
           key={open.name || newItem}

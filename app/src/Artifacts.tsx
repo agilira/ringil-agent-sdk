@@ -17,7 +17,7 @@ import {
 import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
-import { Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
+import { BackButton, Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
@@ -226,7 +226,10 @@ export function ArtifactsPage({
     return (
       <>
         <div className="page-header">
-          <h1>{shown.title}</h1>
+          <div className="title-head page-title">
+            <BackButton onClick={() => onPath([])} />
+            <h1>{shown.title}</h1>
+          </div>
         </div>
         <div className="artifact-page">
           <ArtifactView

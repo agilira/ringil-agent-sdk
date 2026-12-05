@@ -317,9 +317,9 @@
   "inlineTooBig": "Images and PDFs together are at most 45 MB in a message.",
   "providers": "LLM providers",
   "providersHelp": "Drag to change the priority",
-  "webSearch": "Search Providers",
+  "webSearch": "Search providers",
   "searchProvidersHelp": "Drag to change the priority",
-  "manageSearchProviders": "Manage Search Providers",
+  "manageSearchProviders": "Manage search providers",
   "noSearchProviders": "No search provider: the agent does not search the web.",
   "noProviders": "No providers yet. Add one to start.",
   "manageProviders": "Manage LLM providers",
@@ -392,5 +392,14 @@
   "memoryOffHelp": "Remembers nothing from one chat to the next.",
   "tools": "Tools (one per line, empty for all)",
   "off": "Off",
-  "system": "System"
+  "system": "System",
+  "advanced": "Advanced",
+  "importInstructions": "Import from file",
+  "replaceInstructions": "Replace the instructions with the file's text?",
+  "replace": "Replace",
+  "instructionsTooBig": "The file is over 1 MB: instructions are text.",
+  "moreInfo": "More information",
+  "importInstructionsHelp": "Markdown or plain text (.md, .txt), up to 1 MB.",
+  "tokensApprox": "~{n} tokens",
+  "tokensApproxHelp": "An estimate, about 4 characters a token: each provider counts its own way."
 }

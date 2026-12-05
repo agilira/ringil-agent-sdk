@@ -348,6 +348,13 @@ export const DownloadIcon = (p: P) => (
     <path d="m7 10 5 5 5-5" />
   </Svg>
 );
+export const UploadIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3v12" />
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <path d="m17 8-5-5-5 5" />
+  </Svg>
+);
 export const MessageIcon = (p: P) => (
   <Svg {...p}>
     <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />

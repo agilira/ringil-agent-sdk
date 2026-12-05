@@ -8,7 +8,6 @@ import {
 import { createPortal } from "react-dom";
 import { api, enc, message } from "./api";
 import {
-  ChevronLeftIcon,
   CheckIcon,
   KeyOffIcon,
   RefreshIcon,
@@ -26,7 +25,7 @@ import type {
   ProviderModel,
   Verified,
 } from "./types";
-import { useConfirm, DeleteButton, Switch } from "./ui";
+import { BackButton, useConfirm, DeleteButton, Switch } from "./ui";
 import {
   allCaps,
   CapIcons,
@@ -934,21 +933,8 @@ export function Heading({
   slot?: HTMLElement | null;
   children: ReactNode;
 }) {
-  const head = <div className="provider-form-head">{children}</div>;
+  const head = <div className="title-head">{children}</div>;
   return slot ? createPortal(head, slot) : head;
-}
-
-// BackButton is the way back of a page inside a page: a word with its
-// arrow, apart from the title, as the way forward ("Manage … ›") is a
-// word with its arrow (03/12: the arrow alone read as the title's).
-export function BackButton({ onClick }: { onClick: () => void }) {
-  const { t } = useI18n();
-  return (
-    <button type="button" className="icon-text back-button" onClick={onClick}>
-      <ChevronLeftIcon size={16} />
-      {t("back")}
-    </button>
-  );
 }
 
 // paramExample shows what each part of an address looks like.

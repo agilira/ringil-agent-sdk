@@ -141,6 +141,10 @@ export function App() {
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  // settingsNames are an open settings section's names, for its breadcrumb.
+  const [settingsNames, setSettingsNames] = useState<Record<string, string>>(
+    {},
+  );
   // artifactTitles are the artifacts screen's titles, for its breadcrumb.
   const [artifactTitles, setArtifactTitles] = useState<Record<string, string>>(
     {},
@@ -416,6 +420,7 @@ export function App() {
               settingsTab={settingsTab}
               onSettingsTab={(k) => {
                 setSettingsTab(k);
+                setSettingsNames({}); // another section's names are not its
                 setSub([]);
                 setPhoneOpen(false);
               }}
@@ -441,36 +446,40 @@ export function App() {
             {/* the bar at the top: in a chat its title with its menu (and a
                 line under it), elsewhere the way back inside an item */}
             <header className={"topbar " + (open ? "bordered" : "")}>
-              {screen === "newChat"
-                ? open && (
-                    <ConversationMenu
-                      conversation={open}
-                      summary={
-                        <>
-                          <span className="topbar-title">
-                            {open.title || open.id}
-                          </span>
-                          <ChevronDownIcon size={12} />
-                        </>
-                      }
-                      onEdit={(c) => {
-                        setEditing(c);
-                        setEditTitle(c.title || "");
-                        setMoveProject(c.project || "");
-                      }}
-                      onDelete={setDeleting}
-                      onChanged={refresh}
-                      onError={setError}
-                    />
-                  )
-                : screen !== "settings" && (
-                    <Breadcrumb
-                      screen={screen}
-                      path={sub}
-                      onPath={onPath}
-                      named={(s, id) => itemNames[s as Screen]?.(id) ?? id}
-                    />
-                  )}
+              {screen === "newChat" ? (
+                open && (
+                  <ConversationMenu
+                    conversation={open}
+                    summary={
+                      <>
+                        <span className="topbar-title">
+                          {open.title || open.id}
+                        </span>
+                        <ChevronDownIcon size={12} />
+                      </>
+                    }
+                    onEdit={(c) => {
+                      setEditing(c);
+                      setEditTitle(c.title || "");
+                      setMoveProject(c.project || "");
+                    }}
+                    onDelete={setDeleting}
+                    onChanged={refresh}
+                    onError={setError}
+                  />
+                )
+              ) : (
+                <Breadcrumb
+                  screen={screen === "settings" ? settingsTab : screen}
+                  path={sub}
+                  onPath={onPath}
+                  named={(s, id) =>
+                    screen === "settings"
+                      ? (settingsNames[id] ?? id)
+                      : (itemNames[s as Screen]?.(id) ?? id)
+                  }
+                />
+              )}
               {/* at the right: what the person should know */}
               <div className="topbar-tools">
                 {screen === "newChat" && chatModel && (
@@ -618,6 +627,7 @@ export function App() {
                         notify("success", translate(l, "saved"));
                       }}
                       onRefresh={refresh}
+                      onNames={setSettingsNames}
                     />
                   ) : (
                     pages[screen]()

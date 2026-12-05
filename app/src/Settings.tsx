@@ -38,8 +38,11 @@ export function Settings({
   language,
   onLanguage,
   onRefresh,
+  onNames,
 }: {
   tab: SettingsTab;
+  // onNames gets a section's names people read, by id, for the breadcrumb
+  onNames?: (names: Record<string, string>) => void;
   // path is what is open in the section (a provider), onPath opens another
   path: string[];
   onPath: PathSetter;
@@ -195,9 +198,19 @@ export function Settings({
             </div>
           </div>
         ) : tab === "providers" ? (
-          <Providers path={path} onPath={onPath} heading={heading} />
+          <Providers
+            path={path}
+            onPath={onPath}
+            heading={heading}
+            onNames={onNames}
+          />
         ) : tab === "webSearch" ? (
-          <SearchProviders path={path} onPath={onPath} heading={heading} />
+          <SearchProviders
+            path={path}
+            onPath={onPath}
+            heading={heading}
+            onNames={onNames}
+          />
         ) : tab === "limits" ? (
           <form
             className="surface stack"

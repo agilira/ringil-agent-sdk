@@ -23,3 +23,13 @@ describe("agent names", () => {
     expect(agentTitle({ name: "writer" }, t)).toBe("writer");
   });
 });
+
+describe("instructions' weight", () => {
+  it("is about 4 characters a token, rounded up", async () => {
+    const { tokensAbout } = await import("../src/AgentForm");
+    expect(tokensAbout("")).toBe(0);
+    expect(tokensAbout("abcd")).toBe(1);
+    expect(tokensAbout("abcde")).toBe(2);
+    expect(tokensAbout("x".repeat(4000))).toBe(1000);
+  });
+});
