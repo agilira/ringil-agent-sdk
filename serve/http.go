@@ -91,6 +91,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/runs/{id}/approvals/{approval}", s.decide)
 	mux.HandleFunc("DELETE /v1/runs/{id}", s.forget)
 	mux.HandleFunc("GET /v1/conversations", s.listConversations)
+	mux.HandleFunc("GET /v1/conversations/{id}", s.oneConversation)
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", s.history)
 	mux.HandleFunc("GET /v1/conversations/{id}/messages/{index}/attachments/{n}", s.attachment)
 	mux.HandleFunc("POST /v1/conversations/{id}/messages/{index}/attachments/{n}/open", s.openSent)

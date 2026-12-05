@@ -115,6 +115,12 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       ).toBeVisible();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     }
+    // every chat, the sidebar's View all (a few chats here: its address)
+    await page.goto("/chats");
+    await expect(
+      page.getByRole("heading", { name: "Chats", exact: true }),
+    ).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
     for (const tab of [
       "LLM providers",

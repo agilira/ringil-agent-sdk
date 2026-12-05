@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -604,16 +605,82 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	if p, ok := r.URL.Query()["project"]; ok { // ?project= : those of none
-		kept := list[:0]
-		for _, c := range list {
-			if c.Project == p[0] {
-				kept = append(kept, c)
-			}
+	q := r.URL.Query()
+	if p, ok := q["project"]; ok { // ?project= : those of none
+		list = keep(list, func(c ConversationInfo) bool { return c.Project == p[0] })
+	}
+	if v := q.Get("pinned"); v != "" { // the sidebar: the pinned, then the latest others
+		pinned := v == "true"
+		list = keep(list, func(c ConversationInfo) bool { return c.Pinned == pinned })
+	}
+	if words := strings.ToLower(strings.TrimSpace(q.Get("q"))); words != "" {
+		list = keep(list, func(c ConversationInfo) bool {
+			return strings.Contains(strings.ToLower(cmp.Or(c.Title, c.ID)), words)
+		})
+	}
+	offset, limit, err := listPage(q)
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
+	// the count before the page: the app's pages are numbered from it
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(list)))
+	if offset > 0 || limit > 0 {
+		start := min(offset, len(list))
+		end := len(list)
+		if limit > 0 {
+			end = start + min(limit, len(list)-start) // offset+limit could overflow
 		}
-		list = kept
+		list = list[start:end]
 	}
 	respond(w, http.StatusOK, list)
+}
+
+// oneConversation is a conversation's line of the list, without the list:
+// the app's open chat when it is not among the latest.
+func (s *Server) oneConversation(w http.ResponseWriter, r *http.Request) {
+	list, err := s.Conversations(r.Context())
+	if err != nil {
+		failure(w, status(err), err)
+		return
+	}
+	id := r.PathValue("id")
+	for _, c := range list {
+		if c.ID == id {
+			respond(w, http.StatusOK, c)
+			return
+		}
+	}
+	failure(w, http.StatusNotFound, fail(ErrNotFound, "no conversation "+id))
+}
+
+// maxListPage bounds a page of the list.
+const maxListPage = 200
+
+// listPage is ?offset= and ?limit=: limit 0 is the whole list.
+func listPage(q url.Values) (offset, limit int, err error) {
+	if v := q.Get("offset"); v != "" {
+		if offset, err = strconv.Atoi(v); err != nil || offset < 0 {
+			return 0, 0, fail(ErrInput, "offset is a number of conversations, from 0")
+		}
+	}
+	if v := q.Get("limit"); v != "" {
+		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > maxListPage {
+			return 0, 0, fail(ErrInput, "limit is a number of conversations, from 1 to 200")
+		}
+	}
+	return offset, limit, nil
+}
+
+// keep is the conversations of list that ok keeps, in its order.
+func keep(list []ConversationInfo, ok func(ConversationInfo) bool) []ConversationInfo {
+	kept := list[:0]
+	for _, c := range list {
+		if ok(c) {
+			kept = append(kept, c)
+		}
+	}
+	return kept
 }
 
 func (s *Server) history(w http.ResponseWriter, r *http.Request) {

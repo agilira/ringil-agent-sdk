@@ -75,8 +75,9 @@ export function agentID(title: string, taken: string[]) {
 // browser's back and forward keep it, at every depth: /, /chat/<id>,
 // /settings/<section>, /<screen>/<what is open in it>... A segment that is
 // not an item starts with ~ (~new, ~run): no name of an item holds it.
-// A page is one of the screens, the chat, or the settings.
-export type Page = Screen | "newChat" | "settings";
+// A page is one of the screens, the chat, the settings, or every chat
+// (the sidebar's View all: no entry of its own).
+export type Page = Screen | "newChat" | "settings" | "chats";
 export interface Route<Tab extends string = string> {
   screen: Page;
   tab?: Tab;
@@ -111,6 +112,7 @@ export function routePath(r: Route) {
     ].join("/");
   if (r.screen === "newChat")
     return r.conversation ? "/chat/" + encodeURIComponent(r.conversation) : "/";
+  if (r.screen === "chats") return "/chats";
   return ["", r.screen, ...(r.sub ?? []).map(encodeURIComponent)].join("/");
 }
 // parseRoute reads a path; anything it does not know is the new chat, an
@@ -135,6 +137,7 @@ export function parseRoute<Tab extends string>(
   }
   if (first === "chat" && second)
     return { screen: "newChat", conversation: second };
+  if (first === "chats") return { screen: "chats" };
   if (isScreen(first))
     return parts.length > 1
       ? { screen: first, sub: parts.slice(1) }

@@ -502,11 +502,31 @@ export const Markdown = memo(function Markdown({
           ),
         }}
       >
-        {text}
+        {sources === undefined ? text : squareCites(text)}
       </ReactMarkdown>
     </div>
   );
 });
+
+// squareCites: a source named in lenticular brackets, as some models
+// write it ("【The Rundown AI】(https://…)", 05/12), is a Markdown link
+// ("[The Rundown AI](https://…)"): its chip, without the brackets left
+// beside it. Only before an address: 【注意】 in a text stays as written.
+// Code is not text: untouched.
+export function squareCites(text: string) {
+  if (!text.includes("【")) return text;
+  return text
+    .split(/((?:```|~~~)[\s\S]*?(?:```|~~~|$)|(`+)[\s\S]*?\2)/)
+    .map((part, i) =>
+      // split's groups: the code (i % 3 == 1), then its ticks, already in it
+      i % 3 === 1
+        ? part
+        : i % 3 === 2
+          ? ""
+          : part.replace(/【([^【】[\]\n]{1,80})】(?=\()/g, "[$1]"),
+    )
+    .join("");
+}
 // colorWords finds what may be colours in a text: hex (#E0A458) and
 // colour functions (rgb(…), hsl(…), oklch(…) and the like).
 const colorWords =

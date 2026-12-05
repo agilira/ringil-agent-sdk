@@ -417,10 +417,9 @@ export function Chat({
             !e.parent &&
             snapshot.conversation
           )
-            api<Conversation[]>("/v1/conversations")
-              .then((all) => {
+            api<Conversation>(`/v1/conversations/${enc(snapshot.conversation)}`)
+              .then((c) => {
                 if (controller.signal.aborted) return;
-                const c = all?.find((x) => x.id === snapshot.conversation);
                 if (c) setMode(c.mode || lastSaid.mode?.host || hostMode);
                 onRefresh();
               })

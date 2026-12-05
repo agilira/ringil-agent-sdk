@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, enc, message } from "./api";
-import type { Conversation } from "./types";
+import type { Conversation, Project } from "./types";
+import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { useI18n } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { screens, type Page, type Screen } from "./state";
@@ -101,67 +101,9 @@ export function useCloseMenus() {
     return () => document.removeEventListener("click", close);
   }, []);
 }
-// ConversationMenu is a conversation's menu (rename or move, pin, delete),
-// the same in the sidebar's row and in the bar above the chat: only what
-// opens it changes.
-export function ConversationMenu({
-  conversation,
-  summary,
-  label,
-  onEdit,
-  onDelete,
-  onChanged,
-  onError,
-}: {
-  conversation: Conversation;
-  summary: ReactNode;
-  // label names a summary without words (an icon); one with words is
-  // named by them.
-  label?: string;
-  onEdit: (c: Conversation) => void;
-  onDelete: (id: string) => void;
-  onChanged: () => void;
-  onError: (why: string) => void;
-}) {
-  const { t } = useI18n();
-  const c = conversation;
-  return (
-    <details
-      className="conversation-menu"
-      onClick={(e) => {
-        // a choice made closes the menu
-        if ((e.target as Element).closest(".menu button"))
-          e.currentTarget.open = false;
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape") return;
-        e.currentTarget.open = false;
-        e.currentTarget.querySelector("summary")?.focus();
-      }}
-    >
-      <summary aria-label={label} title={label}>
-        {summary}
-      </summary>
-      <div className="menu">
-        <button onClick={() => onEdit(c)}>
-          {t("rename")} / {t("moveProject")}
-        </button>
-        <button
-          onClick={() =>
-            api(`/v1/conversations/${enc(c.id)}`, "PATCH", {
-              pinned: !c.pinned,
-            })
-              .then(onChanged)
-              .catch((e) => onError(message(e)))
-          }
-        >
-          {t(c.pinned ? "unpin" : "pin")}
-        </button>
-        <button onClick={() => onDelete(c.id)}>{t("delete")}</button>
-      </div>
-    </details>
-  );
-}
+// latest: the chats the sidebar shows besides the pinned
+export const latest = 15;
+
 // Sidebar is the app's own (a new chat, the screens, the recent
 // conversations with their menu, Settings at the foot) or, in Settings, its
 // sections with Back. It is not there at all when closed.
@@ -175,7 +117,9 @@ export function Sidebar({
   conversations,
   conversation,
   onOpenChat,
-  onEdit,
+  more,
+  onAll,
+  projects,
   onDelete,
   onChanged,
   onError,
@@ -190,7 +134,11 @@ export function Sidebar({
   conversations: Conversation[];
   conversation: string;
   onOpenChat: (id?: string, project?: string) => void;
-  onEdit: (c: Conversation) => void;
+  // more: chats beyond these, that onAll opens
+  more: boolean;
+  onAll: () => void;
+  // projects: where a conversation can move
+  projects: Project[];
   onDelete: (id: string) => void;
   onChanged: () => void;
   onError: (why: string) => void;
@@ -198,6 +146,8 @@ export function Sidebar({
   themePill: ReactNode;
 }) {
   const { t } = useI18n();
+  // renaming: the conversation whose title is a field in its row
+  const [renaming, setRenaming] = useState("");
   const [recents, setRecents] = useState(true);
   // An icon for each screen and each settings section: one missing does
   // not compile.
@@ -282,31 +232,61 @@ export function Sidebar({
           conversations.map((c) => (
             <div
               key={c.id}
+              data-conversation={c.id}
               className={"conversation-row " + (inChat(c.id) ? "selected" : "")}
             >
-              <button
-                title={c.title || c.id}
-                aria-current={inChat(c.id) ? "page" : undefined}
-                onClick={() => onOpenChat(c.id, c.project)}
-              >
-                <span className="row-title">{c.title || c.id}</span>
-                {c.pinned && (
-                  <span className="pin">
-                    <PinIcon size={14} />
-                  </span>
-                )}
-              </button>
+              {renaming === c.id ? (
+                <TitleEdit
+                  conversation={c}
+                  onDone={(changed) => {
+                    setRenaming("");
+                    if (changed) onChanged();
+                    // back to the row, as the menu's choices do
+                    requestAnimationFrame(() =>
+                      document
+                        .querySelector<HTMLElement>(
+                          `[data-conversation="${CSS.escape(c.id)}"] > button`,
+                        )
+                        ?.focus(),
+                    );
+                  }}
+                  onError={onError}
+                />
+              ) : (
+                <button
+                  title={c.title || c.id}
+                  aria-current={inChat(c.id) ? "page" : undefined}
+                  onClick={() => onOpenChat(c.id, c.project)}
+                >
+                  <span className="row-title">{c.title || c.id}</span>
+                  {c.pinned && (
+                    <span className="pin">
+                      <PinIcon size={14} />
+                    </span>
+                  )}
+                </button>
+              )}
               <ConversationMenu
                 conversation={c}
+                projects={projects}
                 label={t("conversationMenu")}
                 summary={<MoreIcon size={16} />}
-                onEdit={onEdit}
+                onRename={() => setRenaming(c.id)}
                 onDelete={onDelete}
                 onChanged={onChanged}
                 onError={onError}
               />
             </div>
           ))}
+        {recents && more && (
+          <button
+            className={"view-all " + (screen === "chats" ? "selected" : "")}
+            aria-current={screen === "chats" ? "page" : undefined}
+            onClick={onAll}
+          >
+            {t("viewAll")}
+          </button>
+        )}
       </div>
       <footer>
         <NavItem

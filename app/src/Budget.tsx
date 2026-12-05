@@ -108,7 +108,7 @@ export function Budget({
         </div>
       </form>
       <section className="surface stack">
-        <h3>{t("modelPrices")}</h3>
+        <h2 className="section-title">{t("modelPrices")}</h2>
         <ol className="folder-list price-list">
           {data.models.map((m) => (
             <PriceRow

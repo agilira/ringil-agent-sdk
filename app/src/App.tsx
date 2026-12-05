@@ -5,7 +5,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { api, enc, message, settingsSaved } from "./api";
+import { api, enc, message, response, settingsSaved } from "./api";
 import type { Conversation, Profile, Project, Message, Run } from "./types";
 import { I18n, translate, type Language, type Key } from "./i18n";
 import { Chat } from "./Chat";
@@ -16,13 +16,10 @@ import { Breadcrumb } from "./Breadcrumb";
 import { ThemePill, Bell, SearchGlobe } from "./TopTools";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
-import {
-  Sidebar,
-  FrameControls,
-  ConversationMenu,
-  useCloseMenus,
-} from "./Sidebar";
+import { Sidebar, FrameControls, useCloseMenus, latest } from "./Sidebar";
 import { ChevronDownIcon } from "./icons";
+import { ConversationMenu, TitleEdit } from "./ConversationMenu";
+import { Chats } from "./Chats";
 import {
   parseRoute,
   routePath,
@@ -38,7 +35,6 @@ import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { Confirm } from "./ui";
-import { SelectField } from "./AgentPicker";
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -138,7 +134,16 @@ export function App() {
     run: Run;
   }>();
   const [chatProject, setChatProject] = useState("");
+  // conversations are the sidebar's: the pinned, then the latest others
+  // (never the whole list: thousands would slow every load); more, when
+  // there are others under View all
   const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [more, setMore] = useState(false);
+  // shown is the open chat's line when it is not among them
+  const [shown, setShown] = useState<Conversation>();
+  const current =
+    conversations.find((c) => c.id === conversation) ??
+    (shown?.id === conversation ? shown : undefined);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   // settingsNames are an open settings section's names, for its breadcrumb.
@@ -155,18 +160,24 @@ export function App() {
   // errors are notifications: they go by themselves and stay in the bell
   const setError = (text: string) => notify("error", text);
   const [deleting, setDeleting] = useState("");
-  const [editing, setEditing] = useState<Conversation | null>(null);
-  const [editTitle, setEditTitle] = useState("");
-  const [moveProject, setMoveProject] = useState("");
+  // renaming: the chat's title is a field in the bar above it
+  const [renaming, setRenaming] = useState(false);
   function refresh() {
     Promise.all([
-      api<Conversation[]>("/v1/conversations"),
+      api<Conversation[]>("/v1/conversations?pinned=true"),
+      response(`/v1/conversations?pinned=false&limit=${latest}`).then(
+        async (r) => ({
+          list: ((await r.json()) ?? []) as Conversation[],
+          total: Number(r.headers.get("X-Total-Count") ?? 0),
+        }),
+      ),
       api<Profile[]>("/v1/profiles"),
       api<Project[]>("/v1/projects"),
     ])
-      .then(([c, p, j]) => {
+      .then(([pinned, others, p, j]) => {
         setError("");
-        setConversations(c ?? []);
+        setConversations([...(pinned ?? []), ...others.list]);
+        setMore(others.total > others.list.length);
         // The main agent first, then the others as the server lists them.
         setProfiles(
           [...(p ?? [])].sort(
@@ -232,9 +243,7 @@ export function App() {
     const set = (name?: string) =>
       (document.title = name ? `${name} · Ringil` : "Ringil");
     if (screen === "newChat") {
-      set(
-        conversations.find((c) => c.id === conversation)?.title || t("newChat"),
-      );
+      set(current?.title || t("newChat"));
       return;
     }
     const main = document.querySelector("main");
@@ -249,7 +258,7 @@ export function App() {
         characterData: true,
       });
     return () => watch.disconnect();
-  }, [routeKey, conversations, language]);
+  }, [routeKey, current?.title, language]);
   // Not when the focus is already in the page: a change made there (a
   // project's tab by arrows, a card opening its form) keeps it.
   const lastRoute = useRef(routeKey);
@@ -289,12 +298,32 @@ export function App() {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, []);
-  // A conversation opened from the address takes its project from the list.
+  // Keep the open chat's project in sync with the server's line
+  // (opened from the address, moved to a project, or removed from one).
   useEffect(() => {
-    if (!conversation || chatProject) return;
-    const c = conversations.find((c) => c.id === conversation);
-    if (c?.project) setChatProject(c.project);
-  }, [conversations, conversation, chatProject]);
+    if (!conversation || !current) return;
+    const next = current.project ?? "";
+    if (next !== chatProject) setChatProject(next);
+  }, [current, conversation, chatProject]);
+  // The open chat when it is older than the sidebar's: read on its own,
+  // again after each refresh (a rename, a move). Not there yet (a new
+  // chat before its first answer): none.
+  useEffect(() => {
+    if (!conversation || conversations.some((c) => c.id === conversation))
+      return;
+    const stop = new AbortController();
+    api<Conversation>(
+      `/v1/conversations/${enc(conversation)}`,
+      "GET",
+      undefined,
+      stop.signal,
+    )
+      .then(setShown)
+      .catch(() => {
+        if (!stop.signal.aborted) setShown(undefined);
+      });
+    return () => stop.abort();
+  }, [conversation, conversations]);
   // every setting saved says so, once, from here (api.ts settingsSaved)
   useEffect(() => {
     const said = (e: Event) =>
@@ -353,9 +382,8 @@ export function App() {
       <ArtifactsPage
         path={sub}
         onPath={onPath}
-        onChat={(id) =>
-          openChat(id, conversations.find((c) => c.id === id)?.project)
-        }
+        // its project comes with the chat's line, once read
+        onChat={(id) => openChat(id)}
         onList={(list) =>
           setArtifactTitles(
             Object.fromEntries(list.map((a) => [a.id, a.title])),
@@ -375,10 +403,9 @@ export function App() {
   };
   // open is the conversation shown in the chat, if any: its title and menu
   // go in the bar at the top.
-  const open =
-    screen === "newChat"
-      ? conversations.find((c) => c.id === conversation)
-      : undefined;
+  const open = screen === "newChat" ? current : undefined;
+  // a title being renamed is that chat's: another one opens as it is
+  useEffect(() => setRenaming(false), [open?.id]);
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -432,11 +459,9 @@ export function App() {
               conversations={conversations}
               conversation={conversation}
               onOpenChat={openChat}
-              onEdit={(c) => {
-                setEditing(c);
-                setEditTitle(c.title || "");
-                setMoveProject(c.project || "");
-              }}
+              more={more}
+              onAll={() => go("chats")}
+              projects={projects}
               onDelete={setDeleting}
               onChanged={refresh}
               onError={setError}
@@ -447,9 +472,31 @@ export function App() {
                 line under it), elsewhere the way back inside an item */}
             <header className={"topbar " + (open ? "bordered" : "")}>
               {screen === "newChat" ? (
-                open && (
+                open &&
+                (renaming ? (
+                  <TitleEdit
+                    // another chat is another title (back while editing)
+                    key={open.id}
+                    conversation={open}
+                    className="topbar-title-edit"
+                    onDone={(changed) => {
+                      setRenaming(false);
+                      if (changed) refresh();
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLElement>(
+                            ".topbar .conversation-menu summary",
+                          )
+                          ?.focus(),
+                      );
+                    }}
+                    onError={setError}
+                  />
+                ) : (
                   <ConversationMenu
                     conversation={open}
+                    projects={projects}
+                    at="chevron"
                     summary={
                       <>
                         <span className="topbar-title">
@@ -458,16 +505,12 @@ export function App() {
                         <ChevronDownIcon size={12} />
                       </>
                     }
-                    onEdit={(c) => {
-                      setEditing(c);
-                      setEditTitle(c.title || "");
-                      setMoveProject(c.project || "");
-                    }}
+                    onRename={() => setRenaming(true)}
                     onDelete={setDeleting}
                     onChanged={refresh}
                     onError={setError}
                   />
-                )
+                ))
               ) : (
                 <Breadcrumb
                   screen={screen === "settings" ? settingsTab : screen}
@@ -524,53 +567,6 @@ export function App() {
                   }
                 />
               )}{" "}
-              {editing && (
-                <form
-                  className="surface edit-conversation"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    api(`/v1/conversations/${enc(editing.id)}`, "PATCH", {
-                      title: editTitle,
-                      project: moveProject,
-                    })
-                      .then(() => {
-                        setEditing(null);
-                        refresh();
-                      })
-                      .catch((e) => setError(message(e)));
-                  }}
-                >
-                  <label>
-                    {t("title")}
-                    <input
-                      autoFocus
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                    />
-                  </label>
-                  <div className="select-label">
-                    {t("moveProject")}
-                    <SelectField
-                      name={t("moveProject")}
-                      value={moveProject}
-                      options={[
-                        { value: "", title: t("noProject") },
-                        ...projects.map((p) => ({
-                          value: p.id,
-                          title: p.name,
-                        })),
-                      ]}
-                      onChange={setMoveProject}
-                    />
-                  </div>
-                  <div className="actions">
-                    <button className="primary">{t("save")}</button>
-                    <button type="button" onClick={() => setEditing(null)}>
-                      {t("cancel")}
-                    </button>
-                  </div>
-                </form>
-              )}
               {screen === "newChat" ? (
                 <Chat
                   key={chatKey}
@@ -582,17 +578,13 @@ export function App() {
                       ? initialMessage.message
                       : undefined
                   }
-                  profileOf={
-                    conversations.find((c) => c.id === conversation)?.profile
-                  }
+                  profileOf={current?.profile}
                   modeOf={
                     // "" a listed one without its own; undefined not listed yet
                     open ? (open.mode ?? "") : undefined
                   }
                   modelOf={open ? (open.model ?? "") : undefined}
-                  title={
-                    conversations.find((c) => c.id === conversation)?.title
-                  }
+                  title={current?.title}
                   initialRun={
                     initialMessage?.id === conversation
                       ? initialMessage.run
@@ -619,7 +611,20 @@ export function App() {
                 />
               ) : (
                 <div className="page">
-                  {screen === "settings" ? (
+                  {screen === "chats" ? (
+                    <Chats
+                      version={conversations}
+                      projects={projects}
+                      onOpen={(c) => {
+                        // its line already read: no wait for it in the chat
+                        setShown(c);
+                        openChat(c.id, c.project);
+                      }}
+                      onDelete={setDeleting}
+                      onChanged={refresh}
+                      onError={setError}
+                    />
+                  ) : screen === "settings" ? (
                     <Settings
                       tab={settingsTab}
                       path={sub}

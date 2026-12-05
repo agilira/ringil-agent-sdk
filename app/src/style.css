@@ -331,6 +331,11 @@ h2 {
 h3 {
   font-size: 1rem;
 }
+/* a section's title on a page: the level after the page's h1, the size
+   of an h3 (heading order, 05/12) */
+.section-title {
+  font-size: 1rem;
+}
 p {
   line-height: 1.65;
 }
@@ -515,11 +520,78 @@ summary {
 .conversation-row > button:active {
   background: transparent;
 }
+/* a long title fades out, as Claude's and ChatGPT's do: three dots would
+   read as the menu's button beside it. The title fills its row, so a
+   short one ends before the fade. */
 .row-title {
+  flex: 1;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+}
+/* View all, under the latest: a quiet row, as Recents' title */
+.view-all {
+  border: 0;
+  background: transparent;
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--nav-muted);
+}
+.view-all.selected,
+.view-all:hover {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
+/* every chat: a search, rows with the date at the right, numbered pages */
+.chats-search {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.chats-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 2px;
+}
+.chats-row {
+  height: 44px;
+}
+.chats-row > button {
+  height: 44px;
+  gap: 16px;
+}
+.chats-date {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+}
+.pages {
+  display: flex;
+  justify-content: center;
+  gap: 4px;
+  margin-top: 16px;
+}
+.pages button {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 8px;
+  border: 0;
+  background: transparent;
+  font-weight: 400;
+}
+.pages button[aria-current="page"] {
+  background: var(--nav-selected);
+  font-weight: 600;
+}
+.pages-gap {
+  align-self: center;
+  color: var(--muted);
 }
 .conversation-row .pin {
   color: var(--nav-muted);
@@ -599,9 +671,62 @@ summary {
   border: 0;
   justify-content: flex-start;
   justify-self: stretch;
+  gap: 8px;
   font-weight: 400;
   border-radius: 6px;
   background: transparent;
+}
+.menu button .ico {
+  flex: none;
+  color: var(--muted);
+}
+/* a menu's red: its delete, the icon too */
+.menu button.danger,
+.menu button.danger .ico {
+  color: var(--danger);
+}
+/* an item that opens a menu beside it: its arrow at the end */
+.menu-sub {
+  position: relative;
+  display: grid;
+}
+.menu-sub > button > .ico:last-child {
+  margin-left: auto;
+}
+/* placed by the window (ProjectChoice), over whatever scrolls */
+.menu.submenu {
+  position: fixed;
+  right: auto;
+  width: 240px;
+  gap: 2px;
+  z-index: 20;
+}
+.submenu input {
+  margin: 2px 2px 4px;
+}
+.menu-list {
+  display: grid;
+  max-height: 240px;
+  overflow: auto;
+}
+.menu-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.menu-note {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* a title made a field where it shows: the row's, the bar's */
+.title-edit {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 2px 6px;
 }
 .main {
   min-width: 0;
@@ -678,9 +803,17 @@ summary {
 .backdrop {
   display: none;
 }
-.topbar .menu {
+/* the title's menu opens from its chevron, to the left when no room */
+.topbar .conversation-menu.at-chevron > .menu {
+  left: auto;
+  right: 0;
+}
+.topbar .conversation-menu.at-chevron.flip > .menu {
   right: auto;
   left: 0;
+}
+.topbar-title-edit {
+  max-width: 480px;
 }
 .chat-layout {
   height: 100%;
@@ -2406,9 +2539,6 @@ form.stack,
 .danger {
   color: var(--danger);
 }
-.edit-conversation {
-  margin: 1rem;
-}
 .sr-only {
   position: absolute;
   width: 1px;
@@ -3938,7 +4068,10 @@ button.cap:disabled {
   justify-self: stretch; /* the whole column is the target, not its word */
   display: grid;
   grid-template-rows: 180px auto;
-  grid-template-columns: minmax(0, 1fr); /* the column whole, not the content's */
+  grid-template-columns: minmax(
+    0,
+    1fr
+  ); /* the column whole, not the content's */
   gap: 6px;
   min-width: 0;
   padding: 0;

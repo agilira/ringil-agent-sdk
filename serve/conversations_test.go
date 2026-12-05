@@ -553,3 +553,69 @@ func TestRecalledGoesToTheApp(t *testing.T) {
 		t.Fatalf("event %+v", w)
 	}
 }
+
+// trips is a store of three chats, chat-3 the latest.
+func trips(t *testing.T) *api {
+	t.Helper()
+	a := storedAPI(t, fake.Reply("a"), fake.Reply("b"), fake.Reply("c"))
+	a.ran("chat-1", "Plan the trip")
+	a.ran("chat-2", "Budget for the trip")
+	a.ran("chat-3", "Reset a password")
+	return a
+}
+
+// listed is the list at path: X-Total-Count and the ids, in order.
+func (a *api) listed(path string) (string, string) {
+	a.t.Helper()
+	resp := a.raw("GET", path, "Authorization", "Bearer "+token)
+	var list []ConversationInfo
+	_ = json.NewDecoder(resp.Body).Decode(&list)
+	_ = resp.Body.Close()
+	ids := make([]string, len(list))
+	for i, c := range list {
+		ids[i] = c.ID
+	}
+	return resp.Header.Get("X-Total-Count"), strings.Join(ids, ",")
+}
+
+// The list is searched by title, case ignored, and read in pages; the
+// count before the page is in X-Total-Count.
+func TestConversationsSearchedAndPaged(t *testing.T) {
+	a := trips(t)
+	for path, want := range map[string]string{
+		"?q=TRIP":                             "2 chat-2,chat-1",
+		"?offset=1&limit=1":                   "3 chat-2",
+		"?offset=1":                           "3 chat-2,chat-1",
+		"?offset=9&limit=5":                   "3 ",
+		"?offset=9223372036854775807&limit=1": "3 ", // offset+limit would overflow
+	} {
+		if total, ids := a.listed("/v1/conversations" + path); total+" "+ids != want {
+			t.Fatalf("%s: %s %s, want %s", path, total, ids, want)
+		}
+	}
+	for _, bad := range []string{"limit=0", "limit=201", "offset=-1", "limit=x"} {
+		if code, _ := a.do("GET", "/v1/conversations?"+bad, ""); code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+}
+
+// The sidebar's reads: the pinned, the latest others, and one chat alone.
+func TestConversationsPinnedAndOne(t *testing.T) {
+	a := trips(t)
+	if code, out := a.do("PATCH", "/v1/conversations/chat-1", `{"pinned":true}`); code != http.StatusNoContent {
+		t.Fatalf("pin %d %s", code, out)
+	}
+	if _, ids := a.listed("/v1/conversations?pinned=false&limit=1"); ids != "chat-3" {
+		t.Fatalf("the latest unpinned: %s", ids)
+	}
+	if _, ids := a.listed("/v1/conversations?pinned=true"); ids != "chat-1" {
+		t.Fatalf("the pinned: %s", ids)
+	}
+	var one ConversationInfo
+	a.json("GET", "/v1/conversations/chat-2", http.StatusOK, &one)
+	if one.Title != "Budget for the trip" {
+		t.Fatalf("one %+v", one)
+	}
+	a.json("GET", "/v1/conversations/nope", http.StatusNotFound, nil)
+}

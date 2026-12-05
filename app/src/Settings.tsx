@@ -198,7 +198,7 @@ export function Settings({
             {/* out of the way, there when wanted: a browser reached from
               another computer (Docker, a server) ends its session here */}
             <section className="surface stack">
-              <h3>{t("session")}</h3>
+              <h2 className="section-title">{t("session")}</h2>
               <div className="setting-row">
                 <p className="muted">{t("signOutHelp")}</p>
                 <button
