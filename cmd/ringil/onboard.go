@@ -155,7 +155,9 @@ func (c *cli) prompter() orpheus.Prompter {
 		if f, ok := c.in.(*os.File); ok {
 			fd = int(f.Fd()) // #nosec G115 -- a file descriptor
 		}
-		c.asker = orpheus.NewPrompterFrom(c.in, c.errOut, fd)
+		// its questions under outMu, as the notes: a settings reload
+		// prints while one waits for its answer
+		c.asker = orpheus.NewPrompterFrom(c.in, errLines{c}, fd)
 	}
 	return c.asker
 }
