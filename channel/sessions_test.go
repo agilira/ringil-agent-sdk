@@ -11,23 +11,37 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
+// testClock is a bridge's clock in a test: the test moves it while the
+// bridge's goroutines read it (a reply's stamp), so it is atomic.
+type testClock struct{ ns atomic.Int64 }
+
+// newClock sets b's clock at start.
+func newClock(b *Bridge, start time.Time) *testClock {
+	c := &testClock{}
+	c.ns.Store(start.UnixNano())
+	b.now = func() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
+	return c
+}
+
+func (c *testClock) add(d time.Duration) { c.ns.Add(int64(d)) }
+
 // sessionRig is a bridge with a sessions file and a clock of its own.
-func sessionRig(t *testing.T, r *rig, file string, idle time.Duration) (*Bridge, *time.Time) {
+func sessionRig(t *testing.T, r *rig, file string, idle time.Duration) (*Bridge, *testClock) {
 	t.Helper()
 	b, err := NewBridge(Config{Ephemeral: true, Channel: r.app, Server: r.srv, Owners: []string{me}, Sessions: file, IdleReset: idle})
 	if err != nil {
 		t.Fatal(err)
 	}
-	clock := time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC)
-	b.now = func() time.Time { return clock }
+	clock := newClock(b, time.Date(2026, 11, 19, 9, 0, 0, 0, time.UTC))
 	t.Cleanup(b.wg.Wait)
-	return b, &clock
+	return b, clock
 }
 
 func (r *rig) turn(t *testing.T, b *Bridge, text string) string {
@@ -71,12 +85,12 @@ func TestSilenceStartsANewConversation(t *testing.T) {
 	r := newRig(t, true, fake.Reply("one"), fake.Reply("two"), fake.Reply("three"))
 	b, clock := sessionRig(t, r, "", 0)
 	r.turn(t, b, "first")
-	*clock = clock.Add(23 * time.Hour)
+	clock.add(23 * time.Hour)
 	r.turn(t, b, "second")
 	if r.seen() != 2 {
 		t.Fatalf("23 hours later: saw %d", r.seen())
 	}
-	*clock = clock.Add(25 * time.Hour)
+	clock.add(25 * time.Hour)
 	if got := r.turn(t, b, "third"); !strings.Contains(got, "new conversation") {
 		t.Fatalf("not told: %q", got)
 	}
@@ -90,7 +104,7 @@ func TestSilenceResetCanBeTurnedOff(t *testing.T) {
 	r := newRig(t, true, fake.Reply("one"), fake.Reply("two"))
 	b, clock := sessionRig(t, r, "", -1)
 	r.turn(t, b, "first")
-	*clock = clock.Add(1000 * time.Hour)
+	clock.add(1000 * time.Hour)
 	r.turn(t, b, "second")
 	if r.seen() != 2 {
 		t.Fatalf("saw %d", r.seen())
@@ -126,11 +140,11 @@ func TestSilenceCountsFromTheLastExchange(t *testing.T) {
 	defer cancel()
 	b.handle(ctx, Message{Chat: room, From: me, Text: "clean up"})
 	q := r.app.next(t)
-	*clock = clock.Add(50 * time.Minute) // the user answers late
+	clock.add(50 * time.Minute) // the user answers late
 	b.handle(ctx, Message{Chat: room, From: me, Pressed: q.Buttons[0].ID})
 	r.app.next(t)
 	r.app.next(t)
-	*clock = clock.Add(50 * time.Minute) // 100 minutes after the start, 50 after the answer
+	clock.add(50 * time.Minute) // 100 minutes after the start, 50 after the answer
 	if got := r.turn(t, b, "and then?"); got != "next" {
 		t.Fatalf("reset while talking: %q", got)
 	}

@@ -141,8 +141,7 @@ func TestIsMemberIsAskedAndKept(t *testing.T) {
 		}
 		return from == worker, nil
 	}})
-	clock := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	b.now = func() time.Time { return clock }
+	clock := newClock(b, time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC))
 	say(b, worker, worker, "hi")
 	app.nextIn(t, worker)
 	say(b, worker, worker, "again")
@@ -150,7 +149,7 @@ func TestIsMemberIsAskedAndKept(t *testing.T) {
 	if asked.Load() != 1 {
 		t.Fatalf("asked %d times", asked.Load())
 	}
-	clock = clock.Add(11 * time.Minute)
+	clock.add(11 * time.Minute)
 	fail.Store(true)
 	say(b, worker, worker, "later")
 	if e := <-events; e.Kind != MemberCheckFailed {
@@ -206,8 +205,7 @@ func TestOnlyOwnersApprove(t *testing.T) {
 
 func TestMessagesPerHour(t *testing.T) {
 	b, app, _, events := teamBridge(t, Config{Members: []string{worker}, MemberProfile: "team", MaxPerHour: 2})
-	clock := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	b.now = func() time.Time { return clock }
+	clock := newClock(b, time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC))
 	for range 2 {
 		say(b, worker, worker, "hi")
 		app.nextIn(t, worker)
@@ -223,7 +221,7 @@ func TestMessagesPerHour(t *testing.T) {
 		say(b, me, me, "hi")
 		app.nextIn(t, me)
 	}
-	clock = clock.Add(time.Hour)
+	clock.add(time.Hour)
 	say(b, worker, worker, "hi")
 	if got := app.nextIn(t, worker).Text; got != "team" {
 		t.Fatalf("an hour later: %q", got)
