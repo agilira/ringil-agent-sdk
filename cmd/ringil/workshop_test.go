@@ -71,6 +71,7 @@ func TestFolderOf(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(w.root, "page"), 0o750); err != nil {
 		t.Fatal(err)
 	}
+	elsewhere := t.TempDir() // absolute on every system ("/x" has no drive on Windows)
 	for path, want := range map[string]struct {
 		name  string
 		loose bool
@@ -82,7 +83,7 @@ func TestFolderOf(t *testing.T) {
 		"page/../a.md":                     {"", true},
 		filepath.Join(w.root, "b"):         {"", true},
 		filepath.Join(w.root, "page", "x"): {"page", false},
-		"/somewhere/else/x.md":             {"", false},
+		filepath.Join(elsewhere, "x.md"):   {"", false},
 		"../outside.md":                    {"", false},
 	} {
 		name, loose := w.folderOf(path)
