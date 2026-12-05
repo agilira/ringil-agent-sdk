@@ -108,7 +108,7 @@ func (p *provider) request(req *agent.Request) wireRequest {
 		Stream:            true,
 		GenerationConfig: &genConfig{
 			MaxOutputTokens:   cmpInt(req.MaxTokens, p.cfg.MaxTokens),
-			ThinkingLevel:     p.cfg.Effort,
+			ThinkingLevel:     levelFor(p.cfg.Model, p.cfg.Effort),
 			ThinkingSummaries: "auto",
 			ToolChoice:        toolChoices[req.ToolChoice],
 		},

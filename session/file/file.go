@@ -283,7 +283,7 @@ func sessionEntry(root *os.Root, e os.DirEntry) (agent.SessionInfo, bool) {
 		return agent.SessionInfo{}, false // removed while listing
 	}
 	l := readLabels(root, id)
-	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model}, true
+	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking}, true
 }
 
 // Delete removes a session that nobody has open.
@@ -423,6 +423,29 @@ func (s *session) Close() error {
 	return nil
 }
 
+// cleanLabels is l as read from a file that could have been written by
+// hand: a bad mode, model or thinking costs only itself; then the rules
+// (the person is asked again), then the rest.
+func cleanLabels(l agent.Labels) agent.Labels {
+	l.Title = agent.CleanTitle(l.Title)
+	if !agent.LabelMode(l.Mode) {
+		l.Mode = ""
+	}
+	if !agent.LabelModel(l.Model) {
+		l.Model = ""
+	}
+	if !agent.LabelThinking(l.Thinking) {
+		l.Thinking = ""
+	}
+	if l.Check() != nil {
+		l.Allowed = nil
+	}
+	if l.Check() != nil {
+		l.Profile, l.Project, l.Mode, l.Model = "", "", "", ""
+	}
+	return l
+}
+
 // readLabels are the session's labels, zero without them: a small file
 // beside the history, read bounded and cleaned (it could have been
 // written by hand); without one, the title file of before.
@@ -435,20 +458,7 @@ func readLabels(root *os.Root, id string) agent.Labels {
 		if json.Unmarshal(data, &l) != nil {
 			return agent.Labels{}
 		}
-		l.Title = agent.CleanTitle(l.Title)
-		if !agent.LabelMode(l.Mode) { // a hand edit of the mode costs only the mode
-			l.Mode = ""
-		}
-		if !agent.LabelModel(l.Model) { // and of the model, only the model
-			l.Model = ""
-		}
-		if l.Check() != nil { // a hand edit: the rules first (the person is asked again), then the rest
-			l.Allowed = nil
-		}
-		if l.Check() != nil {
-			l.Profile, l.Project, l.Mode, l.Model = "", "", "", ""
-		}
-		return l
+		return cleanLabels(l)
 	}
 	data, err := readSmall(root, name(id, titleExt), 4*agent.MaxTitle)
 	if err != nil {

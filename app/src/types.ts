@@ -13,6 +13,8 @@ export interface Profile {
   instructions?: string;
   tools?: string[] | null;
   memory?: string;
+  // thinking: how much its text models think; none, each model's default
+  thinking?: string;
   // images: its model reads images (the server's word; none, not said)
   images?: boolean;
 }
@@ -27,6 +29,9 @@ export interface Conversation {
   mode?: string;
   // model is the model chosen for it, provider:model; none, Automatic.
   model?: string;
+  // thinking is the level chosen for it ("auto" each model's own); none,
+  // its agent's
+  thinking?: string;
   updated: string;
   running?: boolean;
 }
@@ -243,6 +248,8 @@ export interface ProviderModel {
   can?: Capability[];
   declared?: boolean;
   only_chosen?: boolean;
+  // reasons: it takes a thinking level
+  reasons?: boolean;
 }
 // Provider is one of the list (GET /v1/settings/providers), in order: for
 // each capability the first that has it answers.

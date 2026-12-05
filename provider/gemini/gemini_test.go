@@ -345,3 +345,12 @@ func retryable(err error) bool {
 	var r interface{ IsRetryable() bool }
 	return stderrors.As(err, &r) && r.IsRetryable()
 }
+
+// A level goes to Gemini 3 and later; the 2.x models take a budget.
+func TestLevelOnlyFromGemini3(t *testing.T) {
+	for model, want := range map[string]string{"gemini-3.5-flash": "high", "gemini-2.5-pro": "", "Gemini-1.5-flash": "", "gemini-flash-latest": "high"} {
+		if got := levelFor(model, "high"); got != want {
+			t.Errorf("%s: %q", model, got)
+		}
+	}
+}

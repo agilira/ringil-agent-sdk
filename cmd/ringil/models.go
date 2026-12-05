@@ -341,7 +341,7 @@ func choose(prov, model string, top modelRef) (modelRef, error) {
 // not. Only models ringil can reach count: one whose provider has no key,
 // or that cannot be made (ChatGPT not signed in), is left out and said;
 // the first is needed.
-func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef) (agent.Provider, error) {
+func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef, thinking string) (agent.Provider, error) {
 	var cands []router.Candidate
 	for i, m := range list {
 		ep, err := c.conf().endpointNamed(m.provider)
@@ -352,7 +352,7 @@ func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef)
 			_ = c.line("  * " + m.String() + ": no key for " + m.provider + ", left out")
 			continue
 		}
-		p, err := c.newModel(ctx, res, ep, m.model)
+		p, err := c.newModel(ctx, res, ep, m.model, thinking)
 		if err != nil && i == 0 {
 			return nil, err
 		}

@@ -9,6 +9,7 @@ import (
 	"context"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,14 +66,15 @@ type SessionInfo struct {
 	ID      string
 	Updated time.Time
 	Size    int64
-	// Title, Pinned, Profile, Project, Mode and Model are the session's
-	// Labels, set by the host (LabelStore): zero when none were.
-	Title   string
-	Pinned  bool
-	Profile string
-	Project string
-	Mode    Mode
-	Model   string
+	// Title, Pinned, Profile, Project, Mode, Model and Thinking are the
+	// session's Labels, set by the host (LabelStore): zero when none were.
+	Title    string
+	Pinned   bool
+	Profile  string
+	Project  string
+	Mode     Mode
+	Model    string
+	Thinking string
 }
 
 // Labels are what a host keeps of a session beside its history, for a
@@ -80,6 +82,10 @@ type SessionInfo struct {
 type Labels struct {
 	// Title is cleaned (CleanTitle) when stored.
 	Title string `json:"title,omitempty"`
+	// Titled says the title was written, by the person or for them (a
+	// short one after the first message), not taken from the first
+	// message: a title written is never replaced by one made.
+	Titled bool `json:"titled,omitempty"`
 	// Pinned keeps the session at the top of the list.
 	Pinned bool `json:"pinned,omitempty"`
 	// Profile is the agent that answered last, by the host's name: 0-64
@@ -102,6 +108,23 @@ type Labels struct {
 	// provider:model (the host's names): "" lets the host choose (its
 	// router). The host decides what it does with a model it does not have.
 	Model string `json:"model,omitempty"`
+	// Thinking is how much the session's text models think, the person's
+	// choice (one of ThinkingLevels): "" lets the host choose (its
+	// agent's level).
+	Thinking string `json:"thinking,omitempty"`
+}
+
+// ThinkingLevels are the levels of thinking, from the least: each host
+// says them in its models' words.
+var ThinkingLevels = []string{"low", "medium", "high", "extra", "max"}
+
+// ThinkingAuto is a session's choice of each model's own way, over a
+// level its host would give it.
+const ThinkingAuto = "auto"
+
+// LabelThinking: t may be a session's Thinking ("" the host's choice).
+func LabelThinking(t string) bool {
+	return t == "" || t == ThinkingAuto || slices.Contains(ThinkingLevels, t)
 }
 
 // Bounds of Labels.Allowed: at most MaxAllowedRules rules of MaxAllowedRule
@@ -131,6 +154,9 @@ func (l Labels) Check() error {
 	}
 	if !LabelModel(l.Model) {
 		return inputError("a session's model is provider:model (a provider of 1-64 a-z, 0-9, _ -, a model of 1-256 printable characters) or none")
+	}
+	if !LabelThinking(l.Thinking) {
+		return inputError("a session's thinking is auto, low, medium, high, extra, max or none")
 	}
 	return checkAllowed(l.Allowed)
 }

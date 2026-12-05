@@ -183,6 +183,7 @@ profiles:
     tools: [read_file, glob, grep]   # the only tools; [] for none
     memory: chat               # each chat its own; "off" none
     max_turns: 10
+    thinking: high             # low, medium, high, extra, max; none, each model's own
   local:
     models: [ollama:local-model]   # its own models and no other, for everything
   claude:

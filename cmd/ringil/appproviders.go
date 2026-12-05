@@ -135,6 +135,8 @@ type ModelView struct {
 	Can        catalog.Set `json:"can"`
 	Declared   bool        `json:"declared,omitzero"`
 	OnlyChosen bool        `json:"only_chosen,omitzero"`
+	// Reasons: it takes a thinking level (the catalog says it reasons)
+	Reasons bool `json:"reasons,omitzero"`
 }
 
 func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
@@ -155,7 +157,7 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 			for _, m := range p.Models {
 				caps := f.capsOf(mods, modelRef{p.Name, m.ID})
 				v.Models = append(v.Models, ModelView{ID: m.ID, Caps: caps, Can: f.knownCaps(mods, modelRef{p.Name, m.ID}),
-					Declared: len(m.Caps) > 0, OnlyChosen: m.OnlyChosen})
+					Declared: len(m.Caps) > 0, OnlyChosen: m.OnlyChosen, Reasons: c.takesThinking(ep, m.ID)})
 				v.Caps |= caps
 				for _, cp := range caps.List() {
 					if _, ok := v.Defaults[cp.String()]; !ok && !m.OnlyChosen {

@@ -369,6 +369,7 @@ type startIn struct {
 	Project      string         `json:"project,omitempty"`
 	Mode         agent.Mode     `json:"mode,omitempty"`
 	Model        string         `json:"model,omitempty"`
+	Thinking     string         `json:"thinking,omitempty"`
 	Attachments  []attachmentIn `json:"attachments,omitempty"`
 	Files        []sentIn       `json:"files,omitempty"` // uploaded first
 	Links        []string       `json:"links,omitempty"`
@@ -452,7 +453,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Input: msg})
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Input: msg})
 	if err != nil {
 		failure(w, status(err), err)
 		return

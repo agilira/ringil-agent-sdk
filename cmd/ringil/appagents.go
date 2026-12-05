@@ -33,7 +33,7 @@ const profilesDir = "profiles"
 // ringil.yaml, with its own models, instructions, tools and memory.
 //
 //	GET    /v1/settings/profiles         every agent, the main one first, with its instructions
-//	PUT    /v1/settings/profiles/{name}  {"title"?,"description","models"?,"model"?,"instructions"?,"tools"?,"memory"?,"max_turns"?} make or replace one
+//	PUT    /v1/settings/profiles/{name}  {"title"?,"description","models"?,"model"?,"instructions"?,"tools"?,"memory"?,"max_turns"?,"thinking"?} make or replace one
 //	GET    /v1/settings/tools            the tools an agent can be given, by name, with what each does
 //	DELETE /v1/settings/profiles/{name}  remove one no trigger or chat uses
 //
@@ -67,6 +67,9 @@ type ProfileOut struct {
 	Tools    *[]string `json:"tools"`
 	Memory   string    `json:"memory,omitzero"`
 	MaxTurns int       `json:"max_turns,omitzero"`
+	// Thinking is how much its models think: low, medium, high, extra or
+	// max; "" each model's default.
+	Thinking string `json:"thinking,omitzero"`
 }
 
 func (c *cli) getProfiles(w http.ResponseWriter, _ *http.Request) {
@@ -77,14 +80,14 @@ func (c *cli) getProfiles(w http.ResponseWriter, _ *http.Request) {
 	}
 	out := make([]ProfileOut, 0, 1+len(f.Profiles))
 	out = append(out, ProfileOut{Name: "default", Main: true, Title: f.Agent.Title, Description: f.Agent.Description,
-		Models: nonNil(f.textModels(c.caps.get(c))), Model: f.Agent.Model, Instructions: text, InstructionsPath: f.Agent.Instructions})
+		Models: nonNil(f.textModels(c.caps.get(c))), Model: f.Agent.Model, Instructions: text, InstructionsPath: f.Agent.Instructions, Thinking: f.Agent.Thinking})
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
 		if text, ok = agentInstructions(w, name, p.Instructions); !ok {
 			return
 		}
 		out = append(out, ProfileOut{Name: name, Title: p.Title, Description: p.Description, Models: nonNil(p.Models), Model: p.Model, Instructions: text,
-			InstructionsPath: p.Instructions, Tools: p.Tools, Memory: p.Memory, MaxTurns: p.MaxTurns})
+			InstructionsPath: p.Instructions, Tools: p.Tools, Memory: p.Memory, MaxTurns: p.MaxTurns, Thinking: p.Thinking})
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -114,6 +117,7 @@ type profileIn struct {
 	Tools        *[]string `json:"tools,omitempty"`
 	Memory       string    `json:"memory,omitempty"`
 	MaxTurns     int       `json:"max_turns,omitempty"`
+	Thinking     string    `json:"thinking,omitempty"`
 }
 
 func (c *cli) putProfile(octx *orpheus.Context) http.HandlerFunc {
@@ -203,6 +207,8 @@ func checkProfileCommon(in profileIn) string {
 		return "the description is at most 1 KiB"
 	case in.Instructions != nil && (len(*in.Instructions) > agent.MaxInstructions || !utf8.ValidString(*in.Instructions)):
 		return "the instructions are UTF-8 text of at most " + strconv.Itoa(agent.MaxInstructions>>10) + " KiB"
+	case checkThinking(in.Thinking) != "":
+		return checkThinking(in.Thinking)
 	}
 	return ""
 }
@@ -228,7 +234,7 @@ func (c *cli) writeMain(w http.ResponseWriter, in profileIn) bool {
 		fail(w, http.StatusConflict, "SETTINGS_NO_FILE", "serve runs without a configuration directory: there is no ringil.yaml for the agents")
 		return false
 	}
-	p := profile{Title: in.Title, Description: in.Description, Model: in.Model}
+	p := profile{Title: in.Title, Description: in.Description, Model: in.Model, Thinking: in.Thinking}
 	own, undo := "", func() {}
 	if in.Instructions != nil {
 		own = filepath.Join(filepath.Dir(c.settings.path), profilesDir, "default.md")
@@ -247,6 +253,7 @@ func (c *cli) writeMain(w http.ResponseWriter, in profileIn) bool {
 		ed.set("agent.description", p.Description)
 		ed.set("agent.default_model", p.Model)
 		ed.set("agent.instructions", c.asWritten(p.Instructions))
+		ed.set("agent.thinking", p.Thinking)
 	}); err != nil {
 		undo()
 		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
@@ -277,7 +284,7 @@ func (c *cli) writeProfile(w http.ResponseWriter, name string, in profileIn) boo
 		return false
 	}
 	p := profile{Title: in.Title, Description: in.Description, Models: in.Models, Model: in.Model, Tools: in.Tools,
-		Memory: in.Memory, MaxTurns: in.MaxTurns}
+		Memory: in.Memory, MaxTurns: in.MaxTurns, Thinking: in.Thinking}
 	own, undo := "", func() {}
 	if in.Instructions != nil {
 		own = filepath.Join(filepath.Dir(c.settings.path), profilesDir, name+".md")
@@ -314,6 +321,7 @@ func setProfile(ed *edit, at string, p profile, instructions string) {
 	}
 	ed.set(at+".memory", p.Memory)
 	ed.set(at+".max_turns", zeroIntAsNone(p.MaxTurns))
+	ed.set(at+".thinking", p.Thinking)
 }
 
 // deleteProfile removes an agent no trigger and no chat uses, and the

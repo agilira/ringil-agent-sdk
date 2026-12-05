@@ -7,6 +7,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/agilira/go-errors"
@@ -26,7 +27,7 @@ const OpenRouterURL = price.OpenRouterURL
 // orKnows are the capabilities OpenRouter's list has a word for: a model
 // it lists without one of them does not have it. A model's own web
 // search is not among them.
-const orKnows = AllCaps &^ (1 << WebSearch)
+const orKnows = withTraits &^ (1 << WebSearch)
 
 // Bounds of a list from the network.
 const (
@@ -45,6 +46,8 @@ type orModel struct {
 		Input  []string `json:"input_modalities"`
 		Output []string `json:"output_modalities"`
 	} `json:"architecture"`
+	// Parameters are those it takes: "reasoning" when it thinks
+	Parameters []string `json:"supported_parameters"`
 }
 
 // ParseOpenRouter reads OpenRouter's list. Variants (":free") are left
@@ -74,7 +77,7 @@ func (m Modalities) add(om orModel, shared map[string]bool) {
 	if !goodID(om.ID) || strings.Contains(om.ID, ":") {
 		return
 	}
-	caps := modalities(om.Architecture.Input, om.Architecture.Output)
+	caps := thinks(modalities(om.Architecture.Input, om.Architecture.Output), slices.Contains(om.Parameters, "reasoning"))
 	if caps == 0 {
 		return
 	}

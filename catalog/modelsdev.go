@@ -23,7 +23,7 @@ const ModelsDevURL = "https://models.dev/api.json"
 // devKnows are the capabilities models.dev has a word for: a model it
 // lists without one of them does not have it. A model's own web search is
 // not among them.
-const devKnows = AllCaps &^ (1 << WebSearch)
+const devKnows = withTraits &^ (1 << WebSearch)
 
 // Bounds of models.dev's catalog.
 const (
@@ -43,6 +43,7 @@ type ModelsDev struct {
 type devModel struct {
 	ID         string `json:"id"`
 	Type       string `json:"type"`
+	Reasoning  bool   `json:"reasoning"`
 	Modalities struct {
 		Input  []string `json:"input"`
 		Output []string `json:"output"`
@@ -118,7 +119,15 @@ func devCaps(m devModel) Set {
 		}
 		in = append(in, i)
 	}
-	return modalities(in, m.Modalities.Output)
+	return thinks(modalities(in, m.Modalities.Output), m.Reasoning)
+}
+
+// thinks is s with Reasoning when the model reasons and writes text.
+func thinks(s Set, reasons bool) Set {
+	if reasons && s.Has(Text) {
+		s |= SetOf(Reasoning)
+	}
+	return s
 }
 
 // Lookup finds a model of provider (models.dev's id for it) by the name

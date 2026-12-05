@@ -70,6 +70,9 @@ type Profile struct {
 	// agent is chosen.
 	Models []string
 	Model  string
+	// Thinking is how much its text models think (agent.ThinkingLevels):
+	// the level a chat starts with; "" each model's own.
+	Thinking string
 	// Images, when set, says whether the agent's model reads images: the
 	// app warns before an image goes to one that does not (asked anew at
 	// each listing: the settings may have changed).
@@ -140,6 +143,11 @@ type Config struct {
 	// Voice gives the app speech to text and text to speech; zero, the
 	// voice routes say it is off.
 	Voice Voice
+	// Title, when set, writes a new conversation a short title from its
+	// first message, while the first answer is written: the title from
+	// the message's words stays until it comes, and a title the person
+	// wrote is never replaced. "" or an error keeps the words.
+	Title func(ctx context.Context, ask TitleAsk) (string, error)
 	// Artifacts is where the profiles' artifact tools keep the files they
 	// made for the user (artifact.Tools, on this same store): each run adds
 	// them to its conversation, its workers too (a run without one adds
@@ -281,8 +289,9 @@ type ProfileInfo struct {
 	Title       string `json:"title,omitzero"`
 	Description string `json:"description,omitzero"`
 	// Models, Model: as Profile's.
-	Models []string `json:"models,omitempty"`
-	Model  string   `json:"model,omitzero"`
+	Models   []string `json:"models,omitempty"`
+	Model    string   `json:"model,omitzero"`
+	Thinking string   `json:"thinking,omitzero"`
 	// Images: its model reads images; nil when the host does not say
 	Images *bool `json:"images,omitempty"`
 }
@@ -294,7 +303,7 @@ func (s *Server) profilesForApp() []ProfileInfo {
 	out := make([]ProfileInfo, 0, len(s.profiles))
 	asks := make([]func() bool, 0, len(s.profiles))
 	for _, p := range s.profiles { // one listing: names and asks together
-		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model})
+		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model, Thinking: p.Thinking})
 		asks = append(asks, p.Images)
 	}
 	s.profileMu.RUnlock()
@@ -335,7 +344,7 @@ func (s *Server) Profiles() []ProfileInfo {
 	defer s.profileMu.RUnlock()
 	out := make([]ProfileInfo, 0, len(s.profiles))
 	for _, p := range s.profiles {
-		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model})
+		out = append(out, ProfileInfo{Name: p.Name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model, Thinking: p.Thinking})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -374,7 +383,11 @@ type Request struct {
 	// conversation keeps it (Labels.Model); one going on changes it with
 	// ChangeConversation.
 	Model string
-	Input agent.Message
+	// Thinking is how much its text models think (agent.ThinkingLevels,
+	// ThinkingOf); "" the conversation's choice, else the host's. Kept as
+	// Model is.
+	Thinking string
+	Input    agent.Message
 }
 
 // StartFrom is StartMessage with all a run can be told: labelled with
@@ -410,6 +423,10 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	j := newJob(rand.Text()[:20], p.Name, conversation, s)
 	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, firstTitle(input)
 	j.askedModel = r.Model
+	if j.thinking, err = s.thinkingOf(context.Background(), conversation, r.Thinking); err != nil {
+		return Snapshot{}, err
+	}
+	j.askedThinking = r.Thinking
 	// The run's context exists before Start returns: a Cancel right away
 	// reaches it.
 	ctx, cancel := context.WithCancel(context.WithValue(s.ctx, jobKey{}, j))
@@ -433,6 +450,8 @@ func (s *Server) checkRequest(r Request) error {
 		return fail(ErrInput, "a mode is kept with a conversation: give one")
 	case !agent.LabelModel(r.Model):
 		return fail(ErrInput, "bad model: provider:model or none")
+	case !agent.LabelThinking(r.Thinking):
+		return fail(ErrInput, "bad thinking: auto, low, medium, high, extra, max or none")
 	}
 	return s.checkConversation(r.Conversation)
 }
@@ -590,8 +609,12 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		return err
 	}
 	defer closeConv()
+	fresh := len(conv.Messages()) == 0
 	if err := s.labelRun(ctx, j.conversation, j, conv, input); err != nil {
 		return err
+	}
+	if fresh {
+		defer s.nameConversation(j, input)()
 	}
 	j.setHistory(conv.Messages(), input)
 	return turns(ctx, j, inst, conv, input)

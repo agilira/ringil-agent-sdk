@@ -497,5 +497,13 @@
   "spendByMonth": "Spesa per mese",
   "spendOf": "Speso a {month}",
   "noSpend": "Niente speso a {month}.",
-  "viewSpend": "Vedi"
+  "viewSpend": "Vedi",
+  "thinking": "Ragionamento",
+  "thinkingAuto": "Auto",
+  "thinkingLow": "Basso",
+  "thinkingMedium": "Medio",
+  "thinkingHigh": "Alto",
+  "thinkingExtra": "Extra",
+  "thinkingMax": "Max",
+  "thinkingHelp": "Un livello più alto dà risposte più approfondite, ma richiede più tempo e consuma più token. Vale per i modelli di testo dell'agente, qualunque risponda; Auto lascia a ogni modello il suo."
 }

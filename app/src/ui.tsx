@@ -3,6 +3,7 @@ import {
   memo,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -1039,6 +1040,28 @@ export function InfoTip({ text }: { text: string }) {
       <span role="tooltip" id={id} className="tip-bubble" hidden={!open}>
         {text}
       </span>
+    </span>
+  );
+}
+
+// FadingTitle is a title on one line that, when cut, fades out instead of
+// ending in dots (they read as a menu's button, 05/12); only when cut, so
+// a short one keeps its last letters.
+export function FadingTitle({ text }: { text: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth + 1);
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text]);
+  return (
+    <span ref={ref} className={"topbar-title" + (cut ? " cut" : "")}>
+      {text}
     </span>
   );
 }

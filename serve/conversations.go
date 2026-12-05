@@ -40,9 +40,12 @@ type ConversationInfo struct {
 	Mode agent.Mode `json:"mode,omitzero"`
 	// Model is the model the person chose for it, provider:model
 	// (Labels.Model): "" the host's choice (its list's first).
-	Model   string    `json:"model,omitzero"`
-	Updated time.Time `json:"updated"`
-	Size    int64     `json:"size"`
+	Model string `json:"model,omitzero"`
+	// Thinking is how much the person chose its text models think
+	// (Labels.Thinking): "" the host's choice (its agent's level).
+	Thinking string    `json:"thinking,omitzero"`
+	Updated  time.Time `json:"updated"`
+	Size     int64     `json:"size"`
 	// Running: a run of it is going; its messages are read from its events
 	// until it ends.
 	Running bool `json:"running,omitzero"`
@@ -79,13 +82,14 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Updated: i.Updated, Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Updated: i.Updated, Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
 		c.Project = cmp.Or(c.Project, j.project)
 		c.Mode = cmp.Or(c.Mode, j.mode)
 		c.Model = cmp.Or(c.Model, j.model)
+		c.Thinking = cmp.Or(c.Thinking, j.thinking)
 	}
 	return c
 }
@@ -97,7 +101,7 @@ func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	for _, j := range s.runs {
 		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
 			seen[strings.ToLower(j.conversation)] = true
-			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Updated: j.started, Running: true})
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Updated: j.started, Running: true})
 		}
 	}
 	return out
@@ -359,6 +363,9 @@ type ConversationChange struct {
 	// Model sets the model its runs answer with, provider:model
 	// (Labels.Model), "" the host's choice; a run going keeps its own.
 	Model *string `json:"model,omitempty"`
+	// Thinking sets how much its text models think (Labels.Thinking), ""
+	// the host's choice; a run going keeps its own.
+	Thinking *string `json:"thinking,omitempty"`
 }
 
 // ChangeConversation changes a conversation's title, pin, project, mode or
@@ -394,26 +401,38 @@ func (s *Server) ChangeConversation(ctx context.Context, id string, c Conversati
 func (c ConversationChange) check() error {
 	switch {
 	case c.empty():
-		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode or model")
-	case c.Mode != nil && !agent.LabelMode(*c.Mode):
-		return fail(ErrInput, "bad mode: default, accept-edits, plan or none")
-	case c.Model != nil && !agent.LabelModel(*c.Model):
-		return fail(ErrInput, "bad model: provider:model or none")
+		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode, model or thinking")
+	case c.badChoice() != "":
+		return fail(ErrInput, c.badChoice())
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
 		return fail(ErrInput, "bad project name")
 	}
 	return nil
 }
 
+// badChoice says what is wrong with c's mode, model or thinking, "" for
+// nothing.
+func (c ConversationChange) badChoice() string {
+	switch {
+	case c.Mode != nil && !agent.LabelMode(*c.Mode):
+		return "bad mode: default, accept-edits, plan or none"
+	case c.Model != nil && !agent.LabelModel(*c.Model):
+		return "bad model: provider:model or none"
+	case c.Thinking != nil && !agent.LabelThinking(*c.Thinking):
+		return "bad thinking: auto, low, medium, high, extra, max or none"
+	}
+	return ""
+}
+
 // empty: c changes nothing.
 func (c ConversationChange) empty() bool {
-	return c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil && c.Model == nil
+	return c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil
 }
 
 // apply makes the change on l.
 func (c ConversationChange) apply(l *agent.Labels) {
 	if c.Title != nil {
-		l.Title = *c.Title
+		l.Title, l.Titled = *c.Title, true
 	}
 	if c.Pinned != nil {
 		l.Pinned = *c.Pinned
@@ -426,6 +445,9 @@ func (c ConversationChange) apply(l *agent.Labels) {
 	}
 	if c.Model != nil {
 		l.Model = *c.Model
+	}
+	if c.Thinking != nil {
+		l.Thinking = *c.Thinking
 	}
 }
 
@@ -507,9 +529,12 @@ func runLabels(l *agent.Labels, fresh bool, title string, j *job) {
 		l.Title = title
 	}
 	if fresh {
+		// a new conversation's title is its message's, to be written
+		// short: never one a conversation of the same id left
+		l.Title, l.Titled = title, false
 		// labels a conversation of the same id left are not its; its mode
 		// is the one asked with its first message, else the host's
-		l.Allowed, l.Mode, l.Model = nil, j.mode, j.askedModel
+		l.Allowed, l.Mode, l.Model, l.Thinking = nil, j.mode, j.askedModel, j.askedThinking
 	}
 }
 
@@ -566,6 +591,17 @@ func (s *Server) conversationProject(ctx context.Context, conversation string) (
 	}
 	l, err := ls.Labels(ctx, conversation)
 	return l.Project, err
+}
+
+// thinkingOf is a run's thinking level: the one asked, else its
+// conversation's (none for a store without labels).
+func (s *Server) thinkingOf(ctx context.Context, conversation, asked string) (string, error) {
+	ls, ok := s.cfg.Store.(agent.LabelStore)
+	if asked != "" || conversation == "" || !ok {
+		return asked, nil
+	}
+	l, err := ls.Labels(ctx, conversation)
+	return l.Thinking, err
 }
 
 // modelOf is the model of a run: the one asked, else its conversation's

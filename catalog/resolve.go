@@ -72,7 +72,7 @@ func caps(provider string, n Native, l Listed, src Known, rules *Rules) Set {
 // result with their Force and Drop.
 func (rs *Rules) apply(provider, id string, have, known Set) Set {
 	if rs == nil {
-		return have & AllCaps
+		return have & withTraits
 	}
 	var force, drop Set
 	for _, r := range rs.Rules {
@@ -83,7 +83,7 @@ func (rs *Rules) apply(provider, id string, have, known Set) Set {
 			drop = drop&^r.Force | r.Drop
 		}
 	}
-	return (have | force) &^ drop & AllCaps
+	return (have | force) &^ drop & withTraits
 }
 
 func (r Rule) applies(provider, id string) bool {

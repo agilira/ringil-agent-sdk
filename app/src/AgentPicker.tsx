@@ -1,8 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useI18n } from "./i18n";
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
+import { useI18n, type Key } from "./i18n";
 import { agentTitle } from "./state";
 import type { Profile, Provider } from "./types";
-import { CheckIcon, ChevronDownIcon, ProviderLogo } from "./icons";
+import { CheckIcon, ChevronRightIcon, ProviderLogo } from "./icons";
 
 // Choice is one entry of a picker's menu, with an icon before its title.
 export type Choice = {
@@ -12,10 +20,21 @@ export type Choice = {
   icon?: ReactNode;
 };
 
+// More is a second choice a picker holds, at the end of its menu: a row
+// with its name and the one chosen that opens its own list at the side
+// (the model's thinking, 05/12).
+export type More = {
+  name: string;
+  shown: string;
+  choices: Choice[];
+  value: string;
+  onChange: (value: string) => void;
+};
+
 // Picker is a choice under the message being written: a button with the
 // current one that opens the list (an optional heading, then title,
-// description, the chosen one checked). Arrows move in the list, Esc or
-// a click elsewhere closes it.
+// description, the chosen one checked; then a More, when given). Arrows
+// move in the list, Esc or a click elsewhere closes it.
 export function Picker({
   className,
   label,
@@ -25,6 +44,7 @@ export function Picker({
   choices,
   value,
   disabled = false,
+  more,
   onChange,
 }: {
   className: string;
@@ -37,11 +57,18 @@ export function Picker({
   choices: Choice[];
   value: string;
   disabled?: boolean;
+  more?: More;
   onChange: (value: string) => void;
 }) {
   const [open, setOpen] = useState(false);
+  // side: the More's list is open
+  const [side, setSide] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const sideId = useId();
+  useEffect(() => {
+    if (!open) setSide(false);
+  }, [open]);
   useEffect(() => {
     if (!open) return;
     (
@@ -62,9 +89,14 @@ export function Picker({
     button.current?.focus();
   }
   function move(e: React.KeyboardEvent) {
+    if (side) {
+      // the side list's own keys; Tab leaves both lists
+      if (e.key === "Tab") setOpen(false);
+      return;
+    }
     const items = Array.from(
       box.current?.querySelectorAll<HTMLButtonElement>(
-        "[role=menuitemradio]",
+        ".picker-menu > [role=menuitemradio], .picker-menu > .picker-more",
       ) ?? [],
     );
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
@@ -99,8 +131,9 @@ export function Picker({
         title={menuLabel}
         onClick={() => setOpen((o) => !o)}
       >
+        {/* no chevron: a choice under the message reads as one to
+            click, and the room is the names' (05/12) */}
         {label}
-        <ChevronDownIcon size={16} />
       </button>
       {open && (
         <div className="picker-menu" role="menu" aria-label={menuLabel}>
@@ -130,8 +163,143 @@ export function Picker({
               {c.value === value && <CheckIcon size={16} />}
             </button>
           ))}
+          {more && (
+            <button
+              type="button"
+              role="menuitem"
+              className="picker-more"
+              aria-haspopup="menu"
+              aria-expanded={side}
+              aria-controls={side ? sideId : undefined}
+              // on a click, as every menu of the app: never on hover
+              onClick={() => setSide((s) => !s)}
+              onKeyDown={(e) => {
+                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  setSide(true);
+                }
+              }}
+            >
+              <span className="picker-title">{more.name}</span>
+              <span className="picker-more-value">
+                {more.shown}
+                <ChevronRightIcon size={16} />
+              </span>
+            </button>
+          )}
         </div>
       )}
+      {open && more && side && (
+        <SideList
+          id={sideId}
+          more={more}
+          anchor={box.current?.querySelector<HTMLElement>(".picker-more")}
+          onBack={() => {
+            setSide(false);
+            box.current?.querySelector<HTMLElement>(".picker-more")?.focus();
+          }}
+          onChosen={(v) => {
+            more.onChange(v);
+            shut();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// SideList is a More's list, beside the row that opens it: on the side
+// with room (the left first: the pickers sit at the right), its bottom at
+// the row's, inside the window. Arrows move, Esc or the arrow back return
+// to the row.
+function SideList({
+  id,
+  more,
+  anchor,
+  onBack,
+  onChosen,
+}: {
+  id: string;
+  more: More;
+  anchor: HTMLElement | null | undefined;
+  onBack: () => void;
+  onChosen: (value: string) => void;
+}) {
+  const list = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
+  useLayoutEffect(() => {
+    const el = list.current;
+    const menu = anchor?.closest(".picker-menu");
+    if (!el || !anchor || !menu) return;
+    const row = anchor.getBoundingClientRect();
+    const box = menu.getBoundingClientRect();
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const gap = 4;
+    const edge = 8;
+    const left =
+      box.left - gap - w >= edge
+        ? box.left - gap - w
+        : Math.min(box.right + gap, innerWidth - edge - w);
+    const top = Math.max(
+      edge,
+      Math.min(row.bottom - h, innerHeight - edge - h),
+    );
+    setPlace({ left, top });
+    (
+      el.querySelector<HTMLElement>('[aria-checked="true"]') ??
+      el.querySelector<HTMLElement>("[role=menuitemradio]")
+    )?.focus();
+  }, [anchor]);
+  function keys(e: React.KeyboardEvent) {
+    const items = Array.from(
+      list.current?.querySelectorAll<HTMLButtonElement>(
+        "[role=menuitemradio]",
+      ) ?? [],
+    );
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    const to = {
+      ArrowDown: at + 1,
+      ArrowUp: at - 1,
+      Home: 0,
+      End: items.length - 1,
+    }[e.key];
+    if (e.key === "Escape" || e.key === "ArrowLeft" || e.key === "ArrowRight") {
+      e.preventDefault();
+      e.stopPropagation();
+      onBack();
+    } else if (to !== undefined) {
+      e.preventDefault();
+      items[(to + items.length) % items.length]?.focus();
+    }
+  }
+  return (
+    <div
+      ref={list}
+      id={id}
+      className="picker-menu picker-side"
+      role="menu"
+      aria-label={more.name}
+      style={place}
+      onKeyDown={keys}
+    >
+      <p className="picker-heading" aria-hidden="true">
+        {more.name}
+      </p>
+      {more.choices.map((c) => (
+        <button
+          key={c.value}
+          type="button"
+          role="menuitemradio"
+          aria-checked={c.value === more.value}
+          onClick={() => onChosen(c.value)}
+        >
+          <span className="picker-text">
+            <span className="picker-title">{c.title}</span>
+          </span>
+          {c.value === more.value && <CheckIcon size={16} />}
+        </button>
+      ))}
     </div>
   );
 }
@@ -188,13 +356,22 @@ export function AgentPicker({
 }) {
   const { t } = useI18n();
   const current = profiles.find((p) => p.name === value) ?? { name: value };
-  const label = `${t("agent")}: ${agentTitle(current, t)}`;
+  // the agent's name alone, as the model's (05/12); its role said to
+  // screen readers
+  const label = agentTitle(current, t);
+  const name = `${t("agent")}: ${label}`;
   if (profiles.length < 2)
-    return <span className="picker agent-picker">{label}</span>;
+    return (
+      <span className="picker agent-picker" title={name}>
+        <span className="sr-only">{t("agent")}: </span>
+        {label}
+      </span>
+    );
   return (
     <Picker
       className="agent-picker"
       label={label}
+      name={name}
       menuLabel={t("chooseAgent")}
       choices={profiles.map((p) => ({
         value: p.name,
@@ -259,6 +436,20 @@ export function ModePicker({
   );
 }
 
+// thinkings are how much an agent's text models think before they
+// answer, from each model's own way ("" for an agent, "auto" chosen in a
+// chat over its agent's level) to the most.
+export const thinkings = ["", "low", "medium", "high", "extra", "max"] as const;
+export const thinkingWord: Record<string, Key> = {
+  "": "thinkingAuto",
+  auto: "thinkingAuto",
+  low: "thinkingLow",
+  medium: "thinkingMedium",
+  high: "thinkingHigh",
+  extra: "thinkingExtra",
+  max: "thinkingMax",
+};
+
 // ModelPicker is the model that answers the chat: the one the person
 // chose, else the first of the list (the router's, which still sends
 // what it cannot do, audio or images, to the models that can). A
@@ -268,12 +459,20 @@ export function ModelPicker({
   models,
   providers,
   value,
+  thinking,
+  agentThinking,
   onChange,
+  onThinking,
 }: {
   models: string[];
   providers: Provider[];
   value: string;
+  // thinking is the chat's choice ("" its agent's, agentThinking; "auto"
+  // each model's own)
+  thinking: string;
+  agentThinking: string;
   onChange: (model: string) => void;
+  onThinking: (level: string) => void;
 }) {
   const { t } = useI18n();
   if (models.length === 0) return null;
@@ -292,18 +491,50 @@ export function ModelPicker({
       icon: <ProviderLogo name={p?.native ? p.name : undefined} size={16} />,
     };
   });
+  // the level in force, the agent's unless the chat chose one; said and
+  // offered only for a model that takes it
+  const base = agentThinking || "auto";
+  const level = thinking || base;
+  const word = t(thinkingWord[level] ?? "thinkingAuto");
+  const reasons = reasonsOf(shown, providers);
+  const label =
+    titleOf(shown) + (reasons && level !== "auto" ? ` · ${word}` : "");
   return (
     <Picker
       className="model-picker"
-      label={titleOf(shown)}
-      name={`${t("model")}: ${titleOf(shown)}`}
+      label={label}
+      name={`${t("model")}: ${label}`}
       menuLabel={t("model")}
       heading={t("model")}
       choices={choices}
       value={shown}
       onChange={onChange}
+      more={
+        reasons
+          ? {
+              name: t("thinking"),
+              shown: word,
+              value: level,
+              choices: thinkings.map((k) => ({
+                value: k || "auto",
+                title: t(thinkingWord[k]),
+              })),
+              // the agent's own level again follows the agent
+              onChange: (v) => onThinking(v === base ? "" : v),
+            }
+          : undefined
+      }
     />
   );
+}
+
+// reasonsOf: model (provider:model) takes a thinking level, as the
+// providers' list says.
+function reasonsOf(ref: string, providers: Provider[]) {
+  const { provider, model } = modelNamed(ref, providers);
+  return !!providers
+    .find((p) => p.name === provider)
+    ?.models.find((m) => m.id === model)?.reasons;
 }
 
 // modelNamed splits provider:model and finds the title the provider's

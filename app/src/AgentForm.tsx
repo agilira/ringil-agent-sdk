@@ -8,10 +8,12 @@ import {
   modelNamed,
   modelRef,
   SelectField,
+  thinkings,
+  thinkingWord,
   writesText,
   type Choice,
 } from "./AgentPicker";
-import { Segmented, Switch } from "./ui";
+import { InfoTip, Segmented, Switch } from "./ui";
 
 // AgentForm edits one agent in place, in sections as a settings page: who
 // it is (name, description), the model its chats start with, its
@@ -64,6 +66,11 @@ export function AgentForm({
   const [description, setDescription] = useState(agent.description ?? "");
   const [instructions, setInstructions] = useState(agent.instructions ?? "");
   const [model, setModel] = useState(agent.model ?? "");
+  const [thinking, setThinking] = useState(() =>
+    (thinkings as readonly string[]).includes(agent.thinking ?? "")
+      ? (agent.thinking ?? "")
+      : "",
+  );
   const [memory, setMemory] = useState<MemoryKind>(() => {
     const m = agent.memory ?? "";
     return (memoryKinds as readonly string[]).includes(m)
@@ -128,6 +135,7 @@ export function AgentForm({
       // a start no longer among its models (a provider taken off) is
       // dropped, not sent back to be refused (audit 04/12)
       ...(model && models.includes(model) ? { model } : {}),
+      ...(thinking ? { thinking } : {}),
     };
     const memoryTool = (n: string) =>
       tools.some((x) => x.name === n && x.memory);
@@ -195,8 +203,8 @@ export function AgentForm({
           />
         </label>
       </section>
-      {current && (
-        <section className="form-section">
+      <section className="form-section">
+        {current && (
           <div className="field">
             <span className="field-label">{t("model")}</span>
             <SelectField
@@ -206,8 +214,23 @@ export function AgentForm({
               onChange={setModel}
             />
           </div>
-        </section>
-      )}
+        )}
+        <div className="field">
+          <div className="section-head">
+            <span className="field-label">{t("thinking")}</span>
+            <InfoTip text={t("thinkingHelp")} />
+          </div>
+          <Segmented
+            label={t("thinking")}
+            value={thinking}
+            options={thinkings.map((k) => ({
+              value: k,
+              label: t(thinkingWord[k]),
+            }))}
+            onChange={setThinking}
+          />
+        </div>
+      </section>
       <section className="form-section">
         <InstructionsField
           id="agent-instructions"

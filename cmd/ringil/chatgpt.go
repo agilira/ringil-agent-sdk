@@ -107,7 +107,7 @@ type signIns struct {
 
 // newChatGPT is the provider for a model of the subscription; base, when
 // set, replaces the ChatGPT backend; stall cuts an answer silent that long.
-func (c *cli) newChatGPT(ctx *orpheus.Context, model, base string, stall time.Duration) (agent.Provider, error) {
+func (c *cli) newChatGPT(ctx *orpheus.Context, model, base string, stall time.Duration, effort string) (agent.Provider, error) {
 	res, err := c.baseResolver(ctx)
 	if err != nil {
 		return nil, err
@@ -116,7 +116,7 @@ func (c *cli) newChatGPT(ctx *orpheus.Context, model, base string, stall time.Du
 	if err != nil {
 		return nil, err
 	}
-	return chatgpt.New(chatgpt.Config{Model: model, Session: s, BaseURL: cmpOr(base, c.chatgptBase), StallTimeout: stall})
+	return chatgpt.New(chatgpt.Config{Model: model, Session: s, BaseURL: cmpOr(base, c.chatgptBase), StallTimeout: stall, ReasoningEffort: effort})
 }
 
 // cmdLogin signs in with a ChatGPT subscription: in the browser, or with

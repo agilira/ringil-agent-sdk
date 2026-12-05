@@ -282,7 +282,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 		return nil, "", err
 	}
 	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Open: c.fileOpener(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
-		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor})
+		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, Title: c.titler(ctx)})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
 		return nil, "", err
@@ -319,11 +319,11 @@ func (c *cli) checkProfileFlag(ctx *orpheus.Context) error {
 // environment) and every profile.
 func (c *cli) profilesFor(ctx *orpheus.Context, f *config) []serve.Profile {
 	out := []serve.Profile{{Name: "default", Title: f.Agent.Title, Description: cmp.Or(f.Agent.Description, "the agent of ringil run"),
-		Model: f.Agent.Model,
-		New:   c.runInstance(ctx, "default"), Images: c.readsImages(ctx, "default")}}
+		Model: f.Agent.Model, Thinking: f.Agent.Thinking,
+		New: c.runInstance(ctx, "default"), Images: c.readsImages(ctx, "default")}}
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
-		out = append(out, serve.Profile{Name: name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model, New: c.runInstance(ctx, name),
+		out = append(out, serve.Profile{Name: name, Title: p.Title, Description: p.Description, Models: p.Models, Model: p.Model, Thinking: p.Thinking, New: c.runInstance(ctx, name),
 			Images: c.readsImages(ctx, name)})
 	}
 	return out
@@ -407,7 +407,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 			r.events = slices.Concat(r.events, []agent.Observer{c.metrics.Observer(name)})
 		}
 		r.runConversation, r.project = serve.ConversationOf(run), serve.ProjectOf(run)
-		r.chosenModel = serve.ModelOf(run)
+		r.chosenModel, r.chosenThinking = serve.ModelOf(run), serve.ThinkingOf(run)
 		r.handDepth = handDepthOf(serve.SourceOf(run))
 		if err := r.checkRunProject(); err != nil {
 			return serve.Instance{}, err

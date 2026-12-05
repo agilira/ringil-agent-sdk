@@ -39,6 +39,16 @@ const (
 	count
 )
 
+// Reasoning is a trait, not a capability: a model that thinks before it
+// answers, and so takes a thinking level. Only the catalog says it (never
+// a use to choose, save or propose): it is not among All, nor in a set's
+// JSON, nor in AllCaps.
+const Reasoning = count
+
+// withTraits are the capabilities and the traits.
+const withTraits = AllCaps | 1<<Reasoning
+
+// names are the capabilities' names.
 var names = [count]string{
 	"text", "images", "video", "pdf", "web_search", "image_gen",
 	"video_gen", "transcribe", "speech", "audio_gen", "embed",
@@ -82,7 +92,7 @@ const AllCaps = Set(1)<<count - 1
 func SetOf(cs ...Capability) Set {
 	var s Set
 	for _, c := range cs {
-		if c < count {
+		if c <= Reasoning {
 			s |= 1 << c
 		}
 	}
@@ -90,7 +100,7 @@ func SetOf(cs ...Capability) Set {
 }
 
 // Has says whether s holds c.
-func (s Set) Has(c Capability) bool { return c < count && s&(1<<c) != 0 }
+func (s Set) Has(c Capability) bool { return c <= Reasoning && s&(1<<c) != 0 }
 
 // Len is the number of capabilities in s.
 func (s Set) Len() int { return bits.OnesCount16(uint16(s & AllCaps)) }

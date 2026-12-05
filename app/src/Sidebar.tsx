@@ -102,7 +102,7 @@ export function useCloseMenus() {
   }, []);
 }
 // latest: the chats the sidebar shows besides the pinned
-export const latest = 15;
+export const latest = 12;
 
 // Sidebar is the app's own (a new chat, the screens, the recent
 // conversations with their menu, Settings at the foot) or, in Settings, its
@@ -198,95 +198,101 @@ export function Sidebar({
   const inChat = (id: string) => conversation === id && screen === "newChat";
   return (
     <aside className="sidebar">
-      <nav aria-label="Ringil">
-        <NavItem
-          label={t("newChat")}
-          icon={<NewChatIcon size={16} />}
-          current={screen === "newChat" && !conversation}
-          onClick={() => onOpenChat()}
-        />
-        {screens.map((s) => (
+      {/* one scroll for the screens and the chats: never a scrollbar at
+          half the sidebar's height (05/12) */}
+      <div className="sidebar-scroll">
+        <nav aria-label="Ringil">
           <NavItem
-            key={s}
-            label={t(s)}
-            icon={icons[s]}
-            current={screen === s}
-            onClick={() => onGo(s)}
+            label={t("newChat")}
+            icon={<NewChatIcon size={16} />}
+            current={screen === "newChat" && !conversation}
+            onClick={() => onOpenChat()}
           />
-        ))}
-      </nav>
-      <div className="recents">
-        {conversations.length > 0 && (
-          <h2>
-            <button
-              className="recents-toggle"
-              aria-expanded={recents}
-              onClick={() => setRecents((r) => !r)}
-            >
-              {t("recents")}
-              <ChevronDownIcon size={12} />
-            </button>
-          </h2>
-        )}
-        {recents &&
-          conversations.map((c) => (
-            <div
-              key={c.id}
-              data-conversation={c.id}
-              className={"conversation-row " + (inChat(c.id) ? "selected" : "")}
-            >
-              {renaming === c.id ? (
-                <TitleEdit
+          {screens.map((s) => (
+            <NavItem
+              key={s}
+              label={t(s)}
+              icon={icons[s]}
+              current={screen === s}
+              onClick={() => onGo(s)}
+            />
+          ))}
+        </nav>
+        <div className="recents">
+          {conversations.length > 0 && (
+            <h2>
+              <button
+                className="recents-toggle"
+                aria-expanded={recents}
+                onClick={() => setRecents((r) => !r)}
+              >
+                {t("recents")}
+                <ChevronDownIcon size={12} />
+              </button>
+            </h2>
+          )}
+          {recents &&
+            conversations.map((c) => (
+              <div
+                key={c.id}
+                data-conversation={c.id}
+                className={
+                  "conversation-row " + (inChat(c.id) ? "selected" : "")
+                }
+              >
+                {renaming === c.id ? (
+                  <TitleEdit
+                    conversation={c}
+                    onDone={(changed) => {
+                      setRenaming("");
+                      if (changed) onChanged();
+                      // back to the row, as the menu's choices do
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector<HTMLElement>(
+                            `[data-conversation="${CSS.escape(c.id)}"] > button`,
+                          )
+                          ?.focus(),
+                      );
+                    }}
+                    onError={onError}
+                  />
+                ) : (
+                  <button
+                    title={c.title || c.id}
+                    aria-current={inChat(c.id) ? "page" : undefined}
+                    onClick={() => onOpenChat(c.id, c.project)}
+                  >
+                    <span className="row-title">{c.title || c.id}</span>
+                    {c.pinned && (
+                      <span className="pin">
+                        <PinIcon size={14} />
+                      </span>
+                    )}
+                  </button>
+                )}
+                <ConversationMenu
                   conversation={c}
-                  onDone={(changed) => {
-                    setRenaming("");
-                    if (changed) onChanged();
-                    // back to the row, as the menu's choices do
-                    requestAnimationFrame(() =>
-                      document
-                        .querySelector<HTMLElement>(
-                          `[data-conversation="${CSS.escape(c.id)}"] > button`,
-                        )
-                        ?.focus(),
-                    );
-                  }}
+                  projects={projects}
+                  label={t("conversationMenu")}
+                  summary={<MoreIcon size={16} />}
+                  onRename={() => setRenaming(c.id)}
+                  onDelete={onDelete}
+                  onChanged={onChanged}
                   onError={onError}
                 />
-              ) : (
-                <button
-                  title={c.title || c.id}
-                  aria-current={inChat(c.id) ? "page" : undefined}
-                  onClick={() => onOpenChat(c.id, c.project)}
-                >
-                  <span className="row-title">{c.title || c.id}</span>
-                  {c.pinned && (
-                    <span className="pin">
-                      <PinIcon size={14} />
-                    </span>
-                  )}
-                </button>
-              )}
-              <ConversationMenu
-                conversation={c}
-                projects={projects}
-                label={t("conversationMenu")}
-                summary={<MoreIcon size={16} />}
-                onRename={() => setRenaming(c.id)}
-                onDelete={onDelete}
-                onChanged={onChanged}
-                onError={onError}
-              />
-            </div>
-          ))}
-        {recents && more && (
-          <button
-            className={"view-all " + (screen === "chats" ? "selected" : "")}
-            aria-current={screen === "chats" ? "page" : undefined}
-            onClick={onAll}
-          >
-            {t("viewAll")}
-          </button>
-        )}
+              </div>
+            ))}
+          {recents && more && (
+            <button
+              className={"view-all " + (screen === "chats" ? "selected" : "")}
+              aria-current={screen === "chats" ? "page" : undefined}
+              onClick={onAll}
+            >
+              {t("viewAll")}
+            </button>
+          )}
+        </div>
       </div>
       <footer>
         <NavItem

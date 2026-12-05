@@ -61,6 +61,7 @@ func newHarness(t *testing.T, input string, steps ...fake.Step) *harness {
 	h.c.openURL = func(string) error { return nil }
 	h.c.alert = func(string) {} // never a notification on the desktop running the tests
 	h.c.noKeyring = true        // never the system's keyring of whoever runs the tests
+	h.c.noTitles = true         // the script answers the runs' calls only
 	return h
 }
 

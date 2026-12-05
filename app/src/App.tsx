@@ -34,7 +34,7 @@ import { Connections } from "./Connections";
 import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
-import { Confirm } from "./ui";
+import { Confirm, FadingTitle } from "./ui";
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -496,12 +496,9 @@ export function App() {
                   <ConversationMenu
                     conversation={open}
                     projects={projects}
-                    at="chevron"
                     summary={
                       <>
-                        <span className="topbar-title">
-                          {open.title || open.id}
-                        </span>
+                        <FadingTitle text={open.title || open.id} />
                         <ChevronDownIcon size={12} />
                       </>
                     }
@@ -584,6 +581,7 @@ export function App() {
                     open ? (open.mode ?? "") : undefined
                   }
                   modelOf={open ? (open.model ?? "") : undefined}
+                  thinkingOf={open ? (open.thinking ?? "") : undefined}
                   title={current?.title}
                   initialRun={
                     initialMessage?.id === conversation

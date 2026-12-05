@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { api, enc, message } from "./api";
@@ -20,14 +21,12 @@ import {
 // ConversationMenu is a conversation's menu, the same in the sidebar's row
 // and in the bar above the chat (05/12): Rename (the title becomes a field
 // where it is), Move to a project (a menu beside it, searched), Pin, and
-// Delete in red; an icon before each word. at: where it opens, under the
-// "…" at the row's end, or from the title's chevron.
+// Delete in red; an icon before each word.
 export function ConversationMenu({
   conversation: c,
   projects,
   summary,
   label,
-  at = "end",
   onRename,
   onDelete,
   onChanged,
@@ -39,7 +38,6 @@ export function ConversationMenu({
   // label names a summary without words (an icon); one with words is
   // named by them.
   label?: string;
-  at?: "end" | "chevron";
   onRename: () => void;
   onDelete: (id: string) => void;
   onChanged: () => void;
@@ -51,28 +49,35 @@ export function ConversationMenu({
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const subId = useId();
-  // flip: no room where it opens (the window's right, or under a short title
-  // its left), so it opens the other way
-  const [flip, setFlip] = useState(false);
+  // place: the menu by the window, beside its button, where it is seen
+  // whole: under it, else above (a row low in the sidebar, 05/12); its
+  // right edge with the button's, else its left with the title's. Fixed,
+  // so the sidebar's scrolling list never cuts it.
+  const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
-    if (!open) return setFlip(false);
-    const r = details.current
-      ?.querySelector<HTMLElement>(":scope > .menu")
-      ?.getBoundingClientRect();
-    if (r && (r.right > window.innerWidth - 8 || r.left < 8)) setFlip(true);
+    const d = details.current;
+    const menu = d?.querySelector<HTMLElement>(":scope > .menu");
+    if (!open || !d || !menu) return setPlace(undefined);
+    const s = d.querySelector("summary")!.getBoundingClientRect();
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    const below = s.bottom + gap + h <= window.innerHeight - edge;
+    const above = s.top - gap - h >= edge;
+    const top = below || !above ? s.bottom + gap : s.top - gap - h;
+    const left = s.right - w >= edge ? s.right - w : s.left;
+    setPlace({
+      top: Math.max(edge, Math.min(top, window.innerHeight - edge - h)),
+      left: Math.max(edge, Math.min(left, window.innerWidth - edge - w)),
+    });
   }, [open]);
-  // the side menu is placed by the window: a scroll or a resize outside
-  // it would leave it behind, so it closes (its own list scrolls freely)
+  // placed by the window, the menus close on a scroll or a resize outside
+  // them, which would leave them behind (their own lists scroll freely)
   useEffect(() => {
-    if (!moving) return;
+    if (!open) return;
     const away = (e: Event) => {
       const t = e.target;
-      if (
-        t instanceof Node &&
-        details.current?.querySelector(".submenu")?.contains(t)
-      )
-        return;
-      setMoving(false);
+      if (t instanceof Node && details.current?.contains(t)) return;
+      close();
     };
     window.addEventListener("scroll", away, true);
     window.addEventListener("resize", away);
@@ -80,7 +85,7 @@ export function ConversationMenu({
       window.removeEventListener("scroll", away, true);
       window.removeEventListener("resize", away);
     };
-  }, [moving]);
+  }, [open]);
   function close() {
     if (details.current) details.current.open = false;
   }
@@ -93,11 +98,7 @@ export function ConversationMenu({
   return (
     <details
       ref={details}
-      className={
-        "conversation-menu" +
-        (at === "chevron" ? " at-chevron" : "") +
-        (flip ? " flip" : "")
-      }
+      className="conversation-menu"
       onToggle={(e) => {
         const now = e.currentTarget.open;
         setOpen(now);
@@ -120,7 +121,7 @@ export function ConversationMenu({
         {summary}
       </summary>
       {open && (
-        <div className="menu">
+        <div className="menu placed" style={place}>
           <button
             onClick={() => {
               close();
@@ -256,6 +257,9 @@ function ProjectChoice({
 }
 
 const submenuWidth = 240;
+// gap: a menu from its button; edge: from the window's
+const gap = 4;
+const edge = 8;
 const maxTitle = 120; // agent.MaxTitle, in bytes
 const bytes = new TextEncoder();
 

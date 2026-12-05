@@ -124,6 +124,9 @@ type cli struct {
 	// noKeyring keeps the store set up for the app's first key off the
 	// system's keyring (tests).
 	noKeyring bool
+	// noTitles keeps a new chat's short title unwritten (tests: their
+	// scripted model answers the runs' calls, and no other)
+	noTitles bool
 	// askMu keeps one question on screen at a time: workers run in
 	// parallel and may all need the user.
 	askMu sync.Mutex
@@ -214,6 +217,9 @@ type cli struct {
 	// its chat (serve.ModelOf, provider:model): it answers first, the
 	// others of the list stay as reserve. "" is Automatic.
 	chosenModel string
+	// chosenThinking, in a run of serve, is the level the person chose for
+	// its chat (serve.ThinkingOf); "" its agent's.
+	chosenThinking string
 	// remote are the MCP and remote agents' tools, connected once when
 	// shared (under serve) for every run.
 	remote []agent.Tool
@@ -1100,22 +1106,23 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	return c.chain(ctx, res, list)
+	return c.chain(ctx, res, list, c.thinking())
 }
 
 // newModel is the provider for model at ep: Anthropic's API, ChatGPT's,
 // Google's, Vertex AI's, or an OpenAI-compatible one, with ep's key and no
-// other.
-func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Provider, error) {
+// other; thinking is its agent's level (thinking.go).
+func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+	effort := c.effortAt(ep, model, thinking)
 	switch ep.kind {
 	case providerChatGPT:
-		p, err := c.newChatGPT(ctx, model, ep.base, stallFor(ep.base))
+		p, err := c.newChatGPT(ctx, model, ep.base, stallFor(ep.base), effort)
 		if err != nil {
 			return nil, err
 		}
 		return c.priced(ctx.Context(), p, ep, model), nil
 	case providerAnthropic:
-		p, err := c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base)})
+		p, err := c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base), Effort: effort})
 		if err != nil {
 			return nil, err
 		}
@@ -1125,7 +1132,9 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		if ep.kind == providerVertex {
 			build = gemini.NewVertex
 		}
-		p, err := build(c.geminiConfig(ctx, res, ep, model))
+		cfg := c.geminiConfig(ctx, res, ep, model)
+		cfg.Effort = effort
+		p, err := build(cfg)
 		if err != nil {
 			return nil, err
 		}
@@ -1140,6 +1149,8 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		StatesCost:   statesCost(ep.base),
 		Documents:    readsPDF(ep.base),
 		StallTimeout: stallFor(ep.base),
+		// only to a model that reasons (effortFor)
+		ReasoningEffort: effort,
 	})
 	if err != nil {
 		return nil, err

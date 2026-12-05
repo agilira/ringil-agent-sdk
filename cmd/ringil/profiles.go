@@ -53,6 +53,10 @@ type profile struct {
 	// "chat" a memory for each chat (its conversations share it, nobody
 	// else sees it), "off" none.
 	Memory string `argus:"memory"`
+	// Thinking is how much its text models think before they answer:
+	// low, medium, high, extra or max; "" each model's default. Its own,
+	// the main agent's too: it holds whichever model the router picks.
+	Thinking string `argus:"thinking"`
 }
 
 var profileName = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
@@ -103,6 +107,9 @@ func (p profile) checkMain() error {
 	if msg := checkTitle(p.Title); msg != "" {
 		return errors.New(ErrUsage, "agent: "+msg)
 	}
+	if msg := checkThinking(p.Thinking); msg != "" {
+		return errors.New(ErrUsage, "agent: "+msg)
+	}
 	if p.hasNonMainSettings() {
 		return errors.New(ErrUsage, "agent holds the main agent's title, description and instructions; its models, tools, memory and limits are the settings at the top of the file")
 	}
@@ -123,6 +130,8 @@ func (p profile) checkLimits(name string) error {
 		return errors.New(ErrUsage, "profile "+name+": max_turns cannot be negative")
 	case p.Memory != "" && p.Memory != "chat" && p.Memory != "off":
 		return errors.New(ErrUsage, "profile "+name+": memory is \"chat\" or \"off\", or left out for the user's own")
+	case checkThinking(p.Thinking) != "":
+		return errors.New(ErrUsage, "profile "+name+": "+checkThinking(p.Thinking))
 	}
 	return nil
 }

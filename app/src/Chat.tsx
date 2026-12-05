@@ -140,6 +140,7 @@ export function Chat({
   profileOf,
   modeOf,
   modelOf,
+  thinkingOf,
   title,
 }: {
   conversation: string;
@@ -166,6 +167,8 @@ export function Chat({
   modeOf?: string;
   // modelOf is the model chosen for it ("" the list's first), from App's list.
   modelOf?: string;
+  // thinkingOf is the thinking level chosen for it ("" its agent's)
+  thinkingOf?: string;
   // title is the conversation's, from App's list.
   title?: string;
 }) {
@@ -600,6 +603,28 @@ export function Chat({
   useEffect(() => {
     if (conversation && modelOf !== undefined && !initialRun) setModel(modelOf);
   }, [conversation, modelOf]);
+  // The thinking level chosen for this chat, kept as its model is: ""
+  // its agent's.
+  const [thinking, setThinking] = useState(() =>
+    conversation && thinkingOf !== undefined && !initialRun ? thinkingOf : "",
+  );
+  useEffect(() => {
+    if (conversation && thinkingOf !== undefined && !initialRun)
+      setThinking(thinkingOf);
+  }, [conversation, thinkingOf]);
+  function chooseThinking(next: string) {
+    const before = thinking;
+    setThinking(next);
+    if (conversation)
+      api(`/v1/conversations/${enc(conversation)}`, "PATCH", {
+        thinking: next,
+      })
+        .then(onRefresh)
+        .catch((e) => {
+          setThinking(before);
+          setError(message(e));
+        });
+  }
   const own = profiles.find((p) => p.name === profile)?.models;
   const models = (own?.length ? own : autoModels)
     .map(modelRef)
@@ -721,6 +746,8 @@ export function Chat({
         // one whose first run failed before keeping it still answers with
         // it (a conversation going on changes it with PATCH)
         ...(answering ? { model: answering } : {}),
+        // the level chosen, as the model
+        ...(thinking ? { thinking } : {}),
         // The project is a new conversation's: one going on keeps its own
         // (a stale one would move it, or be refused).
         ...(project && !conversation ? { project } : {}),
@@ -809,6 +836,7 @@ export function Chat({
         // the message the page shows: one changed since is not sent
         again: user.index,
         ...(answering ? { model: answering } : {}),
+        ...(thinking ? { thinking } : {}),
       });
       // shown at once as it was, its images read from the first one
       const from = `/v1/conversations/${enc(conversation)}/messages/${user.index}/attachments/`;
@@ -1447,7 +1475,12 @@ export function Chat({
                 models={models}
                 providers={providerList}
                 value={chatModel}
+                thinking={thinking}
+                agentThinking={
+                  profiles.find((p) => p.name === profile)?.thinking ?? ""
+                }
                 onChange={chooseModel}
+                onThinking={chooseThinking}
               />
               {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
             </span>

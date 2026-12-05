@@ -54,6 +54,15 @@
   --nav-text: #191919;
   --nav-muted: #656565;
   --nav-selected: #e0e0e0;
+  /* the composer's tools and choices: darker than a note's grey, they are
+     to be found (05/12); 9:1 on white */
+  --composer-tool: #474747;
+  /* a menu's button: darker than its row when pointed at, darker still
+     while its menu is open (05/12); the title's, on the page */
+  --menu-hover: #d2d2d2;
+  --menu-open: #c6c6c6;
+  --title-hover: #f0f0f0;
+  --title-open: #e4e4e4;
   --check: #267ee0;
   --menu-line: #d7d7d7;
   --composer-focus: #858585; /* 3.7:1 on white */
@@ -121,6 +130,11 @@
   --nav-text: #eaeaea;
   --nav-muted: #9d9d9d;
   --nav-selected: #404040;
+  --composer-tool: #cfcfcf;
+  --menu-hover: #4e4e4e;
+  --menu-open: #5a5a5a;
+  --title-hover: #2a2a2a;
+  --title-open: #343434;
   --check: #5a9cf0;
   --menu-line: #404040;
   --composer-focus: #8a8a8a; /* 4.6:1 on the box */
@@ -434,6 +448,20 @@ summary {
   overflow-y: auto;
   min-height: 0;
 }
+/* the screens and the chats scroll together, the frame's controls above
+   and Settings below staying */
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+}
+.sidebar-scroll nav {
+  overflow: visible;
+  flex: none;
+}
 .nav-item,
 .conversation-row {
   height: 32px;
@@ -463,10 +491,7 @@ summary {
   background: var(--nav-selected);
 }
 .recents {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: clip;
-  min-height: 0;
+  flex: none;
   padding: 24px 8px 8px;
   display: grid;
   align-content: start;
@@ -627,6 +652,12 @@ summary {
 }
 .conversation-menu summary:hover {
   color: var(--nav-text);
+  background: var(--menu-hover);
+}
+/* open: whose menu it is */
+.conversation-menu[open] > summary {
+  color: var(--nav-text);
+  background: var(--menu-open);
 }
 .sidebar footer {
   margin-top: auto;
@@ -744,7 +775,9 @@ summary {
   height: 45px;
   display: flex;
   align-items: center;
-  padding: 0 20px 6px;
+  /* its title and icons on the bar's middle, as the sidebar's controls
+     beside it (05/12) */
+  padding: 0 20px;
   border-bottom: 1px solid transparent;
   font-size: 14px;
   color: var(--nav-text);
@@ -760,12 +793,24 @@ summary {
 .collapsed .topbar {
   padding-left: 158px;
 }
+/* the title and its chevron, one button: its ground on the page's */
 .topbar .conversation-menu summary {
   height: 28px;
   gap: 12px;
-  padding: 0;
+  padding: 0 8px;
   color: var(--nav-text);
   justify-content: flex-start;
+}
+/* the title's text where it was, its ground reaching left of it: on the
+   menu, not on the summary, whose width would then cut the title */
+.topbar .conversation-menu {
+  margin-left: -8px;
+}
+.topbar .conversation-menu summary:hover {
+  background: var(--title-hover);
+}
+.topbar .conversation-menu[open] > summary {
+  background: var(--title-open);
 }
 .topbar .conversation-menu summary .ico {
   color: var(--nav-muted);
@@ -777,10 +822,13 @@ summary {
 }
 .topbar-title {
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
   min-width: 0;
   flex: 1 1 auto;
+}
+/* cut: it fades, as the sidebar's titles (FadingTitle) */
+.topbar-title.cut {
+  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
 }
 /* in the bar the way back stays on one line: the last step shortens */
 .topbar .breadcrumb,
@@ -803,14 +851,11 @@ summary {
 .backdrop {
   display: none;
 }
-/* the title's menu opens from its chevron, to the left when no room */
-.topbar .conversation-menu.at-chevron > .menu {
-  left: auto;
-  right: 0;
-}
-.topbar .conversation-menu.at-chevron.flip > .menu {
+/* a chat's menu: placed by the window (ConversationMenu), over all */
+.menu.placed {
+  position: fixed;
   right: auto;
-  left: 0;
+  z-index: 20;
 }
 .topbar-title-edit {
   max-width: 480px;
@@ -831,7 +876,7 @@ summary {
    the list of agents above it. */
 .picker {
   position: relative;
-  color: var(--muted);
+  color: var(--composer-tool);
   font-size: 0.9rem;
   white-space: nowrap;
 }
@@ -840,7 +885,7 @@ span.picker {
 }
 .picker > button {
   gap: 0.3rem;
-  color: var(--muted);
+  color: var(--composer-tool);
   font-weight: 400;
 }
 .picker > button:hover:not(:disabled) {
@@ -2378,7 +2423,7 @@ button.sent-card:hover {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--nav-muted);
+  color: var(--composer-tool);
 }
 .composer-icon:hover,
 .composer-icon[aria-pressed="true"],
@@ -4141,4 +4186,35 @@ button.cap:disabled {
   text-align: right;
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
+}
+/* A picker's second choice (the model's thinking, 05/12): a row at the
+   end of its menu, under a line, with the one chosen and an arrow; its
+   list opens at the side, fixed, so the menu's scroll never cuts it. */
+.picker-menu .picker-more {
+  align-items: center;
+  margin-top: 4px;
+  border-top: 1px solid var(--menu-line);
+  border-radius: 0 0 6px 6px;
+  padding-top: 0.6rem;
+}
+.picker-more .picker-title {
+  flex: 1;
+}
+.picker-more-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--nav-muted);
+  flex: none;
+}
+.picker-menu .picker-more-value .ico {
+  color: var(--nav-muted);
+}
+.picker-menu.picker-side {
+  position: fixed;
+  right: auto;
+  bottom: auto;
+  width: 180px;
+  z-index: 20;
 }

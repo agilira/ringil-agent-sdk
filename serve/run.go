@@ -116,6 +116,16 @@ func ModelOf(ctx context.Context) string {
 	return ""
 }
 
+// ThinkingOf is how much the person chose a run's text models think
+// (Request.Thinking, or its conversation's Labels.Thinking), from the
+// context its profile's New gets; "" lets the host choose.
+func ThinkingOf(ctx context.Context) string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		return j.thinking
+	}
+	return ""
+}
+
 // SourceOf is what started a run, as the host labelled it with
 // StartFrom ("trigger:mail", "telegram"); "" for a run of the API, which
 // never sets it.
@@ -144,6 +154,7 @@ type job struct {
 	mode                      agent.Mode // the approvals chosen for its conversation, if any
 	model                     string     // the model chosen, provider:model; "" the host's
 	askedModel                string     // the model the request asked, kept by a new conversation
+	thinking, askedThinking   string     // the same for the thinking level
 	title                     string     // first message's title while opening
 	srv                       *Server
 

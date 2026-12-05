@@ -619,3 +619,27 @@ func TestConversationsPinnedAndOne(t *testing.T) {
 	}
 	a.json("GET", "/v1/conversations/nope", http.StatusNotFound, nil)
 }
+
+// A chat keeps the thinking level chosen for it, auto among them; a level
+// that is not one is refused, and "" gives it back to its agent.
+func TestConversationThinking(t *testing.T) {
+	a := trips(t)
+	for _, c := range []struct {
+		body, want string
+		code       int
+	}{
+		{`{"thinking":"high"}`, "high", http.StatusNoContent},
+		{`{"thinking":"auto"}`, "auto", http.StatusNoContent},
+		{`{"thinking":"huge"}`, "auto", http.StatusBadRequest},
+		{`{"thinking":""}`, "", http.StatusNoContent},
+	} {
+		if code, out := a.do("PATCH", "/v1/conversations/chat-1", c.body); code != c.code {
+			t.Fatalf("%s: %d %s", c.body, code, out)
+		}
+		var one ConversationInfo
+		a.json("GET", "/v1/conversations/chat-1", http.StatusOK, &one)
+		if one.Thinking != c.want {
+			t.Fatalf("%s: %q", c.body, one.Thinking)
+		}
+	}
+}

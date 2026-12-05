@@ -110,6 +110,16 @@ var vertexThinkingLevels = map[string]string{
 	"minimal": "MINIMAL", "low": "LOW", "medium": "MEDIUM", "high": "HIGH", "xhigh": "HIGH",
 }
 
+// levelFor is effort for model: "" for the models before Gemini 3, which
+// take a thinking budget, not a level (one sent is refused).
+func levelFor(model, effort string) string {
+	m := strings.ToLower(model)
+	if strings.HasPrefix(m, "gemini-1") || strings.HasPrefix(m, "gemini-2") {
+		return ""
+	}
+	return effort
+}
+
 func legacyNoThinking(model string) bool {
 	m := strings.ToLower(model)
 	return (strings.HasPrefix(m, "gemini-1.5-") || strings.HasPrefix(m, "gemini-2.0-")) && !strings.Contains(m, "thinking")
@@ -128,10 +138,10 @@ func (v *vertex) request(req *agent.Request) vertexRequest {
 			MaxOutputTokens: cmpInt(req.MaxTokens, v.cfg.MaxTokens),
 		},
 	}
-	if v.cfg.Effort != "" || !legacyNoThinking(v.cfg.Model) {
+	if !legacyNoThinking(v.cfg.Model) {
 		out.GenerationConfig.ThinkingConfig = &thinkingConfig{
 			IncludeThoughts: true,
-			ThinkingLevel:   vertexThinkingLevels[v.cfg.Effort],
+			ThinkingLevel:   vertexThinkingLevels[levelFor(v.cfg.Model, v.cfg.Effort)],
 		}
 	}
 	if req.System != "" {

@@ -596,3 +596,49 @@ func TestFamiliesWithDots(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// A model that reasons is told by models.dev's flag and OpenRouter's
+// parameters; one that writes no text never reasons.
+func TestReasoningFromBothSources(t *testing.T) {
+	d, err := ParseModelsDev([]byte(`{"p":{"models":{
+		"thinker":{"id":"thinker","reasoning":true,"modalities":{"input":["text"],"output":["text"]}},
+		"plain":{"id":"plain","modalities":{"input":["text"],"output":["text"]}},
+		"painter":{"id":"painter","reasoning":true,"modalities":{"input":["text"],"output":["image"]}}}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]bool{"thinker": true, "plain": false, "painter": false} {
+		if s, _ := d.Lookup("p", name); s.Has(Reasoning) != want {
+			t.Errorf("models.dev %s: %v", name, s.List())
+		}
+	}
+	m, err := ParseOpenRouter([]byte(`{"data":[
+		{"id":"v/thinker","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"supported_parameters":["tools","reasoning"]},
+		{"id":"v/plain","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"supported_parameters":["tools"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := m.Lookup("thinker"); !s.Has(Reasoning) {
+		t.Errorf("OpenRouter thinker: %v", s.List())
+	}
+	if s, _ := m.Lookup("plain"); s.Has(Reasoning) {
+		t.Errorf("OpenRouter plain: %v", s.List())
+	}
+}
+
+// Reasoning is a trait: it resolves, but no list, JSON or default holds it.
+func TestReasoningIsATrait(t *testing.T) {
+	s := SetOf(Text, Reasoning)
+	if !s.Has(Reasoning) || s.Len() != 1 || len(s.List()) != 1 {
+		t.Fatalf("%v", s.List())
+	}
+	if b, _ := json.Marshal(s); string(b) != `["text"]` {
+		t.Fatalf("%s", b)
+	}
+	if _, ok := ParseCapability("reasoning"); ok {
+		t.Fatal("a trait parsed as a capability")
+	}
+	if d := Defaults([]Model{{ID: "m", Caps: s}}, nil); len(d) != 1 {
+		t.Fatalf("%v", d)
+	}
+}

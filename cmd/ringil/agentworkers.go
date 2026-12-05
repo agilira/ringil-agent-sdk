@@ -142,7 +142,7 @@ func (c *cli) modelMaker(ctx *orpheus.Context) func(context.Context, string) (ag
 		if err != nil {
 			return nil, err
 		}
-		p, err := c.chain(ctx, res, list)
+		p, err := c.chain(ctx, res, list, c.thinkingNamed(name))
 		if err != nil {
 			return nil, err
 		}

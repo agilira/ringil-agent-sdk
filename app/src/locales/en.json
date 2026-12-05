@@ -497,5 +497,13 @@
   "spendByMonth": "Spend by month",
   "spendOf": "Spent in {month}",
   "noSpend": "Nothing spent in {month}.",
-  "viewSpend": "View"
+  "viewSpend": "View",
+  "thinking": "Thinking",
+  "thinkingAuto": "Auto",
+  "thinkingLow": "Low",
+  "thinkingMedium": "Medium",
+  "thinkingHigh": "High",
+  "thinkingExtra": "Extra",
+  "thinkingMax": "Max",
+  "thinkingHelp": "A higher level gives deeper answers, but takes longer and uses more tokens. It holds for the agent's text models, whichever answers; Auto leaves each model its own."
 }
