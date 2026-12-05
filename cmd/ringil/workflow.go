@@ -83,6 +83,9 @@ func (c *cli) budgetedRunner(ctx *orpheus.Context) (*workflow.Runner, error) {
 // workflowBudget: what one workflow may spend in total, across resumes.
 func (c *cli) workflowBudget(ctx *orpheus.Context) (workflow.Budget, error) {
 	usd, err := c.flagDollars(ctx, "workflow-cost")
+	if c.server != nil {
+		usd = 0 // the app's workflows answer to the monthly limit alone (spend.go)
+	}
 	return workflow.Budget{Calls: max(0, c.flagInt(ctx, "workflow-calls")), Tokens: max(0, c.flagInt(ctx, "workflow-tokens")), Cost: usd}, err
 }
 

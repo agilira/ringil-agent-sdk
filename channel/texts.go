@@ -88,6 +88,7 @@ const (
 	mAutomationFailed msg = "automation_failed"
 	mAutomations      msg = "automations"
 	mAskDeleteTrigger msg = "ask_delete_trigger"
+	mAskBudget        msg = "ask_budget"
 )
 
 var texts = map[string]speech{
@@ -158,6 +159,7 @@ var texts = map[string]speech{
 		mAutomationFailed: "Automation {} failed: {}",
 		mAutomations:      "Your automations:",
 		mAskDeleteTrigger: "May I delete the automation {}? It will not set off again.",
+		mAskBudget:        "This month you spent {}, and your limit is {}. Go on past it?",
 	},
 	Italian: {
 		mHello:            "Ciao. Scrivimi e ti rispondo. /new apre una nuova conversazione, /stop ferma quello che sto facendo, /voice e /text scelgono come rispondo ai vocali, /automate fa succedere qualcosa da solo d'ora in poi, /project crea un progetto su cui lavorano più agenti.",
@@ -226,6 +228,7 @@ var texts = map[string]speech{
 		mAutomationFailed: "L'automazione {} non è riuscita: {}",
 		mAutomations:      "Le tue automazioni:",
 		mAskDeleteTrigger: "Posso cancellare l'automazione {}? Non partirà più.",
+		mAskBudget:        "Questo mese hai speso {}, e il limite è {}. Vado oltre?",
 	},
 }
 

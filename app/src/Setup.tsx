@@ -59,6 +59,7 @@ export function Setup({ onReady }: { onReady: () => void }) {
                 onChange={(e) => setInstructions(e.target.value)}
               />
             </label>
+            <p className="muted">{t("instructionsHelp")}</p>
             <div className="actions">
               <button className="primary" disabled={busy}>
                 {t("save")}

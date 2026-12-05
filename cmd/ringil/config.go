@@ -52,7 +52,10 @@ type config struct {
 	WorkflowCalls  int      `argus:"workflow_calls"`
 	WorkflowTokens int      `argus:"workflow_tokens"`
 	// MaxCost and WorkflowCost are US dollars: a prompt's, a workflow's.
-	MaxCost      float64 `argus:"max_cost"`
+	MaxCost float64 `argus:"max_cost"`
+	// MonthlyLimit is what the month's model calls may cost, in US
+	// dollars, before the person is asked whether to go on; 0 none.
+	MonthlyLimit float64 `argus:"monthly_limit"`
 	WorkflowCost float64 `argus:"workflow_cost"`
 	// Prices add or replace models' prices (cost.go).
 	Prices      map[string]priceEntry `argus:"prices"`

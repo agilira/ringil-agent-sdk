@@ -123,6 +123,14 @@ export const WalletIcon = (p: P) => (
     <path d="M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4" />
   </Svg>
 );
+export const ChartIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 3v16a2 2 0 0 0 2 2h16" />
+    <path d="M18 17V9" />
+    <path d="M13 17V5" />
+    <path d="M8 17v-3" />
+  </Svg>
+);
 export const InstructionsIcon = (p: P) => (
   <Svg {...p}>
     <path d="M15 12h-5" />

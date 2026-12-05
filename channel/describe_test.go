@@ -217,3 +217,11 @@ func TestDescribeTrigger(t *testing.T) {
 		t.Fatalf("%q", q.text)
 	}
 }
+
+// The monthly limit is asked in words, the amounts as dollars.
+func TestDescribeBudget(t *testing.T) {
+	q := describe(texts[English], "monthly_budget", []byte(`{"spent":12.5,"limit":10}`))
+	if q.text != "This month you spent $12.50, and your limit is $10.00. Go on past it?" || q.code != "" {
+		t.Fatalf("%+v", q)
+	}
+}

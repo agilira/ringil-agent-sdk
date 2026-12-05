@@ -200,6 +200,9 @@ func parseHeaders(s string) map[string]string {
 // on without traces.
 func (c *cli) observers(ctx context.Context) []agent.Observer {
 	out := append([]agent.Observer(nil), c.events...)
+	if l := c.ledger(); l != nil { // the month's spend, workers' calls too
+		out = append(out, l.Observe)
+	}
 	if o := c.projectObserver(); o != nil {
 		out = append(out, o)
 	}

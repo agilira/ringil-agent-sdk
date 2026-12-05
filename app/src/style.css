@@ -30,6 +30,8 @@
   --strong: #1a1a1a;
   --strong-soft: #f0f0f0;
   --accent: #2c67c5;
+  --bar: #2c67c5; /* a chart's bar, the one chosen; 5.5:1 */
+  --bar-soft: #6b93d6; /* the others, 3.1:1 */
   --link-icon: #2c67c5; /* 4.8:1 on a chip */
   --accent-hover: #2558ab;
   --accent-text: #ffffff;
@@ -98,6 +100,8 @@
   --strong: #ececec;
   --strong-soft: #242424;
   --accent: #2c67c5;
+  --bar: #5b8ee6; /* 4.8:1 on the dark surface */
+  --bar-soft: #3f6db5; /* 3:1 */
   --link-icon: #7aa7ee; /* the accent is 2.9:1 on a dark chip; this 6.3:1 */
   --accent-hover: #3a74d1;
   --accent-text: #ffffff;
@@ -566,7 +570,16 @@ summary {
   flex: 1;
   min-width: 0;
 }
-.sidebar footer .theme-pill {
+/* a system prompt seen as it reads: its box, the field's size (05/12) */
+.instructions-preview {
+  box-sizing: border-box;
+  max-height: 60vh;
+  overflow: auto;
+  padding: 8px 12px;
+  border: 1px solid var(--soft-line);
+  border-radius: 8px;
+}
+.sidebar footer .icon-pill {
   margin-left: auto;
 }
 .menu {
@@ -1879,12 +1892,62 @@ button.sent-card:hover {
   box-shadow: inset 0 0 0 1px rgb(128 128 128 / 0.35); /* where color-mix is not */
   box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 35%, transparent);
 }
+/* A question to the person in the chat (05/12): one look for all, a
+   tool's yes and the monthly limit. A light card as the dock over the box
+   to write in, its icon and title at the top, what is asked, then the
+   words at the left and the choices at the right. An alert's icon and
+   title in red, nothing else. */
 .approval {
-  border: 1px solid var(--strong);
-  background: var(--strong-soft);
-  border-radius: 12px;
-  padding: 1.2rem;
+  display: grid;
+  gap: 10px;
   margin: 1rem 0;
+  padding: 12px 14px;
+  border: 1px solid var(--composer-line);
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+.approval-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.approval-head .ico {
+  flex: none;
+  color: var(--muted);
+}
+.approval.alert .approval-head,
+.approval.alert .approval-head .ico {
+  color: var(--danger);
+}
+.approval-body {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.approval-body > * {
+  margin: 0;
+}
+.approval-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.approval-row > p,
+.approval-row > span {
+  flex: 1;
+  min-width: 12rem;
+  margin: 0;
+}
+.approval-row .actions {
+  margin-left: auto;
+}
+.approval-row .actions button {
+  min-height: 32px;
+  padding: 0 14px;
 }
 .actions {
   display: flex;
@@ -2808,14 +2871,14 @@ select {
   flex: none;
 }
 /* the theme in force plainly marked: a filled square, its icon dark */
-.theme-pill {
+.icon-pill {
   display: inline-flex;
   gap: 2px;
   padding: 1px;
   border: 1px solid var(--soft-line);
   border-radius: 8px;
 }
-.theme-pill button {
+.icon-pill button {
   width: 28px;
   height: 26px;
   min-height: 26px;
@@ -2825,12 +2888,12 @@ select {
   background: none;
   color: var(--nav-muted);
 }
-.theme-pill button:hover {
+.icon-pill button:hover {
   background: var(--bubble);
   color: var(--nav-text);
 }
-.theme-pill button[aria-pressed="true"],
-.theme-pill button[aria-pressed="true"]:hover {
+.icon-pill button[aria-pressed="true"],
+.icon-pill button[aria-pressed="true"]:hover {
   background: var(--nav-selected);
   color: var(--text);
 }
@@ -3610,7 +3673,7 @@ button.cap:disabled {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-/* a head's control at its far end (the instructions' import) */
+/* a head's controls at its far end (the instructions' Write/Preview pill) */
 .section-head .head-end {
   margin-left: auto;
 }
@@ -3794,4 +3857,140 @@ button.cap:disabled {
   .worker-item .todo-mark .ico {
     animation: none;
   }
+}
+
+/* the budget's models: a model's name is long (provider:model), it takes
+   the row; the price at the right */
+.price-list .folder-open {
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.price-list .folder-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.price-list .folder-name > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 400;
+}
+.price-list .folder-note {
+  text-align: right;
+}
+
+/* a call's arguments in words: the name small and grey over its value */
+.call-fields {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+}
+.call-fields dt {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.call-fields dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  max-height: 16rem; /* a long value scrolls, the card stays a card */
+  overflow-y: auto;
+}
+.call-fields .call-fields {
+  padding-left: 12px;
+  border-left: 2px solid var(--line);
+}
+.call-list {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+/* The spend by month (05/12): twelve bars on one baseline, one hue, the
+   month chosen in full and the others lighter; the top amount at the
+   left, the months under, the grid none. */
+.spend-chart {
+  display: grid;
+  gap: 6px;
+}
+.spend-top {
+  font-variant-numeric: tabular-nums;
+}
+.spend-bars {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 2px;
+  border-bottom: 1px solid var(--line);
+}
+.spend-bar {
+  justify-self: stretch; /* the whole column is the target, not its word */
+  display: grid;
+  grid-template-rows: 180px auto;
+  grid-template-columns: minmax(0, 1fr); /* the column whole, not the content's */
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.spend-bar:hover,
+.spend-bar:active,
+.spend-bar:disabled:hover {
+  background: transparent;
+}
+.spend-fill {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 180px;
+}
+.spend-fill > span {
+  width: min(56px, 60%);
+  min-height: 0;
+  border-radius: 4px 4px 0 0;
+  background: var(--bar-soft);
+  transition: background-color 150ms;
+}
+.spend-bar:hover .spend-fill > span,
+.spend-bar.chosen .spend-fill > span {
+  background: var(--bar);
+}
+.spend-month {
+  padding-bottom: 6px;
+  text-align: center;
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spend-bar.chosen .spend-month {
+  color: var(--text);
+  font-weight: 500;
+}
+.spend-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.spend-head h3 {
+  margin: 0;
+}
+.spend-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.spend-table td {
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.spend-model {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.spend-share,
+.spend-cost {
+  width: 1%;
+  padding-left: 1.5rem !important;
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }

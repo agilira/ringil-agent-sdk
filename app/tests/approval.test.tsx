@@ -21,12 +21,36 @@ describe("approval details", () => {
     expect(html).toContain("POST");
     expect(html).not.toContain("<details");
   });
-  it("shows the whole input when nothing is summarised", () => {
-    expect(render({ q: "x" })).toContain("&quot;q&quot;: &quot;x&quot;");
+  it("shows the whole input in words when nothing is summarised", () => {
+    const html = render({ q: "x", deep: { flag: true } });
+    expect(html).toContain("<dt>q</dt><dd>x</dd>");
+    expect(html).toContain("<dt>flag</dt>");
+    expect(html).not.toContain("&quot;"); // never JSON to the person
   });
   it("shows a command's other arguments", () => {
     const html = render({ command: "ls", env: { A: "1" }, cwd: "/tmp" });
     expect(html).toContain("/tmp");
-    expect(html).toContain("&quot;A&quot;");
+    expect(html).toContain("<dt>A</dt><dd>1</dd>");
+  });
+});
+
+describe("approval question", () => {
+  const t = (k: string) =>
+    ({ askDomain: "reach {}?", askTool: "use {}?" })[k] ?? k;
+  it("says the domain in words, the tool's name never raw", async () => {
+    const { approvalQuestion } = await import("../src/ApprovalDetails");
+    const a = {
+      id: "a",
+      call_id: "c",
+      tool: "network_domain",
+      input: { domain: "example.com" },
+    } as Approval;
+    expect(approvalQuestion(a, t as never)).toEqual({
+      text: "reach example.com?",
+      said: ["domain"],
+    });
+    expect(
+      approvalQuestion({ ...a, tool: "send_mail", input: {} }, t as never).text,
+    ).toBe("use send mail?");
   });
 });

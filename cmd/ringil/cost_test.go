@@ -172,9 +172,11 @@ func TestPricedEndpoints(t *testing.T) {
 
 // A dollar limit on a model with no price would never stop anything:
 // refused, and said how to fix.
-func TestDollarLimitNeedsAPrice(t *testing.T) {
+// A dollar limit on a model with no price is said, not refused: the
+// spend is the person's (05/12).
+func TestDollarLimitWithoutAPriceIsSaid(t *testing.T) {
 	h := newHarness(t, "", fake.Reply("ok"))
-	if code := h.run("--max-cost", "1", "run", "x"); code == exitOK || !strings.Contains(h.err.String(), "prices:") {
+	if code := h.run("--max-cost", "1", "run", "x"); code != exitOK || !strings.Contains(h.err.String(), "prices:") {
 		t.Fatalf("exit %d %q", code, h.err)
 	}
 }

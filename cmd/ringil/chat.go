@@ -175,6 +175,7 @@ func (c *cli) turn(ctx context.Context, a agent.Agent, conv agent.Conversation, 
 func (c *cli) turnWith(ctx context.Context, a agent.Agent, conv agent.Conversation, msg agent.Message) error {
 	ctx, cancel := c.turnContext(ctx)
 	defer cancel()
+	c.newTurnBudget()
 	for ev, err := range a.Stream(ctx, conv, msg) {
 		if err != nil {
 			return err

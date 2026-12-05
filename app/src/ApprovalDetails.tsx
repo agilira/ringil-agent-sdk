@@ -1,10 +1,64 @@
 import type { Approval, Obj } from "./types";
-import { useI18n } from "./i18n";
-export function ApprovalDetails({ approval }: { approval: Approval }) {
+import { useI18n, type Key } from "./i18n";
+// approvalQuestion is the question in words, as the chat apps ask it
+// (channel describe.go): what the agent would do, never the tool's raw
+// name or its JSON (05/12). said: the fields the sentence already holds.
+export function approvalQuestion(
+  a: Approval,
+  t: (k: Key) => string,
+): { text: string; said: string[] } {
+  const input = (a.input && typeof a.input === "object" ? a.input : {}) as Obj;
+  const field = (k: string) =>
+    typeof input[k] === "string" ? (input[k] as string) : "";
+  const say = (key: Key, value: string, said: string[]) => ({
+    text: t(key).replace("{}", value),
+    said,
+  });
+  if (a.tool === "network_domain" && field("domain"))
+    return say("askDomain", field("domain"), ["domain"]);
+  if (/^write(_protected)?_file$/.test(a.tool) && field("path"))
+    return say("askWrite", field("path"), ["path"]);
+  if (a.tool === "edit_file" && field("path"))
+    return say("askEdit", field("path"), ["path"]);
+  if (/^bash/.test(a.tool)) return say("askCommand", "", []);
+  return say("askTool", humanName(a.tool), []);
+}
+
+// humanName is a name in words: write_file is "write file".
+// fieldName is an argument's name in words; its case kept (an
+// environment's PATH stays PATH).
+const fieldName = (k: string) => k.replace(/_+/g, " ").trim() || k;
+
+// A tool of a server (an MCP's, Composio's) is server__tool: the tool, then
+// the server, as "create issue (github)".
+export function humanName(s: string) {
+  const words = (x: string) =>
+    (x === x.toUpperCase() ? x.toLowerCase() : x).replace(/[_-]+/g, " ").trim();
+  const at = s.indexOf("__");
+  return at > 0
+    ? `${words(s.slice(at + 2))} (${words(s.slice(0, at))})`
+    : words(s);
+}
+
+export function ApprovalDetails({
+  approval,
+  said = [],
+}: {
+  approval: Approval;
+  said?: string[];
+}) {
   const { t } = useI18n();
-  if (!approval.input || typeof approval.input !== "object")
-    return <pre>{JSON.stringify(approval.input, null, 2)}</pre>;
-  const input = approval.input as Obj;
+  if (
+    !approval.input ||
+    typeof approval.input !== "object" ||
+    Array.isArray(approval.input)
+  )
+    return approval.input == null || approval.input === "" ? null : (
+      <Value v={approval.input} />
+    );
+  const input = Object.fromEntries(
+    Object.entries(approval.input as Obj).filter(([k]) => !said.includes(k)),
+  ) as Obj;
   const command = typeof input.command === "string" ? input.command : undefined;
   const reason =
     typeof input.description === "string"
@@ -97,16 +151,54 @@ export function ApprovalDetails({ approval }: { approval: Approval }) {
           </pre>
         </div>
       )}
-      {summarised.size === 0 ? (
-        <pre>{JSON.stringify(input, null, 2)}</pre>
-      ) : (
-        Object.keys(rest).length > 0 && (
-          <div role="group" aria-label={t("otherArguments")}>
+      {Object.keys(rest).length > 0 && (
+        <div role="group" aria-label={t("otherArguments")}>
+          {summarised.size > 0 && (
             <p className="muted">{t("otherArguments")}</p>
-            <pre>{JSON.stringify(rest, null, 2)}</pre>
-          </div>
-        )
+          )}
+          <Fields obj={rest} />
+        </div>
       )}
     </>
   );
+}
+
+// Fields are a call's arguments as words: each its name and its value,
+// nothing left out, no braces or quotes.
+function Fields({ obj }: { obj: Obj }) {
+  return (
+    <dl className="call-fields">
+      {Object.entries(obj).map(([k, v]) => (
+        <div key={k}>
+          <dt>{fieldName(k)}</dt>
+          <dd>
+            <Value v={v} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Value({ v }: { v: unknown }) {
+  const { t } = useI18n();
+  if (typeof v === "string")
+    return v.includes("\n") ? <pre>{v}</pre> : <>{v}</>;
+  if (typeof v === "boolean") return <>{t(v ? "yes" : "no")}</>;
+  if (v === null || v === undefined) return <>—</>;
+  if (typeof v !== "object") return <>{String(v)}</>;
+  if (Object.keys(v).length === 0) return <>—</>;
+  if (Array.isArray(v))
+    return v.every((x) => typeof x !== "object" || x === null) ? (
+      <>{v.map((x) => (x === null ? "—" : String(x))).join(", ")}</>
+    ) : (
+      <ol className="call-list">
+        {v.map((x, i) => (
+          <li key={i}>
+            <Value v={x} />
+          </li>
+        ))}
+      </ol>
+    );
+  return <Fields obj={v as Obj} />;
 }

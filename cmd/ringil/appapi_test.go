@@ -115,8 +115,11 @@ func TestSettingsWrite(t *testing.T) {
 			{"PUT", "/v1/settings/providers/openai", `{"models":[{"id":"big"}]}`, http.StatusNoContent},
 			{"PUT", "/v1/settings/providers/ollama", `{"models":[{"id":"qwen3:8b"}]}`, http.StatusNoContent},
 			{"PUT", "/v1/settings/providers/nowhere", `{"models":[{"id":"x"}]}`, http.StatusBadRequest},
-			{"PUT", "/v1/settings/limits", `{"max_cost":0.5,"workflow_cost":5}`, http.StatusNoContent},
-			{"PUT", "/v1/settings/limits", `{"max_cost":-1}`, http.StatusBadRequest},
+			{"PUT", "/v1/settings/budget", `{"monthly_limit":20}`, http.StatusNoContent},
+			{"GET", "/v1/settings/budget/months", "", http.StatusOK},
+			{"PUT", "/v1/settings/budget", `{"monthly_limit":-1}`, http.StatusBadRequest},
+			{"PUT", "/v1/settings/prices/openai:gpt-5.1", `{"input":1.25,"output":10}`, http.StatusNoContent},
+			{"PUT", "/v1/settings/prices/nomodel", `{"input":1}`, http.StatusBadRequest},
 			{"PUT", "/v1/settings/providers/mine", `{"base":"https://llm.example.com/v1","key":"MINE_KEY"}`, http.StatusNoContent},
 			{"PUT", "/v1/settings/providers/bad", `{"base":"file:///etc"}`, http.StatusBadRequest},
 			{"PUT", "/v1/settings/providers/openai", `{"models":[{"id":"big"}],"admin":true}`, http.StatusBadRequest},
@@ -129,7 +132,7 @@ func TestSettingsWrite(t *testing.T) {
 				t.Errorf("%s %s: %d %s", c.method, c.path, code, out)
 			}
 		}
-		fileHas(t, path, "# my notes", "- name: openai", "- id: big", "- name: ollama", "- id: qwen3:8b", "max_cost: 0.5", "workflow_cost: 5", "- name: mine", "https://llm.example.com/v1", "key: MINE_KEY")
+		fileHas(t, path, "# my notes", "- name: openai", "- id: big", "- name: ollama", "- id: qwen3:8b", "monthly_limit: 20", "gpt-5.1:", "- name: mine", "https://llm.example.com/v1", "key: MINE_KEY")
 		b, _ := os.ReadFile(path)
 		if strings.Contains(string(b), "nowhere") || strings.Contains(string(b), "file:///etc") || strings.Contains(string(b), "-1") {
 			t.Errorf("a refused change was written:\n%s", b)
@@ -192,7 +195,7 @@ func TestSettingsRefuseABrokenFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte("models: [nowhere:m]\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		code, out := call("PUT", "/v1/settings/limits", `{"max_cost":1}`)
+		code, out := call("PUT", "/v1/settings/budget", `{"monthly_limit":1}`)
 		if code != http.StatusConflict || !strings.Contains(out, "not valid") {
 			t.Fatalf("%d %s", code, out)
 		}

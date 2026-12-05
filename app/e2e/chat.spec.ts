@@ -119,8 +119,8 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     for (const tab of [
       "LLM providers",
       "Search providers",
-      "Spending limits (USD)",
-      "About you / instructions",
+      "Budget",
+      "Global system prompt",
       "Folders",
       "Memory",
       "Chat apps",

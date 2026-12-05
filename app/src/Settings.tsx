@@ -1,3 +1,5 @@
+import { Budget } from "./Budget";
+import { InstructionsField } from "./InstructionsField";
 import { waitForServer, restarted } from "./restart";
 import { Channels } from "./Channels";
 import { Composio, Folders } from "./SettingsSections";
@@ -11,7 +13,7 @@ import { useI18n, type Key, type Language } from "./i18n";
 import { JsonEditor, useConfirm, RestartControl, Notice } from "./ui";
 import { useErrorNote, notify } from "./notify";
 import { SelectField } from "./AgentPicker";
-import { TrashIcon } from "./icons";
+import { ChartIcon, ChevronRightIcon, TrashIcon } from "./icons";
 // The settings sections, in the order the sidebar lists them.
 export const settingsTabs = [
   "providers",
@@ -57,8 +59,6 @@ export function Settings({
   const [, setError] = useErrorNote();
   // heading: the page title's place, for a screen that has its own
   const [heading, setHeading] = useState<HTMLDivElement | null>(null);
-  const [max, setMax] = useState(0);
-  const [workflow, setWorkflow] = useState(0);
   const [instructions, setInstructions] = useState("");
   const [restarting, setRestarting] = useState(false);
   const [restarts, setRestarts] = useState(0);
@@ -84,8 +84,6 @@ export function Settings({
     api<SettingsData>("/v1/settings")
       .then((s) => {
         setData(s);
-        setMax(s.max_cost ?? 0);
-        setWorkflow(s.workflow_cost ?? 0);
       })
       .catch((e) => setError(message(e)));
   }
@@ -157,7 +155,7 @@ export function Settings({
         {/* an open provider's screen puts its own title here */}
         <div className="page-title" ref={setHeading}>
           {!(
-            (tab === "providers" || tab === "webSearch") &&
+            (tab === "providers" || tab === "webSearch" || tab === "limits") &&
             path.length > 0
           ) && <h1>{t(tab)}</h1>}
         </div>
@@ -165,19 +163,18 @@ export function Settings({
           {(restartTabs.includes(tab) || data?.restart) && (
             <RestartControl why={data?.restart} />
           )}
-          <button
-            onClick={() =>
-              api("/v1/signout", "POST")
-                .then(() =>
-                  window.dispatchEvent(
-                    new CustomEvent("signedout", { detail: "out" }),
-                  ),
-                )
-                .catch((e) => setError(message(e)))
-            }
-          >
-            {t("signout")}
-          </button>
+          {/* the budget's way to every month's spend (no sign-out here:
+              the app on this machine has no login to leave, 05/12) */}
+          {tab === "limits" && path.length === 0 && (
+            <button
+              className="primary icon-text"
+              onClick={() => onPath(["spend"])}
+            >
+              <ChartIcon size={16} />
+              {t("viewSpend")}
+              <ChevronRightIcon size={16} />
+            </button>
+          )}
         </span>
       </div>
       {restarting && <Notice kind="info">{t("restarting")}</Notice>}
@@ -212,40 +209,13 @@ export function Settings({
             onNames={onNames}
           />
         ) : tab === "limits" ? (
-          <form
-            className="surface stack"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void save("/v1/settings/limits", {
-                max_cost: max,
-                workflow_cost: workflow,
-              });
-            }}
-          >
-            <label>
-              {t("maxCost")}
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={max}
-                onChange={(e) => setMax(Number(e.target.value))}
-              />
-            </label>
-            <label>
-              {t("workflowCost")}
-              <input
-                type="number"
-                min="0"
-                step="0.01"
-                value={workflow}
-                onChange={(e) => setWorkflow(Number(e.target.value))}
-              />
-            </label>
-            <div className="actions">
-              <button className="primary">{t("save")}</button>
-            </div>
-          </form>
+          <Budget
+            path={path}
+            onPath={onPath}
+            heading={heading}
+            onNames={onNames}
+            onError={setError}
+          />
         ) : tab === "instructions" ? (
           <form
             className="surface stack"
@@ -254,14 +224,15 @@ export function Settings({
               void save("/v1/settings/instructions", { text: instructions });
             }}
           >
-            <label>
-              {t("instructions")}
-              <textarea
-                rows={12}
-                value={instructions}
-                onChange={(e) => setInstructions(e.target.value)}
-              />
-            </label>
+            <InstructionsField
+              id="global-instructions"
+              label={t("instructions")}
+              rows={12}
+              value={instructions}
+              onChange={setInstructions}
+              onError={setError}
+              help={t("instructionsHelp")}
+            />
             <div className="actions">
               <button className="primary">{t("save")}</button>
             </div>

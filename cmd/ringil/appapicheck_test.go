@@ -21,7 +21,7 @@ import (
 func TestAppAPIAnswersPlainly(t *testing.T) {
 	port := freePort(t)
 	appAPI(t, "models: [openai:m]\nserve:\n  webhooks: 127.0.0.1:"+port+"\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
-		if code, _ := call("PUT", "/v1/settings/limits", `{"max_cost":1,"pad":"`+strings.Repeat("x", 70<<10)+`"}`); code != http.StatusRequestEntityTooLarge {
+		if code, _ := call("PUT", "/v1/settings/budget", `{"monthly_limit":1,"pad":"`+strings.Repeat("x", 70<<10)+`"}`); code != http.StatusRequestEntityTooLarge {
 			t.Errorf("a body too large: %d", code)
 		}
 		must(t, call, "DELETE", "/v1/settings/skills/not-there", "", http.StatusNotFound)
@@ -34,7 +34,7 @@ func TestAppAPIAnswersPlainly(t *testing.T) {
 
 // A body not sent as JSON is refused as such.
 func TestBodyMustBeJSON(t *testing.T) {
-	req := httptest.NewRequest("PUT", "/v1/settings/limits", strings.NewReader(`{"max_cost":1}`))
+	req := httptest.NewRequest("PUT", "/v1/settings/budget", strings.NewReader(`{"monthly_limit":1}`))
 	req.Header.Set("Content-Type", "text/plain")
 	w := httptest.NewRecorder()
 	var v map[string]any
@@ -49,7 +49,7 @@ func (errReader) Read([]byte) (int, error) { return 0, errors.New("read failed")
 
 // A read error while reading the body is a bad request, not 413.
 func TestBodyReadErrorIsBadRequest(t *testing.T) {
-	req := httptest.NewRequest("PUT", "/v1/settings/limits", errReader{})
+	req := httptest.NewRequest("PUT", "/v1/settings/budget", errReader{})
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	var v map[string]any

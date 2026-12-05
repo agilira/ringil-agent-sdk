@@ -353,6 +353,37 @@ function OutLink({
   );
 }
 
+// IconPill is a choice of a few, an icon each, its word on hover (the
+// theme, a text written or seen): one pill wherever an icon chooses.
+export function IconPill({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: { value: string; label: string; icon: ReactNode }[];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <div className="icon-pill" role="group" aria-label={label}>
+      {options.map((x) => (
+        <button
+          key={x.value}
+          type="button"
+          aria-pressed={value === x.value}
+          aria-label={x.label}
+          title={x.label}
+          onClick={() => onChange(x.value)}
+        >
+          {x.icon}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 // Markdown is made again only when its text changes (a finished part of
 // an answer being written is not).
 export const Markdown = memo(function Markdown({

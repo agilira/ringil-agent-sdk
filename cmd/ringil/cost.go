@@ -59,8 +59,8 @@ func (e priceEntry) check(name string) error {
 func dollars(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }
 
 func (f *config) checkCosts() error {
-	if !dollars(f.MaxCost) || !dollars(f.WorkflowCost) {
-		return errors.New(ErrUsage, "max_cost and workflow_cost are amounts in US dollars, not below zero")
+	if !dollars(f.MaxCost) || !dollars(f.WorkflowCost) || !dollars(f.MonthlyLimit) {
+		return errors.New(ErrUsage, "max_cost, workflow_cost and monthly_limit are amounts in US dollars, not below zero")
 	}
 	for _, name := range slices.Sorted(maps.Keys(f.Prices)) {
 		if err := f.Prices[name].check(name); err != nil {
@@ -201,8 +201,8 @@ func statesCost(base string) bool {
 // checkLimits refuses a dollar limit on a model with no price: it would
 // never stop anything.
 func (c *cli) checkLimits(name string, usd float64) error {
-	if m := c.unpriced.Load(); usd > 0 && m != nil {
-		return errors.New(ErrUsage, "--"+name+": "+*m+" has no price in the downloaded list; add it under prices: in ringil.yaml")
+	if m := c.unpriced.Load(); usd > 0 && m != nil { // the person's spend: said, not refused
+		_ = c.line("  * --" + name + ": " + *m + " has no price, its calls count nothing against the limit; give it one under prices: in ringil.yaml")
 	}
 	return nil
 }
@@ -212,6 +212,9 @@ func (c *cli) runModel(ctx *orpheus.Context) (agent.Provider, error) {
 	maxCost, err := c.flagDollars(ctx, "max-cost")
 	if err != nil {
 		return nil, err
+	}
+	if c.server != nil {
+		maxCost = 0 // the app's runs answer to the monthly limit alone (spend.go)
 	}
 	c.maxCost = maxCost
 	p, err := c.provider(ctx)

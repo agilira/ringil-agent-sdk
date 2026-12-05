@@ -32,8 +32,7 @@ import (
 // The settings API, mounted on serve behind its guard (the token, or the
 // app's session):
 //
-//	GET    /v1/settings                          text models, limits, MCP servers, skills, profiles
-//	PUT    /v1/settings/limits                   {"max_cost","workflow_cost"} US dollars, 0 none
+//	GET    /v1/settings                          text models, MCP servers, skills, profiles (the monthly limit: appbudget.go)
 //	PUT    /v1/settings/secrets/{name}           {"value"} kept in the secrets store; never read back
 //	DELETE /v1/settings/secrets/{name}           remove it
 //	POST   /v1/settings/mcp_servers              {"name","command"|"url","env"?,"headers"?} add and try one
@@ -47,7 +46,6 @@ import (
 func (c *cli) mountSettings(ctx *orpheus.Context, srv *serve.Server) {
 	routes := map[string]http.HandlerFunc{
 		"GET /v1/settings":                       c.getSettings(ctx),
-		"PUT /v1/settings/limits":                c.putLimits,
 		"PUT /v1/settings/secrets/{name}":        c.putSecret(ctx),
 		"DELETE /v1/settings/secrets/{name}":     c.deleteSecret(ctx),
 		"POST /v1/settings/mcp_servers":          c.postMCP(ctx),
@@ -59,14 +57,13 @@ func (c *cli) mountSettings(ctx *orpheus.Context, srv *serve.Server) {
 		srv.Mount(pattern, h)
 	}
 	c.mountProviders(ctx, func(pattern string, h http.HandlerFunc) { srv.Mount(pattern, h) })
+	c.mountBudget(ctx, srv)
 }
 
 // Settings is what GET /v1/settings answers: never a secret's value.
 type Settings struct {
 	// Models are the text models Automatic answers with, in order.
 	Models       []string      `json:"models"`
-	MaxCost      float64       `json:"max_cost,omitzero"`
-	WorkflowCost float64       `json:"workflow_cost,omitzero"`
 	SecretsStore string        `json:"secrets_store,omitzero"`
 	MCPServers   []MCPInfo     `json:"mcp_servers"`
 	Skills       []skills.Info `json:"skills"`
@@ -87,7 +84,7 @@ func (c *cli) getSettings(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		f := c.conf()
 		mods := c.caps.get(c)
-		out := Settings{Models: nonNil(f.textModels(mods)), MaxCost: f.MaxCost, WorkflowCost: f.WorkflowCost,
+		out := Settings{Models: nonNil(f.textModels(mods)),
 			SecretsStore: f.Secrets.Store, Profiles: names(f.Profiles), MCPServers: []MCPInfo{}, Skills: []skills.Info{}}
 		for _, name := range sortedKeys(f.MCPServers) {
 			e := f.MCPServers[name]
@@ -120,25 +117,6 @@ func (c *cli) reachableIn(ctx context.Context, res secrets.Resolver, ep endpoint
 	}
 	key, err := keyFunc(res, ep.keyName)(ctx)
 	return err == nil && key != ""
-}
-
-type limitsIn struct {
-	MaxCost      float64 `json:"max_cost"`
-	WorkflowCost float64 `json:"workflow_cost"`
-}
-
-func (c *cli) putLimits(w http.ResponseWriter, r *http.Request) {
-	var in limitsIn
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	c.change(w, func(next *config) *refusal {
-		next.MaxCost, next.WorkflowCost = in.MaxCost, in.WorkflowCost
-		return nil
-	}, func(ed *edit) {
-		ed.set("max_cost", zeroAsNone(in.MaxCost))
-		ed.set("workflow_cost", zeroAsNone(in.WorkflowCost))
-	})
 }
 
 // zeroAsNone: a limit of 0 is no limit, so its key goes.

@@ -136,6 +136,11 @@ type cli struct {
 	maxCost float64
 	// unpriced is the run's model when it has no price.
 	unpriced atomic.Pointer[string] // workers make models while the run goes
+	// spend is the month's ledger, the process's (ledger)
+	spend     *ledger
+	spendOnce sync.Once
+	// budget is the run's part in the monthly limit (runBudget)
+	budget *runBudget
 	// prices is the price list (priceList; tests swap it), priceWarned
 	// whether its failure was said.
 	prices      func(context.Context) (price.Table, error)
@@ -307,6 +312,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 			return telegram.New(ctx, cfg)
 		},
 		triggers:    &atomic.Pointer[trigger.Runner]{},
+		budget:      newRunBudget(),
 		bridge:      &atomic.Pointer[channel.Bridge]{},
 		slackBridge: &atomic.Pointer[channel.Bridge]{},
 		newSandbox:  sandbox.New,
@@ -879,6 +885,10 @@ func (c *cli) askTerminal(ctx context.Context, call agent.ToolCall, spec agent.T
 		c.note("a check may not ask in the terminal: " + call.Name + " refused")
 		return agent.Answer{}, nil
 	}
+	if call.Name == budgetTool { // the person's spend, not a tool: yes or no, nothing kept
+		answer, err := c.ask(ctx, "\n  ? "+budgetQuestion(call.Input)+" [y/N] ")
+		return agent.Answer{Allow: yes(answer)}, err
+	}
 	c.showCall(call)
 	options := "[y/N]"
 	if rule, ok := agent.RuleFor(call, spec); ok {
@@ -1280,6 +1290,20 @@ func (l lookupEnv) Lookup(ctx context.Context, name string) (string, bool, error
 }
 
 // describe turns an error into one line for the terminal.
+// codeMessage is the words for the person of the error of code in err's
+// chain; err's own when it has none.
+func codeMessage(err error, code errors.ErrorCode) string {
+	var e *errors.Error
+	if stderrors.As(err, &e) {
+		for ; e != nil; e, _ = e.Unwrap().(*errors.Error) {
+			if e.ErrorCode() == code && e.UserMessage() != "" {
+				return e.UserMessage()
+			}
+		}
+	}
+	return err.Error()
+}
+
 func describe(err error) string {
 	switch {
 	case stderrors.Is(err, context.Canceled):
@@ -1292,6 +1316,8 @@ func describe(err error) string {
 		return "secrets: " + err.Error()
 	case errors.HasCode(err, agent.ErrProviderConfig), errors.HasCode(err, agent.ErrProviderNotFound):
 		return "provider configuration: " + err.Error()
+	case errors.HasCode(err, ErrBudget): // a hook's error: its own words, not the hook's
+		return codeMessage(err, ErrBudget)
 	}
 	return err.Error()
 }

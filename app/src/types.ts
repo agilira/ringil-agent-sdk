@@ -283,8 +283,6 @@ export interface Verified {
 export interface Settings {
   // models are the text models Automatic answers with, in order.
   models: string[];
-  max_cost?: number;
-  workflow_cost?: number;
   mcp_servers?: ({ name: string } & Obj)[];
   skills?: { name: string; description?: string }[];
   restart?: string;

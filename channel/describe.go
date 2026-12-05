@@ -75,6 +75,11 @@ var knownTools = map[string]asking{
 	"delete_trigger": {[]string{"name"}, func(sp speech, f *callFields) question {
 		return question{text: sp.t(mAskDeleteTrigger, inline(f.text("name")))}
 	}},
+	// the monthly limit reached (cmd/ringil spend.go): not a tool, the
+	// person's spend
+	"monthly_budget": {[]string{"spent", "limit"}, func(sp speech, f *callFields) question {
+		return question{text: sp.t(mAskBudget, f.usd("spent"), f.usd("limit"))}
+	}},
 	"network_domain": {[]string{"domain"}, func(sp speech, f *callFields) question {
 		return question{text: sp.t(mAskDomain, inline(f.text("domain")))}
 	}},
@@ -242,6 +247,15 @@ func (f *callFields) texts(name string) []string {
 		list[i] = visible(list[i])
 	}
 	return list
+}
+
+// usd is an amount field in US dollars, as $1.50; $0.00 when absent.
+func (f *callFields) usd(name string) string {
+	var v float64
+	if raw, has := f.in[name]; has && json.Unmarshal(raw, &v) != nil {
+		f.ok = false
+	}
+	return "$" + strconv.FormatFloat(v, 'f', 2, 64)
 }
 
 // flag is a true/false field; false when absent.

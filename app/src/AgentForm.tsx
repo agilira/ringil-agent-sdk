@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
 import type { Obj, Profile, Provider } from "./types";
 import { useI18n } from "./i18n";
-import { ChevronRightIcon, ProviderLogo, TrashIcon, UploadIcon } from "./icons";
+import { ChevronRightIcon, ProviderLogo, TrashIcon } from "./icons";
+import { InstructionsField } from "./InstructionsField";
 import {
   modelNamed,
   modelRef,
@@ -10,7 +11,7 @@ import {
   writesText,
   type Choice,
 } from "./AgentPicker";
-import { InfoTip, Segmented, Switch, useConfirm } from "./ui";
+import { Segmented, Switch } from "./ui";
 
 // AgentForm edits one agent in place, in sections as a settings page: who
 // it is (name, description), the model its chats start with, its
@@ -28,8 +29,6 @@ const memoryWord = {
   chat: "memoryChat",
   off: "memoryOff",
 } as const;
-// instructionsMax: an instructions file is text, not a book
-const instructionsMax = 1 << 20;
 const memoryHelp = {
   "": "memorySharedHelp",
   chat: "memoryChatHelp",
@@ -57,7 +56,7 @@ export function AgentForm({
   onDelete?: () => void;
   onError: (why: string) => void;
 }) {
-  const { t, language } = useI18n();
+  const { t } = useI18n();
   const main = agent.main === true;
   const [title, setTitle] = useState(
     agent.title ?? (main ? "" : (agent.name ?? "")),
@@ -83,25 +82,6 @@ export function AgentForm({
   const [advanced, setAdvanced] = useState(
     () => memory !== "" || allowed !== null,
   );
-  const [confirmDialog, ask] = useConfirm();
-  const file = useRef<HTMLInputElement>(null);
-  // importInstructions puts a file's text (a system prompt of another
-  // framework, in Markdown) in the instructions, asked before it replaces
-  async function importInstructions(f: File) {
-    if (f.size > instructionsMax) return onError(t("instructionsTooBig"));
-    let text: string;
-    try {
-      text = await f.text();
-    } catch (e) {
-      return onError(message(e));
-    }
-    if (
-      instructions.trim() &&
-      !(await ask(t("replaceInstructions"), t("replace"), true))
-    )
-      return;
-    setInstructions(text);
-  }
   useEffect(() => {
     api<{ providers: Provider[] }>("/v1/settings/providers")
       .then((p) => setProviders(p.providers ?? []))
@@ -196,7 +176,6 @@ export function AgentForm({
         void save();
       }}
     >
-      {confirmDialog}
       <section className="form-section">
         <label className="field">
           <span className="field-label">{t("name")}</span>
@@ -230,47 +209,13 @@ export function AgentForm({
         </section>
       )}
       <section className="form-section">
-        <div className="field">
-          <div className="section-head">
-            <label className="field-label" htmlFor="agent-instructions">
-              {t("agentInstructions")}
-            </label>
-            <button
-              type="button"
-              className="icon-text outline-button head-end"
-              onClick={() => file.current?.click()}
-            >
-              <UploadIcon size={16} />
-              {t("importInstructions")}
-            </button>
-            <InfoTip text={t("importInstructionsHelp")} />
-            <input
-              ref={file}
-              type="file"
-              hidden
-              accept=".md,.markdown,.txt,text/markdown,text/plain"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                e.target.value = "";
-                if (f) void importInstructions(f);
-              }}
-            />
-          </div>
-          <textarea
-            id="agent-instructions"
-            rows={10}
-            value={instructions}
-            onChange={(e) => setInstructions(e.target.value)}
-          />
-          {instructions.trim() && (
-            <p className="token-count" title={t("tokensApproxHelp")}>
-              {t("tokensApprox").replace(
-                "{n}",
-                tokensAbout(instructions).toLocaleString(language),
-              )}
-            </p>
-          )}
-        </div>
+        <InstructionsField
+          id="agent-instructions"
+          label={t("agentInstructions")}
+          value={instructions}
+          onChange={setInstructions}
+          onError={onError}
+        />
       </section>
       {main ? (
         <p className="muted form-note">{t("mainAgentSettings")}</p>
@@ -374,10 +319,4 @@ function pick(o: Obj, keys: string[]): Obj {
   const out: Obj = {};
   for (const k of keys) if (o[k] !== undefined) out[k] = o[k];
   return out;
-}
-
-// tokensAbout is about how many tokens text weighs: 4 characters a token,
-// the common rule; each provider's own count differs by some 10-20%.
-export function tokensAbout(text: string): number {
-  return Math.ceil(text.length / 4);
 }

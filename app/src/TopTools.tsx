@@ -12,6 +12,7 @@ import {
   XIcon,
 } from "./icons";
 import { forget, useKept, useErrorNote } from "./notify";
+import { IconPill } from "./ui";
 import { modelNamed } from "./AgentPicker";
 import type { Provider } from "./types";
 
@@ -31,20 +32,12 @@ export function ThemePill({
     { value: "dark", icon: <MoonIcon size={14} /> },
   ] as const;
   return (
-    <div className="theme-pill" role="group" aria-label={t("theme")}>
-      {themes.map((x) => (
-        <button
-          key={x.value}
-          type="button"
-          aria-pressed={theme === x.value}
-          aria-label={t(x.value)}
-          title={t(x.value)}
-          onClick={() => onTheme(x.value)}
-        >
-          {x.icon}
-        </button>
-      ))}
-    </div>
+    <IconPill
+      label={t("theme")}
+      value={theme}
+      options={themes.map((x) => ({ ...x, label: t(x.value) }))}
+      onChange={onTheme}
+    />
   );
 }
 

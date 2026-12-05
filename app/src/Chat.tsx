@@ -9,7 +9,8 @@ import {
   WorkersDock,
   type Tasks,
 } from "./Workers";
-import { ApprovalCard } from "./ApprovalCard";
+import { ApprovalCard, budgetTool } from "./ApprovalCard";
+import { approvalQuestion } from "./ApprovalDetails";
 import {
   useCallback,
   useEffect,
@@ -130,6 +131,7 @@ export function Chat({
   onRefresh,
   onModel,
   onSetUpVoice,
+  onLimits,
   onArtifacts,
   initialMessage,
   initialRun,
@@ -148,6 +150,8 @@ export function Chat({
   // onSetUpVoice opens the voice's settings, for the mic and voice mode
   // when no voice is set up.
   onSetUpVoice: () => void;
+  // onLimits opens Settings › Budget (the monthly limit's question)
+  onLimits: () => void;
   // onArtifacts opens the Artifacts page.
   onArtifacts: () => void;
   initialMessage?: Message;
@@ -252,7 +256,12 @@ export function Chat({
   useEffect(() => {
     const added = approvals.find((a) => !asked.current.has(a.id));
     asked.current = new Set(approvals.map((a) => a.id));
-    if (added) setAnnounce(`${t("approval")}: ${added.tool}`);
+    if (added)
+      setAnnounce(
+        added.tool === budgetTool
+          ? t("budgetReached")
+          : approvalQuestion(added, t).text,
+      );
   }, [approvals]);
   const wasActive = useRef(false);
   useEffect(() => {
@@ -1132,6 +1141,7 @@ export function Chat({
                           key={a.id}
                           approval={a}
                           onDecide={decide}
+                          onLimits={onLimits}
                         />
                       ))}
                     {turn.answer && (
@@ -1184,7 +1194,12 @@ export function Chat({
               {/* asked before anything of the run is shown */}
               {view.length === 0 &&
                 approvals.map((a) => (
-                  <ApprovalCard key={a.id} approval={a} onDecide={decide} />
+                  <ApprovalCard
+                    key={a.id}
+                    approval={a}
+                    onDecide={decide}
+                    onLimits={onLimits}
+                  />
                 ))}
             </div>
           )}

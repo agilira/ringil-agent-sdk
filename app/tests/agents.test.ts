@@ -26,7 +26,7 @@ describe("agent names", () => {
 
 describe("instructions' weight", () => {
   it("is about 4 characters a token, rounded up", async () => {
-    const { tokensAbout } = await import("../src/AgentForm");
+    const { tokensAbout } = await import("../src/InstructionsField");
     expect(tokensAbout("")).toBe(0);
     expect(tokensAbout("abcd")).toBe(1);
     expect(tokensAbout("abcde")).toBe(2);
