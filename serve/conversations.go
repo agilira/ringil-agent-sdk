@@ -134,6 +134,9 @@ type HistoryMessage struct {
 	// Notice marks a user message that is not the person's: a background
 	// task's report, a check (agent.NoticeText).
 	Notice bool `json:"notice,omitzero"`
+	// Recalled are the memories recalled for a user message, as the
+	// model saw them.
+	Recalled []wireMemory `json:"recalled,omitzero"`
 }
 
 // HistoryResult is a tool's result in the history.
@@ -293,7 +296,7 @@ func page(total, from, limit int) (int, int) {
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
 	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts),
-		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice()}
+		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m))}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
 	}

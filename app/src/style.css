@@ -1540,6 +1540,18 @@ button.sent-card:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The facts a recall found, under its row: one a line, as the pages of
+   a web search. */
+.step-memories {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+}
+.step-memories li {
+  padding: 3px 0;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
 /* A source in an answer: a small grey chip after the sentence, as Claude's
    and Gemini's, never a long address in the text. */
 /* the link's icon first: grey and plain, it did not look like a link
@@ -2542,6 +2554,85 @@ select {
 }
 /* The files folder in the settings: its path in full, on as many lines
    as it needs. */
+/* Folders: one row each, as the providers' (border, radius, height);
+   open one at a time, its body under its line (05/12). */
+.folder-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+.folder-row {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sidebar);
+}
+.folder-row:not(.open):hover {
+  background: var(--hover);
+}
+.folder-open {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  min-height: 54px;
+  padding: 0 1rem;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+}
+.folder-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-weight: 500;
+}
+.folder-open .folder-path {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.folder-open svg {
+  color: var(--muted);
+  transition: transform 0.15s;
+}
+.folder-open[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+.folder-body {
+  padding: 0.5rem 1rem 1rem;
+}
+/* the open row's words at the page's size, not the small grey's */
+.folder-body p,
+.folder-body .muted {
+  margin: 0;
+  font-size: inherit;
+}
+.folder-body form.actions {
+  align-items: flex-end;
+}
+.retention {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+/* at the row's right end, its menu opens toward the left */
+.retention .field-picker .picker-menu {
+  left: auto;
+  right: 0;
+}
+.retention input {
+  width: 5.5rem;
+}
+.folder-body .grow {
+  flex: 1;
+  min-width: 240px;
+}
 .folders h2 {
   margin: 0 0 4px;
   font-size: 16px;
@@ -3261,6 +3352,7 @@ button.cap:disabled {
   left: 0;
   right: auto;
   width: 100%;
+  min-width: max-content; /* a short field: its choices on one line */
 }
 .field-picker .picker-menu button {
   justify-content: flex-start;

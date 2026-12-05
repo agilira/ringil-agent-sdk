@@ -29,7 +29,7 @@ export const settingsTabs = [
 export type SettingsTab = (typeof settingsTabs)[number];
 // restartTabs are the sections whose changes a restart takes (the folder,
 // the chat apps); elsewhere the restart shows when something waits for it.
-const restartTabs: SettingsTab[] = ["folders", "channels"];
+const restartTabs: SettingsTab[] = ["channels"]; // the folders: their Save restarts
 export function Settings({
   tab,
   path,

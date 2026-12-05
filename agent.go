@@ -559,7 +559,9 @@ func (r *run) recall(ctx context.Context, query string) (string, error) {
 	if len(recs) == 1 {
 		what = "1 memory"
 	}
-	return memoryBlock(recs, recalledBefore(r.msgs)), r.emit(Event{Kind: EventRecalled, Text: what, Err: err})
+	block := memoryBlock(recs, recalledBefore(r.msgs))
+	added := RecalledMemories(Message{Parts: []Part{{Type: PartContext, Source: ContextMemory, Text: block}}})
+	return block, r.emit(Event{Kind: EventRecalled, Text: what, Err: err, Memories: added})
 }
 
 // ContextBlock is one piece of the host's context (Config.Context),

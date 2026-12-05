@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { turns, summary, stepWords, segments, waitLabel } from "../src/Turns";
+import {
+  turns,
+  summary,
+  stepWords,
+  segments,
+  waitLabel,
+  memories,
+  remembered,
+} from "../src/Turns";
 import type { Message } from "../src/types";
 import it_ from "../src/locales/it.json";
 
@@ -191,3 +199,131 @@ describe("waitLabel", () => {
   });
 });
 
+describe("memory", () => {
+  const saved = {
+    kind: "call" as const,
+    call: call("1", "remember", {
+      content: "Il cliente preferisce il mattino",
+    }),
+    result: { content: "Remembered as m1." },
+  };
+  const found = {
+    kind: "call" as const,
+    call: call("2", "recall", { query: "cliente" }),
+    result: {
+      content:
+        "[m1] Il cliente preferisce il mattino (2026-12-05)\n[m2] Fattura (a fine mese) (2026-11-30)\n",
+    },
+  };
+  const deleted = {
+    kind: "call" as const,
+    call: call("3", "forget", { id: "m2" }),
+    result: { content: "Forgotten." },
+  };
+  it("says what was done to the memory, as a person does", () => {
+    expect(summary([saved], t as never)).toBe("Salvato in memoria");
+    expect(summary([saved, found, deleted], t as never)).toBe(
+      "Salvato in memoria, cercato in memoria, eliminato dalla memoria",
+    );
+    expect(summary([saved, saved, found, found], t as never)).toBe(
+      "Salvato 2 ricordi, cercato in memoria 2 volte",
+    );
+  });
+  it("reads the facts a recall found", () => {
+    expect(memories(found.result.content)).toEqual([
+      { id: "m1", content: "Il cliente preferisce il mattino" },
+      { id: "m2", content: "Fattura (a fine mese)" },
+    ]);
+    expect(memories("Nothing remembered matches.")).toEqual([]);
+  });
+  it("names the fact a forget deleted, not its id", () => {
+    const known = remembered([saved, found, deleted]);
+    expect(stepWords(deleted.call, t as never, known)).toEqual({
+      verb: "Eliminato dalla memoria",
+      object: "Fattura (a fine mese)",
+    });
+    expect(stepWords(deleted.call, t as never)).toEqual({
+      verb: "Eliminato dalla memoria",
+      object: "",
+    });
+    expect(stepWords(call("4", "recall", {}), t as never)).toEqual({
+      verb: "Cercato in memoria",
+      object: "",
+    });
+    expect(stepWords(saved.call, t as never).object).toBe(
+      "Il cliente preferisce il mattino",
+    );
+  });
+  it("shows the memories recalled with a turn as a search of the memory", () => {
+    const [one, two] = turns([
+      {
+        role: "user",
+        index: 0,
+        text: "venerdì?",
+        recalled: [{ id: "a1", text: "Scadenza fattura (2026-12-20)" }],
+      },
+      { role: "assistant", text: "Meglio di no." },
+      { role: "user", index: 2, text: "ok" },
+    ]);
+    const step = one.steps[0];
+    expect(step.kind === "call" && step.call.id).toBe("recalled-0");
+    expect(summary(one.steps, t as never)).toBe("Cercato in memoria");
+    expect(step.kind === "call" && step.memories).toEqual([
+      { id: "a1", content: "Scadenza fattura (2026-12-20)" },
+    ]);
+    expect(one.calls).toEqual([]);
+    expect(two.steps).toEqual([]);
+  });
+  it("says a fact corrected, and the memory's files by their name", () => {
+    const updated = call("5", "remember", {
+      id: "m1",
+      content: "Bellini: anche venerdì",
+    });
+    expect(stepWords(updated, t as never)).toEqual({
+      verb: "Aggiornato in memoria",
+      object: "Bellini: anche venerdì",
+    });
+    const wrote = call("6", "notes", {
+      command: "create",
+      path: "/memory/ferretti-srl.md",
+      file_text: "x",
+    });
+    const read = call("7", "notes", {
+      command: "view",
+      path: "/memory/ferretti-srl.md",
+    });
+    expect(stepWords(wrote, t as never)).toEqual({
+      verb: "Scritto il file della memoria",
+      object: "ferretti-srl.md",
+    });
+    expect(stepWords(read, t as never).verb).toBe(
+      "Letto il file della memoria",
+    );
+    const steps = [updated, wrote, read].map((c) => ({
+      kind: "call" as const,
+      call: c,
+    }));
+    expect(summary(steps, t as never)).toBe(
+      "Aggiornato in memoria, scritto un file della memoria, letto un file della memoria",
+    );
+    expect(
+      stepWords(
+        call("9", "notes", { command: "view", path: "memory/a.md" }),
+        t as never,
+      ),
+    ).toEqual({ verb: "Letto il file della memoria", object: "a.md" });
+    expect(
+      stepWords(
+        call("10", "notes", { command: "view", path: "/memory" }),
+        t as never,
+      ).verb,
+    ).toBe("Letto il file della memoria");
+    // the other notebooks stay as they were
+    expect(
+      stepWords(
+        call("8", "notes", { command: "view", path: "/project/a.md" }),
+        t as never,
+      ),
+    ).toEqual({ verb: "Usato", object: "notes" });
+  });
+});

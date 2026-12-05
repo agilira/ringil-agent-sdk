@@ -13,7 +13,10 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
+
+	"github.com/agilira/argus"
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
@@ -43,8 +46,8 @@ func (c *cli) stateSources(ctx *orpheus.Context) (map[string]backup.Source, erro
 	if err != nil {
 		return nil, err
 	}
-	sources := map[string]backup.Source{}
-	for _, n := range []string{"memory", "projects", "workflows", "artifacts", "app-artifacts", "scratch", "skills", "triggers", savedDir, profilesDir} {
+	sources := map[string]backup.Source{"memory": {Path: c.memoryRootOr(filepath.Join(root, "memory"))}}
+	for _, n := range []string{"projects", "workflows", "artifacts", "app-artifacts", "scratch", "skills", "triggers", savedDir, profilesDir} {
 		sources[n] = backup.Source{Path: filepath.Join(root, n)}
 	}
 	files := map[string]string{"agents": "AGENTS.md"}
@@ -82,8 +85,18 @@ func (c *cli) useState() error {
 	if err != nil {
 		return err
 	}
-	c.addCloser(release)
+	once := sync.OnceValue(release) // given up early by stateAlone, at shutdown too
+	c.stateHeld = once
+	c.addCloser(once)
 	return nil
+}
+
+// releaseState gives up this process's shared hold on the state.
+func (c *cli) releaseState() {
+	if c.stateHeld != nil {
+		_ = c.stateHeld()
+		c.stateHeld = nil
+	}
 }
 
 // holdingState runs a command that writes the state without loading the
@@ -201,6 +214,7 @@ func (c *cli) importState(ctx *orpheus.Context, archive string) (before string, 
 		return "", 0, errors.Wrap(err, ErrUsage, "cannot open the archive")
 	}
 	defer closeFile(f)
+	mine := c.conf().Memory.Dir // the archive's ringil.yaml may name another machine's folder
 	got, err := backup.Import(ctx.Context(), f, backup.Options{Sources: sources, LockDir: root, Before: func() error {
 		var err error
 		before, err = c.safetyCopy(ctx)
@@ -212,7 +226,39 @@ func (c *cli) importState(ctx *orpheus.Context, archive string) (before string, 
 		}
 		return "", 0, err
 	}
+	if conf, ok := sources["config"]; ok {
+		if err := keepMemoryDir(conf.Path, mine); err != nil {
+			c.note("  * " + describe(err)) // the import is done: only the folder's name is left to fix
+		}
+	}
 	return before, len(got.Manifest.Files), nil
+}
+
+// keepMemoryDir names in the ringil.yaml imported the memory folder this
+// machine had: the import put the memory there, whatever folder the
+// archive's machine used.
+func keepMemoryDir(path, dir string) error {
+	if _, err := os.Lstat(path); err != nil {
+		return nil // the archive had no configuration
+	}
+	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
+	if err != nil {
+		return errors.Wrap(err, ErrUsage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" cannot be edited to say so")
+	}
+	ed := &edit{w: w}
+	if dir != "" {
+		ed.set("memory_store.dir", dir)
+	} else {
+		ed.set("memory_store.dir", nil)
+		dropEmpty(ed, "memory_store")
+	}
+	if ed.err == nil && w.HasChanges() {
+		ed.err = w.WriteConfig()
+	}
+	if ed.err != nil {
+		return errors.Wrap(ed.err, ErrUsage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" names another folder: set memory_store.dir")
+	}
+	return nil
 }
 
 func verifyFile(ctx context.Context, archive string) error {

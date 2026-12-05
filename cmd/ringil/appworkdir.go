@@ -6,6 +6,8 @@
 package main
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -37,7 +39,7 @@ type workdirIO struct {
 //
 //	GET  /v1/settings/workdir        {"dir","default"?,"set"?,"missing"?,"pick"?,"fixed"?} where the chats work and leave their files; missing: the folder set, not there at serve's start (it works in the default)
 //	PUT  /v1/settings/workdir        {"dir"} keep it in ringil.yaml (serve.workdir), "" for the default; in force at serve's next start
-//	POST /v1/settings/workdir/pick   {"dir"} the system's folder dialog on the person's computer: the folder chosen, "" if closed
+//	POST /v1/settings/workdir/pick   {"for"?} → {"dir"} the system's folder dialog on the person's computer: the folder chosen, "" if closed; for: "memory" or "scratchpads", else the chats' files
 func (c *cli) mountWorkdir(octx *orpheus.Context, srv interface {
 	Mount(pattern string, h http.Handler)
 }) {
@@ -101,7 +103,16 @@ func (c *cli) checkWorkdir(raw string, octx *orpheus.Context) (string, error) {
 // pickWorkdir shows the system's folder dialog, one at a time, and
 // answers the folder chosen ("" if closed).
 func (c *cli) pickWorkdir(w http.ResponseWriter, r *http.Request, octx *orpheus.Context) {
-	if !c.workdirChangeable(w, octx) {
+	var in struct {
+		For string `json:"for"`
+	}
+	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&in) // no body: the chats' files
+	title, ok := pickTitles[in.For]
+	if !ok {
+		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", `"for" is "memory", "scratchpads" or nothing`)
+		return
+	}
+	if in.For == "" && !c.workdirChangeable(w, octx) {
 		return
 	}
 	if !c.canPick() {
@@ -114,7 +125,7 @@ func (c *cli) pickWorkdir(w http.ResponseWriter, r *http.Request, octx *orpheus.
 	}
 	defer c.picking.Unlock()
 	start, _ := c.cwd()
-	dir, err := c.pickFolder(r.Context(), existingDir(start), "Ringil: the folder for the chats' files")
+	dir, err := c.pickFolder(r.Context(), existingDir(start), title)
 	if err != nil {
 		fail(w, http.StatusConflict, "SETTINGS_NO_DIALOG", describe(err))
 		return
@@ -122,6 +133,13 @@ func (c *cli) pickWorkdir(w http.ResponseWriter, r *http.Request, octx *orpheus.
 	writeJSON(w, http.StatusOK, struct {
 		Dir string `json:"dir"`
 	}{dir})
+}
+
+// pickTitles name the folder dialog by what the folder is for.
+var pickTitles = map[string]string{
+	"":            "Ringil: the folder for the chats' files",
+	"memory":      "Ringil: the folder for the memory",
+	"scratchpads": "Ringil: the folder for the scratchpads kept",
 }
 
 // existingDir is p, or its nearest ancestor folder still on disk, or "".

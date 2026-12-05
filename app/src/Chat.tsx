@@ -51,8 +51,10 @@ import {
   type Step,
   sourcesOf,
   searchSteps,
+  recalledStep,
   widgetsOf,
   type WebResult,
+  type Memory,
 } from "./Turns";
 import { ArtifactCard, ArtifactPanel } from "./Artifacts";
 import {
@@ -91,11 +93,23 @@ type Activity =
       // own rendering
       found?: WebResult[];
       widget?: string;
+      // memories: those recalled with the turn (recalledStep)
+      memories?: Memory[];
     }
   | { note: string };
 // setError tells an error as a notification, which goes by itself and
 // stays in the bell; "" (clearing) has nothing left to clear.
 const setError = (text: string) => notify("error", text);
+
+// lastSaid: what the server told the last chat about the models and the
+// approvals, for the next one to start from (the app mounts a chat for
+// each conversation opened: its pickers would show the defaults, then
+// change, 05/12). Each chat asks again and keeps the answer.
+const lastSaid: {
+  models?: string[];
+  providers?: Provider[];
+  mode?: { mode: string; host?: string; fixed?: string };
+} = {};
 
 export function Chat({
   conversation,
@@ -168,7 +182,9 @@ export function Chat({
       }),
     [],
   );
-  const [profile, setProfile] = useState("default");
+  const [profile, setProfile] = useState(() =>
+    conversation && profileOf ? profileOf : "default",
+  );
   const [run, setRun] = useState<Run | null>(null);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -238,6 +254,12 @@ export function Chat({
   // loadingOlder: one page of older messages at a time (two at once would
   // ask the same page and show it twice).
   const [loadingOlder, setLoadingOlder] = useState(false);
+  // opening: a conversation's history is on its way; the chat is not the
+  // home meanwhile (05/12: switching chats flashed the home's box)
+  // (from the first render: the app mounts a new chat for each one opened)
+  const [opening, setOpening] = useState(
+    () => !!conversation && !initialRun && !initialMessage,
+  );
   // here is the conversation shown: an answer for another one, come
   // late, is dropped.
   const here = useRef(conversation);
@@ -314,6 +336,15 @@ export function Chat({
                 : [],
             ),
           ]);
+        }
+        // the memories recalled before the model saw the turn: a row
+        if (e.kind === "recalled" && e.recalled?.length && !e.parent) {
+          const s = recalledStep(e.recalled, "recalled-live");
+          if (s.kind === "call")
+            setActivity((a) => [
+              ...a.filter((x) => !("call" in x) || x.call.id !== s.call.id),
+              { call: s.call, output: "", memories: s.memories },
+            ]);
         }
         if (e.kind === "text" && !e.parent) {
           final += e.text ?? "";
@@ -409,6 +440,7 @@ export function Chat({
     setProfile("default");
     stream.current?.abort();
     const abort = new AbortController();
+    setOpening(!!conversation && !initialRun && !initialMessage);
     if (conversation && initialRun) attach(initialRun);
     else if (conversation) {
       api<Run[]>("/v1/runs", "GET", undefined, abort.signal)
@@ -429,6 +461,9 @@ export function Chat({
         })
         .catch((e) => {
           if (!abort.signal.aborted) setError(message(e));
+        })
+        .finally(() => {
+          if (!abort.signal.aborted) setOpening(false);
         });
     }
     return () => {
@@ -443,10 +478,14 @@ export function Chat({
   // The approvals: a conversation's own (none kept: the host's, Manual);
   // a new one starts with the last chosen, kept by the server in
   // ringil.yaml (Auto the first time), so a restart or an update keeps it.
-  const [mode, setMode] = useState(modeAuto);
-  const [hostMode, setHostMode] = useState(modeManual);
+  const [hostMode, setHostMode] = useState(lastSaid.mode?.host || modeManual);
+  const [mode, setMode] = useState(() =>
+    conversation && modeOf !== undefined && !initialRun
+      ? modeOf || lastSaid.mode?.host || modeManual
+      : (lastSaid.mode?.mode ?? modeAuto),
+  );
   // fixed: the host runs every chat in plan or bypass; there is no choice
-  const [fixed, setFixed] = useState("");
+  const [fixed, setFixed] = useState(lastSaid.mode?.fixed ?? "");
   const chosen = useRef(false); // a choice made before the server answers wins
   // Whether there is a choice (the host's plan or bypass leaves none), and
   // a new chat's starting mode. The chat is made again for each
@@ -456,6 +495,7 @@ export function Chat({
       "/v1/settings/chat_mode",
     )
       .then((m) => {
+        lastSaid.mode = m;
         setFixed(m.fixed ?? "");
         if (m.host) setHostMode(m.host);
         if (!conversation && !chosen.current) setMode(m.mode);
@@ -470,6 +510,7 @@ export function Chat({
     const before = mode;
     chosen.current = true;
     setMode(next);
+    if (lastSaid.mode) lastSaid.mode = { ...lastSaid.mode, mode: next }; // the next chat starts with it
     // the next new chat starts with it; a server without ringil.yaml
     // keeps it for this chat only
     api("/v1/settings/chat_mode", "PUT", { mode: next }).catch((e) => {
@@ -489,16 +530,20 @@ export function Chat({
   // The model: the one chosen for this chat, kept with it, else the
   // list's first (a new chat starts there). The list is the agent's own
   // models when it has them, else the text models of the Providers page.
-  const [model, setModel] = useState("");
+  const [model, setModel] = useState(() =>
+    conversation && modelOf !== undefined && !initialRun ? modelOf : "",
+  );
   const liveSearches = useRef(0);
-  const [autoModels, setAutoModels] = useState<string[]>([]);
-  const [providerList, setProviderList] = useState<Provider[]>([]);
+  const [autoModels, setAutoModels] = useState<string[]>(lastSaid.models ?? []);
+  const [providerList, setProviderList] = useState<Provider[]>(
+    lastSaid.providers ?? [],
+  );
   useEffect(() => {
     api<Settings>("/v1/settings")
-      .then((s) => setAutoModels(s.models ?? []))
+      .then((s) => setAutoModels((lastSaid.models = s.models ?? [])))
       .catch(() => {}); // no list: no picker, the list's first answers
     api<{ providers: Provider[] }>("/v1/settings/providers")
-      .then((p) => setProviderList(p.providers ?? []))
+      .then((p) => setProviderList((lastSaid.providers = p.providers ?? [])))
       .catch(() => {}); // the names alone, without logos
   }, []);
   useEffect(() => {
@@ -775,12 +820,21 @@ export function Chat({
         turn.steps.push({ kind: "note", text: a.note });
         continue;
       }
+      // recalled: once, if the stored turn already tells it
+      if (
+        a.call.id === "recalled-live" &&
+        turn.steps.some(
+          (x) => x.kind === "call" && x.call.id.startsWith("recalled-"),
+        )
+      )
+        continue;
       const step: Step = {
         kind: "call",
         call: a.call,
         worker: a.worker,
         found: a.found,
         widget: a.widget,
+        memories: a.memories,
         running: a.output === undefined && !a.error,
         result: a.error
           ? { content: a.output ?? "", is_error: true }
@@ -796,6 +850,7 @@ export function Chat({
   // home: nothing said yet, so the greeting and the box stand together in
   // the middle, as people know it from the other assistants.
   const home =
+    !opening &&
     messages.length === 0 &&
     !active &&
     !sending &&

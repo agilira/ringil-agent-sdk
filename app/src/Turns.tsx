@@ -4,6 +4,7 @@ import type {
   Message,
   ModelSwitch,
   Provider,
+  Recalled,
   Sent,
   Search,
 } from "./types";
@@ -34,6 +35,9 @@ export type Step =
       // its own rendering, shown under the answer
       found?: WebResult[];
       widget?: string;
+      // memories: those recalled with the turn, as they were (a date at
+      // the end of one is its own, audit 05/12)
+      memories?: Memory[];
     }
   | { kind: "note"; text: string };
 
@@ -67,6 +71,10 @@ export function turns(messages: Message[]): Turn[] {
   for (const m of messages) {
     if (m.role === "user") {
       turn = { user: m, steps: [], calls: [] };
+      if (m.recalled?.length)
+        turn.steps.push(
+          recalledStep(m.recalled, `recalled-${m.index ?? out.length}`),
+        );
       out.push(turn);
       continue;
     }
@@ -126,11 +134,30 @@ export function segments(steps: Step[]): Segment[] {
 // verbs: what a tool did, as a person says it; its object is the input's
 // file, command, address or search, and its noun what the closed line
 // counts. Any other tool: "Used" and its name.
-type Noun = "file" | "folder" | "command" | "search" | "web" | "page" | "tool";
-const verbs: Record<
-  string,
-  { verb: Key; summary?: Key; noun: Noun; object?: string[]; empty?: string }
-> = {
+type Noun =
+  | "file"
+  | "folder"
+  | "command"
+  | "search"
+  | "web"
+  | "page"
+  | "memory_saved"
+  | "memory_searched"
+  | "memory_deleted"
+  | "memory_file"
+  | "tool";
+type Verb = {
+  verb: Key;
+  summary?: Key;
+  noun: Noun;
+  object?: string[];
+  empty?: string;
+  // bare: the verb says it all, an object is extra
+  bare?: boolean;
+  // within: the start of the object left out (a file's folder)
+  within?: RegExp;
+};
+const verbs: Record<string, Verb> = {
   read_file: { verb: "stepRead", noun: "file", object: ["path"] },
   read_document: { verb: "stepRead", noun: "file", object: ["path"] },
   write_file: { verb: "stepCreated", noun: "file", object: ["path"] },
@@ -158,7 +185,119 @@ const verbs: Record<
   web_fetch: { verb: "stepRead", noun: "page", object: ["url"] },
   // as Claude says it: "Searched the web" and what (03/12)
   web_search: { verb: "stepSearchedWeb", noun: "web", object: ["query"] },
+  // the agent's memory (memory.Tools), as a person says it: "Saved
+  // memory", "Searched memory", "Deleted memory" (05/12)
+  remember: {
+    verb: "stepSavedMemory",
+    summary: "stepSaved",
+    noun: "memory_saved",
+    object: ["content"],
+    bare: true,
+  },
+  recall: {
+    verb: "stepSearchedMemory",
+    summary: "stepSearched",
+    noun: "memory_searched",
+    object: ["query"],
+    bare: true,
+  },
+  forget: {
+    verb: "stepDeletedMemory",
+    summary: "stepDeleted",
+    noun: "memory_deleted",
+    bare: true,
+  },
 };
+
+// a fact corrected (remember with the id of the one it replaces), and the
+// files of the memory (notes under /memory/): read, written, deleted
+const updatedMemory: Verb = {
+  verb: "stepUpdatedMemory",
+  summary: "stepUpdated",
+  noun: "memory_saved",
+  object: ["content"],
+  bare: true,
+};
+const memoryFile = (verb: Key, summary: Key): Verb => ({
+  verb,
+  summary,
+  noun: "memory_file",
+  object: ["path"],
+  within: /^\/*memory\/?/,
+  bare: true, // "/memory" itself: its list
+});
+const memoryFiles: Record<string, Verb> = {
+  view: memoryFile("stepReadMemoryFile", "stepRead"),
+  create: memoryFile("stepWroteMemoryFile", "stepWrote"),
+  str_replace: memoryFile("stepWroteMemoryFile", "stepWrote"),
+  insert: memoryFile("stepWroteMemoryFile", "stepWrote"),
+  rename: memoryFile("stepWroteMemoryFile", "stepWrote"),
+  delete: memoryFile("stepDeletedMemoryFile", "stepDeleted"),
+};
+
+// verbOf is how a call is told: by its tool, and for the memory's own
+// calls by what they did.
+function verbOf(call: Call): Verb | undefined {
+  const input = (call.input ?? {}) as Record<string, unknown>;
+  if (call.name === "remember" && typeof input.id === "string" && input.id)
+    return updatedMemory;
+  // the notes tool takes "memory/x.md" and "/memory" too (audit 05/12)
+  if (
+    call.name === "notes" &&
+    typeof input.path === "string" &&
+    /^\/*memory(\/|$)/.test(input.path) &&
+    typeof input.command === "string"
+  )
+    return memoryFiles[input.command];
+  return verbs[call.name];
+}
+
+// Memory is a remembered fact as recall lists it (memory.Tools format).
+export type Memory = { id: string; content: string };
+
+// a line of recall's answer: "[id] content (2026-12-05)"
+const memoryLine = /^\[([A-Za-z0-9_-]{1,64})\] (.*) \(\d{4}-\d{2}-\d{2}\)$/gm;
+
+// recalledStep is the memories recalled with a turn, before the model
+// saw it, as a recall's row: "Searched memory" and what it found (05/12:
+// in a new conversation it knew things and nothing said why).
+export function recalledStep(recalled: Recalled[], id: string): Step {
+  return {
+    kind: "call",
+    call: { id, name: "recall", input: {} },
+    result: { content: "" },
+    memories: recalled.map((r) => ({ id: r.id, content: r.text })),
+  };
+}
+
+// memories are the facts a recall found, read from its answer.
+export function memories(content: string): Memory[] {
+  return [...content.matchAll(memoryLine)].map((m) => ({
+    id: m[1],
+    content: m[2],
+  }));
+}
+
+// remembered is what each memory the steps saw says, by its id: what a
+// recall found and what a remember stored ("Remembered as id."), so a
+// forget says which fact it deleted, not its id.
+export function remembered(steps: Step[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const s of steps) {
+    if (s.kind !== "call" || !s.result || s.result.is_error) continue;
+    if (s.call.name === "recall")
+      for (const m of s.memories ?? memories(s.result.content))
+        out.set(m.id, m.content);
+    const saved = /^Remembered as ([A-Za-z0-9_-]{1,64})\.$/.exec(
+      s.result.content,
+    );
+    const content = (s.call.input as { content?: unknown } | undefined)
+      ?.content;
+    if (s.call.name === "remember" && saved && typeof content === "string")
+      out.set(saved[1], content);
+  }
+  return out;
+}
 
 // WebResult is a page a web search found.
 export type WebResult = { title: string; url: string; site?: string };
@@ -254,13 +393,21 @@ export { siteOf };
 export function stepWords(
   call: Call,
   t: (k: Key) => string,
+  // known: what each memory says, for forget (remembered)
+  known?: Map<string, string>,
 ): { verb: string; object: string } {
-  const v = verbs[call.name];
+  const v = verbOf(call);
   const input = (call.input ?? {}) as Record<string, unknown>;
-  const object =
+  const found =
+    (call.name === "forget" && typeof input.id === "string"
+      ? known?.get(input.id)
+      : undefined) ??
     v?.object
       ?.map((k) => input[k])
-      .find((x): x is string => typeof x === "string" && x !== "") ?? v?.empty;
+      .find((x): x is string => typeof x === "string" && x !== "") ??
+    v?.empty;
+  const object = v?.within && found ? found.replace(v.within, "") : found;
+  if (v?.bare && !object) return { verb: t(v.verb), object: "" };
   if (!v || !object) return { verb: t("stepUsed"), object: call.name };
   // a long command or path: its start, on one line
   const line = object.split("\n")[0];
@@ -279,7 +426,7 @@ export function summary(steps: Step[], t: (k: Key) => string) {
   const done = calls.filter((s) => !s.running && !s.result?.is_error);
   for (const s of done.length ? done : calls) {
     if (s.kind !== "call") continue;
-    const v = verbs[s.call.name];
+    const v = verbOf(s.call);
     const verb = t(v?.summary ?? v?.verb ?? "stepUsed");
     const noun = v?.noun ?? "tool";
     const key = verb + noun;
@@ -293,7 +440,7 @@ export function summary(steps: Step[], t: (k: Key) => string) {
   const first = done[0];
   if (
     first?.kind === "call" &&
-    done.every((s) => s.kind === "call" && verbs[s.call.name]?.noun === "web")
+    done.every((s) => s.kind === "call" && verbOf(s.call)?.noun === "web")
   ) {
     const w = stepWords(first.call, t);
     // "+2": the same in every language (03/12)
@@ -329,13 +476,14 @@ export function StepsLine({
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  const known = remembered(steps);
   // while the run goes: the call going on, else it is thinking
   const going = steps.find((s) => s.kind === "call" && s.running);
   const label = running ? (
     going?.kind === "call" ? (
       (() => {
-        const w = stepWords(going.call, t);
-        return `${w.verb} ${w.object}…`;
+        const w = stepWords(going.call, t, known);
+        return `${w.verb} ${w.object}`.trim() + "…";
       })()
     ) : wait ? (
       <WaitText wait={wait} />
@@ -371,7 +519,7 @@ export function StepsLine({
                 {s.text}
               </li>
             ) : (
-              <StepRow key={s.call.id} step={s} />
+              <StepRow key={s.call.id} step={s} known={known} />
             ),
           )}
         </ol>
@@ -382,9 +530,15 @@ export function StepsLine({
 
 // StepRow is one call on one line, as a person says it: its verb grey,
 // its object (the file, the command) dark; an error said so.
-function StepRow({ step }: { step: Extract<Step, { kind: "call" }> }) {
+function StepRow({
+  step,
+  known,
+}: {
+  step: Extract<Step, { kind: "call" }>;
+  known?: Map<string, string>;
+}) {
   const { t } = useI18n();
-  const w = stepWords(step.call, t);
+  const w = stepWords(step.call, t, known);
   return (
     <li className={"step" + (step.result?.is_error ? " failed" : "")}>
       {step.worker && <span className="step-verb">{step.worker} · </span>}
@@ -399,7 +553,22 @@ function StepRow({ step }: { step: Extract<Step, { kind: "call" }> }) {
         !step.result.is_error && (
           <WebResults results={step.found ?? webResults(step.result.content)} />
         )}
+      {step.call.name === "recall" && step.result && !step.result.is_error && (
+        <Memories found={step.memories ?? memories(step.result.content)} />
+      )}
     </li>
+  );
+}
+
+// Memories are the facts a recall found, under its row, each on a line.
+function Memories({ found }: { found: Memory[] }) {
+  if (!found.length) return null;
+  return (
+    <ul className="step-memories">
+      {found.map((m) => (
+        <li key={m.id}>{m.content}</li>
+      ))}
+    </ul>
   );
 }
 

@@ -83,6 +83,8 @@ type config struct {
 	MCPServers map[string]mcpEntry    `argus:"mcp_servers"`
 	Agents     map[string]remoteEntry `argus:"agents"`
 	Serve      serveConfig            `argus:"serve"`
+	// Scratchpads keeps the runs' scratchpads for an audit (scratchkeep.go).
+	Scratchpads scratchConfig `argus:"scratchpads"`
 	// Hooks are the user's commands at fixed points (apphooks.go).
 	Hooks hooksConfig `argus:"hooks"`
 }
@@ -112,6 +114,9 @@ func (e embedderConfig) check() error {
 // Mem0 makes its own vectors, and Raw keeps texts without its extraction.
 // Headers go with every request, ${NAME} read from the secrets each time.
 type memoryStore struct {
+	// Dir is the folder of the memory (memorydir.go), an absolute path
+	// chosen in the app; default memory in ringil's config directory.
+	Dir      string            `argus:"dir"`
 	Kind     string            `argus:"kind"`
 	URL      string            `argus:"url"`
 	Tenant   string            `argus:"tenant"`
@@ -137,7 +142,16 @@ func (m memoryStore) check() error {
 	case m.Prefix != "" && !collectionPrefix.MatchString(m.Prefix):
 		return errors.New(ErrUsage, "memory_store.collection_prefix is 1-64 letters, digits, . _ -, starting with a letter or digit")
 	}
-	return nil
+	return checkDirKey("memory_store.dir", m.Dir)
+}
+
+// checkDirKey: a folder set in the file is an absolute path through the
+// gate ("" for the default).
+func checkDirKey(key, dir string) error {
+	if dir != "" && !filepath.IsAbs(dir) {
+		return errors.New(ErrUsage, key+" is an absolute path")
+	}
+	return gatePath(key, dir)
 }
 
 // serveConfig is what `ringil serve` does beside running agents.
@@ -308,7 +322,7 @@ func (s serveConfig) fixed() serveConfig {
 // Validate is what a file must be to be applied at all: a reload that
 // fails it is refused and the last good file stays.
 func (f *config) Validate() error {
-	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
+	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Scratchpads.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err

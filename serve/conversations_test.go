@@ -538,3 +538,18 @@ func TestHistoryAndEventSay(t *testing.T) {
 		t.Fatalf("%q", h.Text)
 	}
 }
+
+// The memories recalled for a turn go to the app with its message and on
+// the recalled event, ID and text (05/12): the chat shows them.
+func TestRecalledGoesToTheApp(t *testing.T) {
+	block := "<memories>\nheader\n" + `{"id":"a1","text":"mai di venerdì"}` + "\n</memories>"
+	m := agent.UserMessage("venerdì?", agent.Part{Type: agent.PartContext, Source: agent.ContextMemory, Text: block})
+	want := []wireMemory{{ID: "a1", Text: "mai di venerdì"}}
+	if h := historyMessage(0, m); len(h.Recalled) != 1 || h.Recalled[0] != want[0] || h.Text != "venerdì?" {
+		t.Fatalf("history %+v", h)
+	}
+	w := wire(agent.Event{Kind: agent.EventRecalled, Memories: []agent.MemoryRecord{{ID: "a1", Content: "mai di venerdì"}}})
+	if len(w.Recalled) != 1 || w.Recalled[0] != want[0] {
+		t.Fatalf("event %+v", w)
+	}
+}

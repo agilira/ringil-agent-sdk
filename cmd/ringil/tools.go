@@ -38,7 +38,7 @@ var coreTools = []string{
 	"read_file", "write_file", "edit_file", "glob", "grep", "list_directory", "read_document",
 	"bash", "bash_output", "bash_kill",
 	"explore", "general", "todo_write",
-	"remember", "recall", "add_artifact",
+	"remember", "recall", "forget", "add_artifact", // forget too: found through tool_search it cost a step and a row (05/12)
 	"load_skill", "read_skill_file", "run_skill_script",
 	"notes",      // plan mode writes its plan there, and the mode changes mid-chat
 	"web_search", // when a search provider has a key; found through tool_search, it cost a step (03/12)

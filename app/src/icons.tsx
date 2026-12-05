@@ -197,6 +197,13 @@ export const PlusIcon = (p: P) => (
     <path d="M12 5v14" />
   </Svg>
 );
+// PenLineIcon: a pen writing a line, for working notes (lucide pen-line)
+export const PenLineIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M13 21h8" />
+    <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
+  </Svg>
+);
 // SquarePenIcon: a square with a pen, to manage a set (lucide square-pen)
 export const SquarePenIcon = (p: P) => (
   <Svg {...p}>

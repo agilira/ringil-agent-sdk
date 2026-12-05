@@ -47,8 +47,36 @@ func (c *cli) notebooks(ctx *orpheus.Context) (*notes.Notes, error) {
 	// The agent keeps its project notes as Claude Code keeps its memory,
 	// without asking at each change (found 21/11: every note was a
 	// question); deleting one still asks, in every scope.
-	return notes.New(notes.Scope{Name: "scratchpad", Dir: scratch}, notes.Scope{Name: "project", Dir: project})
+	scopes := []notes.Scope{{Name: "scratchpad", Dir: scratch}, {Name: "project", Dir: project}}
+	if s, ok := c.memoryNotes(ctx); ok {
+		scopes = append(scopes, s)
+	}
+	return notes.New(scopes...)
 }
+
+// memoryNotes are the details of what the agent remembers, one file per
+// subject, beside its memory (the user's, or a chat's): a memory is the
+// line recall finds and points to its file (05/12). Their list is not
+// shown at each turn: recall brings the memory that names a file.
+func (c *cli) memoryNotes(ctx *orpheus.Context) (notes.Scope, bool) {
+	if c.flagBool(ctx, "no-memory") {
+		return notes.Scope{}, false
+	}
+	mroot, err := c.memoryRoot()
+	if err != nil {
+		return notes.Scope{}, false
+	}
+	dir, ok := c.memoryDir(mroot)
+	if !ok {
+		return notes.Scope{}, false
+	}
+	c.memoryNotesOn = true
+	return notes.Scope{Name: memoryScope, Dir: filepath.Join(dir, "notes"), NoIndex: true,
+		About: "the details of what you remember, one file per subject"}, true
+}
+
+// memoryScope is the notes scope of the memory's files.
+const memoryScope = "memory"
 
 // scratchDir is the session's scratchpad, keyed by sessions directory and
 // ID (two stores may hold the same ID), or one for this run, removed at
@@ -59,6 +87,9 @@ func (c *cli) scratchDir(ctx *orpheus.Context, root string) (string, error) {
 	// says: runs go at once.
 	if id := ctx.GetGlobalFlagString("session"); id != "" && !c.shared {
 		return c.sessionScratch(ctx, scratch, id)
+	}
+	if c.conf().Scratchpads.Keep {
+		return c.keptScratch() // kept for an audit (scratchkeep.go)
 	}
 	clearStale(scratch)
 	dir := filepath.Join(scratch, "run-"+strings.ToLower(rand.Text()[:12]))

@@ -23,6 +23,7 @@ import (
 
 type rememberIn struct {
 	Content string `json:"content" desc:"One fact worth keeping across conversations: a preference, a decision, a name, a deadline"`
+	ID      string `json:"id,omitempty" desc:"To correct or update a fact you remembered: its ID, as shown by recall; the new content replaces it"`
 }
 
 type recallIn struct {
@@ -34,11 +35,45 @@ type forgetIn struct {
 	ID string `json:"id" desc:"ID of the memory, as shown by recall"`
 }
 
+// Option changes the tools.
+type Option func(*options)
+
+type options struct{ notes string }
+
+// WithNotes tells the model that the details of what it remembers go in
+// files under dir (a notes scope, "/memory/"): a memory stays one short
+// line recall finds, pointing to its file, and many memories on one
+// subject are merged into one (05/12: memory kept small however much it
+// knows; the files are read only when needed).
+func WithNotes(dir string) Option { return func(o *options) { o.notes = dir } }
+
+const rememberDesc = "Keep a fact for future conversations. Store facts the user would expect you to know next time, on your own when you learn them; one fact per call. " +
+	"When a fact changes, update it (its id) instead of adding one that contradicts it."
+
+// rememberText is remember's description: with notes, how the details
+// are kept.
+func rememberText(o options) string {
+	if o.notes == "" {
+		return rememberDesc
+	}
+	return rememberDesc + " Keep each memory one short line. When a subject needs details (a client, a project, a person), write them in a Markdown file under " + o.notes +
+		" with the notes tool and keep one memory for the subject: it is what recall finds, so it names the subject and the words someone would ask about (people, places, topics) and points to the file, e.g. " +
+		"\"Ferretti Srl, client: Marco Bellini, Giulia Neri, maintenance contract, plants; details in " + o.notes + "ferretti-srl.md\". " +
+		"When you move facts into a file, update the subject's memory with them and forget the memories the file now holds. Read a file when its subject comes up."
+}
+
 // Tools returns remember, recall and forget over m.
-func Tools(m agent.Memory) []agent.Tool {
+func Tools(m agent.Memory, opts ...Option) []agent.Tool {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
 	return []agent.Tool{
-		agent.NewTool("remember", "Keep a fact for future conversations. Store facts the user would expect you to know next time; one fact per call.",
+		agent.NewTool("remember", rememberText(o),
 			func(ctx context.Context, in rememberIn) (string, error) {
+				if in.ID != "" {
+					return update(ctx, m, in)
+				}
 				rec, err := m.Put(ctx, agent.MemoryRecord{Content: in.Content})
 				if err != nil {
 					return "", err
@@ -63,8 +98,30 @@ func Tools(m agent.Memory) []agent.Tool {
 					return "", err
 				}
 				return "Forgotten.", nil
-			}, agent.Destructive()),
+			}, agent.Destructive(), agent.Internal()), // its own memory, as remember: what it forgets is shown in the chat, not asked (05/12)
 	}
+}
+
+// update replaces the fact in.ID with in.Content: the old one goes, then
+// the new one is stored. An ID that names no memory is refused, so an ID
+// the model made up never becomes a fact of its own beside the old one
+// (audit 05/12); every backend can delete, not every one can read by ID.
+func update(ctx context.Context, m agent.Memory, in rememberIn) (string, error) {
+	rec := agent.MemoryRecord{ID: in.ID, Content: agent.MemoryText(in.Content)}
+	if err := agent.CheckMemoryRecord(rec); err != nil {
+		return "", err // checked before the old one goes
+	}
+	if err := m.Delete(ctx, in.ID); err != nil {
+		if errors.HasCode(err, agent.ErrMemoryNotFound) {
+			return "", agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID: find it with recall, or remember the fact without an id.")
+		}
+		return "", err
+	}
+	rec, err := m.Put(ctx, agent.MemoryRecord{Content: rec.Content})
+	if err != nil {
+		return "", err
+	}
+	return "Updated, now " + rec.ID + ".", nil
 }
 
 func format(recs []agent.MemoryRecord) string {
@@ -73,7 +130,15 @@ func format(recs []agent.MemoryRecord) string {
 	}
 	var b strings.Builder
 	for _, r := range recs {
-		b.WriteString("[" + r.ID + "] " + r.Content + " (" + r.Created.Format("2006-01-02") + ")\n")
+		// one line each: a fact written on several would read as more,
+		// one starting "[x]" as a fact of its own (audit 05/12)
+		b.WriteByte('[')
+		b.WriteString(r.ID)
+		b.WriteString("] ")
+		b.WriteString(strings.Join(strings.Fields(r.Content), " "))
+		b.WriteString(" (")
+		b.WriteString(r.Created.Format("2006-01-02"))
+		b.WriteString(")\n")
 	}
 	return b.String()
 }

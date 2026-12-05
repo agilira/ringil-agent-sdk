@@ -56,6 +56,14 @@ func Use(dir string) (release func() error, err error) {
 	return nil, errors.New(ErrBusy, "an import of the state is running: try again when it ends")
 }
 
+// Alone takes the state's lock for this process only: no other process
+// holds it, none can take it until release. ErrBusy when one holds it. A
+// change that must not happen under another process (moving a part of
+// the state) runs under it.
+func Alone(dir string) (release func() error, err error) {
+	return lockState(dir, lockfile.TryLock, "another ringil is using the state")
+}
+
 func hasJournal(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, journalName))
 	return err == nil

@@ -38,6 +38,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/metrics"
 	"github.com/agilira/ringil-agent-sdk/notes"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/price"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
@@ -104,6 +105,10 @@ type cli struct {
 	crew *delegate.Crew
 	// projectNotes is the project notes folder, for workers to read.
 	projectNotes string
+	// memoryNotesOn: the notebooks hold the memory's files (memoryNotes)
+	memoryNotesOn bool
+	// stateHeld gives up the state's shared lock (useState).
+	stateHeld func() error
 	// readTools are the file reading tools, for read-only workers.
 	readTools []agent.Tool
 	// ws is the file tools' workspace, once made: what the agent may read,
@@ -492,7 +497,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.projectSystem(c.automateSystem(c.chatSystem(basePrompt)))
+	system = c.projectSystem(c.automateSystem(c.chatSystem(c.memorySystem(basePrompt))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -544,7 +549,11 @@ func (c *cli) ownDirs() []string {
 	if err != nil {
 		return nil
 	}
-	return []string{filepath.Join(base, "ringil")}
+	own := []string{filepath.Join(base, "ringil")}
+	if mem, err := c.memoryRoot(); err == nil && !dirs.Within(pathsec.Real(mem), pathsec.Real(own[0])) {
+		own = append(own, mem) // a memory folder chosen elsewhere is as much its own
+	}
+	return own
 }
 
 // protectedPatterns are the SDK's protected paths and ringil's own
@@ -732,7 +741,11 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 		extra = append(extra, c.notes.Tool())
 	}
 	if mem != nil {
-		extra = append(extra, memory.Tools(mem)...)
+		var opts []memory.Option
+		if c.memoryNotesOn {
+			opts = append(opts, memory.WithNotes("/"+memoryScope+"/"))
+		}
+		extra = append(extra, memory.Tools(mem, opts...)...)
 	}
 	if c.offersSkills(cat) {
 		extra = append(extra, skills.Tools(cat, c.skillOptions())...)

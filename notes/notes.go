@@ -62,6 +62,8 @@ type Scope struct {
 	ReadOnly bool
 	// NoIndex leaves the scope's INDEX.md out of the system prompt.
 	NoIndex bool
+	// About says what the scope is for, in the tool's description.
+	About string
 	// ConfirmChanges asks the host's approval before any change here
 	// (see NeedsApproval): for notes that last, such as the project's,
 	// which a prompt injection could otherwise rewrite for every future
@@ -214,7 +216,11 @@ func (n *Notes) describeScopes() string {
 		if n.scopes[name].ReadOnly {
 			mode = "read only"
 		}
-		parts = append(parts, "/"+name+" ("+mode+")")
+		about := ""
+		if a := n.scopes[name].About; a != "" {
+			about = ": " + a
+		}
+		parts = append(parts, "/"+name+" ("+mode+about+")")
 	}
 	sort.Strings(parts)
 	return strings.Join(parts, ", ")

@@ -139,6 +139,29 @@ func memoryBlock(recs []MemoryRecord, seen func(line string) bool) string {
 		b.String() + "</" + memoryTag + ">"
 }
 
+// RecalledMemories are the memories recalled for a user message: those
+// its context part holds (memoryBlock), each with its ID and its text as
+// the model saw it. An app shows them with the turn.
+func RecalledMemories(m Message) []MemoryRecord {
+	var out []MemoryRecord
+	for _, p := range m.Parts {
+		if p.Type != PartContext || p.Source != ContextMemory {
+			continue
+		}
+		for _, line := range strings.Split(p.Text, "\n") {
+			var rec struct {
+				ID   string `json:"id"`
+				Text string `json:"text"`
+			}
+			if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &rec) != nil || rec.ID == "" {
+				continue
+			}
+			out = append(out, MemoryRecord{ID: rec.ID, Content: rec.Text})
+		}
+	}
+	return out
+}
+
 // clipText cuts s to at most n bytes on a rune boundary.
 func clipText(s string, n int) string {
 	if len(s) <= n {

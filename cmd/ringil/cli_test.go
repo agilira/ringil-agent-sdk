@@ -547,6 +547,7 @@ func TestMemoryOnByDefaultAndCommands(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	checkOffered(t, h.script.Requests()[0].Tools, "remember", "recall", "forget")
+	checkMemoryTold(t, h.script.Requests()[0])
 	id := listedID(t, h, "search", "acme")
 	if code := h.run("memory", "rm", id); code != exitOK {
 		t.Fatalf("rm %d %q", code, h.err)
@@ -554,6 +555,20 @@ func TestMemoryOnByDefaultAndCommands(t *testing.T) {
 	h.err.Reset()
 	if code := h.run("memory"); code != exitOK || !strings.Contains(h.err.String(), "nothing remembered") {
 		t.Fatalf("after rm %q", h.err)
+	}
+}
+
+// checkMemoryTold: the memory's files are a notebook of their own, which
+// remember speaks of, and the system prompt tells how to use both (05/12).
+func checkMemoryTold(t *testing.T, req *agent.Request) {
+	t.Helper()
+	for _, spec := range req.Tools {
+		if (spec.Name == "notes" || spec.Name == "remember") && !strings.Contains(spec.Description, "/memory") {
+			t.Fatalf("%s: %q", spec.Name, spec.Description)
+		}
+	}
+	if !strings.Contains(req.System, "## Memory") || !strings.Contains(req.System, "/memory/") {
+		t.Fatalf("system without the memory: %q", req.System)
 	}
 }
 
@@ -603,9 +618,12 @@ func TestNoMemoryFlag(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	for _, spec := range h.script.Requests()[0].Tools {
-		if spec.Name == "remember" {
-			t.Fatal("memory tools offered with --no-memory")
+		if spec.Name == "remember" || spec.Name == "notes" && strings.Contains(spec.Description, "/memory") {
+			t.Fatal("memory tools or files offered with --no-memory")
 		}
+	}
+	if strings.Contains(h.script.Requests()[0].System, "## Memory") {
+		t.Fatal("the memory told with --no-memory")
 	}
 	if code := h.run("memory", "rm"); code != exitError {
 		t.Fatal("rm without ids accepted")
@@ -614,11 +632,12 @@ func TestNoMemoryFlag(t *testing.T) {
 
 func TestDestructiveToolsAskFirst(t *testing.T) {
 	for answer, wantRun := range map[string]bool{"y\n": true, "n\n": false, "": false} {
-		h := newHarness(t, answer, fake.Call("forget", `{"id":"nope"}`), fake.Reply("ok"))
+		// create_skill: forget is the agent's own memory and runs without asking (05/12)
+		h := newHarness(t, answer, fake.Call("create_skill", `{"name":"x"}`), fake.Reply("ok"))
 		if code := h.run("run", "dimentica"); code != exitOK {
 			t.Fatalf("exit %d: %s", code, h.err)
 		}
-		if !strings.Contains(h.err.String(), "wants to run forget") {
+		if !strings.Contains(h.err.String(), "wants to run create_skill") {
 			t.Fatalf("not asked: %q", h.err)
 		}
 		// 02/12: a no ends the run, the model is not called again
@@ -751,11 +770,11 @@ func TestRuntimePrefixes(t *testing.T) {
 
 // "a" allows a tool for the rest of the session: asked once, run twice.
 func TestAlwaysAllowForSession(t *testing.T) {
-	h := newHarness(t, "a\n", fake.Call("forget", `{"id":"x1"}`), fake.Call("forget", `{"id":"x2"}`), fake.Reply("ok"))
+	h := newHarness(t, "a\n", fake.Call("create_skill", `{"name":"x1"}`), fake.Call("create_skill", `{"name":"x2"}`), fake.Reply("ok"))
 	if code := h.run("run", "dimentica"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
-	if n := strings.Count(h.err.String(), "wants to run forget"); n != 1 {
+	if n := strings.Count(h.err.String(), "wants to run create_skill"); n != 1 {
 		t.Fatalf("asked %d times: %q", n, h.err)
 	}
 	msgs := h.script.Requests()[2].Messages
@@ -910,5 +929,24 @@ func TestForRunSharesKeepLockAndWorkspaceClone(t *testing.T) {
 	r := h.c.forRun()
 	if r.keepLock != h.c.keepLock || r.log != h.c.log {
 		t.Fatal("forRun did not copy shared keepLock and log")
+	}
+}
+
+// An agent without the memory's tools is not told to remember (audit
+// 05/12: a profile listing other tools got the memory's prompt).
+func TestMemoryPromptOnlyWithItsTools(t *testing.T) {
+	h := newHarness(t, "", fake.Reply("ok"))
+	writeConfig(t, h.dir, "models: [openai:m]\nprofiles:\n  p: {tools: [read_file]}\n")
+	if code := h.run("--profile", "p", "run", "x"); code != exitOK {
+		t.Fatalf("exit %d: %s", code, h.err)
+	}
+	req := h.script.Requests()[0]
+	for _, spec := range req.Tools {
+		if spec.Name == "remember" {
+			t.Fatal("remember granted to a profile that lists only read_file")
+		}
+	}
+	if strings.Contains(req.System, "## Memory") {
+		t.Fatal("told to remember without remember")
 	}
 }

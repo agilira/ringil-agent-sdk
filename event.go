@@ -116,4 +116,8 @@ type Event struct {
 	Model    string
 	Provider string
 	Switched []ModelSwitch
+	// Memories are the memories added to this run's context, on
+	// EventRecalled: the recalled ones the conversation did not hold yet,
+	// as the model sees them.
+	Memories []MemoryRecord
 }

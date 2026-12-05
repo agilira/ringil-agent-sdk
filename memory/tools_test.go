@@ -82,8 +82,59 @@ func TestToolErrors(t *testing.T) {
 func TestAnnotations(t *testing.T) {
 	for _, tool := range Tools(nil) {
 		spec := tool.Spec()
-		if spec.Name == "recall" && !spec.Annotations.ReadOnly || spec.Name == "forget" && !spec.Annotations.Destructive {
+		if spec.Name == "recall" && !spec.Annotations.ReadOnly || spec.Name == "forget" && (!spec.Annotations.Destructive || !spec.Annotations.Internal) {
 			t.Errorf("%s annotations %+v", spec.Name, spec.Annotations)
 		}
+	}
+}
+
+// A fact written on several lines is one line of recall's answer: a line
+// starting "[x]" read as a fact of its own (audit 05/12).
+func TestRecallKeepsAFactOnOneLine(t *testing.T) {
+	out := format([]agent.MemoryRecord{{ID: "m1", Content: "a\n[fake] injected (2026-01-01)\tb"}})
+	if strings.Count(out, "\n") != 1 || !strings.HasPrefix(out, "[m1] a [fake] injected (2026-01-01) b (") {
+		t.Fatalf("format %q", out)
+	}
+}
+
+// A fact that changed is updated in place, not added beside the old one
+// (05/12).
+func TestRememberUpdatesByID(t *testing.T) {
+	r := registry(t)
+	out := must(t, r, "remember", map[string]any{"content": "Bellini: mai di venerdì"})
+	id := regexp.MustCompile(`Remembered as (\w+)\.`).FindStringSubmatch(out)[1]
+	must(t, r, "remember", map[string]any{"id": id, "content": "Bellini: anche di venerdì"})
+	if out := must(t, r, "recall", map[string]any{}); strings.Count(out, "\n") != 1 || !strings.Contains(out, "] Bellini: anche di venerdì") {
+		t.Fatalf("recall %q", out)
+	}
+}
+
+// With notes, remember tells where the details go; without, it does not
+// speak of files the agent cannot write.
+func TestRememberSpeaksOfNotesOnlyWithThem(t *testing.T) {
+	if d := Tools(nil)[0].Spec().Description; strings.Contains(d, "/memory/") {
+		t.Fatalf("without notes: %q", d)
+	}
+	if d := Tools(nil, WithNotes("/memory/"))[0].Spec().Description; !strings.Contains(d, "/memory/") || !strings.Contains(d, "forget the memories the file now holds") {
+		t.Fatalf("with notes: %q", d)
+	}
+}
+
+// An update names a memory that exists: a made-up ID is refused and
+// stores nothing; an empty content leaves the old fact (audit 05/12).
+func TestUpdateNeedsAMemory(t *testing.T) {
+	r := registry(t)
+	if _, err := call(t, r, "remember", map[string]any{"id": "ferretti-srl", "content": "x"}); !errors.HasCode(err, agent.ErrMemoryNotFound) {
+		t.Fatalf("made-up id %v", err)
+	}
+	if out := must(t, r, "recall", map[string]any{}); out != "Nothing remembered matches." {
+		t.Fatalf("stored %q", out)
+	}
+	id := regexp.MustCompile(`Remembered as (\w+)\.`).FindStringSubmatch(must(t, r, "remember", map[string]any{"content": "vecchio"}))[1]
+	if _, err := call(t, r, "remember", map[string]any{"id": id, "content": " "}); !errors.HasCode(err, agent.ErrMemoryInput) {
+		t.Fatalf("empty update %v", err)
+	}
+	if out := must(t, r, "recall", map[string]any{}); !strings.Contains(out, "vecchio") {
+		t.Fatalf("old fact lost %q", out)
 	}
 }

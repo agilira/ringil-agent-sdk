@@ -36,11 +36,11 @@ func (c *cli) memory(ctx *orpheus.Context) (agent.Memory, error) {
 	if c.flagBool(ctx, "no-memory") {
 		return nil, nil
 	}
-	base, err := c.configDir()
+	root, err := c.memoryRoot()
 	if err != nil {
 		return nil, errors.Wrap(err, ErrUsage, "no user config directory; use --no-memory")
 	}
-	dir, ok := c.memoryDir(filepath.Join(base, "ringil", "memory"))
+	dir, ok := c.memoryDir(root)
 	if !ok {
 		return nil, nil
 	}

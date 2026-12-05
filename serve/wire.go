@@ -42,7 +42,10 @@ type wireEvent struct {
 	Switched []agent.ModelSwitch `json:"switched,omitzero"`
 	// Searches are the web searches the model ran by itself (a model
 	// event).
-	Searches []wireSearch       `json:"searches,omitzero"`
+	Searches []wireSearch `json:"searches,omitzero"`
+	// Recalled are the memories added to the run's context (a recalled
+	// event).
+	Recalled []wireMemory       `json:"recalled,omitzero"`
 	Turns    int                `json:"turns,omitzero"`
 	State    string             `json:"state,omitzero"`
 	Approval *Approval          `json:"approval,omitzero"`
@@ -76,6 +79,20 @@ func wireSearches(parts []agent.Part) []wireSearch {
 	return out
 }
 
+// wireMemory is a memory recalled for a turn: its ID and its text.
+type wireMemory struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+func wireMemories(recs []agent.MemoryRecord) []wireMemory {
+	var out []wireMemory
+	for _, r := range recs {
+		out = append(out, wireMemory{ID: r.ID, Text: r.Content})
+	}
+	return out
+}
+
 type wireOutput struct {
 	Content string `json:"content"`
 	IsError bool   `json:"is_error,omitzero"`
@@ -84,7 +101,7 @@ type wireOutput struct {
 func wire(ev agent.Event) wireEvent {
 	w := wireEvent{Kind: string(ev.Kind), Run: ev.Run, Seq: ev.Seq, Time: ev.Time, Parent: ev.Parent,
 		Worker: ev.Worker, Task: ev.Task, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model,
-		Provider: ev.Provider, Switched: ev.Switched, Searches: wireSearches(ev.Searches)}
+		Provider: ev.Provider, Switched: ev.Switched, Searches: wireSearches(ev.Searches), Recalled: wireMemories(ev.Memories)}
 	if ev.Call != nil {
 		w.Call = &wireCall{ID: ev.Call.ID, Name: ev.Call.Name, Input: safeJSON(ev.Call.Input)}
 	}

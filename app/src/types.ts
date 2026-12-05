@@ -97,7 +97,11 @@ export interface RunEvent {
   switched?: ModelSwitch[];
   // searches the model ran by itself in the call (a model event)
   searches?: Search[];
+  // recalled: the memories added to the run's context (a recalled event)
+  recalled?: Recalled[];
 }
+// Recalled is a memory recalled for a turn, as the model saw it.
+export type Recalled = { id: string; text: string };
 // ModelSwitch is a model left for another on the way to an answer, and
 // why (the router's reserve).
 export interface ModelSwitch {
@@ -123,6 +127,8 @@ export interface Message {
   cost?: number;
   // searches: the web searches the model ran by itself, before its text
   searches?: Search[];
+  // recalled: the memories recalled for a user message
+  recalled?: Recalled[];
 }
 // Search is a web search the model ran by itself: what it searched and
 // the pages found.
