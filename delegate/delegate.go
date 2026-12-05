@@ -18,6 +18,7 @@ package delegate
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -31,6 +32,10 @@ const ToolName = "delegate"
 
 // ErrConfig marks a bad team.
 const ErrConfig errors.ErrorCode = "DELEGATE_CONFIG"
+
+// ErrStopped marks a task the host stopped (Crew.Stop): the person ended
+// it, it did not fail.
+const ErrStopped errors.ErrorCode = "DELEGATE_STOPPED"
 
 // Worker is one kind of sub-agent.
 type Worker struct {
@@ -49,6 +54,13 @@ type Worker struct {
 	Tools agent.Registry
 	// Provider overrides the team's model for this worker.
 	Provider agent.Provider
+	// Model names the worker's model, made by Team.Model when a task
+	// starts (a host's agent with models of its own, made only when it
+	// works); a task's model, when the agent picks one, goes before it.
+	Model string
+	// Instructions, when set, replace the team's (Config.Instructions):
+	// the rules of a worker that is another agent, not the parent's.
+	Instructions string
 	// MaxTurns bounds the worker's model calls; default the team's.
 	MaxTurns int
 	// Prepare, when set, runs before each task: per-task tools (a fresh
@@ -81,6 +93,13 @@ type Team struct {
 	Config agent.Config
 	// MaxReport is how much of a report the parent sees; default 32 KiB.
 	MaxReport int
+	// Models are the models a task may be given by name (the model's
+	// choice, as "provider:model" or any name the host uses), Model makes
+	// one: a cheaper model for a simple search, a stronger one for hard
+	// work. Model's providers must keep the host's limits (budget, retry)
+	// as the team's Provider does. None, a worker runs on its own model.
+	Models []string
+	Model  func(ctx context.Context, name string) (agent.Provider, error)
 	// MaxBackground bounds background tasks running at once: a request to
 	// start another is refused until one reports, so a burst of
 	// background:true cannot spawn workers and provider calls without bound.
@@ -94,6 +113,8 @@ type taskIn struct {
 	Task         string `json:"task" desc:"The complete task: the worker sees nothing else, so include the goal, what you know, where to look and what to report back. To continue a task, your follow-up message"`
 	Background   bool   `json:"background,omitempty" desc:"Start it and go on working; its report arrives later as a message"`
 	ContinueTask int    `json:"continue_task,omitempty" min:"1" desc:"Number of a finished task to send a follow-up to; the worker keeps its context"`
+	Model        string `json:"model,omitempty" desc:"The model the worker runs on, one of those listed; empty, its own"`
+	Fork         bool   `json:"fork,omitempty" desc:"Start the worker with this whole conversation instead of a clean context: for work that needs what was said here"`
 }
 
 // Tool returns the delegate tool for a new crew of t.
@@ -131,7 +152,16 @@ func (c *Crew) describe() string {
 		b.WriteString(": ")
 		b.WriteString(c.byName[n].Description)
 	}
+	b.WriteString(c.modelsLine())
 	return b.String()
+}
+
+// modelsLine offers the models a task may run on, when there are any.
+func (c *Crew) modelsLine() string {
+	if c.Model == nil || len(c.Models) == 0 {
+		return ""
+	}
+	return "\nModels a task may run on (model): " + strings.Join(c.Models, ", ") + ". Without one, the worker's own. A cheaper one fits a simple search, a stronger one hard work."
 }
 
 func (c *Crew) call(ctx context.Context, in taskIn) (string, error) {
@@ -169,17 +199,77 @@ func (c *Crew) callBackground(ctx context.Context, in taskIn) (string, error) {
 // task returns the task to run: a new one, or a finished one to continue.
 func (c *Crew) task(ctx context.Context, in taskIn) (*task, error) {
 	if in.ContinueTask > 0 {
-		return c.resume(in.ContinueTask)
+		return c.continued(in)
 	}
 	w, ok := c.byName[in.Worker]
 	if !ok {
 		return nil, agent.ToolError(agent.ErrToolInput, "No worker named "+strconv.Quote(in.Worker)+".")
 	}
+	model, err := c.taskModel(ctx, in.Model, w)
+	if err != nil {
+		return nil, err
+	}
+	var history []agent.Message
+	if in.Fork {
+		if history = agent.History(ctx); history == nil {
+			return nil, agent.ToolError(agent.ErrToolInput, "There is no conversation to fork here: give the task in full instead.")
+		}
+	}
 	setup, err := prepare(ctx, w, in.Task)
 	if err != nil {
 		return nil, err
 	}
-	return c.add(w, setup), nil
+	t := c.add(w, setup)
+	t.provider, t.model = model, in.Model
+	if err := t.conv.Append(ctx, history...); err != nil {
+		c.forget(t)
+		return nil, errors.Wrap(err, ErrConfig, "cannot fork the conversation")
+	}
+	return t, nil
+}
+
+// continued is the finished task in.ContinueTask, to send it more: it
+// keeps its model and its context.
+func (c *Crew) continued(in taskIn) (*task, error) {
+	if in.Model != "" || in.Fork {
+		return nil, agent.ToolError(agent.ErrToolInput, "A task continued keeps its model and its context: model and fork are for a new task.")
+	}
+	return c.resume(in.ContinueTask)
+}
+
+// taskModel is the provider a new task runs on: the model the agent
+// picked, else the worker's own by name, else nil (the worker's Provider
+// or the team's).
+func (c *Crew) taskModel(ctx context.Context, picked string, w Worker) (agent.Provider, error) {
+	if picked != "" || w.Model == "" {
+		return c.model(ctx, picked)
+	}
+	return c.own(ctx, w)
+}
+
+// own is the provider of the worker's own model (Worker.Model).
+func (c *Crew) own(ctx context.Context, w Worker) (agent.Provider, error) {
+	p, err := c.Model(ctx, w.Model)
+	if err != nil {
+		return nil, agent.ToolError(agent.ErrToolFailed, "The model of "+w.Name+" ("+w.Model+") cannot be used now: "+agent.ModelMessage(err))
+	}
+	return p, nil
+}
+
+// model is the provider of the model named for a task; nil for none
+// named (the worker's own).
+func (c *Crew) model(ctx context.Context, name string) (agent.Provider, error) {
+	if name == "" {
+		return nil, nil
+	}
+	if c.Model == nil || !slices.Contains(c.Models, name) {
+		return nil, agent.ToolError(agent.ErrToolInput, "No model named "+strconv.Quote(name)+"; the models are: "+strings.Join(c.Models, ", ")+".")
+	}
+	p, err := c.Model(ctx, name)
+	if err != nil {
+		return nil, agent.ToolError(agent.ErrToolFailed, "The model "+name+" cannot be used now: "+agent.ModelMessage(err))
+	}
+	return p, nil
 }
 
 func prepare(ctx context.Context, w Worker, task string) (Setup, error) {
@@ -212,7 +302,7 @@ func (c *Crew) RunCounted(ctx context.Context, worker, taskText string) (report 
 			err = errors.New(agent.ErrToolPanic, "the worker panicked")
 		}
 	}()
-	res, err := c.countInto(ctx, t, taskText, &spent) // spent survives a panic
+	res, err := c.countStoppable(ctx, t, taskText, &spent) // spent survives a panic
 	if err != nil {
 		return "", spent, err
 	}
@@ -226,7 +316,7 @@ func (c *Crew) RunCounted(ctx context.Context, worker, taskText string) (report 
 // with what it cost, for the model that delegated.
 func (c *Crew) work(ctx context.Context, t *task, message string) (string, error) {
 	var spent Spend
-	res, err := c.countInto(ctx, t, message, &spent)
+	res, err := c.countStoppable(ctx, t, message, &spent)
 	if err != nil {
 		return "", err
 	}
@@ -245,16 +335,32 @@ func (s Spend) Add(o Spend) Spend {
 	return Spend{Calls: s.Calls + o.Calls, Usage: s.Usage.Add(o.Usage)}
 }
 
+// countStoppable is countInto that Stop can end: a stop the work did not
+// outrun is ErrStopped (a report already made is kept), and a panic still
+// forgets the stop.
+func (c *Crew) countStoppable(ctx context.Context, t *task, message string, spent *Spend) (res *agent.Result, err error) {
+	ctx, done := c.stoppable(ctx, t)
+	defer func() {
+		if done() && err != nil {
+			res, err = nil, agent.ToolError(ErrStopped, "The user stopped task "+strconv.Itoa(t.id)+" ("+t.worker.Name+") before it finished: do not start it again unless they ask.")
+		}
+	}()
+	return c.countInto(ctx, t, message, spent)
+}
+
 // countInto runs one message of a task, adding what it costs to *spent
 // as calls happen, so a caller that recovers a panic keeps the count.
 func (c *Crew) countInto(ctx context.Context, t *task, message string, spent *Spend) (*agent.Result, error) {
 	ctx = context.WithValue(ctx, infoKey{}, Info{Task: t.id, Worker: t.worker.Name})
-	a, err := c.agentFor(t.worker, t.setup, t.id)
+	a, err := c.agentFor(t)
 	if err != nil {
 		return nil, err
 	}
 	var res *agent.Result
+	watch := watching(ctx, t)
+	ctx = Watch(ctx, nil) // a crew inside the worker numbers its own tasks: not this host's
 	for ev, err := range a.Stream(ctx, t.conv, agent.UserText(message)) {
+		watch(ev)
 		if err != nil {
 			return nil, errors.Wrap(err, agent.ErrToolFailed, "the worker stopped").WithUserMessage("The worker stopped before finishing: " + agent.ModelMessage(err))
 		}
@@ -275,7 +381,8 @@ func (c *Crew) countInto(ctx context.Context, t *task, message string, spent *Sp
 	return res, nil
 }
 
-func (c *Crew) agentFor(w Worker, setup Setup, task int) (agent.Agent, error) {
+func (c *Crew) agentFor(t *task) (agent.Agent, error) {
+	w, setup, task := t.worker, t.setup, t.id
 	tools := w.Tools
 	if len(setup.Tools) > 0 {
 		var err error
@@ -289,10 +396,16 @@ func (c *Crew) agentFor(w Worker, setup Setup, task int) (agent.Agent, error) {
 		}
 	}
 	cfg := c.Config
-	if w.Provider != nil {
+	switch {
+	case t.provider != nil:
+		cfg.Provider = t.provider
+	case w.Provider != nil:
 		cfg.Provider = w.Provider
 	}
 	cfg.Tools, cfg.Context = tools, setup.Context
+	if w.Instructions != "" {
+		cfg.Instructions = w.Instructions
+	}
 	cfg.System = w.System
 	if cfg.System == "" {
 		cfg.System = agent.DefaultSystem + "\n\n" + w.Role

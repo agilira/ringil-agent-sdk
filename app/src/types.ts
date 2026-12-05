@@ -89,6 +89,9 @@ export interface RunEvent {
   artifact?: Artifact;
   worker?: string;
   parent?: string;
+  // task: a worker's task number; parent_call: the delegate call it runs for
+  task?: number;
+  parent_call?: string;
   usage?: { cost?: number };
   state?: string;
   provider?: string;

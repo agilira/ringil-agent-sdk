@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/notes"
 	"github.com/agilira/ringil-agent-sdk/todo"
+	"github.com/agilira/ringil-agent-sdk/workflow"
 )
 
 const exploreRole = "You are a research sub-agent. Search and read to answer the task you are given, then report what you found: concrete facts, file paths and line numbers, and what you could not establish. Do not guess. Your report is all the asking agent will see."
@@ -42,6 +43,7 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 	if err != nil {
 		return nil, err
 	}
+	mine := c.agentWorkers(general, takenNames(parentTools))
 	crew, err := delegate.NewCrew(delegate.Team{
 		Config: agent.Config{
 			Instructions: instructions,
@@ -52,12 +54,17 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 			MaxCost:      c.maxCost,
 			Observers:    append([]agent.Observer{c.showWorker}, c.observers(ctx.Context())...),
 			KeepImages:   c.keepImages(ctx),
-			Loop:         agent.Loop{Action: agent.LoopWarn},
+			// a fork starts from the whole talk: compacted as the run's
+			ContextWindow: c.flagInt(ctx, "context-window"),
+			Compaction:    agent.Compaction{Summarize: c.flagBool(ctx, "summarize")},
+			Loop:          agent.Loop{Action: agent.LoopWarn},
 		},
-		Workers: []delegate.Worker{
-			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole, Tools: explore, Prepare: c.prepareWorker(false)},
-			{Name: "general", Description: "does a self-contained task with the same tools as you, except delegating and your own notes, task list and memory", Role: generalRole, Tools: general, Prepare: c.prepareWorker(true)},
-		},
+		Workers: append([]delegate.Worker{
+			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole, Tools: explore, Prepare: c.prepareWorker(false, false)},
+			{Name: "general", Description: "does a self-contained task with the same tools as you, except delegating and your own notes, task list and memory", Role: generalRole, Tools: general, Prepare: c.prepareWorker(true, false)},
+		}, mine...),
+		Models: c.pickable(),
+		Model:  c.modelMaker(ctx),
 	})
 	if err != nil {
 		return nil, err
@@ -65,6 +72,16 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 	c.crew = crew
 	c.addCloser(func() error { crew.Close(); return nil })
 	return crew, nil
+}
+
+// takenNames are the names a user's agent cannot take as a worker: the
+// built-in workers' and the parent's tools'.
+func takenNames(parent agent.Registry) map[string]bool {
+	taken := map[string]bool{"explore": true, "general": true, workflow.ToolName: true}
+	for _, s := range parent.Specs() {
+		taken[s.Name] = true
+	}
+	return taken
 }
 
 // personal are the parent's own: its notebooks, task list and memory. A
@@ -93,7 +110,9 @@ func sharedTools(parent agent.Registry) (agent.Registry, error) {
 // prepareWorker gives a task its own scratchpad, the project notes read
 // only, and the project rules. Only writable workers (general) may add
 // artifacts.
-func (c *cli) prepareWorker(canAdd bool) func(context.Context, string) (delegate.Setup, error) {
+// restricted: one of the user's agents kept to its tools gets no more as a
+// worker than as itself (restricted): no artifacts, no project rules.
+func (c *cli) prepareWorker(canAdd, restricted bool) func(context.Context, string) (delegate.Setup, error) {
 	return func(context.Context, string) (delegate.Setup, error) {
 		dir, err := os.MkdirTemp("", "ringil-worker-")
 		if err != nil {
@@ -111,11 +130,19 @@ func (c *cli) prepareWorker(canAdd bool) func(context.Context, string) (delegate
 			return delegate.Setup{}, err
 		}
 		return delegate.Setup{
-			Tools:   append([]agent.Tool{nb.Tool(), todo.Tool()}, c.artifactTools(true, canAdd)...),
-			Context: c.runContext(nb, true), // workers exist only for unrestricted roles
+			Tools:   append([]agent.Tool{nb.Tool(), todo.Tool()}, c.workerArtifacts(canAdd, restricted)...),
+			Context: c.runContext(nb, !restricted),
 			Done:    func() error { return os.RemoveAll(dir) },
 		}, nil
 	}
+}
+
+// workerArtifacts are a worker's artifact tools: none for a restricted one.
+func (c *cli) workerArtifacts(canAdd, restricted bool) []agent.Tool {
+	if restricted {
+		return nil
+	}
+	return c.artifactTools(true, canAdd)
 }
 
 // showWorker prints what a worker does, indented under the parent's call.

@@ -121,7 +121,7 @@ func (c *cli) priced(ctx context.Context, p agent.Provider, ep endpoint, model s
 	}
 	pr, ok := c.priceOf(ctx, model)
 	if !ok {
-		c.unpriced = model
+		c.unpriced.Store(&model)
 		return p
 	}
 	// the Gemini API's own searches: the first 5,000 a month are free
@@ -201,8 +201,8 @@ func statesCost(base string) bool {
 // checkLimits refuses a dollar limit on a model with no price: it would
 // never stop anything.
 func (c *cli) checkLimits(name string, usd float64) error {
-	if usd > 0 && c.unpriced != "" {
-		return errors.New(ErrUsage, "--"+name+": "+c.unpriced+" has no price in the downloaded list; add it under prices: in ringil.yaml")
+	if m := c.unpriced.Load(); usd > 0 && m != nil {
+		return errors.New(ErrUsage, "--"+name+": "+*m+" has no price in the downloaded list; add it under prices: in ringil.yaml")
 	}
 	return nil
 }

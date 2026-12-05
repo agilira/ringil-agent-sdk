@@ -47,8 +47,10 @@ var writeTimeout = 30 * time.Second
 //	                                             {"again":index} in place of the input sends the conversation's last message once more
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
-//	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume)
+//	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume);
+//	                                             a worker's carry parent, worker and task (its done is not the run's): the run ends at run_end
 //	POST   /v1/runs/{id}/cancel                  stop it
+//	POST   /v1/runs/{id}/tasks/{task}/stop       stop one of its workers (the task's number): the agent goes on, told
 //	POST   /v1/runs/{id}/approvals/{approval}    {"allow", "remember"?, "message"?} answer a waiting tool call
 //	DELETE /v1/runs/{id}                         forget a finished run
 //	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest first (?project= those of a project)
@@ -85,6 +87,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/runs/{id}", s.get)
 	mux.HandleFunc("GET /v1/runs/{id}/events", s.events)
 	mux.HandleFunc("POST /v1/runs/{id}/cancel", s.cancel)
+	mux.HandleFunc("POST /v1/runs/{id}/tasks/{task}/stop", s.stopTask)
 	mux.HandleFunc("POST /v1/runs/{id}/approvals/{approval}", s.decide)
 	mux.HandleFunc("DELETE /v1/runs/{id}", s.forget)
 	mux.HandleFunc("GET /v1/conversations", s.listConversations)
@@ -495,6 +498,19 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) cancel(w http.ResponseWriter, r *http.Request) {
 	if err := s.Cancel(r.PathValue("id")); err != nil {
+		failure(w, status(err), err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) stopTask(w http.ResponseWriter, r *http.Request) {
+	n, err := strconv.Atoi(r.PathValue("task"))
+	if err != nil || n < 1 {
+		failure(w, http.StatusBadRequest, fail(ErrInput, "a task is a number from 1"))
+		return
+	}
+	if err := s.StopTask(r.PathValue("id"), n); err != nil {
 		failure(w, status(err), err)
 		return
 	}

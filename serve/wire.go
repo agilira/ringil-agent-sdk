@@ -19,21 +19,23 @@ import (
 // server's own kinds are "approval", "approval_decided", "artifact" (a
 // new version of one, its description) and "run_end".
 type wireEvent struct {
-	ID     int              `json:"id"`
-	Kind   string           `json:"kind"`
-	Run    string           `json:"run,omitzero"`
-	Seq    int              `json:"seq,omitzero"`
-	Time   time.Time        `json:"time,omitzero"`
-	Parent string           `json:"parent,omitzero"`
-	Worker string           `json:"worker,omitzero"`
-	Task   int              `json:"task,omitzero"`
-	MS     int64            `json:"ms,omitzero"`
-	Text   string           `json:"text,omitzero"`
-	Call   *wireCall        `json:"call,omitzero"`
-	Output *wireOutput      `json:"output,omitzero"`
-	Error  *ErrorInfo       `json:"error,omitzero"`
-	Usage  agent.Usage      `json:"usage,omitzero"`
-	Stop   agent.StopReason `json:"stop,omitzero"`
+	ID     int       `json:"id"`
+	Kind   string    `json:"kind"`
+	Run    string    `json:"run,omitzero"`
+	Seq    int       `json:"seq,omitzero"`
+	Time   time.Time `json:"time,omitzero"`
+	Parent string    `json:"parent,omitzero"`
+	Worker string    `json:"worker,omitzero"`
+	Task   int       `json:"task,omitzero"`
+	// ParentCall: the parent's call (delegate) that started this worker
+	ParentCall string           `json:"parent_call,omitzero"`
+	MS         int64            `json:"ms,omitzero"`
+	Text       string           `json:"text,omitzero"`
+	Call       *wireCall        `json:"call,omitzero"`
+	Output     *wireOutput      `json:"output,omitzero"`
+	Error      *ErrorInfo       `json:"error,omitzero"`
+	Usage      agent.Usage      `json:"usage,omitzero"`
+	Stop       agent.StopReason `json:"stop,omitzero"`
 	// Model is the model that answered (a model event: the router's
 	// choice), Provider where it runs, Switched the models left on the
 	// way, and why.
@@ -100,7 +102,7 @@ type wireOutput struct {
 
 func wire(ev agent.Event) wireEvent {
 	w := wireEvent{Kind: string(ev.Kind), Run: ev.Run, Seq: ev.Seq, Time: ev.Time, Parent: ev.Parent,
-		Worker: ev.Worker, Task: ev.Task, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model,
+		Worker: ev.Worker, Task: ev.Task, ParentCall: ev.ParentCall, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model,
 		Provider: ev.Provider, Switched: ev.Switched, Searches: wireSearches(ev.Searches), Recalled: wireMemories(ev.Memories)}
 	if ev.Call != nil {
 		w.Call = &wireCall{ID: ev.Call.ID, Name: ev.Call.Name, Input: safeJSON(ev.Call.Input)}

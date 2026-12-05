@@ -135,7 +135,7 @@ type cli struct {
 	// maxCost is the dollars a prompt, and a worker's task, may cost.
 	maxCost float64
 	// unpriced is the run's model when it has no price.
-	unpriced string
+	unpriced atomic.Pointer[string] // workers make models while the run goes
 	// prices is the price list (priceList; tests swap it), priceWarned
 	// whether its failure was said.
 	prices      func(context.Context) (price.Table, error)

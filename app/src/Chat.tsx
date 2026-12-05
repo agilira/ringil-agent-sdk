@@ -1,4 +1,14 @@
 import { listWrite, openTodos, TodoPanel } from "./Todos";
+import {
+  NoticeLine,
+  noTasks,
+  shownTasks,
+  stopFailed,
+  stopping,
+  tasksAfter,
+  WorkersDock,
+  type Tasks,
+} from "./Workers";
 import { ApprovalCard } from "./ApprovalCard";
 import {
   useCallback,
@@ -189,6 +199,8 @@ export function Chat({
   const [run, setRun] = useState<Run | null>(null);
   const [approvals, setApprovals] = useState<Approval[]>([]);
   const [activity, setActivity] = useState<Activity[]>([]);
+  // the run's subagents, for the dock
+  const [tasks, setTasks] = useState<Tasks>(noTasks);
   const [lost, setLost] = useState(false);
   const [sending, setSending] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
@@ -302,12 +314,14 @@ export function Chat({
     let final = "";
     setProvider(""); // known again from this run's first answer
     setLiveBy(undefined);
+    setTasks(noTasks);
     setLastAt(Date.now());
     setNow(Date.now());
     streamRun(
       snapshot.id,
       (e: RunEvent) => {
         setApprovals((a) => approvalsAfter(a, e));
+        setTasks((s) => tasksAfter(s, e));
         setLastAt(Date.now());
         // the main agent's provider (a worker's is its own)
         if (e.kind === "model" && e.provider && !e.parent)
@@ -381,7 +395,8 @@ export function Chat({
             ),
           );
         // stopped by the person: they know, nothing to tell
-        if (e.kind === "failed" && e.error?.code !== "CANCELLED")
+        // a worker's failure is the agent's to tell, in its words
+        if (e.kind === "failed" && e.error?.code !== "CANCELLED" && !e.parent)
           setError(e.error?.message ?? t("error"));
         if (e.kind === "artifact" && e.artifact && snapshot.conversation) {
           const id = e.artifact.id;
@@ -904,6 +919,18 @@ export function Chat({
     </button>
   );
   const written = !!draft.trim() || files.length > 0 || cites.length > 0;
+  // the dock's subagents, while the run goes
+  const workers = active ? shownTasks(tasks) : [];
+  function stopTask(task: number) {
+    if (!run) return;
+    setTasks((s) => stopping(s, task));
+    api(`/v1/runs/${run.id}/tasks/${task}/stop`, "POST").catch((e) => {
+      // ended meanwhile: its end is on the way
+      if (e instanceof ApiError && e.status === 404) return;
+      setTasks((s) => stopFailed(s, task));
+      setError(message(e));
+    });
+  }
   // sendSlot: stop while a run goes; else send, an arrow up, in the blue;
   // on the home with nothing written it is voice mode, as everywhere.
   const sendSlot = active ? (
@@ -1036,7 +1063,10 @@ export function Chat({
                         : `t${i}`;
                 return (
                   <section key={key} className="turn">
-                    {turn.user && (
+                    {turn.user?.notice && (
+                      <NoticeLine text={turn.user.text ?? ""} />
+                    )}
+                    {turn.user && !turn.user.notice && (
                       <UserBubble
                         text={turn.user.text ?? ""}
                         who={t("you")}
@@ -1160,13 +1190,20 @@ export function Chat({
           )}
         </div>
         <div className="composer-wrap">
-          {todos && (
-            <TodoPanel
-              key={conversation}
-              items={todos}
-              // still while it waits for an approval, as the dots
-              live={active && !approvals.length}
-            />
+          {(todos || workers.length > 0) && (
+            <div className="composer-dock">
+              {workers.length > 0 && (
+                <WorkersDock tasks={workers} onStop={stopTask} />
+              )}
+              {todos && (
+                <TodoPanel
+                  key={conversation}
+                  items={todos}
+                  // still while it waits for an approval, as the dots
+                  live={active && !approvals.length}
+                />
+              )}
+            </div>
           )}
           {below && !home && (
             <button

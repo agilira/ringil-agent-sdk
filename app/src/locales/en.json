@@ -439,5 +439,16 @@
   "tokensApproxHelp": "An estimate, about 4 characters a token: each provider counts its own way.",
   "todoTitle": "Todo",
   "todoDone": "done",
-  "todoGoing": "in progress"
+  "todoGoing": "in progress",
+  "subagents": "Subagents",
+  "subagentsRunning": "{n} running",
+  "subagentStarting": "Working…",
+  "subagentDone": "Done",
+  "subagentStopped": "Stopped",
+  "subagentFailed": "Failed",
+  "stopSubagent": "Stop {name}",
+  "taskReport": "Report from {name}",
+  "checkNotice": "Scheduled check",
+  "systemNotice": "System message",
+  "taskStopped": "Stopped {name}"
 }

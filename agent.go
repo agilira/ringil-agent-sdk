@@ -293,8 +293,9 @@ func endOf(err error) error {
 // runKey carries the running run's ID to its tools, callKey the ID of the
 // call being run.
 type (
-	runKey  struct{}
-	callKey struct{}
+	runKey     struct{}
+	callKey    struct{}
+	historyKey struct{}
 )
 
 // RunID is the ID of the run whose tool ctx belongs to; "" outside one.
@@ -311,6 +312,43 @@ func RunID(ctx context.Context) string {
 func ToolCallID(ctx context.Context) string {
 	id, _ := ctx.Value(callKey{}).(string)
 	return id
+}
+
+// History is the run's conversation, as recorded (not compacted: the
+// one who forks compacts it for its own window), up to the tool call on
+// ctx: what a tool that forks the agent (package delegate) starts from.
+// The message that made the call keeps only its words, so the copy ends
+// answered and alternating; earlier calls and results stay, so the agent
+// that reads it should have tools (some providers refuse a history of
+// calls without). nil outside a call.
+func History(ctx context.Context) []Message {
+	r, _ := ctx.Value(historyKey{}).(*run)
+	if r == nil {
+		return nil
+	}
+	r.histMu.Lock()
+	defer r.histMu.Unlock()
+	return upTo(r.msgs, ToolCallID(ctx))
+}
+
+// upTo is msgs before the assistant message that made call, copied, that
+// message with its words alone.
+func upTo(msgs []Message, call string) []Message {
+	at := slices.IndexFunc(msgs, func(m Message) bool {
+		return m.Role == RoleAssistant && slices.ContainsFunc(m.Calls, func(c ToolCall) bool { return c.ID == call })
+	})
+	if at < 0 {
+		return nil
+	}
+	out := make([]Message, 0, at+1)
+	for _, m := range msgs[:at] {
+		out = append(out, m.Clone())
+	}
+	said := strings.TrimSpace(msgs[at].AnswerText())
+	if said == "" {
+		said = "I am handing a task to a sub-agent."
+	}
+	return append(out, AssistantText(said))
 }
 
 // eventer numbers a run's events and gives each to the observers, then
@@ -1261,7 +1299,7 @@ func (r *run) withHistory(specs []ToolSpec) []ToolSpec {
 // runOne runs one call: read_history in the loop, the rest in the host's
 // registry.
 func (r *run) runOne(ctx context.Context, call ToolCall) (ToolResult, error) {
-	ctx = context.WithValue(ctx, callKey{}, call.ID)
+	ctx = context.WithValue(context.WithValue(ctx, callKey{}, call.ID), historyKey{}, r)
 	if r.hist == nil || call.Name != HistoryToolName {
 		return r.tools.Execute(ctx, call)
 	}

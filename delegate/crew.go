@@ -45,6 +45,12 @@ type task struct {
 	setup  Setup
 	conv   agent.Conversation
 	busy   bool
+	// provider and model: the model chosen for the task, if any
+	provider agent.Provider
+	model    string
+	// stop ends the message running on it (Stop); stopped says Stop did
+	stop    context.CancelFunc
+	stopped bool
 }
 
 // Finished is the outcome of a background task.
@@ -95,8 +101,8 @@ func NewCrew(t Team) (*Crew, error) {
 		if !validName(w.Name) || c.byName[w.Name].Name != "" {
 			return nil, errors.New(ErrConfig, "worker names are distinct lowercase words")
 		}
-		if w.Provider == nil && t.Config.Provider == nil {
-			return nil, errors.New(ErrConfig, "worker "+w.Name+" has no model")
+		if err := hasModel(w, t); err != nil {
+			return nil, err
 		}
 		c.byName[w.Name] = w
 		c.names = append(c.names, w.Name)
@@ -107,6 +113,17 @@ func NewCrew(t Team) (*Crew, error) {
 	sort.Strings(c.names)
 	c.life, c.cancel = context.WithCancel(context.Background())
 	return c, nil
+}
+
+// hasModel: w has a model to run on.
+func hasModel(w Worker, t Team) error {
+	switch {
+	case w.Model != "" && t.Model == nil:
+		return errors.New(ErrConfig, "worker "+w.Name+" names a model and the team makes none (Team.Model)")
+	case w.Model == "" && w.Provider == nil && t.Config.Provider == nil:
+		return errors.New(ErrConfig, "worker "+w.Name+" has no model")
+	}
+	return nil
 }
 
 // add registers a new task, busy, dropping the oldest idle one beyond
@@ -189,6 +206,38 @@ func (c *Crew) drop(t *task) {
 		}
 	}
 	cleanup(t.setup)
+}
+
+// stoppable gives the message running on t a context Stop can end; done
+// forgets it and says whether Stop ended it.
+func (c *Crew) stoppable(ctx context.Context, t *task) (context.Context, func() bool) {
+	ctx, cancel := context.WithCancel(ctx)
+	c.mu.Lock()
+	t.stop, t.stopped = cancel, false
+	c.mu.Unlock()
+	return ctx, func() bool {
+		cancel()
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		t.stop = nil
+		return t.stopped
+	}
+}
+
+// Stop ends the task of that number while it runs, in the foreground or
+// in the background: the person stops one worker, the others and the
+// agent go on. The model is told the user stopped it. False when no such
+// task is running.
+func (c *Crew) Stop(id int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	t, ok := c.tasks[id]
+	if !ok || t.stop == nil {
+		return false
+	}
+	t.stopped = true
+	t.stop()
+	return true
 }
 
 // forget drops a task that will not be continued, such as a workflow
@@ -299,7 +348,10 @@ func (c *Crew) Converse(ctx context.Context, a agent.Agent, conv agent.Conversat
 // marked as a task's report, not as words of the user.
 func Notice(f Finished) agent.Message {
 	body := f.Report
-	if f.Err != nil {
+	switch {
+	case errors.HasCode(f.Err, ErrStopped):
+		body = agent.ModelMessage(f.Err) // stopped, not failed
+	case f.Err != nil:
 		body = "The task failed: " + agent.ModelMessage(f.Err)
 	}
 	return agent.NoticeText("task", "<task-report task=\""+strconv.Itoa(f.Task)+"\" worker=\""+f.Worker+"\">\n"+
@@ -349,6 +401,29 @@ func Current(ctx context.Context) (Info, bool) {
 	return i, ok
 }
 
+type watchKey struct{}
+
+// Watch makes watch see the events of every worker run under ctx, marked
+// with its Worker and Task: a host that streams the agent's events (package
+// serve) streams its workers' with them, so a person sees who works on
+// what. Background tasks keep it: they keep ctx's values.
+func Watch(ctx context.Context, watch agent.Observer) context.Context {
+	return context.WithValue(ctx, watchKey{}, watch)
+}
+
+// watching gives ctx's Watch the events of t's worker, marked with who it
+// is; its end too, failed or stopped. Without a Watch it does nothing.
+func watching(ctx context.Context, t *task) agent.Observer {
+	w, _ := ctx.Value(watchKey{}).(agent.Observer)
+	return func(ev agent.Event) {
+		if w == nil || ev.Kind == "" {
+			return
+		}
+		ev.Worker, ev.Task = t.worker.Name, t.id
+		w(ev)
+	}
+}
+
 // Has reports whether the crew has a worker of that name.
 func (c *Crew) Has(name string) bool {
 	_, ok := c.byName[name]
@@ -363,6 +438,8 @@ type workerIn struct {
 	Task         string `json:"task" desc:"The complete task: the worker sees nothing else, so include the goal, what you know, where to look and what to report back. To continue a task, your follow-up message"`
 	Background   bool   `json:"background,omitempty" desc:"Start it and go on working; its report arrives later as a message"`
 	ContinueTask int    `json:"continue_task,omitempty" min:"1" desc:"Number of a finished task of this worker to send a follow-up to"`
+	Model        string `json:"model,omitempty" desc:"The model the worker runs on, one of those listed in the description; empty, its own"`
+	Fork         bool   `json:"fork,omitempty" desc:"Start the worker with this whole conversation instead of a clean context: for work that needs what was said here"`
 }
 
 // WorkerTools returns one tool per worker, named after it: models tend
@@ -372,9 +449,9 @@ func (c *Crew) WorkerTools() []agent.Tool {
 	tools := make([]agent.Tool, 0, len(c.names))
 	for _, n := range c.names {
 		w := c.byName[n]
-		desc := w.Description + ". A sub-agent with a clean context: give it a complete task; it returns one report, numbered. Use background to keep working meanwhile, continue_task to ask it more."
+		desc := w.Description + ". A sub-agent with a clean context: give it a complete task; it returns one report, numbered. Use background to keep working meanwhile, continue_task to ask it more, fork to give it this conversation." + c.modelsLine()
 		tools = append(tools, agent.NewTool(n, desc, func(ctx context.Context, in workerIn) (string, error) {
-			return c.call(ctx, taskIn{Worker: n, Description: in.Description, Task: in.Task, Background: in.Background, ContinueTask: in.ContinueTask})
+			return c.call(ctx, taskIn{Worker: n, Description: in.Description, Task: in.Task, Background: in.Background, ContinueTask: in.ContinueTask, Model: in.Model, Fork: in.Fork})
 		}, agent.Parallel(), agent.Internal()))
 	}
 	return tools

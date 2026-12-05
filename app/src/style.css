@@ -1965,7 +1965,9 @@ button.sent-card:hover {
 /* The agent's task list, fixed over the box (todo_write): a tab tucked
    behind the box's top edge, a little narrower, the header with how far
    it is; it opens upward, so its chevron points down to close it. */
-.todo-panel {
+/* The dock over the box to write in: the subagents at work, then the
+   task list, one frame for both, joined to the box. */
+.composer-dock {
   position: relative;
   margin: 0 12px -1px;
   border: 1px solid var(--composer-line);
@@ -1973,7 +1975,15 @@ button.sent-card:hover {
   border-radius: 12px 12px 0 0;
   background: var(--sidebar);
 }
-.todo-head {
+.composer-dock > * + * {
+  border-top: 1px solid var(--composer-line);
+}
+.todo-panel,
+.dock-part {
+  position: relative;
+}
+.todo-head,
+.dock-head {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1989,15 +1999,19 @@ button.sent-card:hover {
   text-align: left;
 }
 .todo-head:hover,
-.todo-head:active {
+.todo-head:active,
+.dock-head:hover,
+.dock-head:active {
   background: transparent;
   color: var(--text);
 }
-.todo-title {
+.todo-title,
+.dock-title {
   font-weight: 500;
   color: var(--text);
 }
-.todo-count {
+.todo-count,
+.dock-count {
   font-variant-numeric: tabular-nums;
 }
 .todo-now {
@@ -2007,12 +2021,14 @@ button.sent-card:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.todo-head .ico {
+.todo-head .ico,
+.dock-head .ico {
   margin-left: auto;
   flex: none;
   transition: transform 150ms;
 }
-.todo-head[aria-expanded="false"] .ico {
+.todo-head[aria-expanded="false"] .ico,
+.dock-head[aria-expanded="false"] .ico {
   transform: rotate(180deg);
 }
 .todo-body {
@@ -2069,7 +2085,8 @@ button.sent-card:hover {
   .todo-item.in_progress .todo-mark .ico {
     animation: none;
   }
-  .todo-head .ico {
+  .todo-head .ico,
+  .dock-head .ico {
     transition: none;
   }
 }
@@ -3689,4 +3706,92 @@ button.cap:disabled {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* the subagents in the dock: who, on what, doing what now; a stop each */
+.composer-dock > * + * .todo-head,
+.composer-dock > * + * .dock-head {
+  border-radius: 0;
+}
+.worker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px 6px 12px;
+  max-height: min(180px, 25vh);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.worker-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 2px 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.worker-item .todo-mark {
+  margin-top: 6px;
+  color: var(--muted);
+}
+.worker-item.running .todo-mark .ico,
+.worker-item.stopping .todo-mark .ico {
+  animation: todo-turn 1s linear infinite;
+}
+.worker-text {
+  flex: 1;
+  min-width: 0;
+  padding-top: 6px;
+}
+.worker-name {
+  font-weight: 500;
+}
+.worker-what {
+  color: var(--muted);
+}
+.worker-now {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: var(--muted);
+}
+.worker-item.done .worker-text,
+.worker-item.stopped .worker-text,
+.worker-item.failed .worker-text {
+  color: var(--muted);
+}
+.worker-stop[aria-disabled="true"] {
+  opacity: 0.4;
+  cursor: default;
+}
+.worker-stop {
+  flex: none;
+  width: 28px;
+  min-height: 28px;
+  margin-top: 2px;
+  border-radius: 8px;
+}
+/* a notice (a background report, a check): a line, not the person's
+   bubble; the report under it */
+.notice-steps {
+  margin: 4px 0 8px;
+}
+.notice-line {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  margin: 4px 0 8px;
+}
+.notice-body {
+  margin: 4px 0 8px;
+  padding: 2px 0 2px 14px;
+  border-left: 2px solid var(--composer-line);
+  font-size: 15px;
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .worker-item .todo-mark .ico {
+    animation: none;
+  }
 }

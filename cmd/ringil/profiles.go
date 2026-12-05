@@ -222,13 +222,19 @@ func names(all map[string]profile) []string {
 // come from the revision in force, so that serve's runs take an edit at
 // once, and a run's are those of one revision.
 func (c *cli) instructions() (string, error) {
+	return c.instructionsWith(c.roleInstructions())
+}
+
+// instructionsWith is the global instructions with an agent's own (the
+// file role): a run's, or one of the user's agents working for it.
+func (c *cli) instructionsWith(role string) (string, error) {
 	f := c.conf()
 	global := f.Instructions
 	if c.settings != nil && c.settings.instructions != "" {
 		global = c.settings.instructions
 	}
 	var parts []string
-	for _, path := range []string{global, c.roleInstructions()} {
+	for _, path := range []string{global, role} {
 		if path == "" {
 			continue
 		}

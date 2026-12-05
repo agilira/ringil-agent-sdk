@@ -165,6 +165,7 @@ type job struct {
 	// (the app shows them while the run holds the conversation)
 	files   [][]agent.Part
 	cancel  context.CancelFunc
+	crew    *delegate.Crew      // its workers, to stop one (StopTask)
 	waiting map[string]*pending // by approval ID
 	asked   int                 // approvals so far, for their IDs
 }
@@ -209,6 +210,68 @@ func (j *job) add(ev agent.Event) {
 		j.result = &r
 	}
 	j.append(wire(ev))
+}
+
+// addWorker appends a worker's event (delegate.Watch): its steps and its
+// end, not its words as they come (the report reaches the agent, and the
+// log keeps room for the run's own events).
+func (j *job) addWorker(ev agent.Event) {
+	if ev.Kind == agent.EventText {
+		return
+	}
+	w := wire(ev)
+	if ev.Kind == agent.EventDone {
+		w.Text = ""
+	}
+	// what it read and wrote, cut: the app shows its steps, and the run's
+	// own events keep their room in the log
+	if w.Output != nil && len(w.Output.Content) > workerCut {
+		w.Output = &wireOutput{Content: cutUTF8(w.Output.Content, workerCut), IsError: w.Output.IsError}
+	}
+	if w.Call != nil && len(w.Call.Input) > workerCut {
+		w.Call = &wireCall{ID: w.Call.ID, Name: w.Call.Name, Input: cutInput(w.Call.Input)}
+	}
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.append(w)
+}
+
+// workerCut bounds a worker's call input and output in the log.
+const workerCut = 2048
+
+// cutUTF8 clips s to at most max bytes on a UTF-8 rune boundary, adding "…" if cut.
+func cutUTF8(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	for max > 0 && !utf8.RuneStart(s[max]) {
+		max--
+	}
+	return s[:max] + "…"
+}
+
+// cutInput keeps an input's fields, each string cut to a line's worth:
+// still JSON, still enough to say the step ("Read a.md").
+func cutInput(raw json.RawMessage) json.RawMessage {
+	var fields map[string]any
+	if json.Unmarshal(raw, &fields) != nil {
+		return nil
+	}
+	for k, v := range fields {
+		switch x := v.(type) {
+		case string:
+			if len(x) > 200 {
+				fields[k] = cutUTF8(x, 200)
+			}
+		case map[string]any, []any:
+			delete(fields, k)
+		}
+	}
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return nil
+	}
+	return out
 }
 
 // append stores one event; j.mu held.

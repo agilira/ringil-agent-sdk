@@ -573,6 +573,7 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		}
 	}()
 	ctx = artifact.WithPublished(artifact.WithScope(ctx, j.conversation), j.artifact) // no conversation, no artifacts
+	ctx = delegate.Watch(ctx, j.addWorker)                                            // the app shows who works on what
 	inst, err := p.New(ctx)
 	defer release(inst) // whatever New made, even with an error
 	if err != nil {
@@ -581,6 +582,9 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 	if inst.Agent == nil {
 		return fail(ErrConfig, "the profile made no agent")
 	}
+	j.mu.Lock()
+	j.crew = inst.Crew
+	j.mu.Unlock()
 	conv, closeConv, err := s.open(ctx, j.conversation)
 	if err != nil {
 		return err
@@ -714,6 +718,22 @@ func (s *Server) Cancel(id string) error {
 		return err
 	}
 	j.cancelRun()
+	return nil
+}
+
+// StopTask stops one worker of a run, by its task's number: the person
+// ends it, the agent and the other workers go on, and the agent is told.
+func (s *Server) StopTask(id string, task int) error {
+	j, err := s.job(id)
+	if err != nil {
+		return err
+	}
+	j.mu.Lock()
+	crew := j.crew
+	j.mu.Unlock()
+	if crew == nil || !crew.Stop(task) {
+		return fail(ErrNotFound, "no such task running")
+	}
 	return nil
 }
 
