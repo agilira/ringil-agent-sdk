@@ -109,11 +109,15 @@ type Workspace interface {
 	// the agent made, such as artifact.Access.Files.
 	ReadFile(ctx context.Context, path string, max int64) (Content, error)
 	// SaveNew writes data to a new file at path, under write_file's rules
-	// (a grant, the exclusions, a protected path only with the host's
-	// confirmation), never over a file that is there: a name taken gets
-	// -2, -3… before its extension. It returns the file's real path. A
-	// host hands it to the tools that make files (an image made).
+	// (a grant, the exclusions, never a protected path), never over a file
+	// that is there: a name taken gets -2, -3… before its extension. It
+	// returns the file's real path. A host hands it to the tools that make
+	// files (an image made).
 	SaveNew(ctx context.Context, path string, data []byte) (string, error)
+	// CanSave reports whether SaveNew would accept path (inside a grant,
+	// not excluded, not protected, valid file name) without creating
+	// directories or files.
+	CanSave(ctx context.Context, path string) error
 }
 
 // New checks the configuration and resolves the granted directories.

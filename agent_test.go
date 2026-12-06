@@ -753,3 +753,37 @@ func TestParentCall(t *testing.T) {
 		t.Fatalf("parent calls %v", got)
 	}
 }
+
+// What a tool paid for itself, from more than one goroutine, is the run's
+// cost and its result message's; outside a call it is nothing.
+func TestToolSpent(t *testing.T) {
+	agent.ToolSpent(context.Background(), 1) // no call: nothing to count
+	type in struct{}
+	paid := agent.NewTool("paid", "makes an image", func(ctx context.Context, _ in) (string, error) {
+		var wg sync.WaitGroup
+		for range 2 {
+			wg.Go(func() { agent.ToolSpent(ctx, 0.25) })
+		}
+		wg.Wait()
+		agent.ToolSpent(ctx, -1) // not a cost
+		return "made", nil
+	}, agent.ReadOnly())
+	p := fake.New(fake.Call("paid", `{}`), fake.Reply("here"))
+	a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, paid)})
+	var res *agent.Result
+	var ended float64
+	for ev, err := range a.Stream(context.Background(), nil, agent.UserText("an image")) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Kind == agent.EventToolEnd {
+			ended = ev.Usage.Cost
+		}
+		if ev.Kind == agent.EventDone {
+			res = ev.Result
+		}
+	}
+	if res.Messages[2].Cost != 0.5 || res.Usage.Cost < 0.5 || ended != 0.5 {
+		t.Fatalf("message %v, run %v, event %v", res.Messages[2].Cost, res.Usage.Cost, ended)
+	}
+}

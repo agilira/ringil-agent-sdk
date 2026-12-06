@@ -57,7 +57,7 @@ func (c *cli) mountSettings(ctx *orpheus.Context, srv *serve.Server) {
 		srv.Mount(pattern, h)
 	}
 	c.mountProviders(ctx, func(pattern string, h http.HandlerFunc) { srv.Mount(pattern, h) })
-	c.mountBudget(ctx, srv)
+	c.mountBudget(srv)
 }
 
 // Settings is what GET /v1/settings answers: never a secret's value.

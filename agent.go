@@ -88,8 +88,9 @@ type Config struct {
 	// MaxTurns stops the run after this many model calls; zero means no
 	// limit. A run stopped this way ends cleanly with StopMaxTurns.
 	MaxTurns int
-	// MaxCost stops the run once its model calls have cost this many US
-	// dollars, from Usage.Cost (a provider priced by the price package);
+	// MaxCost stops the run once its model calls, and what its tools paid
+	// for themselves (ToolSpent), have cost this many US dollars, from
+	// Usage.Cost (a provider priced by the price package);
 	// zero means no limit. The call that crosses it is kept: the run ends
 	// cleanly with StopMaxCost and can be continued. The workers' runs
 	// count apart (delegate, workflow budgets).
@@ -312,6 +313,32 @@ func RunID(ctx context.Context) string {
 func ToolCallID(ctx context.Context) string {
 	id, _ := ctx.Value(callKey{}).(string)
 	return id
+}
+
+// spendKey carries the meter of the tool call going on.
+type spendKey struct{}
+
+// spendMeter is what one tool call spent, in US dollars: it may spend
+// from more than one goroutine.
+type spendMeter struct {
+	mu  sync.Mutex
+	usd float64
+}
+
+// ToolSpent records what a tool paid for itself during its call (a model
+// it called on its own: an image, a voice), in US dollars: the run counts
+// it in its Usage.Cost, so MaxCost holds it, and keeps it with the tool's
+// result as its message's Cost and on its EventToolEnd's Usage. Outside
+// a tool call, or after it ended (a goroutine it left behind), it counts
+// nothing.
+func ToolSpent(ctx context.Context, usd float64) {
+	m, ok := ctx.Value(spendKey{}).(*spendMeter)
+	if !ok {
+		return
+	}
+	m.mu.Lock()
+	m.usd += validCost(usd)
+	m.mu.Unlock()
 }
 
 // History is the run's conversation, as recorded (not compacted: the
@@ -1013,6 +1040,7 @@ type outcome struct {
 	loop  string        // what the loop detector did, for EventLoop
 	took  time.Duration // how long the call ran
 	began time.Time     // when it began
+	spent float64       // what the tool paid for itself (ToolSpent)
 }
 
 func (r *run) runBatch(ctx context.Context, asked []ToolCall) error {
@@ -1082,8 +1110,11 @@ func (r *run) unknown(name string) bool {
 
 func (r *run) timed(ctx context.Context, call ToolCall) outcome {
 	start := time.Now()
-	res, err := r.runOne(ctx, call)
-	return outcome{res: res, err: err, took: time.Since(start), began: start}
+	m := &spendMeter{}
+	res, err := r.runOne(context.WithValue(ctx, spendKey{}, m), call)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return outcome{res: res, err: err, took: time.Since(start), began: start, spent: m.usd}
 }
 
 // record adds one result to the conversation and reports it. A call that
@@ -1097,7 +1128,10 @@ func (r *run) record(ctx context.Context, call *ToolCall, o outcome, quiet bool)
 		return toolErr
 	}
 	res.CallID = call.ID
-	if err := r.add(ctx, ToolMessage(res)); err != nil {
+	msg := ToolMessage(res)
+	msg.Cost = min(o.spent, maxCost)
+	r.result.Usage.Cost = validCost(r.result.Usage.Cost + msg.Cost)
+	if err := r.add(ctx, msg); err != nil {
 		return err
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil || quiet {
@@ -1108,7 +1142,7 @@ func (r *run) record(ctx context.Context, call *ToolCall, o outcome, quiet bool)
 			return err
 		}
 	}
-	return r.emit(Event{Kind: EventToolEnd, Call: call, Output: &res, Err: toolErr, Duration: o.took, Began: o.began, UnknownTool: r.unknown(call.Name)})
+	return r.emit(Event{Kind: EventToolEnd, Call: call, Output: &res, Err: toolErr, Duration: o.took, Began: o.began, UnknownTool: r.unknown(call.Name), Usage: Usage{Cost: msg.Cost}})
 }
 
 // gate decides whether a call runs: an unknown tool or the host's refusal

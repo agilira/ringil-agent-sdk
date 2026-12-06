@@ -87,3 +87,11 @@ func TestImagesRefused(t *testing.T) {
 		t.Errorf("no image: %+v %v", res, err)
 	}
 }
+
+// A failed interaction with usage still reports what was spent.
+func TestImagesFailedSpent(t *testing.T) {
+	failed := imagesIn([]byte(`{"status":"failed","usage":{"total_output_tokens":5}}`))
+	if failed.err == nil || failed.usage.Output != 5 {
+		t.Errorf("failed status usage: %+v", failed)
+	}
+}

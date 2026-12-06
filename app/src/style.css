@@ -1206,23 +1206,164 @@ span.picker {
 .artifact-card:hover {
   background: var(--card-hover);
 }
-.artifact-inline {
-  display: block;
+/* the images a turn made: one at its own size, more side by side */
+.made-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   margin: 16px 0 0;
-  padding: 0;
-  border: 0;
-  border-radius: 12px;
-  background: none;
-  overflow: hidden;
-  cursor: zoom-in;
-  max-width: min(75%, 512px);
 }
-.artifact-inline img {
+.made-image {
+  position: relative;
+  max-width: min(75%, 512px);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.made-many .made-image {
+  width: calc(50% - 4px);
+  max-width: 320px;
+}
+.made-image-view {
   display: block;
   width: 100%;
-  height: auto;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+}
+.made-image-view img {
+  display: block;
+  max-width: 100%;
   max-height: 512px;
+  width: auto;
+  height: auto;
+}
+.made-many .made-image-view img {
+  width: 100%;
+  max-height: none;
+}
+/* its tools on hover, or when one of them has the focus */
+.made-image-tools {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: var(--bg);
+  box-shadow: 0 1px 4px #00000026;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.made-image:hover .made-image-tools,
+.made-image:focus-within .made-image-tools {
+  opacity: 1;
+}
+@media (hover: none) {
+  .made-image-tools {
+    opacity: 1;
+  }
+}
+/* an image being made: its place, breathing */
+.image-coming {
+  background: var(--bubble);
+  animation: breathe 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .image-coming {
+    animation: none;
+  }
+}
+/* an image on the whole screen */
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  outline: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 56px 64px 24px;
+  background: #000000e6;
+}
+.image-viewer-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  padding: 0 12px 0 16px;
+  color: #fff;
+}
+.image-viewer-bar .bar-button {
+  color: #ffffffb3;
+}
+.image-viewer-bar .bar-button:hover {
+  background: #ffffff1f;
+  color: #fff;
+}
+.image-viewer-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 85%, transparent);
+  font-size: 14px;
+}
+.image-viewer-count {
+  color: #ffffffb3;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.image-viewer-bar .bar-tools {
+  margin-left: auto;
+}
+.image-viewer-image {
+  max-width: 100%;
+  max-height: 100%;
   object-fit: contain;
+  border-radius: 4px;
+}
+.image-viewer-go {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 20px;
+  background: #ffffff1f;
+  color: #fff;
+}
+.image-viewer-go:hover {
+  background: #ffffff33;
+}
+.image-viewer-go[aria-disabled="true"] {
+  opacity: 0.3;
+  cursor: default;
+}
+.image-viewer::backdrop {
+  background: transparent;
+}
+.image-viewer-go.before {
+  left: 12px;
+}
+.image-viewer-go.after {
+  right: 12px;
 }
 .artifact-card + .artifact-card {
   margin-top: 8px;
@@ -4217,4 +4358,7 @@ button.cap:disabled {
   bottom: auto;
   width: 180px;
   z-index: 20;
+}
+.image-viewer:not([open]) {
+  display: none;
 }

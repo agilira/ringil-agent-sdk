@@ -37,7 +37,7 @@ func (c *cli) imageModels(ctx *orpheus.Context, res secrets.Resolver) []imageMod
 	var out []imageModel
 	for _, m := range c.capModels(catalog.ImageGen) {
 		ep, err := c.conf().endpointNamed(m.provider)
-		if err != nil || ep.kind != providerGemini || len(out) > 0 && !c.reachable(ctx, res, ep) {
+		if err != nil || ep.kind != providerGemini || !c.reachable(ctx, res, ep) {
 			continue
 		}
 		mk, err := gemini.NewImageMaker(c.geminiConfig(ctx, res, ep, m.model))
@@ -89,6 +89,9 @@ func (c *cli) makeImages(ctx context.Context, models []imageModel, in imageIn) (
 	if err != nil {
 		return "", err
 	}
+	if err := c.ws.CanSave(ctx, in.Path); err != nil {
+		return "", err
+	}
 	req, err := c.imageRequest(ctx, in)
 	if err != nil {
 		return "", err
@@ -98,19 +101,29 @@ func (c *cli) makeImages(ctx context.Context, models []imageModel, in imageIn) (
 		return "", err
 	}
 	saved, err := c.saveImages(ctx, in.Path, made.Images)
-	if folder != "" && len(saved) > 0 {
+	if len(saved) == 0 {
+		return "", err
+	}
+	if folder != "" {
 		c.shop.mark(folder)
 	}
-	return madeLine(by, made, saved), err
+	// the images saved were paid and are shown: an answer, not an error
+	out := madeLine(by, made, saved, c.keepMade(ctx, saved))
+	if err != nil {
+		out += " The others were not saved: " + describe(err)
+	}
+	return out, nil
 }
 
 // madeLine tells the model what was made and saved: the files saved even
 // when the next could not be (they were paid: not to be made again).
-func madeLine(by imageModel, made *agent.ImageResult, saved []string) string {
-	if len(saved) == 0 {
-		return ""
+func madeLine(by imageModel, made *agent.ImageResult, saved []string, kept bool) string {
+	out := "Made " + strconv.Itoa(len(saved)) + " of " + strconv.Itoa(len(made.Images)) + " image(s) with " + by.ref.String() + ", saved as (" + strings.Join(saved, "), (") + ")"
+	if kept {
+		out += ": they are among the user's artifacts already, shown in the chat (no add_artifact)."
+	} else {
+		out += "."
 	}
-	out := "Made " + strconv.Itoa(len(saved)) + " of " + strconv.Itoa(len(made.Images)) + " image(s) with " + by.ref.String() + ", saved as " + strings.Join(saved, ", ") + ": the user sees them in the chat."
 	if made.Text != "" {
 		out += " The model said: " + made.Text
 	}
@@ -158,8 +171,13 @@ func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, err
 		return nil, agent.ToolError(agent.ErrToolInput, "At most "+strconv.Itoa(agent.MaxImageReferences)+" images to start from.")
 	}
 	var out []agent.Part
+	total := 0
 	for _, p := range paths {
-		f, err := c.ws.ReadFile(ctx, p, agent.MaxImageReferenceBytes)
+		rem := agent.MaxImageReferenceBytes - total
+		if rem <= 0 {
+			return nil, agent.ToolError(agent.ErrToolInput, "The images to start from are at most 20 MB together: use smaller ones.")
+		}
+		f, err := c.ws.ReadFile(ctx, p, int64(rem))
 		if err != nil {
 			return nil, err
 		}
@@ -167,6 +185,7 @@ func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, err
 		if err != nil {
 			return nil, agent.ToolError(agent.ErrToolInput, p+" is not an image to start from (JPEG, PNG, GIF or WebP).")
 		}
+		total += len(f.Data)
 		out = append(out, img)
 	}
 	return out, nil
@@ -205,14 +224,14 @@ func (c *cli) countImages(ctx context.Context, by imageModel, made *agent.ImageR
 		}
 		u.Cost = pr.Cost(u)
 	}
+	agent.ToolSpent(ctx, u.Cost)
 	if l := c.ledger(); l != nil {
 		l.Observe(agent.Event{Kind: agent.EventModel, Usage: u, Model: cmp.Or(made.Model, by.ref.model), Provider: by.ref.provider})
 	}
 }
 
 // saveImages saves every image as a new file at path (its extension the
-// image's own), then keeps those saved as artifacts: a file saved is
-// never lost to the list failing. The paths saved.
+// image's own), up to the first that cannot be: the paths saved.
 func (c *cli) saveImages(ctx context.Context, path string, images []agent.Part) ([]string, error) {
 	var saved []string
 	for _, img := range images {
@@ -222,29 +241,33 @@ func (c *cli) saveImages(ctx context.Context, path string, images []agent.Part) 
 		}
 		saved = append(saved, real)
 	}
-	c.keepMade(ctx, saved)
 	return saved, nil
 }
 
 // keepMade adds the images saved to the user's artifacts, as far as
 // the run keeps any (one with no conversation keeps none): the files
-// are there all the same.
-func (c *cli) keepMade(ctx context.Context, saved []string) {
+// are there all the same. true when every one was kept.
+func (c *cli) keepMade(ctx context.Context, saved []string) bool {
 	store, err := c.artifacts()
 	if err != nil {
-		return
+		return false
 	}
 	access := artifact.Access{By: "agent", Files: c.madeFile}
 	if !c.shared {
 		if access.Scope, err = c.artifactScope(); err != nil {
-			return
+			return false
 		}
 	}
+	all := true
 	for _, p := range saved {
-		if _, err := artifact.Keep(ctx, store, access, p, ""); err != nil && c.log != nil {
-			c.log.Warn("image not kept as an artifact", "error", err.Error())
+		if _, err := artifact.Keep(ctx, store, access, p, ""); err != nil {
+			all = false
+			if c.log != nil {
+				c.log.Warn("image not kept as an artifact", "error", err.Error())
+			}
 		}
 	}
+	return all
 }
 
 // withExt is path with the extension of an image of mime.

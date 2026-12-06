@@ -349,15 +349,24 @@ func checkMessage(msg Message, open, seen map[string]bool) error {
 }
 
 // checkAnswered: who answered is an assistant message's, text of bounded
-// length without controls (the app and the terminal show it).
+// length without controls (the app and the terminal show it); a cost is
+// also a tool result's (what the tool paid for itself).
 func checkAnswered(msg Message) error {
 	if !answered(msg) {
+		return nil
+	}
+	if msg.Role == RoleTool && toolCost(msg) {
 		return nil
 	}
 	if msg.Role != RoleAssistant || !shownName(msg.Model, maxModelName) || !shownName(msg.Provider, maxModelName) || !goodSwitches(msg.Switched) || !goodCost(msg.Cost) {
 		return errors.New(ErrSessionCorrupt, "who answered is malformed")
 	}
 	return nil
+}
+
+// toolCost: a tool result says only what the tool paid for itself.
+func toolCost(msg Message) bool {
+	return msg.Model == "" && msg.Provider == "" && len(msg.Switched) == 0 && goodCost(msg.Cost)
 }
 
 // answered: msg says who answered, or what it cost.

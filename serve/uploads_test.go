@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -205,5 +206,51 @@ func TestOpenSentShownInFolder(t *testing.T) {
 	}
 	if got := strings.Join(opened, "|"); got != "pack.zip shown|big.pdf|site shown" {
 		t.Fatalf("opened %s", got)
+	}
+}
+
+// An image sent is also kept as a file, under its own name, and the model
+// is told where: a tool reads it there. The history shows the image once.
+func TestRunImageKept(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "attachments")
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := fake.New(fake.Reply("seen"))
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model})}, Store: store, Uploads: dir})
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	body, _ := json.Marshal(map[string]any{"profile": "default", "conversation": "c1", "input": "a flyer with my logo",
+		"attachments": []map[string]any{{"mime": "image/png", "data": png, "name": "logo.png"}, {"mime": "image/png", "data": png, "name": "logo.png"}, {"mime": "image/png", "data": png, "name": "../x.png"}, {"mime": "image/png", "data": png, "name": "page.html"}}})
+	run := a.start(string(body))
+	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
+	said := model.Requests()[0].Messages[0].ModelText()
+	for i, name := range []string{"logo.png", "logo-2.png", "image-3.png", "page.png"} {
+		at := regexp.MustCompile(`Path: (.*` + regexp.QuoteMeta(string(filepath.Separator)+name) + `)`).FindStringSubmatch(said)
+		if at == nil {
+			t.Fatalf("image %d not told as %s:\n%s", i, name, said)
+		}
+		if got, _ := os.ReadFile(at[1]); string(got) != string(png) {
+			t.Fatalf("%s holds %q", at[1], got)
+		}
+	}
+	var h History
+	a.json("GET", "/v1/conversations/c1/messages", http.StatusOK, &h)
+	if n := len(h.Messages[0].Attachments); n != 4 {
+		t.Fatalf("history shows %d attachments", n)
+	}
+}
+
+// The images of a run that does not start are not kept.
+func TestRunImageDropped(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "attachments")
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})}, Uploads: dir})
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	body, _ := json.Marshal(map[string]any{"profile": "nobody", "input": "x", "attachments": []map[string]any{{"mime": "image/png", "data": png, "name": "logo.png"}}})
+	if code, _ := a.do("POST", "/v1/runs", string(body)); code < 400 {
+		t.Fatalf("started: %d", code)
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("left behind: %v", left)
 	}
 }

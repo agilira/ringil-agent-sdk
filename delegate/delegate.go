@@ -368,7 +368,7 @@ func (c *Crew) countInto(ctx context.Context, t *task, message string, spent *Sp
 		case agent.EventModel:
 			spent.Calls++
 			spent.Usage = spent.Usage.Add(ev.Usage)
-		case agent.EventCompacted: // a summary is a model call too
+		case agent.EventCompacted, agent.EventToolEnd: // a summary is a model call too; a tool paid for itself
 			spent.Usage = spent.Usage.Add(ev.Usage)
 		}
 		if ev.Kind == agent.EventDone {

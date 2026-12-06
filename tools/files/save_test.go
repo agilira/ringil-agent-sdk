@@ -67,4 +67,28 @@ func refusedSaves(t *testing.T, w Workspace) {
 	if _, err := w.SaveNew(ctx, "empty.png", nil); !errors.HasCode(err, ErrInput) {
 		t.Errorf("empty: %v", err)
 	}
+	if err := w.CanSave(ctx, "notmade/cover.png"); err != nil {
+		t.Errorf("CanSave valid: %v", err)
+	}
+	if err := w.CanSave(ctx, outside); !errors.HasCode(err, ErrOutside) {
+		t.Errorf("CanSave outside: %v", err)
+	}
+	if err := w.CanSave(ctx, ".env"); err == nil {
+		t.Error("CanSave excluded should fail")
+	}
+}
+
+// CanSave validates without creating missing directories.
+func TestCanSaveLeavesNoDirs(t *testing.T) {
+	dir := t.TempDir()
+	w, err := New(Config{Dirs: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.CanSave(context.Background(), "notmade/cover.png"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "notmade")); !os.IsNotExist(err) {
+		t.Fatalf("CanSave created directory: %v", err)
+	}
 }

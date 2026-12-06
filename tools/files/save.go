@@ -95,23 +95,39 @@ func writeAll(f *os.File, data []byte) error {
 	return err
 }
 
+// CanSave implements [Workspace].
+func (w *workspace) CanSave(ctx context.Context, path string) error {
+	_, _, err := w.checkNew(ctx, path)
+	return err
+}
+
+// checkNew resolves path and validates that a new file can be created
+// there without touching the filesystem.
+func (w *workspace) checkNew(ctx context.Context, path string) (abs, base string, err error) {
+	abs, err = w.resolve(ctx, path)
+	if err != nil {
+		return "", "", err
+	}
+	base = filepath.Base(abs)
+	if base == "." || base == string(filepath.Separator) {
+		return "", "", agent.ToolError(ErrInput, "Give a file path, not a directory.")
+	}
+	if err := shortName(base); err != nil {
+		return "", "", err
+	}
+	if err := w.refusedNew(pathsec.Real(abs)); err != nil {
+		return "", "", err
+	}
+	return abs, base, nil
+}
+
 // newPlace is the directory a new file at path goes in, opened through
 // its grant (made when missing), with the file's name and real path. A
 // path excluded or protected is refused: a tool that makes files writes
 // no one's rules or settings, and so asks no one.
 func (w *workspace) newPlace(ctx context.Context, path string) (dir *os.Root, base, real string, err error) {
-	abs, err := w.resolve(ctx, path)
+	abs, base, err := w.checkNew(ctx, path)
 	if err != nil {
-		return nil, "", "", err
-	}
-	base = filepath.Base(abs)
-	if base == "." || base == string(filepath.Separator) {
-		return nil, "", "", agent.ToolError(ErrInput, "Give a file path, not a directory.")
-	}
-	if err := shortName(base); err != nil {
-		return nil, "", "", err
-	}
-	if err := w.refusedNew(pathsec.Real(abs)); err != nil {
 		return nil, "", "", err
 	}
 	dir, realDir, err := w.writeDir(filepath.Dir(abs), true)

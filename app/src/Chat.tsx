@@ -24,6 +24,7 @@ import { streamRun } from "./stream";
 import { approvalsAfter, decisionBody, agentTitle } from "./state";
 import type {
   Approval,
+  Artifact,
   Artifacts,
   Call,
   Conversation,
@@ -69,7 +70,14 @@ import {
   type WebResult,
   type Memory,
 } from "./Turns";
-import { ArtifactCard, ArtifactPanel } from "./Artifacts";
+import {
+  ArtifactCard,
+  ArtifactPanel,
+  ImageViewer,
+  ImagesComing,
+  MadeImages,
+  imageFile,
+} from "./Artifacts";
 import {
   AttachMenu,
   CategoryIcon,
@@ -114,6 +122,27 @@ type Activity =
 // setError tells an error as a notification, which goes by itself and
 // stays in the bell; "" (clearing) has nothing left to clear.
 const setError = (text: string) => notify("error", text);
+
+// adding are the tools whose answer names the artifacts they added.
+const adding = new Set(["add_artifact", "generate_image"]);
+
+// imageAsked is the shape and the count of the images a generate_image
+// call asks for (its input, whole or still coming as text).
+function imageAsked(input: unknown): { aspect?: string; count: number } {
+  let v = input;
+  if (typeof v === "string") {
+    try {
+      v = JSON.parse(v);
+    } catch {
+      v = {};
+    }
+  }
+  const o = (v ?? {}) as { aspect?: unknown; count?: unknown };
+  return {
+    aspect: typeof o.aspect === "string" ? o.aspect : undefined,
+    count: typeof o.count === "number" ? o.count : 1,
+  };
+}
 
 // lastSaid: what the server told the last chat about the models and the
 // approvals, for the next one to start from (the app mounts a chat for
@@ -213,6 +242,10 @@ export function Chat({
   const [lost, setLost] = useState(false);
   const [sending, setSending] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
+  // filesNow are the files as they are now, for an add that comes later
+  // than the render it was made in (an image read again)
+  const filesNow = useRef(files);
+  filesNow.current = files;
   // a link being typed (the + menu's Link), "" none open
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   // arts are the conversation's artifacts; shown is the one open beside
@@ -299,15 +332,33 @@ export function Chat({
     setArts(list);
     return true;
   }
-  // artifactOf is the artifact an add_artifact call added: the one whose
-  // path its answer names (a call that failed added none).
-  function artifactOf(
+  // artifactsOf are the artifacts a call added: add_artifact's, or the
+  // images generate_image made; those whose path its answer names, in
+  // brackets (a call that failed added none).
+  function artifactsOf(
     c: Call,
     answer?: { content: string; is_error?: boolean },
   ) {
-    if (c.name !== "add_artifact" || !answer || answer.is_error)
-      return undefined;
-    return arts.artifacts.find((a) => answer.content.includes(`(${a.path})`));
+    if (!adding.has(c.name) || !answer || answer.is_error) return [];
+    // in the order the answer names them: the first made first
+    const at = (a: Artifact) => answer.content.indexOf(`(${a.path})`);
+    return arts.artifacts
+      .filter((a) => at(a) >= 0)
+      .sort((a, b) => at(a) - at(b));
+  }
+  // viewing is the image on the whole screen
+  const [viewing, setViewing] = useState("");
+  const closeViewer = useCallback(() => setViewing(""), []);
+  // reference puts an image made in the message being written: the agent
+  // starts the next one from it
+  function reference(a: Artifact) {
+    setViewing("");
+    imageFile(a)
+      .then((f) => {
+        addFiles([{ kind: "file", file: f }]);
+        input.current?.focus();
+      })
+      .catch((e) => setError(message(e)));
   }
   async function load(id: string, older = false) {
     const page = await api<{ messages: Message[]; from: number }>(
@@ -436,8 +487,10 @@ export function Chat({
           setError(e.error?.message ?? t("error"));
         if (e.kind === "artifact" && e.artifact && snapshot.conversation) {
           const id = e.artifact.id;
+          // an image shows itself in the turn: no panel beside
+          const beside = e.artifact.kind !== "image";
           loadArtifacts(snapshot.conversation)
-            .then((still) => still && setShown(id))
+            .then((still) => still && beside && setShown(id))
             .catch((x) => setError(message(x)));
         }
         if (e.kind === "run_end") {
@@ -697,7 +750,7 @@ export function Chat({
     const incoming = all.filter((p) => p.kind !== "folder" || p.files.length);
     if (incoming.length < all.length) setError(t("folderEmpty"));
     if (!incoming.length) return;
-    if (files.length + incoming.length > 20) {
+    if (filesNow.current.length + incoming.length > 20) {
       setError(t("attachmentLimit"));
       return;
     }
@@ -723,6 +776,8 @@ export function Chat({
           .flatMap((p) => (p.kind === "file" && inline(p.file) ? [p.file] : []))
           .map(async (f) => ({
             mime: f.type,
+            // an image is kept under its name too, for a tool to start from
+            name: f.name,
             data: await new Promise<string>((resolve, reject) => {
               const reader = new FileReader();
               reader.onload = () =>
@@ -926,6 +981,22 @@ export function Chat({
     }
     if (text) turn.answer = text;
   }
+  // images are the images made in the chat, in its order, the run going on's
+  // too: the full screen goes from one to the next (a worker's are
+  // its own, not the turn's)
+  const images = [
+    ...new Map(
+      view.flatMap((turn) =>
+        turn.steps.flatMap((st) =>
+          st.kind === "call" && !st.worker
+            ? artifactsOf(st.call, st.result)
+                .filter((a) => a.kind === "image")
+                .map((a) => [a.id, a] as const)
+            : [],
+        ),
+      ),
+    ).values(),
+  ];
   // the task list of the last turn, over the box while it has items to do
   const todos = openTodos(view, active);
   // home: nothing said yet, so the greeting and the box stand together in
@@ -1083,13 +1154,26 @@ export function Chat({
                 // one card for each artifact, however many times added
                 const made = [
                   ...new Map(
-                    turn.steps.flatMap((st) => {
-                      if (st.kind !== "call") return [];
-                      const a = artifactOf(st.call, st.result);
-                      return a ? [[a.id, a] as const] : [];
-                    }),
+                    turn.steps.flatMap((st) =>
+                      st.kind === "call" && !st.worker
+                        ? artifactsOf(st.call, st.result).map(
+                            (a) => [a.id, a] as const,
+                          )
+                        : [],
+                    ),
                   ).values(),
                 ];
+                // the images being made, in their shape (a call still
+                // asked about is not making them yet)
+                const coming = turn.steps.flatMap((st) =>
+                  st.kind === "call" &&
+                  st.running &&
+                  !st.worker &&
+                  st.call.name === "generate_image" &&
+                  !approvals.some((x) => x.call_id === st.call.id)
+                    ? [{ id: st.call.id, ...imageAsked(st.call.input) }]
+                    : [],
+                );
                 // the turn going on: its answer is still being written
                 const live = last && active;
                 const waiting = approvals.length > 0;
@@ -1235,13 +1319,30 @@ export function Chat({
                     {!turn.answer && costLine && (
                       <div className="turn-actions">{costLine}</div>
                     )}
-                    {made.map((a) => (
-                      <ArtifactCard
-                        key={a.id}
-                        a={a}
-                        onOpen={() => setShown(a.id)}
+                    {made.some((a) => a.kind === "image") && (
+                      <MadeImages
+                        images={made.filter((a) => a.kind === "image")}
+                        open={arts.open}
+                        onView={setViewing}
+                        onReference={reference}
+                      />
+                    )}
+                    {coming.map((c) => (
+                      <ImagesComing
+                        key={c.id}
+                        aspect={c.aspect}
+                        count={c.count}
                       />
                     ))}
+                    {made
+                      .filter((a) => a.kind !== "image")
+                      .map((a) => (
+                        <ArtifactCard
+                          key={a.id}
+                          a={a}
+                          onOpen={() => setShown(a.id)}
+                        />
+                      ))}
                   </section>
                 );
               })}
@@ -1502,6 +1603,16 @@ export function Chat({
           </div>
         )}
       </section>
+      {viewing && (
+        <ImageViewer
+          images={images}
+          at={viewing}
+          open={arts.open}
+          onAt={setViewing}
+          onReference={reference}
+          onClose={closeViewer}
+        />
+      )}
       {(() => {
         const a = arts.artifacts.find((x) => x.id === shown);
         return (

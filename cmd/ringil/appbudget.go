@@ -10,8 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/agilira/orpheus/pkg/orpheus"
-
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -26,8 +24,8 @@ import (
 //
 // A model is provider:model; its price is kept by the model's name (prices:
 // in ringil.yaml), as the list keeps it.
-func (c *cli) mountBudget(ctx *orpheus.Context, srv *serve.Server) {
-	srv.Mount("GET /v1/settings/budget", c.getBudget(ctx))
+func (c *cli) mountBudget(srv *serve.Server) {
+	srv.Mount("GET /v1/settings/budget", http.HandlerFunc(c.getBudget))
 	srv.Mount("PUT /v1/settings/budget", http.HandlerFunc(c.putBudget))
 	srv.Mount("GET /v1/settings/budget/months", http.HandlerFunc(c.getMonths))
 	srv.Mount("PUT /v1/settings/prices/{model...}", http.HandlerFunc(c.putPrice))
@@ -51,18 +49,16 @@ type ModelPrice struct {
 	Source string  `json:"source,omitzero"`
 }
 
-func (c *cli) getBudget(octx *orpheus.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		f := c.conf()
-		out := Budget{MonthlyLimit: f.MonthlyLimit, Models: []ModelPrice{}}
-		if l := c.ledger(); l != nil {
-			out.Spent = l.Spent()
-		}
-		for _, m := range f.withCap(c.caps.get(c), f.listed(), catalog.Text) {
-			out.Models = append(out.Models, c.modelPrice(r, m))
-		}
-		writeJSON(w, http.StatusOK, out)
+func (c *cli) getBudget(w http.ResponseWriter, r *http.Request) {
+	f := c.conf()
+	out := Budget{MonthlyLimit: f.MonthlyLimit, Models: []ModelPrice{}}
+	if l := c.ledger(); l != nil {
+		out.Spent = l.Spent()
 	}
+	for _, m := range f.withCap(c.caps.get(c), f.listed(), catalog.Text) {
+		out.Models = append(out.Models, c.modelPrice(r, m))
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // modelPrice is m's price and where it comes from.

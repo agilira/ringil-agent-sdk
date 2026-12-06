@@ -80,12 +80,28 @@ func TestImagesRefusedNotRetried(t *testing.T) {
 	if _, err := h.c.makeImages(context.Background(), models, imageIn{Prompt: "x", Path: "a.png"}); err == nil || !strings.Contains(err.Error(), "I cannot") || next.calls != 0 {
 		t.Fatalf("%v, next called %d", err, next.calls)
 	}
-	for _, in := range []imageIn{{Prompt: "x", Path: "a.txt"}, {Prompt: "x", Path: "a.png", From: make([]string, 9)}} {
+	for _, in := range []imageIn{
+		{Prompt: "x", Path: "a.txt"},
+		{Prompt: "x", Path: filepath.Join(h.dir, "..", "out.png")},
+		{Prompt: "x", Path: ".env.png"},
+		{Prompt: "x", Path: "a.png", From: make([]string, 9)},
+	} {
 		if _, err := h.c.makeImages(context.Background(), models, in); err == nil {
 			t.Errorf("%+v made", in)
 		}
 	}
 	if refusing.calls != 1 {
 		t.Errorf("%d calls", refusing.calls)
+	}
+}
+
+// Images saved before one could not be are an answer, not an error: they
+// were paid and are there; the model is told the others were not saved.
+func TestImagesSavedInPart(t *testing.T) {
+	h := imageCLI(t)
+	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}, {Type: agent.PartImage, MIME: "image/png"}}}}
+	out, err := h.c.makeImages(context.Background(), []imageModel{{ref: modelRef{"google", "a"}, maker: made}}, imageIn{Prompt: "x", Path: "a.png"})
+	if err != nil || !strings.Contains(out, "Made 1 of 2") || !strings.Contains(out, "(") || !strings.Contains(out, "others were not saved") {
+		t.Fatalf("%q %v", out, err)
 	}
 }

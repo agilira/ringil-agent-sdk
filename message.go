@@ -556,7 +556,8 @@ type Message struct {
 	Provider string        `json:"provider,omitempty"`
 	Switched []ModelSwitch `json:"switched,omitempty"`
 	// Cost is what the call that wrote an assistant message cost, in US
-	// dollars (its Usage.Cost), kept with it: what an answer cost stays
+	// dollars (its Usage.Cost), or what a tool paid for itself (ToolSpent)
+	// on its result's message, kept with it: what an answer cost stays
 	// known when the prices or the providers change.
 	Cost float64 `json:"cost,omitempty"`
 }

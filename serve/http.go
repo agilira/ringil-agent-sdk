@@ -383,6 +383,9 @@ type startIn struct {
 type attachmentIn struct {
 	MIME string `json:"mime"`
 	Data []byte `json:"data"` // base64 in the JSON
+	// Name is the file's name on the person's computer: an image is kept
+	// under it (keptImages).
+	Name string `json:"name,omitempty"`
 }
 
 // Bounds of a run's input: a PDF of 20 MiB is about 27 MiB in base64.
@@ -448,13 +451,14 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer again()
-	msg, err := s.runInput(r.Context(), in)
+	msg, drop, err := s.runInput(r.Context(), in)
 	if err != nil {
 		failure(w, status(err), err)
 		return
 	}
 	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Input: msg})
 	if err != nil {
+		drop() // the images kept for a run that never started
 		failure(w, status(err), err)
 		return
 	}
@@ -463,30 +467,39 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 }
 
 // runInput is what the run is sent: its input, or the conversation's last
-// message when it asks for that again.
-func (s *Server) runInput(ctx context.Context, in startIn) (agent.Message, error) {
+// message when it asks for that again; drop removes what keeping the
+// input wrote, for a run that does not start.
+func (s *Server) runInput(ctx context.Context, in startIn) (msg agent.Message, drop func(), err error) {
 	if in.Again == nil {
 		return s.input(in)
 	}
 	switch {
 	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links) > 0:
-		return agent.Message{}, fail(ErrInput, "again sends the last message as it was: no input with it")
+		return agent.Message{}, nil, fail(ErrInput, "again sends the last message as it was: no input with it")
 	case *in.Again < 0:
-		return agent.Message{}, fail(ErrInput, "again is the index of the last message, from 0")
+		return agent.Message{}, nil, fail(ErrInput, "again is the index of the last message, from 0")
 	}
-	return s.LastInput(ctx, in.Conversation, *in.Again)
+	msg, err = s.LastInput(ctx, in.Conversation, *in.Again)
+	return msg, func() {}, err
 }
 
 // input is a run's input as a user message: its text and attachments,
 // then what was sent (files, folders, links).
-func (s *Server) input(in startIn) (agent.Message, error) {
+func (s *Server) input(in startIn) (agent.Message, func(), error) {
 	msg, err := in.message()
+	if err == nil {
+		err = checkAttachments(msg)
+	}
 	if err != nil {
-		return msg, err
+		return msg, nil, err
 	}
 	sent, err := s.sent(in.Files, in.Links)
-	msg.Parts = append(msg.Parts, sent...)
-	return msg, err
+	if err != nil {
+		return msg, nil, err
+	}
+	kept, drop, err := s.keptImages(in.Attachments)
+	msg.Parts = append(append(msg.Parts, kept...), sent...)
+	return msg, drop, err
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {

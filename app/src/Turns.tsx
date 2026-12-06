@@ -83,8 +83,9 @@ export function turns(messages: Message[]): Turn[] {
       turn = { steps: [], calls: [] }; // a page that starts mid-turn
       out.push(turn);
     }
-    if (m.role !== "assistant") continue; // tool results go with their calls
+    // what a tool paid for itself (an image made) is the turn's too
     if (m.cost) turn.cost = (turn.cost ?? 0) + m.cost;
+    if (m.role !== "assistant") continue; // tool results go with their calls
     if (m.model)
       turn.by = {
         model: m.model,

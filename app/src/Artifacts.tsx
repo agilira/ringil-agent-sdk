@@ -13,6 +13,9 @@ import {
   CopyIcon,
   CheckIcon,
   TrashIcon,
+  ImagePlusIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
 } from "./icons";
 import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
@@ -36,7 +39,7 @@ const maxPreview = 2 << 20;
 const previewed = new Set(["markdown", "html", "svg", "mermaid"]);
 
 // ArtifactCard is an artifact in the chat, where the agent made it: it
-// opens the panel beside the chat.
+// opens the panel beside the chat. An image shows itself (MadeImages).
 export function ArtifactCard({
   a,
   onOpen,
@@ -45,19 +48,6 @@ export function ArtifactCard({
   onOpen: () => void;
 }) {
   const { t } = useI18n();
-  // an image shows itself in the chat, as ChatGPT and Claude show one
-  // (02/12: a card with its name hid it); a click opens it beside
-  if (a.kind === "image")
-    return (
-      <button
-        className="artifact-inline"
-        onClick={onOpen}
-        aria-label={a.title}
-        title={a.title}
-      >
-        <img src={content(a)} alt={a.title} loading="lazy" />
-      </button>
-    );
   return (
     <button className="artifact-card" onClick={onOpen}>
       <KindTile category={categoryOf(a)} />
@@ -67,6 +57,236 @@ export function ArtifactCard({
       </span>
     </button>
   );
+}
+
+// MadeImages are the images a turn made, in the chat as ChatGPT and
+// Claude show one (02/12: a card with its name hid it): one at its own
+// width, more side by side, to choose. Each has its tools on hover; a
+// click shows it on the whole screen.
+export function MadeImages({
+  images,
+  open,
+  onView,
+  onReference,
+}: {
+  images: Artifact[];
+  open: boolean;
+  onView: (id: string) => void;
+  onReference: (a: Artifact) => void;
+}) {
+  return (
+    <div className={"made-images" + (images.length > 1 ? " made-many" : "")}>
+      {images.map((a) => (
+        <div key={a.id} className="made-image">
+          <button
+            className="made-image-view"
+            onClick={() => onView(a.id)}
+            aria-label={a.title}
+          >
+            <img src={content(a)} alt={a.title} loading="lazy" />
+          </button>
+          <span className="made-image-tools">
+            <ImageTools a={a} open={open} onReference={onReference} />
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ImagesComing hold the place of the images being made, in their shape
+// (aspect, as the agent asked them: "16:9").
+export function ImagesComing({
+  aspect,
+  count,
+}: {
+  aspect?: string;
+  count: number;
+}) {
+  const { t } = useI18n();
+  const [w, h] = (aspect ?? "").split(":").map(Number);
+  const r = w > 0 && h > 0 ? w / h : 1;
+  // one alone is as an image made: at most 512 high and wide
+  const one =
+    count > 1 ? {} : { width: `${Math.round(512 * Math.min(r, 1))}px` };
+  return (
+    <div
+      className={"made-images" + (count > 1 ? " made-many" : "")}
+      role="status"
+      aria-label={t("imageComing")}
+    >
+      {Array.from({ length: Math.min(Math.max(count, 1), 4) }, (_, i) => (
+        <div
+          key={i}
+          className="made-image image-coming"
+          style={{ aspectRatio: String(r), ...one }}
+        />
+      ))}
+    </div>
+  );
+}
+
+// ImageTools are what one does with an image made: download it, show it
+// in its folder (on one's own computer), start a new one from it.
+function ImageTools({
+  a,
+  open,
+  onReference,
+}: {
+  a: Artifact;
+  open: boolean;
+  onReference: (a: Artifact) => void;
+}) {
+  const { t } = useI18n();
+  const [, setError] = useErrorNote();
+  return (
+    <>
+      <a
+        className="bar-button"
+        href={content(a) + "?download"}
+        aria-label={t("download")}
+        title={t("download")}
+      >
+        <DownloadIcon size={16} />
+      </a>
+      {open && (
+        <BarButton
+          label={t("showInFolder")}
+          onClick={() =>
+            api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
+              folder: true,
+            }).catch((e) => setError(message(e)))
+          }
+        >
+          <FolderOpenIcon size={16} />
+        </BarButton>
+      )}
+      <BarButton label={t("useAsReference")} onClick={() => onReference(a)}>
+        <ImagePlusIcon size={16} />
+      </BarButton>
+    </>
+  );
+}
+
+// ImageViewer shows the chat's images on the whole screen, from the one
+// clicked: the arrows (and the keys) go to the one before and after, the
+// versions made on the way; Esc or × closes it. A modal dialog: the chat
+// behind takes no focus, and the focus goes back where it was.
+export function ImageViewer({
+  images,
+  at,
+  open,
+  onAt,
+  onClose,
+  onReference,
+}: {
+  images: Artifact[];
+  at: string;
+  open: boolean;
+  onAt: (id: string) => void;
+  onClose: () => void;
+  onReference: (a: Artifact) => void;
+}) {
+  const { t } = useI18n();
+  const i = images.findIndex((a) => a.id === at);
+  const a = images[i];
+  const go = (step: number) => {
+    const next = images[i + step];
+    if (next) onAt(next.id);
+  };
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const d = dialog.current;
+    const opener = document.activeElement as HTMLElement | null;
+    d?.showModal();
+    return () => {
+      d?.close();
+      opener?.focus();
+    };
+  }, []);
+  // an image no longer in the chat: nothing to show
+  useEffect(() => {
+    if (!a) onClose();
+  }, [a, onClose]);
+  return (
+    <dialog
+      ref={dialog}
+      className="image-viewer"
+      aria-label={a?.title}
+      tabIndex={-1}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onKeyDown={(e) => {
+        // the keys are the viewer's: not the page's behind it
+        e.stopPropagation();
+        if (e.key === "ArrowLeft") go(-1);
+        if (e.key === "ArrowRight") go(1);
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {a && (
+        <>
+          <div className="image-viewer-bar">
+            <span className="image-viewer-name">{fileName(a.path)}</span>
+            {images.length > 1 && (
+              <span className="image-viewer-count">
+                {i + 1} / {images.length}
+              </span>
+            )}
+            <span className="bar-tools">
+              <ImageTools a={a} open={open} onReference={onReference} />
+              <BarButton label={t("close")} onClick={onClose}>
+                <XIcon size={16} />
+              </BarButton>
+            </span>
+          </div>
+          {images.length > 1 && (
+            <>
+              {/* both stay, so the focus on one stays: the first has no
+                  before, the last no after */}
+              <button
+                className="image-viewer-go before"
+                aria-label={t("previousImage")}
+                title={t("previousImage")}
+                aria-disabled={i === 0}
+                onClick={() => go(-1)}
+              >
+                <ChevronLeftIcon size={24} />
+              </button>
+              <button
+                className="image-viewer-go after"
+                aria-label={t("nextImage")}
+                title={t("nextImage")}
+                aria-disabled={i === images.length - 1}
+                onClick={() => go(1)}
+              >
+                <ChevronRightIcon size={24} />
+              </button>
+            </>
+          )}
+          <img
+            key={a.id}
+            className="image-viewer-image"
+            src={content(a)}
+            alt={a.title}
+          />
+        </>
+      )}
+    </dialog>
+  );
+}
+
+// imageFile is an image made, read again as a file to send.
+export async function imageFile(a: Artifact): Promise<File> {
+  const r = await response(content(a));
+  const blob = await r.blob();
+  return new File([blob], fileName(a.path), {
+    type: blob.type || a.media_type,
+  });
 }
 
 // ArtifactPanel is an artifact beside the chat, half of it (reference

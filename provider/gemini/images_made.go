@@ -143,12 +143,16 @@ func imagesIn(data []byte) imageCall {
 		Steps  []step     `json:"steps"`
 		Usage  *wireUsage `json:"usage"`
 	}
-	if len(data) > maxImageReply || json.Unmarshal(data, &reply) != nil || reply.Status != "completed" {
+	if len(data) > maxImageReply || json.Unmarshal(data, &reply) != nil {
 		return imageCall{err: errors.New(agent.ErrProviderResponse, "the reply is not a completed interaction")}
 	}
 	var out imageCall
 	if reply.Usage != nil {
 		out.usage = decodeUsage(*reply.Usage)
+	}
+	if reply.Status != "completed" {
+		out.err = errors.New(agent.ErrProviderResponse, "the reply is not a completed interaction")
+		return out
 	}
 	var text strings.Builder
 	for _, s := range reply.Steps {

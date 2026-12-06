@@ -6,6 +6,7 @@
 package serve
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -42,6 +43,7 @@ const (
 	attachedFile   = "attached:file"
 	attachedFolder = "attached:folder"
 	attachedLink   = "attached:link"
+	attachedImage  = "attached:image"
 )
 
 // Bounds of what is sent.
@@ -180,6 +182,64 @@ func (s *Server) keepUpload(rel string, body io.Reader) (int64, error) {
 	}
 	return n, nil
 }
+
+// keptImages keeps the images sent with a message in a batch of their
+// own, and says where each is: the model sees an image, and a tool that
+// starts from one (an image made from the person's logo) reads it there.
+// A server that keeps no files sent keeps none. drop removes the batch:
+// for a run that does not start, and for a batch not kept whole.
+func (s *Server) keptImages(in []attachmentIn) (parts []agent.Part, drop func(), err error) {
+	drop = func() {}
+	if s.cfg.Uploads == "" {
+		return nil, drop, nil
+	}
+	batch, taken := newBatch(), map[string]bool{}
+	drop = func() { _ = os.RemoveAll(filepath.Join(s.cfg.Uploads, batch)) }
+	for i, a := range in {
+		if a.MIME == "application/pdf" {
+			continue
+		}
+		name := imageName(a, i, taken)
+		if _, err := s.keepUpload(path.Join(batch, name), bytes.NewReader(a.Data)); err != nil {
+			drop()
+			return nil, func() {}, err
+		}
+		parts = append(parts, agent.Part{Type: agent.PartContext, Source: attachedImage, MIME: a.MIME,
+			Text: "The user's image " + strconv.Itoa(len(parts)+1) + " above is also a file.\nPath: " + filepath.Join(s.cfg.Uploads, batch, name)})
+	}
+	return parts, drop, nil
+}
+
+// imageName is the name an image sent is kept under: its own, when it is
+// one name of a file with no slash, else image-N; with its type's
+// extension (an image is never kept as a page or a program), at most 200
+// bytes, and one not yet taken in the batch.
+func imageName(a attachmentIn, i int, taken map[string]bool) string {
+	stem := strings.TrimSuffix(a.Name, filepath.Ext(a.Name))
+	stem = strings.TrimRight(safeCut(stem, 200), ". ") // Windows drops them
+	if _, err := uploadPath(stem); err != nil || strings.Contains(stem, "/") {
+		stem = "image-" + strconv.Itoa(i+1)
+	}
+	ext := imageExt[a.MIME]
+	name := stem + ext
+	for n := 2; taken[strings.ToLower(name)]; n++ {
+		name = stem + "-" + strconv.Itoa(n) + ext
+	}
+	taken[strings.ToLower(name)] = true
+	return name
+}
+
+// safeCut is s cut to at most n bytes, whole characters.
+func safeCut(s string, n int) string {
+	for len(s) > n {
+		_, size := utf8.DecodeLastRuneInString(s)
+		s = s[:len(s)-size]
+	}
+	return s
+}
+
+// imageExt is the extension of an image's type.
+var imageExt = map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}
 
 // sentIn is a file or a folder a run's input names, by its path in
 // Uploads (as uploadFile answered it, or its folder).

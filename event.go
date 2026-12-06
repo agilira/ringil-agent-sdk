@@ -102,7 +102,9 @@ type Event struct {
 	Output *ToolResult
 	// Err is the host-side error of a failed tool call. The model saw only
 	// Output.Content.
-	Err   error
+	Err error
+	// Usage is a model call's (EventModel, EventCompacted), or on
+	// EventToolEnd the Cost the tool paid for itself (ToolSpent).
 	Usage Usage
 	Stop  StopReason
 	// Searches are the web searches the model ran by itself, on
