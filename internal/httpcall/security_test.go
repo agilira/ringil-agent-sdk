@@ -19,7 +19,7 @@ import (
 )
 
 // An error body may echo the prompt or a credential: no status's error
-// carries it.
+// carries it: not its message, not its user message.
 func TestSecurityStatusErrorsCarryNoBody(t *testing.T) {
 	const marker = "PROMPT-ECHO-sk-live-123"
 	for _, status := range []int{400, 401, 403, 404, 413, 429, 500, 503} {
@@ -37,6 +37,54 @@ func TestSecurityStatusErrorsCarryNoBody(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Of a refusal only the message is kept, apart from the error's message
+// and user message (they reach models and logs): one line, bounded,
+// without what looks like a key; the rest of the body never.
+func TestSecuritySaidIsTheMessageOnly(t *testing.T) {
+	body := `{"error":{"message":"Function tools with reasoning_effort are not supported in /v1/chat/completions.\n\u001b[31mkey sk-proj-abcdef0123456789abcdef aws wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY hex 0123456789abcdef0123456789abcdef","param":"PROMPT ECHO","type":"invalid_request_error"}}`
+	err := StatusError(&http.Response{StatusCode: 400, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body))})
+	var e *errors.Error
+	if !stderrors.As(err, &e) || strings.Contains(e.Error()+e.UserMessage(), "Function") {
+		t.Fatalf("%v", err)
+	}
+	said := agent.ProviderSaid(err)
+	if !strings.HasPrefix(said, "Function tools with reasoning_effort are not supported in /v1/chat/completions.") {
+		t.Fatalf("%q", said)
+	}
+	for _, leak := range []string{"PROMPT", "0123456789", "wJalr", "EXAMPLEKEY", "\n", "\x1b"} {
+		if strings.Contains(said, leak) {
+			t.Fatalf("%q in %q", leak, said)
+		}
+	}
+}
+
+// Said is bounded, and empty for a body without a message.
+func TestSaidShapes(t *testing.T) {
+	long := `{"message":"` + strings.Repeat("word ", 200) + `"}`
+	if s := Said([]byte(long)); len([]rune(s)) > maxSaid+1 {
+		t.Fatalf("%d runes", len([]rune(s)))
+	}
+	for _, b := range []string{"", "not json", `{"error":{"param":"x"}}`, `[]`} {
+		if s := Said([]byte(b)); s != "" {
+			t.Fatalf("%q: %q", b, s)
+		}
+	}
+	if s := Said([]byte(`[{"error":{"message":"listed"}}]`)); s != "listed" {
+		t.Fatalf("%q", s)
+	}
+}
+
+func FuzzSaid(f *testing.F) {
+	f.Add(`{"error":{"message":"bad"}}`)
+	f.Add(`{"error":"x\u0000y"}`)
+	f.Fuzz(func(t *testing.T, body string) {
+		s := Said([]byte(body))
+		if len([]rune(s)) > maxSaid+1 || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f }) {
+			t.Fatalf("%q", s)
+		}
+	})
 }
 
 func toString(v any) string {

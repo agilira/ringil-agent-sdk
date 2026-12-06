@@ -32,6 +32,9 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if req == nil {
 		return nil, errors.New(agent.ErrProviderInput, "nil request")
 	}
+	if p.cfg.Responses {
+		return p.generateResponses(ctx, req, sink)
+	}
 	body, err := p.encode(req, sink != nil)
 	if err != nil {
 		return nil, errors.Wrap(err, agent.ErrProviderInput, "request does not encode")

@@ -5,10 +5,13 @@
 
 // Package openai is an [agent.Provider] for the OpenAI chat completions API
 // and every server that speaks it: OpenAI, vLLM, Ollama, llama.cpp,
-// OpenRouter, Groq, DeepSeek, Together and most free tiers.
+// OpenRouter, Groq, DeepSeek, Together and most free tiers. OpenAI's own
+// API is spoken in its Responses API, the only one where its reasoning
+// models take tools and thinking together.
 //
 // Safe defaults, all configurable: HTTPS except towards loopback (AllowHTTP
-// lifts it), redirects never followed, upstream error bodies never returned,
+// lifts it), redirects never followed, upstream error bodies never returned
+// (a refusal's own message only, short and cleaned),
 // streams that stall are cut.
 package openai
 
@@ -83,6 +86,17 @@ type Config struct {
 	// ReasoningEffort is sent as reasoning_effort (minimal, low, medium,
 	// high) for the models that take it; empty sends none.
 	ReasoningEffort string
+	// Responses speaks OpenAI's Responses API (BaseURL + "/responses") in
+	// place of chat completions: nothing stored at OpenAI, a reasoning
+	// model's thinking kept encrypted between turns. New sets it for
+	// api.openai.com, whose reasoning models refuse tools beside a
+	// reasoning effort in chat completions (06/12, GPT-6 Luna). Extra goes
+	// too, but for the fields the provider writes; the in-words fallback
+	// for structured output is chat completions' only.
+	Responses bool
+	// Reasons: the model reasons. With Responses its thinking is asked
+	// encrypted and sent back; a model that does not reason refuses that.
+	Reasons bool
 	// Extra are fields added to every request body as they are (vLLM's
 	// top_k, OpenRouter's provider routing, Ollama's options...). Those the
 	// provider writes itself (model, messages, tools, stream, the output
@@ -119,7 +133,10 @@ func New(cfg Config) (agent.Provider, error) {
 	}
 	cfg.Headers = cloneHeaders(cfg.Headers)
 	if u, err := url.Parse(endpoint); err == nil && strings.EqualFold(u.Hostname(), "api.openai.com") {
-		cfg.MaxCompletionTokens = true
+		cfg.MaxCompletionTokens, cfg.Responses = true, true
+	}
+	if cfg.Responses {
+		endpoint = strings.TrimSuffix(endpoint, "/chat/completions") + "/responses"
 	}
 	return &provider{cfg: cfg, endpoint: endpoint, client: noRedirectClient(cfg.Client), stall: stallTimeout(cfg.StallTimeout)}, nil
 }

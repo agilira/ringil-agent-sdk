@@ -8,6 +8,7 @@ package agent
 import (
 	stderrors "errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -43,5 +44,19 @@ func TestRetryAfterAbsent(t *testing.T) {
 		if wait, ok := RetryAfter(err); ok || wait != 0 {
 			t.Errorf("case %d: RetryAfter = %v %v, want none", i, wait, ok)
 		}
+	}
+}
+
+// A refusal's reason is kept apart: found through wraps, never in the
+// error's message or user message, which reach models and logs.
+func TestProviderSaid(t *testing.T) {
+	base := WithProviderSaid(errors.New(ErrProviderInput, "refused (400)").WithUserMessage("refused"), "why")
+	err := errors.Wrap(base, ErrProviderUnavailable, "outer")
+	if ProviderSaid(err) != "why" || strings.Contains(err.Error(), "why") || strings.Contains(ModelMessage(err), "why") {
+		t.Fatalf("%q %q %q", ProviderSaid(err), err.Error(), ModelMessage(err))
+	}
+	if ProviderSaid(errors.New(ErrProviderInput, "x")) != "" || ProviderSaid(nil) != "" ||
+		ProviderSaid(WithProviderSaid(errors.New(ErrProviderInput, "x"), "")) != "" {
+		t.Fatal("a reason from nowhere")
 	}
 }

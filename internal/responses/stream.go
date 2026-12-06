@@ -3,12 +3,13 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package chatgpt
+package responses
 
 import (
 	"crypto/rand"
 	"encoding/json"
 	"io"
+	"regexp"
 	"strings"
 
 	"github.com/agilira/go-errors"
@@ -19,9 +20,9 @@ import (
 
 // Bounds against a hostile or broken server, far above any real answer.
 const (
-	maxEvent    = 16 << 20
+	MaxEvent    = 16 << 20
 	maxStreamed = 64 << 20
-	maxItems    = 1024
+	MaxItems    = 1024
 )
 
 type wireEvent struct {
@@ -79,9 +80,11 @@ type streamState struct {
 	size      int
 }
 
-func decodeStream(r io.Reader, sink agent.TextSink, source string) (*agent.Response, error) {
+// Decode reads a streamed response whole; sink, when set, gets the
+// answer's text as it comes. source marks the model's reasoning.
+func Decode(r io.Reader, sink agent.TextSink, source string) (*agent.Response, error) {
 	s := &streamState{sink: sink, source: source}
-	err := httpcall.Events(r, maxEvent, func(data []byte) (bool, error) {
+	err := httpcall.Events(r, MaxEvent, func(data []byte) (bool, error) {
 		if s.size += len(data); s.size > maxStreamed {
 			return true, errors.New(agent.ErrProviderResponse, "the response exceeds the size bound")
 		}
@@ -128,7 +131,7 @@ func (s *streamState) item(it *wireOutput) error {
 	if it == nil {
 		return nil
 	}
-	if len(s.calls)+len(s.reasoning)+len(s.searches.parts) >= maxItems {
+	if len(s.calls)+len(s.reasoning)+len(s.searches.parts) >= MaxItems {
 		return errors.New(agent.ErrProviderResponse, "the response has too many items")
 	}
 	switch it.Type {
@@ -207,6 +210,16 @@ func failure(ev wireEvent) error {
 		return errors.New(agent.ErrProviderInput, "the request was refused ("+code+")")
 	}
 	return errors.New(agent.ErrProviderUnavailable, "the response failed ("+safeCode(code)+")").AsRetryable()
+}
+
+// codePattern keeps an error code, never a description.
+var codePattern = regexp.MustCompile(`^[a-z0-9_]{1,64}$`)
+
+func safeCode(s string) string {
+	if codePattern.MatchString(s) {
+		return s
+	}
+	return "unknown"
 }
 
 func (s *streamState) result() *agent.Response {

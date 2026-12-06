@@ -4,9 +4,12 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package httpcall classifies the failures of an HTTP call to a model API
-// and guards its body: upstream bodies are read only to classify, never
-// returned (they may echo the prompt or a credential); a body that stays
-// silent is cut; server-sent events are split with bounds.
+// and guards its body: upstream bodies are read to classify and are never
+// returned (they may echo the prompt or a credential); of a request
+// refused, only the provider's own message is kept, short and cleaned
+// ([Said]), apart ([agent.ProviderSaid]) for the person reading the
+// failure, never for a model or a log; a body that stays silent is cut;
+// server-sent events are split with bounds.
 package httpcall
 
 import (
@@ -27,8 +30,9 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 )
 
-// maxErrorBody bounds what is read of an error body. The body is only
-// inspected for classification and never returned: it may echo the prompt.
+// maxErrorBody bounds what is read of an error body. The body is
+// inspected for classification and never returned: it may echo the
+// prompt; only its message goes on ([Said]).
 const maxErrorBody = 64 << 10
 
 var contextMarkers = [][]byte{
@@ -53,8 +57,9 @@ func StatusError(resp *http.Response) error {
 		err := agent.WithRetryAfter(errors.New(agent.ErrProviderUnavailable, "server error ("+n+")"), RetryAfter(resp))
 		return WithSecondary(err.AsRetryable().WithUserMessage("The provider did not answer ("+n+")."), readErr)
 	}
-	return WithSecondary(errors.New(agent.ErrProviderInput, "request refused ("+n+")").WithContext("status", code).
-		WithUserMessage("The provider refused the request ("+n+")."), readErr)
+	err := errors.New(agent.ErrProviderInput, "request refused ("+n+")").WithContext("status", code).
+		WithUserMessage("The provider refused the request (" + n + ").")
+	return WithSecondary(agent.WithProviderSaid(err, Said(body)), readErr)
 }
 
 func knownStatus(resp *http.Response, body []byte) error {

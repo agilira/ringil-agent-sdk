@@ -8,11 +8,12 @@
 // agents other than its own use a subscription. The user signs in once
 // ([Login]); a [Session] keeps the sign-in fresh in a secrets store.
 //
-// It speaks OpenAI's Responses API at the ChatGPT backend, always
-// streamed and never stored at OpenAI (store: false): the model's
-// reasoning comes back encrypted and is sent back with the conversation.
-// As the other adapters: HTTPS, redirects never followed, upstream error
-// bodies never returned, streams that stall cut.
+// It speaks OpenAI's Responses API (internal/responses) at the ChatGPT
+// backend, always streamed and never stored at OpenAI (store: false): the
+// model's reasoning comes back encrypted and is sent back with the
+// conversation. As the other adapters: HTTPS, redirects never followed,
+// upstream error bodies never returned (a refusal's own message only,
+// short and cleaned), streams that stall cut.
 package chatgpt
 
 import (
@@ -27,6 +28,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/internal/httpcall"
+	"github.com/agilira/ringil-agent-sdk/internal/responses"
 )
 
 // DefaultBaseURL is the ChatGPT backend Codex uses.
@@ -139,7 +141,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if req == nil {
 		return nil, errors.New(agent.ErrProviderInput, "nil request")
 	}
-	body, err := p.encode(req)
+	body, err := responses.Encode(req, p.options())
 	if err != nil {
 		return nil, errors.Wrap(err, agent.ErrProviderInput, "request does not encode")
 	}
@@ -150,7 +152,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 		return httpcall.Finish(ctx, nil, err)
 	}
 	reader := httpcall.NewStallReader(resp.Body, p.stall, cancel)
-	out, err := decodeStream(reader, sink, p.source())
+	out, err := responses.Decode(reader, sink, p.source())
 	reader.Stop()
 	if closeErr := resp.Body.Close(); closeErr != nil && err == nil {
 		err = httpcall.Interrupted(closeErr)
@@ -214,6 +216,13 @@ func (p *provider) post(ctx context.Context, body []byte, tok Tokens, cancel con
 		return nil, httpcall.NetworkError(ctx, err)
 	}
 	return resp, nil
+}
+
+// options: every subscription model reasons; the backend takes no files,
+// so a PDF is named and not sent (a tool's text of it still goes). A
+// summary of the thinking, as Codex asks.
+func (p *provider) options() responses.Options {
+	return responses.Options{Model: p.cfg.Model, Reasons: true, Effort: p.cfg.ReasoningEffort, Summary: true, Source: p.source(), OwnSearch: true}
 }
 
 // source marks the reasoning this provider's model made.

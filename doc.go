@@ -32,5 +32,6 @@
 // Adapters classify every failure with the codes in this package
 // ([ErrProviderRate], [ErrProviderContext], ...), so callers react to the
 // kind of failure and never to vendor text. Upstream error bodies are never
-// returned: they can echo prompts or credentials.
+// returned: they can echo prompts or credentials. Of a request refused,
+// the provider's own message is kept for the user, short and cleaned.
 package agent

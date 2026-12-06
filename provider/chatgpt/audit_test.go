@@ -17,7 +17,6 @@ import (
 
 	stderrors "errors"
 
-	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -206,17 +205,5 @@ func TestModelsRenewARefusedToken(t *testing.T) {
 	s, _ := signedIn(t, is)
 	if models, err := Models(bg, s, srv.URL, nil); err != nil || len(models) != 1 || is.refreshes.Load() != 1 {
 		t.Fatalf("%v %v refreshes %d", models, err, is.refreshes.Load())
-	}
-}
-
-// The cache key is the conversation's: the same over its turns, another
-// for another conversation, and no text of it.
-func TestCacheKeyIsTheConversations(t *testing.T) {
-	first := agent.UserText("plan the trip")
-	turn1 := &agent.Request{System: "sys", Messages: []agent.Message{first}}
-	turn2 := &agent.Request{System: "sys", Messages: []agent.Message{first, agent.AssistantText("ok"), agent.UserText("and then?")}}
-	other := &agent.Request{System: "sys", Messages: []agent.Message{agent.UserText("something else")}}
-	if cacheKey(turn1) != cacheKey(turn2) || cacheKey(turn1) == cacheKey(other) || strings.Contains(cacheKey(turn1), "trip") {
-		t.Fatalf("%s %s %s", cacheKey(turn1), cacheKey(turn2), cacheKey(other))
 	}
 }

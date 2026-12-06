@@ -1151,6 +1151,7 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		StallTimeout: stallFor(ep.base),
 		// only to a model that reasons (effortFor)
 		ReasoningEffort: effort,
+		Reasons:         c.takesThinking(ep, model),
 	})
 	if err != nil {
 		return nil, err
@@ -1335,6 +1336,9 @@ func describe(err error) string {
 		return "provider configuration: " + err.Error()
 	case errors.HasCode(err, ErrBudget): // a hook's error: its own words, not the hook's
 		return codeMessage(err, ErrBudget)
+	}
+	if said := agent.ProviderSaid(err); said != "" { // why it refused, for the person only
+		return err.Error() + ": " + said
 	}
 	return err.Error()
 }

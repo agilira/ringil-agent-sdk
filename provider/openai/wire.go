@@ -150,19 +150,19 @@ func (p *provider) encodeWith(req *agent.Request, stream, inWords bool) ([]byte,
 	if err != nil || len(p.cfg.Extra) == 0 {
 		return body, err
 	}
-	return withExtra(body, p.cfg.Extra, req.Format != nil)
+	return withExtra(body, p.cfg.Extra, ownFields, req.Format != nil)
 }
 
 // withExtra adds the host's own fields to the request body; a field the
 // provider sets itself is never replaced. When the request asked a Format,
 // Extra["response_format"] is suppressed even during an in-words fallback.
-func withExtra(body []byte, extra map[string]any, hasFormat bool) ([]byte, error) {
+func withExtra(body []byte, extra map[string]any, own map[string]bool, hasFormat bool) ([]byte, error) {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(body, &fields); err != nil {
 		return nil, err
 	}
 	for k, v := range extra {
-		if _, set := fields[k]; set || ownFields[k] || hasFormat && k == "response_format" {
+		if _, set := fields[k]; set || own[k] || hasFormat && (k == "response_format" || k == "text") {
 			continue
 		}
 		raw, err := json.Marshal(v)
