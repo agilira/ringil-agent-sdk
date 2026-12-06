@@ -332,3 +332,23 @@ func TestListedSearchPrice(t *testing.T) {
 		t.Fatalf("%+v %v", tbl["m"], err)
 	}
 }
+
+// An image model's images pay the list's image_output price, its words
+// the output's: Nano Banana 2's 1K image is $0.067 (06/12), not $0.0034.
+func TestImageOutputPrice(t *testing.T) {
+	tbl, err := Parse([]byte(`{"data":[{"id":"google/gemini-3.1-flash-image","pricing":{"prompt":"0.0000005","completion":"0.000003","image_output":"0.00006"}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, ok := tbl.Lookup("gemini-3.1-flash-image")
+	if !ok || p.ImageOutput != 60 {
+		t.Fatalf("%+v %v", p, ok)
+	}
+	got := p.Cost(agent.Usage{Input: 0, Output: 1150, ImageOutput: 1120})
+	if want := (30*3.0 + 1120*60.0) / 1e6; math.Abs(got-want) > 1e-12 {
+		t.Errorf("cost %v, want %v", got, want)
+	}
+	if got := (Price{Output: 3}).Cost(agent.Usage{Output: 100, ImageOutput: 100}); math.Abs(got-300.0/1e6) > 1e-12 {
+		t.Errorf("no image price: %v", got)
+	}
+}

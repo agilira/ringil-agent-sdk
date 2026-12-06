@@ -561,7 +561,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(append(append(c.readTools, c.shopWrites(ws.WriteTools())...), sh...)...)
+	return reg.With(slices.Concat(c.readTools, c.shopWrites(ws.WriteTools()), sh, c.imageTools(ctx))...)
 }
 
 func (c *cli) ownDirs() []string {

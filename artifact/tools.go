@@ -71,47 +71,64 @@ type tools struct {
 	a Access
 }
 
-func (t *tools) by() string {
-	if t.a.By != "" {
-		return t.a.By
+func (a Access) by() string {
+	if a.By != "" {
+		return a.By
 	}
 	return "agent"
 }
 
-// own is the scope the call works in: the run's, else the agent's.
-func (t *tools) own(ctx context.Context) (string, error) {
+// own is the scope a call works in: the run's, else the agent's.
+func (a Access) own(ctx context.Context) (string, error) {
 	if s, ok := ScopeOf(ctx); ok {
 		if s == "" {
 			return "", agent.ToolError(ErrInput, "Artifacts are kept with a conversation, and this run has none.")
 		}
 		return s, nil
 	}
-	if t.a.Scope != "" {
-		return t.a.Scope, nil
+	if a.Scope != "" {
+		return a.Scope, nil
 	}
 	return "", agent.ToolError(ErrInput, "Artifacts are not available here.")
 }
 
+// own is the scope a call of these tools works in.
+func (t *tools) own(ctx context.Context) (string, error) { return t.a.own(ctx) }
+
 func (t *tools) add(ctx context.Context, in addIn) (string, error) {
-	scope, err := t.own(ctx)
+	a, err := Keep(ctx, t.s, t.a, in.Path, in.Title)
 	if err != nil {
 		return "", err
 	}
-	f, err := t.a.Files(ctx, in.Path)
+	return "Added " + strconv.Quote(a.Title) + " (" + a.Path + "): the user finds it among their artifacts.", nil
+}
+
+// Keep adds the file at path, which the agent made, to s as access
+// allows (add_artifact's work; a host's tool that makes files keeps
+// them so), and tells the run's watchers (WithPublished).
+func Keep(ctx context.Context, s Store, access Access, path, title string) (Artifact, error) {
+	if access.Files == nil {
+		return Artifact{}, agent.ToolError(ErrInput, "Artifacts cannot be added here.")
+	}
+	scope, err := access.own(ctx)
 	if err != nil {
-		return "", err
+		return Artifact{}, err
+	}
+	f, err := access.Files(ctx, path)
+	if err != nil {
+		return Artifact{}, err
 	}
 	kind, language := KindOf(f.Path, f.MediaType)
 	sum := sha256.Sum256(f.Data)
-	a, err := t.s.Add(ctx, Artifact{
-		Path: f.Path, Title: in.Title, Kind: kind, Language: language, MediaType: f.MediaType,
-		Scope: scope, Size: int64(len(f.Data)), SHA256: hex.EncodeToString(sum[:]), By: t.by(),
+	a, err := s.Add(ctx, Artifact{
+		Path: f.Path, Title: title, Kind: kind, Language: language, MediaType: f.MediaType,
+		Scope: scope, Size: int64(len(f.Data)), SHA256: hex.EncodeToString(sum[:]), By: access.by(),
 	})
 	if err != nil {
-		return "", err
+		return Artifact{}, err
 	}
 	published(ctx, a)
-	return "Added " + strconv.Quote(a.Title) + " (" + a.Path + "): the user finds it among their artifacts.", nil
+	return a, nil
 }
 
 func (t *tools) list(ctx context.Context, in listIn) (string, error) {

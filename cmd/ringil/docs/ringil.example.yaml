@@ -93,6 +93,7 @@ prices:                        # US dollars per million tokens, over the list do
     input: 0.40
     output: 1.60
     cache_read: 0.10           # left out: the input price (cache_write too)
+    # image_output: 60         # an image model's image tokens; left out: the list's
 # sessions_dir: /srv/ringil/sessions
 # allow_http: false            # plain HTTP to a host that is not loopback
 embed_input_type: false        # send the input type to the embedding model

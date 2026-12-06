@@ -171,6 +171,9 @@ func pricesYAML(all map[string]priceEntry) interface{} {
 		if e.CacheWrite != 0 {
 			v["cache_write"] = e.CacheWrite
 		}
+		if e.ImageOutput != 0 {
+			v["image_output"] = e.ImageOutput
+		}
 		out[name] = v
 	}
 	return out

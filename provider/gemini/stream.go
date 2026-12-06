@@ -56,6 +56,22 @@ type wireUsage struct {
 	Output   int `json:"total_output_tokens"`
 	Thoughts int `json:"total_thought_tokens"`
 	ToolUse  int `json:"total_tool_use_tokens"`
+	// the output by kind: an image's tokens are paid at their own price
+	ByModality []struct {
+		Modality string `json:"modality"`
+		Tokens   int    `json:"tokens"`
+	} `json:"output_tokens_by_modality"`
+}
+
+// images is the output's tokens that are images.
+func (u wireUsage) images() int {
+	n := 0
+	for _, m := range u.ByModality {
+		if strings.EqualFold(m.Modality, "image") { // "IMAGE" in generateContent
+			n += max(m.Tokens, 0)
+		}
+	}
+	return n
 }
 
 type delta struct {
@@ -263,9 +279,10 @@ func (s *stream) complete(i *interaction) {
 // part in it; the thinking is output, as it is billed.
 func decodeUsage(u wireUsage) agent.Usage {
 	return agent.Usage{
-		Input:     max(u.Input, 0) + max(u.ToolUse, 0),
-		Output:    max(u.Output, 0) + max(u.Thoughts, 0),
-		CacheRead: max(u.Cached, 0),
+		Input:       max(u.Input, 0) + max(u.ToolUse, 0),
+		Output:      max(u.Output, 0) + max(u.Thoughts, 0),
+		CacheRead:   max(u.Cached, 0),
+		ImageOutput: u.images(),
 	}
 }
 

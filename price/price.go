@@ -36,6 +36,9 @@ type Price struct {
 	// CacheWrite is the price of prompt tokens written to the cache; a
 	// vendor that does not charge for writing has it equal to Input.
 	CacheWrite float64 `json:"cache_write"`
+	// ImageOutput is the price of output tokens that are images
+	// (Usage.ImageOutput); zero is not known: they pay Output.
+	ImageOutput float64 `json:"image_output,omitempty"`
 	// LongFrom, when set, is the prompt length from which the whole call
 	// pays Long: some models charge more for long prompts. Long may have a
 	// longer tier of its own.
@@ -72,12 +75,24 @@ func (p Price) Cost(u agent.Usage) float64 {
 	read, write := max(u.CacheRead, 0), max(u.CacheWrite, 0)
 	plain := max(u.Input-read-write, 0)
 	c := (float64(plain)*cur.Input + float64(read)*cur.CacheRead +
-		float64(write)*cur.CacheWrite + float64(max(u.Output, 0))*cur.Output) / 1e6
+		float64(write)*cur.CacheWrite + cur.outputCost(u)) / 1e6
 	c += float64(max(u.Searches, 0)) * search
 	if !(c >= 0) || math.IsInf(c, 0) {
 		return 0
 	}
 	return c
+}
+
+// outputCost is the output's cost in millionths of a dollar: its images
+// at their own price when the list has one.
+func (p *Price) outputCost(u agent.Usage) float64 {
+	out := max(u.Output, 0)
+	images := min(max(u.ImageOutput, 0), out)
+	rate := p.ImageOutput
+	if !(rate > 0) || math.IsInf(rate, 0) {
+		rate = p.Output
+	}
+	return float64(out-images)*p.Output + float64(images)*rate
 }
 
 // searchPrice is what one search costs: the list's, else

@@ -76,8 +76,8 @@ func TestCloneKeepsNil(t *testing.T) {
 }
 
 func TestUsageAdd(t *testing.T) {
-	got := Usage{1, 2, 3, 4, 1, 0.5}.Add(Usage{10, 20, 30, 40, 2, 0.25})
-	if got != (Usage{11, 22, 33, 44, 3, 0.75}) {
+	got := Usage{1, 2, 3, 4, 1, 0.5, 5}.Add(Usage{10, 20, 30, 40, 2, 0.25, 6})
+	if got != (Usage{11, 22, 33, 44, 3, 0.75, 11}) {
 		t.Fatalf("Add = %+v", got)
 	}
 	for _, bad := range []float64{-1, math.NaN(), math.Inf(1)} {

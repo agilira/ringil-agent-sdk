@@ -32,10 +32,13 @@ type priceEntry struct {
 	Output     float64 `argus:"output"`
 	CacheRead  float64 `argus:"cache_read"`
 	CacheWrite float64 `argus:"cache_write"`
+	// ImageOutput is the price of output tokens that are images; left
+	// out, the downloaded list's (an image model's are many times Output)
+	ImageOutput float64 `argus:"image_output"`
 }
 
 func (e priceEntry) price() price.Price {
-	p := price.Price{Input: e.Input, Output: e.Output, CacheRead: e.CacheRead, CacheWrite: e.CacheWrite}
+	p := price.Price{Input: e.Input, Output: e.Output, CacheRead: e.CacheRead, CacheWrite: e.CacheWrite, ImageOutput: e.ImageOutput}
 	if p.CacheRead == 0 {
 		p.CacheRead = p.Input
 	}
@@ -47,7 +50,7 @@ func (e priceEntry) price() price.Price {
 
 func (e priceEntry) check(name string) error {
 	switch {
-	case name == "" || !dollars(e.Input) || !dollars(e.Output) || !dollars(e.CacheRead) || !dollars(e.CacheWrite):
+	case name == "" || !dollars(e.Input) || !dollars(e.Output) || !dollars(e.CacheRead) || !dollars(e.CacheWrite) || !dollars(e.ImageOutput):
 		return errors.New(ErrUsage, "prices."+name+": prices are US dollars per million tokens, not below zero")
 	case e.Input > 0 && e.Output == 0:
 		return errors.New(ErrUsage, "prices."+name+": output is missing (0 only for a free model)")
@@ -97,9 +100,22 @@ func (c *cli) priceList(ctx context.Context) (price.Table, error) {
 // list's. A list that cannot be had is said once, and the model's own
 // price in ringil.yaml still counts.
 func (c *cli) priceOf(ctx context.Context, model string) (price.Price, bool) {
-	if p, ok := c.conf().priceTable().Lookup(model); ok {
-		return p, true
+	own, mine := c.conf().priceTable().Lookup(model)
+	if mine && own.ImageOutput > 0 {
+		return own, true
 	}
+	list, listed := c.listedPrice(ctx, model)
+	if mine {
+		// a price written for an image model, its images left out: the
+		// list's, never the words' (audit 06/12: twenty times less)
+		own.ImageOutput = list.ImageOutput
+		return own, true
+	}
+	return list, listed
+}
+
+// listedPrice is model's price in the downloaded list.
+func (c *cli) listedPrice(ctx context.Context, model string) (price.Price, bool) {
 	load := c.prices
 	if load == nil {
 		load = c.priceList

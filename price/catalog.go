@@ -129,6 +129,7 @@ type wirePricing struct {
 	CacheRead  string        `json:"input_cache_read"`
 	CacheWrite string        `json:"input_cache_write"`
 	WebSearch  string        `json:"web_search"` // dollars per search
+	Images     string        `json:"image_output"`
 	MinPrompt  int           `json:"min_prompt_tokens"`
 	Overrides  []wirePricing `json:"overrides"`
 }
@@ -191,13 +192,7 @@ func (w wirePricing) price() (Price, bool) {
 	if !ok1 || !ok2 {
 		return Price{}, false
 	}
-	p := Price{Input: in, Output: out, CacheRead: in, CacheWrite: in}
-	if v, ok := perMillion(w.CacheRead); ok {
-		p.CacheRead = v
-	}
-	if v, ok := perMillion(w.CacheWrite); ok {
-		p.CacheWrite = v
-	}
+	p := Price{Input: in, Output: out, CacheRead: orRate(w.CacheRead, in), CacheWrite: orRate(w.CacheWrite, in), ImageOutput: orRate(w.Images, 0)}
 	if v, ok := perMillion(w.WebSearch); ok {
 		p.Search = v / 1e6
 		// a list that says its searches cost nothing is believed, not
@@ -221,6 +216,14 @@ func (w wirePricing) price() (Price, bool) {
 	return p, true
 }
 
+// orRate is s per million tokens, else or.
+func orRate(s string, or float64) float64 {
+	if v, ok := perMillion(s); ok {
+		return v
+	}
+	return or
+}
+
 // inherit fills a tier's missing prices from the base.
 func (w wirePricing) inherit(base wirePricing) wirePricing {
 	if w.Prompt == "" {
@@ -229,6 +232,7 @@ func (w wirePricing) inherit(base wirePricing) wirePricing {
 	if w.Completion == "" {
 		w.Completion = base.Completion
 	}
+	w.Images = cmp.Or(w.Images, base.Images)
 	w.Overrides = nil
 	return w
 }

@@ -62,6 +62,9 @@ type responseFormat struct {
 	Type     string          `json:"type"`
 	MIMEType string          `json:"mime_type,omitempty"`
 	Schema   json.RawMessage `json:"schema,omitempty"`
+	// an image's shape and size (ImageMaker)
+	AspectRatio string `json:"aspect_ratio,omitempty"`
+	ImageSize   string `json:"image_size,omitempty"`
 }
 
 type wireTool struct {

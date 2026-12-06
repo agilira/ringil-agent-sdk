@@ -713,17 +713,21 @@ type Usage struct {
 	// states it fills it, otherwise the price package computes it from
 	// the model's price. Zero means not known.
 	Cost float64 `json:"cost,omitempty"`
+	// ImageOutput is the part of Output that is images: an image model
+	// charges it at its own price, many times a word's.
+	ImageOutput int `json:"image_output,omitempty"`
 }
 
 // Add returns the sum of u and other.
 func (u Usage) Add(other Usage) Usage {
 	return Usage{
-		Input:      u.Input + other.Input,
-		Output:     u.Output + other.Output,
-		CacheRead:  u.CacheRead + other.CacheRead,
-		CacheWrite: u.CacheWrite + other.CacheWrite,
-		Searches:   u.Searches + other.Searches,
-		Cost:       validCost(u.Cost) + validCost(other.Cost),
+		Input:       u.Input + other.Input,
+		Output:      u.Output + other.Output,
+		CacheRead:   u.CacheRead + other.CacheRead,
+		CacheWrite:  u.CacheWrite + other.CacheWrite,
+		ImageOutput: u.ImageOutput + other.ImageOutput,
+		Searches:    u.Searches + other.Searches,
+		Cost:        validCost(u.Cost) + validCost(other.Cost),
 	}
 }
 

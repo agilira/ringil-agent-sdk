@@ -108,6 +108,12 @@ type Workspace interface {
 	// media type and real path: a host hands it to tools that take a file
 	// the agent made, such as artifact.Access.Files.
 	ReadFile(ctx context.Context, path string, max int64) (Content, error)
+	// SaveNew writes data to a new file at path, under write_file's rules
+	// (a grant, the exclusions, a protected path only with the host's
+	// confirmation), never over a file that is there: a name taken gets
+	// -2, -3… before its extension. It returns the file's real path. A
+	// host hands it to the tools that make files (an image made).
+	SaveNew(ctx context.Context, path string, data []byte) (string, error)
 }
 
 // New checks the configuration and resolves the granted directories.
