@@ -59,10 +59,10 @@ func (w *workspace) saveAs(ctx context.Context, name string, data []byte) (strin
 		return "", false, err
 	}
 	f, err := dir.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	switch {
-	case errors.Is(err, fs.ErrExist):
-		return "", true, nil
-	case err != nil:
+	if err != nil {
+		if taken(dir, base, err) {
+			return "", true, nil
+		}
 		return "", false, statError(err)
 	}
 	if err := writeAll(f, data); err != nil {
@@ -71,6 +71,16 @@ func (w *workspace) saveAs(ctx context.Context, name string, data []byte) (strin
 	}
 	w.remember(real, stamp{sum: sha256.Sum256(data), whole: true})
 	return real, false, nil
+}
+
+// taken: the create failed because something has the name (Windows
+// answers a directory of the name with "access denied", not "exists").
+func taken(dir *os.Root, base string, err error) bool {
+	if errors.Is(err, fs.ErrExist) {
+		return true
+	}
+	_, statErr := dir.Lstat(base)
+	return statErr == nil
 }
 
 // writeAll writes data to f, synced, and closes it.
