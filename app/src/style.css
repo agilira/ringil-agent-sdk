@@ -1206,22 +1206,25 @@ span.picker {
 .artifact-card:hover {
   background: var(--card-hover);
 }
-/* the images a turn made: one at its own size, more side by side */
+/* the images a turn made: the column's whole width, in equal columns
+   (four in two rows), each in its own shape and never past its own
+   width; one alone at most 60% of the screen high, so the answer stays
+   in view */
 .made-images {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+  align-items: start;
   gap: 8px;
   margin: 16px 0 0;
 }
 .made-image {
   position: relative;
-  max-width: min(75%, 512px);
   border-radius: 12px;
   overflow: hidden;
 }
-.made-many .made-image {
-  width: calc(50% - 4px);
-  max-width: 320px;
+.made-one .made-image {
+  justify-self: start;
+  max-width: 100%;
 }
 .made-image-view {
   display: block;
@@ -1234,14 +1237,13 @@ span.picker {
 }
 .made-image-view img {
   display: block;
-  max-width: 100%;
-  max-height: 512px;
-  width: auto;
+  width: 100%;
   height: auto;
 }
-.made-many .made-image-view img {
-  width: 100%;
-  max-height: none;
+.made-one .made-image-view img {
+  width: auto;
+  max-width: 100%;
+  max-height: 60vh;
 }
 /* its tools on hover, or when one of them has the focus */
 .made-image-tools {
@@ -4361,4 +4363,18 @@ button.cap:disabled {
 }
 .image-viewer:not([open]) {
   display: none;
+}
+/* the chat's column wide, for creative work (the top bar's toggle, the
+   settings' default): the messages 960 px, the box beside them */
+:root[data-chat-width="wide"] .messages {
+  max-width: 960px;
+}
+:root[data-chat-width="wide"] .chat:not(.home) .composer-wrap {
+  max-width: 1060px; /* the box 996 px */
+}
+/* no room to widen: no toggle */
+@media (max-width: 1200px) {
+  .width-toggle {
+    display: none;
+  }
 }

@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { api, enc, message, response } from "./api";
 import {
   XIcon,
@@ -60,8 +67,8 @@ export function ArtifactCard({
 }
 
 // MadeImages are the images a turn made, in the chat as ChatGPT and
-// Claude show one (02/12: a card with its name hid it): one at its own
-// width, more side by side, to choose. Each has its tools on hover; a
+// Claude show one (02/12: a card with its name hid it): across the
+// column, side by side to choose (layout). Each has its tools on hover; a
 // click shows it on the whole screen.
 export function MadeImages({
   images,
@@ -75,7 +82,7 @@ export function MadeImages({
   onReference: (a: Artifact) => void;
 }) {
   return (
-    <div className={"made-images" + (images.length > 1 ? " made-many" : "")}>
+    <div {...layout(images.length)}>
       {images.map((a) => (
         <div key={a.id} className="made-image">
           <button
@@ -83,7 +90,17 @@ export function MadeImages({
             onClick={() => onView(a.id)}
             aria-label={a.title}
           >
-            <img src={content(a)} alt={a.title} loading="lazy" />
+            <img
+              src={content(a)}
+              alt={a.title}
+              loading="lazy"
+              // never wider than it is: a small image is not blown up
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth > 0)
+                  img.style.maxWidth = `min(100%, ${img.naturalWidth}px)`;
+              }}
+            />
           </button>
           <span className="made-image-tools">
             <ImageTools a={a} open={open} onReference={onReference} />
@@ -92,6 +109,15 @@ export function MadeImages({
       ))}
     </div>
   );
+}
+
+// layout is a set of n images': one alone, or n columns (four in two
+// rows of two, large enough to choose from).
+function layout(n: number) {
+  return {
+    className: "made-images" + (n === 1 ? " made-one" : ""),
+    style: { "--columns": n === 4 ? 2 : Math.min(n, 3) } as CSSProperties,
+  };
 }
 
 // ImagesComing hold the place of the images being made, in their shape
@@ -106,16 +132,12 @@ export function ImagesComing({
   const { t } = useI18n();
   const [w, h] = (aspect ?? "").split(":").map(Number);
   const r = w > 0 && h > 0 ? w / h : 1;
-  // one alone is as an image made: at most 512 high and wide
-  const one =
-    count > 1 ? {} : { width: `${Math.round(512 * Math.min(r, 1))}px` };
+  const n = Math.min(Math.max(count, 1), 4);
+  // one alone is as an image made: at most 60% of the screen high
+  const one = n > 1 ? {} : { width: `min(100%, calc(60vh * ${r}))` };
   return (
-    <div
-      className={"made-images" + (count > 1 ? " made-many" : "")}
-      role="status"
-      aria-label={t("imageComing")}
-    >
-      {Array.from({ length: Math.min(Math.max(count, 1), 4) }, (_, i) => (
+    <div {...layout(n)} role="status" aria-label={t("imageComing")}>
+      {Array.from({ length: n }, (_, i) => (
         <div
           key={i}
           className="made-image image-coming"
@@ -126,29 +148,48 @@ export function ImagesComing({
   );
 }
 
-// ImageTools are what one does with an image made: download it, show it
-// in its folder (on one's own computer), start a new one from it.
+// ImageTools are what one does with an image made: open it with the
+// computer's program or show it in its folder (on one's own computer),
+// else download it; start a new one from it.
 function ImageTools({
   a,
   open,
   onReference,
+  withApp = false,
 }: {
   a: Artifact;
   open: boolean;
   onReference: (a: Artifact) => void;
+  // withApp: also open it with the computer's program (the full screen)
+  withApp?: boolean;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
   return (
     <>
-      <a
-        className="bar-button"
-        href={content(a) + "?download"}
-        aria-label={t("download")}
-        title={t("download")}
-      >
-        <DownloadIcon size={16} />
-      </a>
+      {/* on a server it comes down; on one's own computer it is there */}
+      {!open && (
+        <a
+          className="bar-button"
+          href={content(a) + "?download"}
+          aria-label={t("download")}
+          title={t("download")}
+        >
+          <DownloadIcon size={16} />
+        </a>
+      )}
+      {open && withApp && (
+        <BarButton
+          label={t("openWithApp")}
+          onClick={() =>
+            api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
+              folder: false,
+            }).catch((e) => setError(message(e)))
+          }
+        >
+          <ExternalLinkIcon size={16} />
+        </BarButton>
+      )}
       {open && (
         <BarButton
           label={t("showInFolder")}
@@ -238,7 +279,7 @@ export function ImageViewer({
               </span>
             )}
             <span className="bar-tools">
-              <ImageTools a={a} open={open} onReference={onReference} />
+              <ImageTools a={a} open={open} onReference={onReference} withApp />
               <BarButton label={t("close")} onClick={onClose}>
                 <XIcon size={16} />
               </BarButton>

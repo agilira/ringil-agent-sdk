@@ -329,6 +329,30 @@ export const ImageIcon = (p: P) => (
     <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
   </Svg>
 );
+export const UnfoldHorizontalIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M16 12h6" />
+    <path d="M8 12H2" />
+    <path d="M12 2v2" />
+    <path d="M12 8v2" />
+    <path d="M12 14v2" />
+    <path d="M12 20v2" />
+    <path d="m19 15 3-3-3-3" />
+    <path d="m5 9-3 3 3 3" />
+  </Svg>
+);
+export const FoldHorizontalIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M2 12h6" />
+    <path d="M22 12h-6" />
+    <path d="M12 2v2" />
+    <path d="M12 8v2" />
+    <path d="M12 14v2" />
+    <path d="M12 20v2" />
+    <path d="m19 9-3 3 3 3" />
+    <path d="m5 15 3-3-3-3" />
+  </Svg>
+);
 export const ImagePlusIcon = (p: P) => (
   <Svg {...p}>
     <path d="M16 5h6" />

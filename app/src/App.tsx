@@ -17,7 +17,11 @@ import { ThemePill, Bell, SearchGlobe } from "./TopTools";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
 import { Sidebar, FrameControls, useCloseMenus, latest } from "./Sidebar";
-import { ChevronDownIcon } from "./icons";
+import {
+  ChevronDownIcon,
+  FoldHorizontalIcon,
+  UnfoldHorizontalIcon,
+} from "./icons";
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { Chats } from "./Chats";
 import {
@@ -47,6 +51,16 @@ export function App() {
   const [theme, setTheme] = useState(
     localStorage.getItem("ringil.theme") || "system",
   );
+  // The chat's column, wide for creative work: the settings say how it
+  // opens (normal, the one easiest to read); the toggle in the top bar
+  // changes it until the app is opened again.
+  const [wideDefault, setWideDefault] = useState(
+    localStorage.getItem("ringil.chatWidth") === "wide",
+  );
+  const [wide, setWide] = useState(wideDefault);
+  useEffect(() => {
+    document.documentElement.dataset.chatWidth = wide ? "wide" : "normal";
+  }, [wide]);
   // The sidebar folded or not is remembered, as the theme is.
   const [collapsed, setCollapsed] = useState(
     localStorage.getItem("ringil.collapsed") === "1",
@@ -522,6 +536,22 @@ export function App() {
               )}
               {/* at the right: what the person should know */}
               <div className="topbar-tools">
+                {open && (
+                  // it says what it does: widen, or narrow back
+                  <button
+                    type="button"
+                    className="bar-button width-toggle"
+                    aria-label={t(wide ? "narrowChatToggle" : "wideChatToggle")}
+                    title={t(wide ? "narrowChatToggle" : "wideChatToggle")}
+                    onClick={() => setWide((w) => !w)}
+                  >
+                    {wide ? (
+                      <FoldHorizontalIcon size={16} />
+                    ) : (
+                      <UnfoldHorizontalIcon size={16} />
+                    )}
+                  </button>
+                )}
                 {screen === "newChat" && chatModel && (
                   <SearchGlobe
                     model={chatModel}
@@ -633,6 +663,16 @@ export function App() {
                         setLanguage(l);
                         // kept in this browser, said in the new language
                         notify("success", translate(l, "saved"));
+                      }}
+                      wideChat={wideDefault}
+                      onWideChat={(w) => {
+                        setWideDefault(w);
+                        setWide(w);
+                        localStorage.setItem(
+                          "ringil.chatWidth",
+                          w ? "wide" : "normal",
+                        );
+                        notify("success", t("saved"));
                       }}
                       onRefresh={refresh}
                       onNames={setSettingsNames}

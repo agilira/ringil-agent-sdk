@@ -39,6 +39,8 @@ export function Settings({
   profiles,
   language,
   onLanguage,
+  wideChat,
+  onWideChat,
   onRefresh,
   onNames,
 }: {
@@ -51,6 +53,9 @@ export function Settings({
   profiles: Profile[];
   language: Language;
   onLanguage: (l: Language) => void;
+  // wideChat: the chat's column wide when the app opens
+  wideChat: boolean;
+  onWideChat: (wide: boolean) => void;
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
@@ -192,6 +197,18 @@ export function Settings({
                     { value: "it", title: "Italiano" },
                   ]}
                   onChange={(v) => onLanguage(v as Language)}
+                />
+              </div>
+              <div className="select-label">
+                {t("chatWidth")}
+                <SelectField
+                  name={t("chatWidth")}
+                  value={wideChat ? "wide" : "normal"}
+                  options={[
+                    { value: "normal", title: t("chatNormal") },
+                    { value: "wide", title: t("chatWide") },
+                  ]}
+                  onChange={(v) => onWideChat(v === "wide")}
                 />
               </div>
             </div>
