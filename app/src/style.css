@@ -54,6 +54,9 @@
   --nav-text: #191919;
   --nav-muted: #656565;
   --nav-selected: #e0e0e0;
+  /* a pill: its grey track, the choice on raised and lighter */
+  --pill-track: #e4e4e4;
+  --pill-on: #ffffff;
   /* the composer's tools and choices: darker than a note's grey, they are
      to be found (05/12); 9:1 on white */
   --composer-tool: #474747;
@@ -130,6 +133,8 @@
   --nav-text: #eaeaea;
   --nav-muted: #9d9d9d;
   --nav-selected: #404040;
+  --pill-track: #2a2a2a;
+  --pill-on: #454545;
   --composer-tool: #cfcfcf;
   --menu-hover: #4e4e4e;
   --menu-open: #5a5a5a;
@@ -384,7 +389,9 @@ summary {
 .shell {
   height: 100dvh;
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  /* the sidebar's width: the column, and the frame controls over it */
+  --sidebar-w: 280px;
+  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   position: relative;
   /* the page never scrolls, only its parts: what is placed on the shell
      from inside a part that scrolls (a .sr-only line far down a long chat)
@@ -405,6 +412,15 @@ summary {
   align-items: center;
   gap: 4px;
   color: var(--frame-text);
+}
+/* the mode's pill: at the sidebar's right edge, as Claude's; after the
+   arrows when the sidebar is closed (the bar's title moves past it) */
+.shell:not(.collapsed) .frame-controls {
+  width: calc(var(--sidebar-w) - 24px);
+}
+.frame-mode {
+  margin-left: auto;
+  padding-left: 8px;
 }
 .frame-mark,
 .frame-button {
@@ -428,7 +444,7 @@ summary {
   background: transparent;
   opacity: 0.35;
 }
-.frame-button:last-child {
+.frame-forward {
   margin-left: -2px;
 }
 .sidebar {
@@ -716,6 +732,16 @@ summary {
 .menu button.danger .ico {
   color: var(--danger);
 }
+/* the item under the pointer or the keys: grey; the delete, the soft red
+   of every delete */
+.menu button:hover,
+.menu button:focus-visible {
+  background: var(--quiet-bg);
+}
+.menu button.danger:hover,
+.menu button.danger:focus-visible {
+  background: var(--delete-bg);
+}
 /* an item that opens a menu beside it: its arrow at the end */
 .menu-sub {
   position: relative;
@@ -791,7 +817,7 @@ summary {
   padding-right: 8px;
 }
 .collapsed .topbar {
-  padding-left: 158px;
+  padding-left: 236px;
 }
 /* the title and its chevron, one button: its ground on the page's */
 .topbar .conversation-menu summary {
@@ -1047,29 +1073,6 @@ span.picker {
   font-size: 10px;
   font-weight: 600;
   line-height: 14px;
-}
-.segmented {
-  flex: none;
-  display: inline-flex;
-  gap: 2px;
-  padding: 2px;
-  border-radius: 8px;
-  background: var(--bubble);
-}
-.segmented button {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--nav-muted);
-}
-.segmented button[aria-pressed="true"] {
-  background: var(--bg);
-  color: var(--text);
-  box-shadow: 0 1px 2px #0000001a;
 }
 .artifact-body {
   flex: 1;
@@ -2789,7 +2792,7 @@ form.stack,
     padding: 24px 1.5rem 1.5rem;
   }
   .shell {
-    grid-template-columns: 240px minmax(0, 1fr);
+    --sidebar-w: 240px;
   }
   .artifacts {
     position: absolute;
@@ -2819,10 +2822,15 @@ form.stack,
     position: absolute;
     z-index: 5;
     inset: 0 auto 0 0;
-    width: min(280px, 85vw);
+    width: var(--sidebar-w);
     box-shadow: var(--shadow);
   }
-  .topbar {
+  .shell {
+    --sidebar-w: min(280px, 85vw);
+  }
+  /* the pill is not there, closed: the title starts after the arrows */
+  .topbar,
+  .collapsed .topbar {
     padding-left: 158px;
   }
   .artifact-card {
@@ -3193,18 +3201,20 @@ select {
   gap: 10px;
   flex: none;
 }
-/* the theme in force plainly marked: a filled square, its icon dark */
+/* one pill for every choice of a few (the theme, the mode, an
+   artifact's preview or code): the choice on is the lighter, raised */
 .icon-pill {
+  flex: none;
   display: inline-flex;
   gap: 2px;
-  padding: 1px;
-  border: 1px solid var(--soft-line);
+  padding: 2px;
   border-radius: 8px;
+  background: var(--pill-track);
 }
 .icon-pill button {
   width: 28px;
-  height: 26px;
-  min-height: 26px;
+  height: 24px;
+  min-height: 24px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -3212,13 +3222,13 @@ select {
   color: var(--nav-muted);
 }
 .icon-pill button:hover {
-  background: var(--bubble);
   color: var(--nav-text);
 }
 .icon-pill button[aria-pressed="true"],
 .icon-pill button[aria-pressed="true"]:hover {
-  background: var(--nav-selected);
+  background: var(--pill-on);
   color: var(--text);
+  box-shadow: 0 1px 2px #0000001f;
 }
 .bell {
   position: relative;
@@ -4375,6 +4385,13 @@ button.cap:disabled {
 /* no room to widen: no toggle */
 @media (max-width: 1200px) {
   .width-toggle {
+    display: none;
+  }
+}
+/* a phone with the sidebar closed: no room for the pill beside the title;
+   it is there with the sidebar open */
+@media (max-width: 600px) {
+  .collapsed .frame-mode {
     display: none;
   }
 }

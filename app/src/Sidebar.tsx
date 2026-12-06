@@ -4,8 +4,11 @@ import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { useI18n } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { screens, type Page, type Screen } from "./state";
+import { IconPill } from "./ui";
 import {
   GlobeIcon,
+  MessageIcon,
+  PaletteIcon,
   Logo,
   NewChatIcon,
   PlugIcon,
@@ -40,12 +43,18 @@ export function FrameControls({
   canBack,
   canForward,
   onHome,
+  mode,
+  onMode,
 }: {
   collapsed: boolean;
   onToggle: () => void;
   canBack: boolean;
   canForward: boolean;
   onHome: () => void;
+  // mode: the chat's or the creator's, as Claude's chat and code beside
+  // its arrows (the creator's opens the column wide)
+  mode: Mode;
+  onMode: (mode: Mode) => void;
 }) {
   const { t } = useI18n();
   return (
@@ -77,7 +86,7 @@ export function FrameControls({
         <ChevronLeftIcon size={16} />
       </button>
       <button
-        className="frame-button"
+        className="frame-button frame-forward"
         aria-label={t("goForward")}
         title={t("goForward")}
         disabled={!canForward}
@@ -85,9 +94,31 @@ export function FrameControls({
       >
         <ChevronRightIcon size={16} />
       </button>
+      <span className="frame-mode">
+        <IconPill
+          label={t("mode")}
+          value={mode}
+          options={[
+            {
+              value: "chat",
+              label: t("modeChat"),
+              icon: <MessageIcon size={14} />,
+            },
+            {
+              value: "creator",
+              label: t("modeCreator"),
+              icon: <PaletteIcon size={14} />,
+            },
+          ]}
+          onChange={(v) => onMode(v as Mode)}
+        />
+      </span>
     </div>
   );
 }
+
+// Mode is the app's: the chat, or the creator's.
+export type Mode = "chat" | "creator";
 // useCloseMenus closes any open conversation menu when clicking outside it.
 export function useCloseMenus() {
   useEffect(() => {

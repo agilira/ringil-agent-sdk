@@ -16,7 +16,13 @@ import { Breadcrumb } from "./Breadcrumb";
 import { ThemePill, Bell, SearchGlobe } from "./TopTools";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
-import { Sidebar, FrameControls, useCloseMenus, latest } from "./Sidebar";
+import {
+  Sidebar,
+  FrameControls,
+  useCloseMenus,
+  latest,
+  type Mode,
+} from "./Sidebar";
 import {
   ChevronDownIcon,
   FoldHorizontalIcon,
@@ -57,7 +63,18 @@ export function App() {
   const [wideDefault, setWideDefault] = useState(
     localStorage.getItem("ringil.chatWidth") === "wide",
   );
-  const [wide, setWide] = useState(wideDefault);
+  // The mode, the chat's or the creator's, is remembered as the theme is;
+  // the creator's work wants room: it opens the column wide.
+  const [mode, setMode] = useState<Mode>(
+    localStorage.getItem("ringil.mode") === "creator" ? "creator" : "chat",
+  );
+  const [wide, setWide] = useState(mode === "creator" || wideDefault);
+  function changeMode(m: Mode) {
+    if (m === mode) return; // the one on: nothing changes, the width too
+    setMode(m);
+    localStorage.setItem("ringil.mode", m);
+    setWide(m === "creator" || wideDefault);
+  }
   useEffect(() => {
     document.documentElement.dataset.chatWidth = wide ? "wide" : "normal";
   }, [wide]);
@@ -445,6 +462,8 @@ export function App() {
             canBack={place.i > 0}
             canForward={place.i < place.max}
             onHome={() => openChat()}
+            mode={mode}
+            onMode={changeMode}
           />
           {narrow && phoneOpen && (
             <div
@@ -667,7 +686,7 @@ export function App() {
                       wideChat={wideDefault}
                       onWideChat={(w) => {
                         setWideDefault(w);
-                        setWide(w);
+                        if (mode === "chat") setWide(w);
                         localStorage.setItem(
                           "ringil.chatWidth",
                           w ? "wide" : "normal",

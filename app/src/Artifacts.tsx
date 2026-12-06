@@ -27,7 +27,14 @@ import {
 import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
-import { BackButton, Markdown, Mermaid, ErrorBox, useOpened } from "./ui";
+import {
+  BackButton,
+  IconPill,
+  Markdown,
+  Mermaid,
+  ErrorBox,
+  useOpened,
+} from "./ui";
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
@@ -589,24 +596,19 @@ function ArtifactView({
     <div className="artifact-view">
       <div className="artifact-bar">
         {previewed.has(a.kind) && !missing && (
-          <div className="segmented" role="group" aria-label={t("view")}>
-            <button
-              aria-pressed={!code}
-              aria-label={t("preview")}
-              title={t("preview")}
-              onClick={() => setCode(false)}
-            >
-              <EyeIcon size={16} />
-            </button>
-            <button
-              aria-pressed={code}
-              aria-label={t("code")}
-              title={t("code")}
-              onClick={() => setCode(true)}
-            >
-              <CodeIcon size={16} />
-            </button>
-          </div>
+          <IconPill
+            label={t("view")}
+            value={code ? "code" : "preview"}
+            options={[
+              {
+                value: "preview",
+                label: t("preview"),
+                icon: <EyeIcon size={16} />,
+              },
+              { value: "code", label: t("code"), icon: <CodeIcon size={16} /> },
+            ]}
+            onChange={(v) => setCode(v === "code")}
+          />
         )}
         {/* no tooltip of the path: "open in its folder" is beside it (as
             the references, which show none); the name alone, when it is cut */}
