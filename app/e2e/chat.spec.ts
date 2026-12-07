@@ -94,11 +94,10 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
 test("accessible screens, project handoff and automation", async ({ page }) => {
   await signin(page);
   for (const theme of ["Light", "Dark"]) {
-    // the theme is the pill at the foot of the sidebar
-    await page
-      .getByRole("group", { name: "Theme", exact: true })
-      .getByRole("button", { name: theme, exact: true })
-      .click();
+    // the theme is in the app's menu, the hamburger at the top left
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Theme/ }).click();
+    await page.getByRole("menuitemradio", { name: theme, exact: true }).click();
     for (const screen of [
       "Connections",
       "Automations",

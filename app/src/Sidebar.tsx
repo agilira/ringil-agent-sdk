@@ -9,7 +9,6 @@ import {
   GlobeIcon,
   MessageIcon,
   PaletteIcon,
-  Logo,
   NewChatIcon,
   PlugIcon,
   ClockIcon,
@@ -35,14 +34,14 @@ import {
   ChevronRightIcon,
 } from "./icons";
 // FrameControls are the four at the top left, over the sidebar: they stay
-// where they are when the sidebar is closed (the mark, which goes home, the
-// sidebar, the browser's back and forward).
+// where they are when the sidebar is closed (the app's menu, the sidebar,
+// the browser's back and forward).
 export function FrameControls({
   collapsed,
   onToggle,
   canBack,
   canForward,
-  onHome,
+  menu,
   mode,
   onMode,
 }: {
@@ -50,7 +49,9 @@ export function FrameControls({
   onToggle: () => void;
   canBack: boolean;
   canForward: boolean;
-  onHome: () => void;
+  // menu: the hamburger (AppMenu), where the mark was: the mark stays on
+  // the home screen (07/12)
+  menu: ReactNode;
   // mode: the chat's or the creator's, as Claude's chat and code beside
   // its arrows (the creator's opens the column wide)
   mode: Mode;
@@ -58,15 +59,9 @@ export function FrameControls({
 }) {
   const { t } = useI18n();
   return (
-    <div className="frame-controls">
-      <button
-        className="frame-button frame-mark"
-        aria-label={t("home")}
-        title={t("home")}
-        onClick={onHome}
-      >
-        <Logo size={16} />
-      </button>
+    // the app's own bar (a landmark: every control of the page is in one)
+    <header className="frame-controls">
+      {menu}
       <button
         className="frame-button frame-toggle"
         aria-label={t(collapsed ? "expand" : "collapse")}
@@ -113,9 +108,20 @@ export function FrameControls({
           onChange={(v) => onMode(v as Mode)}
         />
       </span>
-    </div>
+    </header>
   );
 }
+
+// screenIcons: an icon for each screen, the sidebar's and the menu's: one
+// missing does not compile.
+export const screenIcons: Record<Screen, ReactNode> = {
+  connections: <PlugIcon size={16} />,
+  automations: <ClockIcon size={16} />,
+  workflows: <WorkflowIcon size={16} />,
+  projects: <FolderIcon size={16} />,
+  artifacts: <LayersIcon size={16} />,
+  agents: <BotIcon size={16} />,
+};
 
 // Mode is the app's: the chat, or the creator's.
 export type Mode = "chat" | "creator";
@@ -154,7 +160,6 @@ export function Sidebar({
   onDelete,
   onChanged,
   onError,
-  themePill,
 }: {
   screen: Page;
   onGo: (page: Page) => void;
@@ -173,23 +178,12 @@ export function Sidebar({
   onDelete: (id: string) => void;
   onChanged: () => void;
   onError: (why: string) => void;
-  // themePill is the theme's, at the foot beside Settings.
-  themePill: ReactNode;
 }) {
   const { t } = useI18n();
   // renaming: the conversation whose title is a field in its row
   const [renaming, setRenaming] = useState("");
   const [recents, setRecents] = useState(true);
-  // An icon for each screen and each settings section: one missing does
-  // not compile.
-  const icons: Record<Screen, ReactNode> = {
-    connections: <PlugIcon size={16} />,
-    automations: <ClockIcon size={16} />,
-    workflows: <WorkflowIcon size={16} />,
-    projects: <FolderIcon size={16} />,
-    artifacts: <LayersIcon size={16} />,
-    agents: <BotIcon size={16} />,
-  };
+  // An icon for each settings section: one missing does not compile.
   const settingsIcons: Record<SettingsTab, ReactNode> = {
     providers: <ModelsIcon size={16} />,
     webSearch: <GlobeIcon size={16} />,
@@ -223,7 +217,6 @@ export function Sidebar({
             />
           ))}
         </nav>
-        <footer>{themePill}</footer>
       </aside>
     );
   const inChat = (id: string) => conversation === id && screen === "newChat";
@@ -243,7 +236,7 @@ export function Sidebar({
             <NavItem
               key={s}
               label={t(s)}
-              icon={icons[s]}
+              icon={screenIcons[s]}
               current={screen === s}
               onClick={() => onGo(s)}
             />
@@ -332,8 +325,6 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
-        {/* beside the settings: the theme, changed seldom */}
-        {themePill}
       </footer>
     </aside>
   );

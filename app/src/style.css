@@ -418,11 +418,45 @@ summary {
 .shell:not(.collapsed) .frame-controls {
   width: calc(var(--sidebar-w) - 24px);
 }
+/* the hamburger's menu (07/12): under it, at its left, the app's
+   actions with their shortcuts at the right, as a desktop app's menu */
+.app-menu {
+  position: relative;
+}
+.app-menu .app-menu-list {
+  left: 0;
+  right: auto;
+  top: calc(100% + 6px);
+  bottom: auto;
+  width: 280px;
+  max-height: calc(100vh - 56px); /* a low window, a phone on its side: it scrolls */
+}
+.app-menu-list button[role="menuitem"] {
+  align-items: center;
+}
+.app-menu-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.app-menu-list .app-menu-label .ico {
+  color: var(--nav-text);
+  margin-top: 0;
+}
+.app-menu-shortcut {
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--nav-muted);
+}
+.app-menu-line {
+  margin: 4px 6px;
+  border: 0;
+  border-top: 1px solid var(--menu-line);
+}
 .frame-mode {
   margin-left: auto;
   padding-left: 8px;
 }
-.frame-mark,
 .frame-button {
   width: 28px;
   height: 28px;
@@ -697,9 +731,6 @@ summary {
   padding: 8px 12px;
   border: 1px solid var(--soft-line);
   border-radius: 8px;
-}
-.sidebar footer .icon-pill {
-  margin-left: auto;
 }
 .menu {
   position: absolute;

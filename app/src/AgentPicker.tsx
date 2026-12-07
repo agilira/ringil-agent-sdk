@@ -212,7 +212,7 @@ export function Picker({
 // with room (the left first: the pickers sit at the right), its bottom at
 // the row's, inside the window. Arrows move, Esc or the arrow back return
 // to the row.
-function SideList({
+export function SideList({
   id,
   more,
   anchor,

@@ -79,6 +79,13 @@ export const PanelIcon = (p: P) => (
     <path d="M9 5v14" />
   </Svg>
 );
+export const MenuIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 6h16" />
+    <path d="M4 12h16" />
+    <path d="M4 18h16" />
+  </Svg>
+);
 export const MoreIcon = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="1" />

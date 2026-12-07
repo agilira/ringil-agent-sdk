@@ -13,7 +13,8 @@ import { Settings, settingsTabs, type SettingsTab } from "./Settings";
 import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
-import { ThemePill, Bell, SearchGlobe } from "./TopTools";
+import { Bell, SearchGlobe } from "./TopTools";
+import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
 import {
@@ -21,10 +22,14 @@ import {
   FrameControls,
   useCloseMenus,
   latest,
+  screenIcons,
   type Mode,
 } from "./Sidebar";
 import {
   ChevronDownIcon,
+  FolderIcon,
+  NewChatIcon,
+  SettingsIcon,
   FoldHorizontalIcon,
   UnfoldHorizontalIcon,
 } from "./icons";
@@ -37,6 +42,8 @@ import {
   type PathSetter,
   type Screen,
   agentTitle,
+  newItem,
+  screens,
 } from "./state";
 import { ArtifactsPage } from "./Artifacts";
 import { Projects } from "./Projects";
@@ -158,6 +165,69 @@ export function App() {
     setSub(inside);
     setPhoneOpen(false);
   }
+  function openSettings() {
+    // from the settings themselves, Back still returns to where they were
+    // opened from
+    setBack(screen === "settings" ? back : screen);
+    go("settings");
+  }
+  // The app's actions, in its menu and on the keyboard (07/12): the same
+  // keys as Claude's and ChatGPT's apps where they have one.
+  // code: the key's place, whatever the keyboard's layout (a Cyrillic or
+  // Greek one has no "o")
+  const actions: (MenuAction & {
+    shift: boolean;
+    letter: string;
+    code: string;
+  })[] = [
+    {
+      key: "newChat",
+      label: t("newChat"),
+      icon: <NewChatIcon size={16} />,
+      shift: true,
+      letter: "O",
+      code: "KeyO",
+      onSelect: () => openChat(),
+    },
+    {
+      key: "newProject",
+      label: t("newProject"),
+      icon: <FolderIcon size={16} />,
+      shift: true,
+      letter: "P",
+      code: "KeyP",
+      onSelect: () => go("projects", [newItem]),
+    },
+    {
+      key: "settings",
+      label: t("settings"),
+      icon: <SettingsIcon size={16} />,
+      shift: false,
+      letter: ",",
+      code: "Comma",
+      onSelect: openSettings,
+    },
+  ].map((a) => ({ ...a, shortcut: shortcutText(a.letter, a.shift) }));
+  const keyed = useRef(actions);
+  keyed.current = actions;
+  // keysOn: the app is there (signed in and set up), so its shortcuts act
+  const keysOn = useRef(false);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || e.isComposing)
+        return;
+      // a dialog open holds the page: nothing moves behind it
+      if (!keysOn.current || document.querySelector("dialog[open]")) return;
+      const a = keyed.current.find(
+        (x) => x.shift === e.shiftKey && x.code === e.code,
+      );
+      if (!a) return;
+      e.preventDefault();
+      a.onSelect();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const [chatKey, setChatKey] = useState(0);
   const [initialMessage, setInitialMessage] = useState<{
     id: string;
@@ -188,6 +258,7 @@ export function App() {
   // signedout: the session expired (or never began), or the person ended it
   const [signedout, setSignedout] = useState<"" | "expired" | "out">("");
   const [setup, setSetup] = useState<boolean | null>(null);
+  keysOn.current = !signedout && setup === false;
   // errors are notifications: they go by themselves and stay in the bell
   const setError = (text: string) => notify("error", text);
   const [deleting, setDeleting] = useState("");
@@ -461,7 +532,32 @@ export function App() {
             }
             canBack={place.i > 0}
             canForward={place.i < place.max}
-            onHome={() => openChat()}
+            menu={
+              <AppMenu
+                actions={actions}
+                screens={
+                  folded
+                    ? screens.map((k) => ({
+                        key: k,
+                        label: t(k),
+                        icon: screenIcons[k],
+                        onSelect: () => go(k),
+                      }))
+                    : undefined
+                }
+                choices={[
+                  {
+                    name: t("theme"),
+                    shown: t(theme as Key),
+                    value: theme,
+                    choices: (["system", "light", "dark"] as const).map(
+                      (v) => ({ value: v, title: t(v) }),
+                    ),
+                    onChange: setTheme,
+                  },
+                ]}
+              />
+            }
             mode={mode}
             onMode={changeMode}
           />
@@ -474,7 +570,6 @@ export function App() {
           )}
           {!folded && (
             <Sidebar
-              themePill={<ThemePill theme={theme} onTheme={setTheme} />}
               screen={screen}
               onGo={go}
               settingsTab={settingsTab}
@@ -485,10 +580,7 @@ export function App() {
                 setPhoneOpen(false);
               }}
               onBack={() => go(back)}
-              onSettings={() => {
-                setBack(screen);
-                go("settings");
-              }}
+              onSettings={openSettings}
               conversations={conversations}
               conversation={conversation}
               onOpenChat={openChat}

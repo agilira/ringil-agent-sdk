@@ -5,41 +5,12 @@ import { waitForServer, restarted } from "./restart";
 import {
   BellIcon,
   GlobeIcon,
-  MonitorIcon,
   ProviderLogo,
-  MoonIcon,
-  SunIcon,
   XIcon,
 } from "./icons";
 import { forget, useKept, useErrorNote } from "./notify";
-import { IconPill } from "./ui";
 import { modelNamed } from "./AgentPicker";
 import type { Provider } from "./types";
-
-// ThemePill is the theme at the foot of the sidebar: the system's, dark or
-// light, as three icons in one grey pill (the settings no longer hold it).
-export function ThemePill({
-  theme,
-  onTheme,
-}: {
-  theme: string;
-  onTheme: (theme: string) => void;
-}) {
-  const { t } = useI18n();
-  const themes = [
-    { value: "system", icon: <MonitorIcon size={14} /> },
-    { value: "light", icon: <SunIcon size={14} /> },
-    { value: "dark", icon: <MoonIcon size={14} /> },
-  ] as const;
-  return (
-    <IconPill
-      label={t("theme")}
-      value={theme}
-      options={themes.map((x) => ({ ...x, label: t(x.value) }))}
-      onChange={onTheme}
-    />
-  );
-}
 
 // SearchStatus is who searches the web for a model (GET
 // /v1/settings/search/status).
