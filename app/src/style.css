@@ -1795,6 +1795,11 @@ button.sent-card:hover {
   color: var(--nav-muted);
   cursor: default;
 }
+/* when an answer was written: small and grey, as who answered */
+.answer-ago {
+  font-size: 12px;
+  color: var(--nav-muted);
+}
 .answered-by .provider-logo {
   display: inline-flex;
 }
@@ -2362,9 +2367,9 @@ button.sent-card:hover {
   gap: 1rem;
   min-height: 40px;
 }
-/* The box to write in (reference 18 in a chat, 01 on the home): in a
-   chat one line, 768 px, send inside at the right, the rest under it; on
-   the home taller, its tools inside. */
+/* The box to write in (reference 18 in a chat, 01 on the home): two lines
+   alike (07/12), the text over the + and send; the agent's choices under
+   it. */
 .composer-wrap {
   padding: 8px 32px 6px;
   width: 100%;
@@ -2377,9 +2382,7 @@ button.sent-card:hover {
   position: relative;
   z-index: 1;
   border: 1px solid var(--composer-line);
-  border-radius: 12px;
   background: var(--surface);
-  padding: 6px 6px 6px 14px;
   box-shadow: 0 4px 12px #0000000d;
 }
 /* Back to the end (reference §2): a round white button over the box. */
@@ -2558,19 +2561,20 @@ button.sent-card:hover {
 .composer-row textarea {
   flex: 1;
 }
-/* on the home the box is taller: the text takes the whole first line, the
-   + and the microphone or arrow the line under it (07/12) */
-.chat.home .composer-row {
+/* the box, on the home and in a chat alike (07/12): the text takes the
+   whole first line, the + and the arrow the line under it, with room
+   between them for what a Create chosen offers (a format, a length) */
+.composer-row {
   flex-wrap: wrap;
 }
-.chat.home .composer-row textarea {
+.composer-row textarea {
   order: -1;
   flex-basis: 100%;
 }
-.chat.home .composer-row > :last-child {
+.composer-row > :last-child {
   margin-left: auto;
 }
-.chat.home .composer {
+.composer {
   border-radius: 16px;
   padding: 10px 10px 8px 16px;
 }
@@ -2605,7 +2609,7 @@ button.sent-card:hover {
 .composer textarea {
   border: 0;
   resize: none;
-  min-height: 32px;
+  min-height: 40px;
   max-height: 220px;
   background: transparent;
   padding: 6px 0;

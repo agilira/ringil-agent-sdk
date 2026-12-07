@@ -135,6 +135,9 @@ type HistoryMessage struct {
 	Attachments []Attachment   `json:"attachments,omitzero"`
 	// Work is what a user's message asked to make (Request.Work).
 	Work string `json:"work,omitzero"`
+	// At is when it was recorded (agent.Message.At): zero for a message
+	// of before.
+	At time.Time `json:"at,omitzero"`
 	// Model is the model that wrote an assistant message, Provider where
 	// it runs, Switched the models left on the way, and why.
 	Model    string              `json:"model,omitzero"`
@@ -256,6 +259,7 @@ func lastSent(msgs []agent.Message, index int) (agent.Message, error) {
 		return agent.Message{}, fail(ErrInput, "the last message is a notice, not one the person sent")
 	}
 	msg := msgs[last].Clone()
+	msg.At = time.Time{} // sent again now: the agent stamps it anew
 	msg.Parts = slices.DeleteFunc(msg.Parts, agent.Part.Added)
 	if len(msg.Parts) == 0 {
 		return agent.Message{}, fail(ErrInput, "the last message has nothing to send again")
@@ -309,7 +313,7 @@ func page(total, from, limit int) (int, int) {
 }
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
-	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts),
+	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), At: m.At,
 		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m))}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})

@@ -59,6 +59,7 @@ import {
   SentFiles,
   Answer,
   AnsweredBy,
+  Ago,
   Thinking,
   type By,
   type Step,
@@ -1281,6 +1282,7 @@ export function Chat({
                         live={live}
                         extra={
                           <>
+                            {!live && <Ago at={turn.at} />}
                             {!live && turn.by && (
                               <AnsweredBy
                                 by={turn.by}

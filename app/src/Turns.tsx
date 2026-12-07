@@ -53,6 +53,8 @@ export type Turn = {
   by?: By;
   // cost is what its answers cost, in US dollars, as each kept it
   cost?: number;
+  // at: when its answer was recorded
+  at?: string;
 };
 
 // By is who answered a turn.
@@ -100,6 +102,7 @@ export function turns(messages: Message[]): Turn[] {
       // a text seen before is a step: there was more after it
       if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
       turn.answer = m.text;
+      turn.at = m.at;
     }
     if (m.calls?.length) {
       if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
@@ -842,6 +845,77 @@ export function Answer({
         {extra}
       </div>
     </div>
+  );
+}
+
+// ago says how long ago at was, as people say it: just now, minutes,
+// hours today, then by the calendar (yesterday, 3 days ago, last week,
+// 2 months ago, last year), in the app's language.
+export function ago(at: Date, now: Date, language: string, justNow: string) {
+  const s = Math.round((now.getTime() - at.getTime()) / 1000);
+  const rtf = new Intl.RelativeTimeFormat(language, { numeric: "auto" });
+  const day = (d: Date) =>
+    new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(at)) / 86_400_000);
+  if (s < 60) return justNow;
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
+  if (days === 0) return rtf.format(-Math.floor(s / 3600), "hour");
+  if (days < 7) return rtf.format(-days, "day");
+  if (days < 30) return rtf.format(-Math.floor(days / 7), "week");
+  if (days < 365)
+    return rtf.format(-Math.min(11, Math.floor(days / 30)), "month");
+  return rtf.format(-Math.floor(days / 365), "year");
+}
+
+// minute is one clock for every Ago on the page, read each minute.
+const minute = {
+  now: new Date(),
+  seen: new Set<() => void>(),
+  timer: 0 as ReturnType<typeof setInterval> | 0,
+};
+function useMinute() {
+  // a clock not going may be hours old: then now
+  const [now, setNow] = useState(() =>
+    minute.timer ? minute.now : new Date(),
+  );
+  useEffect(() => {
+    const tick = () => setNow(minute.now);
+    minute.seen.add(tick);
+    if (!minute.timer) {
+      minute.now = new Date(); // a clock started again: from now
+      minute.timer = setInterval(() => {
+        minute.now = new Date();
+        minute.seen.forEach((f) => f());
+      }, 60_000);
+    }
+    tick();
+    return () => {
+      minute.seen.delete(tick);
+      if (minute.seen.size === 0 && minute.timer) {
+        clearInterval(minute.timer);
+        minute.timer = 0;
+      }
+    };
+  }, []);
+  return now;
+}
+
+// Ago is when an answer was written, under it: "3 hours ago", the exact
+// time on hover (07/12); read again each minute, on one clock.
+export function Ago({ at }: { at?: string }) {
+  const { language, t } = useI18n();
+  const now = useMinute();
+  if (!at) return null;
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return null;
+  return (
+    <time
+      className="answer-ago"
+      dateTime={at}
+      title={when.toLocaleString(language)}
+    >
+      {ago(when > now ? now : when, now, language, t("justNow"))}
+    </time>
   );
 }
 

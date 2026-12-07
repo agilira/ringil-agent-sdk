@@ -133,6 +133,8 @@ export interface Message {
   attachments?: Sent[];
   // work: what a user's message asked to make (the +'s Create)
   work?: string;
+  // at: when it was recorded (ISO time); none for a message of before
+  at?: string;
   // who wrote an assistant message: the model, where it runs, the
   // models left on the way
   model?: string;

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"sync"
 	"testing"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -223,5 +224,22 @@ func TestAnImageFirstConversationIsTitledOnWords(t *testing.T) {
 	}
 	if len(asked) != 1 || asked[0] != "Make a poster from this" {
 		t.Fatalf("asked %q", asked)
+	}
+}
+
+// Each message says when it was recorded, through the store and back.
+func TestHistorySaysWhen(t *testing.T) {
+	a := titledAPI(t, nil, fake.Reply("ok"))
+	before := time.Now().UTC().Add(-time.Second)
+	a.ran("chat-1", "Plan the trip")
+	var history struct{ Messages []HistoryMessage }
+	a.json("GET", "/v1/conversations/chat-1/messages", http.StatusOK, &history)
+	if len(history.Messages) != 2 {
+		t.Fatalf("%+v", history.Messages)
+	}
+	for _, m := range history.Messages {
+		if m.At.Before(before) || m.At.After(time.Now().UTC().Add(time.Second)) {
+			t.Fatalf("%s at %v", m.Role, m.At)
+		}
 	}
 }

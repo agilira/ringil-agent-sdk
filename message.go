@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -560,6 +561,10 @@ type Message struct {
 	// on its result's message, kept with it: what an answer cost stays
 	// known when the prices or the providers change.
 	Cost float64 `json:"cost,omitempty"`
+	// At is when the message was recorded in its conversation (the agent
+	// stamps it, in UTC): an app says "3 hours ago" under an answer. Zero
+	// for a message of before. No provider reads it.
+	At time.Time `json:"at,omitzero"`
 }
 
 // ModelSwitch is a model left for another during one call: From did not

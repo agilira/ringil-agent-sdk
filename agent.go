@@ -715,6 +715,9 @@ func (r *run) recover(ctx context.Context) error {
 // survives cancellation: what happened must be written down even when the
 // caller has stopped waiting.
 func (r *run) add(ctx context.Context, msg Message) error {
+	if msg.At.IsZero() {
+		msg.At = time.Now().UTC()
+	}
 	if err := r.conv.Append(context.WithoutCancel(ctx), msg); err != nil {
 		return err
 	}
