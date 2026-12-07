@@ -81,6 +81,12 @@ export const PanelIcon = (p: P) => (
     <path d="M9 5v14" />
   </Svg>
 );
+export const SearchIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m21 21-4.34-4.34" />
+    <circle cx="11" cy="11" r="8" />
+  </Svg>
+);
 export const MenuIcon = (p: P) => (
   <Svg {...p}>
     <path d="M4 6h16" />
@@ -358,30 +364,6 @@ export const ImageIcon = (p: P) => (
     <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
     <circle cx="9" cy="9" r="2" />
     <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
-  </Svg>
-);
-export const UnfoldHorizontalIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M16 12h6" />
-    <path d="M8 12H2" />
-    <path d="M12 2v2" />
-    <path d="M12 8v2" />
-    <path d="M12 14v2" />
-    <path d="M12 20v2" />
-    <path d="m19 15 3-3-3-3" />
-    <path d="m5 9-3 3 3 3" />
-  </Svg>
-);
-export const FoldHorizontalIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M2 12h6" />
-    <path d="M22 12h-6" />
-    <path d="M12 2v2" />
-    <path d="M12 8v2" />
-    <path d="M12 14v2" />
-    <path d="M12 20v2" />
-    <path d="m19 9-3 3 3 3" />
-    <path d="m5 15 3-3-3-3" />
   </Svg>
 );
 export const ImagePlusIcon = (p: P) => (

@@ -24,7 +24,6 @@ import {
   ModelsIcon,
   WalletIcon,
   InstructionsIcon,
-  MemoryIcon,
   ChannelsIcon,
   ComposioIcon,
   HooksIcon,
@@ -32,16 +31,19 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  SearchIcon,
 } from "./icons";
-// FrameControls are the four at the top left, over the sidebar: they stay
+import { shortcutText } from "./AppMenu";
+// FrameControls are the ones at the top left, over the sidebar: they stay
 // where they are when the sidebar is closed (the app's menu, the sidebar,
-// the browser's back and forward).
+// the browser's back and forward, the search).
 export function FrameControls({
   collapsed,
   onToggle,
   canBack,
   canForward,
   menu,
+  onSearch,
   mode,
   onMode,
 }: {
@@ -52,6 +54,8 @@ export function FrameControls({
   // menu: the hamburger (AppMenu), where the mark was: the mark stays on
   // the home screen (07/12)
   menu: ReactNode;
+  // onSearch opens the app's search (the lens, 07/12)
+  onSearch: (byKey: boolean) => void;
   // mode: the chat's or the creator's, as Claude's chat and code beside
   // its arrows (the creator's opens the column wide)
   mode: Mode;
@@ -88,6 +92,16 @@ export function FrameControls({
         onClick={() => window.history.forward()}
       >
         <ChevronRightIcon size={16} />
+      </button>
+      <button
+        className="frame-button"
+        aria-label={t("search")}
+        title={t("search") + " (" + shortcutText("K", false) + ")"}
+        // Enter or Space on it (detail 0) is the keyboard's: the focus
+        // comes back to it on close, as from Ctrl+K
+        onClick={(e) => onSearch(e.detail === 0)}
+      >
+        <SearchIcon size={16} />
       </button>
       <span className="frame-mode">
         <IconPill
@@ -198,7 +212,6 @@ export function Sidebar({
     limits: <WalletIcon size={16} />,
     instructions: <InstructionsIcon size={16} />,
     folders: <FolderIcon size={16} />,
-    memory: <MemoryIcon size={16} />,
     channels: <ChannelsIcon size={16} />,
     composio: <ComposioIcon size={16} />,
     hooks: <HooksIcon size={16} />,

@@ -857,7 +857,7 @@ summary {
   padding-right: 8px;
 }
 .collapsed .topbar {
-  padding-left: 236px;
+  padding-left: 268px; /* after the frame controls, the lens among them */
 }
 /* the title and its chevron, one button: its ground on the page's */
 .topbar .conversation-menu summary {
@@ -2558,6 +2558,18 @@ button.sent-card:hover {
 .composer-row textarea {
   flex: 1;
 }
+/* on the home the box is taller: the text takes the whole first line, the
+   + and the microphone or arrow the line under it (07/12) */
+.chat.home .composer-row {
+  flex-wrap: wrap;
+}
+.chat.home .composer-row textarea {
+  order: -1;
+  flex-basis: 100%;
+}
+.chat.home .composer-row > :last-child {
+  margin-left: auto;
+}
 .chat.home .composer {
   border-radius: 16px;
   padding: 10px 10px 8px 16px;
@@ -2805,6 +2817,129 @@ form.stack,
   box-shadow: var(--shadow);
   max-width: min(420px, 90vw);
 }
+/* the app's search (07/12): a field, its tags, the results by kind */
+.search-dialog {
+  width: min(640px, 92vw);
+  max-height: min(70vh, 640px);
+  margin: 12vh auto auto;
+  padding: 0;
+  border: 1px solid var(--menu-line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 16px 48px #00000033;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.search-dialog:not([open]) {
+  display: none;
+}
+/* the dialog's content: its own box, so that a click on the dialog itself
+   is the backdrop's */
+.search-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px;
+}
+/* the tags go on to a second line on a phone */
+.search-box .choice-group {
+  flex-wrap: wrap;
+}
+.search-dialog::backdrop {
+  background: #0000004d;
+}
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 6px;
+  color: var(--nav-muted);
+}
+.search-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--nav-muted);
+}
+.search-close:hover {
+  background: var(--hover);
+  color: var(--nav-text);
+}
+.search-field input {
+  flex: 1;
+  border: 0;
+  background: transparent;
+  font-size: 16px;
+  outline: none;
+  box-shadow: none;
+}
+.search-results {
+  overflow: hidden auto;
+  min-height: 0;
+}
+.search-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.search-result {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--nav-text);
+  text-align: left;
+  font-size: 14px;
+}
+.search-memory {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  color: var(--nav-text);
+  font-size: 14px;
+}
+.search-row .search-result {
+  width: auto;
+  flex: none;
+}
+button.search-result:hover,
+button.search-result:focus-visible {
+  background: var(--hover);
+}
+/* one line, faded at its end when long (as the titles: no "…") */
+.search-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+}
+.search-none {
+  padding: 8px 10px;
+}
+.stack > .search-memories {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.search-memories input {
+  flex: 1;
+}
 .confirm::backdrop {
   background: #0000004d;
 }
@@ -2873,7 +3008,7 @@ form.stack,
     padding: 24px 1.5rem 1.5rem;
   }
   .shell {
-    --sidebar-w: 240px;
+    --sidebar-w: 256px;
   }
   .artifacts {
     position: absolute;
@@ -2912,11 +3047,11 @@ form.stack,
   /* the pill is not there, closed: the title starts after the arrows */
   .topbar,
   .collapsed .topbar {
-    padding-left: 158px;
+    padding-left: 190px;
   }
   .shell.mac .topbar,
   .shell.mac.collapsed .topbar {
-    padding-left: 238px; /* after the Mac's three buttons */
+    padding-left: 270px; /* after the Mac's three buttons */
   }
   .artifact-card {
     width: 100%;
@@ -3311,7 +3446,7 @@ select {
 }
 /* on the Mac the system's three buttons sit at the top left */
 .shell.mac {
-  --sidebar-w: min(296px, 85vw);
+  --sidebar-w: min(328px, 85vw);
 }
 .shell.mac .frame-controls {
   left: 80px;
@@ -3320,7 +3455,7 @@ select {
   width: calc(var(--sidebar-w) - 92px);
 }
 .shell.mac.collapsed .topbar {
-  padding-left: 316px;
+  padding-left: 348px;
 }
 /* the top bar's choices at its right (07/12): an icon and the logo of
    the model in use, the menu under it */
@@ -4529,12 +4664,6 @@ button.cap:disabled {
 }
 :root[data-chat-width="wide"] .chat:not(.home) .composer-wrap {
   max-width: 1060px; /* the box 996 px */
-}
-/* no room to widen: no toggle */
-@media (max-width: 1200px) {
-  .width-toggle {
-    display: none;
-  }
 }
 /* a phone with the sidebar closed: no room for the pill beside the title;
    it is there with the sidebar open */

@@ -1,0 +1,315 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { api, ApiError, enc, message } from "./api";
+import { useI18n, type Key } from "./i18n";
+import { Segmented } from "./ui";
+import {
+  ClockIcon,
+  FolderIcon,
+  LayersIcon,
+  MemoryIcon,
+  MessageIcon,
+  SearchIcon,
+  TrashIcon,
+  XIcon,
+} from "./icons";
+import type { Artifact, Conversation, Project } from "./types";
+
+// Kind is one of the search's tags (07/12): what it looks among.
+type Kind = "chats" | "memory" | "artifacts" | "projects" | "automations";
+const kinds: Kind[] = [
+  "chats",
+  "memory",
+  "artifacts",
+  "projects",
+  "automations",
+];
+const tagLabel: Record<Kind | "all", Key> = {
+  all: "searchAll",
+  chats: "chats",
+  memory: "memory",
+  artifacts: "artifacts",
+  projects: "projects",
+  automations: "automations",
+};
+const kindIcon: Record<Kind, ReactNode> = {
+  chats: <MessageIcon size={16} />,
+  memory: <MemoryIcon size={16} />,
+  artifacts: <LayersIcon size={16} />,
+  projects: <FolderIcon size={16} />,
+  automations: <ClockIcon size={16} />,
+};
+
+// Found is one result: what it says, and how it opens (a memory opens
+// nothing: it can be forgotten).
+type Found = { kind: Kind; id: string; title: string; detail?: string };
+type Memory = { id: string; content: string; created: string };
+
+// shown: the results of each kind shown under All.
+const shown = 6;
+
+// matches: every word of q is in text, case and accents aside.
+function matches(text: string, q: string) {
+  const fold = (s: string) =>
+    s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const hay = fold(text);
+  return fold(q)
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => hay.includes(w));
+}
+
+// SearchDialog is the app's search (the lens at the top left, Ctrl/⌘+K):
+// one field over the chats' titles, the memories (by meaning, as the
+// agent recalls them), the artifacts, the projects and the automations;
+// a tag narrows it. Enter opens the first result, arrows move; a memory
+// found can be forgotten here (the user sees and removes what the app
+// keeps of them).
+export function SearchDialog({
+  onClose,
+  onOpen,
+  byKey,
+}: {
+  onClose: () => void;
+  onOpen: (f: Found) => void;
+  // byKey: opened from the keyboard (Ctrl/⌘+K), the focus goes back
+  // where it was; opened with a click, nothing is left marked (07/12)
+  byKey: boolean;
+}) {
+  const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  // opening: a result is being opened: the focus is the new screen's
+  const opening = useRef(false);
+  const [q, setQ] = useState("");
+  const [tag, setTag] = useState<Kind | "all">("all");
+  const [error, setError] = useState("");
+  const [lists, setLists] = useState<{
+    chats: Conversation[];
+    artifacts: Artifact[];
+    projects: Project[];
+    automations: { name: string; prompt?: string }[];
+  }>({ chats: [], artifacts: [], projects: [], automations: [] });
+  const [memories, setMemories] = useState<Memory[]>([]);
+  // memoryOff: the memory is off here (--no-memory): no tag, no error
+  const [memoryOff, setMemoryOff] = useState(false);
+  useEffect(() => {
+    const d = dialog.current;
+    const back = document.activeElement as HTMLElement | null;
+    d?.showModal();
+    field.current?.focus();
+    // what is searched by its words: read once, filtered here
+    Promise.all([
+      api<Conversation[]>("/v1/conversations").catch(() => []),
+      api<{ artifacts: Artifact[] }>("/v1/artifacts")
+        .then((x) => x.artifacts)
+        .catch(() => []),
+      api<Project[]>("/v1/projects").catch(() => []),
+      api<{ name: string; prompt?: string }[]>("/v1/triggers").catch(() => []),
+    ]).then(([chats, artifacts, projects, automations]) =>
+      setLists({
+        chats: chats ?? [],
+        artifacts: artifacts ?? [],
+        projects: projects ?? [],
+        automations: automations ?? [],
+      }),
+    );
+    return () => {
+      d?.close(); // the browser gives the focus back to the lens, or...
+      if (byKey && !opening.current) back?.focus();
+      else (document.activeElement as HTMLElement | null)?.blur();
+    };
+  }, []);
+  // the memories by meaning, as the agent recalls them: asked of the
+  // server, a moment after the typing stops
+  useEffect(() => {
+    if (memoryOff || (tag !== "all" && tag !== "memory")) return;
+    let live = true;
+    setMemories([]); // never another query's while this one is asked
+    const timer = setTimeout(() => {
+      api<Memory[]>(`/v1/memories?q=${enc(q.trim())}&limit=20`)
+        .then((m) => {
+          if (!live) return;
+          setMemories(m ?? []);
+          setError("");
+        })
+        .catch((e) => {
+          if (!live) return;
+          if (e instanceof ApiError && e.status === 409) setMemoryOff(true);
+          else setError(message(e));
+        });
+    }, 250);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [q, tag, memoryOff]);
+  const found = useMemo(() => {
+    const out: Record<Kind, Found[]> = {
+      chats: lists.chats
+        .filter((c) => matches(c.title || c.id, q))
+        .map((c) => ({ kind: "chats", id: c.id, title: c.title || c.id })),
+      memory: memories.map((m) => ({
+        kind: "memory",
+        id: m.id,
+        title: m.content,
+      })),
+      artifacts: lists.artifacts
+        .filter((a) => matches(a.title + " " + (a.conversation_title ?? ""), q))
+        .map((a) => ({
+          kind: "artifacts",
+          id: a.id,
+          title: a.title,
+          detail: a.conversation_title,
+        })),
+      projects: lists.projects
+        .filter((p) => matches(p.name + " " + (p.brief ?? ""), q))
+        .map((p) => ({
+          kind: "projects",
+          id: p.id,
+          title: p.name,
+          detail: p.brief,
+        })),
+      automations: lists.automations
+        .filter((a) => matches(a.name + " " + (a.prompt ?? ""), q))
+        .map((a) => ({
+          kind: "automations",
+          id: a.name,
+          title: a.name,
+          detail: a.prompt,
+        })),
+    };
+    return out;
+  }, [lists, memories, q]);
+  const groups = (tag === "all" ? kinds : [tag])
+    .map((k) => ({
+      kind: k,
+      items: tag === "all" ? found[k].slice(0, shown) : found[k],
+    }))
+    .filter((g) => g.items.length > 0);
+  function forget(id: string) {
+    api(`/v1/memories/${enc(id)}`, "DELETE")
+      .then(() => {
+        setMemories((m) => m.filter((x) => x.id !== id));
+        field.current?.focus(); // the row gone, the keyboard back at the field
+      })
+      .catch((e) => setError(message(e)));
+  }
+  function move(e: React.KeyboardEvent) {
+    const items = Array.from(
+      dialog.current?.querySelectorAll<HTMLButtonElement>(".search-result") ??
+        [],
+    );
+    const at = items.indexOf(document.activeElement as HTMLButtonElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const to = e.key === "ArrowDown" ? at + 1 : at - 1;
+      if (to < 0) field.current?.focus();
+      else items[Math.min(to, items.length - 1)]?.focus();
+    } else if (e.key === "Enter" && e.target === field.current) {
+      e.preventDefault();
+      // the first result that opens: never a memory's bin (Enter would
+      // forget it, audit 07/12)
+      items.find((x) => !x.closest(".search-row"))?.click();
+    }
+  }
+  return (
+    <dialog
+      ref={dialog}
+      className="search-dialog"
+      aria-label={t("search")}
+      onCancel={(e) => {
+        e.preventDefault();
+        onClose();
+      }}
+      onClick={(e) => {
+        // the dialog itself is only its backdrop: its content is a box
+        if (e.target === dialog.current) onClose();
+      }}
+      onKeyDown={move}
+    >
+      <div className="search-box">
+        <div className="search-field">
+          <SearchIcon size={18} />
+          <input
+            ref={field}
+            value={q}
+            placeholder={t("searchPlaceholder")}
+            aria-label={t("search")}
+            onChange={(e) => setQ(e.target.value)}
+          />
+          <button
+            type="button"
+            className="quiet search-close"
+            aria-label={t("close")}
+            title={t("close")}
+            onClick={onClose}
+          >
+            <XIcon size={18} />
+          </button>
+        </div>
+        <Segmented
+          label={t("searchIn")}
+          value={tag}
+          options={(["all", ...kinds] as const)
+            .filter((k) => k !== "memory" || !memoryOff)
+            .map((k) => ({
+              value: k,
+              label: t(tagLabel[k]),
+            }))}
+          onChange={(v) => setTag(v as Kind | "all")}
+        />
+        {error && <p className="danger">{error}</p>}
+        <div className="search-results">
+          {groups.length === 0 && (
+            <p className="muted search-none">{t("searchNothing")}</p>
+          )}
+          {groups.map((g) => (
+            <section key={g.kind} aria-label={t(tagLabel[g.kind])}>
+              {tag === "all" && (
+                <p className="picker-heading" aria-hidden="true">
+                  {t(tagLabel[g.kind])}
+                </p>
+              )}
+              {g.items.map((f) =>
+                f.kind === "memory" ? (
+                  <div className="search-row" key={f.id}>
+                    <span className="search-memory">
+                      {kindIcon.memory}
+                      <span className="search-text">{f.title}</span>
+                    </span>
+                    <button
+                      type="button"
+                      className="quiet search-result"
+                      aria-label={`${t("forget")}: ${f.title}`}
+                      title={t("forget")}
+                      onClick={() => forget(f.id)}
+                    >
+                      <TrashIcon size={16} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    key={f.kind + f.id}
+                    type="button"
+                    className="search-result"
+                    onClick={() => {
+                      opening.current = true; // the new screen takes the focus
+                      onOpen(f);
+                    }}
+                  >
+                    {kindIcon[f.kind]}
+                    <span className="search-text">
+                      {f.title}
+                      {f.detail && <span className="muted"> · {f.detail}</span>}
+                    </span>
+                  </button>
+                ),
+              )}
+            </section>
+          ))}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+export type { Found };

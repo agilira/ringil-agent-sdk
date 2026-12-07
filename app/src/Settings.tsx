@@ -6,7 +6,7 @@ import { Composio, Folders } from "./SettingsSections";
 import { Providers } from "./Providers";
 import { SearchProviders } from "./SearchProviders";
 import { useEffect, useState } from "react";
-import { api, enc, message, response, settingsChanged } from "./api";
+import { api, ApiError, enc, message, response, settingsChanged } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
 import type { PathSetter } from "./state";
 import { useI18n, type Key, type Language } from "./i18n";
@@ -21,7 +21,6 @@ export const settingsTabs = [
   "limits",
   "instructions",
   "folders",
-  "memory",
   "channels",
   "composio",
   "hooks",
@@ -84,7 +83,10 @@ export function Settings({
     { id: string; content: string; created: string }[]
   >([]);
   const [query, setQuery] = useState("");
-  const [memory, setMemory] = useState("");
+  // memoriesRead: the list asked was answered; memoryOff: the memory is
+  // off here (--no-memory), and its section is not shown
+  const [memoriesRead, setMemoriesRead] = useState(false);
+  const [memoryOff, setMemoryOff] = useState(false);
   function reload() {
     api<SettingsData>("/v1/settings")
       .then((s) => {
@@ -94,8 +96,14 @@ export function Settings({
   }
   function search() {
     api<typeof memories>(`/v1/memories?q=${enc(query)}`)
-      .then((m) => setMemories(m ?? []))
-      .catch((e) => setError(message(e)));
+      .then((m) => {
+        setMemories(m ?? []);
+        setMemoriesRead(true);
+      })
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 409) setMemoryOff(true);
+        else setError(message(e));
+      });
   }
   useEffect(reload, []);
   useEffect(() => {
@@ -104,7 +112,7 @@ export function Settings({
       api<{ text: string }>("/v1/settings/instructions")
         .then((x) => setInstructions(x.text))
         .catch((e) => setError(message(e)));
-    if (tab === "memory") search();
+    if (tab === "general") search();
   }, [tab]);
   // save says whether it saved: what follows a save (a field emptied) is
   // done only then.
@@ -212,6 +220,52 @@ export function Settings({
                 />
               </div>
             </div>
+            {/* what the app remembers of the person: theirs to see and to
+                remove (07/12); the lens finds them too */}
+            {!memoryOff && (
+              <section className="surface stack">
+                <h2 className="section-title">{t("memories")}</h2>
+                <p className="muted">{t("memoriesHelp")}</p>
+                <form
+                  className="search-memories"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    search();
+                  }}
+                >
+                  <input
+                    value={query}
+                    aria-label={t("search")}
+                    placeholder={t("search")}
+                    onChange={(e) => setQuery(e.target.value)}
+                  />
+                  <button>{t("search")}</button>
+                </form>
+                {memoriesRead && memories.length === 0 && (
+                  <p className="muted">{t("noMemories")}</p>
+                )}
+                {memories.map((m) => (
+                  <div className="list-row" key={m.id}>
+                    <p>{m.content}</p>
+                    <button
+                      className="danger-button"
+                      type="button"
+                      onClick={() =>
+                        api(`/v1/memories/${enc(m.id)}`, "DELETE")
+                          .then(() => {
+                            notify("success", t("removed"));
+                            search();
+                          })
+                          .catch((e) => setError(message(e)))
+                      }
+                    >
+                      <TrashIcon size={16} />
+                      {t("forget")}
+                    </button>
+                  </div>
+                ))}
+              </section>
+            )}
             {/* out of the way, there when wanted: a browser reached from
               another computer (Docker, a server) ends its session here */}
             <section className="surface stack">
@@ -278,69 +332,6 @@ export function Settings({
               <button className="primary">{t("save")}</button>
             </div>
           </form>
-        ) : tab === "memory" ? (
-          <>
-            <form
-              className="surface stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                search();
-              }}
-            >
-              <label>
-                {t("search")}
-                <input
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                />
-              </label>
-              <button className="primary">{t("search")}</button>
-            </form>
-            <form
-              className="surface stack"
-              onSubmit={(e) => {
-                e.preventDefault();
-                api("/v1/memories", "POST", { content: memory })
-                  .then(() => {
-                    notify("success", t("saved"));
-                    setMemory("");
-                    search();
-                  })
-                  .catch((e) => setError(message(e)));
-              }}
-            >
-              <label>
-                {t("content")}
-                <textarea
-                  required
-                  value={memory}
-                  onChange={(e) => setMemory(e.target.value)}
-                />
-              </label>
-              <button className="primary">{t("create")}</button>
-              {memories.map((m) => (
-                <div className="list-row" key={m.id}>
-                  <p>{m.content}</p>
-                  <button
-                    className="danger-button"
-                    type="button"
-                    onClick={() =>
-                      api(`/v1/memories/${enc(m.id)}`, "DELETE")
-                        .then(() => {
-                          notify("success", t("removed"));
-                          search();
-                        })
-                        .catch((e) => setError(message(e)))
-                    }
-                  >
-                    <TrashIcon size={16} />
-                    {t("forget")}
-                  </button>
-                </div>
-              ))}
-            </form>
-            <JsonEditor path="/v1/settings/memory" title={t("memoryStore")} />
-          </>
         ) : tab === "channels" ? (
           <Channels profiles={profiles} />
         ) : tab === "hooks" ? (

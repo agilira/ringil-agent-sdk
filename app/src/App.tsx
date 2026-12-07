@@ -10,6 +10,7 @@ import { Breadcrumb } from "./Breadcrumb";
 import { Bell } from "./TopTools";
 import { MediaMenus, type Media, type MediaKind } from "./MediaMenus";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
+import { SearchDialog, type Found } from "./SearchDialog";
 import {
   desktop,
   mac,
@@ -34,10 +35,9 @@ import {
   MaximiseIcon,
   MinimiseIcon,
   NewChatIcon,
+  SearchIcon,
   SettingsIcon,
   XIcon,
-  FoldHorizontalIcon,
-  UnfoldHorizontalIcon,
 } from "./icons";
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { Chats } from "./Chats";
@@ -73,9 +73,9 @@ export function App() {
   const [theme, setTheme] = useState(
     localStorage.getItem("ringil.theme") || "system",
   );
-  // The chat's column, wide for creative work: the settings say how it
-  // opens (normal, the one easiest to read); the toggle in the top bar
-  // changes it until the app is opened again.
+  // The chat's column, wide for creative work: the mode says it (07/12),
+  // the settings how the chat mode's opens (normal, the one easiest to
+  // read).
   const [wideDefault, setWideDefault] = useState(
     localStorage.getItem("ringil.chatWidth") === "wide",
   );
@@ -84,12 +84,11 @@ export function App() {
   const [mode, setMode] = useState<Mode>(
     localStorage.getItem("ringil.mode") === "creator" ? "creator" : "chat",
   );
-  const [wide, setWide] = useState(mode === "creator" || wideDefault);
+  const wide = mode === "creator" || wideDefault;
   function changeMode(m: Mode) {
-    if (m === mode) return; // the one on: nothing changes, the width too
+    if (m === mode) return; // the one on: nothing changes
     setMode(m);
     localStorage.setItem("ringil.mode", m);
-    setWide(m === "creator" || wideDefault);
   }
   useEffect(() => {
     document.documentElement.dataset.chatWidth = wide ? "wide" : "normal";
@@ -173,6 +172,15 @@ export function App() {
     setBack(screen === "settings" ? back : screen);
     go("settings");
   }
+  // searching: the app's search is open (the lens, Ctrl/⌘+K)
+  // searching: the app's search is open, from the keyboard ("key") or a
+  // click ("click"), "" closed
+  const [searching, setSearching] = useState<"" | "key" | "click">("");
+  function openFound(f: Found) {
+    setSearching("");
+    if (f.kind === "chats") openChat(f.id);
+    else if (f.kind !== "memory") go(f.kind, [f.id]); // a memory opens nothing
+  }
   // The app's actions, in its menu and on the keyboard (07/12): the same
   // keys as Claude's and ChatGPT's apps where they have one.
   // code: the key's place, whatever the keyboard's layout (a Cyrillic or
@@ -199,6 +207,15 @@ export function App() {
       letter: "P",
       code: "KeyP",
       onSelect: () => go("projects", [newItem]),
+    },
+    {
+      key: "search",
+      label: t("search"),
+      icon: <SearchIcon size={16} />,
+      shift: false,
+      letter: "K",
+      code: "KeyK",
+      onSelect: () => setSearching("key"),
     },
     {
       key: "settings",
@@ -228,14 +245,14 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.repeat || e.isComposing)
         return;
-      // a dialog open holds the page: nothing moves behind it
-      if (!keysOn.current || document.querySelector("dialog[open]")) return;
+      if (!keysOn.current) return;
       const a = keyed.current.find(
         (x) => x.shift === e.shiftKey && x.code === e.code,
       );
       if (!a) return;
-      e.preventDefault();
-      a.onSelect();
+      e.preventDefault(); // the app's key, never the browser's
+      // a dialog open holds the page: nothing moves behind it
+      if (!document.querySelector("dialog[open]")) a.onSelect();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
@@ -588,6 +605,7 @@ export function App() {
             }
             canBack={place.i > 0}
             canForward={place.i < place.max}
+            onSearch={(byKey) => setSearching(byKey ? "key" : "click")}
             menu={
               <AppMenu
                 actions={actions}
@@ -630,6 +648,13 @@ export function App() {
             mode={mode}
             onMode={changeMode}
           />
+          {searching && (
+            <SearchDialog
+              onClose={() => setSearching("")}
+              onOpen={openFound}
+              byKey={searching === "key"}
+            />
+          )}
           {narrow && phoneOpen && (
             <div
               className="backdrop"
@@ -716,22 +741,6 @@ export function App() {
               )}
               {/* at the right: what the person should know */}
               <div className="topbar-tools">
-                {open && (
-                  // it says what it does: widen, or narrow back
-                  <button
-                    type="button"
-                    className="bar-button width-toggle"
-                    aria-label={t(wide ? "narrowChatToggle" : "wideChatToggle")}
-                    title={t(wide ? "narrowChatToggle" : "wideChatToggle")}
-                    onClick={() => setWide((w) => !w)}
-                  >
-                    {wide ? (
-                      <FoldHorizontalIcon size={16} />
-                    ) : (
-                      <UnfoldHorizontalIcon size={16} />
-                    )}
-                  </button>
-                )}
                 {screen === "newChat" && (
                   <MediaMenus media={media} onMedia={chooseMedia} />
                 )}
@@ -871,7 +880,6 @@ export function App() {
                       wideChat={wideDefault}
                       onWideChat={(w) => {
                         setWideDefault(w);
-                        if (mode === "chat") setWide(w);
                         localStorage.setItem(
                           "ringil.chatWidth",
                           w ? "wide" : "normal",

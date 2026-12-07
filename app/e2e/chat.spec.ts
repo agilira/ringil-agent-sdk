@@ -127,7 +127,6 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       "Budget",
       "Global system prompt",
       "Folders",
-      "Memory",
       "Chat apps",
       "Composio",
       "Hooks (advanced)",
@@ -140,6 +139,14 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       ).toBeVisible();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     }
+    // the app's search: the lens at the top left, a dialog that reads
+    await page
+      .locator(".frame-controls")
+      .getByRole("button", { name: "Search", exact: true })
+      .click();
+    await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
+    expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+    await page.keyboard.press("Escape");
     await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus")).toBeVisible();
