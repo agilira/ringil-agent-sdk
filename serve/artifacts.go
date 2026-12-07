@@ -26,6 +26,9 @@ type Artifact struct {
 	// (its Scope), "" without one.
 	ConversationTitle string `json:"conversation_title,omitzero"`
 	State             string `json:"state"`
+	// Version is the file as it is now (artifact.VersionOf): a view reads
+	// the file again when it changes.
+	Version string `json:"version,omitzero"`
 }
 
 // Artifacts is a list of them, and whether this computer opens them
@@ -65,7 +68,7 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 		}
 	}
 	for _, a := range list {
-		out.Artifacts = append(out.Artifacts, Artifact{Artifact: a, ConversationTitle: titles[a.Scope], State: artifact.StateOf(a)})
+		out.Artifacts = append(out.Artifacts, Artifact{Artifact: a, ConversationTitle: titles[a.Scope], State: artifact.StateOf(a), Version: artifact.VersionOf(a)})
 	}
 	return out, nil
 }
@@ -130,6 +133,7 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 		h.Set("X-Artifact-Changed", "1")
 	}
 	contentHeaders(h, a, r.URL.Query())
+	data = s.withAssets(a, data, r.URL.Query())
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) // #nosec G705 -- never a page of this origin: a sandbox CSP of no origin, nosniff
 }
@@ -153,9 +157,11 @@ func (s *Server) playArtifact(w http.ResponseWriter, r *http.Request, a artifact
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
-// contentHeaders say how the browser takes a's bytes.
+// contentHeaders say how the browser takes a's bytes: never from a cache,
+// as the file may be rewritten under the same address.
 func contentHeaders(h http.Header, a artifact.Artifact, q url.Values) {
 	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	switch {
 	case q.Has("download"):

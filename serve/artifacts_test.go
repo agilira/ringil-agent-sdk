@@ -103,9 +103,9 @@ func checkListed(t *testing.T, s *artifactServer) {
 		t.Fatalf("%+v", all)
 	}
 	a := all.Artifacts[0]
-	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present}
+	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present, Version: a.Version}
 	want.Title, want.Kind, want.Scope, want.Path = "Landing", artifact.HTML, "chat1", filepath.Join(s.dir, "page.html")
-	if a != want {
+	if a != want || a.Version == "" {
 		t.Fatalf("%+v", a)
 	}
 	if mine := s.list("/v1/conversations/chat1/artifacts"); len(mine.Artifacts) != 1 {
@@ -130,13 +130,32 @@ func TestArtifactContent(t *testing.T) {
 	} {
 		resp := s.raw("GET", "/v1/artifacts/"+id+"/content"+query, "Authorization", "Bearer "+token)
 		got, csp := body(resp), resp.Header.Get("Content-Security-Policy")
-		if resp.Header.Get("Content-Type") != want || !strings.HasPrefix(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(got, "<h1>Hi</h1>") {
+		if resp.Header.Get("Content-Type") != want || resp.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(got, "<h1>Hi</h1>") {
 			t.Errorf("%q: %q %q %q", query, resp.Header.Get("Content-Type"), csp, got)
 		}
 	}
 	resp := s.raw("GET", "/v1/artifacts/"+id+"/content?view", "Authorization", "Bearer "+token)
 	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || strings.Contains(csp, "connect-src") {
 		t.Errorf("the page reaches out: %q", csp)
+	}
+}
+
+// A file edited under an open view changes its version, so that the view
+// reads it again; the content is the file as it is now.
+func TestArtifactVersionFollowsTheFile(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	before := s.list("/v1/artifacts").Artifacts[0]
+	if err := os.WriteFile(filepath.Join(s.dir, "page.html"), []byte("<h1>Edited, a longer page</h1>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	after := s.list("/v1/artifacts").Artifacts[0]
+	if after.Version == before.Version || after.Version == "" || after.State != artifact.Changed {
+		t.Fatalf("%q then %q (%s)", before.Version, after.Version, after.State)
+	}
+	resp := s.raw("GET", "/v1/artifacts/"+after.ID+"/content?view", "Authorization", "Bearer "+token)
+	if got := body(resp); !strings.Contains(got, "Edited") {
+		t.Fatalf("%q", got)
 	}
 }
 

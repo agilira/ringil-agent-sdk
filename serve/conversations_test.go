@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -641,5 +642,47 @@ func TestConversationThinking(t *testing.T) {
 		if one.Thinking != c.want {
 			t.Fatalf("%s: %q", c.body, one.Thinking)
 		}
+	}
+}
+
+// The models of a new conversation's generations are kept with it, as its
+// model: the next runs get them (MediaOf), an empty map too, PATCH sets
+// one kind ("" gives it back to the host) and leaves the others, the list
+// says them. What it works on is each run's own (WorkOf: the chat mode
+// sends none), kept to be shown again. A kind or a work that is not one
+// is refused.
+func TestConversationMediaAndWork(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	p := Profile{Name: "default", New: func(ctx context.Context) (Instance, error) {
+		seen = append(seen, MediaOf(ctx)["image"]+"|"+MediaOf(ctx)["video"]+"|"+WorkOf(ctx))
+		a, err := agent.New(agent.Config{Provider: fake.New(fake.Reply("ok"))})
+		return Instance{Agent: a}, err
+	}}
+	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
+	a.runBody(`{"profile":"default","conversation":"c1","media":{"image":"google:nano","video":"google:veo"},"work":"video","input":"hi"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","media":{},"input":"again"}`, http.StatusCreated)
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"media":{"video":"minimax:h3","image":""},"work":"animation"}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	a.runBody(`{"profile":"default","conversation":"c1","input":"cheaper"}`, http.StatusCreated)
+	got := first(t, a.conversations(), "c1", false)
+	if !reflect.DeepEqual(got.Media, map[string]string{"video": "minimax:h3"}) || got.Work != "animation" {
+		t.Fatalf("listed %+v", got)
+	}
+	a.runBody(`{"profile":"default","conversation":"c2","input":"a new chat"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","media":{"music":"x:y"},"input":"x"}`, http.StatusBadRequest)
+	a.runBody(`{"profile":"default","media":{"image":"Bad"},"input":"x"}`, http.StatusBadRequest)
+	a.runBody(`{"profile":"default","work":"novel","input":"x"}`, http.StatusBadRequest)
+	for _, body := range []string{`{"media":{"music":""}}`, `{"media":{"image":"x\u001b"}}`, `{"work":"novel"}`} {
+		if code, _ := a.do("PATCH", "/v1/conversations/c1", body); code != http.StatusBadRequest {
+			t.Fatalf("%s changed: %d", body, code)
+		}
+	}
+	if strings.Join(seen, ",") != "google:nano|google:veo|video,google:nano|google:veo|,|minimax:h3|,||" {
+		t.Fatalf("MediaOf, WorkOf %q", seen)
 	}
 }

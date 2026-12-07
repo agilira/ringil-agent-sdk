@@ -12,7 +12,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -31,22 +30,52 @@ type imageModel struct {
 	maker agent.ImageMaker
 }
 
-// imageModels are the run's models that make images, in order, that
-// ringil can reach (Google's, for now), each with its provider's key.
-func (c *cli) imageModels(ctx *orpheus.Context, res secrets.Resolver) []imageModel {
-	var out []imageModel
-	for _, m := range c.capModels(catalog.ImageGen) {
-		ep, err := c.conf().endpointNamed(m.provider)
+// imageCandidates are the models ringil can make images with (Google's,
+// for now, its key there), in the providers' order: one list for the top
+// bar's Image menu (GET /v1/media) and for generate_image, so that the
+// model shown is the model that makes and costs (audit 07/12). The
+// providers' list, never an agent's own models: a chat's generations
+// follow its menu, whatever agent answers.
+func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imageModel {
+	var here []imageModel
+	for _, ref := range c.conf().withCap(c.caps.get(c), c.conf().listed(), catalog.ImageGen) {
+		ep, err := c.conf().endpointNamed(ref.provider)
 		if err != nil || ep.kind != providerGemini || !c.reachable(ctx, res, ep) {
 			continue
 		}
-		mk, err := gemini.NewImageMaker(c.geminiConfig(ctx, res, ep, m.model))
+		mk, err := gemini.NewImageMaker(c.geminiConfig(ctx, res, ep, ref.model))
 		if err != nil {
 			continue
 		}
-		out = append(out, imageModel{ref: m, maker: mk})
+		here = append(here, imageModel{ref: ref, maker: mk})
 	}
-	return out
+	return here
+}
+
+// chatImageModel is the chat's image model: the one chosen for it
+// (serve.MediaOf), else the first candidate. Never another in the chosen
+// one's place: their prices differ (07/12). ok is false when no model
+// makes images; err, when the chosen one is not among them.
+func (c *cli) chatImageModel(ctx *orpheus.Context, res secrets.Resolver) (imageModel, bool, error) {
+	return pickModel(c.imageCandidates(ctx, res), c.chosenMedia["image"], "image")
+}
+
+// pickModel is the chosen model among those here, else the first; ok is
+// false when none is here, err when the chosen one is not among them.
+func pickModel(here []imageModel, chosen, kind string) (imageModel, bool, error) {
+	if chosen == "" {
+		if len(here) == 0 {
+			return imageModel{}, false, nil
+		}
+		return here[0], true, nil
+	}
+	for _, m := range here {
+		if m.ref.String() == chosen {
+			return m, true, nil
+		}
+	}
+	return imageModel{}, true, agent.ToolError(agent.ErrToolInput, "The "+kind+" model chosen for this chat, "+chosen+
+		", is not one ringil makes "+kind+"s with here (its provider, its key, or a model it cannot use for this): tell the user to choose another in the "+kind+" menu. No other model was used in its place: their prices differ.")
 }
 
 // imageIn is generate_image's input.
@@ -60,14 +89,15 @@ type imageIn struct {
 }
 
 // imageTools is generate_image, when a model the run can reach makes
-// images and the agent has files to write in.
+// images and the agent has files to write in; when the chat's chosen one
+// is not here, the tool says so, and never makes with another.
 func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 	res, err := c.resolver(ctx)
 	if err != nil || c.ws == nil {
 		return nil
 	}
-	models := c.imageModels(ctx, res)
-	if len(models) == 0 {
+	model, ok, missing := c.chatImageModel(ctx, res)
+	if !ok {
 		return nil
 	}
 	return []agent.Tool{agent.NewTool(generateImageTool,
@@ -75,16 +105,21 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 			"Write a detailed prompt; to change an image, or keep its subject or style, give it in from (in a project, its logo and product images). "+
 			"Text to show in it comes only from the user or the project: never invent an address, a phone number, a price, a date or a name for a real business; leave them out instead. "+
 			"Each image is paid: make more than one only when versions help the user choose.",
-		func(ctx context.Context, in imageIn) (string, error) { return c.makeImages(ctx, models, in) },
+		func(ctx context.Context, in imageIn) (string, error) {
+			if missing != nil {
+				return "", missing
+			}
+			return c.makeImages(ctx, model, in)
+		},
 		// an edit: under Auto it runs, as making files is the work asked
 		// for (asking at each image would make a creative suite unusable);
 		// the month's limit is asked about before each (06/12)
 		agent.Edits())}
 }
 
-// makeImages makes in's images with the first model that can, counts
-// what each attempt cost, saves them and keeps them as artifacts.
-func (c *cli) makeImages(ctx context.Context, models []imageModel, in imageIn) (string, error) {
+// makeImages makes in's images with the chat's model, counts what it
+// cost, saves them and keeps them as artifacts.
+func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn) (string, error) {
 	folder, err := c.imageFolder(in.Path)
 	if err != nil {
 		return "", err
@@ -96,7 +131,7 @@ func (c *cli) makeImages(ctx context.Context, models []imageModel, in imageIn) (
 	if err != nil {
 		return "", err
 	}
-	made, by, err := c.makeWithFirst(ctx, models, req)
+	made, err := c.makeWith(ctx, model, req)
 	if err != nil {
 		return "", err
 	}
@@ -108,7 +143,7 @@ func (c *cli) makeImages(ctx context.Context, models []imageModel, in imageIn) (
 		c.shop.mark(folder)
 	}
 	// the images saved were paid and are shown: an answer, not an error
-	out := madeLine(by, made, saved, c.keepMade(ctx, saved))
+	out := madeLine(model, made, saved, c.keepMade(ctx, saved))
 	if err != nil {
 		out += " The others were not saved: " + describe(err)
 	}
@@ -191,25 +226,17 @@ func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, err
 	return out, nil
 }
 
-// makeWithFirst asks each model in turn until one makes the images, each
-// attempt's cost counted, paid or not; a request that cannot be made as
-// asked (or the model refusing it) is not asked of the next.
-func (c *cli) makeWithFirst(ctx context.Context, models []imageModel, req agent.ImageRequest) (*agent.ImageResult, imageModel, error) {
-	var last error
-	for _, m := range models {
-		res, err := m.maker.MakeImages(ctx, req)
-		if res != nil {
-			c.countImages(ctx, m, res)
-		}
-		if err == nil {
-			return res, m, nil
-		}
-		if errors.HasCode(err, agent.ErrMedia) || ctx.Err() != nil {
-			return nil, m, agent.ToolError(agent.ErrToolInput, "No image was made: "+describe(err))
-		}
-		last = err
+// makeWith makes req's images with m, once: never with another model,
+// whose price differs; what it cost is counted, made or not.
+func (c *cli) makeWith(ctx context.Context, m imageModel, req agent.ImageRequest) (*agent.ImageResult, error) {
+	res, err := m.maker.MakeImages(ctx, req)
+	if res != nil {
+		c.countImages(ctx, m, res)
 	}
-	return nil, imageModel{}, agent.ToolError(agent.ErrToolInput, "No image was made: "+describe(last))
+	if err != nil {
+		return nil, agent.ToolError(agent.ErrToolInput, "No image was made with "+m.ref.String()+": "+describe(err))
+	}
+	return res, nil
 }
 
 // countImages puts the images' cost on the month's spend; a model with

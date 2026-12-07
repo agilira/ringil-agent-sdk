@@ -66,8 +66,9 @@ type SessionInfo struct {
 	ID      string
 	Updated time.Time
 	Size    int64
-	// Title, Pinned, Profile, Project, Mode, Model and Thinking are the
-	// session's Labels, set by the host (LabelStore): zero when none were.
+	// Title, Pinned, Profile, Project, Mode, Model, Thinking, Media and
+	// Work are the session's Labels, set by the host (LabelStore): zero
+	// when none were.
 	Title    string
 	Pinned   bool
 	Profile  string
@@ -75,6 +76,8 @@ type SessionInfo struct {
 	Mode     Mode
 	Model    string
 	Thinking string
+	Media    map[string]string
+	Work     string
 }
 
 // Labels are what a host keeps of a session beside its history, for a
@@ -112,7 +115,39 @@ type Labels struct {
 	// choice (one of ThinkingLevels): "" lets the host choose (its
 	// agent's level).
 	Thinking string `json:"thinking,omitempty"`
+	// Media are the models the person chose for this session's
+	// generations, by kind (MediaKinds), as provider:model: a kind left
+	// out lets the host choose. The host never makes it with another in
+	// the chosen one's place: their prices differ.
+	Media map[string]string `json:"media,omitempty"`
+	// Work is what the person last said they work on in this session
+	// (one of WorkKinds), for the host to show it again: "" anything. A
+	// run works on what its own request says (the creative mode's choice
+	// is not the chat mode's), never on this alone.
+	Work string `json:"work,omitempty"`
 }
+
+// MediaKinds are the kinds of generation a session chooses a model for.
+var MediaKinds = []string{"image", "video", "audio"}
+
+// WorkKinds are what a session may say it works on: an image generated,
+// an illustration drawn in code, a video generated, an animation made in
+// HTML, a document, a dashboard.
+var WorkKinds = []string{"image", "illustration", "video", "animation", "document", "dashboard"}
+
+// LabelMedia: m may be a session's Media (kinds of MediaKinds, each a
+// provider:model).
+func LabelMedia(m map[string]string) bool {
+	for kind, model := range m {
+		if !slices.Contains(MediaKinds, kind) || model == "" || !LabelModel(model) {
+			return false
+		}
+	}
+	return true
+}
+
+// LabelWork: w may be a session's Work ("" anything).
+func LabelWork(w string) bool { return w == "" || slices.Contains(WorkKinds, w) }
 
 // ThinkingLevels are the levels of thinking, from the least: each host
 // says them in its models' words.
@@ -138,7 +173,12 @@ const (
 
 // IsZero: no label at all (a store keeps no file for it).
 func (l Labels) IsZero() bool {
-	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.Mode == "" && l.Model == ""
+	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.noChoices()
+}
+
+// noChoices: the person chose nothing for the session's runs.
+func (l Labels) noChoices() bool {
+	return l.Mode == "" && l.Model == "" && l.Thinking == "" && len(l.Media) == 0 && l.Work == ""
 }
 
 // Check validates labels as a store keeps them.
@@ -157,6 +197,12 @@ func (l Labels) Check() error {
 	}
 	if !LabelThinking(l.Thinking) {
 		return inputError("a session's thinking is auto, low, medium, high, extra, max or none")
+	}
+	if !LabelMedia(l.Media) {
+		return inputError("a session's media are image, video or audio, each provider:model")
+	}
+	if !LabelWork(l.Work) {
+		return inputError("a session's work is image, illustration, video, animation, document, dashboard or none")
 	}
 	return checkAllowed(l.Allowed)
 }

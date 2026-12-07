@@ -32,6 +32,11 @@ export interface Conversation {
   // thinking is the level chosen for it ("auto" each model's own); none,
   // its agent's
   thinking?: string;
+  // media are the models chosen for its generations, by kind; a kind left
+  // out, the list's first
+  media?: Partial<Record<"image" | "video" | "audio", string>>;
+  // work is what the person works on in it; none, anything
+  work?: string;
   updated: string;
   running?: boolean;
 }
@@ -64,6 +69,8 @@ export interface Artifact {
   updated: string;
   conversation_title?: string;
   state?: "present" | "changed" | "missing";
+  // version: the file as it is now; a view reads it again when it changes
+  version?: string;
 }
 // Artifacts are a list of them, and whether this computer opens them
 // (else they are downloaded: the server runs in a container).

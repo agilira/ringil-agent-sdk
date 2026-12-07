@@ -37,7 +37,7 @@ const newArtifactTool = "new_artifact"
 
 // workshopPrompt tells the model where its work goes.
 const workshopPrompt = `## Where your work goes
-When the user names no folder and no project, each piece of work you make (a page, a document, an app, a comparison) is an artifact with a folder of its own in the working folder: call new_artifact first and write its files inside the folder it gives. A new request is a new work, with a new folder, even when it looks like one made before: never change an earlier work unless the user asks to change that work. When they do, change it in its own folder (list_artifacts finds it). Never write files loose in the working folder.`
+When the user names no folder and no project, each piece of work you make (a page, a document, an app, a comparison) is an artifact with a folder of its own in the working folder: call new_artifact first and write its files inside the folder it gives. A new request is a new work, with a new folder, even when it looks like one made before: never change an earlier work unless the user asks to change that work. When they do, change it in its own folder (list_artifacts finds it), editing its files in place: never a copy under another name (the open view shows each change; a copy is one more artifact). Never write files loose in the working folder.`
 
 // workshop is the working folder of one run: the artifact folders it
 // made or wrote in, committed when the run ends.

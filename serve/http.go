@@ -363,16 +363,18 @@ func loopbackHost(host string) bool {
 }
 
 type startIn struct {
-	Profile      string         `json:"profile"`
-	Input        string         `json:"input"`
-	Conversation string         `json:"conversation,omitempty"`
-	Project      string         `json:"project,omitempty"`
-	Mode         agent.Mode     `json:"mode,omitempty"`
-	Model        string         `json:"model,omitempty"`
-	Thinking     string         `json:"thinking,omitempty"`
-	Attachments  []attachmentIn `json:"attachments,omitempty"`
-	Files        []sentIn       `json:"files,omitempty"` // uploaded first
-	Links        []string       `json:"links,omitempty"`
+	Profile      string            `json:"profile"`
+	Input        string            `json:"input"`
+	Conversation string            `json:"conversation,omitempty"`
+	Project      string            `json:"project,omitempty"`
+	Mode         agent.Mode        `json:"mode,omitempty"`
+	Model        string            `json:"model,omitempty"`
+	Thinking     string            `json:"thinking,omitempty"`
+	Media        map[string]string `json:"media,omitempty"`
+	Work         string            `json:"work,omitempty"`
+	Attachments  []attachmentIn    `json:"attachments,omitempty"`
+	Files        []sentIn          `json:"files,omitempty"` // uploaded first
+	Links        []string          `json:"links,omitempty"`
 	// Again is the index of the conversation's last message, to send it
 	// once more (LastInput) in place of an input of its own.
 	Again *int `json:"again,omitempty"`
@@ -456,7 +458,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Input: msg})
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Work: in.Work, Input: msg})
 	if err != nil {
 		drop() // the images kept for a run that never started
 		failure(w, status(err), err)

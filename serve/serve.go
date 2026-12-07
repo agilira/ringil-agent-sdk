@@ -25,6 +25,7 @@ import (
 	"context"
 	"crypto/rand"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/netip"
 	"path/filepath"
@@ -387,7 +388,16 @@ type Request struct {
 	// ThinkingOf); "" the conversation's choice, else the host's. Kept as
 	// Model is.
 	Thinking string
-	Input    agent.Message
+	// Media are the models of its generations by kind (agent.MediaKinds,
+	// MediaOf); nil the conversation's choice, else the host's. Kept as
+	// Model is.
+	Media map[string]string
+	// Work is what the person works on in this run (agent.WorkKinds,
+	// WorkOf); "" anything: never the conversation's (it is said with each
+	// message, by a mode that has it). A new conversation keeps it
+	// (Labels.Work), to be shown again.
+	Work  string
+	Input agent.Message
 }
 
 // StartFrom is StartMessage with all a run can be told: labelled with
@@ -427,6 +437,14 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	j.askedThinking = r.Thinking
+	asked := maps.Clone(r.Media) // the request's: the caller may change its map
+	if len(asked) == 0 {
+		asked = nil
+	}
+	if j.media, err = s.mediaOf(context.Background(), conversation, asked); err != nil {
+		return Snapshot{}, err
+	}
+	j.askedMedia, j.work, j.askedWork = asked, r.Work, r.Work
 	// The run's context exists before Start returns: a Cancel right away
 	// reaches it.
 	ctx, cancel := context.WithCancel(context.WithValue(s.ctx, jobKey{}, j))
@@ -452,6 +470,10 @@ func (s *Server) checkRequest(r Request) error {
 		return fail(ErrInput, "bad model: provider:model or none")
 	case !agent.LabelThinking(r.Thinking):
 		return fail(ErrInput, "bad thinking: auto, low, medium, high, extra, max or none")
+	case !agent.LabelMedia(r.Media):
+		return fail(ErrInput, "bad media: image, video or audio, each provider:model")
+	case !agent.LabelWork(r.Work):
+		return fail(ErrInput, "bad work: image, illustration, video, animation, document, dashboard or none")
 	}
 	return s.checkConversation(r.Conversation)
 }

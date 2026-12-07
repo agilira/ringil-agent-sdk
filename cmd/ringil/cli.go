@@ -224,6 +224,13 @@ type cli struct {
 	// chosenThinking, in a run of serve, is the level the person chose for
 	// its chat (serve.ThinkingOf); "" its agent's.
 	chosenThinking string
+	// chosenMedia, in a run of serve, are the models the person chose for
+	// its chat's generations, by kind (serve.MediaOf): never another in
+	// one's place.
+	chosenMedia map[string]string
+	// chosenWork, in a run of serve, is what the person works on in its
+	// chat (serve.WorkOf); "" anything.
+	chosenWork string
 	// remote are the MCP and remote agents' tools, connected once when
 	// shared (under serve) for every run.
 	remote []agent.Tool
@@ -520,7 +527,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt)))))
+	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt))))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }

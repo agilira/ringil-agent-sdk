@@ -3297,6 +3297,41 @@ select {
 .shell.mac.collapsed .topbar {
   padding-left: 316px;
 }
+/* the top bar's choices at its right (07/12): an icon and the logo of
+   the model in use, the menu under it */
+.media-menus {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.bar-picker > button {
+  height: 28px;
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--nav-text);
+}
+.bar-picker > button:hover {
+  background: var(--nav-selected);
+}
+.bar-picker-gone .bar-picker-label {
+  color: var(--danger);
+}
+.bar-picker-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.bar-picker .picker-text {
+  flex: 1; /* the names beside their icons, the check at the end */
+}
+.topbar .bar-picker .picker-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  width: 260px;
+}
 .topbar-tools {
   margin-left: auto;
   display: flex;
@@ -3345,21 +3380,6 @@ select {
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--bg);
-}
-/* the globe's: no search for the chat's model, a thing to fix */
-.search-dot {
-  background: var(--danger);
-}
-.search-menu {
-  width: auto;
-  min-width: 200px;
-}
-.search-by {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  padding: 6px 10px 8px;
 }
 .bell-menu {
   position: absolute;

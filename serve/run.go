@@ -126,6 +126,26 @@ func ThinkingOf(ctx context.Context) string {
 	return ""
 }
 
+// MediaOf are the models the person chose for a run's generations, by
+// kind (Request.Media, or its conversation's Labels.Media), from the
+// context its profile's New gets; a kind left out lets the host choose.
+// Never another in the chosen one's place: their prices differ.
+func MediaOf(ctx context.Context) map[string]string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		return j.media
+	}
+	return nil
+}
+
+// WorkOf is what the person works on in a run (Request.Work), from the
+// context its profile's New gets; "" anything.
+func WorkOf(ctx context.Context) string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		return j.work
+	}
+	return ""
+}
+
 // SourceOf is what started a run, as the host labelled it with
 // StartFrom ("trigger:mail", "telegram"); "" for a run of the API, which
 // never sets it.
@@ -149,13 +169,15 @@ type pending struct {
 
 type job struct {
 	id, profile, conversation string
-	source                    string     // who started it, the host's label
-	project                   string     // the project it works on
-	mode                      agent.Mode // the approvals chosen for its conversation, if any
-	model                     string     // the model chosen, provider:model; "" the host's
-	askedModel                string     // the model the request asked, kept by a new conversation
-	thinking, askedThinking   string     // the same for the thinking level
-	title                     string     // first message's title while opening
+	source                    string            // who started it, the host's label
+	project                   string            // the project it works on
+	mode                      agent.Mode        // the approvals chosen for its conversation, if any
+	model                     string            // the model chosen, provider:model; "" the host's
+	askedModel                string            // the model the request asked, kept by a new conversation
+	thinking, askedThinking   string            // the same for the thinking level
+	media, askedMedia         map[string]string // the same for the generations' models
+	work, askedWork           string            // the same for what the person works on
+	title                     string            // first message's title while opening
 	srv                       *Server
 
 	mu      sync.Mutex

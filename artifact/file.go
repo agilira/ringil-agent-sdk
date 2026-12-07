@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/agilira/go-errors"
 )
@@ -61,6 +62,18 @@ func digestState(a Artifact) string {
 		return Changed
 	}
 	return Present
+}
+
+// VersionOf is the file as it is now, its modification time and size:
+// it changes whenever the file is written, so that a view of it knows to
+// read it again (an artifact edited under an open panel, 07/12). "" when
+// the file is not there.
+func VersionOf(a Artifact) string {
+	info, err := os.Lstat(a.Path)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	return strconv.FormatInt(info.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(info.Size(), 36)
 }
 
 // unlinked says whether path goes through no link.

@@ -1,5 +1,4 @@
 import {
-  useCallback,
   useEffect,
   useRef,
   useState,
@@ -13,7 +12,8 @@ import { Settings, settingsTabs, type SettingsTab } from "./Settings";
 import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
-import { Bell, SearchGlobe } from "./TopTools";
+import { Bell } from "./TopTools";
+import { MediaMenus, type Media, type MediaKind } from "./MediaMenus";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
 import {
   desktop,
@@ -153,13 +153,6 @@ export function App() {
   const [screen, setScreen] = useState<Page>(start.screen);
   // Settings has its own sidebar view; back returns to the screen it was
   // opened from.
-  // chatModel: the model the chat shows, for the globe that says who
-  // searches the web for it; a chat opening, its model not known yet,
-  // keeps the last (the globe stayed away a moment: a flash, 04/12)
-  const [chatModel, setChatModel] = useState("");
-  const keepModel = useCallback((m: string) => {
-    if (m) setChatModel(m);
-  }, []);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>(
     start.tab ?? "providers",
   );
@@ -532,6 +525,38 @@ export function App() {
   const open = screen === "newChat" ? current : undefined;
   // a title being renamed is that chat's: another one opens as it is
   useEffect(() => setRenaming(false), [open?.id]);
+  // The chat's choices at the top bar's right: an open chat's own, as the
+  // server keeps them; a new chat's start from the lists' first (Veo
+  // chosen for one project does not cost the next, 07/12).
+  const [media, setMedia] = useState<Media>({});
+  const [work, setWork] = useState("");
+  const openMedia = JSON.stringify(open?.media ?? {});
+  useEffect(() => {
+    if (conversation && !open) return; // its line not read yet: as it was
+    setMedia(JSON.parse(openMedia) as Media);
+    setWork(open?.work ?? "");
+  }, [conversation, open, openMedia]);
+  // choose keeps a choice with the chat going on; a new chat's goes with
+  // its first message
+  function choose(change: { media?: Media; work?: string }, undo: () => void) {
+    if (!conversation) return;
+    api(`/v1/conversations/${enc(conversation)}`, "PATCH", change)
+      .then(refresh)
+      .catch((e) => {
+        undo();
+        setError(message(e));
+      });
+  }
+  function chooseMedia(kind: MediaKind, ref: string) {
+    const before = media;
+    setMedia({ ...media, [kind]: ref });
+    choose({ media: { [kind]: ref } }, () => setMedia(before));
+  }
+  function chooseWork(next: string) {
+    const before = work;
+    setWork(next);
+    choose({ work: next }, () => setWork(before));
+  }
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -657,10 +682,6 @@ export function App() {
                     }}
                     onError={setError}
                   />
-                ) : ownFrame ? (
-                  // the window's title: only its text (the chat's menu is
-                  // in the sidebar's row)
-                  <FadingTitle text={open.title || open.id} />
                 ) : (
                   <ConversationMenu
                     conversation={open}
@@ -707,14 +728,13 @@ export function App() {
                     )}
                   </button>
                 )}
-                {screen === "newChat" && chatModel && (
-                  <SearchGlobe
-                    model={chatModel}
-                    onSettings={() => {
-                      setBack(screen);
-                      setSettingsTab("webSearch");
-                      go("settings");
-                    }}
+                {screen === "newChat" && (
+                  <MediaMenus
+                    media={media}
+                    onMedia={chooseMedia}
+                    work={work}
+                    onWork={chooseWork}
+                    creator={mode === "creator"}
                   />
                 )}
                 <Bell
@@ -808,7 +828,10 @@ export function App() {
                     setConversation(id);
                   }}
                   onRefresh={refresh}
-                  onModel={keepModel}
+                  media={media}
+                  // what the person works on is the creative mode's: the
+                  // chat mode says none (audit 07/12)
+                  work={mode === "creator" ? work : ""}
                   onArtifacts={() => go("artifacts")}
                   onSetUpVoice={() => {
                     setBack(screen);

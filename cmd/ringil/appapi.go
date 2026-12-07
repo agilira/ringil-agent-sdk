@@ -32,6 +32,7 @@ import (
 // The settings API, mounted on serve behind its guard (the token, or the
 // app's session):
 //
+//	GET    /v1/media                             the models of each kind of generation, for the top bar (media_menu.go)
 //	GET    /v1/settings                          text models, MCP servers, skills, profiles (the monthly limit: appbudget.go)
 //	PUT    /v1/settings/secrets/{name}           {"value"} kept in the secrets store; never read back
 //	DELETE /v1/settings/secrets/{name}           remove it
@@ -46,6 +47,7 @@ import (
 func (c *cli) mountSettings(ctx *orpheus.Context, srv *serve.Server) {
 	routes := map[string]http.HandlerFunc{
 		"GET /v1/settings":                       c.getSettings(ctx),
+		"GET /v1/media":                          c.getMedia(ctx),
 		"PUT /v1/settings/secrets/{name}":        c.putSecret(ctx),
 		"DELETE /v1/settings/secrets/{name}":     c.deleteSecret(ctx),
 		"POST /v1/settings/mcp_servers":          c.postMCP(ctx),

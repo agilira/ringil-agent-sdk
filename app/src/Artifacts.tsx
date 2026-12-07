@@ -738,19 +738,29 @@ function Preview({
         if (!abort.signal.aborted) setError(message(e));
       });
     return () => abort.abort();
-  }, [a.id, textual]);
+    // the file edited under the view (the agent at work): read again,
+    // the view kept as it is (its code shown, 07/12)
+  }, [a.id, a.version, textual]);
   if (error)
     return (
       <div className="artifact-note">
         <ErrorBox error={error} />
       </div>
     );
+  const rev = `${a.id}:${a.version ?? ""}`;
   if (a.kind === "image")
-    return <img className="artifact-image" src={content(a)} alt={a.title} />;
+    return (
+      <img
+        key={rev}
+        className="artifact-image"
+        src={content(a)}
+        alt={a.title}
+      />
+    );
   if (a.kind === "video")
     return (
       <video
-        key={a.id}
+        key={rev}
         className="artifact-video"
         src={content(a)}
         controls
@@ -761,7 +771,7 @@ function Preview({
   if (a.kind === "audio")
     return (
       <audio
-        key={a.id}
+        key={rev}
         className="artifact-audio"
         src={content(a)}
         controls
@@ -771,7 +781,12 @@ function Preview({
     );
   if (a.kind === "pdf")
     return (
-      <iframe className="artifact-frame" src={content(a)} title={a.title} />
+      <iframe
+        key={rev}
+        className="artifact-frame"
+        src={content(a)}
+        title={a.title}
+      />
     );
   if (a.kind === "file")
     return <p className="muted artifact-note">{t("noPreview")}</p>;
@@ -780,6 +795,7 @@ function Preview({
   if (a.kind === "html" && !code)
     return (
       <iframe
+        key={rev}
         className="artifact-frame"
         sandbox="allow-scripts"
         src={content(a) + "?view"}

@@ -8,6 +8,7 @@ package serve
 import (
 	"cmp"
 	"context"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -43,9 +44,14 @@ type ConversationInfo struct {
 	Model string `json:"model,omitzero"`
 	// Thinking is how much the person chose its text models think
 	// (Labels.Thinking): "" the host's choice (its agent's level).
-	Thinking string    `json:"thinking,omitzero"`
-	Updated  time.Time `json:"updated"`
-	Size     int64     `json:"size"`
+	Thinking string `json:"thinking,omitzero"`
+	// Media are the models the person chose for its generations, by kind
+	// (Labels.Media): a kind left out the host's choice.
+	Media map[string]string `json:"media,omitzero"`
+	// Work is what the person works on in it (Labels.Work): "" anything.
+	Work    string    `json:"work,omitzero"`
+	Updated time.Time `json:"updated"`
+	Size    int64     `json:"size"`
 	// Running: a run of it is going; its messages are read from its events
 	// until it ends.
 	Running bool `json:"running,omitzero"`
@@ -82,7 +88,7 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Updated: i.Updated, Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Work: i.Work, Updated: i.Updated, Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
@@ -90,6 +96,10 @@ func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
 		c.Mode = cmp.Or(c.Mode, j.mode)
 		c.Model = cmp.Or(c.Model, j.model)
 		c.Thinking = cmp.Or(c.Thinking, j.thinking)
+		c.Work = cmp.Or(c.Work, j.work)
+		if c.Media == nil {
+			c.Media = j.media
+		}
 	}
 	return c
 }
@@ -101,7 +111,7 @@ func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	for _, j := range s.runs {
 		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
 			seen[strings.ToLower(j.conversation)] = true
-			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Updated: j.started, Running: true})
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Work: j.work, Updated: j.started, Running: true})
 		}
 	}
 	return out
@@ -366,10 +376,17 @@ type ConversationChange struct {
 	// Thinking sets how much its text models think (Labels.Thinking), ""
 	// the host's choice; a run going keeps its own.
 	Thinking *string `json:"thinking,omitempty"`
+	// Media sets the models of its generations by kind (Labels.Media):
+	// a kind with "" goes back to the host's choice, a kind left out stays;
+	// a run going keeps its own.
+	Media map[string]string `json:"media,omitempty"`
+	// Work sets what the person works on in it (Labels.Work), "" anything;
+	// a run going keeps its own.
+	Work *string `json:"work,omitempty"`
 }
 
-// ChangeConversation changes a conversation's title, pin, project, mode or
-// model.
+// ChangeConversation changes a conversation's title, pin, project, mode,
+// model, thinking, media or work.
 func (s *Server) ChangeConversation(ctx context.Context, id string, c ConversationChange) error {
 	if err := agent.ValidateSessionID(id); err != nil {
 		return err
@@ -401,7 +418,7 @@ func (s *Server) ChangeConversation(ctx context.Context, id string, c Conversati
 func (c ConversationChange) check() error {
 	switch {
 	case c.empty():
-		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode, model or thinking")
+		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode, model, thinking, media or work")
 	case c.badChoice() != "":
 		return fail(ErrInput, c.badChoice())
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
@@ -421,12 +438,39 @@ func (c ConversationChange) badChoice() string {
 	case c.Thinking != nil && !agent.LabelThinking(*c.Thinking):
 		return "bad thinking: auto, low, medium, high, extra, max or none"
 	}
+	return c.badWork()
+}
+
+// badWork says what is wrong with c's media or work, "" for nothing.
+func (c ConversationChange) badWork() string {
+	switch {
+	case !agent.LabelMedia(withoutCleared(c.Media)):
+		return "bad media: image, video or audio, each provider:model or none"
+	case c.Work != nil && !agent.LabelWork(*c.Work):
+		return "bad work: image, illustration, video, animation, document, dashboard or none"
+	}
 	return ""
 }
 
 // empty: c changes nothing.
 func (c ConversationChange) empty() bool {
-	return c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil
+	return c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil &&
+		len(c.Media) == 0 && c.Work == nil
+}
+
+// withoutCleared is media without the kinds set back to the host's choice
+// (""), which are checked as kinds alone.
+func withoutCleared(media map[string]string) map[string]string {
+	out := map[string]string{}
+	for kind, model := range media {
+		switch {
+		case model != "":
+			out[kind] = model
+		case !slices.Contains(agent.MediaKinds, kind):
+			out[kind] = "-" // a kind that is none: bad
+		}
+	}
+	return out
 }
 
 // apply makes the change on l.
@@ -448,6 +492,28 @@ func (c ConversationChange) apply(l *agent.Labels) {
 	}
 	if c.Thinking != nil {
 		l.Thinking = *c.Thinking
+	}
+	if c.Work != nil {
+		l.Work = *c.Work
+	}
+	applyMedia(l, c.Media)
+}
+
+// applyMedia sets l's media from a change: "" takes a kind back to the
+// host's choice.
+func applyMedia(l *agent.Labels, media map[string]string) {
+	for kind, model := range media {
+		if model == "" {
+			delete(l.Media, kind)
+			continue
+		}
+		if l.Media == nil {
+			l.Media = map[string]string{}
+		}
+		l.Media[kind] = model
+	}
+	if len(l.Media) == 0 {
+		l.Media = nil
 	}
 }
 
@@ -535,6 +601,7 @@ func runLabels(l *agent.Labels, fresh bool, title string, j *job) {
 		// labels a conversation of the same id left are not its; its mode
 		// is the one asked with its first message, else the host's
 		l.Allowed, l.Mode, l.Model, l.Thinking = nil, j.mode, j.askedModel, j.askedThinking
+		l.Media, l.Work = maps.Clone(j.askedMedia), j.askedWork
 	}
 }
 
@@ -613,6 +680,17 @@ func (s *Server) modelOf(ctx context.Context, conversation, asked string) (strin
 	}
 	l, err := ls.Labels(ctx, conversation)
 	return l.Model, err
+}
+
+// mediaOf are the models of a run's generations: those asked, else its
+// conversation's (none for a store without labels).
+func (s *Server) mediaOf(ctx context.Context, conversation string, asked map[string]string) (map[string]string, error) {
+	ls, ok := s.cfg.Store.(agent.LabelStore)
+	if len(asked) > 0 || conversation == "" || !ok {
+		return asked, nil
+	}
+	l, err := ls.Labels(ctx, conversation)
+	return l.Media, err
 }
 
 // firstTitle is a new conversation's title from its first message.

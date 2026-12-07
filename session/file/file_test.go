@@ -602,3 +602,32 @@ func TestOldTitleMoves(t *testing.T) {
 		t.Fatalf("nil change func: %v", err)
 	}
 }
+
+// A conversation's media and work are on disk, listed.
+func TestLabelsMediaOutliveTheStore(t *testing.T) {
+	ts, dir := titled(t)
+	label(t, ts, func(l *agent.Labels) { l.Media, l.Work = map[string]string{"image": "google:nano"}, "animation" })
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := again.List(context.Background())
+	if len(list) != 1 || list[0].Media["image"] != "google:nano" || list[0].Work != "animation" {
+		t.Fatalf("they did not outlive the store: %+v", list)
+	}
+}
+
+// Media and work written by hand that are not cost only themselves.
+func TestLabelsBadMediaCostOnlyThemselves(t *testing.T) {
+	_, dir := titled(t)
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.labels"), []byte(`{"title":"x","model":"a:b","media":{"music":"x:y"},"work":"novel"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := again.(agent.LabelStore).Labels(context.Background(), "a"); l.Media != nil || l.Work != "" || l.Title != "x" || l.Model != "a:b" {
+		t.Fatalf("bad media or work written by hand were taken, or cost the rest: %+v", l)
+	}
+}

@@ -199,3 +199,23 @@ func TestLabelsModel(t *testing.T) {
 		t.Fatal("a model is a label")
 	}
 }
+
+// A session's media are image, video or audio, each provider:model; its
+// work one of WorkKinds; each, or the thinking alone, is a label.
+func TestLabelsMediaAndWork(t *testing.T) {
+	for _, l := range []Labels{{}, {Media: map[string]string{"image": "google:nano", "video": "google:veo", "audio": "elevenlabs:v3"}}, {Work: "animation"}} {
+		if l.Check() != nil {
+			t.Errorf("refused %+v", l)
+		}
+	}
+	for _, l := range []Labels{{Media: map[string]string{"music": "a:b"}}, {Media: map[string]string{"image": ""}}, {Media: map[string]string{"image": "Bad"}}, {Work: "novel"}, {Work: "chat"}} {
+		if l.Check() == nil {
+			t.Errorf("accepted %+v", l)
+		}
+	}
+	for _, l := range []Labels{{Thinking: "high"}, {Media: map[string]string{"image": "a:b"}}, {Work: "video"}} {
+		if l.IsZero() {
+			t.Errorf("%+v is no label", l)
+		}
+	}
+}

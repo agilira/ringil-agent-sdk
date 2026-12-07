@@ -1,3 +1,4 @@
+import type { Media } from "./MediaMenus";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
 import {
   NoticeLine,
@@ -160,7 +161,6 @@ export function Chat({
   profiles,
   onCreated,
   onRefresh,
-  onModel,
   onSetUpVoice,
   onLimits,
   onArtifacts,
@@ -170,6 +170,8 @@ export function Chat({
   modeOf,
   modelOf,
   thinkingOf,
+  media,
+  work,
   title,
 }: {
   conversation: string;
@@ -177,8 +179,10 @@ export function Chat({
   profiles: Profile[];
   onCreated: (id: string, message: Message, run: Run) => void;
   onRefresh: () => void;
-  // onModel: the model the chat shows, "provider:model", as it changes
-  onModel?: (model: string) => void;
+  // media and work: the chat's choices at the top bar's right, sent with
+  // each message as its model is (a new chat keeps them)
+  media: Media;
+  work: string;
   // onSetUpVoice opens the voice's settings, for the mic and voice mode
   // when no voice is set up.
   onSetUpVoice: () => void;
@@ -445,6 +449,15 @@ export function Chat({
             { call: e.call!, worker: e.worker },
           ]);
         }
+        // a file written or edited may be an artifact open beside: its
+        // view reads it again (the agent's fix shows as it lands, 07/12)
+        if (
+          e.kind === "tool_end" &&
+          (e.call?.name === "write_file" || e.call?.name === "edit_file") &&
+          !e.output?.is_error &&
+          snapshot.conversation
+        )
+          loadArtifacts(snapshot.conversation).catch(() => {});
         if (e.kind === "tool_end" && e.call) {
           setActivity((a) =>
             a.map((x) =>
@@ -686,12 +699,11 @@ export function Chat({
   // the agent's list (another agent chosen, the model taken off the
   // list) is the list's first there: so it is here.
   const answering = models.includes(model) ? model : "";
-  // the model shown, told to the page (its globe says who searches for it)
-  // the agent's own start (agent's model), else the list's first
+  // the model shown: the agent's own start (agent's model), else the
+  // list's first
   const start = profiles.find((p) => p.name === profile)?.model ?? "";
   const chatModel =
     answering || (models.includes(start) ? start : models[0]) || "";
-  useEffect(() => onModel?.(chatModel), [chatModel, onModel]);
   // chooseAgent moves the chat to an agent, and to the model it starts
   // with when it has one: an agent is tied to its model for a reason
   // (04/12); one without keeps the model chosen, where it has it. Both go
@@ -803,6 +815,9 @@ export function Chat({
         ...(answering ? { model: answering } : {}),
         // the level chosen, as the model
         ...(thinking ? { thinking } : {}),
+        // the generations' models and the work chosen, as the model
+        ...(Object.keys(media).length ? { media } : {}),
+        ...(work ? { work } : {}),
         // The project is a new conversation's: one going on keeps its own
         // (a stale one would move it, or be refused).
         ...(project && !conversation ? { project } : {}),
@@ -892,6 +907,8 @@ export function Chat({
         again: user.index,
         ...(answering ? { model: answering } : {}),
         ...(thinking ? { thinking } : {}),
+        ...(Object.keys(media).length ? { media } : {}),
+        ...(work ? { work } : {}),
       });
       // shown at once as it was, its images read from the first one
       const from = `/v1/conversations/${enc(conversation)}/messages/${user.index}/attachments/`;

@@ -48,17 +48,20 @@ func imageCLI(t *testing.T) *harness {
 	return h
 }
 
-// A model that fails is paid all the same and the next one is asked; the
-// images made are saved, never over a file, and both costs counted.
-func TestImagesFallBackAndCount(t *testing.T) {
+// A model that fails is paid all the same, and no other is asked in its
+// place: their prices differ (07/12). The images made are saved, never
+// over a file, and their cost counted.
+func TestImagesNoFallBackAndCount(t *testing.T) {
 	h := imageCLI(t)
 	failed := &fakeMaker{res: &agent.ImageResult{Usage: agent.Usage{Cost: 0.01}}, err: errors.New(agent.ErrProviderResponse, "no")}
+	if _, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}); err == nil || !strings.Contains(err.Error(), "google:a") {
+		t.Fatalf("made: %v", err)
+	}
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}}, Usage: agent.Usage{Cost: 0.02}}}
-	models := []imageModel{{ref: modelRef{"google", "a"}, maker: failed}, {ref: modelRef{"google", "b"}, maker: made}}
 	if err := os.WriteFile(filepath.Join(h.dir, "cover.png"), []byte("theirs"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.c.makeImages(context.Background(), models, imageIn{Prompt: "a plate", Path: "cover.png"})
+	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "b"}, maker: made}, imageIn{Prompt: "a plate", Path: "cover.png"})
 	if err != nil || !strings.Contains(out, "cover-2.png") {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -66,19 +69,40 @@ func TestImagesFallBackAndCount(t *testing.T) {
 		t.Error("a file was written over")
 	}
 	if got := h.c.ledger().Spent().Total; math.Abs(got-0.03) > 1e-9 {
-		t.Errorf("spent %v, want both attempts", got)
+		t.Errorf("spent %v, want both", got)
 	}
 }
 
-// A model refusing is not retried on the next; a path that is not an
-// image's, or too many images to start from, are refused before any call.
-func TestImagesRefusedNotRetried(t *testing.T) {
+// The chat's image model is the one chosen for it, else the first; one
+// chosen that is not here is said, never replaced by another.
+func TestImagesPickModel(t *testing.T) {
+	here := []imageModel{{ref: modelRef{"google", "nano"}}, {ref: modelRef{"google", "pro"}}}
+	for _, c := range []struct {
+		here         []imageModel
+		chosen, want string
+		ok, refused  bool
+	}{
+		{here, "", "nano", true, false},          // the first
+		{here, "google:pro", "pro", true, false}, // the chosen
+		{here, "google:veo", "", true, true},     // chosen, not here: said
+		{nil, "", "", false, false},              // none makes images
+	} {
+		m, ok, err := pickModel(c.here, c.chosen, "image")
+		said := err != nil && strings.Contains(err.Error(), c.chosen) && strings.Contains(err.Error(), "No other model")
+		if m.ref.model != c.want || ok != c.ok || (err != nil) != c.refused || (c.refused && !said) {
+			t.Errorf("%q: %+v %v %v", c.chosen, m, ok, err)
+		}
+	}
+}
+
+// A model refusing says why; a path that is not an image's, or too many
+// images to start from, are refused before any call.
+func TestImagesRefused(t *testing.T) {
 	h := imageCLI(t)
 	refusing := &fakeMaker{res: &agent.ImageResult{Text: "I cannot."}, err: errors.New(agent.ErrMedia, "the model made no image. I cannot.")}
-	next := &fakeMaker{}
-	models := []imageModel{{ref: modelRef{"google", "a"}, maker: refusing}, {ref: modelRef{"google", "b"}, maker: next}}
-	if _, err := h.c.makeImages(context.Background(), models, imageIn{Prompt: "x", Path: "a.png"}); err == nil || !strings.Contains(err.Error(), "I cannot") || next.calls != 0 {
-		t.Fatalf("%v, next called %d", err, next.calls)
+	model := imageModel{ref: modelRef{"google", "a"}, maker: refusing}
+	if _, err := h.c.makeImages(context.Background(), model, imageIn{Prompt: "x", Path: "a.png"}); err == nil || !strings.Contains(err.Error(), "I cannot") {
+		t.Fatalf("%v", err)
 	}
 	for _, in := range []imageIn{
 		{Prompt: "x", Path: "a.txt"},
@@ -86,7 +110,7 @@ func TestImagesRefusedNotRetried(t *testing.T) {
 		{Prompt: "x", Path: ".env.png"},
 		{Prompt: "x", Path: "a.png", From: make([]string, 9)},
 	} {
-		if _, err := h.c.makeImages(context.Background(), models, in); err == nil {
+		if _, err := h.c.makeImages(context.Background(), model, in); err == nil {
 			t.Errorf("%+v made", in)
 		}
 	}
@@ -100,7 +124,7 @@ func TestImagesRefusedNotRetried(t *testing.T) {
 func TestImagesSavedInPart(t *testing.T) {
 	h := imageCLI(t)
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}, {Type: agent.PartImage, MIME: "image/png"}}}}
-	out, err := h.c.makeImages(context.Background(), []imageModel{{ref: modelRef{"google", "a"}, maker: made}}, imageIn{Prompt: "x", Path: "a.png"})
+	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: made}, imageIn{Prompt: "x", Path: "a.png"})
 	if err != nil || !strings.Contains(out, "Made 1 of 2") || !strings.Contains(out, "(") || !strings.Contains(out, "others were not saved") {
 		t.Fatalf("%q %v", out, err)
 	}

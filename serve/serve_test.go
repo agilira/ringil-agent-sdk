@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -604,7 +605,7 @@ func TestConversationsListsTheStore(t *testing.T) {
 		t.Fatal(err)
 	}
 	ids, err := a.srv.Conversations(context.Background())
-	if err != nil || len(ids) != 1 || ids[0] != (ConversationInfo{ID: "telegram-5", Title: "hi", Profile: "default", Updated: ids[0].Updated, Size: ids[0].Size}) {
+	if err != nil || len(ids) != 1 || !reflect.DeepEqual(ids[0], ConversationInfo{ID: "telegram-5", Title: "hi", Profile: "default", Updated: ids[0].Updated, Size: ids[0].Size}) {
 		t.Fatalf("%v %v", ids, err)
 	}
 	noneListsEmpty(t)
