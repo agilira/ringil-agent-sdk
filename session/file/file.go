@@ -283,7 +283,7 @@ func sessionEntry(root *os.Root, e os.DirEntry) (agent.SessionInfo, bool) {
 		return agent.SessionInfo{}, false // removed while listing
 	}
 	l := readLabels(root, id)
-	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media, Work: l.Work}, true
+	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media}, true
 }
 
 // Delete removes a session that nobody has open.
@@ -424,7 +424,7 @@ func (s *session) Close() error {
 }
 
 // cleanLabels is l as read from a file that could have been written by
-// hand: a bad mode, model, thinking, media or work costs only itself; then the rules
+// hand: a bad mode, model, thinking or media costs only itself; then the rules
 // (the person is asked again), then the rest.
 func cleanLabels(l agent.Labels) agent.Labels {
 	l.Title = agent.CleanTitle(l.Title)
@@ -439,9 +439,6 @@ func cleanLabels(l agent.Labels) agent.Labels {
 	}
 	if !agent.LabelMedia(l.Media) {
 		l.Media = nil
-	}
-	if !agent.LabelWork(l.Work) {
-		l.Work = ""
 	}
 	if l.Check() != nil {
 		l.Allowed = nil

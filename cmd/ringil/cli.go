@@ -228,8 +228,8 @@ type cli struct {
 	// its chat's generations, by kind (serve.MediaOf): never another in
 	// one's place.
 	chosenMedia map[string]string
-	// chosenWork, in a run of serve, is what the person works on in its
-	// chat (serve.WorkOf); "" anything.
+	// chosenWork, in a run of serve, is what its message asks to make
+	// (serve.WorkOf); "" anything.
 	chosenWork string
 	// remote are the MCP and remote agents' tools, connected once when
 	// shared (under serve) for every run.

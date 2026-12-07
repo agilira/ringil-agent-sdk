@@ -137,7 +137,7 @@ func MediaOf(ctx context.Context) map[string]string {
 	return nil
 }
 
-// WorkOf is what the person works on in a run (Request.Work), from the
+// WorkOf is what a run's message asks to make (Request.Work), from the
 // context its profile's New gets; "" anything.
 func WorkOf(ctx context.Context) string {
 	if j, ok := ctx.Value(jobKey{}).(*job); ok {
@@ -176,7 +176,7 @@ type job struct {
 	askedModel                string            // the model the request asked, kept by a new conversation
 	thinking, askedThinking   string            // the same for the thinking level
 	media, askedMedia         map[string]string // the same for the generations' models
-	work, askedWork           string            // the same for what the person works on
+	work                      string            // what the run's message asks to make
 	title                     string            // first message's title while opening
 	srv                       *Server
 

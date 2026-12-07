@@ -874,7 +874,7 @@ export function AnsweredBy({ by, listed }: { by: By; listed?: Provider }) {
   const logo = listed ? (listed.native ? listed.name : undefined) : by.provider;
   return (
     <span className="answered-by">
-      <ProviderLogo name={logo} size={14} />
+      <ProviderLogo name={logo} model={by.model} size={14} />
       <span>{by.model}</span>
     </span>
   );

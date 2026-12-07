@@ -171,7 +171,13 @@ export function AgentForm({
     return {
       value: m,
       title: named || bare,
-      icon: <ProviderLogo name={p?.native ? p.name : undefined} size={16} />,
+      icon: (
+        <ProviderLogo
+          name={p?.native ? p.name : undefined}
+          model={m}
+          size={16}
+        />
+      ),
     };
   });
   const current =

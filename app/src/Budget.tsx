@@ -172,6 +172,7 @@ function PriceRow({
         <span className="folder-name">
           <ProviderLogo
             name={native?.native ? native.name : undefined}
+            model={named.model}
             size={16}
           />
           <span className="price-model">{named.title || named.model}</span>

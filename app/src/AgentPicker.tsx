@@ -488,7 +488,13 @@ export function ModelPicker({
     return {
       value: m,
       title: titleOf(m),
-      icon: <ProviderLogo name={p?.native ? p.name : undefined} size={16} />,
+      icon: (
+        <ProviderLogo
+          name={p?.native ? p.name : undefined}
+          model={m}
+          size={16}
+        />
+      ),
     };
   });
   // the level in force, the agent's unless the chat chose one; said and

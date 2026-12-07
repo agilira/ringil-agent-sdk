@@ -1,9 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, enc, message, response, settingsSaved } from "./api";
 import type { Conversation, Profile, Project, Message, Run } from "./types";
 import { I18n, translate, type Language, type Key } from "./i18n";
@@ -529,16 +524,14 @@ export function App() {
   // server keeps them; a new chat's start from the lists' first (Veo
   // chosen for one project does not cost the next, 07/12).
   const [media, setMedia] = useState<Media>({});
-  const [work, setWork] = useState("");
   const openMedia = JSON.stringify(open?.media ?? {});
   useEffect(() => {
     if (conversation && !open) return; // its line not read yet: as it was
     setMedia(JSON.parse(openMedia) as Media);
-    setWork(open?.work ?? "");
   }, [conversation, open, openMedia]);
   // choose keeps a choice with the chat going on; a new chat's goes with
   // its first message
-  function choose(change: { media?: Media; work?: string }, undo: () => void) {
+  function choose(change: { media?: Media }, undo: () => void) {
     if (!conversation) return;
     api(`/v1/conversations/${enc(conversation)}`, "PATCH", change)
       .then(refresh)
@@ -552,11 +545,9 @@ export function App() {
     setMedia({ ...media, [kind]: ref });
     choose({ media: { [kind]: ref } }, () => setMedia(before));
   }
-  function chooseWork(next: string) {
-    const before = work;
-    setWork(next);
-    choose({ work: next }, () => setWork(before));
-  }
+  // voiceMode: the hamburger's Text or Voice, the app's (never kept: an
+  // app opened listening would surprise)
+  const [voiceMode, setVoiceMode] = useState(false);
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -611,6 +602,19 @@ export function App() {
                     : undefined
                 }
                 choices={[
+                  {
+                    name: t("inputMode"),
+                    shown: t(voiceMode ? "voiceMode" : "textMode"),
+                    value: voiceMode ? "voice" : "text",
+                    choices: [
+                      { value: "text", title: t("textMode") },
+                      { value: "voice", title: t("voiceMode") },
+                    ],
+                    onChange: (v) => {
+                      setVoiceMode(v === "voice");
+                      go("newChat"); // voice is the chat's: there it listens
+                    },
+                  },
                   {
                     name: t("theme"),
                     shown: t(theme as Key),
@@ -729,13 +733,7 @@ export function App() {
                   </button>
                 )}
                 {screen === "newChat" && (
-                  <MediaMenus
-                    media={media}
-                    onMedia={chooseMedia}
-                    work={work}
-                    onWork={chooseWork}
-                    creator={mode === "creator"}
-                  />
+                  <MediaMenus media={media} onMedia={chooseMedia} />
                 )}
                 <Bell
                   onFolders={() => {
@@ -829,9 +827,8 @@ export function App() {
                   }}
                   onRefresh={refresh}
                   media={media}
-                  // what the person works on is the creative mode's: the
-                  // chat mode says none (audit 07/12)
-                  work={mode === "creator" ? work : ""}
+                  voiceMode={voiceMode}
+                  onVoiceMode={setVoiceMode}
                   onArtifacts={() => go("artifacts")}
                   onSetUpVoice={() => {
                     setBack(screen);

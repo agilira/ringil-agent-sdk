@@ -12,6 +12,9 @@ export function useVoice(
 ) {
   const { t } = useI18n();
   const [audio, setAudio] = useState({ transcribe: false, speech: false });
+  // loaded: the server said what voice there is (or could not): before,
+  // none is not known yet
+  const [loaded, setLoaded] = useState(false);
   const [recording, setRecording] = useState(false);
   const [on, setOn] = useState(false);
   // reading is the text being read aloud, by its key: waiting for the
@@ -41,7 +44,8 @@ export function useVoice(
   useEffect(() => {
     api<typeof audio>("/v1/audio")
       .then(setAudio)
-      .catch((e) => onError(message(e)));
+      .catch((e) => onError(message(e)))
+      .finally(() => setLoaded(true));
     return () => {
       media.current?.getTracks().forEach((x) => x.stop());
       conversing.current = false;
@@ -149,6 +153,7 @@ export function useVoice(
   }
   return {
     audio,
+    loaded,
     recording,
     on,
     reading,

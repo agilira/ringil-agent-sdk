@@ -476,8 +476,8 @@ func (s *Server) runInput(ctx context.Context, in startIn) (msg agent.Message, d
 		return s.input(in)
 	}
 	switch {
-	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links) > 0:
-		return agent.Message{}, nil, fail(ErrInput, "again sends the last message as it was: no input with it")
+	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links) > 0 || in.Work != "":
+		return agent.Message{}, nil, fail(ErrInput, "again sends the last message as it was (what it asked to make too): no input with it")
 	case *in.Again < 0:
 		return agent.Message{}, nil, fail(ErrInput, "again is the index of the last message, from 0")
 	}

@@ -138,3 +138,90 @@ func TestShortTitle(t *testing.T) {
 		}
 	}
 }
+
+// A title that could not be written (a model down at the first message)
+// is asked again at the next message, from the first message's words,
+// until one is; then never again.
+func TestAFailedTitleIsTriedAgain(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	a := titledAPI(t, func(_ context.Context, ask TitleAsk) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, ask.Text)
+		if len(asked) == 1 {
+			return "", errors.New("down")
+		}
+		return "Trip plan", nil
+	}, fake.Reply("ok"), fake.Reply("ok"), fake.Reply("ok"))
+	a.ran("chat-1", "Plan the trip to Oslo")
+	a.ran("chat-1", "and the hotels")
+	if got := a.titleOf("chat-1"); got != "Trip plan" {
+		t.Fatalf("title %q", got)
+	}
+	a.ran("chat-1", "thanks")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != 2 || asked[1] != "Plan the trip to Oslo" {
+		t.Fatalf("asked %q", asked)
+	}
+}
+
+// A conversation the person renamed before titles were marked as
+// written keeps its name; a title is asked at the first messages only,
+// and from the next message when the first had no words.
+func TestUntitledKeepsANameAndStops(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	a := titledAPI(t, func(_ context.Context, ask TitleAsk) (string, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		asked = append(asked, ask.Text)
+		return "", errors.New("down")
+	}, fake.Reply("ok"), fake.Reply("ok"), fake.Reply("ok"), fake.Reply("ok"), fake.Reply("ok"))
+	for _, m := range []string{"Plan the trip", "two", "three", "four"} {
+		a.ran("chat-1", m)
+	}
+	ls := a.srv.cfg.Store.(agent.LabelStore)
+	if err := ls.Label(context.Background(), "chat-1", func(l *agent.Labels) { l.Title, l.Titled = "Mine", false }); err != nil {
+		t.Fatal(err)
+	}
+	a.ran("chat-1", "five")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(asked) != titleTries {
+		t.Fatalf("asked %d times: %q", len(asked), asked)
+	}
+	if got := a.titleOf("chat-1"); got != "Mine" {
+		t.Fatalf("title %q", got)
+	}
+}
+
+// A conversation that starts with an image (no words) is titled when the
+// first message with words arrives.
+func TestAnImageFirstConversationIsTitledOnWords(t *testing.T) {
+	var asked []string
+	a := titledAPI(t, func(_ context.Context, ask TitleAsk) (string, error) {
+		asked = append(asked, ask.Text)
+		return "Poster design", nil
+	}, fake.Reply("ok"), fake.Reply("ok"))
+	snap, err := a.srv.StartFrom(Request{
+		Profile:      "default",
+		Conversation: "chat-1",
+		Input:        agent.Message{Role: agent.RoleUser, Parts: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: []byte("\x89PNG\r\n\x1a\n")}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.until(snap.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
+	if got := a.titleOf("chat-1"); got != "Image" {
+		t.Fatalf("after image only: %q", got)
+	}
+	a.ran("chat-1", "Make a poster from this")
+	if got := a.titleOf("chat-1"); got != "Poster design" {
+		t.Fatalf("after words: %q", got)
+	}
+	if len(asked) != 1 || asked[0] != "Make a poster from this" {
+		t.Fatalf("asked %q", asked)
+	}
+}

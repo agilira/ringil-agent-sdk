@@ -59,6 +59,57 @@ func (s *Server) nameConversation(j *job, input agent.Message) func() {
 	}
 }
 
+// titleTries bounds the runs that ask for a title: a model that never
+// gives one is not paid at every message.
+const titleTries = 3
+
+// untitled says whether a run's conversation has no title written yet (a
+// new one; one whose title could not be written, a model down at its
+// first message, 07/12: tried again at its next messages, titleTries in
+// all), and the message it is named from: its first with words, else
+// this one. A conversation whose title is not its first message's words
+// has one already (written by the person before Labels.Titled was kept).
+func (s *Server) untitled(ctx context.Context, conversation string, history []agent.Message, input agent.Message) (agent.Message, bool) {
+	if len(history) == 0 {
+		return input, true
+	}
+	ls, ok := s.cfg.Store.(agent.LabelStore)
+	if !ok {
+		return agent.Message{}, false
+	}
+	l, err := ls.Labels(ctx, conversation)
+	if err != nil || l.Titled {
+		return agent.Message{}, false
+	}
+	first, from, asked := firstWords(history, input)
+	if asked >= titleTries || strings.TrimSpace(from.Text()) == "" || (l.Title != "" && l.Title != agent.CleanTitle(firstTitle(first))) {
+		return agent.Message{}, false
+	}
+	return from, true
+}
+
+// firstWords is the conversation's first user message and first user
+// message with words, else input; asked counts its user messages so far
+// (each asked for a title).
+func firstWords(history []agent.Message, input agent.Message) (first, from agent.Message, asked int) {
+	for _, m := range history {
+		if m.Role != agent.RoleUser {
+			continue
+		}
+		if asked == 0 {
+			first = m
+		}
+		asked++
+		if strings.TrimSpace(from.Text()) == "" && strings.TrimSpace(m.Text()) != "" {
+			from = m
+		}
+	}
+	if strings.TrimSpace(from.Text()) == "" {
+		from = input
+	}
+	return first, from, asked
+}
+
 // writeTitle asks the host for ask's title and keeps it, unless a
 // title was written meanwhile.
 func (s *Server) writeTitle(ls agent.LabelStore, ask TitleAsk) {

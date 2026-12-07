@@ -127,7 +127,11 @@ export function Agents({
             aria-describedby={p.description ? `agent-${p.name}` : undefined}
           >
             {startOf(p) ? (
-              <ProviderLogo name={logoOf(startOf(p), providers)} size={20} />
+              <ProviderLogo
+                name={logoOf(startOf(p), providers)}
+                model={startOf(p)}
+                size={20}
+              />
             ) : (
               <BotIcon />
             )}

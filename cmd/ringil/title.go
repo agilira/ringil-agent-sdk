@@ -8,7 +8,9 @@ package main
 import (
 	"cmp"
 	"context"
+	"strings"
 
+	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
@@ -39,18 +41,31 @@ func (c *cli) titler(ctx *orpheus.Context) func(context.Context, serve.TitleAsk)
 		}
 		p, err := c.titleModel(ctx, ask)
 		if err != nil {
+			c.titleFailed(ask, err)
 			return "", err
 		}
 		// a few words, with room for a model that reasons first: never
 		// thousands of tokens paid for 120 bytes kept
 		resp, err := p.Generate(rctx, &agent.Request{System: titleSystem, Messages: []agent.Message{agent.UserText(ask.Text)}, MaxTokens: titleTokens}, nil)
 		if err != nil {
+			c.titleFailed(ask, err)
 			return "", err
 		}
 		if l := c.ledger(); l != nil {
 			l.Observe(agent.Event{Kind: agent.EventModel, Usage: resp.Usage, Model: cmp.Or(resp.Model, p.Info().Name), Provider: resp.Provider})
 		}
+		if strings.TrimSpace(resp.Message.Text()) == "" {
+			c.titleFailed(ask, errors.New(agent.ErrProviderResponse, "no text (stop: "+string(resp.Stop)+")"))
+		}
 		return resp.Message.Text(), nil
+	}
+}
+
+// titleFailed says in the log why a chat kept its first message for a
+// title: a reason left unsaid cannot be fixed (07/12).
+func (c *cli) titleFailed(ask serve.TitleAsk, err error) {
+	if c.log != nil {
+		c.log.Warn("title", "conversation", ask.Conversation, "model", ask.Model, "error", describeHere(err))
 	}
 }
 

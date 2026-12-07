@@ -648,8 +648,8 @@ func TestConversationThinking(t *testing.T) {
 // The models of a new conversation's generations are kept with it, as its
 // model: the next runs get them (MediaOf), an empty map too, PATCH sets
 // one kind ("" gives it back to the host) and leaves the others, the list
-// says them. What it works on is each run's own (WorkOf: the chat mode
-// sends none), kept to be shown again. A kind or a work that is not one
+// says them. What a message asks to make is that run's (WorkOf) and goes
+// with the message: the history says it. A kind or a work that is not one
 // is refused.
 func TestConversationMediaAndWork(t *testing.T) {
 	store, err := file.New(t.TempDir())
@@ -665,24 +665,44 @@ func TestConversationMediaAndWork(t *testing.T) {
 	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
 	a.runBody(`{"profile":"default","conversation":"c1","media":{"image":"google:nano","video":"google:veo"},"work":"video","input":"hi"}`, http.StatusCreated)
 	a.runBody(`{"profile":"default","conversation":"c1","media":{},"input":"again"}`, http.StatusCreated)
-	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"media":{"video":"minimax:h3","image":""},"work":"animation"}`); code != http.StatusNoContent {
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"media":{"video":"minimax:h3","image":""}}`); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, out)
 	}
-	a.runBody(`{"profile":"default","conversation":"c1","input":"cheaper"}`, http.StatusCreated)
-	got := first(t, a.conversations(), "c1", false)
-	if !reflect.DeepEqual(got.Media, map[string]string{"video": "minimax:h3"}) || got.Work != "animation" {
+	a.runBody(`{"profile":"default","conversation":"c1","work":"animation","input":"cheaper"}`, http.StatusCreated)
+	if got := first(t, a.conversations(), "c1", false); !reflect.DeepEqual(got.Media, map[string]string{"video": "minimax:h3"}) {
 		t.Fatalf("listed %+v", got)
 	}
+	historyWorks(t, a, "c1", "video,,animation")
+	a.runBody(`{"profile":"default","conversation":"c1","again":4,"input":""}`, http.StatusCreated) // the last message once more, as kept
+	historyWorks(t, a, "c1", "video,,animation,animation")
+	a.runBody(`{"profile":"default","conversation":"c1","again":6,"work":"video"}`, http.StatusBadRequest) // as it was, or nothing
 	a.runBody(`{"profile":"default","conversation":"c2","input":"a new chat"}`, http.StatusCreated)
-	a.runBody(`{"profile":"default","media":{"music":"x:y"},"input":"x"}`, http.StatusBadRequest)
-	a.runBody(`{"profile":"default","media":{"image":"Bad"},"input":"x"}`, http.StatusBadRequest)
-	a.runBody(`{"profile":"default","work":"novel","input":"x"}`, http.StatusBadRequest)
-	for _, body := range []string{`{"media":{"music":""}}`, `{"media":{"image":"x\u001b"}}`, `{"work":"novel"}`} {
+	for _, body := range []string{`{"profile":"default","media":{"music":"x:y"},"input":"x"}`, `{"profile":"default","media":{"image":"Bad"},"input":"x"}`, `{"profile":"default","work":"novel","input":"x"}`} {
+		a.runBody(body, http.StatusBadRequest)
+	}
+	for _, body := range []string{`{"media":{"music":""}}`, `{"media":{"image":"x\u001b"}}`} {
 		if code, _ := a.do("PATCH", "/v1/conversations/c1", body); code != http.StatusBadRequest {
 			t.Fatalf("%s changed: %d", body, code)
 		}
 	}
-	if strings.Join(seen, ",") != "google:nano|google:veo|video,google:nano|google:veo|,|minimax:h3|,||" {
+	if strings.Join(seen, ",") != "google:nano|google:veo|video,google:nano|google:veo|,|minimax:h3|animation,|minimax:h3|animation,||" {
 		t.Fatalf("MediaOf, WorkOf %q", seen)
+	}
+}
+
+// historyWorks: the user's messages of conversation, in its history, say
+// they asked to make want (comma-separated, "" for nothing).
+func historyWorks(t *testing.T, a *api, conversation, want string) {
+	t.Helper()
+	var history struct{ Messages []HistoryMessage }
+	a.json("GET", "/v1/conversations/"+conversation+"/messages", http.StatusOK, &history)
+	var works []string
+	for _, m := range history.Messages {
+		if m.Role == agent.RoleUser {
+			works = append(works, m.Work)
+		}
+	}
+	if got := strings.Join(works, ","); got != want {
+		t.Fatalf("the history says %q", got)
 	}
 }

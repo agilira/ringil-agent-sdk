@@ -19,6 +19,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +45,40 @@ const (
 	attachedFolder = "attached:folder"
 	attachedLink   = "attached:link"
 	attachedImage  = "attached:image"
+	// askedWork is the part that says what a message asks to make
+	// (Request.Work).
+	askedWork = "asked:work"
 )
+
+// workSaid opens what an asked:work part says; the kind follows.
+const workSaid = "The user asked to make: "
+
+// withWork is input with what it asks to make said in it, a part of its
+// own: the model reads it in the history at each turn after, and the
+// history shows it (HistoryMessage.Work). input as it is for none, or
+// when it says it already (never twice).
+func withWork(input agent.Message, work string) agent.Message {
+	if work == "" || workOf(input.Parts) != "" {
+		return input
+	}
+	input.Parts = append(slices.Clone(input.Parts), agent.Part{Type: agent.PartContext, Source: askedWork, Text: workSaid + work + "."})
+	return input
+}
+
+// workOf is what a message asked to make, "" for nothing (or a part
+// that does not say one: written by another host, by hand).
+func workOf(parts []agent.Part) string {
+	for _, p := range parts {
+		if p.Type == agent.PartContext && p.Source == askedWork {
+			kind, ok := strings.CutPrefix(strings.TrimSuffix(p.Text, "."), workSaid)
+			if ok && agent.LabelWork(kind) {
+				return kind
+			}
+			return ""
+		}
+	}
+	return ""
+}
 
 // Bounds of what is sent.
 const (

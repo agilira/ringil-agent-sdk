@@ -22,6 +22,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"io/fs"
@@ -392,10 +393,10 @@ type Request struct {
 	// MediaOf); nil the conversation's choice, else the host's. Kept as
 	// Model is.
 	Media map[string]string
-	// Work is what the person works on in this run (agent.WorkKinds,
-	// WorkOf); "" anything: never the conversation's (it is said with each
-	// message, by a mode that has it). A new conversation keeps it
-	// (Labels.Work), to be shown again.
+	// Work is what the run's message asks to make (agent.WorkKinds,
+	// WorkOf); "" anything. It goes with the message, kept in the history
+	// (HistoryMessage.Work: the model finds it there, written, not
+	// guessed), never with the conversation.
 	Work  string
 	Input agent.Message
 }
@@ -405,7 +406,11 @@ type Request struct {
 // The profile's New reads them and may set the run up for them (the tools
 // a trigger was allowed, the project's context).
 func (s *Server) StartFrom(r Request) (Snapshot, error) {
-	source, profile, conversation, input := r.Source, r.Profile, r.Conversation, r.Input
+	// what the message asks to make: asked now, or said in it already (a
+	// message sent again, as kept)
+	// (workOf says only a kind there is; checkRequest checks the asked)
+	work := cmp.Or(r.Work, workOf(r.Input.Parts))
+	source, profile, conversation, input := r.Source, r.Profile, r.Conversation, withWork(r.Input, work)
 	p, ok := s.profile(profile)
 	if !ok {
 		return Snapshot{}, fail(ErrNotFound, "no such profile")
@@ -444,7 +449,7 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	if j.media, err = s.mediaOf(context.Background(), conversation, asked); err != nil {
 		return Snapshot{}, err
 	}
-	j.askedMedia, j.work, j.askedWork = asked, r.Work, r.Work
+	j.askedMedia, j.work = asked, work
 	// The run's context exists before Start returns: a Cancel right away
 	// reaches it.
 	ctx, cancel := context.WithCancel(context.WithValue(s.ctx, jobKey{}, j))
@@ -473,7 +478,7 @@ func (s *Server) checkRequest(r Request) error {
 	case !agent.LabelMedia(r.Media):
 		return fail(ErrInput, "bad media: image, video or audio, each provider:model")
 	case !agent.LabelWork(r.Work):
-		return fail(ErrInput, "bad work: image, illustration, video, animation, document, dashboard or none")
+		return fail(ErrInput, "bad work: image, video, animation, music, illustration, document, dashboard or none")
 	}
 	return s.checkConversation(r.Conversation)
 }
@@ -631,12 +636,12 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		return err
 	}
 	defer closeConv()
-	fresh := len(conv.Messages()) == 0
+	from, untitled := s.untitled(ctx, j.conversation, conv.Messages(), input)
 	if err := s.labelRun(ctx, j.conversation, j, conv, input); err != nil {
 		return err
 	}
-	if fresh {
-		defer s.nameConversation(j, input)()
+	if untitled {
+		defer s.nameConversation(j, from)()
 	}
 	j.setHistory(conv.Messages(), input)
 	return turns(ctx, j, inst, conv, input)

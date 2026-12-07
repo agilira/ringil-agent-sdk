@@ -171,6 +171,6 @@ status: ## Show status of installed tools
 	@echo -n "govulncheck: "; [ -f "$(TOOLS_DIR)/govulncheck" ] && echo "$(GREEN)✓ installed$(NC)" || echo "$(RED)✗ missing$(NC)"
 
 desktop: ## Build the desktop app (Wails, GTK4/WebKitGTK 6 on Linux) into ./ringil-desktop: the app built and inside the binary
-	cd app && npm run build
+	cd app && node scripts/notices.mjs && npm run build
 	rm -rf cmd/ringil/appdist && cp -r app/dist cmd/ringil/appdist
 	cd cmd/ringil && go build -tags desktop -o ../../ringil-desktop .

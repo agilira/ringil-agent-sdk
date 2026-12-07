@@ -35,8 +35,6 @@ export interface Conversation {
   // media are the models chosen for its generations, by kind; a kind left
   // out, the list's first
   media?: Partial<Record<"image" | "video" | "audio", string>>;
-  // work is what the person works on in it; none, anything
-  work?: string;
   updated: string;
   running?: boolean;
 }
@@ -133,6 +131,8 @@ export interface Message {
   calls?: Call[];
   result?: { call_id: string; content: string; is_error?: boolean };
   attachments?: Sent[];
+  // work: what a user's message asked to make (the +'s Create)
+  work?: string;
   // who wrote an assistant message: the model, where it runs, the
   // models left on the way
   model?: string;

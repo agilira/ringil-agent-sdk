@@ -1,4 +1,5 @@
 import type { Media } from "./MediaMenus";
+import { createOf } from "./create";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
 import {
   NoticeLine,
@@ -80,7 +81,7 @@ import {
   imageFile,
 } from "./Artifacts";
 import {
-  AttachMenu,
+  PlusMenu,
   CategoryIcon,
   dropped,
   fromPicker,
@@ -171,7 +172,8 @@ export function Chat({
   modelOf,
   thinkingOf,
   media,
-  work,
+  voiceMode,
+  onVoiceMode,
   title,
 }: {
   conversation: string;
@@ -179,10 +181,14 @@ export function Chat({
   profiles: Profile[];
   onCreated: (id: string, message: Message, run: Run) => void;
   onRefresh: () => void;
-  // media and work: the chat's choices at the top bar's right, sent with
-  // each message as its model is (a new chat keeps them)
+  // media: the chat's choices at the top bar's right, sent with each
+  // message as its model is (a new chat keeps them)
   media: Media;
-  work: string;
+  // voiceMode: the hamburger's Text or Voice (the app's): the chat
+  // listens and answers aloud while it is on; onVoiceMode turns it off
+  // (its bar's button, a voice not set up, an end of its own)
+  voiceMode: boolean;
+  onVoiceMode: (on: boolean) => void;
   // onSetUpVoice opens the voice's settings, for the mic and voice mode
   // when no voice is set up.
   onSetUpVoice: () => void;
@@ -262,6 +268,9 @@ export function Chat({
     if (conversing) void send(undefined, heard);
     else setDraft((d) => d + (d ? " " : "") + heard);
   });
+  // work: what the message being written asks to make (the +'s Create),
+  // for that message only: a chip in the field, kept with the message
+  const [work, setWork] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   // the files already on the server for the message being written
@@ -815,7 +824,8 @@ export function Chat({
         ...(answering ? { model: answering } : {}),
         // the level chosen, as the model
         ...(thinking ? { thinking } : {}),
-        // the generations' models and the work chosen, as the model
+        // the generations' models, as the model; what this message asks
+        // to make, its own
         ...(Object.keys(media).length ? { media } : {}),
         ...(work ? { work } : {}),
         // The project is a new conversation's: one going on keeps its own
@@ -828,6 +838,7 @@ export function Chat({
       const userMessage: Message = {
         role: "user",
         text: value,
+        work: work || undefined,
         // in the order the server keeps them: images and PDFs, then the
         // files and folders, then the links
         attachments: [
@@ -876,6 +887,7 @@ export function Chat({
       };
       setMessages((m) => [...m, userMessage]);
       setDraft("");
+      setWork(""); // the Create was that message's
       setFiles([]);
       kept.current = newKept();
       setLinkDraft(null);
@@ -908,7 +920,6 @@ export function Chat({
         ...(answering ? { model: answering } : {}),
         ...(thinking ? { thinking } : {}),
         ...(Object.keys(media).length ? { media } : {}),
-        ...(work ? { work } : {}),
       });
       // shown at once as it was, its images read from the first one
       const from = `/v1/conversations/${enc(conversation)}/messages/${user.index}/attachments/`;
@@ -917,6 +928,7 @@ export function Chat({
         {
           role: "user",
           text: user.text,
+          work: user.work,
           attachments: user.attachments?.map((f, i) =>
             f.type === "image" && !f.url ? { ...f, url: from + i } : f,
           ),
@@ -1031,10 +1043,14 @@ export function Chat({
   // voice set up, the mic and voice mode open its settings.
   const voiceReady = voice.audio.transcribe && voice.audio.speech;
   const plusButton = (
-    <AttachMenu
+    <PlusMenu
       onFiles={() => fileInput.current?.click()}
       onFolder={() => folderInput.current?.click()}
       onLink={() => setLinkDraft("")}
+      onCreate={(kind) => {
+        setWork(kind);
+        input.current?.focus();
+      }}
     />
   );
   const micName = t(
@@ -1056,19 +1072,32 @@ export function Chat({
       <MicIcon size={16} />
     </button>
   );
-  const voiceName = t(voiceReady ? "voice" : "voiceSetUp");
-  const voiceButton = (
-    <button
-      type="button"
-      className={"composer-icon" + (voice.on ? " on" : "")}
-      aria-label={voiceName}
-      title={voiceName}
-      aria-pressed={voiceReady ? voice.on : undefined}
-      onClick={voiceReady ? voice.toggle : onSetUpVoice}
-    >
-      <AudioLinesIcon size={16} />
-    </button>
-  );
+  // Voice mode is the hamburger's (07/12): the chat follows it, and tells
+  // it when voice mode ends here (its bar's button, an end of its own).
+  // Without a voice set up it opens its settings, and stays text.
+  // Once the voice is known (a chat opened with voice mode on does not
+  // take "not read yet" for "none", audit 07/12).
+  useEffect(() => {
+    if (!voice.loaded || voiceMode === voice.on) return;
+    if (voiceMode && !voiceReady) {
+      onVoiceMode(false);
+      onSetUpVoice();
+      return;
+    }
+    voice.toggle();
+    // only the hamburger's choice moves it: voice.on follows it
+  }, [voiceMode, voice.loaded]);
+  // voice mode ended here (its bar's button goes through the hamburger's
+  // choice; an end of its own): only on its going off, never at a mount
+  // where it is not on yet
+  const wasOn = useRef(false);
+  useEffect(() => {
+    if (wasOn.current && !voice.on && voiceMode) onVoiceMode(false);
+    wasOn.current = voice.on;
+  }, [voice.on]);
+  useEffect(() => {
+    if (voice.on) setAnnounce(t("voiceListening"));
+  }, [voice.on]);
   const written = !!draft.trim() || files.length > 0 || cites.length > 0;
   // the dock's subagents, while the run goes
   const workers = active ? shownTasks(tasks) : [];
@@ -1082,8 +1111,8 @@ export function Chat({
       setError(message(e));
     });
   }
-  // sendSlot: stop while a run goes; else send, an arrow up, in the blue;
-  // on the home with nothing written it is voice mode, as everywhere.
+  // sendSlot: stop while a run goes; with nothing written the microphone
+  // (dictation, 07/12); else send, an arrow up, in the blue.
   const sendSlot = active ? (
     <button
       type="button"
@@ -1098,8 +1127,8 @@ export function Chat({
     >
       <StopIcon size={16} />
     </button>
-  ) : home && !written && !sending ? (
-    voiceButton
+  ) : !written && !sending ? (
+    micButton
   ) : (
     <button
       className="round"
@@ -1245,15 +1274,28 @@ export function Chat({
                             : undefined
                         }
                         files={
-                          turn.user.attachments?.length ? (
-                            <SentFiles
-                              files={turn.user.attachments}
-                              from={
-                                conversation && turn.user.index !== undefined
-                                  ? `/v1/conversations/${enc(conversation)}/messages/${turn.user.index}/attachments/`
-                                  : ""
-                              }
-                            />
+                          turn.user.attachments?.length || turn.user.work ? (
+                            <>
+                              {createOf(turn.user.work) && (
+                                <span className="chip create-chip sent">
+                                  {createOf(turn.user.work)!.icon(14)}
+                                  <span className="chip-name">
+                                    {t(createOf(turn.user.work)!.label)}
+                                  </span>
+                                </span>
+                              )}
+                              {!!turn.user.attachments?.length && (
+                                <SentFiles
+                                  files={turn.user.attachments}
+                                  from={
+                                    conversation &&
+                                    turn.user.index !== undefined
+                                      ? `/v1/conversations/${enc(conversation)}/messages/${turn.user.index}/attachments/`
+                                      : ""
+                                  }
+                                />
+                              )}
+                            </>
                           ) : undefined
                         }
                       />
@@ -1508,8 +1550,26 @@ export function Chat({
                 </button>
               </div>
             )}
-            {(files.length > 0 || cites.length > 0) && (
+            {(files.length > 0 || cites.length > 0 || !!work) && (
               <div className="attachments">
+                {createOf(work) && (
+                  <span className="chip create-chip">
+                    {createOf(work)!.icon(14)}
+                    <span className="chip-name">
+                      {t(createOf(work)!.label)}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`${t("remove")} ${t(createOf(work)!.label)}`}
+                      onClick={() => {
+                        setWork("");
+                        input.current?.focus();
+                      }}
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </span>
+                )}
                 {cites.map((c, i) => (
                   <span className="chip cite" key={"cite" + i}>
                     <CodeIcon size={14} />
@@ -1542,7 +1602,21 @@ export function Chat({
                 ))}
               </div>
             )}
+            {voice.on && (
+              <div className="voice-bar">
+                <AudioLinesIcon size={16} />
+                <span>{t("voiceListening")}</span>
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => onVoiceMode(false)}
+                >
+                  {t("backToText")}
+                </button>
+              </div>
+            )}
             <div className="composer-row">
+              {plusButton}
               <textarea
                 ref={input}
                 aria-label={t("input")}
@@ -1561,34 +1635,24 @@ export function Chat({
                   }
                 }}
               />
-              {!home && sendSlot}
+              {sendSlot}
             </div>
-            {home && (
-              <div className="composer-actions">
-                {plusButton}
-                <div className="spacer" />
-                {micButton}
-                {sendSlot}
-              </div>
-            )}
           </form>
-          {/* Under the box: in a chat the attachment, dictation and voice
-              at the left and the notice; the choices at the right. */}
+          {/* Under the box: in a chat, that answers may be wrong, at the
+              left (not on the home: 07/12); the agent's choices at the
+              right. */}
           <div className="composer-under">
-            {!home && (
-              <span className="under-tools">
-                {plusButton}
-                {micButton}
-                {voiceButton}
-              </span>
-            )}
+            {!home && <span className="ai-note">{t("aiNote")}</span>}
             <span className="under-choices">
-              <AgentPicker
-                profiles={profiles}
-                value={profile}
-                disabled={active}
-                onChange={chooseAgent}
-              />
+              {profiles.length > 1 && (
+                // one agent: nothing to choose
+                <AgentPicker
+                  profiles={profiles}
+                  value={profile}
+                  disabled={active}
+                  onChange={chooseAgent}
+                />
+              )}
               <ModelPicker
                 models={models}
                 providers={providerList}

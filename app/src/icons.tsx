@@ -2,6 +2,8 @@
 // Paths follow Lucide (ISC licence), drawn inline so nothing is fetched.
 import { useId, type ReactNode } from "react";
 import { logos } from "./logos";
+import { modelLogos } from "./modelLogos";
+import { modelFamily } from "./modelFamily";
 
 function Svg({ size = 18, children }: { size?: number; children: ReactNode }) {
   return (
@@ -661,13 +663,17 @@ export const KeyOffIcon = (p: P) => (
   </Svg>
 );
 
-// ProviderLogo is a provider's logo: a known provider's own (logos.ts),
-// any other a plain server (lucide server).
+// ProviderLogo is a model's logo, its family's own (modelLogos.ts: Nano
+// Banana's banana, not Google's G), else its provider's (logos.ts); any
+// other a plain server (lucide server).
 export function ProviderLogo({
   name,
+  model,
   size = 18,
 }: {
   name?: string;
+  // model: the model shown, its id or provider:model
+  model?: string;
   size?: number;
 }) {
   // its gradients' ids: one per logo drawn, as a page shows a logo often
@@ -679,7 +685,8 @@ export function ProviderLogo({
         <SpeakerIcon size={size} />
       </span>
     );
-  const logo = name ? logos[name] : undefined;
+  const logo =
+    modelLogos[modelFamily(model)] ?? (name ? logos[name] : undefined);
   if (!logo)
     return (
       <span className="provider-logo">
@@ -733,6 +740,7 @@ export function ProviderLogo({
               p.gradient === undefined ? p.fill : `url(#${uid}-${p.gradient})`
             }
             fillOpacity={p.opacity}
+            fillRule={p.even ? "evenodd" : undefined}
           />
         ))}
       </svg>

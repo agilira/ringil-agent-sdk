@@ -200,22 +200,26 @@ func TestLabelsModel(t *testing.T) {
 	}
 }
 
-// A session's media are image, video or audio, each provider:model; its
-// work one of WorkKinds; each, or the thinking alone, is a label.
+// A session's media are image, video or audio, each provider:model; they,
+// or the thinking alone, are a label. A message asks to make one of
+// WorkKinds, or nothing.
 func TestLabelsMediaAndWork(t *testing.T) {
-	for _, l := range []Labels{{}, {Media: map[string]string{"image": "google:nano", "video": "google:veo", "audio": "elevenlabs:v3"}}, {Work: "animation"}} {
-		if l.Check() != nil {
-			t.Errorf("refused %+v", l)
-		}
+	if (Labels{Media: map[string]string{"image": "google:nano", "video": "google:veo", "audio": "elevenlabs:v3"}}).Check() != nil {
+		t.Error("refused good media")
 	}
-	for _, l := range []Labels{{Media: map[string]string{"music": "a:b"}}, {Media: map[string]string{"image": ""}}, {Media: map[string]string{"image": "Bad"}}, {Work: "novel"}, {Work: "chat"}} {
+	for _, l := range []Labels{{Media: map[string]string{"music": "a:b"}}, {Media: map[string]string{"image": ""}}, {Media: map[string]string{"image": "Bad"}}} {
 		if l.Check() == nil {
 			t.Errorf("accepted %+v", l)
 		}
 	}
-	for _, l := range []Labels{{Thinking: "high"}, {Media: map[string]string{"image": "a:b"}}, {Work: "video"}} {
+	for _, l := range []Labels{{Thinking: "high"}, {Media: map[string]string{"image": "a:b"}}} {
 		if l.IsZero() {
 			t.Errorf("%+v is no label", l)
+		}
+	}
+	for w, ok := range map[string]bool{"": true, "animation": true, "music": true, "novel": false, "chat": false} {
+		if LabelWork(w) != ok {
+			t.Errorf("%q: %v", w, !ok)
 		}
 	}
 }

@@ -8,6 +8,7 @@ import {
   type Category,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
+import { creates } from "./create";
 import { FileIcon, FolderIcon, LinkIcon, PlusIcon } from "./icons";
 import type { Sent } from "./types";
 
@@ -350,16 +351,19 @@ export function fromPicker(list: File[]): Pending[] {
   return [...folders].map(([name, files]) => ({ kind: "folder", name, files }));
 }
 
-// AttachMenu is the composer's +: files, a folder, a link. The menu opens
-// above it and is walked with the arrows, Esc closes it.
-export function AttachMenu({
+// PlusMenu is the + at the left of the field (07/12): it turns into × while
+// open. Its menu adds files, a folder or a link to the message, then
+// offers what the message may ask to make (for that message only).
+export function PlusMenu({
   onFiles,
   onFolder,
   onLink,
+  onCreate,
 }: {
   onFiles: () => void;
   onFolder: () => void;
   onLink: () => void;
+  onCreate: (kind: string) => void;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -378,11 +382,32 @@ export function AttachMenu({
     setOpen(false);
     button.current?.focus();
   };
-  const items: [Key, ReactNode, () => void][] = [
+  const adds: [Key, ReactNode, () => void][] = [
     ["attachFiles", <FileIcon size={16} />, onFiles],
     ["attachFolder", <FolderIcon size={16} />, onFolder],
     ["attachLink", <LinkIcon size={16} />, onLink],
   ];
+  const item = (
+    key: string,
+    label: string,
+    icon: ReactNode,
+    act: () => void,
+  ) => (
+    <button
+      key={key}
+      type="button"
+      role="menuitem"
+      onClick={() => {
+        setOpen(false);
+        act();
+      }}
+    >
+      <span className="attach-item">
+        {icon}
+        {label}
+      </span>
+    </button>
+  );
   return (
     <div
       className="picker attach-picker"
@@ -413,9 +438,9 @@ export function AttachMenu({
       <button
         ref={button}
         type="button"
-        className="composer-icon"
-        aria-label={t("attach")}
-        title={t("attach")}
+        className={"composer-icon plus-button" + (open ? " open" : "")}
+        aria-label={t(open ? "close" : "plusMenu")}
+        title={t(open ? "close" : "plusMenu")}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -423,23 +448,19 @@ export function AttachMenu({
         <PlusIcon size={18} />
       </button>
       {open && (
-        <div className="picker-menu attach-menu" role="menu">
-          {items.map(([key, icon, act]) => (
-            <button
-              key={key}
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                act();
-              }}
-            >
-              <span className="attach-item">
-                {icon}
-                {t(key)}
-              </span>
-            </button>
-          ))}
+        <div
+          className="picker-menu attach-menu"
+          role="menu"
+          aria-label={t("plusMenu")}
+        >
+          {adds.map(([key, icon, act]) => item(key, t(key), icon, act))}
+          <hr className="app-menu-line" />
+          <p className="picker-heading" aria-hidden="true">
+            {t("create")}
+          </p>
+          {creates.map((c) =>
+            item(c.kind, t(c.label), c.icon(16), () => onCreate(c.kind)),
+          )}
         </div>
       )}
     </div>

@@ -33,7 +33,14 @@ export type Gradient = {
 };
 export type Logo = {
   even: boolean;
-  paths: { d: string; fill?: string; opacity?: number; gradient?: number }[];
+  paths: {
+    d: string;
+    fill?: string;
+    opacity?: number;
+    gradient?: number;
+    // even: this path fills even-odd (the logo's even is for all)
+    even?: boolean;
+  }[];
   gradients?: Gradient[];
 };
 export const logos: Record<string, Logo> = {
