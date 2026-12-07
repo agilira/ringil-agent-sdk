@@ -2,7 +2,7 @@
   --ok: #1a7f37;
   --ok-soft: #dcf5e3;
   font-family:
-    Inter,
+    "Google Sans",
     ui-sans-serif,
     system-ui,
     -apple-system,
@@ -1585,7 +1585,6 @@ span.picker {
   justify-content: center;
   gap: 14px;
   margin: 0;
-  font-family: ui-serif, Georgia, "Times New Roman", serif;
   font-size: 36px;
   font-weight: 400;
   letter-spacing: -0.01em;

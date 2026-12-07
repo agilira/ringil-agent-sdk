@@ -38,6 +38,8 @@ export function Settings({
   profiles,
   language,
   onLanguage,
+  font,
+  onFont,
   wideChat,
   onWideChat,
   onRefresh,
@@ -52,6 +54,9 @@ export function Settings({
   profiles: Profile[];
   language: Language;
   onLanguage: (l: Language) => void;
+  // font: the one the person reads in ("" the app's own)
+  font: string;
+  onFont: (font: string) => void;
   // wideChat: the chat's column wide when the app opens
   wideChat: boolean;
   onWideChat: (wide: boolean) => void;
@@ -205,6 +210,20 @@ export function Settings({
                     { value: "it", title: "Italiano" },
                   ]}
                   onChange={(v) => onLanguage(v as Language)}
+                />
+              </div>
+              <div className="select-label">
+                {t("font")}
+                <SelectField
+                  name={t("font")}
+                  value={font}
+                  options={[
+                    { value: "system", title: t("fontSystem") },
+                    { value: "", title: t("fontDefault") + " (Google Sans)" },
+                    { value: "atkinson", title: "Atkinson Hyperlegible Next" },
+                    { value: "opendyslexic", title: "OpenDyslexic" },
+                  ]}
+                  onChange={onFont}
                 />
               </div>
               <div className="select-label">

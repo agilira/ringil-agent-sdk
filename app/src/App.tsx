@@ -61,6 +61,9 @@ import { Confirm, FadingTitle } from "./ui";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height).
 const titleBarHeight = 45;
+// FONTS: the fonts the app offers (Settings › General), "" its own
+const FONTS = ["", "system", "atkinson", "opendyslexic"];
+
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -73,6 +76,18 @@ export function App() {
   const [theme, setTheme] = useState(
     localStorage.getItem("ringil.theme") || "system",
   );
+  // font: the one the person reads in ("" the app's own, Google Sans;
+  // system, atkinson, opendyslexic), kept as the theme is (07/12); a value
+  // the app no longer knows is the app's own
+  const [font, setFont] = useState(() => {
+    const kept = localStorage.getItem("ringil.font") || "";
+    return FONTS.includes(kept) ? kept : "";
+  });
+  useEffect(() => {
+    localStorage.setItem("ringil.font", font);
+    if (font) document.documentElement.dataset.font = font;
+    else delete document.documentElement.dataset.font;
+  }, [font]);
   // The chat's column, wide for creative work: the mode says it (07/12),
   // the settings how the chat mode's opens (normal, the one easiest to
   // read).
@@ -854,6 +869,11 @@ export function App() {
                         setLanguage(l);
                         // kept in this browser, said in the new language
                         notify("success", translate(l, "saved"));
+                      }}
+                      font={font}
+                      onFont={(f) => {
+                        setFont(f);
+                        notify("success", t("saved"));
                       }}
                       wideChat={wideDefault}
                       onWideChat={(w) => {
