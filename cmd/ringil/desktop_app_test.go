@@ -42,6 +42,7 @@ func TestOpenAppFolderFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(h.c.shutdown) // the folder stays open until then: Windows removes no folder in use
 	if b, err := fs.ReadFile(app, "index.html"); err != nil || string(b) != "folder" {
 		t.Fatalf("serve.app goes over it: %q %v", b, err)
 	}
