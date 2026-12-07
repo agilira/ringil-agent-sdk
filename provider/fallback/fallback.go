@@ -304,7 +304,7 @@ func (c *chain) tell(i int, rest []int, err error) (agent.ModelSwitch, bool) {
 	if len(rest) == 0 {
 		return agent.ModelSwitch{}, false
 	}
-	s := agent.ModelSwitch{From: c.providers[i].Info().Name, To: c.providers[rest[0]].Info().Name, Reason: c.cfg.Reason(err)}
+	s := agent.ModelSwitch{From: c.providers[i].Info().Name, To: c.providers[rest[0]].Info().Name, Reason: c.cfg.Reason(err), Said: agent.ProviderSaid(err)}
 	if c.cfg.OnSwitch != nil {
 		c.cfg.OnSwitch(s)
 	}

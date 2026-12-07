@@ -45,7 +45,8 @@ const saidKey = "provider_said"
 
 // WithProviderSaid records why the provider refused a request, in its
 // own words, already cleaned and bounded by the adapter. It stays out of
-// the error's message and user message, which reach models and logs.
+// the error's message and user message, which reach models and the
+// person using the app.
 func WithProviderSaid(err *errors.Error, said string) *errors.Error {
 	if said != "" {
 		err = err.WithContext(saidKey, said)
@@ -54,9 +55,10 @@ func WithProviderSaid(err *errors.Error, said string) *errors.Error {
 }
 
 // ProviderSaid is why the provider refused a request, in its words, ""
-// when err carries none. It is for the person reading the failure only:
-// never to a model (a hostile server writes what it likes there) and
-// never to a log.
+// when err carries none. It is for whoever runs the app, to diagnose:
+// its log (eventlog writes it), its diagnostics. Never to a model (a
+// hostile server writes what it likes there), and never to the person
+// using the app, for whom the app is the provider (07/12).
 func ProviderSaid(err error) string {
 	for e := err; e != nil; e = stderrors.Unwrap(e) {
 		if coded, ok := e.(*errors.Error); ok && coded.Context != nil {

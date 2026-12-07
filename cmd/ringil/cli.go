@@ -1337,8 +1337,16 @@ func describe(err error) string {
 	case errors.HasCode(err, ErrBudget): // a hook's error: its own words, not the hook's
 		return codeMessage(err, ErrBudget)
 	}
-	if said := agent.ProviderSaid(err); said != "" { // why it refused, for the person only
-		return err.Error() + ": " + said
-	}
 	return err.Error()
+}
+
+// describeHere is describe with why the provider refused, in its words:
+// only for the terminal of whoever runs the CLI, who configures the
+// providers. describe goes to the app, its sessions and to models, so it
+// never carries them (07/12: to the app's user, the app is the provider).
+func describeHere(err error) string {
+	if said := agent.ProviderSaid(err); said != "" {
+		return describe(err) + ": " + said
+	}
+	return describe(err)
 }

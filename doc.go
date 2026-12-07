@@ -33,5 +33,8 @@
 // ([ErrProviderRate], [ErrProviderContext], ...), so callers react to the
 // kind of failure and never to vendor text. Upstream error bodies are never
 // returned: they can echo prompts or credentials. Of a request refused,
-// the provider's own message is kept for the user, short and cleaned.
+// the provider's own message is kept apart ([ProviderSaid]), short and
+// cleaned, for whoever runs the app to diagnose (eventlog writes it):
+// never for a model, nor for the app's user, to whom the app is the
+// provider.
 package agent

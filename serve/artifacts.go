@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -115,6 +116,10 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if artifact.Played(a.Kind) && (artifact.Inline(a.MediaType) || r.URL.Query().Has("download")) {
+		s.playArtifact(w, r, a)
+		return
+	}
 	data, changed, err := artifact.Read(a, maxShown)
 	if err != nil {
 		failure(w, artifactStatus(err), err)
@@ -129,6 +134,25 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(data) // #nosec G705 -- never a page of this origin: a sandbox CSP of no origin, nosniff
 }
 
+// playArtifact sends a video or a sound in the ranges the player asks,
+// read from the file as it goes, never whole: a seek reads only its
+// part. No modification time: the file may be rewritten in place, and a
+// range of the old must not join one of the new.
+func (s *Server) playArtifact(w http.ResponseWriter, r *http.Request, a artifact.Artifact) {
+	f, changed, err := artifact.Open(a)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	h := w.Header()
+	if changed {
+		h.Set("X-Artifact-Changed", "1")
+	}
+	contentHeaders(h, a, r.URL.Query())
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
 // contentHeaders say how the browser takes a's bytes.
 func contentHeaders(h http.Header, a artifact.Artifact, q url.Values) {
 	h.Set("X-Content-Type-Options", "nosniff")
@@ -137,7 +161,7 @@ func contentHeaders(h http.Header, a artifact.Artifact, q url.Values) {
 	case q.Has("download"):
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("Content-Disposition", `attachment; filename="`+downloadName(a.Path)+`"`)
-	case artifact.Inline(a.MediaType): // an image or a PDF: they run nothing of this origin
+	case artifact.Inline(a.MediaType): // an image, a video, a sound or a PDF: they run nothing of this origin
 		h.Set("Content-Type", a.MediaType)
 		if a.MediaType == "application/pdf" {
 			h.Del("Content-Security-Policy") // the browser's viewer does not open in a sandbox; a PDF runs nothing of this origin

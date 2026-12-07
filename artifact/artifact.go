@@ -52,6 +52,8 @@ const (
 	SVG      = "svg"
 	Mermaid  = "mermaid"
 	Image    = "image"
+	Video    = "video"
+	Audio    = "audio"
 	PDF      = "pdf"
 	Code     = "code"
 	Text     = "text"
@@ -121,15 +123,20 @@ var languages = map[string]string{
 }
 
 // inline are the media types a browser shows as themselves: the images
-// it draws, and PDF.
+// it draws, the video and audio it plays, and PDF.
 var inline = map[string]bool{
 	"image/png": true, "image/jpeg": true, "image/gif": true, "image/webp": true,
 	"image/avif": true, "image/bmp": true, "image/x-icon": true, "image/vnd.microsoft.icon": true,
+	"video/mp4": true, "video/webm": true, "video/ogg": true,
+	"audio/mpeg": true, "audio/wav": true, "audio/wave": true, "audio/x-wav": true, "audio/ogg": true,
+	"audio/mp4": true, "audio/aac": true, "audio/flac": true, "audio/x-flac": true, "audio/webm": true,
+	// Windows' registry names some its own way
+	"audio/x-m4a": true, "audio/mp3": true, "audio/x-aac": true,
 	"application/pdf": true,
 }
 
 // Inline says whether a browser shows a file of this media type as
-// itself: an image it draws, or a PDF.
+// itself: an image it draws, a video or a sound it plays, or a PDF.
 func Inline(mediaType string) bool { return inline[mediaType] }
 
 // KindOf is how an app shows a file of this name and media type, and its
@@ -142,14 +149,22 @@ func KindOf(name, mediaType string) (kind, language string) {
 	if l, ok := languages[ext]; ok {
 		return Code, l
 	}
-	switch {
-	case strings.HasPrefix(mediaType, "image/") && inline[mediaType]:
-		return Image, ""
-	case strings.HasPrefix(mediaType, "text/"):
+	family, _, _ := strings.Cut(mediaType, "/")
+	if k, ok := byFamily[family]; ok && inline[mediaType] {
+		return k, ""
+	}
+	if family == "text" {
 		return Text, ""
 	}
 	return File, ""
 }
+
+// byFamily are the kinds of the media types a browser shows, by family.
+var byFamily = map[string]string{"image": Image, "video": Video, "audio": Audio}
+
+// Played says whether kind is a video or a sound: an app plays it, and
+// asks it in ranges to seek.
+func Played(kind string) bool { return kind == Video || kind == Audio }
 
 // Textual says whether kind is read as text (an app shows its content).
 func Textual(kind string) bool {

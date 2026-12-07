@@ -115,7 +115,7 @@ func statusError(resp *http.Response) error {
 	closeErr := httpcall.CloseError(resp)
 	e := decodeAPIError(body)
 	if err := geminiError(resp.StatusCode, e); err != nil {
-		return httpcall.WithSecondary(err, closeErr)
+		return httpcall.WithSecondary(httpcall.WithSaid(err, body), closeErr)
 	}
 	resp.Body = io.NopCloser(bytes.NewReader(body))
 	err := httpcall.StatusError(resp)

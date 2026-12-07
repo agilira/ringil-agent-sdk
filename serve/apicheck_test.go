@@ -620,14 +620,11 @@ func TestFailureSaysWhatHappened(t *testing.T) {
 	}
 }
 
-// A refusal shows why, in the provider's words, to the person: the run's
-// error says it (06/12: "refused (400)" hid OpenAI's reason).
-func TestFailureShowsWhyTheProviderRefused(t *testing.T) {
+// A refusal's reason in the provider's words is never the person's: to
+// them the app is the provider (07/12); it goes to the log.
+func TestFailureKeepsTheProvidersWordsFromThePerson(t *testing.T) {
 	err := agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithUserMessage("The provider refused the request (400)."), "Unsupported parameter: 'temperature'.")
-	if got := errorInfo(err).Message; got != "The provider refused the request (400). Unsupported parameter: 'temperature'." {
-		t.Fatalf("%q", got)
-	}
-	if got := errorInfo(errors.New(agent.ErrProviderInput, "x")).Message; got != "The provider refused the request." {
+	if got := errorInfo(err).Message; got != "The provider refused the request (400)." {
 		t.Fatalf("%q", got)
 	}
 }

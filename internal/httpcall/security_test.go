@@ -159,3 +159,23 @@ func FuzzErrorWords(f *testing.F) {
 		}
 	})
 }
+
+// Every refusal keeps the provider's words for the log, the known ones
+// too (a key refused, no credit, a server down), never in its message.
+func TestEveryRefusalKeepsTheProvidersWords(t *testing.T) {
+	for _, code := range []int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusTooManyRequests, http.StatusNotFound, http.StatusBadGateway, http.StatusBadRequest} {
+		resp := &http.Response{StatusCode: code, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"why it was refused"}}`))}
+		err := StatusError(resp)
+		if agent.ProviderSaid(err) != "why it was refused" || strings.Contains(err.Error(), "why it was") {
+			t.Errorf("%d: %v %q", code, err, agent.ProviderSaid(err))
+		}
+	}
+}
+
+// A lowercase key echoed in a 401 is cut; a model's name stays.
+func TestSaidCutsALowercaseKey(t *testing.T) {
+	s := Said([]byte(`{"error":{"message":"key a1b2c3d4e5f6a7b8c9d0e1 invalid for gpt-4o-mini-2024-07-18"}}`))
+	if strings.Contains(s, "a1b2c3d4e5f6") || !strings.Contains(s, "gpt-4o-mini-2024-07-18") {
+		t.Fatalf("%q", s)
+	}
+}

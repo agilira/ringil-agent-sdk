@@ -229,6 +229,13 @@ func readIndex(root *os.Root) (*index, error) {
 	idx.Artifacts = slices.DeleteFunc(idx.Artifacts, func(a Artifact) bool {
 		return check(a) != nil || a.ID != idOf(a.Scope, a.Path)
 	})
+	// A kind known since it was kept (a video kept as a file before
+	// 06/12) is its kind now.
+	for i, a := range idx.Artifacts {
+		if k, _ := KindOf(a.Path, a.MediaType); a.Kind == File && Played(k) {
+			idx.Artifacts[i].Kind = k
+		}
+	}
 	return idx, nil
 }
 

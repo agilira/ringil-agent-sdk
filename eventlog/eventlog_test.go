@@ -92,3 +92,24 @@ func TestStopReasonsAreTheAgents(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Why a provider refused, in its words, is the one thing said that the
+// log keeps: it is what diagnosis needs (07/12). The rest of the error
+// stays out.
+func TestProviderWordsAreLogged(t *testing.T) {
+	var buf bytes.Buffer
+	l := slog.New(slog.NewJSONHandler(&buf, nil))
+	refused := agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "refused "+secret), "Unsupported parameter: 'temperature'.")
+	eventlog.Slog(l)(agent.Event{Kind: agent.EventFailed, Run: "r", Err: refused})
+	eventlog.Slog(l)(agent.Event{Kind: agent.EventModel, Run: "r", Switched: []agent.ModelSwitch{
+		{From: "a:m", To: "b:m", Reason: "refused " + secret, Said: "quota exhausted"}, {From: "b:m", To: "a:m"}}})
+	out := buf.String()
+	for _, want := range []string{`"provider_said":"Unsupported parameter: 'temperature'."`, `"switched":{"from":"a:m","to":"b:m","provider_said":"quota exhausted"}`} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %s in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, secret) || strings.Count(out, `"switched"`) != 1 {
+		t.Fatalf("%s", out)
+	}
+}

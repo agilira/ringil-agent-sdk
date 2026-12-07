@@ -5,9 +5,11 @@
 
 // Package eventlog writes an agent's events to a log/slog logger, keeping
 // to the metadata: which run, which step, which tool, how long, how many
-// tokens, which error code. Never what was said: no prompt, no model
-// text, no tool arguments or results, no error messages (they often carry
-// paths, credentials or upstream answers).
+// tokens, which error code, which model left for which. Never what was
+// said: no prompt, no model text, no tool arguments or results, no error
+// messages (they often carry paths, credentials or upstream answers).
+// One exception, what diagnosis needs: why a provider refused, in its
+// words as the adapter cleaned and bounded them (agent.ProviderSaid).
 //
 //	cfg.Observers = append(cfg.Observers, eventlog.Slog(logger))
 package eventlog
@@ -75,9 +77,31 @@ func Attrs(ev agent.Event) []slog.Attr {
 	a = append(a, usage(ev)...)
 	if ev.Err != nil {
 		a = append(a, slog.String("error", Code(ev.Err)))
+		if said := agent.ProviderSaid(ev.Err); said != "" {
+			a = append(a, slog.String("provider_said", said))
+		}
 	}
+	a = append(a, switches(ev.Switched)...)
 	if what := Note(ev); what != "" {
 		a = append(a, slog.String("what", what))
+	}
+	return a
+}
+
+// switches are the models a call left on a failure (skipping returns
+// without a reason), logging from, to, and the provider's cleaned words
+// (never Reason itself, which may carry raw error text).
+func switches(sw []agent.ModelSwitch) []slog.Attr {
+	var a []slog.Attr
+	for _, s := range sw {
+		if s.Reason == "" {
+			continue // a return to a model, no failure
+		}
+		g := []any{slog.String("from", s.From), slog.String("to", s.To)}
+		if s.Said != "" {
+			g = append(g, slog.String("provider_said", s.Said))
+		}
+		a = append(a, slog.Group("switched", g...))
 	}
 	return a
 }

@@ -700,8 +700,12 @@ function fileName(path: string) {
   return path.split(/[\\/]/).pop() || path;
 }
 
-// Preview shows the file: a page in a sandbox of no origin, an image or
-// a PDF as itself, Markdown, Mermaid and SVG drawn, any other text as
+// asItself are the kinds the browser shows as they are, never read as
+// text.
+const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
+
+// Preview shows the file: a page in a sandbox of no origin, an image, a
+// video, a sound or a PDF as itself, Markdown, Mermaid and SVG drawn, any other text as
 // code; with code, the text of what is drawn.
 function Preview({
   a,
@@ -720,8 +724,7 @@ function Preview({
   const [error, setError] = useState("");
   // a text too long to show is opened or downloaded instead
   const large = a.size > maxPreview;
-  const textual =
-    a.kind !== "image" && a.kind !== "pdf" && a.kind !== "file" && !large;
+  const textual = !asItself.has(a.kind) && !large;
   useEffect(() => {
     if (!textual) return;
     const abort = new AbortController();
@@ -744,6 +747,28 @@ function Preview({
     );
   if (a.kind === "image")
     return <img className="artifact-image" src={content(a)} alt={a.title} />;
+  if (a.kind === "video")
+    return (
+      <video
+        key={a.id}
+        className="artifact-video"
+        src={content(a)}
+        controls
+        preload="metadata"
+        aria-label={a.title}
+      />
+    );
+  if (a.kind === "audio")
+    return (
+      <audio
+        key={a.id}
+        className="artifact-audio"
+        src={content(a)}
+        controls
+        preload="metadata"
+        aria-label={a.title}
+      />
+    );
   if (a.kind === "pdf")
     return (
       <iframe className="artifact-frame" src={content(a)} title={a.title} />

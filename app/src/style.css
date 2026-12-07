@@ -1186,6 +1186,18 @@ span.picker {
   display: block;
   max-width: 100%;
 }
+/* a video fits the panel, a tall one too: it does not scroll */
+.artifact-video {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  background: #000;
+}
+.artifact-audio {
+  display: block;
+  width: calc(100% - 32px);
+  margin: 16px;
+}
 /* An artifact in the chat (reference 07): 75% of the column, 64 px, a
    grey card with no border; its category's icon on a pastel square,
    the title, and what it is under it. */

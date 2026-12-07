@@ -24,7 +24,7 @@ func (s says) Generate(ctx context.Context, req *agent.Request, sink agent.TextS
 	resp, err := s.Provider.Generate(ctx, req, sink)
 	if err == nil {
 		resp.Model, resp.Provider = "claude-x", "anthropic"
-		resp.Switched = []agent.ModelSwitch{{From: "openai:gpt-x", To: "anthropic:claude-x", Reason: "down\x1b[31m"}}
+		resp.Switched = []agent.ModelSwitch{{From: "openai:gpt-x", To: "anthropic:claude-x", Reason: "down\x1b[31m", Said: "quota\x1b[0m"}}
 	}
 	return resp, err
 }
@@ -53,7 +53,7 @@ func TestAnsweredBy(t *testing.T) {
 
 func checkAnswer(t *testing.T, where, model, provider string, switched []agent.ModelSwitch) {
 	t.Helper()
-	if model != "claude-x" || provider != "anthropic" || len(switched) != 1 || switched[0].Reason != "down[31m" {
+	if model != "claude-x" || provider != "anthropic" || len(switched) != 1 || switched[0].Reason != "down[31m" || switched[0].Said != "quota[0m" {
 		t.Fatalf("%s: %s %s %+v", where, model, provider, switched)
 	}
 }

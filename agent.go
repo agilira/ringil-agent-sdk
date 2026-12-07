@@ -939,7 +939,8 @@ func answeredBy(resp *Response, p Provider) (string, string, []ModelSwitch) {
 	model = boundName(model, maxModelName)
 	var switched []ModelSwitch
 	for _, s := range resp.Switched[:min(len(resp.Switched), maxSwitches)] {
-		switched = append(switched, ModelSwitch{From: boundName(s.From, maxModelName), To: boundName(s.To, maxModelName), Reason: boundName(s.Reason, maxReason)})
+		switched = append(switched, ModelSwitch{From: boundName(s.From, maxModelName), To: boundName(s.To, maxModelName), Reason: boundName(s.Reason, maxReason),
+			Said: boundName(s.Said, maxReason)})
 	}
 	return model, boundName(resp.Provider, maxModelName), switched
 }

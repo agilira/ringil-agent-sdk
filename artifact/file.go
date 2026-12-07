@@ -93,6 +93,18 @@ func Read(a Artifact, max int64) (data []byte, changed bool, err error) {
 	return data, hex.EncodeToString(sum[:]) != a.SHA256, nil
 }
 
+// Open opens a's file to be read in parts (a video played, sought in
+// ranges): only a regular file at the very path added, through no link,
+// as Read; the caller closes it. changed says the file is not as added,
+// as StateOf checks it, without reading it whole.
+func Open(a Artifact) (f *os.File, changed bool, err error) {
+	f, _, err = open(a)
+	if err != nil {
+		return nil, false, err
+	}
+	return f, StateOf(a) == Changed, nil
+}
+
 // open opens a's file only where it was added: a regular file whose path
 // goes through no link, the one opened being the one looked at.
 func open(a Artifact) (*os.File, int64, error) {

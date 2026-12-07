@@ -7,6 +7,8 @@ package serve
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -252,5 +254,38 @@ func TestArtifactsNeedAConversation(t *testing.T) {
 	}
 	if list, _ := s.arts.List(t.Context(), ""); len(list) != 0 {
 		t.Fatal("kept somewhere")
+	}
+}
+
+// A video plays from the app: as itself, in a sandbox, and in ranges so
+// it can seek.
+func TestArtifactVideoPlaysInRanges(t *testing.T) {
+	s := artifactAPI(t, false)
+	data := []byte("0123456789video")
+	path := filepath.Join(s.dir, "reel.mp4")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	a, err := s.arts.Add(context.Background(), artifact.Artifact{Path: path, Kind: artifact.Video, MediaType: "video/mp4", Scope: "chat1",
+		Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp := s.raw("GET", "/v1/artifacts/"+a.ID+"/content", "Authorization", "Bearer "+token, "Range", "bytes=2-5")
+	if got := body(resp); resp.StatusCode != http.StatusPartialContent || got != "2345" || resp.Header.Get("Content-Type") != "video/mp4" ||
+		!strings.HasPrefix(resp.Header.Get("Content-Security-Policy"), "sandbox") {
+		t.Fatalf("%d %q %v", resp.StatusCode, got, resp.Header)
+	}
+	checkDownload(t, s, a.ID, string(data))
+}
+
+// checkDownload: ?download is the whole file, as an attachment.
+func checkDownload(t *testing.T, s *artifactServer, id, want string) {
+	t.Helper()
+	dl := s.raw("GET", "/v1/artifacts/"+id+"/content?download", "Authorization", "Bearer "+token)
+	if got := body(dl); dl.StatusCode != http.StatusOK || dl.Header.Get("Content-Type") != "application/octet-stream" ||
+		!strings.HasPrefix(dl.Header.Get("Content-Disposition"), "attachment;") || got != want {
+		t.Fatalf("download %d %q %v", dl.StatusCode, got, dl.Header)
 	}
 }

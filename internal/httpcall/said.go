@@ -25,7 +25,13 @@ var longToken = regexp.MustCompile(`[A-Za-z0-9_\-+=./]{16,}`)
 func secretLike(tok string) bool {
 	digit := strings.ContainsAny(tok, "0123456789")
 	mixed := strings.ContainsFunc(tok, unicode.IsUpper) && strings.ContainsFunc(tok, unicode.IsLower)
-	return digit && (mixed && len(tok) >= 16 || len(tok) >= 28)
+	return digit && (mixed && len(tok) >= 16 || len(tok) >= 28 || len(tok) >= 20 && unbroken(tok))
+}
+
+// unbroken is a run of letters and digits only, as a lowercase or hex
+// key is; a model's name has its dashes and dots, and stays.
+func unbroken(tok string) bool {
+	return !strings.ContainsFunc(tok, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 }
 
 // Said is the message of an error body ({"error":{"message"}},

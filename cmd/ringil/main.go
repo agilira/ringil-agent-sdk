@@ -55,7 +55,7 @@ func run(ctx context.Context, args []string, c *cli) int {
 
 func report(w io.Writer, err error) int {
 	// A failed write has nowhere left to be reported; the exit code says it.
-	if _, werr := fmt.Fprintln(w, "ringil: "+describe(err)); werr != nil {
+	if _, werr := fmt.Fprintln(w, "ringil: "+describeHere(err)); werr != nil {
 		return exitError
 	}
 	return exitError

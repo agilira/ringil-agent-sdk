@@ -346,11 +346,9 @@ func errorInfo(err error) *ErrorInfo {
 	} else if stderrors.Is(err, context.Canceled) {
 		code = "CANCELLED"
 	}
-	msg := userMessage(err)
-	if said := agent.ProviderSaid(err); said != "" { // why it refused, for the person only
-		msg += " " + said
-	}
-	return &ErrorInfo{Code: code, Message: msg}
+	// the provider's words stay in the log: to the person, the app is the
+	// provider (07/12)
+	return &ErrorInfo{Code: code, Message: userMessage(err)}
 }
 
 // userMessage is the first message meant for the user in err's chain;

@@ -140,6 +140,10 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
     case "svg":
     case "mermaid":
       return "media";
+    case "video":
+      return "video";
+    case "audio":
+      return "audio";
   }
   if (ext === "html" || ext === "htm") return "web";
   if (code.has(ext)) return "code";

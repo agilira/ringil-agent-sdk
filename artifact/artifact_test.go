@@ -122,15 +122,10 @@ func TestKindOf(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.md": Markdown, "A.HTML": HTML, "logo.svg": SVG, "flow.mmd": Mermaid,
 		"photo.png": Image, "brief.pdf": PDF, "scan.tiff": File, "main.go": Code, "notes.txt": Text,
-		"sheet.xlsx": File, "README": File,
+		"sheet.xlsx": File, "README": File, "reel.mp4": Video, "song.wav": Audio, "old.avi": File,
 	} {
-		media := ""
-		switch name {
-		case "photo.png":
-			media = "image/png"
-		case "scan.tiff":
-			media = "image/tiff"
-		}
+		media := map[string]string{"photo.png": "image/png", "scan.tiff": "image/tiff", "reel.mp4": "video/mp4",
+			"song.wav": "audio/wav", "old.avi": "video/x-msvideo"}[name]
 		if got, _ := KindOf(name, media); got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
 		}
@@ -237,4 +232,61 @@ func call(t *testing.T, ctx context.Context, reg map[string]agent.Tool, name, in
 		t.Fatalf("%s: %v", name, err)
 	}
 	return out.Content
+}
+
+// A video kept as a file before videos had a kind is one when read back.
+func TestOldVideoIsAVideo(t *testing.T) {
+	dir := t.TempDir()
+	l, err := NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := l.Add(context.Background(), Artifact{Path: filepath.Join(dir, "reel.mp4"), Kind: File, MediaType: "video/mp4", Scope: "c", SHA256: strings.Repeat("0", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.Get(context.Background(), a.ID)
+	if err != nil || got.Kind != Video {
+		t.Fatalf("%v %+v", err, got)
+	}
+	// a file kept as a file by choice stays one
+	md, err := l.Add(context.Background(), Artifact{Path: filepath.Join(dir, "notes.md"), Kind: File, MediaType: "text/markdown", Scope: "c", SHA256: strings.Repeat("0", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := l.Get(context.Background(), md.ID); got.Kind != File {
+		t.Fatalf("%+v", got)
+	}
+}
+
+// Open reads only the file added, through no link, and says when it
+// changed.
+func TestOpen(t *testing.T) {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	path := filepath.Join(dir, "reel.mp4")
+	if err := os.WriteFile(path, []byte("video"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("video"))
+	a := Artifact{Path: path, Size: 5, SHA256: hex.EncodeToString(sum[:])}
+	f, changed, err := Open(a)
+	if err != nil || changed {
+		t.Fatalf("%v %v", err, changed)
+	}
+	_ = f.Close()
+	if err := os.WriteFile(path, []byte("other"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if f, changed, err := Open(a); err != nil || !changed {
+		t.Fatalf("%v %v", err, changed)
+	} else {
+		_ = f.Close()
+	}
+	link := filepath.Join(dir, "link.mp4")
+	if err := os.Symlink(path, link); err != nil {
+		t.Skip(err)
+	}
+	if _, _, err := Open(Artifact{Path: link, Size: 5, SHA256: a.SHA256}); !errors.HasCode(err, ErrMissing) {
+		t.Fatalf("through a link: %v", err)
+	}
 }

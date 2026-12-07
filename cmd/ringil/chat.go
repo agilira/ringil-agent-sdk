@@ -102,7 +102,7 @@ func (c *cli) exchange(ctx context.Context, a agent.Agent, conv agent.Conversati
 	}
 	for _, step := range steps {
 		if err := step(); err != nil {
-			c.note("error: " + describe(err))
+			c.note("error: " + describeHere(err))
 		}
 	}
 }
@@ -148,7 +148,7 @@ func (c *cli) dueTurn(ctx context.Context, a agent.Agent, conv agent.Conversatio
 	_, _ = fmt.Fprintln(c.out) // off the prompt
 	c.outMu.Unlock()
 	if err := c.checkTurn(ctx, a, conv, due); err != nil {
-		c.note("error: " + describe(err))
+		c.note("error: " + describeHere(err))
 	}
 }
 

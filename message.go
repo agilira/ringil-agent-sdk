@@ -569,6 +569,9 @@ type ModelSwitch struct {
 	From   string `json:"from"`
 	To     string `json:"to"`
 	Reason string `json:"reason,omitempty"`
+	// Said is why the model left was refused, in its provider's words
+	// (ProviderSaid): for the app's log, never stored nor sent.
+	Said string `json:"-"`
 }
 
 // Bounds of who answered, as a session file may hold it.

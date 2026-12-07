@@ -7,8 +7,8 @@
 // and guards its body: upstream bodies are read to classify and are never
 // returned (they may echo the prompt or a credential); of a request
 // refused, only the provider's own message is kept, short and cleaned
-// ([Said]), apart ([agent.ProviderSaid]) for the person reading the
-// failure, never for a model or a log; a body that stays silent is cut;
+// ([Said]), apart ([agent.ProviderSaid]) for whoever runs the app to
+// diagnose (its log), never for a model; a body that stays silent is cut;
 // server-sent events are split with bounds.
 package httpcall
 
@@ -50,16 +50,26 @@ func StatusError(resp *http.Response) error {
 	body, readErr := io.ReadAll(io.LimitReader(resp.Body, maxErrorBody))
 	code := resp.StatusCode
 	if err := knownStatus(resp, bytes.ToLower(body)); err != nil {
-		return WithSecondary(err, readErr)
+		return WithSecondary(WithSaid(err, body), readErr)
 	}
 	n := strconv.Itoa(code)
 	if code == http.StatusRequestTimeout || code >= 500 && code != http.StatusNotImplemented {
 		err := agent.WithRetryAfter(errors.New(agent.ErrProviderUnavailable, "server error ("+n+")"), RetryAfter(resp))
-		return WithSecondary(err.AsRetryable().WithUserMessage("The provider did not answer ("+n+")."), readErr)
+		return WithSecondary(WithSaid(err.AsRetryable().WithUserMessage("The provider did not answer ("+n+")."), body), readErr)
 	}
 	err := errors.New(agent.ErrProviderInput, "request refused ("+n+")").WithContext("status", code).
 		WithUserMessage("The provider refused the request (" + n + ").")
 	return WithSecondary(agent.WithProviderSaid(err, Said(body)), readErr)
+}
+
+// WithSaid keeps the provider's words of body on err, when it is coded
+// ([Said], [agent.ProviderSaid]): for the log, never the message.
+func WithSaid(err error, body []byte) error {
+	var e *errors.Error
+	if stderrors.As(err, &e) {
+		return agent.WithProviderSaid(e, Said(body))
+	}
+	return err
 }
 
 func knownStatus(resp *http.Response, body []byte) error {

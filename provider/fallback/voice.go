@@ -115,7 +115,7 @@ func (v voice) try(ctx context.Context, call func(i int) error) error {
 			best = pick(best, err)
 		}
 		if k+1 < len(order) && v.cfg.OnSwitch != nil {
-			v.cfg.OnSwitch(agent.ModelSwitch{From: v.names[i], To: v.names[order[k+1]], Reason: v.cfg.Reason(err)})
+			v.cfg.OnSwitch(agent.ModelSwitch{From: v.names[i], To: v.names[order[k+1]], Reason: v.cfg.Reason(err), Said: agent.ProviderSaid(err)})
 		}
 	}
 	return best
