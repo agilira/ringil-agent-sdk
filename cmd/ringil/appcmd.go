@@ -44,6 +44,20 @@ func (c *cli) cmdApp(ctx *orpheus.Context) error {
 	return c.openAppSignedIn(ctx, icon)
 }
 
+// desktop opens the app in a window of its own, with serve inside the
+// process: set by the desktop build (desktop.go), nil in the CLI's.
+var desktop func(c *cli, ctx *orpheus.Context) error
+
+// appEntry is what ringil with nothing after it does: the desktop build's
+// window (its setup is in the app), else the app in the browser after the
+// terminal's setup.
+func (c *cli) appEntry() func(*orpheus.Context) error {
+	if desktop != nil {
+		return c.fromIcon(c.withConfig(func(ctx *orpheus.Context) error { return desktop(c, ctx) }))
+	}
+	return c.fromIcon(c.firstRun(c.withConfig(c.cmdApp)))
+}
+
 // fromIcon: started by the icon (--from-icon), what went wrong, from the
 // configuration on, is shown where the person who clicked sees it.
 func (c *cli) fromIcon(next func(*orpheus.Context) error) func(*orpheus.Context) error {

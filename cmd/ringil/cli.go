@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -156,9 +157,12 @@ type cli struct {
 	actedIn *actModes
 	// labels are serve's conversations' labels, where "yes, in this
 	// conversation" is kept; nil outside serve.
-	labels   agent.LabelStore
-	keepMu   sync.Mutex // one "p" answer writes ringil.yaml at a time
-	keepLock *sync.Mutex
+	labels agent.LabelStore
+	keepMu sync.Mutex // one "p" answer writes ringil.yaml at a time
+	// embeddedApp is the app built into the desktop binary (desktop.go):
+	// served when serve.app names no folder; nil in the CLI build.
+	embeddedApp fs.FS
+	keepLock    *sync.Mutex
 	// newSandbox returns the platform sandbox; tests may replace it.
 	newSandbox func() (sandbox.Sandbox, error)
 	// cwd is where the CLI was started, home the user's home; tests
@@ -432,7 +436,7 @@ func (c *cli) app() *orpheus.App {
 		AddStringSliceFlag("mount", "", nil, "grant a host directory, at its own path unless :/dest is given; read-only unless :rw").
 		AddStringSliceFlag("allow-domain", "", nil, "let the command reach this domain (*.example.com for its subdomains), through the egress proxy; none, no network").
 		AddFlag("dir", "", "", "working directory inside the sandbox"))
-	app.AddCommand(withWorkspace(orpheus.NewCommand("app", "Open the app, signed in: starts ringil serve in the background when it is not running (what ringil does with nothing after it)").SetHandler(c.fromIcon(c.firstRun(c.withConfig(c.cmdApp))))).
+	app.AddCommand(withWorkspace(orpheus.NewCommand("app", "Open the app, signed in: starts ringil serve in the background when it is not running (what ringil does with nothing after it)").SetHandler(c.appEntry())).
 		AddBoolFlag("from-icon", "", false, "started by Ringil's icon (ringil shortcut): what goes wrong is shown on the desktop, and no sign-in link is printed"))
 	app.AddCommand(orpheus.NewCommand("shortcut", "Put Ringil in the system's menu, with its icon: it opens the app as ringil does (with the global flags given here)").SetHandler(c.withConfig(c.cmdShortcut)).
 		AddBoolFlag("remove", "", false, "take Ringil out of the system's menu"))

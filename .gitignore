@@ -17,3 +17,6 @@ docs/*
 !docs/ringil.example.yaml
 CONTRIBUTING.md
 CODE_OF_CONDUCT.md
+/cmd/ringil/appdist/
+/ringil-desktop
+/.vscode/

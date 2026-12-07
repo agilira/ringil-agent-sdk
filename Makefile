@@ -1,7 +1,7 @@
 # Go Makefile - AGILira Standard
 # Usage: make help
 
-.PHONY: help test race coverage fmt vet staticcheck errcheck gosec govulcheck gocyclo lint security check check-race deps clean tools fuzz bench live live-local live-nim live-anthropic
+.PHONY: help desktop test race coverage fmt vet staticcheck errcheck gosec govulcheck gocyclo lint security check check-race deps clean tools fuzz bench live live-local live-nim live-anthropic
 .DEFAULT_GOAL := help
 
 # Variables
@@ -169,3 +169,8 @@ status: ## Show status of installed tools
 	@echo -n "errcheck:    "; [ -f "$(TOOLS_DIR)/errcheck" ] && echo "$(GREEN)✓ installed$(NC)" || echo "$(RED)✗ missing$(NC)"
 	@echo -n "gosec:       "; [ -f "$(TOOLS_DIR)/gosec" ] && echo "$(GREEN)✓ installed$(NC)" || echo "$(RED)✗ missing$(NC)"
 	@echo -n "govulncheck: "; [ -f "$(TOOLS_DIR)/govulncheck" ] && echo "$(GREEN)✓ installed$(NC)" || echo "$(RED)✗ missing$(NC)"
+
+desktop: ## Build the desktop app (Wails, GTK4/WebKitGTK 6 on Linux) into ./ringil-desktop: the app built and inside the binary
+	cd app && npm run build
+	rm -rf cmd/ringil/appdist && cp -r app/dist cmd/ringil/appdist
+	cd cmd/ringil && go build -tags desktop -o ../../ringil-desktop .

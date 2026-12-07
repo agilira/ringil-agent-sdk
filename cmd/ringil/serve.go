@@ -57,6 +57,13 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 		return err
 	}
 	defer closeQuietly(l) // a start that fails after it leaves no port taken; Serve closes it too
+	return c.serveOn(ctx, ctx.Context(), l, func(srv *serve.Server, addr string) { c.appLink(ctx, srv, addr) })
+}
+
+// serveOn serves on l until parent ends or Ctrl-C; ready hears the server
+// and its address once it answers (the link to the app: printed, opened
+// in the browser, or the desktop window's page).
+func (c *cli) serveOn(ctx *orpheus.Context, parent context.Context, l net.Listener, ready func(*serve.Server, string)) error {
 	c.serveBoard()
 	if err := c.finishMemoryMove(); err != nil { // before any run opens the memory
 		return err
@@ -80,7 +87,7 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 			return err
 		}
 	}
-	run, stop := signal.NotifyContext(ctx.Context(), os.Interrupt)
+	run, stop := signal.NotifyContext(parent, os.Interrupt)
 	defer stop()
 	c.imports.stop = stop // an import from the app stops serve, which then imports and starts again
 	stopAll, err := c.startBackground(ctx, run, srv)
@@ -93,7 +100,7 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 		c.note("  * in a container: listening on every interface of its network, answering the loopback and the host (" + c.peersText() + ") only")
 	}
 	c.note("working in " + work)
-	c.appLink(ctx, srv, l.Addr().String())
+	ready(srv, l.Addr().String())
 	return srv.Serve(run, l)
 }
 
@@ -578,7 +585,12 @@ func (c *cli) fileOpener() func(string, bool) error {
 	return openFile
 }
 
+// openApp is the app serve.app names, else the one built into the
+// desktop binary (nil in the CLI's).
 func (c *cli) openApp(dir string) (fs.FS, error) {
+	if dir == "" {
+		return c.embeddedApp, nil
+	}
 	app, root, err := appFiles(dir)
 	if root != nil {
 		c.addCloser(root.Close)
