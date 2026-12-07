@@ -161,9 +161,8 @@ secrets:
   # file: /home/me/.config/ringil/secrets.enc
   # passphrase_env: RINGIL_SECRETS_PASSPHRASE
 
-# Voice in the chats: the first model with transcribe hears voice
-# messages, the first with speech reads the answers, at an
-# OpenAI-compatible provider (see providers above).
+# The chats are text: a voice message is answered that they take text.
+# Models with transcribe and speech are for making audio, not for chatting.
 
 # Every revision of this file, of its instructions and of the skills is
 # recorded here, by name and hash, never their text; each run of serve
@@ -225,7 +224,6 @@ serve:
   no_triggers: false
   webhooks: 127.0.0.1:8766     # POST /hooks/NAME, signed; TLS in front of it
   language: en                 # the bot's own messages: en or it
-  replies: voice               # voice or text
   new_after: 24h               # a silent chat starts a new conversation; or never
   member_profile: support      # members talk with it (it lists its tools)
   # public_profile: support    # anyone else too: a public bot

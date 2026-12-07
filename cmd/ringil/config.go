@@ -16,7 +16,6 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
-	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 )
 
@@ -169,7 +168,6 @@ type serveConfig struct {
 	PublicProfile string         `argus:"public_profile"`
 	MaxPerHour    *int           `argus:"max_per_hour"`
 	NewAfter      string         `argus:"new_after"`
-	Replies       string         `argus:"replies"`
 	Telegram      telegramConfig `argus:"telegram"`
 	Slack         slackConfig    `argus:"slack"`
 	// App is a folder holding a browser app's build (its index.html),
@@ -241,13 +239,6 @@ func (s serveConfig) language() string {
 		return "en"
 	}
 	return s.Language
-}
-
-func (s serveConfig) replies() string {
-	if s.Replies == "" {
-		return "voice"
-	}
-	return s.Replies
 }
 
 func (s serveConfig) newAfter() string {
@@ -362,8 +353,6 @@ func (f *config) checkMCP() error {
 
 func (s serveConfig) check() error {
 	switch {
-	case !slices.Contains([]string{"", "voice", "text"}, s.Replies):
-		return errors.New(ErrUsage, "serve.replies is voice or text")
 	case !slices.Contains([]string{"", "en", "it"}, s.Language):
 		return errors.New(ErrUsage, "serve.language is en or it")
 	case s.MaxRuns < 0:
@@ -412,28 +401,10 @@ func restartFor(old, next *config) string {
 	if !reflect.DeepEqual(old.Serve.fixed(), next.Serve.fixed()) {
 		changed = append(changed, "serve")
 	}
-	if old.AllowHTTP != next.AllowHTTP || voiceOf(old) != voiceOf(next) {
-		changed = append(changed, "allow_http and providers for the chats' voice")
+	if old.AllowHTTP != next.AllowHTTP {
+		changed = append(changed, "allow_http")
 	}
 	return strings.Join(changed, ", ")
-}
-
-// voiceOf is what the chats' voice is made of, set up at serve's start:
-// the first model that transcribes and the first that speaks, where they
-// are, with which key, and the voice.
-func voiceOf(f *config) string {
-	var parts []string
-	for _, c := range []catalog.Capability{catalog.Transcribe, catalog.Speech} {
-		list := f.withCap(catalog.Known{}, f.listed(), c)
-		if len(list) == 0 {
-			parts = append(parts, "")
-			continue
-		}
-		ep, _ := f.endpointNamed(list[0].provider)
-		p, _ := f.entry(list[0].provider)
-		parts = append(parts, strings.Join([]string{list[0].String(), ep.kind, ep.base, ep.keyName, p.Voice}, "|"))
-	}
-	return strings.Join(parts, "\n")
 }
 
 // Global settings: the flag when given, else the file, else the flag's

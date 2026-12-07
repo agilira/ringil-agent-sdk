@@ -20,7 +20,6 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useVoice } from "./voice";
 import { api, ApiError, enc, message } from "./api";
 import { streamRun } from "./stream";
 import { approvalsAfter, decisionBody, agentTitle } from "./state";
@@ -43,10 +42,8 @@ import {
   Logo,
   LinkIcon,
   XIcon,
-  MicIcon,
   ArrowUpIcon,
   ArrowDownIcon,
-  AudioLinesIcon,
   StopIcon,
   CodeIcon,
 } from "./icons";
@@ -162,7 +159,6 @@ export function Chat({
   profiles,
   onCreated,
   onRefresh,
-  onSetUpVoice,
   onLimits,
   onArtifacts,
   initialMessage,
@@ -172,8 +168,6 @@ export function Chat({
   modelOf,
   thinkingOf,
   media,
-  voiceMode,
-  onVoiceMode,
   title,
 }: {
   conversation: string;
@@ -184,14 +178,6 @@ export function Chat({
   // media: the chat's choices at the top bar's right, sent with each
   // message as its model is (a new chat keeps them)
   media: Media;
-  // voiceMode: the hamburger's Text or Voice (the app's): the chat
-  // listens and answers aloud while it is on; onVoiceMode turns it off
-  // (its bar's button, a voice not set up, an end of its own)
-  voiceMode: boolean;
-  onVoiceMode: (on: boolean) => void;
-  // onSetUpVoice opens the voice's settings, for the mic and voice mode
-  // when no voice is set up.
-  onSetUpVoice: () => void;
   // onLimits opens Settings › Budget (the monthly limit's question)
   onLimits: () => void;
   // onArtifacts opens the Artifacts page.
@@ -263,11 +249,6 @@ export function Chat({
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
   const [shown, setShown] = useState("");
   const stream = useRef<AbortController | null>(null);
-  // What is heard is sent in voice mode, else added to the draft.
-  const voice = useVoice(setError, (heard, conversing) => {
-    if (conversing) void send(undefined, heard);
-    else setDraft((d) => d + (d ? " " : "") + heard);
-  });
   // work: what the message being written asks to make (the +'s Create),
   // for that message only: a chip in the field, kept with the message
   const [work, setWork] = useState("");
@@ -536,7 +517,6 @@ export function Chat({
                 }
               }
               onRefresh();
-              await voice.afterReply(r.text);
             })
             .catch((x) => {
               if (!controller.signal.aborted) setError(message(x));
@@ -777,10 +757,10 @@ export function Chat({
     }
     setFiles((f) => [...f, ...incoming]);
   }
-  async function send(event?: FormEvent, spoken?: string) {
+  async function send(event?: FormEvent) {
     stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
-    const value = withCites(spoken ?? draft, cites);
+    const value = withCites(draft, cites);
     if (active || sending || (!value.trim() && !files.length)) return;
     setSending(true);
     setError("");
@@ -1039,9 +1019,7 @@ export function Chat({
     !text &&
     !approvals.length;
   // The composer's controls, placed by the home and the chat (reference 01
-  // and 18). Icons, no words: the names are for screen readers. Without a
-  // voice set up, the mic and voice mode open its settings.
-  const voiceReady = voice.audio.transcribe && voice.audio.speech;
+  // and 18). Icons, no words: the names are for screen readers.
   const plusButton = (
     <PlusMenu
       onFiles={() => fileInput.current?.click()}
@@ -1053,51 +1031,6 @@ export function Chat({
       }}
     />
   );
-  const micName = t(
-    !voice.audio.transcribe
-      ? "voiceSetUp"
-      : voice.recording
-        ? "recording"
-        : "mic",
-  );
-  const micButton = (
-    <button
-      type="button"
-      className="composer-icon"
-      aria-label={micName}
-      title={micName}
-      aria-pressed={voice.audio.transcribe ? voice.recording : undefined}
-      onClick={voice.audio.transcribe ? voice.toggleRecording : onSetUpVoice}
-    >
-      <MicIcon size={16} />
-    </button>
-  );
-  // Voice mode is the hamburger's (07/12): the chat follows it, and tells
-  // it when voice mode ends here (its bar's button, an end of its own).
-  // Without a voice set up it opens its settings, and stays text.
-  // Once the voice is known (a chat opened with voice mode on does not
-  // take "not read yet" for "none", audit 07/12).
-  useEffect(() => {
-    if (!voice.loaded || voiceMode === voice.on) return;
-    if (voiceMode && !voiceReady) {
-      onVoiceMode(false);
-      onSetUpVoice();
-      return;
-    }
-    voice.toggle();
-    // only the hamburger's choice moves it: voice.on follows it
-  }, [voiceMode, voice.loaded]);
-  // voice mode ended here (its bar's button goes through the hamburger's
-  // choice; an end of its own): only on its going off, never at a mount
-  // where it is not on yet
-  const wasOn = useRef(false);
-  useEffect(() => {
-    if (wasOn.current && !voice.on && voiceMode) onVoiceMode(false);
-    wasOn.current = voice.on;
-  }, [voice.on]);
-  useEffect(() => {
-    if (voice.on) setAnnounce(t("voiceListening"));
-  }, [voice.on]);
   const written = !!draft.trim() || files.length > 0 || cites.length > 0;
   // the dock's subagents, while the run goes
   const workers = active ? shownTasks(tasks) : [];
@@ -1111,8 +1044,8 @@ export function Chat({
       setError(message(e));
     });
   }
-  // sendSlot: stop while a run goes; with nothing written the microphone
-  // (dictation, 07/12); else send, an arrow up, in the blue.
+  // sendSlot: stop while a run goes; else send, an arrow up, in the blue
+  // (no microphone: the app is text, 07/12).
   const sendSlot = active ? (
     <button
       type="button"
@@ -1127,8 +1060,6 @@ export function Chat({
     >
       <StopIcon size={16} />
     </button>
-  ) : !written && !sending ? (
-    micButton
   ) : (
     <button
       className="round"
@@ -1348,18 +1279,6 @@ export function Chat({
                         sources={sources}
                         suggestions={widgetsOf(turn.steps)}
                         live={live}
-                        onSpeak={
-                          voice.audio.speech
-                            ? () => voice.read(turn.answer!, turn.answer!)
-                            : undefined
-                        }
-                        reading={
-                          voice.reading?.key === turn.answer
-                            ? voice.reading.playing
-                              ? "playing"
-                              : "waiting"
-                            : undefined
-                        }
                         extra={
                           <>
                             {!live && turn.by && (
@@ -1600,19 +1519,6 @@ export function Chat({
                     </button>
                   </span>
                 ))}
-              </div>
-            )}
-            {voice.on && (
-              <div className="voice-bar">
-                <AudioLinesIcon size={16} />
-                <span>{t("voiceListening")}</span>
-                <button
-                  type="button"
-                  className="quiet"
-                  onClick={() => onVoiceMode(false)}
-                >
-                  {t("backToText")}
-                </button>
               </div>
             )}
             <div className="composer-row">

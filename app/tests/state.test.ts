@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import { approvalsAfter, boardMove, decisionBody } from "../src/state";
-import { speechParts } from "../src/voice";
 import type { Approval, Card } from "../src/types";
 const a: Approval = {
   id: "a1",
@@ -86,16 +85,5 @@ describe("approval request contract", () => {
     expect(() =>
       decisionBody({ ...a, rule: "x", session: false }, true, "session"),
     ).toThrow();
-  });
-});
-
-describe("speech chunking", () => {
-  it("splits on whitespace without breaking surrogate pairs", () => {
-    const emoji = "😀".repeat(6);
-    expect(speechParts(`${emoji} ciao mondo`, 8)).toEqual([
-      emoji,
-      "ciao",
-      "mondo",
-    ]);
   });
 });

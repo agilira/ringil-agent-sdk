@@ -23,6 +23,7 @@ type msg string
 
 const (
 	mHello            msg = "hello"
+	mHelloText        msg = "hello_text"
 	mHelloPhone       msg = "hello_phone"
 	mAskPhone         msg = "ask_phone"
 	mPhoneButton      msg = "phone_button"
@@ -94,6 +95,7 @@ const (
 var texts = map[string]speech{
 	English: {
 		mHello:            "Hello. Write to me and I will answer. /new starts a new conversation, /stop stops what I am doing, /voice and /text choose how I answer voice messages, /automate makes something happen by itself from now on, /project makes a project several agents work on.",
+		mHelloText:        "Hello. Write to me and I will answer. /new starts a new conversation, /stop stops what I am doing, /automate makes something happen by itself from now on, /project makes a project several agents work on.",
 		mHelloPhone:       "If you work here, share your phone number with the button below.",
 		mAskPhone:         "To talk with me, share your phone number with the button below.",
 		mPhoneButton:      "Share my phone number",
@@ -163,6 +165,7 @@ var texts = map[string]speech{
 	},
 	Italian: {
 		mHello:            "Ciao. Scrivimi e ti rispondo. /new apre una nuova conversazione, /stop ferma quello che sto facendo, /voice e /text scelgono come rispondo ai vocali, /automate fa succedere qualcosa da solo d'ora in poi, /project crea un progetto su cui lavorano più agenti.",
+		mHelloText:        "Ciao. Scrivimi e ti rispondo. /new apre una nuova conversazione, /stop ferma quello che sto facendo, /automate fa succedere qualcosa da solo d'ora in poi, /project crea un progetto su cui lavorano più agenti.",
 		mHelloPhone:       "Se lavori qui, condividi il tuo numero con il bottone qui sotto.",
 		mAskPhone:         "Per parlare con me, condividi il tuo numero con il bottone qui sotto.",
 		mPhoneButton:      "Condividi il mio numero",

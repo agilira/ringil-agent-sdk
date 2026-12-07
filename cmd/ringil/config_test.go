@@ -56,7 +56,6 @@ agents:
 serve:
   listen: 127.0.0.1:9000
   member_profile: support
-  replies: text
   telegram:
     owners: ["1"]
     members: ["2", "3"]
@@ -105,7 +104,7 @@ func TestConfigIsRead(t *testing.T) {
 			t.Errorf("relative paths are not from the file's directory: %q %q", f.Instructions, f.Profiles["support"].Instructions)
 		case f.MCPServers["files"].Env["TOKEN"] != "${FILES_TOKEN}" || f.Agents["billing"].Headers["X-Api-Key"] != "${BILLING_KEY}":
 			t.Errorf("references must stay unexpanded: %+v %+v", f.MCPServers, f.Agents)
-		case f.Serve.listen() != "127.0.0.1:9000" || f.Serve.replies() != "text" || len(f.Serve.Telegram.Members) != 2:
+		case f.Serve.listen() != "127.0.0.1:9000" || len(f.Serve.Telegram.Members) != 2:
 			t.Errorf("serve %+v", f.Serve)
 		}
 		checkSettings(t, h.c, ctx)
@@ -123,7 +122,7 @@ func checkSettings(t *testing.T, c *cli, ctx *orpheus.Context) {
 func TestServeDefaults(t *testing.T) {
 	var s serveConfig
 	if s.listen() != defaultListen || s.maxRuns() != defaultMaxRuns || s.maxPerHour() != defaultMaxPerHour ||
-		s.language() != "en" || s.replies() != "voice" || s.newAfter() != "24h" {
+		s.language() != "en" || s.newAfter() != "24h" {
 		t.Errorf("defaults %+v", s)
 	}
 	none := -1
@@ -173,7 +172,6 @@ func TestConfigRefused(t *testing.T) {
 		"a bad profile":                "profiles:\n  w: {max_turns: -1}\n",
 		"a chat profile with all":      "profiles:\n  w: {memory: chat}\nserve:\n  member_profile: w\n",
 		"a chat profile not there":     "serve:\n  public_profile: nobody\n",
-		"bad replies":                  "serve:\n  replies: shout\n",
 		"webhooks without triggers":    "serve:\n  no_triggers: true\n  webhooks: 127.0.0.1:1\n",
 		"a bad new_after":              "serve:\n  new_after: soon\n",
 		"two documents":                "models: [openai:a]\n---\nmodels: [openai:b]\n",

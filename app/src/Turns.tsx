@@ -19,8 +19,6 @@ import {
   CheckIcon,
   ProviderLogo,
   RefreshIcon,
-  SpeakerIcon,
-  StopIcon,
 } from "./icons";
 
 // A step is what the agent did between the question and the answer: a
@@ -813,8 +811,6 @@ export function Answer({
   text,
   who,
   live,
-  onSpeak,
-  reading,
   extra,
   sources,
   suggestions,
@@ -822,19 +818,14 @@ export function Answer({
   text: string;
   // who answers, for screen readers
   who: string;
-  // live: still being written; copied or read aloud once it is whole
+  // live: still being written; copied once it is whole
   live: boolean;
-  onSpeak?: () => void;
-  // reading: the answer is being read aloud, waiting for the voice or
-  // playing; its button then stops it
-  reading?: "waiting" | "playing";
   extra?: ReactNode;
   // sources: the addresses the turn's web searches found, one a line
   sources?: string;
   // suggestions: the searches' own renderings, under the answer
   suggestions?: string[];
 }) {
-  const { t } = useI18n();
   return (
     <div className="answer">
       <p className="sr-only">{who}</p>
@@ -848,18 +839,6 @@ export function Answer({
       ))}
       <div className="turn-actions answer-actions">
         {!live && <CopyAction text={text} />}
-        {!live && onSpeak && (
-          <button
-            type="button"
-            className={"action" + (reading === "waiting" ? " waiting" : "")}
-            aria-label={reading ? t("stop") : t("read")}
-            title={reading ? t("stop") : t("read")}
-            aria-pressed={!!reading}
-            onClick={onSpeak}
-          >
-            {reading ? <StopIcon size={14} /> : <SpeakerIcon size={14} />}
-          </button>
-        )}
         {extra}
       </div>
     </div>

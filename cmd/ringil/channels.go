@@ -16,13 +16,9 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
-	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/dirs"
-	"github.com/agilira/ringil-agent-sdk/provider/fallback"
-	"github.com/agilira/ringil-agent-sdk/provider/gemini"
-	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -85,7 +81,7 @@ func (c *cli) telegramConfig(ctx *orpheus.Context, run context.Context, res secr
 	if err != nil {
 		return channel.Config{}, errors.Wrap(err, ErrUsage, "telegram: "+err.Error())
 	}
-	cfg, err := c.bridgeConfig(ctx, res, "telegram")
+	cfg, err := c.bridgeConfig(ctx, "telegram")
 	if err != nil {
 		return channel.Config{}, err
 	}
@@ -108,17 +104,11 @@ func background(ctx context.Context, work func(context.Context) error) func() {
 }
 
 // bridgeConfig is what a chat app's bridge does, from the flags and
-// settings: who is heard, voice in and out, where documents go.
-func (c *cli) bridgeConfig(ctx *orpheus.Context, res secrets.Resolver, app string) (channel.Config, error) {
+// settings: who is heard, where documents go. Text only, never voice in
+// or out (07/12): hours of voice would eat a subscription's margin; a
+// voice message is answered that the chat takes text.
+func (c *cli) bridgeConfig(ctx *orpheus.Context, app string) (channel.Config, error) {
 	sc := c.conf().Serve
-	ear, err := c.transcriber(ctx, res)
-	if err != nil {
-		return channel.Config{}, err
-	}
-	mouth, err := c.synthesizer(ctx, res)
-	if err != nil {
-		return channel.Config{}, err
-	}
 	idle, err := newAfter(sc.newAfter())
 	if err != nil {
 		return channel.Config{}, err
@@ -140,7 +130,7 @@ func (c *cli) bridgeConfig(ctx *orpheus.Context, res secrets.Resolver, app strin
 		Members: who.Members, MemberProfile: who.MemberProfile,
 		MemberPhones: who.MemberPhones, SharedPhones: filepath.Join(state, app+"-phones.json"),
 		PublicProfile: who.PublicProfile, MaxPerHour: who.MaxPerHour,
-		Transcriber: ear, Synthesizer: mouth, VoiceReplies: sc.replies() == "voice", Inbox: c.inboxRoot,
+		Inbox:    c.inboxRoot,
 		Sessions: filepath.Join(state, app+"-sessions.json"), IdleReset: idle, OnEvent: c.channelEvent(app), Automations: c.automationsText,
 		Listens: c.listens, Hear: c.hear,
 		Language: sc.language(), NoApprovals: who.NoApprovals, Own: []string{state}}, nil
@@ -198,90 +188,6 @@ func (c *cli) inboxDir() (string, error) {
 		return "", errors.Wrap(err, ErrUsage, "cannot create "+dir)
 	}
 	return dir, nil
-}
-
-// transcriber hears voice messages with the run's models that
-// transcribe, at OpenAI-compatible providers and Google's, in order: one
-// that does not answer hands over to the next, said in the log. Nil
-// without one.
-func (c *cli) transcriber(ctx *orpheus.Context, res secrets.Resolver) (agent.Transcriber, error) {
-	var list []agent.Transcriber
-	var names []string
-	for _, a := range c.audioConfigs(ctx, res, catalog.Transcribe) {
-		t, err := a.transcriber()
-		if err != nil {
-			return nil, err
-		}
-		list, names = append(list, t), append(names, a.name)
-	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	return fallback.Transcriber(list, names, fallback.Config{OnSwitch: c.switched, Reason: describe})
-}
-
-// synthesizer speaks answers with the run's models that speak, each in
-// its provider's voice, in order as transcriber's. Nil without one.
-func (c *cli) synthesizer(ctx *orpheus.Context, res secrets.Resolver) (agent.Synthesizer, error) {
-	var list []agent.Synthesizer
-	var names []string
-	for _, a := range c.audioConfigs(ctx, res, catalog.Speech) {
-		s, err := a.synthesizer()
-		if err != nil {
-			return nil, err
-		}
-		list, names = append(list, s), append(names, a.name)
-	}
-	if len(list) == 0 {
-		return nil, nil
-	}
-	return fallback.Synthesizer(list, names, fallback.Config{OnSwitch: c.switched, Reason: describe})
-}
-
-// audioModel is a model that hears or speaks: where, with which key, the
-// API it speaks (Google's, or an OpenAI-compatible one), its provider's
-// voice.
-type audioModel struct {
-	name   string
-	cfg    openai.Config
-	gemini bool
-	voice  string
-}
-
-func (a audioModel) geminiConfig() gemini.Config {
-	return gemini.Config{BaseURL: a.cfg.BaseURL, Model: a.cfg.Model, KeyFunc: a.cfg.KeyFunc, AllowHTTP: a.cfg.AllowHTTP}
-}
-
-func (a audioModel) transcriber() (agent.Transcriber, error) {
-	if a.gemini {
-		return gemini.NewTranscriber(a.geminiConfig())
-	}
-	return openai.NewTranscriber(a.cfg)
-}
-
-func (a audioModel) synthesizer() (agent.Synthesizer, error) {
-	if a.gemini {
-		return gemini.NewSynthesizer(a.geminiConfig(), a.voice)
-	}
-	return openai.NewSynthesizer(a.cfg, a.voice)
-}
-
-// audioConfigs are the run's models with capability cap that ringil can
-// reach with an OpenAI-compatible API or Google's (the role's own, for a
-// role that lists them), in order, each with its provider's key and no
-// other.
-func (c *cli) audioConfigs(ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) []audioModel {
-	var out []audioModel
-	for _, m := range c.capModels(cap) {
-		ep, err := c.conf().endpointNamed(m.provider)
-		if err != nil || !hearsAndSpeaks(ep.kind) || len(out) > 0 && !c.reachable(ctx, res, ep) {
-			continue
-		}
-		p, _ := c.conf().entry(m.provider)
-		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.kind == providerGemini,
-			cfg: openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
-	}
-	return out
 }
 
 // inboxOf is the documents directory of a conversation's chat, when it

@@ -75,7 +75,6 @@ type ChannelsIO struct {
 	Slack         SlackIO    `json:"slack"`
 	MemberProfile string     `json:"member_profile,omitempty"`
 	PublicProfile string     `json:"public_profile,omitempty"`
-	Replies       string     `json:"replies,omitempty"`
 	NewAfter      string     `json:"new_after,omitempty"`
 	MaxPerHour    *int       `json:"max_per_hour,omitempty"`
 	Language      string     `json:"language,omitempty"`
@@ -102,7 +101,7 @@ type SlackIO struct {
 func (c *cli) getChannels(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		s := c.conf().Serve
-		out := ChannelsIO{MemberProfile: s.MemberProfile, PublicProfile: s.PublicProfile, Replies: s.Replies, NewAfter: s.NewAfter,
+		out := ChannelsIO{MemberProfile: s.MemberProfile, PublicProfile: s.PublicProfile, NewAfter: s.NewAfter,
 			MaxPerHour: s.MaxPerHour, Language: s.Language,
 			Telegram: TelegramIO{Owners: nonNil(s.Telegram.Owners), Members: nonNil(s.Telegram.Members), CompanyGroup: s.Telegram.CompanyGroup,
 				MemberPhones: nonNil(s.Telegram.MemberPhones), Running: c.telegramBridge() != nil},
@@ -136,7 +135,7 @@ func (c *cli) putChannels(w http.ResponseWriter, r *http.Request) {
 		s := &next.Serve
 		s.Telegram.Owners, s.Telegram.Members, s.Telegram.CompanyGroup, s.Telegram.MemberPhones = in.Telegram.Owners, in.Telegram.Members, in.Telegram.CompanyGroup, in.Telegram.MemberPhones
 		s.Slack.Owners, s.Slack.Members = in.Slack.Owners, in.Slack.Members
-		s.MemberProfile, s.PublicProfile, s.Replies, s.NewAfter, s.MaxPerHour, s.Language = in.MemberProfile, in.PublicProfile, in.Replies, in.NewAfter, in.MaxPerHour, in.Language
+		s.MemberProfile, s.PublicProfile, s.NewAfter, s.MaxPerHour, s.Language = in.MemberProfile, in.PublicProfile, in.NewAfter, in.MaxPerHour, in.Language
 		return c.checkChannels(next)
 	}, func(ed *edit) {
 		ed.set("serve.telegram.owners", listOrNil(in.Telegram.Owners))
@@ -147,7 +146,6 @@ func (c *cli) putChannels(w http.ResponseWriter, r *http.Request) {
 		ed.set("serve.slack.members", listOrNil(in.Slack.Members))
 		ed.set("serve.member_profile", in.MemberProfile)
 		ed.set("serve.public_profile", in.PublicProfile)
-		ed.set("serve.replies", in.Replies)
 		ed.set("serve.new_after", in.NewAfter)
 		if in.MaxPerHour != nil {
 			ed.set("serve.max_per_hour", *in.MaxPerHour)

@@ -19,6 +19,15 @@ const maxSpoken = 4000
 // speakTimeout bounds the speaking of an answer: past it, text.
 var speakTimeout = time.Minute
 
+// hello is the greeting: /voice and /text in it only where answers can
+// be spoken (a host that keeps the chats text offers neither, 07/12).
+func (b *Bridge) hello() msg {
+	if b.canSpeak() {
+		return mHello
+	}
+	return mHelloText
+}
+
 // canSpeak: a synthesizer, and a channel that sends voice.
 func (b *Bridge) canSpeak() bool {
 	_, ok := b.cfg.Channel.(VoiceSender)

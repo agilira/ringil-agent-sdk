@@ -2651,22 +2651,7 @@ button.sent-card:hover {
   align-self: flex-end;
   margin-bottom: 4px;
 }
-/* voice mode on: said over the field, with the way back to text */
-.voice-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 6px;
-  font-size: 13px;
-  color: var(--nav-muted);
-}
-.voice-bar button {
-  margin-left: auto;
-  font-size: 13px;
-}
-.composer-icon:hover,
-.composer-icon[aria-pressed="true"],
-.composer-icon.on {
+.composer-icon:hover {
   background: var(--nav-selected);
   color: var(--nav-text);
 }

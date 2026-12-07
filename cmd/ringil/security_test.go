@@ -138,8 +138,8 @@ func checkAcceptedServe(t *testing.T, cfg *config) {
 	if s.MaxRuns < 0 || (s.NoTriggers && s.Webhooks != "") {
 		t.Fatalf("bad serve config accepted: %+v", s)
 	}
-	if !slices.Contains([]string{"", "voice", "text"}, s.Replies) || !slices.Contains([]string{"", "en", "it"}, s.Language) {
-		t.Fatalf("bad serve replies/lang accepted: %+v", s)
+	if !slices.Contains([]string{"", "en", "it"}, s.Language) {
+		t.Fatalf("bad serve language accepted: %+v", s)
 	}
 	checkChatRoles(t, cfg.Profiles, s.MemberProfile, s.PublicProfile)
 }

@@ -188,3 +188,18 @@ func TestStopWhileSpeakingSendsText(t *testing.T) {
 		t.Fatalf("a stop reported as a failure: %+v", <-v.events)
 	}
 }
+
+// The greeting offers /voice and /text only where answers can be spoken:
+// a host that keeps its chats text (no synthesizer) offers neither.
+func TestTheGreetingOffersVoiceOnlyWhereItSpeaks(t *testing.T) {
+	speaks := newVoiceRig(t, Config{Synthesizer: &mouth{}})
+	speaks.text("/start")
+	if got := speaks.app.next(t).Text; !strings.Contains(got, "/voice") {
+		t.Fatalf("speaks: %q", got)
+	}
+	text := newVoiceRig(t, Config{})
+	text.text("/start")
+	if got := text.app.next(t).Text; strings.Contains(got, "/voice") || strings.Contains(got, "/text") || !strings.Contains(got, "/new") {
+		t.Fatalf("text only: %q", got)
+	}
+}

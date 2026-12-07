@@ -288,7 +288,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Open: c.fileOpener(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Open: c.fileOpener(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, Title: c.titler(ctx)})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -616,27 +616,6 @@ func appFiles(dir string) (fs.FS, io.Closer, error) {
 		return nil, nil, errors.New(ErrUsage, "serve.app: "+dir+" holds no index.html of its own (the app's build)")
 	}
 	return root.FS(), root, nil
-}
-
-// voice is the app's speech to text and text to speech: the models of
-// transcribe: and speech: as they are when it asks.
-func (c *cli) voice(ctx *orpheus.Context) serve.Voice {
-	return serve.Voice{
-		Transcriber: func(context.Context) (agent.Transcriber, error) {
-			res, err := c.resolver(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return c.transcriber(ctx, res)
-		},
-		Synthesizer: func(context.Context) (agent.Synthesizer, error) {
-			res, err := c.resolver(ctx)
-			if err != nil {
-				return nil, err
-			}
-			return c.synthesizer(ctx, res)
-		},
-	}
 }
 
 // appLink tells how to open the app: its sign-in link in a terminal; in a

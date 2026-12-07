@@ -28,7 +28,7 @@ func (c *cli) startSlack(ctx *orpheus.Context, run context.Context, res secrets.
 	if err != nil {
 		return nil, errors.Wrap(err, ErrUsage, "slack: "+err.Error())
 	}
-	cfg, err := c.bridgeConfig(ctx, res, "slack")
+	cfg, err := c.bridgeConfig(ctx, "slack")
 	if err != nil {
 		return nil, err
 	}

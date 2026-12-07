@@ -562,9 +562,7 @@ export function App() {
     setMedia({ ...media, [kind]: ref });
     choose({ media: { [kind]: ref } }, () => setMedia(before));
   }
-  // voiceMode: the hamburger's Text or Voice, the app's (never kept: an
-  // app opened listening would surprise)
-  const [voiceMode, setVoiceMode] = useState(false);
+
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -620,19 +618,6 @@ export function App() {
                     : undefined
                 }
                 choices={[
-                  {
-                    name: t("inputMode"),
-                    shown: t(voiceMode ? "voiceMode" : "textMode"),
-                    value: voiceMode ? "voice" : "text",
-                    choices: [
-                      { value: "text", title: t("textMode") },
-                      { value: "voice", title: t("voiceMode") },
-                    ],
-                    onChange: (v) => {
-                      setVoiceMode(v === "voice");
-                      go("newChat"); // voice is the chat's: there it listens
-                    },
-                  },
                   {
                     name: t("theme"),
                     shown: t(theme as Key),
@@ -836,14 +821,7 @@ export function App() {
                   }}
                   onRefresh={refresh}
                   media={media}
-                  voiceMode={voiceMode}
-                  onVoiceMode={setVoiceMode}
                   onArtifacts={() => go("artifacts")}
-                  onSetUpVoice={() => {
-                    setBack(screen);
-                    setSettingsTab("providers");
-                    go("settings");
-                  }}
                   onLimits={() => {
                     setBack(screen);
                     setSettingsTab("limits");

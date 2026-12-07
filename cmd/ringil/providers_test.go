@@ -208,49 +208,6 @@ func TestRoleWithoutAMainProvider(t *testing.T) {
 	}
 }
 
-// Each audio model gets its own provider's endpoint and key: the first
-// provider that has one, in order (audit 23/11: no test held it); one at
-// a provider without an audio API is passed over.
-func TestAudioKeysGoToTheirProviders(t *testing.T) {
-	for _, tc := range []struct{ body, want string }{
-		{`{"providers":[{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"m"},{"id":"tts","caps":["speech"]}]}]}`, "https://a.test/v1 tts a"},
-		{`{"providers":[{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"m"}]},{"name":"openai","models":[{"id":"tts","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
-		{`{"providers":[{"name":"openai","models":[{"id":"tts","caps":["speech"]}]},{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"tts2","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
-		{`{"providers":[{"name":"anthropic","models":[{"id":"m"}]},{"name":"openai","models":[{"id":"tts","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
-	} {
-		h := newHarness(t, "")
-		env(h, map[string]string{"A_KEY": "a", "OPENAI_API_KEY": "oai", "ANTHROPIC_API_KEY": "ant"})
-		writeProfiles(t, h.dir, tc.body)
-		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-			res, err := h.c.resolver(ctx)
-			if err != nil {
-				return err
-			}
-			list := h.c.audioConfigs(ctx, res, catalog.Speech)
-			if len(list) == 0 {
-				t.Errorf("%s: no speech", tc.body)
-				return nil
-			}
-			cfg := list[0].cfg
-			k, _ := cfg.KeyFunc(context.Background())
-			if got := cfg.BaseURL + " " + cfg.Model + " " + k; got != tc.want {
-				t.Errorf("%s: %q, want %q", tc.body, got, tc.want)
-			}
-			return nil
-		})
-	}
-	h := newHarness(t, "")
-	env(h, map[string]string{"ANTHROPIC_API_KEY": "ant"})
-	writeProfiles(t, h.dir, `{"providers":[{"name":"anthropic","models":[{"id":"m"}]}]}`)
-	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-		res, _ := h.c.resolver(ctx)
-		if len(h.c.audioConfigs(ctx, res, catalog.Speech)) > 0 {
-			t.Error("speech at Anthropic, with its key")
-		}
-		return nil
-	})
-}
-
 // 02/12: Cloudflare, Azure and Bedrock take a part of their address in
 // params; the address and the list are composed with it, a missing or
 // bad one is refused, and only these natives take params.
@@ -416,19 +373,11 @@ func TestGoogleRunsOnItsOwnAPI(t *testing.T) {
 	}
 }
 
-// Its voice and its embedder are Google's own.
-func TestGoogleVoiceAndMemory(t *testing.T) {
+// Its embedder is Google's own.
+func TestGoogleMemory(t *testing.T) {
 	srv, _ := googleServer(t)
 	h := googleHarness(t, srv)
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-		res, _ := h.c.resolver(ctx)
-		list := h.c.audioConfigs(ctx, res, catalog.Speech)
-		if len(list) != 1 || !list[0].gemini || list[0].cfg.Model != "gemini-x-tts" {
-			t.Fatalf("speech %+v", list)
-		}
-		if s, err := list[0].synthesizer(); err != nil || s == nil {
-			t.Errorf("synthesizer %v", err)
-		}
 		e, err := h.c.embedder(ctx)
 		if err != nil || e == nil || e.Model() != "gemini-embedding-2" {
 			t.Errorf("embedder %v %v", e, err)

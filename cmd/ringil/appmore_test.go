@@ -33,7 +33,7 @@ func TestAppChannels(t *testing.T) {
 		}
 		must(t, call, "PUT", "/v1/settings/channels", `{"member_profile":"nobody"}`, http.StatusBadRequest)
 		must(t, call, "PUT", "/v1/settings/channels", `{"telegram":{"owners":[],"members":[],"member_phones":[],"token_set":true}}`, http.StatusBadRequest)
-		must(t, call, "PUT", "/v1/settings/channels", `{"replies":"smoke"}`, http.StatusBadRequest)
+		must(t, call, "PUT", "/v1/settings/channels", `{"replies":"voice"}`, http.StatusBadRequest) // text only: no such setting
 	})
 }
 

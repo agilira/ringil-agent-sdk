@@ -155,17 +155,19 @@ func TestSettingsNeedTheToken(t *testing.T) {
 	})
 }
 
-// The voice routes take the models as they are when asked: none, off.
-func TestServeVoiceFollowsTheSettings(t *testing.T) {
+// The chats are text only (07/12): with models that hear and speak set
+// up, Telegram's and Slack's bridges get neither, and answer a voice
+// message that they take text.
+func TestChatsAreTextOnly(t *testing.T) {
 	h := newHarness(t, "")
 	env(h, map[string]string{"OPENAI_API_KEY": "k"})
-	writeConfig(t, h.dir, "models: [openai:m]\ntranscribe: {provider: openai, model: whisper-1}\n")
+	writeConfig(t, h.dir, "providers:\n  - {name: openai, models: [{id: m, caps: [text]}, {id: whisper-1, caps: [transcribe]}, {id: tts-1, caps: [speech]}]}\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-		v := h.c.voice(ctx)
-		tr, err := v.Transcriber(ctx.Context())
-		sy, serr := v.Synthesizer(ctx.Context())
-		if err != nil || tr == nil || serr != nil || sy != nil {
-			t.Fatalf("transcriber %v %v, synthesizer %v %v", tr, err, sy, serr)
+		for _, app := range []string{"telegram", "slack"} {
+			cfg, err := h.c.bridgeConfig(ctx, app)
+			if err != nil || cfg.Transcriber != nil || cfg.Synthesizer != nil || cfg.VoiceReplies {
+				t.Fatalf("%s: %+v %v", app, cfg, err)
+			}
 		}
 		return nil
 	})
@@ -219,37 +221,4 @@ func TestSettingsMCPTwice(t *testing.T) {
 			t.Fatalf("merged:\n%s", b)
 		}
 	})
-}
-
-// 03/12: a voice that does not answer hands over to the next, and the
-// hand-over is in the log, with why.
-func TestVoiceSwitchIsLogged(t *testing.T) {
-	dead := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer dead.Close()
-	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "audio/ogg")
-		_, _ = io.WriteString(w, "OggS")
-	}))
-	defer good.Close()
-	h := newHarness(t, "")
-	env(h, map[string]string{"OPENAI_API_KEY": "k", "A_KEY": "k", "B_KEY": "k"})
-	writeConfig(t, h.dir, "providers:\n"+
-		"  - {name: openai, models: [{id: m, caps: [text]}]}\n"+
-		"  - {name: a, base: \""+dead.URL+"/v1\", key: A_KEY, models: [{id: say, caps: [speech]}]}\n"+
-		"  - {name: b, base: \""+good.URL+"/v1\", key: B_KEY, models: [{id: say, caps: [speech]}]}\n")
-	loaded(t, h.c, []string{"--allow-http"}, func(ctx *orpheus.Context) error {
-		sy, err := h.c.voice(ctx).Synthesizer(ctx.Context())
-		if err != nil || sy == nil {
-			t.Fatalf("synthesizer %v %v", sy, err)
-		}
-		if _, _, err := sy.Synthesize(ctx.Context(), "ciao"); err != nil {
-			t.Fatal(err)
-		}
-		return nil
-	})
-	if log := h.err.String(); !strings.Contains(log, "a:say did not answer") || !strings.Contains(log, "trying b:say") {
-		t.Errorf("log %q", log)
-	}
 }

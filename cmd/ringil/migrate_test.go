@@ -6,6 +6,7 @@
 package main
 
 import (
+	"github.com/agilira/orpheus/pkg/orpheus"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -296,5 +297,23 @@ func movedGoogle(t *testing.T, body string) {
 	list := providersFrom(w.GetValue("providers"))
 	if len(list) == 0 || list[0].Name != "google" || list[0].Base != "" || list[0].Models[0].ID != "gemini-x" {
 		t.Errorf("%q: %+v", body, list)
+	}
+}
+
+// A file of before with serve.replies (voice answers, gone: the chats are
+// text only) loses it, the rest and a backup kept, and loads.
+func TestRepliesIsDropped(t *testing.T) {
+	h := newHarness(t, "")
+	path := writeConfig(t, h.dir, "# mine\nserve:\n  replies: voice\n  language: it\nmax_turns: 3\n")
+	loaded(t, h.c, nil, func(*orpheus.Context) error {
+		if h.c.conf().Serve.Language != "it" {
+			t.Fatalf("serve %+v", h.c.conf().Serve)
+		}
+		return nil
+	})
+	data, _ := os.ReadFile(path)
+	baks, _ := filepath.Glob(path + ".bak-*")
+	if strings.Contains(string(data), "replies") || !strings.Contains(string(data), "# mine") || !strings.Contains(string(data), "language: it") || len(baks) != 1 {
+		t.Fatalf("%d backups\n%s", len(baks), data)
 	}
 }

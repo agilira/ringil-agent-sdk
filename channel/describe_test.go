@@ -169,7 +169,8 @@ func TestTheHostsLanguageWhenTheAppSaysNothing(t *testing.T) {
 }
 
 func TestHostLanguages(t *testing.T) {
-	de := map[string]string{"hello": "Hallo. Schreib mir.", "too_large": "{} ist zu groß: höchstens {} MB."}
+	// the rig's chat speaks no voice: its greeting is hello_text
+	de := map[string]string{"hello_text": "Hallo. Schreib mir.", "too_large": "{} ist zu groß: höchstens {} MB."}
 	r := rigWith(t, Config{Languages: map[string]map[string]string{"de": de}}, true)
 	r.app.from(Message{Chat: room, From: me, Text: "/start", Language: "de-AT"})
 	if got := r.app.next(t).Text; got != "Hallo. Schreib mir." {

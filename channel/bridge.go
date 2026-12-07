@@ -443,7 +443,7 @@ func (b *Bridge) command(ctx context.Context, m Message, r role, text string) bo
 	case b.notHere(m, r, text):
 		b.say(ctx, chatID, b.tr(chatID, mOwnerOnly))
 	case command(text, "/start"):
-		b.say(ctx, chatID, b.tr(chatID, mHello))
+		b.say(ctx, chatID, b.tr(chatID, b.hello()))
 		if r == public {
 			b.askPhone(ctx, m, mHelloPhone)
 		}

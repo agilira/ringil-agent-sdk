@@ -130,6 +130,15 @@ func (m *migration) write(w *argus.ConfigWriter, profiles map[string][]string) e
 // the earlier form, once: the old file is kept beside it
 // (ringil.yaml.bak-*), and what moved is said, a line each.
 func (c *cli) migrateConfig(path string, run runProvider) error {
+	if err := c.dropGone(path); err != nil {
+		return err
+	}
+	return c.toProviders(path, run)
+}
+
+// toProviders moves the file at path to the providers list when it has
+// the earlier form, a backup kept.
+func (c *cli) toProviders(path string, run runProvider) error {
 	if !earlierForm(path) {
 		return nil
 	}
@@ -153,6 +162,61 @@ func (c *cli) migrateConfig(path string, run runProvider) error {
 	c.note(path + " moved to the providers list (the old file is kept beside it as ringil.yaml.bak-*):")
 	for _, n := range notes {
 		c.note("  " + n)
+	}
+	return nil
+}
+
+// droppedKeys are settings gone, meaning nothing now, with why: a file
+// that has one loses it when it is read (a note says so), and is never
+// refused for it.
+var droppedKeys = map[string]string{
+	"serve.replies": "the chats are text only (07/12)",
+}
+
+// dropGone takes the dropped keys out of the file at path, a backup kept.
+func (c *cli) dropGone(path string) error {
+	if _, err := os.Lstat(path); err != nil {
+		return nil
+	}
+	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
+	if err != nil {
+		return nil // not YAML argus edits: the reading says what is wrong
+	}
+	notes := dropKeys(w)
+	if len(notes) == 0 || !w.HasChanges() {
+		return nil
+	}
+	if err := writeKept(path, w); err != nil {
+		return err
+	}
+	for _, n := range notes {
+		c.note(path + ": " + n + " (the old file is kept beside it as ringil.yaml.bak-*)")
+	}
+	return nil
+}
+
+// dropKeys takes the dropped keys out of w: what went, and why.
+func dropKeys(w *argus.ConfigWriter) []string {
+	var notes []string
+	for k, why := range droppedKeys {
+		if w.GetValue(k) != nil {
+			(&edit{w: w}).set(k, nil)
+			notes = append(notes, k+" removed: "+why)
+		}
+	}
+	return notes
+}
+
+// writeKept writes w over path, a file of ours, its old form kept beside it.
+func writeKept(path string, w *argus.ConfigWriter) error {
+	if _, err := readPrivate(path); err != nil { // a file others can write is not ours to change
+		return errors.Wrap(err, ErrUsage, "cannot read the configuration in "+path)
+	}
+	if err := keepBackup(path); err != nil {
+		return err
+	}
+	if err := w.WriteConfig(); err != nil {
+		return errors.Wrap(err, ErrUsage, "cannot write "+path+" ("+describe(err)+")")
 	}
 	return nil
 }
