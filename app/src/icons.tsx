@@ -223,6 +223,16 @@ export const XIcon = (p: P) => (
     <path d="m6 6 12 12" />
   </Svg>
 );
+export const MinimiseIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 12h14" />
+  </Svg>
+);
+export const MaximiseIcon = (p: P) => (
+  <Svg {...p}>
+    <rect width="14" height="14" x="5" y="5" rx="1.5" />
+  </Svg>
+);
 export const CheckIcon = (p: P) => (
   <Svg {...p}>
     <path d="M20 6 9 17l-5-5" />

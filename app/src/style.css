@@ -500,6 +500,15 @@ summary {
 }
 /* the screens and the chats scroll together, the frame's controls above
    and Settings below staying */
+/* a line under the controls at the top once the list scrolls under them */
+.sidebar > nav,
+.sidebar-scroll {
+  border-top: 1px solid transparent;
+}
+.sidebar.scrolled > nav,
+.sidebar.scrolled .sidebar-scroll {
+  border-top-color: var(--bar-line);
+}
 .sidebar-scroll {
   flex: 1;
   min-height: 0;
@@ -2876,6 +2885,10 @@ form.stack,
   .collapsed .topbar {
     padding-left: 158px;
   }
+  .shell.mac .topbar,
+  .shell.mac.collapsed .topbar {
+    padding-left: 238px; /* after the Mac's three buttons */
+  }
   .artifact-card {
     width: 100%;
   }
@@ -3237,6 +3250,53 @@ select {
 }
 /* The bell at the top right with what the person should know, and the
    theme as three icons in a pill at the foot of the sidebar. */
+/* the desktop app's window: its title only text, its buttons at the
+   right of the top strip, as a system frame's (07/12) */
+.topbar > .topbar-title {
+  min-width: 0;
+  padding: 0 8px;
+  color: var(--nav-text);
+}
+.window-buttons {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: 12px;
+  flex: none;
+}
+.window-buttons button {
+  width: 32px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--nav-text);
+}
+.window-buttons button:hover {
+  background: var(--nav-selected);
+}
+.window-buttons .window-close:hover {
+  background: #e81123;
+  color: #fff;
+}
+/* on the Mac the system's three buttons sit at the top left */
+.shell.mac {
+  --sidebar-w: min(296px, 85vw);
+}
+.shell.mac .frame-controls {
+  left: 80px;
+}
+.shell.mac:not(.collapsed) .frame-controls {
+  width: calc(var(--sidebar-w) - 92px);
+}
+.shell.mac.collapsed .topbar {
+  padding-left: 316px;
+}
 .topbar-tools {
   margin-left: auto;
   display: flex;

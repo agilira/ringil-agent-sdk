@@ -183,6 +183,14 @@ export function Sidebar({
   // renaming: the conversation whose title is a field in its row
   const [renaming, setRenaming] = useState("");
   const [recents, setRecents] = useState(true);
+  // scrolled: the list has gone under the controls at the top, and a line
+  // says so (white on white, it would not show); at rest, none (07/12)
+  const [scrolled, setScrolled] = useState(false);
+  const onScroll = (e: React.UIEvent<HTMLElement>) =>
+    setScrolled(e.currentTarget.scrollTop > 0);
+  // the other list (the settings', the app's) starts at its top
+  const inSettings = screen === "settings";
+  useEffect(() => setScrolled(false), [inSettings]);
   // An icon for each settings section: one missing does not compile.
   const settingsIcons: Record<SettingsTab, ReactNode> = {
     providers: <ModelsIcon size={16} />,
@@ -199,8 +207,8 @@ export function Sidebar({
   };
   if (screen === "settings")
     return (
-      <aside className="sidebar">
-        <nav aria-label={t("settings")}>
+      <aside className={"sidebar" + (scrolled ? " scrolled" : "")}>
+        <nav aria-label={t("settings")} onScroll={onScroll}>
           <NavItem
             label={t("back")}
             icon={<BackIcon size={16} />}
@@ -221,10 +229,10 @@ export function Sidebar({
     );
   const inChat = (id: string) => conversation === id && screen === "newChat";
   return (
-    <aside className="sidebar">
+    <aside className={"sidebar" + (scrolled ? " scrolled" : "")}>
       {/* one scroll for the screens and the chats: never a scrollbar at
           half the sidebar's height (05/12) */}
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll" onScroll={onScroll}>
         <nav aria-label="Ringil">
           <NavItem
             label={t("newChat")}

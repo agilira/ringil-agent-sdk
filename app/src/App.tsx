@@ -15,6 +15,14 @@ import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
 import { Bell, SearchGlobe } from "./TopTools";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
+import {
+  desktop,
+  mac,
+  dragFrom,
+  hasWindowButtons,
+  resizable,
+  windowAction,
+} from "./desktop";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
 import {
@@ -28,8 +36,11 @@ import {
 import {
   ChevronDownIcon,
   FolderIcon,
+  MaximiseIcon,
+  MinimiseIcon,
   NewChatIcon,
   SettingsIcon,
+  XIcon,
   FoldHorizontalIcon,
   UnfoldHorizontalIcon,
 } from "./icons";
@@ -52,6 +63,9 @@ import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { Confirm, FadingTitle } from "./ui";
+// titleBarHeight: the top strip, the window's title bar in the desktop app
+// (the frame controls' and the top bar's height).
+const titleBarHeight = 45;
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -210,6 +224,16 @@ export function App() {
   ].map((a) => ({ ...a, shortcut: shortcutText(a.letter, a.shift) }));
   const keyed = useRef(actions);
   keyed.current = actions;
+  // ownFrame: the window has no system title bar (its serve runs in
+  // this process and answers /v1/window); on the Mac the traffic lights
+  // sit inside the top strip, elsewhere the app draws its three buttons.
+  const [ownFrame, setOwnFrame] = useState(false);
+  useEffect(() => {
+    if (desktop) hasWindowButtons().then(setOwnFrame);
+  }, []);
+  // the frameless window's borders resize it
+  useEffect(() => (ownFrame ? resizable() : undefined), [ownFrame]);
+  const windowButtons = ownFrame && !mac;
   // keysOn: the app is there (signed in and set up), so its shortcuts act
   const keysOn = useRef(false);
   useEffect(() => {
@@ -521,7 +545,23 @@ export function App() {
           }}
         />
       ) : (
-        <div className={"shell " + (folded ? "collapsed" : "")}>
+        <div
+          className={
+            "shell " +
+            (folded ? "collapsed" : "") +
+            (ownFrame ? " desktop" : "") +
+            (ownFrame && mac ? " mac" : "")
+          }
+          // in the desktop app the top strip is the window's title bar:
+          // pressed on its empty part it moves the window
+          onMouseDown={
+            ownFrame
+              ? (e) => {
+                  if (e.clientY < titleBarHeight) dragFrom(e);
+                }
+              : undefined
+          }
+        >
           <a className="skip" href="#main">
             {t("skipToContent")}
           </a>
@@ -617,6 +657,10 @@ export function App() {
                     }}
                     onError={setError}
                   />
+                ) : ownFrame ? (
+                  // the window's title: only its text (the chat's menu is
+                  // in the sidebar's row)
+                  <FadingTitle text={open.title || open.id} />
                 ) : (
                   <ConversationMenu
                     conversation={open}
@@ -681,6 +725,35 @@ export function App() {
                   }}
                 />
               </div>
+              {windowButtons && (
+                <div className="window-buttons">
+                  <button
+                    type="button"
+                    aria-label={t("minimiseWindow")}
+                    title={t("minimiseWindow")}
+                    onClick={windowAction.minimise}
+                  >
+                    <MinimiseIcon size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={t("maximiseWindow")}
+                    title={t("maximiseWindow")}
+                    onClick={windowAction.maximise}
+                  >
+                    <MaximiseIcon size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="window-close"
+                    aria-label={t("closeWindow")}
+                    title={t("closeWindow")}
+                    onClick={windowAction.close}
+                  >
+                    <XIcon size={16} />
+                  </button>
+                </div>
+              )}
             </header>
             <div className="main-body">
               {deleting && (

@@ -12,11 +12,14 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"net/http"
 	"sync/atomic"
+	"time"
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -54,62 +57,134 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 		Mac:   application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
 		Linux: application.LinuxOptions{ApplicationID: "tech.ringil.app"},
 	})
-	link, served, stop, err := c.desktopServe(ctx)
+	sv, err := c.desktopServe(ctx, &win)
 	if err != nil {
 		return err
 	}
-	win.Store(wa.Window.NewWithOptions(application.WebviewWindowOptions{Title: "Ringil", URL: link, Width: 1280, Height: 820}))
-	return runWindow(wa, served, stop)
+	w := wa.Window.NewWithOptions(windowOptions(sv))
+	wa.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		if sv.own {
+			awaitOwnTitleBar(w)
+		}
+		w.Show()
+	})
+	win.Store(w)
+	return runWindow(wa, sv.served, sv.stop)
 }
 
-// desktopServe is the serve the window shows, and its sign-in link: the
-// one answering on serve.listen, else one started here, whose end served
-// tells and stop asks for.
-func (c *cli) desktopServe(ctx *orpheus.Context) (link string, served <-chan error, stop func(), err error) {
+// windowOptions: the app draws the title bar (desktop.ts), inside the
+// system's frame and its shadow (desktop_frame_*.go), when its serve has
+// the window's buttons; on the Mac the system's three buttons stay, over
+// it. On another process's serve the system's title bar stays.
+func windowOptions(sv desktopRun) application.WebviewWindowOptions {
+	o := application.WebviewWindowOptions{Title: "Ringil", URL: sv.link, Width: 1280, Height: 820,
+		Frameless: framelessOption && sv.own,
+		Hidden:    true, // shown once its titlebar is the app's
+	}
+	if sv.own {
+		o.Mac = application.MacWindow{TitleBar: application.MacTitleBarHiddenInset}
+	}
+	return o
+}
+
+// awaitOwnTitleBar gives the window the app's title bar as soon as GTK
+// has made it: Wails makes it on the main thread, in an order with this
+// event it does not promise (audit 07/12); never more than a second.
+func awaitOwnTitleBar(w *application.WebviewWindow) {
+	for range 100 {
+		if ownTitleBar(w) {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// windowActions answers the title bar's buttons (POST /v1/window/{action}:
+// minimise, maximise, close), behind serve's guard: the app's session,
+// from its own page.
+func windowActions(win *atomic.Pointer[application.WebviewWindow]) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		do := map[string]func(*application.WebviewWindow){
+			"minimise": func(x *application.WebviewWindow) { x.Minimise() },
+			"maximise": (*application.WebviewWindow).ToggleMaximise,
+			"close":    (*application.WebviewWindow).Close,
+		}[r.PathValue("action")]
+		x := win.Load()
+		switch {
+		case do == nil:
+			fail(w, http.StatusNotFound, "NOT_FOUND", "no such window action")
+		case x == nil:
+			fail(w, http.StatusServiceUnavailable, "NO_WINDOW", "the window is not open yet")
+		default:
+			do(x)
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+}
+
+// desktopRun is the serve the window shows: its sign-in link, its end
+// (served) and how to ask for it (stop); own, when it runs in this
+// process, with the title bar's window actions.
+type desktopRun struct {
+	link   string
+	served <-chan error
+	stop   func()
+	own    bool
+}
+
+// desktopServe is the one answering on serve.listen, else one started
+// here.
+func (c *cli) desktopServe(ctx *orpheus.Context, win *atomic.Pointer[application.WebviewWindow]) (desktopRun, error) {
 	token, _, err := c.serveToken(ctx)
 	if err != nil {
-		return "", nil, nil, err
+		return desktopRun{}, err
 	}
 	switch state := ourServe(ctx.Context(), localOf(c.serveListen()), token); state {
 	case serveOurs, serveStarting:
 		return c.desktopOnRunning(ctx, token)
 	case serveOther, serveOld:
-		return "", nil, nil, portTaken(localOf(c.serveListen()), state)
+		return desktopRun{}, portTaken(localOf(c.serveListen()), state)
 	}
-	return c.desktopStartServe(ctx)
+	return c.desktopStartServe(ctx, win)
 }
 
-// desktopOnRunning: the serve already running; ending the window leaves it.
-func (c *cli) desktopOnRunning(ctx *orpheus.Context, token string) (string, <-chan error, func(), error) {
+// desktopOnRunning: the serve already running; ending the window leaves
+// it. It has no window actions: the window keeps the system's title bar.
+func (c *cli) desktopOnRunning(ctx *orpheus.Context, token string) (desktopRun, error) {
 	if err := waitServe(ctx.Context(), localOf(c.serveListen()), token, nil, ""); err != nil {
-		return "", nil, nil, err
+		return desktopRun{}, err
 	}
 	link, err := c.signInLink(ctx)
 	if err != nil {
-		return "", nil, nil, err
+		return desktopRun{}, err
 	}
 	ended := make(chan error, 1)
-	return link, ended, func() { ended <- nil }, nil
+	return desktopRun{link: link, served: ended, stop: func() { ended <- nil }}, nil
 }
 
-// desktopStartServe starts serve in this process.
-func (c *cli) desktopStartServe(ctx *orpheus.Context) (string, <-chan error, func(), error) {
+// desktopStartServe starts serve in this process, with the title bar's
+// window actions (GET /v1/window says they are there).
+func (c *cli) desktopStartServe(ctx *orpheus.Context, win *atomic.Pointer[application.WebviewWindow]) (desktopRun, error) {
 	l, err := c.serveListener()
 	if err != nil {
-		return "", nil, nil, err
+		return desktopRun{}, err
 	}
 	run, cancel := context.WithCancel(ctx.Context())
 	ready, served := make(chan string, 1), make(chan error, 1)
 	go func() {
 		defer closeQuietly(l)
-		served <- c.serveOn(ctx, run, l, func(srv *serve.Server, addr string) { ready <- "http://" + localOf(addr) + srv.SignInPath() })
+		served <- c.serveOn(ctx, run, l, func(srv *serve.Server, addr string) {
+			srv.Mount("GET /v1/window", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
+			srv.Mount("POST /v1/window/{action}", windowActions(win))
+			ready <- "http://" + localOf(addr) + srv.SignInPath()
+		})
 	}()
 	select {
 	case link := <-ready:
-		return link, served, cancel, nil
+		return desktopRun{link: link, served: served, stop: cancel, own: true}, nil
 	case err := <-served:
 		cancel()
-		return "", nil, nil, err
+		return desktopRun{}, err
 	}
 }
 
@@ -122,7 +197,10 @@ func runWindow(wa *application.App, served <-chan error, stop func()) error {
 		defer close(done)
 		select {
 		case serr = <-served: // a restart or an import from the app, or an error
-			wa.Quit()
+			// never waited for: when the window closed at the same moment,
+			// Wails's loop is gone and Quit would wait for it forever (the
+			// process hung on a SIGTERM, 07/12)
+			go wa.Quit()
 		case <-ended:
 			stop()
 			serr = <-served

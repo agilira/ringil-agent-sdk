@@ -1,0 +1,159 @@
+// desktop.ts: the app in Ringil's own window (the desktop build, Wails):
+// the window has no system frame, and the app draws its title bar.
+//
+// The window's native channel is there only in that window: it tells the
+// app it is the desktop app, and carries its gestures (drag, resize) to
+// Wails, which takes them from the page's main frame only.
+
+import { api } from "./api";
+
+type Post = (message: string) => void;
+
+// post is the window's native channel, when the app is in the window.
+function nativePost(): Post | undefined {
+  const w = window as unknown as {
+    chrome?: { webview?: { postMessage?: (m: string) => void } };
+    webkit?: {
+      messageHandlers?: { external?: { postMessage?: (m: string) => void } };
+    };
+  };
+  const win = w.chrome?.webview;
+  if (win?.postMessage) return (m) => win.postMessage!(m);
+  const ext = w.webkit?.messageHandlers?.external;
+  if (ext?.postMessage) return (m) => ext.postMessage!(m);
+  return undefined;
+}
+
+const post = nativePost();
+
+// windows: WebView2's channel; there the frameless window has no borders
+// of its own (GTK's frame and the Mac's resize the window themselves).
+const windows =
+  (window as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !==
+  undefined;
+
+// preview: the title bar drawn in a browser too, to see it while
+// developing (localStorage "ringil.desktopPreview" = "1"); its buttons
+// do nothing there.
+const preview = localStorage.getItem("ringil.desktopPreview") === "1";
+
+// desktop: the app draws the window's title bar.
+export const desktop = post !== undefined || preview;
+
+// mac: the Mac's own three buttons stay, at the top left; elsewhere the
+// app draws minimise, maximise and close at the top right.
+export const mac = /Mac/.test(navigator.platform);
+
+function send(message: string) {
+  post?.(message);
+}
+
+// windowAction: the title bar's buttons, through Ringil's API (the
+// session's, from the app's own page: never from an artifact's frame,
+// which the window's channel would let through).
+const act = (action: string) => () => {
+  api(`/v1/window/${action}`, "POST").catch(() => {}); // a window gone: nothing to do
+};
+// hasWindowButtons: the serve the window shows has its buttons (one in
+// this process); another process's leaves the system's title bar.
+export function hasWindowButtons() {
+  if (preview) return Promise.resolve(true);
+  return api("/v1/window").then(
+    () => true,
+    () => false,
+  );
+}
+
+export const windowAction = {
+  minimise: act("minimise"),
+  maximise: act("maximise"),
+  close: act("close"),
+};
+
+// interactive: the press is on a control, which keeps it (never a drag).
+function interactive(target: EventTarget | null) {
+  return (
+    target instanceof Element &&
+    target.closest(
+      "button, a, input, textarea, select, summary, [role=menu], [contenteditable=true], .no-drag",
+    ) !== null
+  );
+}
+
+// dragFrom makes a bar the window's: pressed on its empty part it moves
+// the window, and twice it maximises or restores it (as a system frame).
+export function dragFrom(e: React.MouseEvent) {
+  if (e.button !== 0 || interactive(e.target)) return;
+  if (e.detail === 2) send("wails:drag:doubleclick");
+  else send("wails:drag");
+}
+
+// edge: how near the window's border a press resizes it, in pixels.
+const edge = 6;
+
+// edgeAt is the border under the pointer ("n", "se", ...), or "".
+function edgeAt(x: number, y: number) {
+  const v = y < edge ? "n" : y > innerHeight - edge ? "s" : "";
+  const h = x < edge ? "w" : x > innerWidth - edge ? "e" : "";
+  return v + h;
+}
+
+const cursors: Record<string, string> = {
+  n: "ns-resize",
+  s: "ns-resize",
+  e: "ew-resize",
+  w: "ew-resize",
+  ne: "nesw-resize",
+  sw: "nesw-resize",
+  nw: "nwse-resize",
+  se: "nwse-resize",
+};
+
+// onScrollbar: the pointer is on a scrollbar, which keeps the press (the
+// main column's sits at the window's right border).
+function onScrollbar(e: MouseEvent) {
+  for (
+    let el = e.target instanceof Element ? e.target : null;
+    el;
+    el = el.parentElement
+  ) {
+    const r = el.getBoundingClientRect();
+    if (
+      el.scrollHeight > el.clientHeight &&
+      e.clientX >= r.left + el.clientLeft + el.clientWidth
+    )
+      return true;
+  }
+  return false;
+}
+
+// maximised: the window fills the screen, and has no border to pull.
+const maximised = () =>
+  outerWidth >= screen.availWidth && outerHeight >= screen.availHeight;
+
+// resizable gives the frameless window its borders back, on Windows: the
+// cursor says where it resizes, and a press there resizes it.
+export function resizable() {
+  if (!post || !windows) return () => {};
+  let shown = "";
+  const at = (e: MouseEvent) =>
+    maximised() || onScrollbar(e) ? "" : edgeAt(e.clientX, e.clientY);
+  const move = (e: MouseEvent) => {
+    const at_ = at(e);
+    if (at_ === shown) return;
+    shown = at_;
+    document.documentElement.style.cursor = at_ ? cursors[at_] : "";
+  };
+  const down = (e: MouseEvent) => {
+    const edge = at(e);
+    if (!edge || e.button !== 0) return;
+    e.preventDefault();
+    send("wails:resize:" + edge + "-resize"); // as Wails names the borders
+  };
+  window.addEventListener("mousemove", move);
+  window.addEventListener("mousedown", down, true);
+  return () => {
+    window.removeEventListener("mousemove", move);
+    window.removeEventListener("mousedown", down, true);
+  };
+}
