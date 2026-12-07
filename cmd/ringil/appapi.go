@@ -201,24 +201,31 @@ func (c *cli) secretStoreNamed(w http.ResponseWriter, r *http.Request, octx *orp
 		fail(w, http.StatusInternalServerError, "SETTINGS_SECRETS", describe(err))
 		return nil, "", false
 	}
+	st, ok := c.readyStore(w, r, base)
+	return st, name, ok
+}
+
+// readyStore is the app's secrets store, set up on its first use (a key,
+// a sign-in) and in force before it answers; a failure is written to w.
+func (c *cli) readyStore(w http.ResponseWriter, r *http.Request, base secrets.Resolver) (secrets.Store, bool) {
 	unlock := c.lockKeep() // one store, even for two first keys at once
 	st, created, err := c.appStore(r.Context(), base)
 	unlock()
 	switch {
 	case err != nil:
 		fail(w, http.StatusInternalServerError, "SETTINGS_SECRETS", "no secrets store could be opened or set up: "+describe(err))
-		return nil, "", false
+		return nil, false
 	case st == nil:
 		fail(w, http.StatusConflict, "SETTINGS_NO_STORE", "serve runs without a configuration directory: no secrets store can be set up")
-		return nil, "", false
+		return nil, false
 	}
-	if created {
+	if created || c.conf().Secrets.Store == "" { // one set up a moment ago, by this answer or another, is in force before it answers
 		if err := c.settings.settle(settleWait); err != nil {
 			fail(w, http.StatusConflict, "SETTINGS_NOT_APPLIED", "saved in ringil.yaml, but not in force: "+describe(err))
-			return nil, "", false
+			return nil, false
 		}
 	}
-	return st, name, true
+	return st, true
 }
 
 func (c *cli) postMCP(octx *orpheus.Context) http.HandlerFunc {

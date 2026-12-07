@@ -78,16 +78,9 @@ func (c *cli) startSignIn(octx *orpheus.Context) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, cur)
 			return
 		}
-		base, err := c.baseResolver(octx)
-		if err != nil {
+		s, ok := c.signInSession(w, r, octx)
+		if !ok {
 			gptSignIn.set(func(n *SignIn) { *n = SignIn{} })
-			fail(w, http.StatusInternalServerError, "SETTINGS_SECRETS", describe(err))
-			return
-		}
-		s, err := c.chatgptSession(base)
-		if err != nil {
-			gptSignIn.set(func(n *SignIn) { *n = SignIn{} })
-			fail(w, http.StatusBadRequest, "SETTINGS_SECRETS", describe(err))
 			return
 		}
 		shown := make(chan struct{}, 1)
@@ -111,6 +104,30 @@ func (c *cli) startSignIn(octx *orpheus.Context) http.HandlerFunc {
 		}
 		writeJSON(w, http.StatusOK, gptSignIn.get())
 	}
+}
+
+// signInSession is the session a sign-in from the app is kept in, with
+// the secrets store it needs set up as for a first key; a failure is
+// written to w.
+func (c *cli) signInSession(w http.ResponseWriter, r *http.Request, octx *orpheus.Context) (*chatgpt.Session, bool) {
+	base, err := c.baseResolver(octx)
+	if err != nil {
+		fail(w, http.StatusInternalServerError, "SETTINGS_SECRETS", describe(err))
+		return nil, false
+	}
+	if _, ok := c.readyStore(w, r, base); !ok {
+		return nil, false
+	}
+	if c.conf().Secrets.Store == "" { // set up, but the configuration is not in force yet (busy past settleWait)
+		fail(w, http.StatusConflict, "SETTINGS_NOT_APPLIED", "the secrets store is saved in ringil.yaml, but not in force yet: try again")
+		return nil, false
+	}
+	s, err := c.chatgptSession(base)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "SETTINGS_SECRETS", describe(err))
+		return nil, false
+	}
+	return s, true
 }
 
 // signIn waits for the user to sign in, and keeps the sign-in.

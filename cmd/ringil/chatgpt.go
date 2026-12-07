@@ -56,15 +56,19 @@ func (c *cli) chatgptSession(base secrets.Resolver) (*chatgpt.Session, error) {
 }
 
 // keptLogin keeps the sign-in in the configured store, asked for at each
-// use: the cache of stores may close one (each command closes them when
-// it ends) and open it again.
+// use, its passphrase too: the cache of stores may close one (each command
+// closes them when it ends) and open it again.
 type keptLogin struct {
 	c    *cli
 	base secrets.Resolver
 }
 
 func (k keptLogin) store(ctx context.Context) (chatgpt.Store, error) {
-	s, err := k.c.keyStore(ctx, k.base)
+	base, err := k.c.withKeyFile(k.base) // a store the app set up after this sign-in began has its passphrase only now
+	if err != nil {
+		return nil, err
+	}
+	s, err := k.c.keyStore(ctx, base)
 	if err != nil {
 		return nil, err
 	}

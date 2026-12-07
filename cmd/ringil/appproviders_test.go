@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -270,12 +271,12 @@ func TestCustomProvidersRemembered(t *testing.T) {
 }
 
 // ChatGPT signs in from the app: in a container by a code typed on any
-// device; the provider then reads as signed in, and signing out forgets it.
+// device; with no secrets store yet the sign-in sets one up, as a first
+// key does; the provider then reads as signed in, and signing out forgets it.
 func TestChatGPTSignInFromTheApp(t *testing.T) {
 	srv := fakeOpenAI(t)
 	prep := func(h *harness) { h.c.chatgptIssuer, h.c.chatgptBase = srv.URL, srv.URL }
-	settingsAPIWith(t, "serve:\n  container: true\nproviders:\n  - name: chatgpt\n    models:\n      - id: gpt-a\n", nil, prep, func(call callFn, _ string) {
-		must(t, call, "PUT", "/v1/settings/secrets/SOME_KEY", `{"value":"x"}`, http.StatusNoContent) // a store, as the app makes one
+	settingsAPIWith(t, "serve:\n  container: true\nproviders:\n  - name: chatgpt\n    models:\n      - id: gpt-a\n", nil, prep, func(call callFn, path string) {
 		if out := must(t, call, "GET", "/v1/settings/providers", "", http.StatusOK); !strings.Contains(out, `"key_set":false`) {
 			t.Fatalf("signed in before: %s", out)
 		}
@@ -285,13 +286,14 @@ func TestChatGPTSignInFromTheApp(t *testing.T) {
 		deadline := time.Now().Add(10 * time.Second)
 		for !strings.Contains(must(t, call, "GET", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK), `"done"`) {
 			if time.Now().After(deadline) {
-				t.Fatal("never signed in")
+				t.Fatal("never signed in: " + must(t, call, "GET", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK))
 			}
 			time.Sleep(100 * time.Millisecond)
 		}
 		if out := must(t, call, "GET", "/v1/settings/providers", "", http.StatusOK); !strings.Contains(out, `"key_set":true`) {
 			t.Fatalf("not signed in after: %s", out)
 		}
+		fileHas(t, path, "secrets:")
 		must(t, call, "POST", "/v1/settings/providers/chatgpt/signout", "", http.StatusNoContent)
 		if out := must(t, call, "GET", "/v1/settings/providers", "", http.StatusOK); !strings.Contains(out, `"key_set":false`) {
 			t.Fatalf("still signed in: %s", out)
@@ -346,5 +348,34 @@ func TestProvidersVerifyVertex(t *testing.T) {
 			t.Fatalf("good key: %s", out)
 		}
 		must(t, call, "POST", "/v1/settings/providers/vertex/verify", `{"base":"`+srv.URL+`","key":"VX_BAD"}`, http.StatusBadRequest)
+	})
+}
+
+// A store another answer set up a moment ago, on disk but not yet in
+// force, is put in force before the sign-in reads it: the sign-in does not
+// ask for `ringil setup` because the watcher has not caught up.
+func TestChatGPTSignInStoreNotYetInForce(t *testing.T) {
+	srv := fakeOpenAI(t)
+	var h *harness
+	prep := func(x *harness) { h = x; h.c.chatgptIssuer, h.c.chatgptBase = srv.URL, srv.URL }
+	body := "serve:\n  container: true\nproviders:\n  - name: chatgpt\n    models:\n      - id: gpt-a\n"
+	settingsAPIWith(t, body, nil, prep, func(call callFn, path string) {
+		must(t, call, "PUT", "/v1/settings/secrets/SOME_KEY", `{"value":"x"}`, http.StatusNoContent) // the store, on disk and in force
+		withStore, err := os.ReadFile(path)                                                          // #nosec G304 -- the test's own file
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.c.settings.settle(settleWait); err != nil || h.c.conf().Secrets.Store != "" {
+			t.Fatalf("store still in force: %v", err)
+		}
+		if err := os.WriteFile(path, withStore, 0o600); err != nil { // on disk again, the watcher not told
+			t.Fatal(err)
+		}
+		if out := must(t, call, "POST", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK); !strings.Contains(out, `"code":"WXYZ-0000"`) {
+			t.Fatalf("no code: %s", out)
+		}
 	})
 }
