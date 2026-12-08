@@ -1,15 +1,14 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { Conversation, Project } from "./types";
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
-import { useI18n } from "./i18n";
+import { useI18n, type Key } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
-import { sidebarScreens, type Page, type Screen } from "./state";
+import { newItem, sidebarScreens, type Page, type Screen } from "./state";
 import { IconPill } from "./ui";
 import {
   GlobeIcon,
   MessageIcon,
   PaletteIcon,
-  NewChatIcon,
   PlugIcon,
   ClockIcon,
   WorkflowIcon,
@@ -31,6 +30,8 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   SearchIcon,
+  PlusIcon,
+  ServerIcon,
 } from "./icons";
 import { shortcutText } from "./AppMenu";
 // FrameControls are the ones at the top left, over the sidebar: they stay
@@ -136,6 +137,13 @@ export const screenIcons: Record<Screen, ReactNode> = {
   projects: <FolderIcon size={16} />,
   artifacts: <LayersIcon size={16} />,
   agents: <BotIcon size={16} />,
+  server: <ServerIcon size={16} />,
+};
+
+// adds: the screens whose row has a + for a new one, and its words.
+const adds: Partial<Record<Screen, Key>> = {
+  projects: "newProject",
+  automations: "newAutomation",
 };
 
 // Mode is the app's: the chat, or the creator's.
@@ -178,7 +186,7 @@ export function Sidebar({
   onError,
 }: {
   screen: Page;
-  onGo: (page: Page) => void;
+  onGo: (page: Page, inside?: string[]) => void;
   settingsTab: SettingsTab;
   onSettingsTab: (tab: SettingsTab) => void;
   onBack: () => void;
@@ -253,7 +261,7 @@ export function Sidebar({
         <nav aria-label="Ringil">
           <NavItem
             label={t("newChat")}
-            icon={<NewChatIcon size={16} />}
+            icon={<PlusIcon size={16} />}
             current={screen === "newChat" && !conversation}
             onClick={() => onOpenChat()}
           />
@@ -271,6 +279,12 @@ export function Sidebar({
               icon={screenIcons[s]}
               current={screen === s}
               onClick={() => onGo(s)}
+              add={
+                adds[s] && {
+                  label: t(adds[s]),
+                  onClick: () => onGo(s, [newItem]),
+                }
+              }
             />
           ))}
         </nav>
@@ -357,6 +371,17 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
+        {/* a Ringil server of the person's own: an option, never needed
+            (08/12); a dot only when one is connected */}
+        <button
+          className={"frame-button" + (screen === "server" ? " selected" : "")}
+          aria-label={t("server")}
+          title={t("server")}
+          aria-current={screen === "server" ? "page" : undefined}
+          onClick={() => onGo("server")}
+        >
+          <ServerIcon size={16} />
+        </button>
       </footer>
     </aside>
   );
@@ -369,6 +394,7 @@ function NavItem({
   title,
   current,
   onClick,
+  add,
 }: {
   label: string;
   icon: ReactNode;
@@ -376,7 +402,31 @@ function NavItem({
   title?: string;
   current: boolean;
   onClick: (e: React.MouseEvent) => void;
+  // add: a + at the row's right to make a new one, shown as the chats'
+  // menu is (on hover, on focus)
+  add?: { label: string; onClick: () => void };
 }) {
+  if (add)
+    return (
+      <div className={"nav-row " + (current ? "selected" : "")}>
+        <NavItem
+          label={label}
+          icon={icon}
+          title={title}
+          current={current}
+          onClick={onClick}
+        />
+        <button
+          type="button"
+          className="row-add"
+          aria-label={add.label}
+          title={add.label}
+          onClick={add.onClick}
+        >
+          <PlusIcon size={16} />
+        </button>
+      </div>
+    );
   return (
     <button
       title={title}

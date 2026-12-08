@@ -4661,3 +4661,43 @@ button.cap:disabled {
     display: none;
   }
 }
+/* a sidebar row with a + at its right (Projects, Automations): the +
+   shows as the chats' menu does, on hover or focus (08/12) */
+.nav-row {
+  display: flex;
+  align-items: center;
+  height: 32px;
+  border-radius: 8px;
+}
+.nav-row:hover,
+.nav-row.selected {
+  background: var(--nav-selected);
+}
+.nav-row > .nav-item {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+}
+.row-add {
+  opacity: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  margin-right: 4px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.nav-row:hover .row-add,
+.row-add:focus-visible {
+  opacity: 1;
+}
+.row-add:hover {
+  color: var(--nav-text);
+  background: var(--menu-hover);
+}

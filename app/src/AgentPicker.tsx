@@ -39,6 +39,7 @@ export function Picker({
   className,
   label,
   name,
+  tip,
   menuLabel,
   heading,
   choices,
@@ -52,6 +53,9 @@ export function Picker({
   // name is the button's for screen readers, when the label alone does
   // not say what is chosen
   name?: string;
+  // tip is the tooltip, when the label already says the kind (the media
+  // menus: only the model); else the name
+  tip?: string;
   menuLabel: string;
   heading?: string;
   choices: Choice[];
@@ -128,7 +132,7 @@ export function Picker({
         aria-expanded={open}
         aria-label={name}
         disabled={disabled}
-        title={menuLabel}
+        title={tip ?? name ?? menuLabel} // what is in use
         onClick={() => setOpen((o) => !o)}
       >
         {/* no chevron: a choice under the message reads as one to

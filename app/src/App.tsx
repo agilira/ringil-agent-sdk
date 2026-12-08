@@ -35,7 +35,7 @@ import {
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
-  NewChatIcon,
+  PlusIcon,
   SearchIcon,
   SettingsIcon,
   XIcon,
@@ -58,6 +58,7 @@ import { Connections } from "./Connections";
 import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
+import { Server } from "./Server";
 import { Confirm, FadingTitle } from "./ui";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height).
@@ -208,7 +209,7 @@ export function App() {
     {
       key: "newChat",
       label: t("newChat"),
-      icon: <NewChatIcon size={16} />,
+      icon: <PlusIcon size={16} />,
       shift: true,
       letter: "O",
       code: "KeyO",
@@ -551,6 +552,7 @@ export function App() {
       />
     ),
     agents: () => <Agents path={sub} onPath={onPath} onRefresh={refresh} />,
+    server: () => <Server />,
   };
   // The name of an item in the breadcrumb, by its screen; the id for
   // the screens without names.
@@ -638,7 +640,7 @@ export function App() {
                 actions={actions}
                 screens={
                   folded
-                    ? sidebarScreens.map((k) => ({
+                    ? [...sidebarScreens, "server" as const].map((k) => ({
                         key: k,
                         label: t(k),
                         icon: screenIcons[k],

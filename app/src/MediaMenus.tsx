@@ -99,6 +99,9 @@ export function MediaMenus({
                 using.model +
                 (gone ? " (" + t("modelNotAvailable") + ")" : "")
               }
+              tip={
+                using.model + (gone ? " (" + t("modelNotAvailable") + ")" : "")
+              }
               menuLabel={t(heading)}
               heading={t(heading)}
               choices={choices}

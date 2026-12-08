@@ -105,6 +105,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       "Automations",
       "Plugins",
       "Agents",
+      "Server",
     ]) {
       await page
         .getByRole("button", { name: screen, exact: true })
@@ -118,7 +119,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     // every chat, the sidebar's View all (a few chats here: its address)
     await page.goto("/chats");
     await expect(
-      page.getByRole("heading", { name: "Chats", exact: true }),
+      page.getByRole("heading", { name: "Sessions", exact: true }),
     ).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.getByRole("button", { name: "Settings", exact: true }).click();
@@ -184,7 +185,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
   });
   await page
     .locator(".timeline")
-    .getByRole("button", { name: /^Conversations: / })
+    .getByRole("button", { name: /^Sessions: / })
     .first()
     .click();
   await settle(page);
@@ -239,7 +240,7 @@ async function signin(page: import("@playwright/test").Page) {
   });
   await page.goto("/");
   await expect(
-    page.getByRole("heading", { name: "Your session has expired" }),
+    page.getByRole("heading", { name: "Your sign-in has expired" }),
   ).toBeVisible();
   expect(
     await page.evaluate(

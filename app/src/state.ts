@@ -94,6 +94,8 @@ export const screens = [
   "projects",
   "artifacts",
   "agents",
+  // server: a Ringil server of the person's own, from the sidebar's foot
+  "server",
 ] as const;
 export type Screen = (typeof screens)[number];
 // sidebarScreens are the ones the sidebar lists, in its order (07/12):
