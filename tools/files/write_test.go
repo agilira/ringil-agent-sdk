@@ -382,3 +382,31 @@ func TestReadOnlyFolderIsNeverWritten(t *testing.T) {
 	}
 	mustCall(t, r, "write_file", map[string]any{"path": filepath.Join(work, "ok.txt"), "content": "x"})
 }
+
+// A new file named by a path through a link to a granted folder (macOS's
+// /var for /private/var, a Windows short name) is inside it: written, and
+// refused in a read-only one.
+func TestNewFileThroughAlias(t *testing.T) {
+	work, linked := t.TempDir(), t.TempDir()
+	alias := filepath.Join(t.TempDir(), "alias")
+	if err := os.Symlink(linked, alias); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	workAlias := filepath.Join(t.TempDir(), "work")
+	if err := os.Symlink(work, workAlias); err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(Config{Dirs: []string{work}, ReadOnly: []string{linked}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := agent.NewRegistry(w.WriteTools()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustCall(t, r, "write_file", map[string]any{"path": filepath.Join(workAlias, "new.txt"), "content": "x"})
+	if got := content(t, filepath.Join(work, "new.txt")); got != "x" {
+		t.Fatalf("new.txt: %q", got)
+	}
+	failCall(t, r, "write_file", map[string]any{"path": filepath.Join(alias, "new.txt"), "content": "x"}, ErrReadOnly)
+}

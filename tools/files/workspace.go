@@ -37,6 +37,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
 // ErrConfig is returned for an unusable workspace configuration.
@@ -320,9 +321,9 @@ func (w *workspace) resolve(ctx context.Context, p string) (string, error) {
 	if !filepath.IsAbs(abs) {
 		abs = filepath.Join(w.first(), abs)
 	}
-	if real, err := filepath.EvalSymlinks(abs); err == nil {
-		abs = real
-	}
+	// where it leads, a new file's too: the part there with its links
+	// followed (macOS's /var, a Windows short name), the rest as written
+	abs = pathsec.Real(abs)
 	if w.policy.excluded(abs) {
 		return "", excludedError()
 	}
