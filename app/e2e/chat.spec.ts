@@ -98,11 +98,12 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Theme/ }).click();
     await page.getByRole("menuitemradio", { name: theme, exact: true }).click();
+    // the sidebar's screens, and Agents at the top (07/12)
     for (const screen of [
-      "Connections",
-      "Automations",
-      "Workflows",
       "Projects",
+      "Artifacts",
+      "Automations",
+      "Plugins",
       "Agents",
     ]) {
       await page
@@ -129,7 +130,6 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       "Folders",
       "Chat apps",
       "Composio",
-      "Hooks (advanced)",
       "Export and import",
       "General",
     ]) {
@@ -139,15 +139,15 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       ).toBeVisible();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     }
-    // the app's search: the lens at the top left, a dialog that reads
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    // the app's search: in the sidebar, a dialog that reads
     await page
-      .locator(".frame-controls")
+      .locator(".sidebar")
       .getByRole("button", { name: "Search", exact: true })
       .click();
     await expect(page.getByRole("dialog", { name: "Search" })).toBeVisible();
     expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     await page.keyboard.press("Escape");
-    await page.getByRole("button", { name: "Back", exact: true }).click();
     await page.keyboard.press("Tab");
     await expect(page.locator(":focus")).toBeVisible();
   }

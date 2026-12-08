@@ -297,7 +297,6 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	srv.Mount("GET /metrics", c.metrics.Handler()) // behind the token: the counts tell what the agents do
 	c.mountSettings(ctx, srv)
 	c.mountProfiles(ctx, srv)
-	c.mountHooks(srv)
 	c.mountChatMode(ctx, srv)
 	c.mountWorkdir(ctx, srv)
 	c.mountMemoryDir(srv)

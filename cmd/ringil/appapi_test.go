@@ -205,20 +205,17 @@ func TestSettingsRefuseABrokenFile(t *testing.T) {
 	})
 }
 
-// The same MCP server twice: the second is refused, not merged.
-func TestSettingsMCPTwice(t *testing.T) {
+// The app installs no skill and adds no MCP server of its own choosing:
+// only what we checked runs there (07/12).
+func TestSettingsInstallNothing(t *testing.T) {
 	settingsAPI(t, "models: [openai:m]\n", map[string]string{"OPENAI_API_KEY": "k"}, func(call func(string, string, string) (int, string), path string) {
-		first := `{"name":"docs","url":"http://127.0.0.1:1/mcp","headers":{"Authorization":"Bearer ${DOCS_TOKEN}"}}`
-		if code, out := call("POST", "/v1/settings/mcp_servers", first); code != http.StatusCreated {
-			t.Fatalf("first %d %s", code, out)
+		for _, p := range []string{"/v1/settings/mcp_servers", "/v1/settings/skills"} {
+			if code, out := call("POST", p, `{"name":"docs","url":"https://github.com/a/b"}`); code < 400 {
+				t.Errorf("POST %s: %d %s", p, code, out)
+			}
 		}
-		second := `{"name":"docs","command":["echo"]}`
-		if code, out := call("POST", "/v1/settings/mcp_servers", second); code != http.StatusConflict {
-			t.Fatalf("second %d %s", code, out)
-		}
-		b, _ := os.ReadFile(path)
-		if strings.Contains(string(b), "echo") {
-			t.Fatalf("merged:\n%s", b)
+		if b, _ := os.ReadFile(path); strings.Contains(string(b), "mcp_servers") {
+			t.Fatalf("an MCP server written:\n%s", b)
 		}
 	})
 }

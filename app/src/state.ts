@@ -96,6 +96,15 @@ export const screens = [
   "agents",
 ] as const;
 export type Screen = (typeof screens)[number];
+// sidebarScreens are the ones the sidebar lists, in its order (07/12):
+// not Workflows, which the agents make and run (its address stays), nor
+// Agents, at the top beside the mode.
+export const sidebarScreens: readonly Screen[] = [
+  "projects",
+  "artifacts",
+  "automations",
+  "connections",
+];
 const isScreen = (s: string): s is Screen =>
   (screens as readonly string[]).includes(s);
 export const newItem = "~new";

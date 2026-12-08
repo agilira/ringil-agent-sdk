@@ -20,6 +20,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
+	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
 // fakeMCP is a remote MCP server on loopback with two tools.
@@ -156,6 +157,11 @@ func TestInstallToolsOnlyForTheOwner(t *testing.T) {
 		h.c.inTrigger = true
 		if got := h.c.installTools(ctx, nil); len(got) != 0 {
 			t.Errorf("a trigger's run got %d install tools", len(got))
+		}
+		h.c.inTrigger = false
+		h.c.server = &serve.Server{} // only its presence counts
+		if got := h.c.installTools(ctx, nil); len(got) != 0 {
+			t.Errorf("serve (the app) got %d install tools", len(got))
 		}
 		return nil
 	})

@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -572,81 +571,4 @@ func (c *cli) workflowHooks(r *workflow.Runner) {
 		}
 		_, _ = c.runHooks(ctx, c.conf().Hooks.AfterStep, ev)
 	}
-}
-
-// HooksIO is the hooks as the app reads and writes them, by event.
-type HooksIO struct {
-	BeforeRun        []hookEntry `json:"before_run"`
-	AfterRun         []hookEntry `json:"after_run"`
-	BeforeTool       []hookEntry `json:"before_tool"`
-	AfterTool        []hookEntry `json:"after_tool"`
-	BeforeAutomation []hookEntry `json:"before_automation"`
-	AfterAutomation  []hookEntry `json:"after_automation"`
-	BeforeWorkflow   []hookEntry `json:"before_workflow"`
-	AfterWorkflow    []hookEntry `json:"after_workflow"`
-	BeforeStep       []hookEntry `json:"before_step"`
-	AfterStep        []hookEntry `json:"after_step"`
-}
-
-func (h HooksIO) config() hooksConfig { return hooksConfig(h) }
-
-// The hooks' API, mounted with the settings:
-//
-//	GET /v1/settings/hooks   the hooks, by event
-//	PUT /v1/settings/hooks   all of them, by event (an event left out has none), checked as ringil.yaml is
-func (c *cli) mountHooks(srv interface {
-	Mount(pattern string, h http.Handler)
-}) {
-	srv.Mount("GET /v1/settings/hooks", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		h := HooksIO(c.conf().Hooks)
-		for _, list := range []*[]hookEntry{&h.BeforeRun, &h.AfterRun, &h.BeforeTool, &h.AfterTool, &h.BeforeAutomation, &h.AfterAutomation,
-			&h.BeforeWorkflow, &h.AfterWorkflow, &h.BeforeStep, &h.AfterStep} {
-			if *list == nil {
-				*list = []hookEntry{}
-			}
-		}
-		writeJSON(w, http.StatusOK, h)
-	}))
-	srv.Mount("PUT /v1/settings/hooks", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in HooksIO
-		if !decodeJSON(w, r, &in) {
-			return
-		}
-		next := in.config()
-		c.change(w, func(f *config) *refusal { f.Hooks = next; return nil }, func(ed *edit) {
-			ed.set("hooks", nil)
-			for event, list := range next.events() {
-				if len(list) > 0 {
-					ed.set("hooks."+event, hookMaps(list))
-				}
-			}
-		})
-	}))
-}
-
-// hookMaps are hook entries as ringil.yaml's values.
-func hookMaps(list []hookEntry) []interface{} {
-	out := make([]interface{}, 0, len(list))
-	for _, e := range list {
-		m := map[string]interface{}{"command": toAny(e.Command)}
-		if len(e.Tools) > 0 {
-			m["tools"] = toAny(e.Tools)
-		}
-		if e.Timeout != "" {
-			m["timeout"] = e.Timeout
-		}
-		if e.OnError != "" {
-			m["on_error"] = e.OnError
-		}
-		out = append(out, m)
-	}
-	return out
-}
-
-func toAny(list []string) []interface{} {
-	out := make([]interface{}, len(list))
-	for i, s := range list {
-		out[i] = s
-	}
-	return out
 }

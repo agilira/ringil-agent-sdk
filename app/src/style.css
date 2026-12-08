@@ -470,7 +470,8 @@ summary {
   background: transparent;
   color: inherit;
 }
-.frame-button:hover:not(:disabled) {
+.frame-button:hover:not(:disabled),
+.frame-button.selected {
   background: var(--nav-selected);
 }
 .frame-button:disabled,

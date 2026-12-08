@@ -20,10 +20,12 @@ import (
 )
 
 // installTools are install_skill and add_mcp_server, for the user's own
-// sessions: a restricted role and a trigger's runs install nothing.
+// sessions in the terminal: a restricted role and a trigger's runs install
+// nothing, nor does serve (the app): there only what we checked runs, the
+// skills we ship and the plugins we approved (07/12).
 func (c *cli) installTools(ctx *orpheus.Context, cat *skills.Catalog) []agent.Tool {
 	dir, err := c.skillsDir()
-	if err != nil || c.restricted() || c.inTrigger {
+	if err != nil || c.restricted() || c.inTrigger || c.server != nil {
 		return nil
 	}
 	resolve := func() (secrets.Resolver, error) { return c.resolver(ctx) }

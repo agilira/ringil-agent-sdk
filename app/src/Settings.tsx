@@ -10,7 +10,7 @@ import { api, ApiError, enc, message, response, settingsChanged } from "./api";
 import type { Settings as SettingsData, Profile } from "./types";
 import type { PathSetter } from "./state";
 import { useI18n, type Key, type Language } from "./i18n";
-import { JsonEditor, useConfirm, RestartControl, Notice } from "./ui";
+import { useConfirm, RestartControl, Notice } from "./ui";
 import { useErrorNote, notify } from "./notify";
 import { SelectField } from "./AgentPicker";
 import { ChartIcon, ChevronRightIcon, TrashIcon } from "./icons";
@@ -23,7 +23,6 @@ export const settingsTabs = [
   "folders",
   "channels",
   "composio",
-  "hooks",
   "state",
   "general",
 ] as const satisfies readonly Key[];
@@ -353,12 +352,6 @@ export function Settings({
           </form>
         ) : tab === "channels" ? (
           <Channels profiles={profiles} />
-        ) : tab === "hooks" ? (
-          <JsonEditor
-            path="/v1/settings/hooks"
-            title={t("hooks")}
-            heading={false}
-          />
         ) : tab === "folders" ? (
           <Folders key={restarts} />
         ) : tab === "composio" ? (

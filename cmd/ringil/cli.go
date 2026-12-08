@@ -262,7 +262,8 @@ type cli struct {
 	roleName   string
 	finalTools agent.Registry
 	// live are the agent's tools, where add_mcp_server adds a server's;
-	// catalog the skills install_skill reloads.
+	// catalog the skills install_skill reloads (both only in the terminal:
+	// serve, the app, has neither).
 	live     *agent.LiveRegistry
 	catalog  *skills.Catalog
 	triggers *atomic.Pointer[trigger.Runner]

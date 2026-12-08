@@ -30,6 +30,7 @@ import {
   type Mode,
 } from "./Sidebar";
 import {
+  BotIcon,
   ChevronDownIcon,
   FolderIcon,
   MaximiseIcon,
@@ -49,7 +50,7 @@ import {
   type Screen,
   agentTitle,
   newItem,
-  screens,
+  sidebarScreens,
 } from "./state";
 import { ArtifactsPage } from "./Artifacts";
 import { Projects } from "./Projects";
@@ -187,7 +188,6 @@ export function App() {
     setBack(screen === "settings" ? back : screen);
     go("settings");
   }
-  // searching: the app's search is open (the lens, Ctrl/⌘+K)
   // searching: the app's search is open, from the keyboard ("key") or a
   // click ("click"), "" closed
   const [searching, setSearching] = useState<"" | "key" | "click">("");
@@ -224,6 +224,16 @@ export function App() {
       onSelect: () => go("projects", [newItem]),
     },
     {
+      // no shortcut: neither Claude's app nor ChatGPT's has one
+      key: "newAgent",
+      label: t("newAgent"),
+      icon: <BotIcon size={16} />,
+      shift: false,
+      letter: "",
+      code: "",
+      onSelect: () => go("agents", [newItem]),
+    },
+    {
       key: "search",
       label: t("search"),
       icon: <SearchIcon size={16} />,
@@ -241,7 +251,10 @@ export function App() {
       code: "Comma",
       onSelect: openSettings,
     },
-  ].map((a) => ({ ...a, shortcut: shortcutText(a.letter, a.shift) }));
+  ].map((a) => ({
+    ...a,
+    shortcut: a.letter ? shortcutText(a.letter, a.shift) : undefined,
+  }));
   const keyed = useRef(actions);
   keyed.current = actions;
   // ownFrame: the window has no system title bar (its serve runs in
@@ -262,7 +275,7 @@ export function App() {
         return;
       if (!keysOn.current) return;
       const a = keyed.current.find(
-        (x) => x.shift === e.shiftKey && x.code === e.code,
+        (x) => x.code !== "" && x.shift === e.shiftKey && x.code === e.code,
       );
       if (!a) return;
       e.preventDefault(); // the app's key, never the browser's
@@ -618,13 +631,14 @@ export function App() {
             }
             canBack={place.i > 0}
             canForward={place.i < place.max}
-            onSearch={(byKey) => setSearching(byKey ? "key" : "click")}
+            agents={screen === "agents"}
+            onAgents={() => go("agents")}
             menu={
               <AppMenu
                 actions={actions}
                 screens={
                   folded
-                    ? screens.map((k) => ({
+                    ? sidebarScreens.map((k) => ({
                         key: k,
                         label: t(k),
                         icon: screenIcons[k],
@@ -678,6 +692,7 @@ export function App() {
               conversations={conversations}
               conversation={conversation}
               onOpenChat={openChat}
+              onSearch={(byKey) => setSearching(byKey ? "key" : "click")}
               more={more}
               onAll={() => go("chats")}
               projects={projects}

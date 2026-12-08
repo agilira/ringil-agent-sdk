@@ -3,7 +3,7 @@ import type { Conversation, Project } from "./types";
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { useI18n } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
-import { screens, type Page, type Screen } from "./state";
+import { sidebarScreens, type Page, type Screen } from "./state";
 import { IconPill } from "./ui";
 import {
   GlobeIcon,
@@ -26,7 +26,6 @@ import {
   InstructionsIcon,
   ChannelsIcon,
   ComposioIcon,
-  HooksIcon,
   ArchiveIcon,
   ChevronDownIcon,
   ChevronLeftIcon,
@@ -36,14 +35,15 @@ import {
 import { shortcutText } from "./AppMenu";
 // FrameControls are the ones at the top left, over the sidebar: they stay
 // where they are when the sidebar is closed (the app's menu, the sidebar,
-// the browser's back and forward, the search).
+// the browser's back and forward, the agents).
 export function FrameControls({
   collapsed,
   onToggle,
   canBack,
   canForward,
   menu,
-  onSearch,
+  agents,
+  onAgents,
   mode,
   onMode,
 }: {
@@ -54,8 +54,10 @@ export function FrameControls({
   // menu: the hamburger (AppMenu), where the mark was: the mark stays on
   // the home screen (07/12)
   menu: ReactNode;
-  // onSearch opens the app's search (the lens, 07/12)
-  onSearch: (byKey: boolean) => void;
+  // agents: the Agents screen is open; onAgents opens it (where the lens
+  // was: the search is in the sidebar and the menu, 07/12)
+  agents: boolean;
+  onAgents: () => void;
   // mode: the chat's or the creator's, as Claude's chat and code beside
   // its arrows (the creator's opens the column wide)
   mode: Mode;
@@ -94,14 +96,13 @@ export function FrameControls({
         <ChevronRightIcon size={16} />
       </button>
       <button
-        className="frame-button"
-        aria-label={t("search")}
-        title={t("search") + " (" + shortcutText("K", false) + ")"}
-        // Enter or Space on it (detail 0) is the keyboard's: the focus
-        // comes back to it on close, as from Ctrl+K
-        onClick={(e) => onSearch(e.detail === 0)}
+        className={"frame-button" + (agents ? " selected" : "")}
+        aria-label={t("agents")}
+        title={t("agents")}
+        aria-current={agents ? "page" : undefined}
+        onClick={onAgents}
       >
-        <SearchIcon size={16} />
+        <BotIcon size={16} />
       </button>
       <span className="frame-mode">
         <IconPill
@@ -168,6 +169,7 @@ export function Sidebar({
   conversations,
   conversation,
   onOpenChat,
+  onSearch,
   more,
   onAll,
   projects,
@@ -184,6 +186,9 @@ export function Sidebar({
   conversations: Conversation[];
   conversation: string;
   onOpenChat: (id?: string, project?: string) => void;
+  // onSearch opens the app's search: by the keyboard (Enter or Space on
+  // the entry) the focus comes back to it on close, as from Ctrl+K
+  onSearch: (byKey: boolean) => void;
   // more: chats beyond these, that onAll opens
   more: boolean;
   onAll: () => void;
@@ -214,7 +219,6 @@ export function Sidebar({
     folders: <FolderIcon size={16} />,
     channels: <ChannelsIcon size={16} />,
     composio: <ComposioIcon size={16} />,
-    hooks: <HooksIcon size={16} />,
     state: <ArchiveIcon size={16} />,
     general: <SettingsIcon size={16} />,
   };
@@ -253,7 +257,14 @@ export function Sidebar({
             current={screen === "newChat" && !conversation}
             onClick={() => onOpenChat()}
           />
-          {screens.map((s) => (
+          <NavItem
+            label={t("search")}
+            icon={<SearchIcon size={16} />}
+            title={t("search") + " (" + shortcutText("K", false) + ")"}
+            current={false}
+            onClick={(e) => onSearch(e.detail === 0)}
+          />
+          {sidebarScreens.map((s) => (
             <NavItem
               key={s}
               label={t(s)}
@@ -355,16 +366,20 @@ export function Sidebar({
 function NavItem({
   label,
   icon,
+  title,
   current,
   onClick,
 }: {
   label: string;
   icon: ReactNode;
+  // title: the tooltip, when it says more than the label (a shortcut)
+  title?: string;
   current: boolean;
-  onClick: () => void;
+  onClick: (e: React.MouseEvent) => void;
 }) {
   return (
     <button
+      title={title}
       className={"nav-item " + (current ? "selected" : "")}
       aria-current={current ? "page" : undefined}
       onClick={onClick}

@@ -21,9 +21,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus"
-	agent "github.com/agilira/ringil-agent-sdk"
 
-	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -36,9 +34,7 @@ import (
 //	GET    /v1/settings                          text models, MCP servers, skills, profiles (the monthly limit: appbudget.go)
 //	PUT    /v1/settings/secrets/{name}           {"value"} kept in the secrets store; never read back
 //	DELETE /v1/settings/secrets/{name}           remove it
-//	POST   /v1/settings/mcp_servers              {"name","command"|"url","env"?,"headers"?} add and try one
 //	DELETE /v1/settings/mcp_servers/{name}       remove it
-//	POST   /v1/settings/skills                   {"url"} install one from GitHub
 //	DELETE /v1/settings/skills/{name}            remove it
 //
 // Every change is checked as the whole file would be before it is written
@@ -50,9 +46,7 @@ func (c *cli) mountSettings(ctx *orpheus.Context, srv *serve.Server) {
 		"GET /v1/media":                          c.getMedia(ctx),
 		"PUT /v1/settings/secrets/{name}":        c.putSecret(ctx),
 		"DELETE /v1/settings/secrets/{name}":     c.deleteSecret(ctx),
-		"POST /v1/settings/mcp_servers":          c.postMCP(ctx),
 		"DELETE /v1/settings/mcp_servers/{name}": c.deleteMCP,
-		"POST /v1/settings/skills":               c.postSkill,
 		"DELETE /v1/settings/skills/{name}":      c.deleteSkill,
 	}
 	for pattern, h := range routes {
@@ -230,46 +224,6 @@ func (c *cli) readyStore(w http.ResponseWriter, r *http.Request, base secrets.Re
 	return st, true
 }
 
-func (c *cli) postMCP(octx *orpheus.Context) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var e mcp.Entry
-		if !decodeJSON(w, r, &e) {
-			return
-		}
-		if err := e.Check(); err != nil {
-			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
-			return
-		}
-		if c.settings == nil || c.settings.path == "" {
-			fail(w, http.StatusConflict, "SETTINGS_NO_FILE", "serve runs without a configuration directory: there is no ringil.yaml to change")
-			return
-		}
-		added, err := c.addMCP(r.Context(), e, func() (secrets.Resolver, error) { return c.resolver(octx) })
-		c.answerMCPAdded(w, added, err)
-	}
-}
-
-func (c *cli) answerMCPAdded(w http.ResponseWriter, added mcp.Added, err error) {
-	switch {
-	case errors.HasCode(err, mcp.ErrConnect), errors.HasCode(err, errMCPNextSession): // saved, but not started now
-		if serr := c.settings.settle(settleWait); serr != nil {
-			fail(w, http.StatusConflict, "SETTINGS_NOT_APPLIED", "saved in ringil.yaml, but not in force: "+describe(serr))
-			return
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"tools": []string{}, "missing": []string{}, "warning": agent.ModelMessage(err)})
-	case errors.HasCode(err, errMCPExists):
-		fail(w, http.StatusConflict, "SETTINGS_EXISTS", agent.ModelMessage(err))
-	case err != nil:
-		fail(w, http.StatusBadRequest, "SETTINGS_MCP", describe(err))
-	default:
-		if serr := c.settings.settle(settleWait); serr != nil {
-			fail(w, http.StatusConflict, "SETTINGS_NOT_APPLIED", "saved in ringil.yaml, but not in force: "+describe(serr))
-			return
-		}
-		writeJSON(w, http.StatusCreated, map[string]any{"tools": nonNil(added.Tools), "missing": nonNil(added.Missing)})
-	}
-}
-
 func (c *cli) deleteMCP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	c.change(w, func(next *config) *refusal {
@@ -279,28 +233,6 @@ func (c *cli) deleteMCP(w http.ResponseWriter, r *http.Request) {
 		delete(next.MCPServers, name)
 		return nil
 	}, func(ed *edit) { ed.set("mcp_servers."+name, nil) })
-}
-
-type skillIn struct {
-	URL string `json:"url"`
-}
-
-func (c *cli) postSkill(w http.ResponseWriter, r *http.Request) {
-	var in skillIn
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	dir, err := c.skillsDir()
-	if err != nil {
-		fail(w, http.StatusInternalServerError, "SETTINGS_SKILLS", describe(err))
-		return
-	}
-	inst, err := skills.InstallGitHub(r.Context(), in.URL, dir, skills.GitHub{})
-	if err != nil {
-		fail(w, http.StatusBadRequest, "SETTINGS_SKILLS", describe(err))
-		return
-	}
-	writeJSON(w, http.StatusCreated, map[string]string{"name": inst.Name, "description": inst.Description, "source": inst.Source})
 }
 
 func (c *cli) deleteSkill(w http.ResponseWriter, r *http.Request) {

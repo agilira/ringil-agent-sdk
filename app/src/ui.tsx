@@ -653,60 +653,6 @@ export function Mermaid({ text }: { text: string }) {
     </figure>
   );
 }
-export function JsonEditor({
-  path,
-  title,
-  heading = true,
-  clean,
-}: {
-  path: string;
-  title: string;
-  // heading is false when the editor is the whole page and the page title
-  // already names it.
-  heading?: boolean;
-  clean?: (data: Record<string, unknown>) => unknown;
-}) {
-  const { t } = useI18n();
-  const [value, setValue] = useState("");
-  const [, setError] = useErrorNote();
-  useEffect(() => {
-    api<Record<string, unknown>>(path)
-      .then((x) => setValue(JSON.stringify(clean ? clean(x) : x, null, 2)))
-      .catch((e) => setError(message(e)));
-  }, [path]);
-  return (
-    <section className="surface">
-      {heading && <h2>{title}</h2>}
-      <p className="muted">{t("jsonHelp")}</p>
-      <label>
-        <span className="sr-only">{title}</span>
-        <textarea
-          className="json"
-          value={value}
-          onChange={(e) => {
-            setValue(e.target.value);
-          }}
-        />
-      </label>
-      <div className="actions">
-        <button
-          className="primary"
-          onClick={() => {
-            setError("");
-            try {
-              const body = JSON.parse(value);
-              api(path, "PUT", body).catch((e) => setError(message(e))); // "saved": api says it
-            } catch (e) {
-              setError(message(e));
-            }
-          }}
-        >
-          {t("save")}
-        </button>
-      </div>
-    </section>
-  );
-}
 // AddButton is the app's one way to start a new item (04/12): "+ Add
 // new", at the top right of a list's page, shown on the list only.
 export function AddButton({ onClick }: { onClick: () => void }) {
