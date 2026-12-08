@@ -54,6 +54,19 @@ func TestTypingWhileWorkingOnly(t *testing.T) {
 	app.in <- Message{Chat: room, From: me, Pressed: q.Buttons[2].ID}
 	app.next(t) // a plain no ends the run (02/12): "Refused." is the last word
 	app.quiet(t)
+	// the run's end, not its last word: after the no it still winds down,
+	// and typing then is right (a slow runner showed it, 08/12)
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+		b.mu.Lock()
+		_, busy := b.chats[room]
+		b.mu.Unlock()
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the run never ended")
+		}
+	}
 	end := app.typed.Load()
 	time.Sleep(50 * time.Millisecond)
 	if app.typed.Load() != end {
