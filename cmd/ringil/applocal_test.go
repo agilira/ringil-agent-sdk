@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -110,8 +111,7 @@ func uploadLocalFolder(t *testing.T, call appCall, dir string) string {
 	return got.Batch
 }
 
-// A batch not the server's is refused, and nothing is removed for it; a
-// folder not copied whole leaves nothing.
+// A batch not the server's is refused, and nothing is removed for it.
 func TestLocalUploadRefused(t *testing.T) {
 	appAPIDesktop(t, func(h *harness, _ *serve.Server, call appCall) {
 		dir := localTree(t)
@@ -123,8 +123,17 @@ func TestLocalUploadRefused(t *testing.T) {
 		if !isDir(victim) {
 			t.Fatal("a folder outside the files sent was removed")
 		}
-		batch := uploadLocalFolder(t, call, dir)
-		// a name the server refuses, after one it takes
+	})
+}
+
+// A folder not copied whole leaves nothing: a name the server refuses,
+// after one it takes (a backslash, which no Windows file name holds).
+func TestLocalUploadPartialLeavesNothing(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a backslash is no file name's on Windows")
+	}
+	appAPIDesktop(t, func(h *harness, _ *serve.Server, call appCall) {
+		batch := uploadLocalFolder(t, call, localTree(t))
 		bad := filepath.Join(t.TempDir(), "Bad")
 		for _, n := range []string{"a.txt", "b\\c.txt"} {
 			if err := os.MkdirAll(bad, 0o755); err != nil || os.WriteFile(filepath.Join(bad, n), []byte("x"), 0o644) != nil {
