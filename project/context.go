@@ -45,7 +45,15 @@ func (s *Store) Context(id string, events int) (string, error) {
 	if p.Folder != "" {
 		b.WriteString("\nFolder: ")
 		b.WriteString(line(p.Folder))
-		b.WriteString("\nThe project's files are there: look at them before making something for it. An image you make for the project starts from its images there (its logo, its products, its people), so it stays the project's own.\n")
+		b.WriteString("\nThe project's files are there, and you work there: look at them before making something for it. An image you make for the project starts from its images there (its logo, its products, its people), so it stays the project's own.\n")
+	}
+	if len(p.Links) > 0 {
+		b.WriteString("\nLinked folders (read them; nothing is written there):\n")
+		for _, l := range p.Links {
+			b.WriteString("- ")
+			b.WriteString(line(l))
+			b.WriteString("\n")
+		}
 	}
 	b.WriteString("\nBoard:\n")
 	b.WriteString(boardText(p, cards))

@@ -20,9 +20,11 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/notes"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
 // projectsDir holds the projects: those of the app, and the one of each
@@ -64,7 +66,54 @@ func (c *cli) checkRunProject() error {
 	if c.project == "" {
 		return nil
 	}
-	return c.checkProjectFor(context.Background(), c.project)
+	if err := c.checkProjectFor(context.Background(), c.project); err != nil {
+		return err
+	}
+	c.enterProject()
+	return nil
+}
+
+// enterProject makes the run work in its project's folder and read its
+// linked folders, those still there: one not plugged in is left out, the
+// run goes on with the rest (its folder missing, in the chats' folder).
+func (c *cli) enterProject() {
+	s, err := c.projectStore()
+	if err != nil {
+		return
+	}
+	defer closeQuietly(s)
+	p, err := s.Get(c.project)
+	if err != nil {
+		return
+	}
+	if p.Folder != "" && c.usableFolder(p.Folder) {
+		folder := p.Folder
+		c.cwd = func() (string, error) { return folder, nil }
+	}
+	work, _ := c.cwd()
+	for _, l := range p.Links {
+		// one the file tools would refuse (excluded, holding or inside the
+		// active working folder) would stop the whole run: left out, as one not there
+		if c.usableFolder(l) && !foldersOverlap(l, work) {
+			c.links = append(c.links, l)
+		}
+	}
+}
+
+// usableFolder: dir is a folder there, that the file tools take: none of
+// the system's or ringil's own, holding no keys.
+func (c *cli) usableFolder(dir string) bool {
+	return isDir(dir) && gatePath("", dir) == nil && c.notOwn(dir, "") == nil && !files.Excluded(absReal(dir), ownStateExcluded)
+}
+
+// foldersOverlap: one of the folders a and work holds the other, by their real
+// paths; never with no work folder.
+func foldersOverlap(a, work string) bool {
+	if work == "" {
+		return false
+	}
+	ra, rw := absReal(a), absReal(work)
+	return dirs.Within(ra, rw) || dirs.Within(rw, ra)
 }
 
 // projectBlock is the project's context for the model, at each run: its

@@ -239,6 +239,9 @@ func (w *workspace) target(ctx context.Context, path string, create bool) (*targ
 // vet refuses an excluded path and confirms a protected one; it reports
 // whether it confirmed.
 func (w *workspace) vet(ctx context.Context, real string) (bool, error) {
+	if w.readOnlyAt(real) {
+		return false, readOnlyError()
+	}
 	if w.policy.excluded(real) {
 		return false, excludedError()
 	}
@@ -279,6 +282,9 @@ func (w *workspace) grantRoot(dir string) (*os.Root, string, error) {
 	if !ok {
 		return nil, "", w.outside()
 	}
+	if w.readOnlyAt(dir) {
+		return nil, "", readOnlyError()
+	}
 	rel, err := filepath.Rel(grant, dir)
 	if err != nil {
 		return nil, "", w.outside()
@@ -306,6 +312,9 @@ func realDir(root *os.Root) (string, error) {
 func (w *workspace) check(ctx context.Context, t *target) error {
 	if _, ok := w.grantOf(filepath.Dir(t.real)); !ok {
 		return agent.ToolError(ErrOutside, "That path leads outside the granted directories.")
+	}
+	if w.readOnlyAt(t.real) {
+		return readOnlyError()
 	}
 	if w.policy.excluded(t.real) {
 		return excludedError()

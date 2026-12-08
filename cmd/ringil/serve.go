@@ -294,6 +294,12 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
+	c.mountApp(ctx, srv)
+	return srv, where, nil
+}
+
+// mountApp adds the app's routes to serve's own.
+func (c *cli) mountApp(ctx *orpheus.Context, srv *serve.Server) {
 	srv.Mount("GET /metrics", c.metrics.Handler()) // behind the token: the counts tell what the agents do
 	c.mountSettings(ctx, srv)
 	c.mountProfiles(ctx, srv)
@@ -306,9 +312,11 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	c.mountWorkflows(ctx, srv)
 	c.mountMore(ctx, srv)
 	c.mountProjects(srv)
+	if c.embeddedApp != nil { // the desktop window's serve
+		c.mountLocal(srv)
+	}
 	c.mountState(ctx, srv)
 	c.mountSetup(ctx, srv)
-	return srv, where, nil
 }
 
 // checkProfileFlag: --profile names default or a profile of the file.

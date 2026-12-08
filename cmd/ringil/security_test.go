@@ -356,3 +356,25 @@ func FuzzKeyMarks(f *testing.F) {
 		k.note(func() string { return "" }, "K", "key", keyGood)
 	})
 }
+
+// A file's path given to a project is accepted only when saving it stays
+// in the project's folder; a folder's name made of a project's name is
+// always one name, never a path.
+func FuzzProjectFilePath(f *testing.F) {
+	for _, s := range []string{"a.png", "shots/a.png", "../x", "a/../../x", `a\b`, "CON", "x.", "/abs", "a//b", "ä/ü.jpg", "nul.txt"} {
+		f.Add(s)
+	}
+	folder := f.TempDir()
+	f.Fuzz(func(t *testing.T, rel string) {
+		if name := folderName(rel); name == "" || strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+			t.Fatalf("folderName(%q) = %q", rel, name)
+		}
+		if !validUploadPath(rel) {
+			return
+		}
+		full := filepath.Join(folder, filepath.FromSlash(rel))
+		if r, err := filepath.Rel(folder, full); err != nil || !filepath.IsLocal(r) {
+			t.Fatalf("validUploadPath(%q) leads out to %q", rel, full)
+		}
+	})
+}

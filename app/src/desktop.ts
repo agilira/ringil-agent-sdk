@@ -6,11 +6,13 @@
 // Wails, which takes them from the page's main frame only.
 
 import { api } from "./api";
+import { nativeDragEvent, nativeDropEvent } from "./nativeDrop";
 
 type Post = (message: string) => void;
 
 // post is the window's native channel, when the app is in the window.
 function nativePost(): Post | undefined {
+  if (typeof window === "undefined") return undefined; // a test, no page
   const w = window as unknown as {
     chrome?: { webview?: { postMessage?: (m: string) => void } };
     webkit?: {
@@ -29,20 +31,24 @@ const post = nativePost();
 // windows: WebView2's channel; there the frameless window has no borders
 // of its own (GTK's frame and the Mac's resize the window themselves).
 const windows =
+  typeof window !== "undefined" &&
   (window as unknown as { chrome?: { webview?: unknown } }).chrome?.webview !==
-  undefined;
+    undefined;
 
 // preview: the title bar drawn in a browser too, to see it while
 // developing (localStorage "ringil.desktopPreview" = "1"); its buttons
 // do nothing there.
-const preview = localStorage.getItem("ringil.desktopPreview") === "1";
+export const preview =
+  typeof localStorage !== "undefined" &&
+  localStorage.getItem("ringil.desktopPreview") === "1";
 
 // desktop: the app draws the window's title bar.
 export const desktop = post !== undefined || preview;
 
 // mac: the Mac's own three buttons stay, at the top left; elsewhere the
 // app draws minimise, maximise and close at the top right.
-export const mac = /Mac/.test(navigator.platform);
+export const mac =
+  typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
 
 function send(message: string) {
   post?.(message);
@@ -156,4 +162,38 @@ export function resizable() {
     window.removeEventListener("mousemove", move);
     window.removeEventListener("mousedown", down, true);
   };
+}
+
+// The window's drop (Linux, desktop.go): WebKitGTK gives the page no
+// folder dropped, so the window takes every drop of files and hands over
+// their paths, through the Wails runtime it puts in the page. Its own
+// handlers send them on to Go, which this page (served by Ringil, not by
+// Wails) never answers: the app's take their place, kept against the
+// runtime's, which comes after. On Linux only (desktop.go): elsewhere
+// the page takes folders itself.
+
+if (post && /Linux/.test(navigator.platform)) {
+  const w = window as unknown as { _wails?: Record<string, unknown> };
+  const host = (w._wails ??= {});
+  const fire = (type: string, detail: unknown) =>
+    window.dispatchEvent(new CustomEvent(type, { detail }));
+  const own: Record<string, (...a: never[]) => void> = {
+    handleDragEnter: () => {},
+    handleDragOver: (x: number, y: number) => fire(nativeDragEvent, { x, y }),
+    handleDragLeave: () => fire(nativeDragEvent, null),
+    handlePlatformFileDrop: (paths: string[], x: number, y: number) => {
+      fire(nativeDragEvent, null);
+      fire(nativeDropEvent, { paths, x, y });
+    },
+  };
+  for (const [name, fn] of Object.entries(own))
+    Object.defineProperty(host, name, {
+      get: () => fn,
+      set: () => {}, // the runtime's: never in place of the app's
+      configurable: false,
+    });
+  // Wails holds what it would run in the page (the drop above) until its
+  // runtime says it is there: the runtime's own message, which this page,
+  // with Wails's core only, never sends otherwise
+  send("wails:runtime:ready");
 }

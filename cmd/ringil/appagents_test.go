@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
@@ -48,9 +49,24 @@ func appAPIWith(t *testing.T, args []string, body string, steps []fake.Step, fn 
 // --no-approvals).
 func appAPIFlags(t *testing.T, flags []string, body string, steps []fake.Step, fn func(h *harness, srv *serve.Server, call appCall)) {
 	t.Helper()
+	appAPISetup(t, flags, body, steps, nil, fn)
+}
+
+// appAPIDesktop is appAPI on the desktop window's serve (its own routes).
+func appAPIDesktop(t *testing.T, fn func(h *harness, srv *serve.Server, call appCall)) {
+	t.Helper()
+	appAPISetup(t, []string{"--no-approvals"}, "models: [openai:m]\n", nil, func(c *cli) { c.embeddedApp = fstest.MapFS{} }, fn)
+}
+
+// appAPISetup is appAPIFlags with the cli set up before serve starts.
+func appAPISetup(t *testing.T, flags []string, body string, steps []fake.Step, setup func(*cli), fn func(h *harness, srv *serve.Server, call appCall)) {
+	t.Helper()
 	h := newHarness(t, "", steps...)
 	work := t.TempDir()
 	h.c.cwd = func() (string, error) { return work, nil }
+	if setup != nil {
+		setup(h.c)
+	}
 	writeConfig(t, h.dir, body)
 	loaded(t, h.c, flags, func(ctx *orpheus.Context) error {
 		srv, _, err := h.c.newServer(ctx)

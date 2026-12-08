@@ -181,7 +181,6 @@ export function crumbs(
   const [item, ...rest] = sub;
   const news: Record<string, string> = {
     agents: "newAgent",
-    projects: "newProject",
     automations: "newAutomation",
     workflows: "newWorkflow",
     // settings: the section's own choice of one to add

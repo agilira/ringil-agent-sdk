@@ -50,6 +50,7 @@ const (
 	ErrInput    errors.ErrorCode = "FILE_INPUT"
 	ErrBinary   errors.ErrorCode = "FILE_BINARY"
 	ErrIO       errors.ErrorCode = "FILE_IO"
+	ErrReadOnly errors.ErrorCode = "FILE_READ_ONLY"
 )
 
 // Config grants directories to the file tools.
@@ -57,6 +58,10 @@ type Config struct {
 	// Dirs are the granted directories; relative paths in tool calls are
 	// resolved against the first one.
 	Dirs []string
+	// ReadOnly are directories granted to read and never written: a
+	// write, an edit or a new file inside one is refused, wherever the
+	// path came from (a link included). They are searched after Dirs.
+	ReadOnly []string
 	// Exclude replaces DefaultExclude when not nil; an empty, non-nil
 	// slice excludes nothing.
 	Exclude []string
@@ -143,7 +148,21 @@ func New(cfg Config) (Workspace, error) {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
 	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected}
-	for _, d := range cfg.Dirs {
+	if w.dirs, err = grantedDirs(pol, cfg.Dirs); err != nil {
+		return nil, err
+	}
+	if w.readOnly, err = grantedDirs(pol, cfg.ReadOnly); err != nil {
+		return nil, err
+	}
+	w.dirs = append(w.dirs, w.readOnly...)
+	return w, nil
+}
+
+// grantedDirs are the directories given, resolved; one the policy
+// excludes is refused.
+func grantedDirs(pol policy, dirs []string) ([]string, error) {
+	var out []string
+	for _, d := range dirs {
 		real, err := resolveDir(d)
 		if err != nil {
 			return nil, err
@@ -151,9 +170,9 @@ func New(cfg Config) (Workspace, error) {
 		if pol.excluded(real) {
 			return nil, errors.New(ErrConfig, "granted directory is excluded by policy: "+d)
 		}
-		w.dirs = append(w.dirs, real)
+		out = append(out, real)
 	}
-	return w, nil
+	return out, nil
 }
 
 // exactFiles indexes ProtectedFiles by where they are: their path and,
@@ -179,6 +198,21 @@ func exactFiles(paths []string) map[string]bool {
 }
 
 func fileKey(abs string) string { return strings.Join(components(abs), "/") }
+
+// readOnlyAt: real is inside a directory granted only to read.
+func (w *workspace) readOnlyAt(real string) bool {
+	for _, d := range w.readOnly {
+		if rel, err := filepath.Rel(d, real); err == nil && (rel == "." || filepath.IsLocal(rel)) {
+			return true
+		}
+	}
+	return false
+}
+
+// readOnlyError says a path is in a folder only read.
+func readOnlyError() error {
+	return agent.ToolError(ErrReadOnly, "That folder is granted to read only: nothing is written there.")
+}
 
 // protects: real is protected, by a pattern or as one of ProtectedFiles.
 func (w *workspace) protects(real string) bool {
@@ -211,6 +245,8 @@ type workspace struct {
 	// held while asking, so one request is never asked twice.
 	mu   sync.Mutex
 	dirs []string
+	// readOnly are the grants (in dirs too) never written, resolved.
+	readOnly []string
 	// seen is what the model knows each file holds: read or written last.
 	seen map[string]stamp
 	// locks hold a file during one write.

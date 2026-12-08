@@ -7,6 +7,7 @@ package main
 
 import (
 	"net/http"
+	"os"
 	"strconv"
 
 	"github.com/agilira/go-errors"
@@ -19,6 +20,9 @@ func (c *cli) mountProjects(srv *serve.Server) {
 	routes := map[string]http.HandlerFunc{
 		"GET /v1/projects":                         c.listProjects,
 		"POST /v1/projects":                        c.createProject,
+		"POST /v1/projects/pick":                   c.pickProjectFolder,
+		"POST /v1/projects/folder":                 c.checkProjectFolder,
+		"PUT /v1/projects/{id}/files/{path...}":    c.putProjectFile,
 		"GET /v1/projects/{id}":                    c.getProject,
 		"PATCH /v1/projects/{id}":                  c.patchProject,
 		"DELETE /v1/projects/{id}":                 c.deleteProject,
@@ -85,7 +89,13 @@ type projectIn struct {
 	Brief    *string           `json:"brief,omitempty"`
 	Columns  *[]project.Column `json:"columns,omitempty"`
 	Folder   *string           `json:"folder,omitempty"`
+	Links    *[]string         `json:"links,omitempty"`
+	Icon     *string           `json:"icon,omitempty"`
+	Color    *string           `json:"color,omitempty"`
 	Archived *bool             `json:"archived,omitempty"`
+	// Git, at creation: make the folder chosen a git repository when it
+	// is not one (the folder Ringil makes always is).
+	Git bool `json:"git,omitempty"`
 }
 
 func (in projectIn) apply(p *project.Project) {
@@ -101,6 +111,15 @@ func (in projectIn) apply(p *project.Project) {
 	if in.Folder != nil {
 		p.Folder = *in.Folder
 	}
+	if in.Links != nil {
+		p.Links = *in.Links
+	}
+	if in.Icon != nil {
+		p.Icon = *in.Icon
+	}
+	if in.Color != nil {
+		p.Color = *in.Color
+	}
 	if in.Archived != nil {
 		p.Archived = *in.Archived
 	}
@@ -111,16 +130,68 @@ func (c *cli) createProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	if err := c.checkPlaces(&in, true); err != nil {
+		projectFail(w, err)
+		return
+	}
 	var p project.Project
 	in.apply(&p)
+	own := p.Folder == ""
+	made, err := c.makeProjectFolder(&p)
+	if err != nil {
+		projectFail(w, err)
+		return
+	}
+	// the folder Ringil made is a repository of its own (one around it, a
+	// home kept in git, is not the project's); one chosen, if asked
+	git := func(folder string) bool { return own || (in.Git && !isGitRepo(folder)) }
+	if !c.storeProject(w, r, p, git) && made != "" {
+		_ = os.Remove(made) // empty: just made, for a project not made
+	}
+}
+
+// storeProject keeps the new project p, said on w, its folder made a
+// repository when git says so; false when not kept.
+func (c *cli) storeProject(w http.ResponseWriter, r *http.Request, p project.Project, git func(folder string) bool) bool {
+	kept := false
 	c.withProjects(w, func(s *project.Store) {
-		made, err := s.Create(p, "user")
+		created, err := s.Create(p, "user")
 		if err != nil {
 			projectFail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusCreated, made)
+		kept = true
+		if git(created.Folder) {
+			gitInit(r.Context(), created.Folder)
+		}
+		writeJSON(w, http.StatusCreated, created)
 	})
+	return kept
+}
+
+// makeProjectFolder makes the folder a new project is made with: the one
+// chosen, when written by hand and not there, else its own (once the
+// project would be taken). It answers the folder it made, "" for none:
+// the caller removes it if the project is not made.
+func (c *cli) makeProjectFolder(p *project.Project) (string, error) {
+	if p.Folder != "" {
+		if isDir(p.Folder) {
+			return "", nil
+		}
+		if err := os.Mkdir(p.Folder, 0o755); err != nil { // #nosec G301 -- the folder the person named for their project
+			return "", errors.Wrap(err, project.ErrInput, "cannot make "+p.Folder)
+		}
+		return p.Folder, nil
+	}
+	if err := (project.Project{ID: "p", Name: p.Name, Columns: project.DefaultColumns(), Brief: p.Brief, Icon: p.Icon, Color: p.Color, Links: p.Links}).Check(); err != nil {
+		return "", err // refused before a folder is made for it
+	}
+	dir, err := c.newProjectFolder(p.Name)
+	if err != nil {
+		return "", err
+	}
+	p.Folder = dir
+	return dir, nil
 }
 
 // ProjectOut is a project with its board.
@@ -149,6 +220,10 @@ func (c *cli) getProject(w http.ResponseWriter, r *http.Request) {
 func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 	var in projectIn
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if err := c.checkPlaces(&in, false); err != nil {
+		projectFail(w, err)
 		return
 	}
 	c.withProjects(w, func(s *project.Store) {

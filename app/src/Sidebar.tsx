@@ -3,7 +3,7 @@ import type { Conversation, Project } from "./types";
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { useI18n, type Key } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
-import { newItem, sidebarScreens, type Page, type Screen } from "./state";
+import { sidebarScreens, type Page, type Screen } from "./state";
 import { IconPill } from "./ui";
 import {
   GlobeIcon,
@@ -178,6 +178,7 @@ export function Sidebar({
   conversation,
   onOpenChat,
   onSearch,
+  onAdd,
   more,
   onAll,
   projects,
@@ -197,6 +198,10 @@ export function Sidebar({
   // onSearch opens the app's search: by the keyboard (Enter or Space on
   // the entry) the focus comes back to it on close, as from Ctrl+K
   onSearch: (byKey: boolean) => void;
+  // onAdd makes a new one of a screen from its + (a dialog over the page
+  // the person is on, or the screen's form)
+  // (byKey: from the keyboard, Enter or Space on the +)
+  onAdd: (screen: Screen, byKey: boolean) => void;
   // more: chats beyond these, that onAll opens
   more: boolean;
   onAll: () => void;
@@ -282,7 +287,7 @@ export function Sidebar({
               add={
                 adds[s] && {
                   label: t(adds[s]),
-                  onClick: () => onGo(s, [newItem]),
+                  onClick: (e) => onAdd(s, e.detail === 0),
                 }
               }
             />
@@ -404,7 +409,7 @@ function NavItem({
   onClick: (e: React.MouseEvent) => void;
   // add: a + at the row's right to make a new one, shown as the chats'
   // menu is (on hover, on focus)
-  add?: { label: string; onClick: () => void };
+  add?: { label: string; onClick: (e: React.MouseEvent) => void };
 }) {
   if (add)
     return (

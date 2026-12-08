@@ -4,6 +4,7 @@ import { useId, type ReactNode } from "react";
 import { logos } from "./logos";
 import { modelLogos } from "./modelLogos";
 import { modelFamily } from "./modelFamily";
+import { projectIcons } from "./projectIcons";
 
 function Svg({ size = 18, children }: { size?: number; children: ReactNode }) {
   return (
@@ -557,6 +558,20 @@ export const TrashIcon = (p: P) => (
     <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
   </Svg>
 );
+export const GitBranchIcon = (p: P) => (
+  <Svg {...p}>
+    <line x1="6" x2="6" y1="3" y2="15" />
+    <circle cx="18" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <path d="M18 9a9 9 0 0 1-9 9" />
+  </Svg>
+);
+export const RotateCcwIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </Svg>
+);
 export const RefreshIcon = (p: P) => (
   <Svg {...p}>
     <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />
@@ -710,6 +725,30 @@ export function ProviderLogo({
           />
         ))}
       </svg>
+    </span>
+  );
+}
+
+// ProjectIcon is a project's icon by its name, in its colour; a name not
+// in the set (none, an older app's) is the light bulb.
+export function ProjectIcon({
+  name,
+  color,
+  size,
+}: {
+  name?: string;
+  color?: string;
+  size?: number;
+}) {
+  const node = projectIcons[name ?? ""] ?? projectIcons.lightbulb;
+  return (
+    <span className={"project-icon pc-" + (color || "default")}>
+      <Svg size={size}>
+        {node.map(([tag, attrs], i) => {
+          const Tag = tag as "path";
+          return <Tag key={i} {...attrs} />;
+        })}
+      </Svg>
     </span>
   );
 }

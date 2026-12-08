@@ -231,6 +231,9 @@ type cli struct {
 	// chosenWork, in a run of serve, is what its message asks to make
 	// (serve.WorkOf); "" anything.
 	chosenWork string
+	// links, in a run on a project, are the folders it reads and never
+	// writes (Project.Links still there).
+	links []string
 	// remote are the MCP and remote agents' tools, connected once when
 	// shared (under serve) for every run.
 	remote []agent.Tool
@@ -563,7 +566,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if reg, err = c.withRemote(ctx, reg, remote); err != nil {
 		return nil, err
 	}
-	ws, err := files.New(files.Config{Dirs: dirs, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: ownStateExcluded,
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: ownStateExcluded,
 		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx)})
 	if err != nil {
 		return nil, err

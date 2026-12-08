@@ -4,24 +4,19 @@ import type { Project } from "./types";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
 import { SwitchRow, AddButton } from "./ui";
-// ProjectList: the projects (or the archived ones), and the form of a new
-// one when the address asks it; a project made is opened.
+import { ProjectIcon } from "./icons";
+// ProjectList: the projects (or the archived ones); its + opens the new
+// project's dialog.
 export function ProjectList({
-  creating,
   onOpen,
-  onCreating,
-  onRefresh,
+  onNew,
 }: {
-  creating: boolean;
   onOpen: (id: string) => void;
-  onCreating: (on: boolean) => void;
-  onRefresh: () => void;
+  onNew: () => void;
 }) {
   const { t } = useI18n();
   const [items, setItems] = useState<Project[]>([]);
   const [archived, setArchived] = useState(false);
-  const [name, setName] = useState("");
-  const [brief, setBrief] = useState("");
   const [, setError] = useErrorNote();
   function list() {
     api<Project[]>(`/v1/projects${archived ? "?archived=true" : ""}`)
@@ -33,49 +28,9 @@ export function ProjectList({
     <>
       <div className="page-header">
         <h1>{t("projects")}</h1>
-        {!creating && <AddButton onClick={() => onCreating(true)} />}
+        <AddButton onClick={onNew} />
       </div>
       <SwitchRow label={t("archived")} on={archived} onChange={setArchived} />
-      {creating && (
-        <form
-          className="surface stack"
-          onSubmit={(e) => {
-            e.preventDefault();
-            api<Project>("/v1/projects", "POST", { name, brief })
-              .then((p) => {
-                onOpen(p.id);
-                setName("");
-                setBrief("");
-                list();
-                onRefresh();
-              })
-              .catch((e) => setError(message(e)));
-          }}
-        >
-          <label>
-            {t("name")}
-            <input
-              required
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label>
-            {t("brief")}
-            <textarea
-              value={brief}
-              onChange={(e) => setBrief(e.target.value)}
-            />
-          </label>
-          <div className="actions">
-            <button type="button" onClick={() => onCreating(false)}>
-              {t("cancel")}
-            </button>
-            <button className="primary">{t("create")}</button>
-          </div>
-        </form>
-      )}
       <div className="grid">
         {items.map((p) => (
           // A heading holding the button (not a heading in a button,
@@ -83,6 +38,7 @@ export function ProjectList({
           <article className="surface project-tile" key={p.id}>
             <h2>
               <button className="tile-link" onClick={() => onOpen(p.id)}>
+                <ProjectIcon name={p.icon} color={p.color} size={18} />
                 {p.name}
               </button>
             </h2>

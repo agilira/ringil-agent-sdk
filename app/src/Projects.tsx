@@ -5,36 +5,36 @@ import { ProjectNotes } from "./ProjectNotes";
 import { api, ApiError, enc, message } from "./api";
 import type { Conversation, Profile, Project, Timeline } from "./types";
 import { useI18n, tOr } from "./i18n";
-import { newItem, type PathSetter } from "./state";
+import { type PathSetter } from "./state";
 import { Confirm, tabKeys, useConfirm, usePolling, Notice } from "./ui";
 import { notify, useErrorNote } from "./notify";
 import { SelectField } from "./AgentPicker";
-import { TrashIcon } from "./icons";
+import { ProjectIcon, TrashIcon } from "./icons";
 // projectTabs are a project's views, the second part of its address.
 const projectTabs = ["board", "timeline", "notes", "projectChats"] as const;
-// Projects: the list, or the project the address names ([id, tab]); [~new]
-// is the list with the form of a new one.
+// Projects: the list, or the project the address names ([id, tab]).
 export function Projects({
   path,
   onPath,
+  onNew,
   profiles,
   onChat,
   onRefresh,
 }: {
   path: string[];
   onPath: PathSetter;
+  // onNew opens the new project's dialog (the app's)
+  onNew: () => void;
   profiles: Profile[];
   onChat: (id?: string, project?: string) => void;
   onRefresh: () => void;
 }) {
   const { t } = useI18n();
   const [confirmDialog, , remove] = useConfirm();
-  const creating = path[0] === newItem;
-  const id = creating ? "" : (path[0] ?? "");
+  const id = path[0] ?? "";
   const tab: string = projectTabs.find((k) => k === path[1]) ?? "board";
   const setId = (next: string) => onPath(next ? [next] : []);
   const setTab = (next: string) => onPath(next === "board" ? [id] : [id, next]);
-  const setCreating = (on: boolean) => onPath(on ? [newItem] : []);
   const [project, setProject] = useState<Project>();
   const [error, setError] = useErrorNote();
   const [timeline, setTimeline] = useState<Timeline[]>([]);
@@ -136,20 +136,17 @@ export function Projects({
       setLoadingOlder(false);
     }
   }
-  if (!id)
-    return (
-      <ProjectList
-        creating={creating}
-        onOpen={setId}
-        onCreating={setCreating}
-        onRefresh={onRefresh}
-      />
-    );
+  if (!id) return <ProjectList onOpen={setId} onNew={onNew} />;
   return (
     <>
       {confirmDialog}
       <div className="page-header">
-        <h1>{project?.name ?? t("loading")}</h1>
+        <h1 className="project-title">
+          {project && (
+            <ProjectIcon name={project.icon} color={project.color} size={22} />
+          )}
+          {project?.name ?? t("loading")}
+        </h1>
         <div className="actions">
           <button onClick={() => onChat("", id)}>{t("newChat")}</button>
           <button

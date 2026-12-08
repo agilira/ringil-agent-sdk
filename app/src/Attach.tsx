@@ -1,5 +1,16 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ApiError, enc, message, response } from "./api";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import { ApiError, api, enc, message, response } from "./api";
+import {
+  nativeDragEvent,
+  nativeDropEvent,
+  type NativeDrop,
+} from "./nativeDrop";
 import {
   CategoryIcon,
   KindTile,
@@ -9,7 +20,7 @@ import {
 } from "./category";
 import { useI18n, type Key } from "./i18n";
 import { creates } from "./create";
-import { FileIcon, FolderIcon, LinkIcon, PlusIcon } from "./icons";
+import { PlusIcon } from "./icons";
 import type { Sent } from "./types";
 
 // What a message takes with it: a file, a folder (its files, by their
@@ -19,7 +30,10 @@ import type { Sent } from "./types";
 export type Pending =
   | { kind: "file"; file: File }
   | { kind: "folder"; name: string; files: { file: File; path: string }[] }
-  | { kind: "link"; url: string };
+  | { kind: "link"; url: string }
+  // local: a file or a folder of this computer, by its path (dropped on
+  // the desktop window, chosen in the system's dialog): the server copies it
+  | { kind: "local"; path: string; name: string; folder: boolean };
 
 const images = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
@@ -30,7 +44,11 @@ export const inline = (f: File) =>
   (f.type === "application/pdf" && f.size <= 20 << 20);
 
 export const pendingName = (p: Pending) =>
-  p.kind === "file" ? p.file.name : p.kind === "folder" ? p.name : p.url;
+  p.kind === "file"
+    ? p.file.name
+    : p.kind === "folder" || p.kind === "local"
+      ? p.name
+      : p.url;
 
 // link is a web address typed or dropped, whole, or "".
 export function link(text: string): string {
@@ -185,7 +203,17 @@ export async function upload(
     return got.path;
   };
   for (const { item, files, name } of plan) {
-    if (item.kind === "file")
+    if (item.kind === "local") {
+      // copied by the server, from where it is on this computer
+      const got = await api<{ path: string; batch: string; folder?: boolean }>(
+        "/v1/uploads/local",
+        "POST",
+        { from: item.path, as: name, batch: kept.batch },
+        signal,
+      );
+      kept.batch = got.batch;
+      kept.done.set(item, { path: got.path, folder: got.folder });
+    } else if (item.kind === "file")
       kept.done.set(item, { path: await send(files[0].file, name) });
     else {
       for (const f of files) await send(f.file, f.path);
@@ -246,7 +274,8 @@ export function planned(items: Pending[], taken = new Set<string>()) {
       );
       if (deep) throw new Error(`${deep.path}: ${tooDeep}`);
       plan.push({ item, name, files });
-    }
+    } else if (item.kind === "local")
+      plan.push({ item, name: unique(safe(item.name)), files: [] });
   }
   return plan;
 }
@@ -305,6 +334,85 @@ export async function folderFiles(
   return out;
 }
 
+// fromPaths are the files and folders of this computer given by their
+// paths (the desktop window's drop, the system's folder dialog), each
+// checked by the server: a file small enough is read, and goes as one
+// picked would (an image to the model as itself); the others, and
+// folders, the server copies when the message is sent.
+export async function fromPaths(paths: string[]): Promise<Pending[]> {
+  const out: Pending[] = [];
+  let refused: unknown;
+  for (const from of paths) {
+    try {
+      out.push(await fromPath(from));
+    } catch (e) {
+      refused ??= e; // said once the others are taken
+    }
+  }
+  if (refused && !out.length) throw refused;
+  if (refused) console.warn(message(refused));
+  return out;
+}
+
+async function fromPath(from: string): Promise<Pending> {
+  {
+    const got = await api<{
+      path: string;
+      name: string;
+      folder?: boolean;
+      bytes?: number;
+    }>("/v1/local/check", "POST", { from });
+    if (!got.folder && (got.bytes ?? 0) <= 32 << 20) {
+      const r = await response("/v1/local/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ from: got.path }),
+      });
+      const blob = await r.blob();
+      return {
+        kind: "file",
+        file: new File([blob], got.name, { type: blob.type }),
+      };
+    }
+    return {
+      kind: "local",
+      path: got.path,
+      name: got.name,
+      folder: !!got.folder,
+    };
+  }
+}
+
+// useNativeDrop takes the window's drops (desktop.ts) that land on box:
+// over, while one is above it; onDrop, the paths dropped on it.
+export function useNativeDrop(
+  box: RefObject<HTMLElement | null>,
+  onDrop: (paths: string[]) => void,
+  over?: (on: boolean) => void,
+) {
+  const latest = useRef({ onDrop, over });
+  latest.current = { onDrop, over };
+  useEffect(() => {
+    const on = (x: number, y: number) =>
+      !!box.current?.contains(document.elementFromPoint(x, y));
+    const drag = (e: Event) => {
+      const at = (e as CustomEvent<{ x: number; y: number } | null>).detail;
+      latest.current.over?.(!!at && on(at.x, at.y));
+    };
+    const drop = (e: Event) => {
+      const d = (e as CustomEvent<NativeDrop>).detail;
+      // (a link dragged from a page comes with no path: nothing to take)
+      if (d.paths.length && on(d.x, d.y)) latest.current.onDrop(d.paths);
+    };
+    window.addEventListener(nativeDragEvent, drag);
+    window.addEventListener(nativeDropEvent, drop);
+    return () => {
+      window.removeEventListener(nativeDragEvent, drag);
+      window.removeEventListener(nativeDropEvent, drop);
+    };
+  }, [box]);
+}
+
 // dropped are what was dropped on the composer: files, folders (whole),
 // or a link dragged from a page.
 export async function dropped(data: DataTransfer): Promise<Pending[]> {
@@ -355,15 +463,15 @@ export function fromPicker(list: File[]): Pending[] {
 // open. Its menu adds files, a folder or a link to the message, then
 // offers what the message may ask to make (for that message only).
 export function PlusMenu({
-  onFiles,
-  onFolder,
-  onLink,
+  adds,
   onCreate,
+  label = "plusMenu",
 }: {
-  onFiles: () => void;
-  onFolder: () => void;
-  onLink: () => void;
-  onCreate: (kind: string) => void;
+  // adds: what the menu adds, each its words, icon and action
+  adds: [Key, ReactNode, () => void][];
+  // onCreate: the menu offers what the message may ask to make
+  onCreate?: (kind: string) => void;
+  label?: Key;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -382,11 +490,6 @@ export function PlusMenu({
     setOpen(false);
     button.current?.focus();
   };
-  const adds: [Key, ReactNode, () => void][] = [
-    ["attachFiles", <FileIcon size={16} />, onFiles],
-    ["attachFolder", <FolderIcon size={16} />, onFolder],
-    ["attachLink", <LinkIcon size={16} />, onLink],
-  ];
   const item = (
     key: string,
     label: string,
@@ -426,6 +529,8 @@ export function PlusMenu({
           End: all.length - 1,
         }[e.key];
         if (e.key === "Escape") {
+          // the menu's alone: not the dialog it may be in (its cancel)
+          e.preventDefault();
           e.stopPropagation();
           shut();
         } else if (e.key === "Tab") setOpen(false);
@@ -439,8 +544,8 @@ export function PlusMenu({
         ref={button}
         type="button"
         className={"composer-icon plus-button" + (open ? " open" : "")}
-        aria-label={t(open ? "close" : "plusMenu")}
-        title={t(open ? "close" : "plusMenu")}
+        aria-label={t(open ? "close" : label)}
+        title={t(open ? "close" : label)}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
@@ -451,15 +556,19 @@ export function PlusMenu({
         <div
           className="picker-menu attach-menu"
           role="menu"
-          aria-label={t("plusMenu")}
+          aria-label={t(label)}
         >
           {adds.map(([key, icon, act]) => item(key, t(key), icon, act))}
-          <hr className="app-menu-line" />
-          <p className="picker-heading" aria-hidden="true">
-            {t("create")}
-          </p>
-          {creates.map((c) =>
-            item(c.kind, t(c.label), c.icon(16), () => onCreate(c.kind)),
+          {onCreate && (
+            <>
+              <hr className="app-menu-line" />
+              <p className="picker-heading" aria-hidden="true">
+                {t("create")}
+              </p>
+              {creates.map((c) =>
+                item(c.kind, t(c.label), c.icon(16), () => onCreate(c.kind)),
+              )}
+            </>
           )}
         </div>
       )}
@@ -471,6 +580,8 @@ export function PlusMenu({
 export function pendingCategory(p: Pending): Category {
   if (p.kind === "link") return "link";
   if (p.kind === "folder") return "folder";
+  if (p.kind === "local")
+    return p.folder ? "folder" : categoryOf({ kind: "", path: p.name });
   if (p.file.type.startsWith("video/")) return "video";
   if (p.file.type.startsWith("audio/")) return "audio";
   return categoryOf({ kind: "", path: p.file.name });

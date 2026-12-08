@@ -13,6 +13,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -80,6 +81,9 @@ func windowOptions(sv desktopRun) application.WebviewWindowOptions {
 	o := application.WebviewWindowOptions{Title: "Ringil", URL: sv.link, Width: 1280, Height: 820,
 		Frameless: framelessOption && sv.own,
 		Hidden:    true, // shown once its titlebar is the app's
+		// on Linux the page gets no folder dropped (WebKitGTK): the window
+		// takes the drop, and gives the app the paths (desktop.ts)
+		EnableFileDrop: runtime.GOOS == "linux",
 	}
 	if sv.own {
 		o.Mac = application.MacWindow{TitleBar: application.MacTitleBarHiddenInset}

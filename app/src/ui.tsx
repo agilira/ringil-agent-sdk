@@ -10,6 +10,7 @@ import {
   type AnchorHTMLAttributes,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  type Ref,
 } from "react";
 import { newItem } from "./state";
 import ReactMarkdown from "react-markdown";
@@ -27,6 +28,7 @@ import {
   PlusIcon,
   RefreshIcon,
   TrashIcon,
+  XIcon,
 } from "./icons";
 import { api, message } from "./api";
 import { ToastIcon, useErrorNote } from "./notify";
@@ -1009,5 +1011,62 @@ export function FadingTitle({ text }: { text: string }) {
     <span ref={ref} className={"topbar-title" + (cut ? " cut" : "")}>
       {text}
     </span>
+  );
+}
+
+// FilledField is a secondary field (08/12): the quiet grey of the
+// buttons beside it, no frame, a little darker while written in
+// (.filled-input, a textarea's too); its ×, inside at its end, empties it
+// (onClear), after the tools given.
+export function FilledField({
+  value,
+  label,
+  placeholder,
+  disabled,
+  inputRef,
+  onChange,
+  onBlur,
+  onClear,
+  tools,
+}: {
+  value: string;
+  label: string;
+  placeholder?: string;
+  disabled?: boolean;
+  inputRef?: Ref<HTMLInputElement>;
+  onChange: (value: string) => void;
+  onBlur?: () => void;
+  onClear: () => void;
+  // tools: more buttons inside the field, before its ×
+  tools?: ReactNode;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="filled-field">
+      <input
+        className="filled-input"
+        ref={inputRef}
+        value={value}
+        spellCheck={false}
+        placeholder={placeholder}
+        aria-label={label}
+        disabled={disabled}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
+      />
+      <span className="filled-field-tools">
+        {tools}
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={`${t("remove")}: ${label}`}
+          title={t("remove")}
+          disabled={disabled}
+          onClick={onClear}
+        >
+          <XIcon size={14} />
+        </button>
+      </span>
+    </div>
   );
 }

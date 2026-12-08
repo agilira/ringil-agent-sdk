@@ -31,7 +31,7 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 	cfg := bash.Config{
 		Dir:     dirs[0],
 		Sandbox: box,
-		Read:    append(bash.ReadDefaults(), dirs[1:]...),
+		Read:    slices.Concat(bash.ReadDefaults(), dirs[1:], c.links),
 		Network: bash.Network{Allow: splitList(c.flagString(ctx, "allow-domains")), Ask: c.askDomain},
 		Confirm: c.confirmCommand,
 		// ringil.yaml and active instructions stay read-only in the sandbox too.

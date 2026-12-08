@@ -429,7 +429,9 @@ summary {
   top: calc(100% + 6px);
   bottom: auto;
   width: 280px;
-  max-height: calc(100vh - 56px); /* a low window, a phone on its side: it scrolls */
+  max-height: calc(
+    100vh - 56px
+  ); /* a low window, a phone on its side: it scrolls */
 }
 .app-menu-list button[role="menuitem"] {
   align-items: center;
@@ -2820,6 +2822,320 @@ form.stack,
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+/* a new project (08/12): the search's box, taller, its menus over it */
+.new-project {
+  max-height: none;
+  overflow: visible;
+}
+.new-project .search-box {
+  gap: 12px;
+}
+/* a project's icon, in its colour (light theme, then dark) */
+.project-icon {
+  display: inline-flex;
+}
+/* the icon takes its colour, wherever it is (a menu colours its icons) */
+.project-icon .ico,
+.picker-menu .project-icon .ico {
+  color: inherit;
+}
+.pc-default {
+  color: var(--text);
+}
+.pc-red {
+  color: #dc2626;
+}
+.pc-orange {
+  color: #ea580c;
+}
+.pc-amber {
+  color: #d97706;
+}
+.pc-green {
+  color: #16a34a;
+}
+.pc-teal {
+  color: #0d9488;
+}
+.pc-blue {
+  color: #2563eb;
+}
+.pc-violet {
+  color: #7c3aed;
+}
+.pc-pink {
+  color: #db2777;
+}
+:root[data-theme="dark"] .pc-red {
+  color: #f87171;
+}
+:root[data-theme="dark"] .pc-orange {
+  color: #fb923c;
+}
+:root[data-theme="dark"] .pc-amber {
+  color: #fbbf24;
+}
+:root[data-theme="dark"] .pc-green {
+  color: #4ade80;
+}
+:root[data-theme="dark"] .pc-teal {
+  color: #2dd4bf;
+}
+:root[data-theme="dark"] .pc-blue {
+  color: #60a5fa;
+}
+:root[data-theme="dark"] .pc-violet {
+  color: #a78bfa;
+}
+:root[data-theme="dark"] .pc-pink {
+  color: #f472b6;
+}
+.project-head {
+  gap: 10px;
+}
+/* the icon and the folder: buttons as every other (outlined) */
+.project-icon-picker {
+  position: relative;
+}
+.project-icon-button {
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+.project-icon-button[aria-expanded="true"] {
+  background: var(--quiet-bg-hover);
+}
+/* the picker: over the dialog, below its button */
+.project-picker {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: 0;
+  right: auto;
+  width: 324px;
+  gap: 8px;
+  padding: 10px;
+}
+.project-colors {
+  padding: 8px 0;
+  border-top: 1px solid var(--menu-line);
+  border-bottom: 1px solid var(--menu-line);
+}
+/* no colour: an empty ring crossed by a line */
+.swatch-dot.pc-default {
+  background: linear-gradient(
+    to top right,
+    transparent calc(50% - 1px),
+    var(--nav-muted) calc(50% - 1px) calc(50% + 1px),
+    transparent calc(50% + 1px)
+  );
+  border: 1.5px solid var(--nav-muted);
+  color: var(--nav-muted);
+}
+.project-picker .project-reset {
+  justify-content: center;
+  gap: 8px;
+  color: var(--nav-text);
+  font-size: 14px;
+}
+.project-picker .project-swatch {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 50%;
+}
+.swatch-dot {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.project-swatch[aria-checked="true"] .swatch-dot {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px currentColor;
+}
+/* icons and colours in the same 9 columns: each colour under a column */
+.project-icons,
+.project-colors {
+  display: grid;
+  grid-template-columns: repeat(9, 30px);
+  gap: 4px;
+}
+.project-picker .project-icons button {
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+}
+.project-picker .project-icons button.chosen {
+  background: var(--nav-selected);
+}
+.project-folder-button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+}
+/* the folder chosen, under the name: its path fades at the left, so
+   that its last folders stay read; edit and remove beside it */
+/* a secondary field (FilledField): the buttons' quiet grey, no frame,
+   its × inside at the end */
+.filled-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.filled-input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  background: var(--quiet-bg);
+  font-size: 13px;
+  box-shadow: none;
+}
+.filled-input:focus {
+  background: var(--quiet-bg-hover);
+  outline: none;
+}
+.filled-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.filled-field .filled-input {
+  flex: 1;
+  min-height: 34px;
+  padding: 0 64px 0 10px;
+}
+textarea.filled-input {
+  padding: 8px 10px;
+  font-size: 14px;
+}
+.filled-field-tools {
+  position: absolute;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.filled-field-tools button {
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  color: var(--nav-muted);
+}
+/* under the pointer: a round darker than the field, the icon dark */
+.filled-field-tools button:hover:not(:disabled) {
+  border-radius: 6px;
+  background: var(--menu-line);
+  color: var(--text);
+}
+/* one locked (git, a repository already): no ground, nothing to click */
+.filled-field-tools button:disabled:hover {
+  background: transparent;
+}
+/* git: a grey icon; connected, a green dot at its top right */
+.filled-field-tools .git-toggle {
+  position: relative;
+}
+.filled-field-tools .git-toggle:disabled {
+  opacity: 1;
+}
+.filled-field-tools .git-toggle.on::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #16a34a;
+  box-shadow: 0 0 0 1.5px var(--quiet-bg);
+}
+/* every row on the same edges as the name's */
+.new-project .filled-field,
+.new-project .project-brief,
+.new-project .project-context,
+.new-project .actions {
+  margin: 0 6px;
+}
+/* the buttons apart from the context's area above them */
+.new-project .actions {
+  margin-top: 8px;
+}
+/* the brief apart from the folder's field above it and the context */
+.new-project .project-brief {
+  margin-top: 12px;
+  margin-bottom: 12px;
+}
+.new-project .switch-row {
+  margin: 0 6px;
+  padding: 0;
+}
+.project-brief {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--nav-muted);
+}
+.project-brief textarea {
+  min-height: 84px;
+  resize: vertical;
+}
+/* the context: a label row as the brief's, with its +, then the area
+   files are dropped in, dashed */
+.project-context {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.project-context-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+  color: var(--nav-muted);
+}
+.project-context .picker-menu {
+  top: calc(100% + 6px);
+  bottom: auto;
+  left: auto;
+  right: 0;
+}
+.project-drop {
+  padding: 10px;
+  border: 1px dashed var(--menu-line);
+  border-radius: 8px;
+}
+.project-context.over .project-drop {
+  border-color: var(--accent);
+  background: var(--hover);
+}
+.project-drop p {
+  margin: 0;
+  padding: 10px 0;
+  text-align: center;
+  font-size: 13px;
+}
+.project-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.project-tile .tile-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 .search-dialog:not([open]) {
   display: none;

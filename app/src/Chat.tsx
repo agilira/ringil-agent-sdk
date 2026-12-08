@@ -41,6 +41,8 @@ import { useI18n } from "./i18n";
 import {
   Logo,
   LinkIcon,
+  FileIcon,
+  FolderIcon,
   XIcon,
   ArrowUpIcon,
   ArrowDownIcon,
@@ -82,7 +84,9 @@ import {
   PlusMenu,
   CategoryIcon,
   dropped,
+  fromPaths,
   fromPicker,
+  useNativeDrop,
   inline,
   link,
   pendingCategory,
@@ -158,6 +162,7 @@ export function Chat({
   conversation,
   project,
   profiles,
+  nativeUpload = false,
   onCreated,
   onRefresh,
   onLimits,
@@ -174,6 +179,7 @@ export function Chat({
   conversation: string;
   project?: string;
   profiles: Profile[];
+  nativeUpload?: boolean;
   onCreated: (id: string, message: Message, run: Run) => void;
   onRefresh: () => void;
   // media: the chat's choices at the top bar's right, sent with each
@@ -255,6 +261,19 @@ export function Chat({
   const [work, setWork] = useState("");
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
+  const composer = useRef<HTMLFormElement>(null);
+  // canPick: the system's folder dialog, for a folder to send (the
+  // desktop window on Linux gives the page none of its own, 08/12)
+  const [canPick, setCanPick] = useState(false);
+  useEffect(() => {
+    api<{ pick?: boolean }>("/v1/settings/workdir")
+      .then((w) => setCanPick(!!w.pick))
+      .catch(() => {}); // the page's own dialog, then
+  }, []);
+  // the window's drop (desktop, Linux): the paths of what was dropped
+  useNativeDrop(composer, (paths) =>
+    fromPaths(paths).then(addFiles, (e) => setError(message(e))),
+  );
   // the files already on the server for the message being written
   const kept = useRef<Kept>(newKept());
   const input = useRef<HTMLTextAreaElement>(null);
@@ -748,6 +767,17 @@ export function Chat({
   // addFiles takes what is to be sent: any file (an image or a PDF goes
   // to the model as itself, the others are kept where the agent works), a
   // folder, a link; twenty at most
+  // pickFolder sends a folder chosen in the system's dialog
+  async function pickFolder() {
+    try {
+      const got = await api<{ dir: string }>("/v1/projects/pick", "POST", {
+        for: "upload",
+      });
+      if (got.dir) addFiles(await fromPaths([got.dir]));
+    } catch (e) {
+      setError(message(e));
+    }
+  }
   function addFiles(all: Pending[]) {
     const incoming = all.filter((p) => p.kind !== "folder" || p.files.length);
     if (incoming.length < all.length) setError(t("folderEmpty"));
@@ -1023,9 +1053,22 @@ export function Chat({
   // and 18). Icons, no words: the names are for screen readers.
   const plusButton = (
     <PlusMenu
-      onFiles={() => fileInput.current?.click()}
-      onFolder={() => folderInput.current?.click()}
-      onLink={() => setLinkDraft("")}
+      adds={[
+        [
+          "attachFiles",
+          <FileIcon size={16} />,
+          () => fileInput.current?.click(),
+        ],
+        [
+          "attachFolder",
+          <FolderIcon size={16} />,
+          () =>
+            canPick && nativeUpload
+              ? void pickFolder()
+              : folderInput.current?.click(),
+        ],
+        ["attachLink", <LinkIcon size={16} />, () => setLinkDraft("")],
+      ]}
       onCreate={(kind) => {
         setWork(kind);
         input.current?.focus();
@@ -1374,6 +1417,7 @@ export function Chat({
             </button>
           )}
           <form
+            ref={composer}
             className="composer"
             onSubmit={send}
             onDragOver={(e) => e.preventDefault()}

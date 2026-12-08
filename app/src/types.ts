@@ -173,6 +173,12 @@ export interface Project {
   name: string;
   brief?: string;
   archived?: boolean;
+  // folder: where its files are and its sessions work; links: folders it
+  // reads where they are
+  folder?: string;
+  links?: string[];
+  icon?: string;
+  color?: string;
   columns: { name: string; auto?: boolean }[];
   cards?: Card[];
 }

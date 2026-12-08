@@ -1,0 +1,230 @@
+// appprojectfolder_test.go: a project's folder, linked folders and files
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/agilira/ringil-agent-sdk/project"
+	"github.com/agilira/ringil-agent-sdk/serve"
+)
+
+// A project made without a folder gets its own, Projects/<name> in the
+// chats' folder, a git repository with Ringil's .gitignore; a second of
+// the same name gets another.
+func TestProjectOwnFolder(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		work, _ := h.c.cwd()
+		p := newProject(t, call, `{"name":"Menu: autumn/winter","icon":"utensils"}`)
+		want := filepath.Join(work, projectsFolder, "Menu autumn winter")
+		if p.Folder != want || p.Icon != "utensils" || !isDir(p.Folder) {
+			t.Fatalf("folder %q icon %q, want %q", p.Folder, p.Icon, want)
+		}
+		checkOwnGit(t, p.Folder)
+		if q := newProject(t, call, `{"name":"Menu: autumn/winter"}`); q.Folder != want+" 2" {
+			t.Fatalf("second folder %q", q.Folder)
+		}
+		// a link holding the folder Ringil would make: refused, no folder left
+		b, _ := json.Marshal(map[string]any{"name": "Inside", "links": []string{work}})
+		refusedLeavesNoFolder(t, call, filepath.Join(work, projectsFolder, "Inside"), string(b))
+		refusedLeavesNoFolder(t, call, filepath.Join(work, projectsFolder, "Bad"), `{"name":"Bad","icon":"Not An Icon"}`)
+	})
+}
+
+// checkOwnGit: the folder Ringil made is a git repository with its
+// .gitignore, where git is there.
+func checkOwnGit(t *testing.T, folder string) {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		return
+	}
+	if !isDir(filepath.Join(folder, ".git")) {
+		t.Fatal("the folder made is not a git repository")
+	}
+	if b, err := os.ReadFile(filepath.Join(folder, ".gitignore")); err != nil || !strings.Contains(string(b), "node_modules/") || !strings.Contains(string(b), "*.mp4") {
+		t.Fatalf(".gitignore: %v %q", err, b)
+	}
+}
+
+// refusedLeavesNoFolder: the project body is refused, and its folder
+// (would be) is not left.
+func refusedLeavesNoFolder(t *testing.T, call appCall, folder, body string) {
+	t.Helper()
+	must(t, call, "POST", "/v1/projects", body, http.StatusBadRequest)
+	if isDir(folder) {
+		t.Fatal("a refused project left its folder")
+	}
+}
+
+// A folder chosen is the person's: it must be there, it becomes a git
+// repository only when asked; linked folders must be there too, and none
+// is ringil's own.
+func TestProjectChosenFolderAndLinks(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		mine, photos := t.TempDir(), t.TempDir()
+		body := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) }
+		p := newProject(t, call, body(map[string]any{"name": "Shop", "folder": mine, "links": []string{photos}}))
+		if p.Folder != mine || len(p.Links) != 1 || isDir(filepath.Join(mine, ".git")) {
+			t.Fatalf("%+v (git made unasked?)", p)
+		}
+		if _, err := exec.LookPath("git"); err == nil {
+			other := t.TempDir()
+			if newProject(t, call, body(map[string]any{"name": "Repo", "folder": other, "git": true})); !isDir(filepath.Join(other, ".git")) {
+				t.Fatal("git asked, not made")
+			}
+		}
+	})
+}
+
+// A folder written by hand, not there, is made with the project, a
+// repository only when asked; one whose parent is missing is refused.
+func TestProjectTypedFolder(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		mine := t.TempDir()
+		body := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) }
+		typed := filepath.Join(mine, "Menu 2026")
+		var seen struct {
+			Exists, Git bool
+		}
+		if err := json.Unmarshal([]byte(must(t, call, "POST", "/v1/projects/folder", body(map[string]any{"dir": typed}), http.StatusOK)), &seen); err != nil || seen.Exists || seen.Git {
+			t.Fatalf("%v %+v", err, seen)
+		}
+		if q := newProject(t, call, body(map[string]any{"name": "Typed", "folder": typed})); q.Folder != typed || !isDir(typed) || isDir(filepath.Join(typed, ".git")) {
+			t.Fatalf("%+v", q)
+		}
+		must(t, call, "POST", "/v1/projects/folder", body(map[string]any{"dir": filepath.Join(mine, "no", "where")}), http.StatusBadRequest)
+	})
+}
+
+// A folder or linked folders not there, or ringil's own, or one holding
+// the other, are refused.
+func TestProjectPlacesRefused(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		mine, photos := t.TempDir(), t.TempDir()
+		body := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) }
+		p := newProject(t, call, body(map[string]any{"name": "Shop", "folder": mine, "links": []string{photos}}))
+		for _, bad := range []map[string]any{
+			{"name": "x", "folder": "relative"},
+			{"name": "x", "folder": filepath.Join(mine, "missing", "deeper")},
+			{"name": "x", "links": []string{filepath.Join(photos, "missing")}},
+			{"name": "x", "links": []string{h.dir}},
+			{"name": "x", "folder": mine, "links": []string{filepath.Dir(mine)}},
+		} {
+			must(t, call, "POST", "/v1/projects", body(bad), http.StatusBadRequest)
+		}
+		must(t, call, "PATCH", "/v1/projects/"+p.ID, body(map[string]any{"links": []string{"relative"}}), http.StatusBadRequest)
+		must(t, call, "PATCH", "/v1/projects/"+p.ID, body(map[string]any{"links": []string{}, "icon": "camera"}), http.StatusOK)
+	})
+}
+
+// Files given to a project land in its folder at their path, never over
+// another nor outside it.
+func TestProjectFiles(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		p := newProject(t, call, `{"name":"Video"}`)
+		put := func(rel, data string, code int) string {
+			return must(t, call, "PUT", "/v1/projects/"+p.ID+"/files/"+rel, data, code)
+		}
+		put("shots/a.png", "one", http.StatusCreated)
+		if out := put("shots/a.png", "two", http.StatusCreated); !strings.Contains(out, `"shots/a 2.png"`) {
+			t.Fatalf("a name taken: %s", out)
+		}
+		if b, _ := os.ReadFile(filepath.Join(p.Folder, "shots", "a.png")); string(b) != "one" {
+			t.Fatalf("overwritten: %q", b)
+		}
+		for _, bad := range []string{"%2e%2e/out.txt", "a%5cb.txt", "CON.txt", "a:b.txt", "trail."} {
+			put(bad, "x", http.StatusBadRequest)
+		}
+		if _, err := os.Stat(filepath.Join(filepath.Dir(p.Folder), "out.txt")); !os.IsNotExist(err) {
+			t.Fatal("a file written outside the project's folder")
+		}
+	})
+}
+
+// A run on a project works in its folder and reads its linked folders;
+// one not there is left out.
+func TestRunEntersProjectFolder(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		photos := t.TempDir()
+		gone := mkdirIn(t, "gone")
+		kube := mkdirIn(t, ".kube")
+		b, _ := json.Marshal(map[string]any{"name": "Kube", "links": []string{kube}})
+		must(t, call, "POST", "/v1/projects", string(b), http.StatusBadRequest)
+		b, _ = json.Marshal(map[string]any{"name": "Run", "links": []string{photos, gone}})
+		p := newProject(t, call, string(b))
+		if err := os.Remove(gone); err != nil {
+			t.Fatal(err)
+		}
+		// one kept before the app refused such folders: left out of the run
+		linkInStore(t, h.c, p.ID, kube)
+		r := h.c.forRun()
+		r.project = p.ID
+		if err := r.checkRunProject(); err != nil {
+			t.Fatal(err)
+		}
+		if dir, _ := r.cwd(); dir != p.Folder {
+			t.Fatalf("run works in %q, want %q", dir, p.Folder)
+		}
+		if len(r.links) != 1 || r.links[0] != photos {
+			t.Fatalf("links %v", r.links)
+		}
+	})
+}
+
+// mkdirIn makes the folder name in a new temporary folder.
+func mkdirIn(t *testing.T, name string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// linkInStore links dir to the project id in its store, as the API
+// would not.
+func linkInStore(t *testing.T, c *cli, id, dir string) {
+	t.Helper()
+	s, err := c.projectStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = s.Close() }()
+	if _, err := s.Update(id, "user", func(x *project.Project) error { x.Links = append(x.Links, dir); return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The folder dialog opens where the folder already chosen is (or its
+// nearest folder there), else in the chats' folder.
+func TestProjectPickStartsAtChosen(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		work, _ := h.c.cwd()
+		mine := t.TempDir()
+		var start string
+		h.c.canPick = func() bool { return true }
+		h.c.pickFolder = func(_ context.Context, s, _ string) (string, error) { start = s; return "", nil }
+		for _, c := range []struct{ sent, want string }{
+			{mine, mine},
+			{filepath.Join(mine, "not", "yet"), mine},
+			{"", work},
+			{"relative", work},
+		} {
+			b, _ := json.Marshal(map[string]any{"for": "folder", "start": c.sent})
+			must(t, call, "POST", "/v1/projects/pick", string(b), http.StatusOK)
+			if start != c.want {
+				t.Errorf("start %q: dialog at %q, want %q", c.sent, start, c.want)
+			}
+		}
+	})
+}

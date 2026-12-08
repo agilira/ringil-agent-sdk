@@ -30,6 +30,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -58,6 +59,7 @@ const (
 	MaxProjects = 1024
 	MaxCards    = 1000
 	MaxColumns  = 12
+	MaxLinks    = 20
 	maxName     = 120
 	maxBrief    = 16 << 10
 	maxTitle    = 200
@@ -85,7 +87,14 @@ type Project struct {
 	Columns []Column `json:"columns"`
 	// Folder, when set, is the absolute path of the files the project
 	// works on (a repository, a shared folder).
-	Folder   string    `json:"folder,omitempty"`
+	Folder string `json:"folder,omitempty"`
+	// Links are folders the project reads where they are (a shared
+	// folder, the photos), absolute; its agents never write in them.
+	Links []string `json:"links,omitempty"`
+	// Icon is the project's icon, by its name in the app's set.
+	Icon string `json:"icon,omitempty"`
+	// Color is its icon's colour, by its name in the app's set.
+	Color    string    `json:"color,omitempty"`
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
 	Archived bool      `json:"archived,omitempty"`
@@ -110,6 +119,7 @@ var (
 	validID   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$`)
 	validCard = regexp.MustCompile(`^c[a-z0-9]{6,32}$`)
 	validWho  = regexp.MustCompile(`^[A-Za-z0-9_.@ -]{0,64}$`)
+	validIcon = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 )
 
 // Check validates a project as the store keeps it.
@@ -124,7 +134,60 @@ func (p Project) Check() error {
 	case p.Folder != "" && !filepath.IsAbs(p.Folder):
 		return errors.New(ErrInput, "a project's folder is an absolute path")
 	}
+	if err := checkLooks(p.Icon, p.Color); err != nil {
+		return err
+	}
+	if err := checkLinks(p.Folder, p.Links); err != nil {
+		return err
+	}
 	return checkColumns(p.Columns)
+}
+
+// checkLooks: a project's icon and colour are names, or none.
+func checkLooks(icon, color string) error {
+	switch {
+	case icon != "" && !validIcon.MatchString(icon):
+		return errors.New(ErrInput, "a project's icon is a name of 1-32 lowercase letters, digits and -")
+	case color != "" && !validIcon.MatchString(color):
+		return errors.New(ErrInput, "a project's colour is a name of 1-32 lowercase letters, digits and -")
+	}
+	return nil
+}
+
+// checkLinks: at most MaxLinks absolute folders, each once, none holding
+// or inside the project's folder (it would be read-only, or a part of it).
+func checkLinks(folder string, links []string) error {
+	if len(links) > MaxLinks {
+		return errors.New(ErrInput, "a project links at most 20 folders")
+	}
+	seen := map[string]bool{}
+	for _, l := range links {
+		if err := checkLink(folder, l, seen); err != nil {
+			return err
+		}
+		seen[filepath.Clean(l)] = true
+	}
+	return nil
+}
+
+// checkLink checks one linked folder, l, against the project's folder
+// and those seen before it.
+func checkLink(folder, l string, seen map[string]bool) error {
+	switch {
+	case !filepath.IsAbs(l) || strings.ContainsRune(l, 0) || len(l) > 4096:
+		return errors.New(ErrInput, "a linked folder is an absolute path")
+	case seen[filepath.Clean(l)]:
+		return errors.New(ErrInput, "a folder is linked once")
+	case folder != "" && (within(l, folder) || within(folder, l)):
+		return errors.New(ErrInput, "a linked folder cannot hold or be inside the project's folder: "+l)
+	}
+	return nil
+}
+
+// within: p is dir or inside it, as paths (cleaned, not resolved).
+func within(p, dir string) bool {
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(p))
+	return err == nil && (rel == "." || filepath.IsLocal(rel))
 }
 
 func checkColumns(cols []Column) error {
@@ -420,21 +483,23 @@ func (s *Store) columnsHoldCards(id string, next Project) error {
 
 // changes says in a line what an update changed.
 func changes(a, b Project) string {
+	steps := []struct {
+		changed bool
+		what    string
+	}{
+		{a.Name != b.Name, "name"},
+		{a.Brief != b.Brief, "brief"},
+		{a.Folder != b.Folder, "folder"},
+		{!slices.Equal(a.Links, b.Links), "linked folders"},
+		{a.Icon != b.Icon || a.Color != b.Color, "icon"},
+		{a.Archived != b.Archived, map[bool]string{true: "archived", false: "unarchived"}[b.Archived]},
+		{len(a.Columns) != len(b.Columns) || !sameColumns(a.Columns, b.Columns), "columns"},
+	}
 	var what []string
-	if a.Name != b.Name {
-		what = append(what, "name")
-	}
-	if a.Brief != b.Brief {
-		what = append(what, "brief")
-	}
-	if a.Folder != b.Folder {
-		what = append(what, "folder")
-	}
-	if a.Archived != b.Archived {
-		what = append(what, map[bool]string{true: "archived", false: "unarchived"}[b.Archived])
-	}
-	if len(a.Columns) != len(b.Columns) || !sameColumns(a.Columns, b.Columns) {
-		what = append(what, "columns")
+	for _, s := range steps {
+		if s.changed {
+			what = append(what, s.what)
+		}
 	}
 	if len(what) == 0 {
 		return "nothing"

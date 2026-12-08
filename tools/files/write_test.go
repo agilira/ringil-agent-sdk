@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/agilira/go-errors"
+
 	agent "github.com/agilira/ringil-agent-sdk"
 )
 
@@ -329,4 +331,54 @@ func TestProtectedFileKeys(t *testing.T) {
 	if fileKey("C:/Users/me/x.md") != fileKey("c:/users/ME/x.md") {
 		t.Error("a Windows drive or case told one file from itself")
 	}
+}
+
+// savesRefused: SaveNew and CanSave refuse path, in a read-only folder.
+func savesRefused(t *testing.T, w Workspace, path string) {
+	t.Helper()
+	if _, err := w.SaveNew(context.Background(), path, []byte("x")); !errors.HasCode(err, ErrReadOnly) {
+		t.Fatalf("SaveNew in a read-only folder: %v", err)
+	}
+	if err := w.CanSave(context.Background(), path); !errors.HasCode(err, ErrReadOnly) {
+		t.Fatalf("CanSave in a read-only folder: %v", err)
+	}
+}
+
+// A folder granted to read only is read, listed and searched, and never
+// written: not a new file, an edit, a file saved, nor through a link.
+func TestReadOnlyFolderIsNeverWritten(t *testing.T) {
+	work := tree(t, map[string]string{"own.txt": "mine\n"})
+	linked := tree(t, map[string]string{"photo.txt": "a photo\n", "sub/menu.txt": "menu\n"})
+	w, err := New(Config{Dirs: []string{work}, ReadOnly: []string{linked}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := agent.NewRegistry(append(w.ReadTools(), w.WriteTools()...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := func(name string) string { return filepath.Join(linked, name) }
+	if out := mustCall(t, r, "read_file", map[string]any{"path": in("photo.txt")}); !strings.Contains(out, "a photo") {
+		t.Fatalf("read: %s", out)
+	}
+	mustCall(t, r, "list_directory", map[string]any{"path": linked})
+	failCall(t, r, "write_file", map[string]any{"path": in("new.txt"), "content": "x"}, ErrReadOnly)
+	failCall(t, r, "write_file", map[string]any{"path": in("deep/new.txt"), "content": "x"}, ErrReadOnly)
+	failCall(t, r, "write_file", map[string]any{"path": in("photo.txt"), "content": "x"}, ErrReadOnly)
+	failCall(t, r, "edit_file", map[string]any{"path": in("sub/menu.txt"), "old_string": "menu", "new_string": "x"}, ErrReadOnly)
+	savesRefused(t, w, in("made.png"))
+	if _, err := os.Stat(in("deep")); !os.IsNotExist(err) {
+		t.Fatalf("a refused write made a folder: %v", err)
+	}
+	if got := content(t, in("photo.txt")); got != "a photo\n" {
+		t.Fatalf("photo.txt changed: %q", got)
+	}
+	// a link in the writable folder to the read-only one writes nothing there
+	if err := os.Symlink(linked, filepath.Join(work, "link")); err == nil {
+		failCall(t, r, "write_file", map[string]any{"path": filepath.Join(work, "link", "via.txt"), "content": "x"}, ErrReadOnly)
+		if _, err := os.Stat(in("via.txt")); !os.IsNotExist(err) {
+			t.Fatal("written through a link into a read-only folder")
+		}
+	}
+	mustCall(t, r, "write_file", map[string]any{"path": filepath.Join(work, "ok.txt"), "content": "x"})
 }

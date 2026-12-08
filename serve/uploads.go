@@ -157,10 +157,7 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	batch := r.URL.Query().Get("batch")
-	switch {
-	case batch == "":
-		batch = newBatch()
-	case !batchName.MatchString(batch):
+	if batch != "" && !batchName.MatchString(batch) {
 		failure(w, http.StatusBadRequest, fail(ErrInput, "no such batch"))
 		return
 	}
@@ -172,12 +169,50 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 	// the server's read timeout is for a request's JSON: a large file,
 	// read from this computer, gets its own
 	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(30 * time.Minute))
-	n, err := s.keepUpload(path.Join(batch, rel), http.MaxBytesReader(w, r.Body, maxUploadBytes))
+	got, err := s.keepIn(batch, rel, http.MaxBytesReader(w, r.Body, maxUploadBytes))
 	if err != nil {
 		failure(w, status(err), err)
 		return
 	}
-	respond(w, http.StatusCreated, uploadedFile{Path: path.Join(batch, rel), Batch: batch, Bytes: n})
+	respond(w, http.StatusCreated, got)
+}
+
+// KeepUpload keeps a file as POST /v1/uploads does, for a host that sends
+// one of its own (a file of this computer the person chose in a native
+// dialog): rel, a path checked as that route's, in batch ("" a new one).
+// It answers where the file is, as the route does, for a run's input to
+// name it (its batch, then rel; a folder: the batch, then its name).
+func (s *Server) KeepUpload(batch, rel string, body io.Reader) (path, batchOut string, err error) {
+	if s.cfg.Uploads == "" {
+		return "", "", fail(ErrNotFound, "this server keeps no files sent")
+	}
+	if rel, err = uploadPath(rel); err != nil {
+		return "", "", err
+	}
+	if batch != "" && !batchName.MatchString(batch) {
+		return "", "", fail(ErrInput, "no such batch")
+	}
+	got, err := s.keepIn(batch, rel, io.LimitReader(body, maxUploadBytes+1))
+	if err != nil {
+		return "", "", err
+	}
+	if got.Bytes > maxUploadBytes {
+		_ = os.Remove(filepath.Join(s.cfg.Uploads, filepath.FromSlash(got.Path)))
+		return "", "", fail(ErrInput, "a file sent is at most 4 GiB")
+	}
+	return got.Path, got.Batch, nil
+}
+
+// keepIn keeps rel, checked, in batch ("" a new one).
+func (s *Server) keepIn(batch, rel string, body io.Reader) (uploadedFile, error) {
+	if batch == "" {
+		batch = newBatch()
+	}
+	n, err := s.keepUpload(path.Join(batch, rel), body)
+	if err != nil {
+		return uploadedFile{}, err
+	}
+	return uploadedFile{Path: path.Join(batch, rel), Batch: batch, Bytes: n}, nil
 }
 
 // keep writes body to rel in Uploads, through a root that no link or

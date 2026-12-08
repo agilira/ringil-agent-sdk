@@ -148,6 +148,8 @@ func (w *workspace) refusedNew(real string) error {
 	switch {
 	case !w.inGrant(filepath.Dir(real)):
 		return agent.ToolError(ErrOutside, "That path leads outside the granted directories.")
+	case w.readOnlyAt(real):
+		return readOnlyError()
 	case w.policy.excluded(real):
 		return excludedError()
 	case w.protects(real):

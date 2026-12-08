@@ -57,7 +57,7 @@ func (c *cli) startTelegram(ctx *orpheus.Context, run context.Context, res secre
 	if err != nil || !found {
 		return func() {}, err
 	}
-	cfg, err := c.telegramConfig(ctx, run, res, token, srv)
+	cfg, err := c.telegramConfig(ctx, run, token, srv)
 	if err != nil {
 		return nil, err
 	}
@@ -76,7 +76,7 @@ func (c *cli) startTelegram(ctx *orpheus.Context, run context.Context, res secre
 }
 
 // telegramConfig connects the bot and sets up its bridge.
-func (c *cli) telegramConfig(ctx *orpheus.Context, run context.Context, res secrets.Resolver, token string, srv *serve.Server) (channel.Config, error) {
+func (c *cli) telegramConfig(ctx *orpheus.Context, run context.Context, token string, srv *serve.Server) (channel.Config, error) {
 	tg, err := telegram.New(run, telegram.Config{Token: token})
 	if err != nil {
 		return channel.Config{}, errors.Wrap(err, ErrUsage, "telegram: "+err.Error())

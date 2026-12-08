@@ -11,9 +11,11 @@ import { Bell } from "./TopTools";
 import { MediaMenus, type Media, type MediaKind } from "./MediaMenus";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
 import { SearchDialog, type Found } from "./SearchDialog";
+import { NewProjectDialog } from "./NewProjectDialog";
 import {
   desktop,
   mac,
+  preview,
   dragFrom,
   hasWindowButtons,
   resizable,
@@ -192,6 +194,10 @@ export function App() {
   // searching: the app's search is open, from the keyboard ("key") or a
   // click ("click"), "" closed
   const [searching, setSearching] = useState<"" | "key" | "click">("");
+  // newProject: the new project's dialog is open, over the page the
+  // person is on (08/12): closed, they are where they were
+  // ("key": opened from the keyboard, the focus goes back where it was)
+  const [newProject, setNewProject] = useState<"" | "key" | "click">("");
   function openFound(f: Found) {
     setSearching("");
     if (f.kind === "chats") openChat(f.id);
@@ -222,7 +228,7 @@ export function App() {
       shift: true,
       letter: "P",
       code: "KeyP",
-      onSelect: () => go("projects", [newItem]),
+      onSelect: () => setNewProject("key"),
     },
     {
       // no shortcut: neither Claude's app nor ChatGPT's has one
@@ -268,6 +274,7 @@ export function App() {
   // the frameless window's borders resize it
   useEffect(() => (ownFrame ? resizable() : undefined), [ownFrame]);
   const windowButtons = ownFrame && !mac;
+  const nativeUpload = ownFrame && !preview;
   // keysOn: the app is there (signed in and set up), so its shortcuts act
   const keysOn = useRef(false);
   useEffect(() => {
@@ -533,6 +540,7 @@ export function App() {
       <Projects
         path={sub}
         onPath={onPath}
+        onNew={() => setNewProject("click")}
         profiles={profiles}
         onChat={openChat}
         onRefresh={refresh}
@@ -664,6 +672,18 @@ export function App() {
             mode={mode}
             onMode={changeMode}
           />
+          {newProject && (
+            <NewProjectDialog
+              byKey={newProject === "key"}
+              nativeUpload={nativeUpload}
+              onClose={() => setNewProject("")}
+              onMade={(p) => {
+                setNewProject("");
+                refresh();
+                go("projects", [p.id]);
+              }}
+            />
+          )}
           {searching && (
             <SearchDialog
               onClose={() => setSearching("")}
@@ -695,6 +715,11 @@ export function App() {
               conversation={conversation}
               onOpenChat={openChat}
               onSearch={(byKey) => setSearching(byKey ? "key" : "click")}
+              onAdd={(s, byKey) =>
+                s === "projects"
+                  ? setNewProject(byKey ? "key" : "click")
+                  : go(s, [newItem])
+              }
               more={more}
               onAll={() => go("chats")}
               projects={projects}
@@ -828,6 +853,7 @@ export function App() {
                   conversation={conversation}
                   project={chatProject}
                   profiles={profiles}
+                  nativeUpload={nativeUpload}
                   initialMessage={
                     initialMessage?.id === conversation
                       ? initialMessage.message

@@ -290,3 +290,30 @@ func TestStartTool(t *testing.T) {
 	_, err = tool.Call(context.Background(), json.RawMessage(`{"name":"","brief":"x"}`))
 	ok(t, err != nil, "a project without a name was made")
 }
+
+// A project's icon and linked folders are kept, checked, said in its
+// context and on its timeline when they change.
+func TestIconAndLinks(t *testing.T) {
+	s := open(t)
+	photos := filepath.Join(t.TempDir(), "photos")
+	p := get(s.Create(Project{Name: "menu", Icon: "utensils", Color: "amber", Links: []string{photos}}, "user"))(t)
+	ok(t, p.Icon == "utensils" && p.Color == "amber" && len(p.Links) == 1, "%+v", p)
+	got := get(s.Context(p.ID, 0))(t)
+	ok(t, strings.Contains(got, photos) && strings.Contains(got, "nothing is written there"), "%s", got)
+	for _, bad := range []Project{
+		{Name: "x", Icon: "Bad Icon"},
+		{Name: "x", Icon: "../a"},
+		{Name: "x", Color: "#ff0000"},
+		{Name: "x", Links: []string{"relative/dir"}},
+		{Name: "x", Links: []string{photos, photos + "/"}},
+		{Name: "x", Links: make([]string, MaxLinks+1)},
+		{Name: "x", Folder: photos + "/shop", Links: []string{photos}},
+		{Name: "x", Folder: photos, Links: []string{photos + "/raw"}},
+	} {
+		_, err := s.Create(bad, "user")
+		wantCode(t, err, ErrInput, fmt.Sprintf("%+v", bad))
+	}
+	get(s.Update(p.ID, "user", func(x *Project) error { x.Links, x.Icon = nil, "camera"; return nil }))(t)
+	evs, _, _ := s.Timeline(p.ID, 0, 10)
+	ok(t, evs[len(evs)-1].Text == "linked folders, icon", "%+v", evs[len(evs)-1])
+}
