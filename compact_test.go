@@ -219,7 +219,7 @@ func TestContextWindowFromProvider(t *testing.T) {
 // model's attention, not at the model's edge.
 func TestMaxContextBoundsTheWindow(t *testing.T) {
 	for name, info := range map[string]agent.ModelInfo{
-		"larger": {Name: "m", ContextWindow: 1_000_000},
+		"larger":  {Name: "m", ContextWindow: 1_000_000},
 		"unknown": {Name: "m"},
 	} {
 		p := fake.NewWithInfo(info, fetches(8, "done")...)
