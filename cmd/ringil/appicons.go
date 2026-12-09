@@ -135,16 +135,24 @@ func (x *iconIndex) load(ctx context.Context, emb agent.Embedder) ([]string, [][
 	if err != nil {
 		return nil, nil, err
 	}
-	if len(vs) != len(names) || len(vs[0]) == 0 {
-		return nil, nil, errors.New(agent.ErrEmbed, emb.Model()+" answered "+strconv.Itoa(len(vs))+" vectors for "+strconv.Itoa(len(names))+" icons")
-	}
-	for _, v := range vs {
-		if len(v) != len(vs[0]) {
-			return nil, nil, errors.New(agent.ErrEmbed, emb.Model()+" answered vectors of different sizes")
-		}
+	if err := checkVectors(emb.Model(), vs, len(names)); err != nil {
+		return nil, nil, err
 	}
 	x.model, x.names, x.vectors = emb.Model(), names, vs
 	return names, vs, nil
+}
+
+// checkVectors: n vectors, all of one size and not empty.
+func checkVectors(model string, vs [][]float32, n int) error {
+	if len(vs) != n || len(vs[0]) == 0 {
+		return errors.New(agent.ErrEmbed, model+" answered "+strconv.Itoa(len(vs))+" vectors for "+strconv.Itoa(n)+" icons")
+	}
+	for _, v := range vs {
+		if len(v) != len(vs[0]) {
+			return errors.New(agent.ErrEmbed, model+" answered vectors of different sizes")
+		}
+	}
+	return nil
 }
 
 // iconMargin keeps the icons near the best: a search for "pizza" is the
