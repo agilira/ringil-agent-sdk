@@ -214,6 +214,31 @@ func TestContextWindowFromProvider(t *testing.T) {
 	}
 }
 
+// MaxContext bounds the window a model reports, and stands for one it
+// does not: a long conversation is shortened there, for its cost and the
+// model's attention, not at the model's edge.
+func TestMaxContextBoundsTheWindow(t *testing.T) {
+	for name, info := range map[string]agent.ModelInfo{
+		"larger": {Name: "m", ContextWindow: 1_000_000},
+		"unknown": {Name: "m"},
+	} {
+		p := fake.NewWithInfo(info, fetches(8, "done")...)
+		a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, big(3000)), Compaction: agent.Compaction{MaxContext: 6000}})
+		if got := compactedEvents(t, a, agent.NewConversation(), "read"); len(got) == 0 {
+			t.Fatalf("%s: no compaction under MaxContext", name)
+		}
+	}
+	// a smaller window stays the window
+	p := fake.NewWithInfo(agent.ModelInfo{Name: "m", ContextWindow: 6000}, fetches(8, "done")...)
+	a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, big(3000)), Compaction: agent.Compaction{MaxContext: 1_000_000}})
+	if got := compactedEvents(t, a, agent.NewConversation(), "read"); len(got) == 0 {
+		t.Fatal("the model's smaller window ignored")
+	}
+	if _, err := agent.New(agent.Config{Provider: fake.New(), Compaction: agent.Compaction{MaxContext: -1}}); !errors.HasCode(err, agent.ErrAgentConfig) {
+		t.Fatalf("negative MaxContext: %v", err)
+	}
+}
+
 func TestNegativeWindowRefused(t *testing.T) {
 	if _, err := agent.New(agent.Config{Provider: fake.New(), ContextWindow: -1}); !errors.HasCode(err, agent.ErrAgentConfig) {
 		t.Fatalf("err %v", err)

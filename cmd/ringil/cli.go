@@ -520,7 +520,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		MaxTurns:      c.maxTurns(ctx),
 		MaxCost:       c.maxCost,
 		ContextWindow: c.flagInt(ctx, "context-window"),
-		Compaction:    agent.Compaction{Summarize: c.flagBool(ctx, "summarize")},
+		Compaction:    c.compaction(ctx),
 		KeepImages:    c.keepImages(ctx),
 		// The model is told when it goes round in circles: small models
 		// need it, and the CLI runs them.

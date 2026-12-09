@@ -37,10 +37,17 @@ type config struct {
 	Search []string `argus:"search"`
 	// SearchAlways are the search providers that search for every model,
 	// those with a search of their own too (search.go).
-	SearchAlways   []string `argus:"search_always"`
-	Instructions   string   `argus:"instructions"`
-	MaxTurns       int      `argus:"max_turns"`
-	ContextWindow  int      `argus:"context_window"`
+	SearchAlways  []string `argus:"search_always"`
+	Instructions  string   `argus:"instructions"`
+	MaxTurns      int      `argus:"max_turns"`
+	ContextWindow int      `argus:"context_window"`
+	// ServiceModel (provider:model) does the work around the sessions, in
+	// the background: chats' titles, and the projects' wiki and cards. It
+	// is ours, as the embedding model: none, the chat's model titles it.
+	ServiceModel string `argus:"service_model"`
+	// MaxContext bounds the context a conversation grows to before it is
+	// shortened, in tokens; zero means defaultMaxContext.
+	MaxContext     int      `argus:"max_context"`
 	Summarize      bool     `argus:"summarize"`
 	AllowHTTP      bool     `argus:"allow_http"`
 	AllowDomains   []string `argus:"allow_domains"`
@@ -456,7 +463,7 @@ func (f *config) boolOf(name string) bool {
 
 func (f *config) intOf(name string) int {
 	return map[string]int{
-		"max-turns": f.MaxTurns, "context-window": f.ContextWindow,
+		"max-turns": f.MaxTurns, "context-window": f.ContextWindow, "max-context": f.MaxContext,
 		"workflow-calls": f.WorkflowCalls, "workflow-tokens": f.WorkflowTokens,
 	}[name]
 }

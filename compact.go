@@ -49,6 +49,11 @@ type Compaction struct {
 	// default the user's goals, decisions, facts, actions with their
 	// outcome, open questions). The transcript stays data either way.
 	SummaryTask string
+	// MaxContext bounds the window compaction works to, in tokens: the
+	// smaller of the model's and this, and this when the model's is
+	// unknown. A long conversation costs every turn and dims the model's
+	// attention well before its edge. Zero means no bound.
+	MaxContext int
 }
 
 const (

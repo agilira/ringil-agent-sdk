@@ -56,7 +56,7 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 			KeepImages:   c.keepImages(ctx),
 			// a fork starts from the whole talk: compacted as the run's
 			ContextWindow: c.flagInt(ctx, "context-window"),
-			Compaction:    agent.Compaction{Summarize: c.flagBool(ctx, "summarize")},
+			Compaction:    c.compaction(ctx),
 			Loop:          agent.Loop{Action: agent.LoopWarn},
 		},
 		Workers: append([]delegate.Worker{

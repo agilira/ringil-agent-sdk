@@ -3173,10 +3173,17 @@ textarea.filled-input {
   text-align: center;
   font-size: 13px;
 }
-.project-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
+/* a project's page: its title on one line, fading when long; its
+   actions under it, at the right as every row of actions */
+.project-header {
+  margin-bottom: 0.75rem;
+}
+.title-head .project-title {
+  display: flex;
+  min-width: 0;
+}
+.actions.project-actions {
+  margin-bottom: 1.5rem;
 }
 .search-dialog:not([open]) {
   display: none;

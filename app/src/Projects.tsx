@@ -6,10 +6,18 @@ import { api, ApiError, enc, message } from "./api";
 import type { Conversation, Profile, Project, Timeline } from "./types";
 import { useI18n, tOr } from "./i18n";
 import { type PathSetter } from "./state";
-import { Confirm, tabKeys, useConfirm, usePolling, Notice } from "./ui";
+import {
+  BackButton,
+  Confirm,
+  FadingTitle,
+  tabKeys,
+  useConfirm,
+  usePolling,
+  Notice,
+} from "./ui";
 import { notify, useErrorNote } from "./notify";
 import { SelectField } from "./AgentPicker";
-import { ProjectIcon, TrashIcon } from "./icons";
+import { TrashIcon } from "./icons";
 // projectTabs are a project's views, the second part of its address.
 const projectTabs = ["board", "timeline", "notes", "projectChats"] as const;
 // Projects: the list, or the project the address names ([id, tab]).
@@ -140,33 +148,35 @@ export function Projects({
   return (
     <>
       {confirmDialog}
-      <div className="page-header">
-        <h1 className="project-title">
-          {project && (
-            <ProjectIcon name={project.icon} color={project.color} size={22} />
-          )}
-          {project?.name ?? t("loading")}
-        </h1>
-        <div className="actions">
-          <button onClick={() => onChat("", id)}>{t("newChat")}</button>
-          <button
-            onClick={() =>
-              api(base, "PATCH", { archived: !project?.archived })
-                .then(() => {
-                  notify("success", t("saved"));
-                  reload();
-                  onRefresh();
-                })
-                .catch((e) => setError(message(e)))
-            }
-          >
-            {t(project?.archived ? "restore" : "archive")}
-          </button>
-          <button className="danger-button" onClick={() => setDeleting(true)}>
-            <TrashIcon size={16} />
-            {t("delete")}
-          </button>
+      {/* the way back beside the title, as every page's; a long title
+          fades on one line, the actions under it (03/12, 09/12) */}
+      <div className="page-header project-header">
+        <div className="title-head page-title">
+          <BackButton onClick={() => setId("")} />
+          <h1 className="project-title">
+            <FadingTitle text={project?.name ?? t("loading")} />
+          </h1>
         </div>
+      </div>
+      <div className="actions project-actions">
+        <button onClick={() => onChat("", id)}>{t("newChat")}</button>
+        <button
+          onClick={() =>
+            api(base, "PATCH", { archived: !project?.archived })
+              .then(() => {
+                notify("success", t("saved"));
+                reload();
+                onRefresh();
+              })
+              .catch((e) => setError(message(e)))
+          }
+        >
+          {t(project?.archived ? "restore" : "archive")}
+        </button>
+        <button className="danger-button" onClick={() => setDeleting(true)}>
+          <TrashIcon size={16} />
+          {t("delete")}
+        </button>
       </div>
       {!project && error && <Notice>{error}</Notice>}
       {deleting && (
