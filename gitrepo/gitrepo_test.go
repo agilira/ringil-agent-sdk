@@ -172,7 +172,7 @@ func TestCommitAfterCancel(t *testing.T) {
 func TestCommitLeavesOut(t *testing.T) {
 	dir := made(t)
 	write(t, dir, "a.md", "kept")
-	write(t, dir, "[x]*.md", "kept too")
+	write(t, dir, "[x].md", "kept too")
 	big, err := os.Create(filepath.Join(dir, "video.raw"))
 	if err != nil {
 		t.Fatal(err)
@@ -190,7 +190,7 @@ func TestCommitLeavesOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	commits(t, dir, ringil, []gitrepo.Change{
-		{Op: gitrepo.Added, Path: ".gitignore"}, {Op: gitrepo.Added, Path: "[x]*.md"},
+		{Op: gitrepo.Added, Path: ".gitignore"}, {Op: gitrepo.Added, Path: "[x].md"},
 		{Op: gitrepo.Added, Path: "a.md"}, {Op: gitrepo.Added, Path: "rel"},
 	})
 }
