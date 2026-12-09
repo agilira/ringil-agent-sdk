@@ -2,16 +2,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, message } from "./api";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
-import { Notice, DeleteButton, InfoTip, SwitchRow } from "./ui";
-import {
-  ChevronRightIcon,
-  FolderOpenIcon,
-  LayersIcon,
-  MemoryIcon,
-  PenLineIcon,
-  RefreshIcon,
-} from "./icons";
-import { waitForServer } from "./restart";
+import { DeleteButton, InfoTip, SwitchRow } from "./ui";
+import { ChevronRightIcon, FolderOpenIcon, PenLineIcon } from "./icons";
 import { SelectField } from "./AgentPicker";
 // The settings sections with state of their own.
 export function Composio() {
@@ -62,30 +54,8 @@ export function Composio() {
   );
 }
 
-// workdir is the folder the chats work in, as the server tells it.
-type Workdir = {
-  dir: string;
-  default?: string;
-  set?: string;
-  pick?: boolean;
-  missing?: string;
-  fixed?: "container" | "flag";
-};
-
-// MemoryDir is the memory's folder: where it is, where it moves at the
-// next start, why the last move failed.
-type MemoryDir = {
-  dir: string;
-  default: string;
-  next?: string;
-  failed?: string;
-  remote?: string;
-  pick?: boolean;
-  fixed?: "container";
-};
-
 // Scratchpads are the runs' scratchpads kept for an audit.
-type Scratchpads = {
+type ScratchpadsIO = {
   keep: boolean;
   dir: string;
   default: string;
@@ -93,34 +63,21 @@ type Scratchpads = {
   pick?: boolean;
 };
 
-type FolderId = "artifacts" | "memory" | "scratchpads";
+type FolderId = "scratchpads";
 
 const icons: Record<FolderId, ReactNode> = {
-  artifacts: <LayersIcon size={16} />,
-  memory: <MemoryIcon size={16} />,
   scratchpads: <PenLineIcon size={16} />,
 };
 
-// Folders are Ringil's folders, one row each, opened one at a time (an
-// accordion, as the providers' rows): where the agents leave their
-// files, the memory, the scratchpads kept (05/12).
-export function Folders() {
-  const [open, setOpen] = useState<FolderId | null>(null);
-  const toggle = (id: FolderId) => setOpen((o) => (o === id ? null : id));
+// Scratchpads is the row of the scratchpads kept for an audit, in Export
+// and import: what a company shows of how a work was done (09/12, the
+// Folders section gone with the cloud: the working folder is fixed, the
+// memory is the server's).
+export function Scratchpads() {
+  const [open, setOpen] = useState(false);
   return (
     <ol className="folder-list">
-      <ArtifactsFolder
-        open={open === "artifacts"}
-        onToggle={() => toggle("artifacts")}
-      />
-      <MemoryFolder
-        open={open === "memory"}
-        onToggle={() => toggle("memory")}
-      />
-      <ScratchFolder
-        open={open === "scratchpads"}
-        onToggle={() => toggle("scratchpads")}
-      />
+      <ScratchFolder open={open} onToggle={() => setOpen((o) => !o)} />
     </ol>
   );
 }
@@ -176,24 +133,19 @@ function FolderRow({
   );
 }
 
-// FolderChooser chooses a folder: the system's dialog, the path written
-// where it has none, or back to the default; the choice waits for Save.
-// restart: the folder is taken at the server's start, and Save restarts
-// it (05/12: Save with the reload icon, at the row's foot).
+// FolderChooser chooses the scratchpads' folder: the system's dialog,
+// the path written where it has none, or back to the default; the choice
+// waits for Save and is taken from the next run.
 function FolderChooser({
   pick,
-  pickFor,
   isDefault,
   def,
-  restart = false,
   onSave,
 }: {
   pick?: boolean;
-  pickFor?: "memory" | "scratchpads";
   // isDefault: the default folder is the one set
   isDefault: boolean;
   def?: string;
-  restart?: boolean;
   onSave: (dir: string) => Promise<void>;
 }) {
   const { t } = useI18n();
@@ -210,7 +162,7 @@ function FolderChooser({
       const { dir } = await api<{ dir: string }>(
         "/v1/settings/workdir/pick",
         "POST",
-        pickFor ? { for: pickFor } : undefined,
+        { for: "scratchpads" },
       );
       if (dir) {
         setChosen(dir);
@@ -230,10 +182,6 @@ function FolderChooser({
     setError("");
     try {
       await onSave(chosen);
-      if (restart) {
-        await api("/v1/restart", "POST");
-        await waitForServer(t("serverTimeout")); // the page reads it again
-      }
       setChosen(null);
       setTyped("");
     } catch (e) {
@@ -287,16 +235,13 @@ function FolderChooser({
             {t(busy === "pick" ? "workdirChoosing" : "workdirChoose")}
           </button>
         )}
-        <InfoTip
-          text={t(restart ? "folderSaveRestart" : "folderSaveNextRun")}
-        />
+        <InfoTip text={t("folderSaveNextRun")} />
         <button
           className="primary"
           disabled={!!busy || chosen === null}
           onClick={() => void save()}
         >
-          {restart && <RefreshIcon size={16} />}
-          {t(busy === "save" && restart ? "restarting" : "save")}
+          {t("save")}
         </button>
       </div>
     </>
@@ -308,137 +253,19 @@ type RowProps = {
   onToggle: () => void;
 };
 
-// ArtifactsFolder is where the agents work and leave the chats' files. A
-// change is taken at Ringil's next start; the files made stay where they
-// are.
-function ArtifactsFolder({ open, onToggle }: RowProps) {
-  const { t } = useI18n();
-  const [w, setW] = useState<Workdir>();
-  const [, setError] = useErrorNote();
-  function load() {
-    api<Workdir>("/v1/settings/workdir")
-      .then(setW)
-      .catch((e) => setError(message(e)));
-  }
-  useEffect(load, []);
-  // what the next start takes: the folder set, else the default
-  const next = w ? w.set || w.default || w.dir : "";
-  return (
-    <FolderRow
-      id="artifacts"
-      title={t("folderArtifacts")}
-      path={w?.dir}
-      open={open}
-      onToggle={onToggle}
-    >
-      <p className="muted">{t("workdirHelp")}</p>
-      {w && (
-        <>
-          {w.missing && (
-            <Notice kind="warn">
-              {t("workdirMissing")}{" "}
-              <span className="folder-path">{w.missing}</span>
-              {". "}
-              {t("workdirMissingHelp")}
-            </Notice>
-          )}
-          {!w.fixed && !w.missing && next !== w.dir && (
-            <p className="muted">
-              {t("workdirNext")} <span className="folder-path">{next}</span>
-            </p>
-          )}
-          {w.fixed ? (
-            <p className="muted">
-              {t(
-                w.fixed === "container"
-                  ? "workdirFixedContainer"
-                  : "workdirFixedFlag",
-              )}
-            </p>
-          ) : (
-            <FolderChooser
-              pick={w.pick}
-              isDefault={!w.set}
-              def={w.default}
-              restart
-              onSave={(dir) => api("/v1/settings/workdir", "PUT", { dir })}
-            />
-          )}
-        </>
-      )}
-    </FolderRow>
-  );
-}
-
-// MemoryFolder is the memory's folder: moved, copied and checked, at the
-// next start.
-function MemoryFolder({ open, onToggle }: RowProps) {
-  const { t } = useI18n();
-  const [m, setM] = useState<MemoryDir>();
-  const [, setError] = useErrorNote();
-  function load() {
-    api<MemoryDir>("/v1/settings/memory-dir")
-      .then(setM)
-      .catch((e) => setError(message(e)));
-  }
-  useEffect(load, []);
-  return (
-    <FolderRow
-      id="memory"
-      title={t("folderMemory")}
-      path={m?.dir}
-      open={open}
-      onToggle={onToggle}
-    >
-      <p className="muted">{t("folderMemoryHelp")}</p>
-      {m && (
-        <>
-          {m.remote && (
-            <p className="muted">
-              {t("folderMemoryRemote").replace("{k}", m.remote)}
-            </p>
-          )}
-          {m.failed && (
-            <Notice kind="warn">
-              {t("folderMemoryFailed")} {m.failed}
-            </Notice>
-          )}
-          {m.next && !m.failed && (
-            <p className="muted">
-              {t("workdirNext")} <span className="folder-path">{m.next}</span>
-            </p>
-          )}
-          {m.fixed ? (
-            <p className="muted">{t("folderMemoryFixed")}</p>
-          ) : (
-            <FolderChooser
-              pick={m.pick}
-              pickFor="memory"
-              isDefault={(m.next ?? m.dir) === m.default}
-              def={m.default}
-              restart
-              onSave={(dir) => api("/v1/settings/memory-dir", "PUT", { dir })}
-            />
-          )}
-        </>
-      )}
-    </FolderRow>
-  );
-}
-
 // ScratchFolder keeps the runs' scratchpads for an audit: off by default;
 // on, its folder and for how many days. In force from the next run.
 function ScratchFolder({ open, onToggle }: RowProps) {
   const { t } = useI18n();
-  const [s, setS] = useState<Scratchpads>();
+  const [s, setS] = useState<ScratchpadsIO>();
   const [, setError] = useErrorNote();
   function load() {
-    api<Scratchpads>("/v1/settings/scratchpads")
+    api<ScratchpadsIO>("/v1/settings/scratchpads")
       .then(setS)
       .catch((e) => setError(message(e)));
   }
   useEffect(load, []);
-  async function keep(next: Partial<Scratchpads>) {
+  async function keep(next: Partial<ScratchpadsIO>) {
     if (!s) return;
     const merged = { ...s, ...next };
     await api("/v1/settings/scratchpads", "PUT", {
@@ -449,7 +276,7 @@ function ScratchFolder({ open, onToggle }: RowProps) {
     });
     load();
   }
-  const save = (next: Partial<Scratchpads>) =>
+  const save = (next: Partial<ScratchpadsIO>) =>
     keep(next).catch((e) => setError(message(e)));
   return (
     <FolderRow
@@ -472,7 +299,6 @@ function ScratchFolder({ open, onToggle }: RowProps) {
             <>
               <FolderChooser
                 pick={s.pick}
-                pickFor="scratchpads"
                 isDefault={s.dir === s.default}
                 def={s.default}
                 onSave={(dir) => keep({ dir: dir || s.default })}

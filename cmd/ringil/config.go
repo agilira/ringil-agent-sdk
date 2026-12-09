@@ -189,11 +189,6 @@ type serveConfig struct {
 	// Peers are the networks (CIDR) serve answers in a container besides
 	// the loopback; default the container's gateway, which is the host.
 	Peers []string `argus:"peers"`
-	// Workdir is where serve's chats work and leave their files, an
-	// absolute path chosen in the app; default Ringil in the user's
-	// Documents. When missing at start, serve works in the default until
-	// it is back. In a container, the directory serve started in.
-	Workdir string `argus:"workdir"`
 }
 
 // slackConfig is who the Slack app talks with, by member ID (U…); its
@@ -262,7 +257,7 @@ func (f *config) checkPaths() error {
 			return errors.New(ErrUsage, "audit_file is not a path ringil writes: "+f.AuditFile)
 		}
 	}
-	for what, p := range map[string]string{"audit_file": f.AuditFile, "sessions_dir": f.SessionsDir, "serve.app": f.Serve.App, "serve.workdir": f.Serve.Workdir} {
+	for what, p := range map[string]string{"audit_file": f.AuditFile, "sessions_dir": f.SessionsDir, "serve.app": f.Serve.App} {
 		if err := gatePath(what, p); err != nil {
 			return err
 		}
@@ -366,8 +361,6 @@ func (s serveConfig) check() error {
 		return errors.New(ErrUsage, "serve.max_runs cannot be negative")
 	case s.NoTriggers && s.Webhooks != "":
 		return errors.New(ErrUsage, "serve.webhooks sets off triggers: it does not go with serve.no_triggers")
-	case s.Workdir != "" && !filepath.IsAbs(s.Workdir):
-		return errors.New(ErrUsage, "serve.workdir is an absolute path")
 	}
 	_, err := newAfter(s.newAfter())
 	return err

@@ -41,7 +41,7 @@ export function savesSetting(method: string, path: string) {
     p.startsWith("/v1/settings") &&
     !p.startsWith("/v1/settings/secrets/") &&
     p !== "/v1/settings/chat_mode" &&
-    !/\/(pick|verify|signin|signout)$/.test(p)
+    !/\/(pick|open|verify|signin|signout)$/.test(p)
   );
 }
 export async function api<T = void>(

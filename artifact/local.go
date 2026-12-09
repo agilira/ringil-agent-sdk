@@ -169,6 +169,26 @@ func (l *Local) Remove(ctx context.Context, id string) error {
 	})
 }
 
+// Rename implements Store: the title is cleaned as one added, and an
+// empty one is refused.
+func (l *Local) Rename(ctx context.Context, id, title string) (Artifact, error) {
+	title = cleanTitle(title)
+	if title == "" {
+		return Artifact{}, errors.New(ErrInput, "a title is needed")
+	}
+	var renamed Artifact
+	err := l.locked(ctx, func(idx *index) (bool, error) {
+		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
+		if at < 0 {
+			return false, errors.New(ErrNotFound, "no such artifact")
+		}
+		idx.Artifacts[at].Title = title
+		renamed = idx.Artifacts[at]
+		return true, nil
+	})
+	return renamed, err
+}
+
 // RemoveScope implements Store.
 func (l *Local) RemoveScope(ctx context.Context, scope string) error {
 	return l.locked(ctx, func(idx *index) (bool, error) {

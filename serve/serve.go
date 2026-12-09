@@ -161,6 +161,13 @@ type Config struct {
 	// its folder: set it on one's own computer (the app then opens files
 	// instead of downloading them), never in a container.
 	Open func(path string, folder bool) error
+	// Delete takes an artifact's file away when the artifact is deleted
+	// (DELETE /v1/artifacts/{id}): to the computer's trash on one's own
+	// (trash.Move), for good in a container (os.Remove). Nil, the file
+	// stays and only the list forgets it. A file edited since is the
+	// artifact still, and goes; one gone, or reached through a link, is
+	// never touched.
+	Delete func(path string) error
 	// Uploads is the folder, absolute, where the files and folders sent
 	// with a message are kept (POST /v1/uploads): in the working directory,
 	// where the agent's tools reach them. Empty, none are taken.

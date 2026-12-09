@@ -41,6 +41,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
+	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 // tokenFile holds the API's token, private to the user.
@@ -65,9 +66,6 @@ func (c *cli) cmdServe(ctx *orpheus.Context) error {
 // in the browser, or the desktop window's page).
 func (c *cli) serveOn(ctx *orpheus.Context, parent context.Context, l net.Listener, ready func(*serve.Server, string)) error {
 	c.serveBoard()
-	if err := c.finishMemoryMove(); err != nil { // before any run opens the memory
-		return err
-	}
 	c.clearKeptScratch()
 	work, err := c.serveWork(ctx)
 	if err != nil {
@@ -131,72 +129,25 @@ func (c *cli) serveWork(ctx *orpheus.Context) (string, error) {
 }
 
 // workspace is where serve's chats work and leave their files, made when
-// missing, so an install and every update find it and keep it:
-// serve.workdir, else Ringil in the user's Documents (the files people
-// open and send, never in the program's or the agent's own places). In a
-// container, the directory serve started in, which the container mounts.
+// missing, so an install and every update find it and keep it: Ringil in
+// the user's Documents (the files people open and send, never in the
+// program's or the agent's own places). In a container, the directory
+// serve started in, which the container mounts.
 func (c *cli) workspace() (string, error) {
-	set := c.conf().Serve.Workdir
 	if c.inContainer() {
-		if set != "" {
-			c.note("  * in a container serve works in the directory it started in: serve.workdir is not used")
-		}
 		return c.cwd()
 	}
-	set, err := c.chosenWorkdir(set)
-	if err != nil {
-		return "", err
-	}
-	dir, what, err := c.workdir(set)
+	dir, what, err := c.workdir()
 	if err != nil {
 		return "", err
 	}
 	if err := c.notOwn(dir, what); err != nil {
 		return "", err
 	}
-	return dir, c.makeWorkdir(dir, set == "")
-}
-
-// makeWorkdir makes dir when missing; the default, always this install's,
-// is marked as the folder chosen.
-func (c *cli) makeWorkdir(dir string, isDefault bool) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot make serve's working directory "+dir)
+		return "", errors.Wrap(err, ErrUsage, "cannot make serve's working directory "+dir)
 	}
-	if isDefault && !marked(dir) {
-		if err := markWorkdir(dir); err != nil {
-			c.note("  * cannot mark " + dir + ": " + describe(err))
-		}
-	}
-	return nil
-}
-
-// chosenWorkdir is set (serve.workdir) when serve may work there now: a
-// folder in ringil's own is a mistake in the file, there or not; one not
-// there (a drive not plugged in, moved, deleted) is never made again in
-// silence, where the files would go unseen (on the main disk under the
-// drive's path): "", the default for this start, and the app is told.
-func (c *cli) chosenWorkdir(set string) (string, error) {
-	c.workdirMissing = ""
-	if set == "" {
-		return "", nil
-	}
-	if err := c.notOwn(set, "serve.workdir"); err != nil {
-		return "", err
-	}
-	if !readyWorkdir(set) {
-		c.workdirMissing = set
-		why := "is not there"
-		switch info, err := os.Stat(set); {
-		case err == nil && !info.IsDir():
-			why = "is a file, not a folder"
-		case err == nil:
-			why = "has no " + workdirMarker + " (a drive not plugged in, its mount point left empty?)"
-		}
-		c.note("  * the folder chosen for the chats' files " + why + ": " + set + "; working in the default one until it is back")
-		return "", nil
-	}
-	return set, nil
+	return dir, nil
 }
 
 // isDir: p is a folder there now.
@@ -205,12 +156,9 @@ func isDir(p string) bool {
 	return err == nil && info.IsDir()
 }
 
-// workdir is the working directory asked (serve.workdir) or Ringil in
-// the user's Documents, and how to name it in an error.
-func (c *cli) workdir(set string) (dir, what string, err error) {
-	if set != "" {
-		return set, "serve.workdir", nil
-	}
+// workdir is Ringil in the user's Documents, and how to name it in an
+// error.
+func (c *cli) workdir() (dir, what string, err error) {
 	docs, err := c.documents()
 	if err != nil {
 		return "", "", errors.Wrap(err, ErrUsage, "no Documents folder for serve's work: pass --workspace")
@@ -230,7 +178,7 @@ func (c *cli) notOwn(dir, what string) error {
 	for _, o := range own {
 		d, r := pathsec.Real(dir), pathsec.Real(o)
 		if dirs.Within(d, r) || dirs.Within(r, d) {
-			return errors.New(ErrUsage, what+" cannot hold or be inside ringil's own directory "+o+": set serve.workdir elsewhere")
+			return errors.New(ErrUsage, what+" cannot hold or be inside ringil's own directory "+o+": pass --workspace elsewhere")
 		}
 	}
 	return nil
@@ -288,7 +236,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Open: c.fileOpener(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Open: c.fileOpener(), Delete: c.fileDeleter(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, Title: c.titler(ctx)})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -304,8 +252,7 @@ func (c *cli) mountApp(ctx *orpheus.Context, srv *serve.Server) {
 	c.mountSettings(ctx, srv)
 	c.mountProfiles(ctx, srv)
 	c.mountChatMode(ctx, srv)
-	c.mountWorkdir(ctx, srv)
-	c.mountMemoryDir(srv)
+	c.mountWorkdir(srv)
 	c.mountScratchpads(srv)
 	c.mountNotifications(srv)
 	c.mountTriggers(ctx, srv)
@@ -591,6 +538,16 @@ func (c *cli) fileOpener() func(string, bool) error {
 		return nil
 	}
 	return openFile
+}
+
+// fileDeleter is serve's Config.Delete: a deleted artifact's file goes
+// to the computer's trash, where the person takes it back; in a
+// container, which has no trash, it is deleted (the app says so first).
+func (c *cli) fileDeleter() func(string) error {
+	if c.inContainer() {
+		return os.Remove
+	}
+	return trash.Move
 }
 
 // openApp is the app serve.app names, else the one built into the

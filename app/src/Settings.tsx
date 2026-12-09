@@ -2,7 +2,7 @@ import { Budget } from "./Budget";
 import { InstructionsField } from "./InstructionsField";
 import { waitForServer, restarted } from "./restart";
 import { Channels } from "./Channels";
-import { Composio, Folders } from "./SettingsSections";
+import { Composio, Scratchpads } from "./SettingsSections";
 import { Providers } from "./Providers";
 import { SearchProviders } from "./SearchProviders";
 import { useEffect, useState } from "react";
@@ -20,16 +20,15 @@ export const settingsTabs = [
   "webSearch",
   "limits",
   "instructions",
-  "folders",
   "channels",
   "composio",
   "state",
   "general",
 ] as const satisfies readonly Key[];
 export type SettingsTab = (typeof settingsTabs)[number];
-// restartTabs are the sections whose changes a restart takes (the folder,
-// the chat apps); elsewhere the restart shows when something waits for it.
-const restartTabs: SettingsTab[] = ["channels"]; // the folders: their Save restarts
+// restartTabs are the sections whose changes a restart takes (the chat
+// apps); elsewhere the restart shows when something waits for it.
+const restartTabs: SettingsTab[] = ["channels"];
 export function Settings({
   tab,
   path,
@@ -352,8 +351,6 @@ export function Settings({
           </form>
         ) : tab === "channels" ? (
           <Channels profiles={profiles} />
-        ) : tab === "folders" ? (
-          <Folders key={restarts} />
         ) : tab === "composio" ? (
           <Composio />
         ) : tab === "state" ? (
@@ -370,6 +367,7 @@ export function Settings({
                 }}
               />
             </label>
+            <Scratchpads key={restarts} />
           </div>
         ) : null}
       </section>

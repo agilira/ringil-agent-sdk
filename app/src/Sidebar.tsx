@@ -229,7 +229,6 @@ export function Sidebar({
     webSearch: <GlobeIcon size={16} />,
     limits: <WalletIcon size={16} />,
     instructions: <InstructionsIcon size={16} />,
-    folders: <FolderIcon size={16} />,
     channels: <ChannelsIcon size={16} />,
     composio: <ComposioIcon size={16} />,
     state: <ArchiveIcon size={16} />,

@@ -12,42 +12,29 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
-// The app reads the folder, sets one (kept in ringil.yaml, for serve's
-// next start), and goes back to the default; what is no folder for the
-// chats is refused.
+// The app reads the folder, fixed (Documents/Ringil), and opens it on
+// this computer; it can no longer move it.
 func TestWorkdirFromTheApp(t *testing.T) {
 	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
 		var got workdirIO
 		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK)), &got)
-		if got.Default != filepath.Join(h.dir, "Documents", "Ringil") || got.Dir == "" || got.Fixed != "" {
+		work, _ := h.c.cwd()
+		if got.Dir != work || !got.Open {
 			t.Fatalf("GET: %+v", got)
 		}
-		chosen := filepath.Join(t.TempDir(), "Lavori")
-		body, _ := json.Marshal(map[string]string{"dir": chosen})
-		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusNoContent)
-		data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
-		if !strings.Contains(string(data), "workdir: "+chosen) {
-			t.Fatalf("not kept in ringil.yaml:\n%s", data)
+		var opened string
+		h.c.openFolder = func(dir string) error { opened = dir; return nil }
+		must(t, call, "POST", "/v1/settings/workdir/open", "", http.StatusNoContent)
+		if opened != work {
+			t.Fatalf("opened %q, not %q", opened, work)
 		}
-		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK)), &got)
-		if got.Set != chosen {
-			t.Fatalf("not read back: %+v", got)
-		}
-		must(t, call, "PUT", "/v1/settings/workdir", `{"dir":""}`, http.StatusNoContent)
-		if data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml")); strings.Contains(string(data), "workdir") {
-			t.Fatalf("the default kept a workdir:\n%s", data)
-		}
-		for _, bad := range []string{"relative/x", filepath.Join(h.dir, "ringil", "x"), filepath.Join(t.TempDir(), ".ssh"), "/tmp/a\x00b"} {
-			body, _ := json.Marshal(map[string]string{"dir": bad})
-			must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusBadRequest)
-		}
+		must(t, call, "PUT", "/v1/settings/workdir", `{"dir":"/x"}`, http.StatusMethodNotAllowed)
 	})
 }
 
@@ -59,34 +46,35 @@ func TestWorkdirPick(t *testing.T) {
 		h.c.canPick = func() bool { return true }
 		h.c.pickFolder = func(_ context.Context, s, _ string) (string, error) { start = s; return chosen, nil }
 		var got struct{ Dir string }
-		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusOK)), &got)
+		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/settings/workdir/pick", `{"for":"scratchpads"}`, http.StatusOK)), &got)
 		if got.Dir != chosen || start == "" {
 			t.Fatalf("pick: %+v from %q", got, start)
 		}
 		h.c.pickFolder = func(context.Context, string, string) (string, error) { return "", nil }
-		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusOK)), &got)
+		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/settings/workdir/pick", `{"for":"scratchpads"}`, http.StatusOK)), &got)
 		if got.Dir != "" {
 			t.Fatalf("a closed dialog chose %q", got.Dir)
 		}
 		h.c.cwd = func() (string, error) { return filepath.Join(h.dir, "moved", "away"), nil }
 		h.c.pickFolder = func(_ context.Context, s, _ string) (string, error) { start = s; return "", nil }
-		must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusOK)
+		must(t, call, "POST", "/v1/settings/workdir/pick", `{"for":"scratchpads"}`, http.StatusOK)
 		if start != h.dir {
 			t.Fatalf("a gone folder started at %q, not %q", start, h.dir)
 		}
+		must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusBadRequest) // only for the scratchpads
 		h.c.canPick = func() bool { return false }
-		must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusConflict)
+		must(t, call, "POST", "/v1/settings/workdir/pick", `{"for":"scratchpads"}`, http.StatusConflict)
 	})
 }
 
-// In a container the mounts decide: the app cannot change the folder.
-func TestWorkdirFixedInAContainer(t *testing.T) {
-	appAPIFlags(t, nil, "models: [openai:m]\nserve: {container: true}\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
-		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); !strings.Contains(got, `"fixed":"container"`) {
+// In a container the folder is the container's: the app does not open it.
+func TestWorkdirInAContainer(t *testing.T) {
+	appAPIFlags(t, nil, "models: [openai:m]\nserve: {container: true}\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"open"`) {
 			t.Fatalf("GET: %s", got)
 		}
-		must(t, call, "PUT", "/v1/settings/workdir", `{"dir":"/x"}`, http.StatusConflict)
-		must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusConflict)
+		h.c.openFolder = func(string) error { t.Fatal("opened in a container"); return nil }
+		must(t, call, "POST", "/v1/settings/workdir/open", "", http.StatusConflict)
 	})
 }
 
@@ -145,24 +133,6 @@ func TestPickerCancelled(t *testing.T) {
 	}
 }
 
-// A folder that would stop serve's next start is refused when it is set;
-// the default is kept as the default (no restart for it).
-func TestWorkdirUsableAndDefault(t *testing.T) {
-	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
-		file := filepath.Join(t.TempDir(), "a-file")
-		if err := os.WriteFile(file, nil, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		body, _ := json.Marshal(map[string]string{"dir": file})
-		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusBadRequest)
-		body, _ = json.Marshal(map[string]string{"dir": filepath.Join(h.dir, "Documents", "Ringil")})
-		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusNoContent)
-		if data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml")); strings.Contains(string(data), "workdir") {
-			t.Fatalf("the default was written as a folder:\n%s", data)
-		}
-	})
-}
-
 // One folder dialog at a time: a second ask while one is open is told so.
 func TestWorkdirOnePickAtATime(t *testing.T) {
 	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
@@ -176,65 +146,11 @@ func TestWorkdirOnePickAtATime(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			call("POST", "/v1/settings/workdir/pick", "")
+			call("POST", "/v1/settings/workdir/pick", `{"for":"scratchpads"}`)
 		}()
 		<-open
-		must(t, call, "POST", "/v1/settings/workdir/pick", "", http.StatusConflict)
+		must(t, call, "POST", "/v1/settings/workdir/pick", `{"for":"scratchpads"}`, http.StatusConflict)
 		close(release)
 		<-done
-	})
-}
-
-// Fixed, the file's folder is not what the next start takes: not told.
-func TestWorkdirFixedHidesSet(t *testing.T) {
-	// an absolute path on every system, quoted for Windows' backslashes
-	set := strconv.Quote(filepath.Join(t.TempDir(), "x"))
-	appAPIFlags(t, nil, "models: [openai:m]\nserve: {container: true, workdir: "+set+"}\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
-		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"set"`) {
-			t.Fatalf("GET: %s", got)
-		}
-	})
-}
-
-// Without a ringil.yaml to write to, PUT makes no folder on disk.
-func TestWorkdirNoSideEffectWithoutFile(t *testing.T) {
-	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
-		h.c.settings = nil
-		missing := filepath.Join(t.TempDir(), "not-made")
-		body, _ := json.Marshal(map[string]string{"dir": missing})
-		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusConflict)
-		if _, err := os.Stat(missing); !os.IsNotExist(err) {
-			t.Fatalf("folder made without a settings file: %v", err)
-		}
-	})
-}
-
-// A path whose holding folder is not there (a drive not plugged in) is
-// refused and makes nothing; the folder missing at start is no longer
-// told once another is chosen.
-func TestWorkdirMissingDriveAndNewChoice(t *testing.T) {
-	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
-		gone := filepath.Join(t.TempDir(), "usb", "Ringil")
-		body, _ := json.Marshal(map[string]string{"dir": gone})
-		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusBadRequest)
-		if _, err := os.Stat(filepath.Dir(gone)); err == nil {
-			t.Fatal("a missing drive's path was made on this disk")
-		}
-		h.c.workdirMissing = gone
-		h.c.settings.current.Load().Serve.Workdir = gone // as serve found it at its start
-		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); !strings.Contains(got, `"missing"`) {
-			t.Fatalf("not told missing: %s", got)
-		}
-		other := filepath.Join(t.TempDir(), "Altra")
-		body, _ = json.Marshal(map[string]string{"dir": other})
-		must(t, call, "PUT", "/v1/settings/workdir", string(body), http.StatusNoContent)
-		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"missing"`) {
-			t.Fatalf("still missing after another was chosen: %s", got)
-		}
-		h.c.settings.current.Load().Serve.Workdir = gone
-		plugBack(t, gone)
-		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"missing"`) {
-			t.Fatalf("still missing once plugged back: %s", got)
-		}
 	})
 }

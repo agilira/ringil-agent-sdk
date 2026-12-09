@@ -95,6 +95,9 @@ type Store interface {
 	Get(ctx context.Context, id string) (Artifact, error)
 	// Remove forgets one artifact; its file stays.
 	Remove(ctx context.Context, id string) error
+	// Rename gives one artifact a new title (its file keeps its name),
+	// and returns it renamed.
+	Rename(ctx context.Context, id, title string) (Artifact, error)
 	// RemoveScope forgets every artifact of scope (a conversation gone);
 	// their files stay.
 	RemoveScope(ctx context.Context, scope string) error

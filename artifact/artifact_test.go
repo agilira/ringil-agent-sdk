@@ -96,6 +96,24 @@ func TestListAndRemove(t *testing.T) {
 	}
 }
 
+// Rename gives a new title, cleaned, and keeps it when the file is added
+// again; the file keeps its name; an empty title or an unknown id is
+// refused.
+func TestRename(t *testing.T) {
+	s, dir, ctx := newStore(t), t.TempDir(), context.Background()
+	a, _ := s.Add(ctx, made(t, dir, "page.html", "<h1>Hi</h1>", "chat1"))
+	got, err := s.Rename(ctx, a.ID, "  Menu di Natale\n")
+	expect(t, err == nil && got.Title == "Menu di Natale" && got.Path == a.Path, "rename: %+v %v", got, err)
+	again, _ := s.Add(ctx, made(t, dir, "page.html", "<h1>Hi 2</h1>", "chat1"))
+	expect(t, again.ID == a.ID && again.Title == "Menu di Natale", "added again: %+v", again)
+	_, err = s.Rename(ctx, a.ID, " \t ")
+	expect(t, errors.HasCode(err, ErrInput), "empty title: %v", err)
+	_, err = s.Rename(ctx, "nope", "x")
+	expect(t, errors.HasCode(err, ErrNotFound), "unknown: %v", err)
+	_, err = os.Stat(filepath.Join(dir, "page.html"))
+	expect(t, err == nil, "the file was renamed")
+}
+
 func expect(t *testing.T, ok bool, format string, args ...any) {
 	t.Helper()
 	if !ok {

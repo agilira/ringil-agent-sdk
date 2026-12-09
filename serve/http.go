@@ -64,7 +64,8 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open)
-//	DELETE /v1/artifacts/{id}                    take it off the list; the file stays
+//	PATCH  /v1/artifacts/{id}                    {"title"} rename it; the file keeps its name
+//	DELETE /v1/artifacts/{id}                    take it off the list, its file away with it (with Config.Delete)
 //	GET    /v1/audio                             {"transcribe","speech"} which halves of the voice are on
 //	POST   /v1/audio/transcriptions              the recording as the body (audio/webm, ogg, mpeg, wav, mp4) → {"text"}
 //	POST   /v1/audio/speech                      {"text"} → the audio, its type in Content-Type
@@ -102,6 +103,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}/artifacts", s.conversationArtifacts)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
+	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
 	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
 	mux.HandleFunc("GET /v1/audio", s.audioInfo)
 	mux.HandleFunc("POST /v1/audio/transcriptions", s.transcribe)

@@ -128,7 +128,6 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
       "Search providers",
       "Budget",
       "Global system prompt",
-      "Folders",
       "Chat apps",
       "Composio",
       "Export and import",

@@ -733,6 +733,18 @@ export function useConfirm() {
 // Confirm asks before something that cannot be undone, as a modal dialog:
 // it takes the focus (on Cancel, the safe answer), keeps it, and Esc
 // cancels; closing it gives the focus back to where it was.
+// lastInputPointer says whether the person last used a pointer (mouse,
+// touch, pen) rather than a key: a focus given by script shows its ring
+// only to the keyboard.
+let pointerLast = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("pointerdown", () => (pointerLast = true), true);
+  window.addEventListener("keydown", () => (pointerLast = false), true);
+}
+export function lastInputPointer() {
+  return pointerLast;
+}
+
 export function Confirm({
   text,
   action,
@@ -751,6 +763,10 @@ export function Confirm({
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  // byPointer: asked with the mouse, Cancel takes the focus without its
+  // ring (the browser shows one for a focus given by script, 09/12);
+  // the first key shows it again
+  const [byPointer, setByPointer] = useState(lastInputPointer);
   useEffect(() => {
     const d = dialog.current;
     const back = document.activeElement as HTMLElement | null;
@@ -764,7 +780,8 @@ export function Confirm({
   return (
     <dialog
       ref={dialog}
-      className="confirm"
+      className={"confirm" + (byPointer ? " pointer-focus" : "")}
+      onKeyDown={() => setByPointer(false)}
       role="alertdialog"
       aria-label={action ?? t("delete")}
       onCancel={(e) => {

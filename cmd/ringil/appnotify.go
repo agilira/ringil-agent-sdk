@@ -20,12 +20,6 @@ type notification struct {
 
 // Notification kinds.
 const (
-	// notifyWorkdirMissing: the folder chosen for the chats' files was not
-	// there at serve's start (Settings, Folders).
-	notifyWorkdirMissing = "workdir_missing"
-	// notifyWorkdirBack: the folder chosen, missing at serve's start, is
-	// there again: serve takes it at its next start (restart).
-	notifyWorkdirBack = "workdir_back"
 	// notifyRestart: a change in ringil.yaml is in force only from serve's
 	// next start (restart).
 	notifyRestart = "restart"
@@ -33,7 +27,7 @@ const (
 
 // The notifications' API:
 //
-//	GET /v1/notifications   [{"id","kind","detail"?}] what the person should know now: workdir_missing, workdir_back, restart
+//	GET /v1/notifications   [{"id","kind","detail"?}] what the person should know now: restart
 func (c *cli) mountNotifications(srv interface {
 	Mount(pattern string, h http.Handler)
 }) {
@@ -46,13 +40,6 @@ func (c *cli) mountNotifications(srv interface {
 // now: each is there while its state is.
 func (c *cli) notifications() []notification {
 	out := []notification{}
-	if m := c.missingWorkdir(); m != "" {
-		out = append(out, notification{ID: notifyWorkdirMissing, Kind: notifyWorkdirMissing, Detail: m})
-	}
-	if m := c.workdirMissing; m != "" && c.conf().Serve.Workdir == m && readyWorkdir(m) {
-		// back, but serve still works in the default until it starts again
-		out = append(out, notification{ID: notifyWorkdirBack, Kind: notifyWorkdirBack, Detail: m})
-	}
 	if what := c.restartNeeded(); what != "" {
 		out = append(out, notification{ID: notifyRestart, Kind: notifyRestart, Detail: what})
 	}

@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -31,6 +32,9 @@ type artifactServer struct {
 	arts   *artifact.Local
 	dir    string
 	opened []string
+	// deleted: the files Config.Delete took; deleteFails makes it fail
+	deleted     []string
+	deleteFails bool
 }
 
 func artifactAPI(t *testing.T, opens bool) *artifactServer {
@@ -67,6 +71,13 @@ func artifactAPI(t *testing.T, opens bool) *artifactServer {
 			}
 			s.opened = append(s.opened, path)
 			return nil
+		}
+		cfg.Delete = func(path string) error {
+			if s.deleteFails {
+				return errors.New("the trash is full")
+			}
+			s.deleted = append(s.deleted, path)
+			return os.Remove(path)
 		}
 	}
 	s.api = newAPI(t, cfg)
@@ -170,6 +181,60 @@ func TestArtifactForgotten(t *testing.T) {
 	}
 	if code, _ := s.do("GET", "/v1/artifacts/"+a.ID+"/content", ""); code != http.StatusNotFound {
 		t.Errorf("forgotten: %d", code)
+	}
+}
+
+// An artifact is renamed in place: its title changes, its file keeps its
+// name; an empty title is refused.
+func TestArtifactRenamed(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	a := s.list("/v1/artifacts").Artifacts[0]
+	if code, body := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"Menu di Natale"}`); code != http.StatusOK || !strings.Contains(body, `"title":"Menu di Natale"`) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if got := s.list("/v1/artifacts").Artifacts[0]; got.Title != "Menu di Natale" || got.Path != a.Path {
+		t.Fatalf("%+v", got)
+	}
+	if code, _ := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"  "}`); code != http.StatusBadRequest {
+		t.Errorf("empty title: %d", code)
+	}
+	if code, _ := s.do("PATCH", "/v1/artifacts/nope", `{"title":"x"}`); code != http.StatusNotFound {
+		t.Errorf("unknown: %d", code)
+	}
+}
+
+// Deleting an artifact takes its file away with Config.Delete; a file
+// gone is only forgotten; a delete that fails keeps the artifact listed.
+func TestArtifactDeletedWithItsFile(t *testing.T) {
+	s := artifactAPI(t, true)
+	s.ran("chat1", "make a page")
+	a := s.list("/v1/artifacts").Artifacts[0]
+	s.deleteFails = true
+	if code, _ := s.do("DELETE", "/v1/artifacts/"+a.ID, ""); code != http.StatusConflict {
+		t.Fatalf("failed delete: %d", code)
+	}
+	if len(s.list("/v1/artifacts").Artifacts) != 1 {
+		t.Fatal("forgotten though its file stayed")
+	}
+	s.deleteFails = false
+	s.json("DELETE", "/v1/artifacts/"+a.ID, http.StatusNoContent, nil)
+	if _, err := os.Stat(a.Path); !os.IsNotExist(err) || len(s.deleted) != 1 || s.deleted[0] != a.Path {
+		t.Fatalf("%v %v", err, s.deleted)
+	}
+}
+
+// An artifact whose file is gone is only forgotten: nothing is deleted.
+func TestArtifactGoneOnlyForgotten(t *testing.T) {
+	s := artifactAPI(t, true)
+	s.ran("chat1", "make a page")
+	a := s.list("/v1/artifacts").Artifacts[0]
+	if err := os.Remove(a.Path); err != nil {
+		t.Fatal(err)
+	}
+	s.json("DELETE", "/v1/artifacts/"+a.ID, http.StatusNoContent, nil)
+	if len(s.deleted) != 0 || len(s.list("/v1/artifacts").Artifacts) != 0 {
+		t.Fatalf("%v", s.deleted)
 	}
 }
 

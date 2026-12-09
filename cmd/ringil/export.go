@@ -13,7 +13,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/agilira/argus"
@@ -85,18 +84,8 @@ func (c *cli) useState() error {
 	if err != nil {
 		return err
 	}
-	once := sync.OnceValue(release) // given up early by stateAlone, at shutdown too
-	c.stateHeld = once
-	c.addCloser(once)
+	c.addCloser(release)
 	return nil
-}
-
-// releaseState gives up this process's shared hold on the state.
-func (c *cli) releaseState() {
-	if c.stateHeld != nil {
-		_ = c.stateHeld()
-		c.stateHeld = nil
-	}
 }
 
 // holdingState runs a command that writes the state without loading the

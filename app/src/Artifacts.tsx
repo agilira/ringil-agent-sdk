@@ -23,7 +23,11 @@ import {
   ImagePlusIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  MoreIcon,
+  PenLineIcon,
 } from "./icons";
+import { TitleField, useMenuPlace } from "./ConversationMenu";
+import { Ago } from "./Turns";
 import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
@@ -33,6 +37,7 @@ import {
   Markdown,
   Mermaid,
   ErrorBox,
+  useConfirm,
   useOpened,
 } from "./ui";
 import { cite, citeLabel } from "./cites";
@@ -450,6 +455,36 @@ export function ArtifactsPage({
   const [loaded, setLoaded] = useState(false);
   const [shown, setShown] = useState<Artifact | null>(null);
   const [, setError] = useErrorNote();
+  const [renaming, setRenaming] = useState("");
+  const [confirmDialog, ask] = useConfirm();
+  // trash deletes an artifact and its file, asked first: on one's own
+  // computer the file goes to the trash (09/12: Delete deletes, as in
+  // any program), in a container for good
+  async function trash(a: Artifact) {
+    const asked = list.open
+      ? ask(t("trashConfirm"), t("moveToTrash"))
+      : ask(t("deleteFileConfirm"));
+    if (!(await asked)) return;
+    try {
+      await api(`/v1/artifacts/${enc(a.id)}`, "DELETE");
+    } catch (e) {
+      setError(message(e));
+      return;
+    }
+    const rest = list.artifacts.filter((x) => x.id !== a.id);
+    setList({ ...list, artifacts: rest });
+    onList(rest);
+    // the focus to the page's heading, the card gone
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(".page-header h1")?.focus(),
+    );
+  }
+  // replace puts an artifact changed (renamed) in the list
+  const replace = (x: Artifact) => {
+    const next = list.artifacts.map((y) => (y.id === x.id ? x : y));
+    setList({ ...list, artifacts: next });
+    onList(next);
+  };
   useEffect(() => {
     api<Artifacts>("/v1/artifacts")
       .then((x) => {
@@ -533,29 +568,130 @@ export function ArtifactsPage({
   return (
     <>
       <div className="page-header">
-        <h1>{t("artifacts")}</h1>
+        <h1 tabIndex={-1}>{t("artifacts")}</h1>
+        <OpenWorkdir />
       </div>
       {loaded && list.artifacts.length === 0 && (
         <p className="muted">{t("noArtifacts")}</p>
       )}
+      {confirmDialog}
       <div className="card-list">
-        {list.artifacts.map((a) => (
-          <button
-            key={a.id}
-            className="item-card"
-            onClick={() => onPath([a.id])}
-          >
-            <KindTile category={categoryOf(a)} />
-            <span className="item-card-text">
-              <strong>{a.title}</strong>
-              <span className="muted">
-                {kindLine(a, t)} · {a.conversation_title || a.scope}
-              </span>
-            </span>
-          </button>
-        ))}
+        {list.artifacts.map((a) =>
+          renaming === a.id ? (
+            // the title made a field where it shows, as a chat's (05/12)
+            <div key={a.id} className="item-card renaming">
+              <KindTile category={categoryOf(a)} />
+              <TitleField
+                value={a.title}
+                max={200}
+                onSave={(title) =>
+                  api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
+                    title,
+                  }).then((x) => replace(x))
+                }
+                onDone={() => {
+                  setRenaming("");
+                  // back to the card, as a chat's rename does
+                  requestAnimationFrame(() =>
+                    document
+                      .querySelector<HTMLElement>(
+                        `[data-artifact="${CSS.escape(a.id)}"] > .item-card`,
+                      )
+                      ?.focus(),
+                  );
+                }}
+                onError={setError}
+              />
+            </div>
+          ) : (
+            // as the projects' list (09/12): the kind, the title, when it
+            // last changed and its menu at the right
+            <div key={a.id} className="item-card-row" data-artifact={a.id}>
+              <button
+                className="item-card"
+                aria-label={a.title}
+                aria-describedby={"artifact-ago-" + a.id}
+                title={kindLine(a, t)}
+                onClick={() => onPath([a.id])}
+              >
+                <KindTile category={categoryOf(a)} />
+                <span className="item-card-text">
+                  <strong>{a.title}</strong>
+                </span>
+                <span className="item-card-end">
+                  <span id={"artifact-ago-" + a.id}>
+                    <Ago at={a.updated} />
+                  </span>
+                </span>
+              </button>
+              <ArtifactMenu
+                onOpen={() => onPath([a.id])}
+                onRename={() => setRenaming(a.id)}
+                onDelete={() => void trash(a)}
+              />
+            </div>
+          ),
+        )}
       </div>
     </>
+  );
+}
+
+// ArtifactMenu is an artifact's menu in the list, as a chat's in the
+// sidebar (09/12): Open, Rename (the title becomes a field where it is),
+// Delete in red; an icon before each word.
+function ArtifactMenu({
+  onOpen,
+  onRename,
+  onDelete,
+}: {
+  onOpen: () => void;
+  onRename: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useI18n();
+  const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    if (details.current) details.current.open = false;
+  };
+  const place = useMenuPlace(details, open, close);
+  const pick = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+  return (
+    <details
+      ref={details}
+      className="conversation-menu item-card-menu"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !e.currentTarget.open) return;
+        e.stopPropagation(); // the menu's Escape, not the page's
+        close();
+        e.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
+      <summary aria-label={t("artifactMenu")} title={t("artifactMenu")}>
+        <MoreIcon size={16} />
+      </summary>
+      {open && (
+        <div className="menu placed" style={place}>
+          <button type="button" onClick={pick(onOpen)}>
+            <ExternalLinkIcon size={16} />
+            {t("open")}
+          </button>
+          <button type="button" onClick={pick(onRename)}>
+            <PenLineIcon size={16} />
+            {t("rename")}
+          </button>
+          <button type="button" className="danger" onClick={pick(onDelete)}>
+            <TrashIcon size={16} />
+            {t("delete")}
+          </button>
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -1027,4 +1163,32 @@ function fenced(text: string, language = "") {
   );
   const fence = "`".repeat(longest + 1);
   return `${fence}${language.replace(/[^a-z0-9_-]/gi, "")}\n${text}\n${fence}`;
+}
+
+// OpenWorkdir opens the folder the works are in (Documents/Ringil) in the
+// computer's file manager; on a server's container there is none to open
+// here (09/12: the folder is fixed, the app opens it, not moves it).
+function OpenWorkdir() {
+  const { t } = useI18n();
+  const [, setError] = useErrorNote();
+  const [can, setCan] = useState(false);
+  useEffect(() => {
+    api<{ open?: boolean }>("/v1/settings/workdir")
+      .then((w) => setCan(!!w.open))
+      .catch(() => setCan(false));
+  }, []);
+  if (!can) return null;
+  return (
+    <button
+      className="primary"
+      onClick={() =>
+        api("/v1/settings/workdir/open", "POST").catch((e) =>
+          setError(message(e)),
+        )
+      }
+    >
+      <FolderOpenIcon size={16} />
+      {t("openFolder")}
+    </button>
+  );
 }

@@ -18,6 +18,52 @@ import {
   TrashIcon,
 } from "./icons";
 
+// useMenuPlace places a row's menu by the window, beside its button,
+// where it is seen whole: under it, else above (a row low in the sidebar,
+// 05/12); its right edge with the button's, else its left with the
+// title's. Fixed, so a scrolling list never cuts it; closed on a scroll or
+// a resize outside it, which would leave it behind.
+export function useMenuPlace(
+  details: React.RefObject<HTMLDetailsElement | null>,
+  open: boolean,
+  close: () => void,
+) {
+  const [place, setPlace] = useState<CSSProperties>();
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useLayoutEffect(() => {
+    const d = details.current;
+    const menu = d?.querySelector<HTMLElement>(":scope > .menu");
+    if (!open || !d || !menu) return setPlace(undefined);
+    const s = d.querySelector("summary")!.getBoundingClientRect();
+    const w = menu.offsetWidth;
+    const h = menu.offsetHeight;
+    const below = s.bottom + gap + h <= window.innerHeight - edge;
+    const above = s.top - gap - h >= edge;
+    const top = below || !above ? s.bottom + gap : s.top - gap - h;
+    const left = s.right - w >= edge ? s.right - w : s.left;
+    setPlace({
+      top: Math.max(edge, Math.min(top, window.innerHeight - edge - h)),
+      left: Math.max(edge, Math.min(left, window.innerWidth - edge - w)),
+    });
+  }, [open, details]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: Event) => {
+      const t = e.target;
+      if (t instanceof Node && details.current?.contains(t)) return;
+      closeRef.current();
+    };
+    window.addEventListener("scroll", away, true);
+    window.addEventListener("resize", away);
+    return () => {
+      window.removeEventListener("scroll", away, true);
+      window.removeEventListener("resize", away);
+    };
+  }, [open, details]);
+  return place;
+}
+
 // ConversationMenu is a conversation's menu, the same in the sidebar's row
 // and in the bar above the chat (05/12): Rename (the title becomes a field
 // where it is), Move to a project (a menu beside it, searched), Pin, and
@@ -49,43 +95,7 @@ export function ConversationMenu({
   const [open, setOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const subId = useId();
-  // place: the menu by the window, beside its button, where it is seen
-  // whole: under it, else above (a row low in the sidebar, 05/12); its
-  // right edge with the button's, else its left with the title's. Fixed,
-  // so the sidebar's scrolling list never cuts it.
-  const [place, setPlace] = useState<CSSProperties>();
-  useLayoutEffect(() => {
-    const d = details.current;
-    const menu = d?.querySelector<HTMLElement>(":scope > .menu");
-    if (!open || !d || !menu) return setPlace(undefined);
-    const s = d.querySelector("summary")!.getBoundingClientRect();
-    const w = menu.offsetWidth;
-    const h = menu.offsetHeight;
-    const below = s.bottom + gap + h <= window.innerHeight - edge;
-    const above = s.top - gap - h >= edge;
-    const top = below || !above ? s.bottom + gap : s.top - gap - h;
-    const left = s.right - w >= edge ? s.right - w : s.left;
-    setPlace({
-      top: Math.max(edge, Math.min(top, window.innerHeight - edge - h)),
-      left: Math.max(edge, Math.min(left, window.innerWidth - edge - w)),
-    });
-  }, [open]);
-  // placed by the window, the menus close on a scroll or a resize outside
-  // them, which would leave them behind (their own lists scroll freely)
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: Event) => {
-      const t = e.target;
-      if (t instanceof Node && details.current?.contains(t)) return;
-      close();
-    };
-    window.addEventListener("scroll", away, true);
-    window.addEventListener("resize", away);
-    return () => {
-      window.removeEventListener("scroll", away, true);
-      window.removeEventListener("resize", away);
-    };
-  }, [open]);
+  const place = useMenuPlace(details, open, close);
   function close() {
     if (details.current) details.current.open = false;
   }
@@ -291,8 +301,41 @@ export function TitleEdit({
   onDone: (changed: boolean) => void;
   onError: (why: string) => void;
 }) {
+  return (
+    <TitleField
+      value={c.title || ""}
+      className={className}
+      onSave={(title) =>
+        api(`/v1/conversations/${enc(c.id)}`, "PATCH", { title })
+      }
+      onDone={onDone}
+      onError={onError}
+    />
+  );
+}
+
+// TitleField is a title made a field where it shows, the app's one
+// rename (a conversation, an artifact): Enter or leaving it saves, Esc
+// gives up; emptied or the same, nothing is saved.
+export function TitleField({
+  value: initial,
+  className,
+  max = maxTitle,
+  onSave,
+  onDone,
+  onError,
+}: {
+  value: string;
+  className?: string;
+  // max: the title's bytes at most
+  max?: number;
+  onSave: (title: string) => Promise<unknown>;
+  // onDone: changed says whether the title was saved
+  onDone: (changed: boolean) => void;
+  onError: (why: string) => void;
+}) {
   const { t } = useI18n();
-  const [value, setValue] = useState(c.title || "");
+  const [value, setValue] = useState(initial);
   const field = useRef<HTMLInputElement>(null);
   const done = useRef(false); // Enter, then the blur it causes: once
   useEffect(() => {
@@ -303,8 +346,8 @@ export function TitleEdit({
     if (done.current) return;
     done.current = true;
     const title = value.trim();
-    if (!save || !title || title === c.title) return onDone(false);
-    api(`/v1/conversations/${enc(c.id)}`, "PATCH", { title })
+    if (!save || !title || title === initial) return onDone(false);
+    onSave(title)
       .then(() => onDone(true))
       .catch((e) => {
         onError(message(e));
@@ -317,7 +360,7 @@ export function TitleEdit({
       className={"title-edit " + (className ?? "")}
       aria-label={t("rename")}
       value={value}
-      onChange={(e) => setValue(fitBytes(e.target.value, maxTitle))}
+      onChange={(e) => setValue(fitBytes(e.target.value, max))}
       onBlur={() => finish(true)}
       onKeyDown={(e) => {
         if (e.key === "Enter") {

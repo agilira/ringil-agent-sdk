@@ -8,10 +8,9 @@ import { forget, useKept, useErrorNote } from "./notify";
 // Notice is one thing the person should know, as the server tells it.
 type Notice = { id: string; kind: string; detail?: string };
 
-// Bell is what the person should know now (a folder not there, a restart
-// a change needs), read again every minute and when the window comes
+// Bell is what the person should know now (a restart a change needs), read again every minute and when the window comes
 // back; a dot when there is something. Each says what to do about it.
-export function Bell({ onFolders }: { onFolders: () => void }) {
+export function Bell() {
   const { t } = useI18n();
   const [list, setList] = useState<Notice[]>([]);
   const kept = useKept();
@@ -96,27 +95,8 @@ export function Bell({ onFolders }: { onFolders: () => void }) {
           {count === 0 && <p className="bell-empty">{t("noNotifications")}</p>}
           {list.map((n) => (
             <div key={n.id} className="bell-item">
-              <p>
-                {t(("notice_" + n.kind) as Key)}
-                {n.detail && n.kind === "workdir_missing" && (
-                  <>
-                    {" "}
-                    <span className="folder-path">{n.detail}</span>
-                  </>
-                )}
-              </p>
-              {n.kind === "workdir_missing" && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setOpen(false);
-                    onFolders();
-                  }}
-                >
-                  {t("openFolders")}
-                </button>
-              )}
-              {(n.kind === "restart" || n.kind === "workdir_back") && (
+              <p>{t(("notice_" + n.kind) as Key)}</p>
+              {n.kind === "restart" && (
                 <button type="button" disabled={busy} onClick={restart}>
                   {t(busy ? "restarting" : "restart")}
                 </button>

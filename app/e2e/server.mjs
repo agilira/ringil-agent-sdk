@@ -26,7 +26,6 @@ if (!key)
 const state = mkdtempSync(join(tmpdir(), "ringil-app-"));
 mkdirSync(join(state, "config", "ringil"), { recursive: true });
 mkdirSync(join(state, "work"));
-writeFileSync(join(state, "work", ".ringil-a"), "Ringil e2e\n");
 const result = spawnSync("go", ["build", "-o", join(state, "ringil"), "."], {
   cwd: join(root, "cmd/ringil"),
   stdio: ["ignore", "ignore", "pipe"],
@@ -41,20 +40,24 @@ writeFileSync(
 );
 writeFileSync(
   join(state, "config", "ringil", "ringil.yaml"),
-  `models: [nvidia:nvidia/nemotron-3.5-lightning-30b-a3b]\ninstructions: instructions.md\nmax_turns: 8\nserve:\n  listen: 127.0.0.1:18765\n  app: ${JSON.stringify(join(root, "app", "dist"))}\n  workdir: ${JSON.stringify(join(state, "work"))}\n`,
+  `models: [nvidia:nvidia/nemotron-3.5-lightning-30b-a3b]\ninstructions: instructions.md\nmax_turns: 8\nserve:\n  listen: 127.0.0.1:18765\n  app: ${JSON.stringify(join(root, "app", "dist"))}\n`,
 );
 writeFileSync(join(root, "app", ".e2e-state"), state, { mode: 0o600 });
-const proc = spawn(join(state, "ringil"), ["serve", "--no-browser"], {
-  cwd: join(state, "work"),
-  env: {
-    ...process.env,
-    NVIDIA_API_KEY: key,
-    XDG_CONFIG_HOME: join(state, "config"),
-    XDG_DATA_HOME: join(state, "data"),
-    XDG_CACHE_HOME: join(state, "cache"),
+const proc = spawn(
+  join(state, "ringil"),
+  ["serve", "--no-browser", "--workspace", join(state, "work")],
+  {
+    cwd: join(state, "work"),
+    env: {
+      ...process.env,
+      NVIDIA_API_KEY: key,
+      XDG_CONFIG_HOME: join(state, "config"),
+      XDG_DATA_HOME: join(state, "data"),
+      XDG_CACHE_HOME: join(state, "cache"),
+    },
+    stdio: ["ignore", "pipe", "pipe"],
   },
-  stdio: ["ignore", "pipe", "pipe"],
-});
+);
 // Drain server logs without exposing model/tool inputs or environment values.
 proc.stdout.resume();
 proc.stderr.resume();

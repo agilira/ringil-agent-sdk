@@ -786,13 +786,7 @@ export function App() {
                 {screen === "newChat" && (
                   <MediaMenus media={media} onMedia={chooseMedia} />
                 )}
-                <Bell
-                  onFolders={() => {
-                    setBack(screen === "settings" ? back : screen);
-                    setSettingsTab("folders");
-                    go("settings");
-                  }}
-                />
+                <Bell />
               </div>
               {windowButtons && (
                 <div className="window-buttons">

@@ -145,14 +145,14 @@ func (c *cli) createProject(w http.ResponseWriter, r *http.Request) {
 	// the folder Ringil made is a repository of its own (one around it, a
 	// home kept in git, is not the project's); one chosen, if asked
 	git := func(folder string) bool { return own || (in.Git && !isGitRepo(folder)) }
-	if !c.storeProject(w, r, p, git) && made != "" {
+	if !c.storeProject(w, p, git) && made != "" {
 		_ = os.Remove(made) // empty: just made, for a project not made
 	}
 }
 
 // storeProject keeps the new project p, said on w, its folder made a
 // repository when git says so; false when not kept.
-func (c *cli) storeProject(w http.ResponseWriter, r *http.Request, p project.Project, git func(folder string) bool) bool {
+func (c *cli) storeProject(w http.ResponseWriter, p project.Project, git func(folder string) bool) bool {
 	kept := false
 	c.withProjects(w, func(s *project.Store) {
 		created, err := s.Create(p, "user")

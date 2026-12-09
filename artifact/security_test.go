@@ -114,6 +114,20 @@ func FuzzCleanTitle(f *testing.F) {
 	})
 }
 
+// Rename keeps a title one bounded line whatever is sent: control
+// characters and a long title never reach the index as they came.
+func TestRenameBounded(t *testing.T) {
+	s, dir, ctx := newStore(t), t.TempDir(), context.Background()
+	a, _ := s.Add(ctx, made(t, dir, "page.html", "<h1>Hi</h1>", "chat1"))
+	got, err := s.Rename(ctx, a.ID, "x\x1b[2J\nsecond line"+strings.Repeat("é", 300))
+	if err != nil || len(got.Title) > maxTitle || strings.ContainsAny(got.Title, "\n\r\x1b") || !utf8.ValidString(got.Title) {
+		t.Fatalf("%q %v", got.Title, err)
+	}
+	if _, err := s.Rename(ctx, a.ID, "\x1b\n\r"); !errors.HasCode(err, ErrInput) {
+		t.Fatalf("only control characters: %v", err)
+	}
+}
+
 // KindOf answers for any name: a kind, and a language only for code.
 func FuzzKindOf(f *testing.F) {
 	for _, s := range []string{"a.md", "x.TSX", "", ".", "a.b.c.png"} {

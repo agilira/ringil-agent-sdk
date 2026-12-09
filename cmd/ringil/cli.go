@@ -108,8 +108,6 @@ type cli struct {
 	projectNotes string
 	// memoryNotesOn: the notebooks hold the memory's files (memoryNotes)
 	memoryNotesOn bool
-	// stateHeld gives up the state's shared lock (useState).
-	stateHeld func() error
 	// readTools are the file reading tools, for read-only workers.
 	readTools []agent.Tool
 	// ws is the file tools' workspace, once made: what the agent may read,
@@ -175,6 +173,8 @@ type cli struct {
 	// pickFolder shows the system's folder dialog (serve, for the app);
 	// canPick says whether the system has one. Tests replace them.
 	pickFolder func(ctx context.Context, start, title string) (string, error)
+	// openFolder opens a folder in the computer's file manager.
+	openFolder func(dir string) error
 	canPick    func() bool
 	// serveStarter starts serve in the background for ringil (the app);
 	// nil, startServe. Tests replace it.
@@ -182,9 +182,6 @@ type cli struct {
 	// shop is serve's working folder for one run: each artifact in its
 	// own folder, committed when the run ends (workshop.go).
 	shop *workshop
-	// workdirMissing is the folder chosen for the chats' files when serve
-	// found it not there at its start, and works in the default instead.
-	workdirMissing string
 	// picking: one folder dialog at a time.
 	picking sync.Mutex
 	// scanner reads the terminal; see readLine.
@@ -347,6 +344,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,
 		pickFolder:  pickFolder,
+		openFolder:  openFolder,
 		canPick:     canPick,
 		traces:      &tracing{},
 		traceWarned: &atomic.Bool{},

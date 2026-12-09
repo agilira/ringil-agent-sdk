@@ -223,17 +223,45 @@ func (s *Server) openArtifact(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// forgetArtifact removes an artifact from the list; its file stays.
+// forgetArtifact removes an artifact from the list, and its file with
+// Config.Delete: only one still at its very path, a regular file through
+// no link; one gone is only forgotten.
 func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.anchored(w, r)
 	if !ok {
 		return
+	}
+	if s.cfg.Delete != nil && artifact.StateOf(a) != artifact.Missing {
+		if err := s.cfg.Delete(a.Path); err != nil {
+			failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+			return
+		}
 	}
 	if err := s.cfg.Artifacts.Remove(r.Context(), a.ID); err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// renameArtifact gives the artifact a new title; its file keeps its name.
+func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Title string `json:"title"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	renamed, err := s.cfg.Artifacts.Rename(r.Context(), a.ID, in.Title)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	respond(w, http.StatusOK, renamed)
 }
 
 // downloadName is the file's name as a header carries it.

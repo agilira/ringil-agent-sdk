@@ -10,6 +10,8 @@ describe("savesSetting", () => {
     expect(savesSetting("GET", "/v1/settings")).toBe(false);
     expect(savesSetting("POST", "/v1/settings/search/exa/verify")).toBe(false);
     expect(savesSetting("POST", "/v1/settings/workdir/pick")).toBe(false);
+    // 09/12: a folder opened is no save either
+    expect(savesSetting("POST", "/v1/settings/workdir/open")).toBe(false);
     expect(savesSetting("POST", "/v1/settings/providers/chatgpt/signin")).toBe(
       false,
     );

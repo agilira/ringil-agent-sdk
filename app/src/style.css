@@ -3293,6 +3293,11 @@ button.search-result:focus-visible {
 .search-memories input {
   flex: 1;
 }
+/* asked with the mouse: Cancel holds the focus, unringed */
+.confirm.pointer-focus button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .confirm::backdrop {
   background: #0000004d;
 }
@@ -3620,6 +3625,35 @@ select {
   display: inline-flex;
   align-items: center;
   gap: 0.5rem;
+}
+/* a card with its menu (an artifact's, 09/12): the menu beside the card's
+   button, not in it (a button holds no other), at the card's right where
+   the projects' (i) is; the card keeps room for it */
+.item-card-row {
+  position: relative;
+}
+.item-card-row > .item-card {
+  padding-right: calc(1rem + 32px);
+}
+/* centred without a transform: one would hold its fixed menu */
+.item-card-row > .item-card-menu {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0.75rem;
+  display: flex;
+  align-items: center;
+}
+.item-card-row > .item-card-menu summary {
+  min-width: 28px;
+  height: 28px;
+}
+/* renaming: the card holds the title's field in its place */
+.item-card.renaming {
+  cursor: default;
+}
+.item-card.renaming:hover {
+  background: none;
 }
 .item-card-info {
   display: none;
