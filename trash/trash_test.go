@@ -6,6 +6,7 @@
 package trash
 
 import (
+	stderrors "errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -28,5 +29,28 @@ func TestMove(t *testing.T) {
 	}
 	if err := Move(file); !errors.HasCode(err, ErrTrash) {
 		t.Fatalf("gone already: %v", err)
+	}
+}
+
+// Each answer of the system's move has its code: no trash, cancelled, or
+// any other failure.
+func TestMoveCodes(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "a.txt")
+	if err := os.WriteFile(file, []byte("a"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	defer func(m func(string) error) { mover = m }(mover)
+	for _, c := range []struct {
+		err  error
+		code errors.ErrorCode
+	}{
+		{noTrash(stderrors.New("a disk without one")), ErrNoTrash},
+		{errCancelled, ErrCancelled},
+		{os.ErrPermission, ErrTrash},
+	} {
+		mover = func(string) error { return c.err }
+		if err := Move(file); !errors.HasCode(err, c.code) {
+			t.Errorf("%v: %v", c.err, err)
+		}
 	}
 }

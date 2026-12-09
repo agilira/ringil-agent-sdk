@@ -35,13 +35,17 @@ type Chosen = { dir: string; git: boolean };
 // its icon and name, its folder (none chosen: Projects/<name> in the
 // chats' folder, a git repository), an optional brief, and its context:
 // files and folders dropped or uploaded (copied into its folder) and
-// folders linked (read where they are).
+// folders linked (read where they are). With a project (its ⋯ Edit,
+// 09/12) the same box, filled, changes it: its folder stays where it is,
+// what is added to its context is copied in, the button says Update.
 export function NewProjectDialog({
+  project,
   byKey,
   nativeUpload = false,
   onClose,
   onMade,
 }: {
+  project?: Project;
   // byKey: opened from the keyboard, the focus goes back where it was;
   // with a click, nothing is left marked (the + of the sidebar, 08/12)
   byKey: boolean;
@@ -54,19 +58,19 @@ export function NewProjectDialog({
   const nameField = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
-  const [name, setName] = useState("");
-  const [icon, setIcon] = useState("lightbulb");
-  const [color, setColor] = useState("default");
+  const [name, setName] = useState(project?.name ?? "");
+  const [icon, setIcon] = useState(project?.icon || "lightbulb");
+  const [color, setColor] = useState(project?.color || "default");
   const pickerBox = useRef<HTMLDivElement>(null);
   const [picking, setPicking] = useState(false);
-  const [brief, setBrief] = useState("");
+  const [brief, setBrief] = useState(project?.brief ?? "");
   const [folder, setFolder] = useState<Chosen>();
   // path: the folder's field, open (written by hand or chosen), else null
   const [path, setPath] = useState<string | null>(null);
   const pathField = useRef<HTMLInputElement>(null);
   const [git, setGit] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
-  const [links, setLinks] = useState<string[]>([]);
+  const [links, setLinks] = useState<string[]>(project?.links ?? []);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState("");
   const busyRef = useRef("");
@@ -185,7 +189,7 @@ export function NewProjectDialog({
     if (busy) return;
     setPicking(false);
     setError("");
-    const creating = t("creating");
+    const creating = t(project ? "updating" : "creating");
     busyRef.current = creating;
     setBusy(creating);
     try {
@@ -194,14 +198,24 @@ export function NewProjectDialog({
         setBusy("");
         return;
       }
-      made.current ??= await api<Project>("/v1/projects", "POST", {
-        name: name.trim(),
-        icon,
-        ...(color !== "default" ? { color } : {}),
-        brief,
-        ...(place ? { folder: place.dir, git: !place.git && git } : {}),
-        ...(links.length ? { links } : {}),
-      });
+      made.current ??= project
+        ? await api<Project>(`/v1/projects/${enc(project.id)}`, "PATCH", {
+            name: name.trim(),
+            icon,
+            color: color === "default" ? "" : color,
+            brief,
+            // only when changed: a linked folder on a disk taken away
+            // would refuse any other change
+            ...(sameList(links, project.links ?? []) ? {} : { links }),
+          })
+        : await api<Project>("/v1/projects", "POST", {
+            name: name.trim(),
+            icon,
+            ...(color !== "default" ? { color } : {}),
+            brief,
+            ...(place ? { folder: place.dir, git: !place.git && git } : {}),
+            ...(links.length ? { links } : {}),
+          });
       const p = made.current;
       const all = toCopy();
       for (const [i, f] of all.entries()) {
@@ -240,7 +254,7 @@ export function NewProjectDialog({
     <dialog
       ref={dialog}
       className="search-dialog new-project"
-      aria-label={t("newProject")}
+      aria-label={t(project ? "editProject" : "newProject")}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -336,8 +350,13 @@ export function NewProjectDialog({
               type="button"
               className="icon-button project-folder-button"
               aria-label={t("projectFolder")}
-              title={folder ? folder.dir : t("projectFolderHint")}
-              disabled={locked}
+              title={
+                project?.folder ??
+                (folder ? folder.dir : t("projectFolderHint"))
+              }
+              // a project's folder stays where it is: its sessions and its
+              // history are there
+              disabled={locked || !!project}
               onClick={() => {
                 if (canPick) void pick("folder");
                 else {
@@ -346,7 +365,11 @@ export function NewProjectDialog({
                 }
               }}
             >
-              {folder ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
+              {folder || project ? (
+                <FolderOpenIcon size={16} />
+              ) : (
+                <FolderIcon size={16} />
+              )}
             </button>
           </div>
           <button
@@ -540,12 +563,17 @@ export function NewProjectDialog({
             {t("cancel")}
           </button>
           <button className="primary" disabled={!!busy || !name.trim()}>
-            {busy || t("create")}
+            {busy || t(project ? "update" : "create")}
           </button>
         </div>
       </form>
     </dialog>
   );
+}
+
+// sameList: a and b hold the same strings in the same order.
+function sameList(a: string[], b: string[]) {
+  return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
 // safeName is a file's or folder's name as the project's folder takes it

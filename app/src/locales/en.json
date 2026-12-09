@@ -556,5 +556,13 @@
   "artifactMenu": "Artifact menu",
   "trashConfirm": "Move this file to the trash?",
   "moveToTrash": "Move to trash",
-  "deleteFileConfirm": "Delete this file? This cannot be undone."
+  "deleteFileConfirm": "Delete this file? This cannot be undone.",
+  "update": "Update",
+  "updating": "Updating…",
+  "editProject": "Edit project",
+  "projectMenu": "Project menu",
+  "trashProjectConfirm": "Move this project and its folder to the trash?",
+  "deleteProjectConfirm": "Delete this project and its folder? This cannot be undone.",
+  "noTrashConfirm": "This can't be moved to the trash. Delete it for good?",
+  "deleteForever": "Delete for good"
 }

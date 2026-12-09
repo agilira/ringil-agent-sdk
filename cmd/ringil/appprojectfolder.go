@@ -20,9 +20,12 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
+	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 // projectsFolder holds the projects' folders made by Ringil, in the
@@ -402,4 +405,68 @@ func writeNew(root *os.Root, name string, body io.Reader) (bool, error) {
 		return false, errors.Wrap(err, project.ErrInput, "the file did not arrive whole")
 	}
 	return true, nil
+}
+
+// removeProjectFolder takes the folder of project p, being deleted, to
+// the computer's trash (in a container, which has none, for good). A
+// folder already gone is no error. One that holds more than the project
+// stays where it is: the person's home or a disk, Ringil's working folder
+// or its own, or a folder another project works in or links, around or
+// inside it. forever: for good, the trash having refused it.
+func (c *cli) removeProjectFolder(s *project.Store, p project.Project, forever bool) error {
+	if p.Folder == "" || !isDir(p.Folder) {
+		return nil
+	}
+	dir, err := filepath.Abs(p.Folder)
+	if err != nil {
+		return nil // nothing sure to remove: the folder stays
+	}
+	var keep []string
+	for _, f := range []func() (string, error){c.home, c.documents, c.cwd, c.configDir, c.dataDir} {
+		if f != nil {
+			if k, err := f(); err == nil && k != "" {
+				keep = append(keep, k)
+			}
+		}
+	}
+	all, err := s.List()
+	if err != nil {
+		return err
+	}
+	for _, o := range all {
+		if o.ID == p.ID {
+			continue
+		}
+		for _, f := range append([]string{o.Folder}, o.Links...) {
+			if f != "" && (within(f, dir) || within(dir, f)) {
+				return nil
+			}
+		}
+	}
+	for _, k := range keep {
+		if within(dir, k) {
+			return nil
+		}
+	}
+	if filepath.Dir(dir) == dir || c.notOwn(dir, "") != nil {
+		return nil // a disk's root, or ringil's own
+	}
+	remove := c.trash
+	if forever || c.inContainer() {
+		remove = os.RemoveAll
+	}
+	if err := remove(dir); err != nil {
+		if errors.HasCode(err, trash.ErrNoTrash) || errors.HasCode(err, trash.ErrCancelled) {
+			return err // asked again, for good; or the person said no
+		}
+		return errors.Wrap(err, project.ErrInput, "cannot delete the project's folder "+dir)
+	}
+	return nil
+}
+
+// within says whether path is dir or inside it, by their real paths (a
+// link is no way round) and as the system compares names (macOS and
+// Windows ignore their case).
+func within(dir, path string) bool {
+	return dirs.Within(pathsec.Real(path), pathsec.Real(dir))
 }

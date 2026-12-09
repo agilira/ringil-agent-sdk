@@ -14,6 +14,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
+	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 func (c *cli) mountProjects(srv *serve.Server) {
@@ -236,9 +237,29 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// deleteProject deletes a project and its folder (09/12: Delete deletes,
+// as in any desktop program): the folder goes first, so a folder that
+// cannot go leaves the project as it was.
 func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 	c.withProjects(w, func(s *project.Store) {
-		if err := s.Remove(r.PathValue("id")); err != nil {
+		id := r.PathValue("id")
+		p, err := s.Get(id)
+		if err == nil {
+			err = c.removeProjectFolder(s, p, r.URL.Query().Get("forever") == "true")
+		}
+		if err == nil {
+			err = s.Remove(id)
+		}
+		switch {
+		case errors.HasCode(err, trash.ErrNoTrash):
+			// a disk without a trash: the app asks to delete it for good
+			fail(w, http.StatusConflict, string(serve.ErrNoTrash), describe(err))
+			return
+		case errors.HasCode(err, trash.ErrCancelled):
+			fail(w, http.StatusConflict, string(serve.ErrCancelled), describe(err))
+			return
+		}
+		if err != nil {
 			projectFail(w, err)
 			return
 		}

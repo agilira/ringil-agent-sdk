@@ -23,10 +23,9 @@ import {
   ImagePlusIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  MoreIcon,
   PenLineIcon,
 } from "./icons";
-import { TitleField, useMenuPlace } from "./ConversationMenu";
+import { CardMenu, TitleField } from "./ConversationMenu";
 import { Ago } from "./Turns";
 import { KindTile, categoryOf, kindLine } from "./category";
 import { useI18n, type Key } from "./i18n";
@@ -456,7 +455,7 @@ export function ArtifactsPage({
   const [shown, setShown] = useState<Artifact | null>(null);
   const [, setError] = useErrorNote();
   const [renaming, setRenaming] = useState("");
-  const [confirmDialog, ask] = useConfirm();
+  const [confirmDialog, ask, , erase] = useConfirm();
   // trash deletes an artifact and its file, asked first: on one's own
   // computer the file goes to the trash (09/12: Delete deletes, as in
   // any program), in a container for good
@@ -466,7 +465,7 @@ export function ArtifactsPage({
       : ask(t("deleteFileConfirm"));
     if (!(await asked)) return;
     try {
-      await api(`/v1/artifacts/${enc(a.id)}`, "DELETE");
+      if (!(await erase(`/v1/artifacts/${enc(a.id)}`))) return;
     } catch (e) {
       setError(message(e));
       return;
@@ -609,7 +608,6 @@ export function ArtifactsPage({
             <div key={a.id} className="item-card-row" data-artifact={a.id}>
               <button
                 className="item-card"
-                aria-label={a.title}
                 aria-describedby={"artifact-ago-" + a.id}
                 title={kindLine(a, t)}
                 onClick={() => onPath([a.id])}
@@ -619,79 +617,37 @@ export function ArtifactsPage({
                   <strong>{a.title}</strong>
                 </span>
                 <span className="item-card-end">
-                  <span id={"artifact-ago-" + a.id}>
+                  <span id={"artifact-ago-" + a.id} aria-hidden="true">
                     <Ago at={a.updated} />
                   </span>
                 </span>
               </button>
-              <ArtifactMenu
-                onOpen={() => onPath([a.id])}
-                onRename={() => setRenaming(a.id)}
-                onDelete={() => void trash(a)}
+              <CardMenu
+                label={t("artifactMenu")}
+                items={[
+                  {
+                    icon: <ExternalLinkIcon size={16} />,
+                    label: t("open"),
+                    onClick: () => onPath([a.id]),
+                  },
+                  {
+                    icon: <PenLineIcon size={16} />,
+                    label: t("rename"),
+                    onClick: () => setRenaming(a.id),
+                  },
+                  {
+                    icon: <TrashIcon size={16} />,
+                    label: t("delete"),
+                    onClick: () => void trash(a),
+                    danger: true,
+                  },
+                ]}
               />
             </div>
           ),
         )}
       </div>
     </>
-  );
-}
-
-// ArtifactMenu is an artifact's menu in the list, as a chat's in the
-// sidebar (09/12): Open, Rename (the title becomes a field where it is),
-// Delete in red; an icon before each word.
-function ArtifactMenu({
-  onOpen,
-  onRename,
-  onDelete,
-}: {
-  onOpen: () => void;
-  onRename: () => void;
-  onDelete: () => void;
-}) {
-  const { t } = useI18n();
-  const details = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
-  const close = () => {
-    if (details.current) details.current.open = false;
-  };
-  const place = useMenuPlace(details, open, close);
-  const pick = (fn: () => void) => () => {
-    close();
-    fn();
-  };
-  return (
-    <details
-      ref={details}
-      className="conversation-menu item-card-menu"
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || !e.currentTarget.open) return;
-        e.stopPropagation(); // the menu's Escape, not the page's
-        close();
-        e.currentTarget.querySelector("summary")?.focus();
-      }}
-    >
-      <summary aria-label={t("artifactMenu")} title={t("artifactMenu")}>
-        <MoreIcon size={16} />
-      </summary>
-      {open && (
-        <div className="menu placed" style={place}>
-          <button type="button" onClick={pick(onOpen)}>
-            <ExternalLinkIcon size={16} />
-            {t("open")}
-          </button>
-          <button type="button" onClick={pick(onRename)}>
-            <PenLineIcon size={16} />
-            {t("rename")}
-          </button>
-          <button type="button" className="danger" onClick={pick(onDelete)}>
-            <TrashIcon size={16} />
-            {t("delete")}
-          </button>
-        </div>
-      )}
-    </details>
   );
 }
 

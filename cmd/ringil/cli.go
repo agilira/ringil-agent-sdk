@@ -55,6 +55,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/skills"
 	"github.com/agilira/ringil-agent-sdk/todo"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
+	"github.com/agilira/ringil-agent-sdk/trash"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 	"github.com/agilira/ringil-agent-sdk/workflow"
 )
@@ -95,6 +96,9 @@ type cli struct {
 	// the agent's tools may read, unlike its configuration.
 	configDir func() (string, error)
 	dataDir   func() (string, error)
+	// trash moves a file or folder to the computer's trash (trash.Move);
+	// tests replace it, never the trash of the computer running them.
+	trash func(string) error
 	// newEmbedder builds the embedding model; tests may replace it.
 	newEmbedder func(openai.Config) (agent.Embedder, error)
 	// closers stop the MCP servers started for the current command.
@@ -325,6 +329,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 			return signal.NotifyContext(ctx, os.Interrupt)
 		},
 		configDir:     os.UserConfigDir,
+		trash:         trash.Move,
 		dataDir:       ringilData,
 		secrets:       &store.Cache{},
 		checkComposio: connectComposio,

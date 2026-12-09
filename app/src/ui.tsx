@@ -30,7 +30,7 @@ import {
   TrashIcon,
   XIcon,
 } from "./icons";
-import { api, message } from "./api";
+import { api, ApiError, message } from "./api";
 import { ToastIcon, useErrorNote } from "./notify";
 // Notice is what stays true on a page, inline, in the toasts' own look
 // (notify.tsx): a run's last error, a folder missing, the connection
@@ -728,7 +728,22 @@ export function useConfirm() {
       .then(done)
       .catch((e) => fail(message(e)));
   };
-  return [dialog, ask, remove] as const;
+  // erase sends DELETE path, asked already; a file the trash cannot take
+  // (a disk without one) is asked again, for good, as any desktop program
+  // does (09/12). True once deleted; an error is thrown.
+  const erase = async (path: string) => {
+    try {
+      await api(path, "DELETE");
+    } catch (e) {
+      // the person said no in the system's own dialog: nothing to say
+      if (e instanceof ApiError && e.code === "SERVE_CANCELLED") return false;
+      if (!(e instanceof ApiError) || e.code !== "SERVE_NO_TRASH") throw e;
+      if (!(await ask(t("noTrashConfirm"), t("deleteForever")))) return false;
+      await api(path + "?forever=true", "DELETE");
+    }
+    return true;
+  };
+  return [dialog, ask, remove, erase] as const;
 }
 // Confirm asks before something that cannot be undone, as a modal dialog:
 // it takes the focus (on Cancel, the safe answer), keeps it, and Esc

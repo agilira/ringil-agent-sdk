@@ -14,14 +14,38 @@
 package trash
 
 import (
+	stderrors "errors"
+	"fmt"
 	"os"
 	"path/filepath"
 
 	"github.com/agilira/go-errors"
 )
 
-// ErrTrash: the file cannot go to the trash; it is where it was.
-const ErrTrash errors.ErrorCode = "TRASH"
+// Error codes: in each case the file is where it was.
+const (
+	// ErrTrash: the file cannot go to the trash (no permission, in use…).
+	ErrTrash errors.ErrorCode = "TRASH"
+	// ErrNoTrash: the system, or the file's disk, has no trash it can go
+	// to: only a delete for good takes it away, the person asked first.
+	ErrNoTrash errors.ErrorCode = "TRASH_NONE"
+	// ErrCancelled: the person said no in the system's own dialog
+	// (Windows asks before a delete for good on a disk without a Recycle
+	// Bin).
+	ErrCancelled errors.ErrorCode = "TRASH_CANCELLED"
+)
+
+// errNone and errCancelled mark what move answers in those two cases.
+var (
+	errNone      = stderrors.New("no trash for this file")
+	errCancelled = stderrors.New("the delete was cancelled")
+)
+
+// mover is the system's move; tests replace it.
+var mover = move
+
+// noTrash is err, the reason a file has no trash to go to.
+func noTrash(err error) error { return fmt.Errorf("%w: %w", errNone, err) }
 
 // Move moves the file or folder at path to the trash. A link goes
 // itself, never what it leads to.
@@ -33,7 +57,13 @@ func Move(path string) error {
 	if _, err := os.Lstat(abs); err != nil {
 		return errors.Wrap(err, ErrTrash, "cannot find the file")
 	}
-	if err := move(abs); err != nil {
+	if err := mover(abs); err != nil {
+		switch {
+		case stderrors.Is(err, errNone):
+			return errors.Wrap(err, ErrNoTrash, "there is no trash for the file")
+		case stderrors.Is(err, errCancelled):
+			return errors.Wrap(err, ErrCancelled, "the delete was cancelled")
+		}
 		return errors.Wrap(err, ErrTrash, "cannot move the file to the trash")
 	}
 	return nil

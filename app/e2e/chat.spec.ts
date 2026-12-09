@@ -157,9 +157,11 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     .first()
     .click();
   await page.getByRole("button", { name: "Add new", exact: true }).click();
-  await page.getByLabel("Name", { exact: true }).fill("Acceptance " + unique);
   await page
-    .getByLabel("Brief", { exact: true })
+    .getByLabel("Project name", { exact: true })
+    .fill("Acceptance " + unique);
+  await page
+    .getByLabel("Describe the project (optional)", { exact: true })
     .fill("Test the board with a real agent.");
   await page.getByRole("button", { name: "Create", exact: true }).click();
   await page.getByRole("button", { name: "New card", exact: true }).click();

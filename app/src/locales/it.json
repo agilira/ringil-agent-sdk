@@ -556,5 +556,13 @@
   "artifactMenu": "Menu dell'artifact",
   "trashConfirm": "Spostare questo file nel cestino?",
   "moveToTrash": "Sposta nel cestino",
-  "deleteFileConfirm": "Eliminare questo file? L’azione è irreversibile."
+  "deleteFileConfirm": "Eliminare questo file? L’azione è irreversibile.",
+  "update": "Aggiorna",
+  "updating": "Aggiornamento…",
+  "editProject": "Modifica progetto",
+  "projectMenu": "Menu del progetto",
+  "trashProjectConfirm": "Spostare nel cestino questo progetto e la sua cartella?",
+  "deleteProjectConfirm": "Eliminare questo progetto e la sua cartella? L’azione è irreversibile.",
+  "noTrashConfirm": "Non si può spostare nel cestino. Eliminarlo definitivamente?",
+  "deleteForever": "Elimina definitivamente"
 }

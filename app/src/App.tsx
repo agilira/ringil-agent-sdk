@@ -544,6 +544,7 @@ export function App() {
         profiles={profiles}
         onChat={openChat}
         onRefresh={refresh}
+        nativeUpload={nativeUpload}
       />
     ),
     artifacts: () => (

@@ -8,7 +8,6 @@
 package trash
 
 import (
-	"errors"
 	"fmt"
 	"runtime"
 	"unsafe"
@@ -59,7 +58,7 @@ func move(path string) error {
 	case r != 0:
 		return fmt.Errorf("the shell answered %#x", r)
 	case op.fAnyOperationsAborted != 0:
-		return errors.New("the delete was cancelled")
+		return errCancelled
 	}
 	return nil
 }

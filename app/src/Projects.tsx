@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from "react";
-import { ProjectList } from "./ProjectList";
+import { ProjectList, useDeleteProject } from "./ProjectList";
 import { ProjectBoard } from "./ProjectBoard";
 import { ProjectNotes } from "./ProjectNotes";
 import { api, ApiError, enc, message } from "./api";
@@ -8,7 +8,6 @@ import { useI18n, tOr } from "./i18n";
 import { type PathSetter } from "./state";
 import {
   BackButton,
-  Confirm,
   FadingTitle,
   tabKeys,
   useConfirm,
@@ -28,6 +27,7 @@ export function Projects({
   profiles,
   onChat,
   onRefresh,
+  nativeUpload = false,
 }: {
   path: string[];
   onPath: PathSetter;
@@ -36,6 +36,7 @@ export function Projects({
   profiles: Profile[];
   onChat: (id?: string, project?: string) => void;
   onRefresh: () => void;
+  nativeUpload?: boolean;
 }) {
   const { t } = useI18n();
   const [confirmDialog, , remove] = useConfirm();
@@ -55,7 +56,7 @@ export function Projects({
   const [chats, setChats] = useState<Conversation[]>([]);
   const [comment, setComment] = useState("");
   const [kind, setKind] = useState("comment");
-  const [deleting, setDeleting] = useState(false);
+  const [deleteDialog, deleteProject] = useDeleteProject();
   const [agents, setAgents] = useState<Profile[]>([]);
   const base = `/v1/projects/${enc(id)}`;
   function reload() {
@@ -106,7 +107,6 @@ export function Projects({
     setTimeline([]);
     setHasOlder(true);
     setError("");
-    setDeleting(false);
     reload();
   }, [id]);
   usePolling(reload, 7000, [id]); // reload does nothing without a project
@@ -144,10 +144,19 @@ export function Projects({
       setLoadingOlder(false);
     }
   }
-  if (!id) return <ProjectList onOpen={setId} onNew={onNew} />;
+  if (!id)
+    return (
+      <ProjectList
+        onOpen={setId}
+        onNew={onNew}
+        onRefresh={onRefresh}
+        nativeUpload={nativeUpload}
+      />
+    );
   return (
     <>
       {confirmDialog}
+      {deleteDialog}
       {/* the way back beside the title, as every page's; a long title
           fades on one line, the actions under it (03/12, 09/12) */}
       <div className="page-header project-header">
@@ -173,31 +182,21 @@ export function Projects({
         >
           {t(project?.archived ? "restore" : "archive")}
         </button>
-        <button className="danger-button" onClick={() => setDeleting(true)}>
+        <button
+          className="danger-button"
+          onClick={() =>
+            void deleteProject(id).then((done) => {
+              if (!done) return;
+              setId("");
+              onRefresh();
+            })
+          }
+        >
           <TrashIcon size={16} />
           {t("delete")}
         </button>
       </div>
       {!project && error && <Notice>{error}</Notice>}
-      {deleting && (
-        <Confirm
-          text={t("deleteConfirm")}
-          onCancel={() => setDeleting(false)}
-          onConfirm={() =>
-            api(base, "DELETE")
-              .then(() => {
-                setId("");
-                setDeleting(false);
-                onRefresh();
-              })
-              .catch((e) => {
-                // the dialog closes: what went wrong shows outside it
-                setDeleting(false);
-                setError(message(e));
-              })
-          }
-        />
-      )}
       <p className="muted">{project?.brief}</p>
       <div
         className="tabs"

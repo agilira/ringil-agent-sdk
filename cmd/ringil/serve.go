@@ -41,7 +41,6 @@ import (
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
-	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 // tokenFile holds the API's token, private to the user.
@@ -236,7 +235,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Open: c.fileOpener(), Delete: c.fileDeleter(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, Title: c.titler(ctx)})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -547,7 +546,17 @@ func (c *cli) fileDeleter() func(string) error {
 	if c.inContainer() {
 		return os.Remove
 	}
-	return trash.Move
+	return c.trash
+}
+
+// fileEraser is serve's Config.Erase: on one's own computer, a file the
+// trash could not take is deleted for good when the person says so; in a
+// container Delete deletes for good already.
+func (c *cli) fileEraser() func(string) error {
+	if c.inContainer() {
+		return nil
+	}
+	return os.Remove
 }
 
 // openApp is the app serve.app names, else the one built into the

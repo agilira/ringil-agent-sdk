@@ -8,14 +8,19 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+
+	goerrors "github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
+	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 func timelineOf(t *testing.T, call appCall, id string) []project.Event {
@@ -281,4 +286,56 @@ func TestHandOffConversationLength(t *testing.T) {
 	if got != handOffConversation("c1234567890", long) {
 		t.Fatal("handOffConversation not deterministic")
 	}
+}
+
+// Deleting a project deletes its folder; a folder another project works
+// in or links, or the working folder, stays.
+func TestDeleteProjectFolder(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		p := newProject(t, call, `{"name":"Menu"}`)
+		if err := os.WriteFile(filepath.Join(p.Folder, "a.txt"), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		must(t, call, "DELETE", "/v1/projects/"+p.ID, "", http.StatusNoContent)
+		if _, err := os.Stat(p.Folder); !os.IsNotExist(err) {
+			t.Fatalf("the folder of a deleted project is there: %v", err)
+		}
+		// a disk without a trash: asked again, then for good
+		kept := newProject(t, call, `{"name":"Kept"}`)
+		h.c.trash = func(string) error { return goerrors.New(trash.ErrNoTrash, "this disk has no trash") }
+		if out := must(t, call, "DELETE", "/v1/projects/"+kept.ID, "", http.StatusConflict); !strings.Contains(out, string(serve.ErrNoTrash)) || !isDir(kept.Folder) {
+			t.Fatalf("a folder the trash refused: %s", out)
+		}
+		must(t, call, "GET", "/v1/projects/"+kept.ID, "", http.StatusOK)
+		must(t, call, "DELETE", "/v1/projects/"+kept.ID+"?forever=true", "", http.StatusNoContent)
+		if isDir(kept.Folder) {
+			t.Fatal("a project deleted for good kept its folder")
+		}
+		h.c.trash = os.RemoveAll
+		shared := t.TempDir()
+		body, _ := json.Marshal(map[string]string{"name": "One", "folder": shared})
+		one := newProject(t, call, string(body))
+		body, _ = json.Marshal(map[string]string{"name": "Two", "folder": shared})
+		newProject(t, call, string(body))
+		must(t, call, "DELETE", "/v1/projects/"+one.ID, "", http.StatusNoContent)
+		if !isDir(shared) {
+			t.Fatal("a folder another project works in was deleted")
+		}
+		linked := t.TempDir()
+		body, _ = json.Marshal(map[string]string{"name": "Three", "folder": linked})
+		three := newProject(t, call, string(body))
+		body, _ = json.Marshal(map[string]any{"name": "Four", "links": []string{linked}})
+		newProject(t, call, string(body))
+		must(t, call, "DELETE", "/v1/projects/"+three.ID, "", http.StatusNoContent)
+		if !isDir(linked) {
+			t.Fatal("a folder another project links was deleted")
+		}
+		work, _ := h.c.cwd()
+		body, _ = json.Marshal(map[string]string{"name": "Around", "folder": work})
+		around := newProject(t, call, string(body))
+		must(t, call, "DELETE", "/v1/projects/"+around.ID, "", http.StatusNoContent)
+		if !isDir(work) {
+			t.Fatal("the working folder went with a project around it")
+		}
+	})
 }

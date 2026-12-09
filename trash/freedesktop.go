@@ -38,13 +38,20 @@ func move(path string) error {
 	}
 	top, err := topDir(path)
 	if err != nil {
-		return err
+		return noTrash(err)
 	}
 	rel, err := filepath.Rel(top, path) // a disk's trash says where from its top
 	if err != nil {
-		return err
+		return noTrash(err)
 	}
-	return into(filepath.Join(top, ".Trash-"+strconv.Itoa(os.Getuid())), path, rel)
+	// a disk whose trash cannot be made, or is not the user's own: none
+	disk := filepath.Join(top, ".Trash-"+strconv.Itoa(os.Getuid()))
+	for _, d := range []string{disk, filepath.Join(disk, "files"), filepath.Join(disk, "info")} {
+		if err := ownDir(d); err != nil {
+			return noTrash(err)
+		}
+	}
+	return into(disk, path, rel)
 }
 
 // homeTrash is $XDG_DATA_HOME/Trash, ~/.local/share/Trash by default.

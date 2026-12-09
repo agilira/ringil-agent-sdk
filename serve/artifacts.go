@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 // Artifact is a file an agent made, as the app lists it: where it was
@@ -231,9 +232,20 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s.cfg.Delete != nil && artifact.StateOf(a) != artifact.Missing {
-		if err := s.cfg.Delete(a.Path); err != nil {
-			failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+	del := s.cfg.Delete
+	if r.URL.Query().Get("forever") == "true" && s.cfg.Erase != nil {
+		del = s.cfg.Erase
+	}
+	if del != nil && artifact.StateOf(a) != artifact.Missing {
+		if err := del(a.Path); err != nil {
+			code := ErrInput
+			switch {
+			case errors.HasCode(err, trash.ErrNoTrash) && s.cfg.Erase != nil:
+				code = ErrNoTrash
+			case errors.HasCode(err, trash.ErrCancelled):
+				code = ErrCancelled
+			}
+			failure(w, http.StatusConflict, fail(code, err.Error()))
 			return
 		}
 	}

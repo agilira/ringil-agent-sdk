@@ -59,6 +59,7 @@ func newHarness(t *testing.T, input string, steps ...fake.Step) *harness {
 	h.c.serveStarter = func(context.Context, string, string, []string) error { return os.ErrPermission }
 	h.c.restart = func() {} // a test never starts itself again
 	h.c.openURL = func(string) error { return nil }
+	h.c.trash = os.RemoveAll    // never the trash of the computer running the tests
 	h.c.alert = func(string) {} // never a notification on the desktop running the tests
 	h.c.noKeyring = true        // never the system's keyring of whoever runs the tests
 	h.c.noTitles = true         // the script answers the runs' calls only

@@ -56,6 +56,12 @@ const (
 	// ErrSignedOut: the app's own page, without a live session.
 	ErrSignedOut errors.ErrorCode = "SERVE_SIGNED_OUT"
 	ErrClosed    errors.ErrorCode = "SERVE_CLOSED"
+	// ErrNoTrash: a file to delete cannot go to the trash (a disk without
+	// one): the app asks to delete it for good (?forever=true).
+	ErrNoTrash errors.ErrorCode = "SERVE_NO_TRASH"
+	// ErrCancelled: the person said no in the system's own dialog; the
+	// file stays, and nothing is to say.
+	ErrCancelled errors.ErrorCode = "SERVE_CANCELLED"
 )
 
 // Profile is an agent the API can run: a role, its provider, its tools,
@@ -168,6 +174,10 @@ type Config struct {
 	// artifact still, and goes; one gone, or reached through a link, is
 	// never touched.
 	Delete func(path string) error
+	// Erase deletes an artifact's file for good, when the person asks
+	// it (?forever=true) after Delete could not take it to the trash
+	// (trash.ErrNoTrash: answered as ErrNoTrash). Nil, never asked.
+	Erase func(path string) error
 	// Uploads is the folder, absolute, where the files and folders sent
 	// with a message are kept (POST /v1/uploads): in the working directory,
 	// where the agent's tools reach them. Empty, none are taken.

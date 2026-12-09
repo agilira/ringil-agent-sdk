@@ -7,6 +7,6 @@
 
 package trash
 
-import "errors"
+import stderrors "errors"
 
-func move(string) error { return errors.New("this system has no trash") }
+func move(string) error { return noTrash(stderrors.New("this system has no trash")) }

@@ -18,10 +18,13 @@ import (
 	"strings"
 	"testing"
 
+	goerrors "github.com/agilira/go-errors"
+
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/session/file"
+	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
 // artifactServer is a server whose agent, in its first turn, adds
@@ -35,6 +38,10 @@ type artifactServer struct {
 	// deleted: the files Config.Delete took; deleteFails makes it fail
 	deleted     []string
 	deleteFails bool
+	// noTrash: Config.Delete answers trash.ErrTrash; erased: the files
+	// Config.Erase deleted for good
+	noTrash bool
+	erased  []string
 }
 
 func artifactAPI(t *testing.T, opens bool) *artifactServer {
@@ -76,7 +83,14 @@ func artifactAPI(t *testing.T, opens bool) *artifactServer {
 			if s.deleteFails {
 				return errors.New("the trash is full")
 			}
+			if s.noTrash {
+				return goerrors.New(trash.ErrNoTrash, "this disk has no trash")
+			}
 			s.deleted = append(s.deleted, path)
+			return os.Remove(path)
+		}
+		cfg.Erase = func(path string) error {
+			s.erased = append(s.erased, path)
 			return os.Remove(path)
 		}
 	}
@@ -371,5 +385,25 @@ func checkDownload(t *testing.T, s *artifactServer, id, want string) {
 	if got := body(dl); dl.StatusCode != http.StatusOK || dl.Header.Get("Content-Type") != "application/octet-stream" ||
 		!strings.HasPrefix(dl.Header.Get("Content-Disposition"), "attachment;") || got != want {
 		t.Fatalf("download %d %q %v", dl.StatusCode, got, dl.Header)
+	}
+}
+
+// A file the trash cannot take is answered ErrNoTrash, the artifact kept;
+// asked for good, Config.Erase deletes it.
+func TestArtifactDeletedForGood(t *testing.T) {
+	s := artifactAPI(t, true)
+	s.ran("chat1", "make a page")
+	a := s.list("/v1/artifacts").Artifacts[0]
+	s.noTrash = true
+	code, body := s.do("DELETE", "/v1/artifacts/"+a.ID, "")
+	if code != http.StatusConflict || !strings.Contains(body, string(ErrNoTrash)) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if len(s.list("/v1/artifacts").Artifacts) != 1 {
+		t.Fatal("forgotten though its file stayed")
+	}
+	s.json("DELETE", "/v1/artifacts/"+a.ID+"?forever=true", http.StatusNoContent, nil)
+	if _, err := os.Stat(a.Path); !os.IsNotExist(err) || len(s.erased) != 1 || len(s.deleted) != 0 {
+		t.Fatalf("%v %v %v", err, s.erased, s.deleted)
 	}
 }

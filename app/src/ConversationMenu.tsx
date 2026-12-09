@@ -13,10 +13,70 @@ import { useI18n } from "./i18n";
 import {
   ChevronRightIcon,
   FolderIcon,
+  MoreIcon,
   PenLineIcon,
   PinIcon,
   TrashIcon,
 } from "./icons";
+
+// CardMenu is a card's ⋯ menu in a list (artifacts, projects; 09/12), as
+// a chat's in the sidebar: an icon before each word, the one that deletes
+// in red.
+export type CardMenuItem = {
+  icon: ReactNode;
+  label: string;
+  onClick: () => void;
+  danger?: boolean;
+};
+export function CardMenu({
+  label,
+  items,
+}: {
+  label: string;
+  items: CardMenuItem[];
+}) {
+  const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    if (details.current) details.current.open = false;
+  };
+  const place = useMenuPlace(details, open, close);
+  return (
+    <details
+      ref={details}
+      className="conversation-menu item-card-menu"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !e.currentTarget.open) return;
+        e.stopPropagation(); // the menu's Escape, not the page's
+        close();
+        e.currentTarget.querySelector("summary")?.focus();
+      }}
+    >
+      <summary aria-label={label} title={label}>
+        <MoreIcon size={16} />
+      </summary>
+      {open && (
+        <div className="menu placed" style={place}>
+          {items.map((it) => (
+            <button
+              key={it.label}
+              type="button"
+              className={it.danger ? "danger" : undefined}
+              onClick={() => {
+                close();
+                it.onClick();
+              }}
+            >
+              {it.icon}
+              {it.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </details>
+  );
+}
 
 // useMenuPlace places a row's menu by the window, beside its button,
 // where it is seen whole: under it, else above (a row low in the sidebar,
