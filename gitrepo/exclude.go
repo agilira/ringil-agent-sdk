@@ -63,11 +63,11 @@ func (w *walker) visit(path string, d fs.DirEntry, err error) error {
 }
 
 // leftOut: a file is left out when it is over MaxFile or not regular
-// (socket, FIFO), a link when its target is an absolute path.
+// (socket, FIFO), a link when its target is out of the folder.
 func (w *walker) leftOut(path string, d fs.DirEntry) bool {
 	if d.Type()&fs.ModeSymlink != 0 {
 		target, err := os.Readlink(path)
-		return err == nil && filepath.IsAbs(target)
+		return err != nil || w.outside(path, target)
 	}
 	info, err := d.Info()
 	return err == nil && (!info.Mode().IsRegular() || info.Size() > MaxFile)
@@ -84,6 +84,16 @@ func (w *walker) folder(path string, parts []string) error {
 		return filepath.SkipDir
 	}
 	return nil
+}
+
+// outside: a link's target is not in the folder, an absolute path (with
+// a drive or not: /etc on Windows is one too) or one up out of it.
+func (w *walker) outside(link, target string) bool {
+	if filepath.IsAbs(target) || filepath.VolumeName(target) != "" || strings.HasPrefix(target, "/") || strings.HasPrefix(target, `\`) {
+		return true
+	}
+	rel, err := filepath.Rel(w.root, filepath.Join(filepath.Dir(link), target))
+	return err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // leave adds the path, from the root, to what is left out.

@@ -189,6 +189,9 @@ func TestCommitLeavesOut(t *testing.T) {
 	if err := os.Symlink("a.md", filepath.Join(dir, "rel")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink(filepath.Join("..", "..", "secret"), filepath.Join(dir, "up")); err != nil {
+		t.Fatal(err)
+	}
 	commits(t, dir, ringil, []gitrepo.Change{
 		{Op: gitrepo.Added, Path: ".gitignore"}, {Op: gitrepo.Added, Path: "[x].md"},
 		{Op: gitrepo.Added, Path: "a.md"}, {Op: gitrepo.Added, Path: "rel"},
