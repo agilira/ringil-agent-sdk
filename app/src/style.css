@@ -3002,13 +3002,12 @@ form.stack,
   font-size: 13px;
   box-shadow: none;
 }
-.filled-input:focus {
-  background: var(--quiet-bg-hover);
-  outline: none;
-}
+/* its focus: the blue edge only, inside it (no halo: around a grey
+   field it would be a second frame, 08/12) */
+.filled-input:focus,
 .filled-input:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--focus);
 }
 .filled-field .filled-input {
   flex: 1;
@@ -3065,6 +3064,7 @@ textarea.filled-input {
 .new-project .filled-field,
 .new-project .project-brief,
 .new-project .project-context,
+.new-project .danger,
 .new-project .actions {
   margin: 0 6px;
 }
@@ -3077,10 +3077,6 @@ textarea.filled-input {
   margin-top: 12px;
   margin-bottom: 12px;
 }
-.new-project .switch-row {
-  margin: 0 6px;
-  padding: 0;
-}
 .project-brief {
   display: flex;
   flex-direction: column;
@@ -3090,6 +3086,7 @@ textarea.filled-input {
 }
 .project-brief textarea {
   min-height: 84px;
+  max-height: 220px;
   resize: vertical;
 }
 /* the context: a label row as the brief's, with its +, then the area
@@ -3116,6 +3113,8 @@ textarea.filled-input {
   padding: 10px;
   border: 1px dashed var(--menu-line);
   border-radius: 8px;
+  max-height: 160px;
+  overflow-y: auto;
 }
 .project-context.over .project-drop {
   border-color: var(--accent);

@@ -68,16 +68,20 @@ export function NewProjectDialog({
   const [links, setLinks] = useState<string[]>([]);
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState("");
+  const busyRef = useRef("");
+  busyRef.current = busy;
   const [error, setError] = useState("");
   const context = useRef<HTMLElement>(null);
   // the window's drop (desktop, Linux): the paths of what was dropped
   useNativeDrop(
     context,
-    (paths) =>
-      fromPaths(paths).then(
+    (paths) => {
+      if (busyRef.current) return;
+      void fromPaths(paths).then(
         (got) => setFiles((fs) => [...fs, ...got]),
         (e) => setError(message(e)),
-      ),
+      );
+    },
     setOver,
   );
   // canPick: the system has a folder dialog
@@ -86,6 +90,14 @@ export function NewProjectDialog({
   // that fails is tried again from there, never a second project
   const made = useRef<Project | undefined>(undefined);
   const copied = useRef(new Set<File | Pending>());
+  const locked = !!busy || !!made.current;
+  // wasCopied: p is in the project's folder already, whole or in part
+  const wasCopied = (p: Pending) =>
+    p.kind === "file"
+      ? copied.current.has(p.file)
+      : p.kind === "folder"
+        ? p.files.some((f) => copied.current.has(f.file))
+        : copied.current.has(p);
   useEffect(() => {
     const d = dialog.current;
     d?.showModal();
@@ -170,8 +182,11 @@ export function NewProjectDialog({
   const close = () => (made.current ? onMade(made.current) : onClose());
   async function create() {
     if (busy) return;
+    setPicking(false);
     setError("");
-    setBusy(t("creating"));
+    const creating = t("creating");
+    busyRef.current = creating;
+    setBusy(creating);
     try {
       const place = path === null ? undefined : await checkPath(path);
       if (place === null) {
@@ -216,6 +231,7 @@ export function NewProjectDialog({
       onMade(p);
     } catch (e) {
       setError(message(e));
+      busyRef.current = "";
       setBusy("");
     }
   }
@@ -248,6 +264,7 @@ export function NewProjectDialog({
               title={t("projectIcon")}
               aria-haspopup="dialog"
               aria-expanded={picking}
+              disabled={locked}
               onClick={() => setPicking((p) => !p)}
             >
               <ProjectIcon name={icon} color={color} size={20} />
@@ -327,6 +344,7 @@ export function NewProjectDialog({
             value={name}
             placeholder={t("projectName")}
             aria-label={t("projectName")}
+            disabled={locked}
             onChange={(e) => setName(e.target.value)}
           />
           <button
@@ -334,7 +352,7 @@ export function NewProjectDialog({
             className="outline-button project-folder-button"
             aria-label={t("projectFolder")}
             title={folder ? folder.dir : t("projectFolderHint")}
-            disabled={!!busy}
+            disabled={locked}
             onClick={() => {
               if (canPick) void pick("folder");
               else {
@@ -357,41 +375,38 @@ export function NewProjectDialog({
           </button>
         </div>
         {path !== null && (
-          <>
-            <FilledField
-              inputRef={pathField}
-              value={path}
-              label={t("projectFolderPath")}
-              placeholder={t("projectFolderPath")}
-              disabled={!!busy}
-              onChange={setPath}
-              onBlur={() => void checkPath(path)}
-              onClear={() => {
-                setPath(null);
-                setFolder(undefined);
-                setError("");
-              }}
-              tools={
-                folder && (
-                  // git: on, off; a repository already, on and locked
-                  <button
-                    type="button"
-                    className={
-                      "icon-button git-toggle" +
-                      (folder.git || git ? " on" : "")
-                    }
-                    aria-pressed={folder.git || git}
-                    aria-label={t("gitConnect")}
-                    title={t(folder.git || git ? "gitConnected" : "gitConnect")}
-                    disabled={folder.git || !!busy}
-                    onClick={() => setGit((g) => !g)}
-                  >
-                    <GitBranchIcon size={15} />
-                  </button>
-                )
-              }
-            />
-          </>
+          <FilledField
+            inputRef={pathField}
+            value={path}
+            label={t("projectFolderPath")}
+            placeholder={t("projectFolderPath")}
+            disabled={locked}
+            onChange={setPath}
+            onBlur={() => void checkPath(path)}
+            onClear={() => {
+              setPath(null);
+              setFolder(undefined);
+              setError("");
+            }}
+            tools={
+              folder && (
+                // git: on, off; a repository already, on and locked
+                <button
+                  type="button"
+                  className={
+                    "icon-button git-toggle" + (folder.git || git ? " on" : "")
+                  }
+                  aria-pressed={folder.git || git}
+                  aria-label={t("gitConnect")}
+                  title={t(folder.git || git ? "gitConnected" : "gitConnect")}
+                  disabled={folder.git || locked}
+                  onClick={() => setGit((g) => !g)}
+                >
+                  <GitBranchIcon size={15} />
+                </button>
+              )
+            }
+          />
         )}
         <label className="project-brief">
           {t("briefLabel")}
@@ -399,21 +414,27 @@ export function NewProjectDialog({
             className="filled-input"
             value={brief}
             placeholder={t("briefExample")}
+            disabled={locked}
             onChange={(e) => setBrief(e.target.value)}
           />
         </label>
         <section
           ref={context}
-          className={"project-context" + (over ? " over" : "")}
+          className={"project-context" + (over && !busy ? " over" : "")}
           aria-label={t("projectContext")}
           onDragOver={(e) => {
             e.preventDefault();
-            setOver(true);
+            if (!busy) setOver(true);
           }}
-          onDragLeave={() => setOver(false)}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+              setOver(false);
+            }
+          }}
           onDrop={(e) => {
             e.preventDefault();
             setOver(false);
+            if (busy) return;
             void dropped(e.dataTransfer).then((got) =>
               setFiles((fs) => [
                 ...fs,
@@ -426,6 +447,7 @@ export function NewProjectDialog({
             <span>{t("projectContext")}</span>
             <PlusMenu
               label="addToContext"
+              disabled={!!busy}
               adds={[
                 [
                   "uploadFiles",
@@ -442,7 +464,7 @@ export function NewProjectDialog({
                       ? void pick("upload")
                       : folderInput.current?.click(),
                 ],
-                ...(canPick
+                ...(canPick && !made.current
                   ? [
                       [
                         "linkFolder",
@@ -465,6 +487,9 @@ export function NewProjectDialog({
                     <span className="chip-name">{pendingName(f)}</span>
                     <button
                       type="button"
+                      // one already in the project's folder (a copy after
+                      // it failed) stays: taken off here, it would stay there
+                      disabled={!!busy || wasCopied(f)}
                       aria-label={`${t("remove")} ${pendingName(f)}`}
                       onClick={() =>
                         setFiles((fs) => fs.filter((_, j) => i !== j))
@@ -480,6 +505,7 @@ export function NewProjectDialog({
                     <span className="chip-name">{l.split(/[\\/]/).pop()}</span>
                     <button
                       type="button"
+                      disabled={locked}
                       aria-label={`${t("remove")} ${l}`}
                       onClick={() =>
                         setLinks((ls) => ls.filter((x) => x !== l))
@@ -518,7 +544,11 @@ export function NewProjectDialog({
             }}
           />
         </section>
-        {error && <p className="danger">{error}</p>}
+        {error && (
+          <p className="danger" role="alert">
+            {error}
+          </p>
+        )}
         <div className="actions">
           <button type="button" disabled={!!busy} onClick={close}>
             {t("cancel")}

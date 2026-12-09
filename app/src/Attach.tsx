@@ -466,17 +466,22 @@ export function PlusMenu({
   adds,
   onCreate,
   label = "plusMenu",
+  disabled = false,
 }: {
   // adds: what the menu adds, each its words, icon and action
   adds: [Key, ReactNode, () => void][];
   // onCreate: the menu offers what the message may ask to make
   onCreate?: (kind: string) => void;
   label?: Key;
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   useEffect(() => {
     if (!open) return;
     box.current?.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
@@ -548,7 +553,8 @@ export function PlusMenu({
         title={t(open ? "close" : label)}
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={() => setOpen((o) => !o)}
+        disabled={disabled}
+        onClick={() => !disabled && setOpen((o) => !o)}
       >
         <PlusIcon size={18} />
       </button>
