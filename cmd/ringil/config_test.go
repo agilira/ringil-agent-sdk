@@ -260,6 +260,31 @@ func TestConfigReloads(t *testing.T) {
 	})
 }
 
+// A file changed less than half a tick ago may be half-written (a save
+// empties it first): the watcher waits; one still, or dated ahead (a
+// clock moved), is read.
+func TestConfigWriting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "ringil.yaml")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &settings{path: path, every: time.Hour}
+	if !s.writing() {
+		t.Error("a file just written was read")
+	}
+	for _, at := range []time.Time{time.Now().Add(-time.Hour), time.Now().Add(time.Hour)} {
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		if s.writing() {
+			t.Errorf("a file dated %v waits", at)
+		}
+	}
+	if (&settings{every: time.Hour}).writing() {
+		t.Error("no file waits")
+	}
+}
+
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
 	for range 500 {

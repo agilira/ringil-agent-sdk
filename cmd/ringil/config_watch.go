@@ -533,6 +533,9 @@ func (s *settings) take(c *cli, reopen bool) error {
 // can show a revision already passed (one settle put in force before it
 // saw the write) or one caught half-written, and is not gone back to.
 func (s *settings) step(c *cli) {
+	if s.writing() {
+		return // the next tick reads it, written
+	}
 	if s.earlier.Swap(false) {
 		_ = s.take(c, true) // moved and read again; refused, it is told
 		return
@@ -543,6 +546,23 @@ func (s *settings) step(c *cli) {
 		return
 	}
 	_ = s.take(c, err != nil) // refused, it is told
+}
+
+// writing says whether the file was changed less than half a tick ago:
+// it may be half-written (a save empties it, then writes it: an empty
+// file is a configuration, of defaults alone), so the watcher waits for
+// it to be still. An edit from the app is put in force at once (settle,
+// after its write).
+func (s *settings) writing() bool {
+	if s.path == "" {
+		return false
+	}
+	info, err := os.Stat(s.path)
+	if err != nil {
+		return false
+	}
+	age := time.Since(info.ModTime())
+	return age >= 0 && age < s.every/2 // a time ahead (a clock moved) waits not
 }
 
 // move replaces the setup with one following the instructions f names;
