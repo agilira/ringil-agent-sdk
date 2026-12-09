@@ -9,12 +9,15 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/gitrepo"
 )
 
 func TestSlugOf(t *testing.T) {
@@ -36,9 +39,7 @@ func TestSlugOf(t *testing.T) {
 
 func shopIn(t *testing.T) *workshop {
 	t.Helper()
-	w := newWorkshop(t.TempDir())
-	w.git = "" // the tests that want git set it
-	return w
+	return newWorkshop(t.TempDir())
 }
 
 func makeOK(t *testing.T, w *workshop, title, want string) {
@@ -131,51 +132,45 @@ func TestGuardKeepsLooseFilesOut(t *testing.T) {
 	}
 }
 
-func TestGitEnv(t *testing.T) {
-	env := gitEnv([]string{"PATH=/bin", "GIT_DIR=/tmp/x", "GIT_WORK_TREE=/", "HOME=/h"})
-	for _, e := range env {
-		if strings.HasPrefix(e, "GIT_DIR") || strings.HasPrefix(e, "GIT_WORK_TREE") {
-			t.Fatalf("%s kept: it would send git elsewhere", e)
-		}
-	}
-	if !strings.Contains(strings.Join(env, " "), "GIT_AUTHOR_NAME=Ringil") {
-		t.Fatal("Ringil is not the author")
-	}
-}
-
 func TestCommitMessage(t *testing.T) {
-	for in, want := range map[string]string{
-		"A\tindex.html\nA\tcss/site.css\nM\tapp.js": "Add index.html, site.css; update app.js",
-		"D\told.md":                     "Remove old.md",
-		"T\tlink":                       "Update link",
-		"M\t" + strings.Repeat("x", 80): "Update 1 file",
+	a, m, d := gitrepo.Added, gitrepo.Modified, gitrepo.Deleted
+	for want, in := range map[string][]gitrepo.Change{
+		"Add index.html, site.css; update app.js": {{Op: a, Path: "index.html"}, {Op: a, Path: "css/site.css"}, {Op: m, Path: "app.js"}},
+		"Remove old.md":  {{Op: d, Path: "old.md"}},
+		"Update 1 file":  {{Op: m, Path: strings.Repeat("x", 80)}},
+		"Update 2 files": {{Op: m, Path: strings.Repeat("x", 40)}, {Op: a, Path: strings.Repeat("y", 40)}},
 	} {
 		if got := commitMessage(in); got != want {
-			t.Errorf("commitMessage(%q) = %q, want %q", in, got, want)
+			t.Errorf("commitMessage(%v) = %q, want %q", in, got, want)
 		}
 	}
 }
 
+// gitShop is a workshop: with no git program on the computer, its works
+// have their history all the same.
 func gitShop(t *testing.T) *workshop {
 	t.Helper()
-	g, err := exec.LookPath("git")
-	if err != nil {
-		t.Skip("no git")
-	}
-	w := shopIn(t)
-	w.git = g
-	return w
+	return shopIn(t)
 }
 
+// gitLog is dir's history, newest first: author|subject a line; "" with
+// no commit.
 func gitLog(t *testing.T, dir string) string {
 	t.Helper()
-	cmd := exec.Command("git", "log", "--format=%an|%s")
-	cmd.Dir = dir
-	out, err := cmd.Output()
+	repo, err := git.PlainOpen(dir)
 	if err != nil {
-		t.Fatalf("git log in %s: %v", dir, err)
+		t.Fatalf("git open %s: %v", dir, err)
 	}
-	return strings.TrimSpace(string(out))
+	iter, err := repo.Log(&git.LogOptions{})
+	if err != nil {
+		return ""
+	}
+	var lines []string
+	_ = iter.ForEach(func(c *object.Commit) error {
+		lines = append(lines, c.Author.Name+"|"+strings.TrimSpace(c.Message))
+		return nil
+	})
+	return strings.Join(lines, "\n")
 }
 
 // writeAndCommit writes index.html in dir, ends the run, and checks the
@@ -215,7 +210,7 @@ func TestNoCommitInTheirRepository(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(w.root, "theirs"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.gitIn(ctx, "theirs", "init", "-q"); err != nil {
+	if _, err := git.PlainInit(filepath.Join(w.root, "theirs"), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(w.root, "theirs", ".env"), []byte("SECRET=1"), 0o600); err != nil {
@@ -225,7 +220,7 @@ func TestNoCommitInTheirRepository(t *testing.T) {
 	if err := w.commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if exec.Command("git", "-C", filepath.Join(w.root, "theirs"), "log").Run() == nil {
+	if gitLog(t, filepath.Join(w.root, "theirs")) != "" {
 		t.Fatal("Ringil committed in the person's own repository")
 	}
 }
@@ -239,30 +234,8 @@ func TestNoCommitInTheMiddleOfAMerge(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(w.root, "page", ".git", "MERGE_HEAD"), nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if ours, err := w.ours(ctx, "page"); ours || err != nil {
+	if ours, err := gitrepo.Ours(filepath.Join(w.root, "page"), artifactMark); ours || err != nil {
 		t.Fatalf("a repository in the middle of a merge is committed: %v", err)
-	}
-}
-
-// TestLockOfTheirsIsKept: a fresh index lock is a git at work (the
-// person's commit with its editor open), not one Ringil left.
-func TestLockOfTheirsIsKept(t *testing.T) {
-	dir := t.TempDir()
-	lock := filepath.Join(dir, ".git", "index.lock")
-	if err := os.MkdirAll(filepath.Dir(lock), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(lock, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	clearStaleLock(dir)
-	if _, err := os.Stat(lock); err != nil {
-		t.Fatal("a live lock was removed")
-	}
-	stoppedRepos.Store(dir, true) // a git of Ringil's stopped there
-	clearStaleLock(dir)
-	if _, err := os.Stat(lock); !os.IsNotExist(err) {
-		t.Fatal("the lock a stopped git left is still there")
 	}
 }
 
@@ -293,7 +266,7 @@ func TestNewArtifactRunsUnaskedButNotInPlanMode(t *testing.T) {
 func TestNoRepositoryInsideTheirs(t *testing.T) {
 	w := gitShop(t)
 	ctx := context.Background()
-	if _, err := w.gitIn(ctx, "", "init", "-q"); err != nil {
+	if _, err := git.PlainInit(w.root, false); err != nil {
 		t.Fatal(err)
 	}
 	out, err := w.make(ctx, newArtifactIn{Title: "Page"})
@@ -309,9 +282,7 @@ func TestNoRepositoryInsideTheirs(t *testing.T) {
 	if err := w.commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("git", "log")
-	cmd.Dir = w.root
-	if cmd.Run() == nil {
+	if gitLog(t, w.root) != "" {
 		t.Fatal("Ringil committed in the person's repository")
 	}
 }

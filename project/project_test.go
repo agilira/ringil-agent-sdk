@@ -291,6 +291,31 @@ func TestStartTool(t *testing.T) {
 	ok(t, err != nil, "a project without a name was made")
 }
 
+// start_project makes the project in the folder Folder makes, and takes
+// the folder back when the project is not made.
+func TestStartToolFolder(t *testing.T) {
+	s := open(t)
+	base := t.TempDir()
+	undone := 0
+	folder := func(name string) (string, func(), error) {
+		dir := filepath.Join(base, name)
+		return dir, func() { undone++ }, os.Mkdir(dir, 0o750)
+	}
+	tool := s.StartTool(StartOptions{Actor: "agent:planner", Folder: folder})
+	_, err := tool.Call(context.Background(), json.RawMessage(`{"name":"Menu","brief":"Winter menu"}`))
+	ok(t, err == nil, "%v", err)
+	list := get(s.List())(t)
+	ok(t, len(list) == 1 && list[0].Folder == filepath.Join(base, "Menu") && undone == 0, "%+v %d", list, undone)
+	// a folder the project cannot have: not made, the folder taken back
+	bad := s.StartTool(StartOptions{Folder: func(string) (string, func(), error) { return "relative/dir", func() { undone++ }, nil }})
+	_, err = bad.Call(context.Background(), json.RawMessage(`{"name":"Other","brief":"x"}`))
+	ok(t, err != nil && undone == 1, "%v, undone %d", err, undone)
+	// no folder: not made
+	fail := s.StartTool(StartOptions{Folder: func(string) (string, func(), error) { return "", nil, errors.New(ErrInput, "no room") }})
+	_, err = fail.Call(context.Background(), json.RawMessage(`{"name":"Other","brief":"x"}`))
+	ok(t, err != nil && len(get(s.List())(t)) == 1, "%v", err)
+}
+
 // A project's icon and linked folders are kept, checked, said in its
 // context and on its timeline when they change.
 func TestIconAndLinks(t *testing.T) {

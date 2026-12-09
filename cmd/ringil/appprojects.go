@@ -492,7 +492,7 @@ func (c *cli) startProjectTool() []agent.Tool {
 		return nil
 	}
 	c.addCloser(store.Close)
-	return []agent.Tool{store.StartTool(project.StartOptions{Actor: c.actor(), Started: c.projectStarted})}
+	return []agent.Tool{store.StartTool(project.StartOptions{Actor: c.actor(), Started: c.projectStarted, Folder: c.ownProjectFolder})}
 }
 
 // projectStarted moves the run's conversation into the project just made
@@ -577,11 +577,16 @@ func (c *cli) cmdProjectNew(ctx *orpheus.Context) error {
 		return err
 	}
 	defer closeQuietly(s)
-	p, err := s.Create(project.Project{Name: name, Brief: ctx.GetFlagString("brief")}, "user")
+	dir, undo, err := c.ownProjectFolder(name)
 	if err != nil {
 		return err
 	}
-	return c.line("Project " + clean(p.Name) + " made (" + p.ID + "): open it in the app to fill its board and give its cards to the agents.")
+	p, err := s.Create(project.Project{Name: name, Brief: ctx.GetFlagString("brief"), Folder: dir}, "user")
+	if err != nil {
+		undo()
+		return err
+	}
+	return c.line("Project " + clean(p.Name) + " made (" + p.ID + ") in " + p.Folder + ": open it in the app to fill its board and give its cards to the agents.")
 }
 
 // checkProjectFor is serve's say on a project a run starts on or a

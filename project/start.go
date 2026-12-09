@@ -26,6 +26,10 @@ type StartOptions struct {
 	// cards: the host moves the conversation into it and hands the cards
 	// on (Project.Starts).
 	Started func(Project, []Event)
+	// Folder makes the project's folder, before the project is made: its
+	// path, and what takes it back when the project is not made. Nil, the
+	// project has none.
+	Folder func(name string) (dir string, undo func(), err error)
 }
 
 // maxFirstCards bounds the cards a project is made with.
@@ -55,7 +59,7 @@ func (s *Store) StartTool(opts StartOptions) agent.Tool {
 			if err := validateStart(in); err != nil {
 				return "", agent.ToolError(ErrInput, "Not made: "+agent.ModelMessage(err))
 			}
-			p, err := s.Create(Project{Name: in.Name, Brief: in.Brief}, opts.Actor)
+			p, err := s.start(opts, in)
 			if err != nil {
 				return "", agent.ToolError(ErrInput, "Not made: "+agent.ModelMessage(err))
 			}
@@ -73,6 +77,28 @@ func (s *Store) StartTool(opts StartOptions) agent.Tool {
 			return "Project " + quote(p.Name) + " made (" + p.ID + ") with " + strconv.Itoa(len(evs)) + " cards; this conversation belongs to it from the next message. " +
 				"The board: " + strings.Join(columnNames(p), " → ") + ".", nil
 		}, agent.Destructive())
+}
+
+// start makes the project, in a folder of its own when opts.Folder makes
+// one; the folder is taken back when the project is not made.
+func (s *Store) start(opts StartOptions, in startIn) (Project, error) {
+	p := Project{Name: in.Name, Brief: in.Brief}
+	undo := func() {}
+	if opts.Folder != nil {
+		dir, back, err := opts.Folder(in.Name)
+		if err != nil {
+			return Project{}, err
+		}
+		p.Folder = dir
+		if back != nil {
+			undo = back
+		}
+	}
+	made, err := s.Create(p, opts.Actor)
+	if err != nil {
+		undo()
+	}
+	return made, err
 }
 
 func validateStart(in startIn) error {

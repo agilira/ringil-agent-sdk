@@ -10,11 +10,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -41,15 +41,12 @@ func TestProjectOwnFolder(t *testing.T) {
 	})
 }
 
-// checkOwnGit: the folder Ringil made is a git repository with its
-// .gitignore, where git is there.
+// checkOwnGit: the folder Ringil made is a repository of the project's,
+// with its .gitignore, git on the computer or not.
 func checkOwnGit(t *testing.T, folder string) {
 	t.Helper()
-	if _, err := exec.LookPath("git"); err != nil {
-		return
-	}
-	if !isDir(filepath.Join(folder, ".git")) {
-		t.Fatal("the folder made is not a git repository")
+	if ours, err := gitrepo.Ours(folder, projectMark); !ours || err != nil {
+		t.Fatalf("the folder made is not a repository of the project's: %v", err)
 	}
 	if b, err := os.ReadFile(filepath.Join(folder, ".gitignore")); err != nil || !strings.Contains(string(b), "node_modules/") || !strings.Contains(string(b), "*.mp4") {
 		t.Fatalf(".gitignore: %v %q", err, b)
@@ -77,12 +74,9 @@ func TestProjectChosenFolderAndLinks(t *testing.T) {
 		if p.Folder != mine || len(p.Links) != 1 || isDir(filepath.Join(mine, ".git")) {
 			t.Fatalf("%+v (git made unasked?)", p)
 		}
-		if _, err := exec.LookPath("git"); err == nil {
-			other := t.TempDir()
-			if newProject(t, call, body(map[string]any{"name": "Repo", "folder": other, "git": true})); !isDir(filepath.Join(other, ".git")) {
-				t.Fatal("git asked, not made")
-			}
-		}
+		other := t.TempDir()
+		newProject(t, call, body(map[string]any{"name": "Repo", "folder": other, "git": true}))
+		checkOwnGit(t, other)
 	})
 }
 
@@ -227,4 +221,35 @@ func TestProjectPickStartsAtChosen(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A project made in the terminal, or by an agent, has its own folder as
+// one made in the app: Projects/<name>, a repository of the project's.
+func TestProjectNewHasItsFolder(t *testing.T) {
+	h := newHarness(t, "")
+	work := t.TempDir()
+	h.c.cwd = func() (string, error) { return work, nil }
+	writeConfig(t, h.dir, "models: [openai:m]\n")
+	if code := h.run("project", "new", "Winter menu", "--brief", "the menu"); code != 0 {
+		t.Fatalf("exit %d: %s", code, h.out.String())
+	}
+	dir := filepath.Join(work, projectsFolder, "Winter menu")
+	checkOwnGit(t, dir)
+	s, err := h.c.projectStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeQuietly(s)
+	list, err := s.List()
+	if err != nil || len(list) != 1 || list[0].Folder != dir {
+		t.Fatalf("%+v %v", list, err)
+	}
+	dir2, undo, err := h.c.ownProjectFolder("Winter menu")
+	if err != nil || dir2 != dir+" 2" {
+		t.Fatalf("second folder %q %v", dir2, err)
+	}
+	undo()
+	if isDir(dir2) {
+		t.Fatal("the folder of a project not made is left")
+	}
 }

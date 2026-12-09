@@ -10,7 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -20,6 +20,7 @@ import (
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"golang.org/x/text/unicode/norm"
 )
@@ -43,19 +44,14 @@ When the user names no folder and no project, each piece of work you make (a pag
 // made or wrote in, committed when the run ends.
 type workshop struct {
 	root string // the working folder, resolved
-	git  string // the git program, "" without one
 	mu   sync.Mutex
 	// touched are the artifact folders written in this run, by name.
 	touched map[string]bool
 }
 
-// newWorkshop is the workshop of root; git is looked up once.
+// newWorkshop is the workshop of root.
 func newWorkshop(root string) *workshop {
-	g, err := exec.LookPath("git")
-	if err != nil {
-		g = ""
-	}
-	return &workshop{root: pathsec.Real(root), git: g, touched: map[string]bool{}}
+	return &workshop{root: pathsec.Real(root), touched: map[string]bool{}}
 }
 
 // slugOf makes a folder name from a title: letters and digits without
@@ -114,7 +110,7 @@ func (w *workshop) make(ctx context.Context, in newArtifactIn) (string, error) {
 	}
 	w.mark(name)
 	out := "Your artifact's folder is " + name + "/ (" + filepath.Join(w.root, name) + "): write its files there, as " + name + "/<file>."
-	return out + w.initGit(ctx, name), nil
+	return out + w.initGit(name), nil
 }
 
 // maxSame bounds the folders of one name: name, name-2, … name-99.
@@ -139,76 +135,34 @@ func (w *workshop) mkdir(base string) (string, error) {
 }
 
 // initGit makes the folder a repository, and says why not when it is not.
-func (w *workshop) initGit(ctx context.Context, name string) string {
-	if w.git == "" {
-		return ""
-	}
-	if w.insideRepo(ctx) {
+func (w *workshop) initGit(name string) string {
+	if gitrepo.Inside(w.root) {
 		// a repository in a repository is a trap: the person's own history
 		// is theirs to keep
 		return " The working folder is inside a git repository, so the work has no history of its own."
 	}
-	if _, err := w.gitIn(ctx, name, "init", "-q"); err != nil {
-		return ""
-	}
 	// Ringil commits only in the repositories it made: a person's own
 	// clone in the working folder is theirs (audit 05/12)
-	if _, err := w.gitIn(ctx, name, "config", artifactMark, "true"); err != nil {
+	if _, err := gitrepo.Init(filepath.Join(w.root, name), artifactMark, artifactIgnore); err != nil {
 		return ""
 	}
-	_ = os.WriteFile(filepath.Join(w.root, name, ".gitignore"), []byte(artifactIgnore), 0o600) // #nosec G306 -- best effort: without it the history only grows
 	return " Its changes are saved in its own git history when your turn ends: do not run git yourself."
 }
 
-// insideRepo: the working folder is in a repository already.
-func (w *workshop) insideRepo(ctx context.Context) bool {
-	out, err := w.gitIn(ctx, "", "rev-parse", "--is-inside-work-tree")
-	return err == nil && strings.TrimSpace(out) == "true"
-}
-
-// artifactMark is the git setting that marks a repository Ringil made.
-const artifactMark = "ringil.artifact"
+// artifactMark marks a repository Ringil made for a work (ringil.artifact
+// in its config).
+const artifactMark = "artifact"
 
 // artifactIgnore keeps out of an artifact's history what is made again
 // or secret: a dependency folder in it made git add slow past its time.
 const artifactIgnore = "node_modules/\n.venv/\nvenv/\n__pycache__/\ndist/\nbuild/\n.env\n*.log\n"
 
-// gitTimeout bounds one git command.
-const gitTimeout = 20 * time.Second
+// historyTimeout bounds the commits at a run's end: a commit is not
+// stopped once begun, so the time left is checked between them.
+const historyTimeout = 80 * time.Second
 
-// gitIn runs git in the folder name of the working folder ("" for the
-// working folder), as Ringil: no hooks, no signing, no person's identity
-// or environment pointing it elsewhere.
-func (w *workshop) gitIn(ctx context.Context, name string, args ...string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, gitTimeout)
-	defer cancel()
-	base := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "core.fsmonitor=false", "-c", "commit.gpgSign=false", "-c", "init.defaultBranch=main", "-c", "init.templateDir="}
-	cmd := exec.CommandContext(ctx, w.git, append(base, args...)...) // #nosec G204 -- git, found on PATH, with our own arguments
-	cmd.Dir = filepath.Join(w.root, name)
-	cmd.Env = gitEnv(os.Environ())
-	// stopped, git is asked to end first: killed, it leaves its index
-	// locked and every later commit fails (audit 05/12)
-	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
-	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.Output()
-	if err != nil && ctx.Err() != nil {
-		stoppedRepos.Store(cmd.Dir, true)
-	}
-	return string(out), err
-}
-
-// gitEnv is the environment without what would send git elsewhere, and
-// Ringil as the author of its commits.
-func gitEnv(env []string) []string {
-	out := make([]string, 0, len(env)+4)
-	for _, e := range env {
-		if !strings.HasPrefix(e, "GIT_") {
-			out = append(out, e)
-		}
-	}
-	return append(out, "GIT_AUTHOR_NAME=Ringil", "GIT_AUTHOR_EMAIL=ringil@localhost",
-		"GIT_COMMITTER_NAME=Ringil", "GIT_COMMITTER_EMAIL=ringil@localhost", "GIT_TERMINAL_PROMPT=0")
-}
+// ringilSignature makes Ringil's commits.
+var ringilSignature = gitrepo.Signature{Name: "Ringil", Email: "ringil@localhost"}
 
 func (w *workshop) mark(name string) {
 	w.mu.Lock()
@@ -269,9 +223,6 @@ func (g guarded) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 // repository of its own, what changed: one commit each, named by what it
 // added and changed.
 func (w *workshop) commit(ctx context.Context) error {
-	if w.git == "" {
-		return nil
-	}
 	w.mu.Lock()
 	names := make([]string, 0, len(w.touched))
 	for n := range w.touched {
@@ -291,127 +242,41 @@ func (w *workshop) commit(ctx context.Context) error {
 }
 
 func (w *workshop) commitOne(ctx context.Context, name string) error {
-	ours, err := w.ours(ctx, name)
+	dir := filepath.Join(w.root, name)
+	ours, err := gitrepo.Ours(dir, artifactMark)
 	if err != nil {
 		return errors.New(name + ": " + err.Error())
 	}
 	if !ours {
 		return nil // not a repository Ringil made, or one in the middle of something
 	}
-	dir := filepath.Join(w.root, name)
-	unlock := lockRepo(dir)
-	defer unlock()
-	clearStaleLock(dir)
-	if _, err := w.gitIn(ctx, name, "add", "-A"); err != nil {
-		return errors.New(name + ": git add: " + err.Error())
-	}
-	status, err := w.gitIn(ctx, name, "diff", "--cached", "--name-status", "--no-renames")
-	if err != nil {
-		return errors.New(name + ": git diff: " + err.Error())
-	}
-	if strings.TrimSpace(status) == "" {
-		return nil
-	}
-	if _, err := w.gitIn(ctx, name, "commit", "-q", "-m", commitMessage(status)); err != nil {
-		return errors.New(name + ": git commit: " + err.Error())
+	if _, err := gitrepo.Commit(ctx, dir, ringilSignature, commitMessage); err != nil {
+		return errors.New(name + ": " + err.Error())
 	}
 	return nil
-}
-
-// busyStates are what git keeps while an operation of the person's is
-// half done: a commit then would close it for them.
-var busyStates = []string{"MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "sequencer", "BISECT_LOG"}
-
-// ours: name is a repository of its own that Ringil made, not in the
-// middle of an operation; an error is git failing, not a no.
-func (w *workshop) ours(ctx context.Context, name string) (bool, error) {
-	git := filepath.Join(w.root, name, ".git")
-	if info, err := os.Lstat(git); err != nil || !info.IsDir() {
-		return false, nil
-	}
-	for _, busy := range busyStates {
-		if _, err := os.Lstat(filepath.Join(git, busy)); err == nil {
-			return false, nil
-		}
-	}
-	out, err := w.gitIn(ctx, name, "config", "--local", "--get", artifactMark)
-	var exit *exec.ExitError
-	if errors.As(err, &exit) && exit.ExitCode() == 1 {
-		return false, nil // no such setting: not one of Ringil's
-	}
-	if err != nil {
-		return false, errors.New("git config: " + err.Error())
-	}
-	return strings.TrimSpace(out) == "true", nil
-}
-
-// repoLocks: one commit at a time in a repository, whichever run makes it
-// (two chats on the same work end together).
-var repoLocks sync.Map // dir → *sync.Mutex
-
-func lockRepo(dir string) func() {
-	m, _ := repoLocks.LoadOrStore(dir, &sync.Mutex{})
-	mu := m.(*sync.Mutex)
-	mu.Lock()
-	return mu.Unlock
-}
-
-// stoppedRepos are the repositories where a git of Ringil's was stopped
-// in this process: its index lock may be left (always on Windows, where
-// a stopped git is killed).
-var stoppedRepos sync.Map // dir → true
-
-// staleLockAge: a lock this old is a crash's, even of a git Ringil did
-// not stop here (before a restart); the person's own git holds one for
-// as long as their commit's editor is open, so not a minute (audit 05/12).
-const staleLockAge = time.Hour
-
-// clearStaleLock removes the index lock a stopped git of Ringil's left,
-// or one older than any editor stays open. It runs under lockRepo, so no
-// git of Ringil's is in the repository meanwhile.
-func clearStaleLock(dir string) {
-	path := filepath.Join(dir, ".git", "index.lock")
-	info, err := os.Lstat(path) // #nosec G703 -- the index lock of an artifact's own repository
-	if err != nil || !info.Mode().IsRegular() {
-		return
-	}
-	if _, stopped := stoppedRepos.LoadAndDelete(dir); stopped || time.Since(info.ModTime()) > staleLockAge {
-		_ = os.Remove(path) // #nosec G703 -- as above: a regular file, the lock git left
-	}
 }
 
 // maxSubject bounds a commit's first line.
 const maxSubject = 72
 
-// commitMessage says what a commit adds, changes and removes, from git's
-// name-status: "Add index.html, style.css; update app.js".
-func commitMessage(status string) string {
-	verbs := map[string]string{"A": "add", "M": "update", "D": "remove"}
-	order := []string{"A", "M", "D"}
-	by := map[string][]string{}
-	n := 0
-	for _, line := range strings.Split(strings.TrimSpace(status), "\n") {
-		code, file, ok := strings.Cut(line, "\t")
-		if !ok {
-			continue
-		}
-		k := code[:1]
-		if verbs[k] == "" {
-			k = "M"
-		}
-		by[k] = append(by[k], filepath.Base(file))
-		n++
+// commitMessage says what a commit adds, changes and removes:
+// "Add index.html, style.css; update app.js".
+func commitMessage(changes []gitrepo.Change) string {
+	verbs := map[gitrepo.Op]string{gitrepo.Added: "add", gitrepo.Modified: "update", gitrepo.Deleted: "remove"}
+	by := map[gitrepo.Op][]string{}
+	for _, c := range changes {
+		by[c.Op] = append(by[c.Op], path.Base(c.Path))
 	}
 	var parts []string
-	for _, k := range order {
-		if len(by[k]) > 0 {
-			parts = append(parts, verbs[k]+" "+strings.Join(by[k], ", "))
+	for _, op := range []gitrepo.Op{gitrepo.Added, gitrepo.Modified, gitrepo.Deleted} {
+		if len(by[op]) > 0 {
+			parts = append(parts, verbs[op]+" "+strings.Join(by[op], ", "))
 		}
 	}
 	msg := strings.Join(parts, "; ")
 	if msg == "" || len(msg) > maxSubject {
-		msg = "update " + strconv.Itoa(n) + " files"
-		if n == 1 {
+		msg = "update " + strconv.Itoa(len(changes)) + " files"
+		if len(changes) == 1 {
 			msg = "update 1 file"
 		}
 	}
@@ -428,7 +293,7 @@ func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 	}
 	c.shop = newWorkshop(dirs[0])
 	c.addCloser(func() error {
-		ctx, cancel := context.WithTimeout(context.Background(), 4*gitTimeout)
+		ctx, cancel := context.WithTimeout(context.Background(), historyTimeout)
 		defer cancel()
 		err := c.shop.commit(ctx)
 		if err != nil && c.log != nil {

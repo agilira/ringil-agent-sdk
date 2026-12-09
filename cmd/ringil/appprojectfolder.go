@@ -6,23 +6,21 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	stderrors "errors"
 	"io"
 	"io/fs"
 	"net/http"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 	"unicode"
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
@@ -148,18 +146,7 @@ func (c *cli) checkProjectFolder(w http.ResponseWriter, r *http.Request) {
 }
 
 // isGitRepo: dir is in a git repository (its own .git, or a parent's).
-func isGitRepo(dir string) bool {
-	for d := filepath.Clean(dir); ; {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
-			return true
-		}
-		next := filepath.Dir(d)
-		if next == d {
-			return false
-		}
-		d = next
-	}
-}
+func isGitRepo(dir string) bool { return gitrepo.Inside(dir) }
 
 // checkPlace is a folder from the app a project works in or reads: an
 // absolute path through the gate, a folder there, not ringil's own.
@@ -269,26 +256,29 @@ func isReservedName(s string) bool {
 	return len(u) == 4 && (strings.HasPrefix(u, "COM") || strings.HasPrefix(u, "LPT")) && u[3] >= '1' && u[3] <= '9'
 }
 
-// gitInit makes dir a git repository with Ringil's .gitignore (one there
-// is kept); without git on the computer it does nothing and says false.
-func gitInit(ctx context.Context, dir string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		return true // its own already
-	}
-	bin, err := exec.LookPath("git")
+// ownProjectFolder makes a project's own folder, Projects/<name> in the
+// chats' folder, a repository of its own: for the projects an agent or
+// the terminal makes, as the app makes them. undo takes it back, just
+// made, when the project is not.
+func (c *cli) ownProjectFolder(name string) (string, func(), error) {
+	dir, err := c.newProjectFolder(name)
 	if err != nil {
-		return false
+		return "", nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, "init", "-q") // #nosec G204 -- git found on PATH, fixed arguments
-	cmd.Dir = dir
-	if cmd.Run() != nil {
+	gitInit(dir)
+	return dir, func() { _ = os.RemoveAll(dir) }, nil // a folder made a moment ago: only its .git and .gitignore
+}
+
+// projectMark marks a repository Ringil made for a project (ringil.project
+// in its config): Ringil commits only in those.
+const projectMark = "project"
+
+// gitInit makes dir a repository of the project's, Ringil's .gitignore in
+// it (one there is kept), with no git program on the computer; one there
+// already is left as it is. False when it is not a repository.
+func gitInit(dir string) bool {
+	if _, err := gitrepo.Init(dir, projectMark, gitIgnore); err != nil {
 		return false
-	}
-	ignore := filepath.Join(dir, ".gitignore")
-	if _, err := os.Lstat(ignore); os.IsNotExist(err) {
-		_ = os.WriteFile(ignore, []byte(gitIgnore), 0o644) // #nosec G306 -- a repository's .gitignore, no secret; one without it still is one
 	}
 	return true
 }

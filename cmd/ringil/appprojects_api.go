@@ -162,7 +162,7 @@ func (c *cli) storeProject(w http.ResponseWriter, r *http.Request, p project.Pro
 		}
 		kept = true
 		if git(created.Folder) {
-			gitInit(r.Context(), created.Folder)
+			gitInit(created.Folder)
 		}
 		writeJSON(w, http.StatusCreated, created)
 	})
