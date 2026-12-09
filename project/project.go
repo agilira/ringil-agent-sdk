@@ -98,6 +98,10 @@ type Project struct {
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
 	Archived bool      `json:"archived,omitempty"`
+	// Changed is when anything in it last changed (its timeline's latest
+	// event: a card, a note, a run, the project itself). List fills it;
+	// it is never kept.
+	Changed time.Time `json:"changed,omitzero"`
 }
 
 // Column is a column of the board.
@@ -324,7 +328,7 @@ func (s *Store) fresh(p Project) Project {
 	if len(p.Columns) == 0 {
 		p.Columns = DefaultColumns()
 	}
-	p.Created, p.Updated = s.now(), s.now()
+	p.Created, p.Updated, p.Changed = s.now(), s.now(), time.Time{}
 	return p
 }
 
@@ -409,7 +413,8 @@ func (s *Store) Get(id string) (Project, error) {
 	return p, nil
 }
 
-// List returns the projects, the latest changed first. One that cannot be
+// List returns the projects, the latest changed first (anything in them:
+// Changed). One that cannot be
 // read is an error: a list that left it out would hide it.
 func (s *Store) List() ([]Project, error) {
 	ids, err := s.ids()
@@ -422,10 +427,33 @@ func (s *Store) List() ([]Project, error) {
 		if err != nil {
 			return nil, err
 		}
+		if p.Changed, err = s.lastChange(p); err != nil {
+			return nil, err
+		}
 		out = append(out, p)
 	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Updated.After(out[j].Updated) })
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Changed.After(out[j].Changed) })
 	return out, nil
+}
+
+// lastChange is when p last changed: its timeline's latest event, or its
+// own update when the timeline holds none it can read.
+func (s *Store) lastChange(p Project) (time.Time, error) {
+	files, err := s.files(p.ID)
+	if err != nil {
+		return time.Time{}, errors.Wrap(err, ErrStore, "cannot read the timeline of "+p.ID)
+	}
+	last := p.Updated
+	err = s.backThrough(files, func(e Event) bool {
+		if e.At.After(last) {
+			last = e.At
+		}
+		return false
+	})
+	if err != nil {
+		return time.Time{}, errors.Wrap(err, ErrStore, "cannot read the timeline of "+p.ID)
+	}
+	return last, nil
 }
 
 // Update changes a project through change, which may edit its name,
@@ -443,7 +471,7 @@ func (s *Store) Update(id, actor string, change func(*Project) error) (Project, 
 		if err := change(&next); err != nil {
 			return err
 		}
-		next.ID, next.Created, next.Updated = p.ID, p.Created, s.now()
+		next.ID, next.Created, next.Updated, next.Changed = p.ID, p.Created, s.now(), time.Time{}
 		if err := s.validateUpdate(id, p, next); err != nil {
 			return err
 		}

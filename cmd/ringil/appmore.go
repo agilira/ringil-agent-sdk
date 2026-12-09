@@ -43,6 +43,7 @@ import (
 //	PUT    /v1/settings/remote_agents/{name}  {"url","headers"?,"allow_other_origin"?,"disabled"?}: read its card, then save
 //	DELETE /v1/settings/remote_agents/{name}  remove one
 //	PUT    /v1/settings/a2a                   {"expose"}: offer the main agent to other agents
+//	GET    /v1/icons?q=                       the project icons closest in meaning to q, in any language (appicons.go)
 //	POST   /v1/restart                        start serve again, for what only a start takes (GET /v1/settings says what)
 func (c *cli) mountMore(octx *orpheus.Context, srv *serve.Server) {
 	routes := map[string]http.HandlerFunc{
@@ -51,6 +52,7 @@ func (c *cli) mountMore(octx *orpheus.Context, srv *serve.Server) {
 		"GET /v1/settings/memory":                  c.getMemorySettings,
 		"PUT /v1/settings/memory":                  c.putMemorySettings,
 		"GET /v1/memories":                         c.listMemories(octx),
+		"GET /v1/icons":                            c.searchIcons(octx),
 		"POST /v1/memories":                        c.addMemory(octx),
 		"DELETE /v1/memories/{id}":                 c.forgetMemory(octx),
 		"GET /v1/settings/composio":                c.getComposio(octx),

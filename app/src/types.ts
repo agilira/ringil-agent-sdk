@@ -181,6 +181,9 @@ export interface Project {
   color?: string;
   columns: { name: string; auto?: boolean }[];
   cards?: Card[];
+  created: string;
+  // changed: when anything in it last changed (the list's order)
+  changed?: string;
 }
 export interface Card {
   id: string;

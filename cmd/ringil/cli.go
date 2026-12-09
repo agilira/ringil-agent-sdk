@@ -274,6 +274,8 @@ type cli struct {
 	// else Slack's; slackBridge is Slack's, for its people.
 	bridge      *atomic.Pointer[channel.Bridge]
 	slackBridge *atomic.Pointer[channel.Bridge]
+	// icons: the project icons' vectors, for their search (appicons.go)
+	icons iconIndex
 	// board holds the checks set with check_later (shared under serve);
 	// due, in the terminal, the checks come due waiting for the prompt.
 	board       *later.Board

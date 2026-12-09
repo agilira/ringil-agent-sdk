@@ -3,10 +3,17 @@ import { api, enc, message } from "./api";
 import type { Profile, Provider } from "./types";
 import { modelNamed } from "./AgentPicker";
 import { useI18n } from "./i18n";
-import { useOpened, useConfirm, AddButton, BackButton } from "./ui";
+import {
+  useOpened,
+  useConfirm,
+  AddButton,
+  BackButton,
+  CardInfo,
+  cardTip,
+} from "./ui";
 import { AgentForm } from "./AgentForm";
 import { agentTitle, agentID, newItem, type PathSetter } from "./state";
-import { BotIcon, InfoIcon, ProviderLogo } from "./icons";
+import { BotIcon, ProviderLogo } from "./icons";
 import { useErrorNote } from "./notify";
 // Agents lists the user's agents, the main one first; one opened is edited
 // in place (AgentForm). Which one is open is the
@@ -118,12 +125,7 @@ export function Agents({
             key={p.name}
             className="item-card agent"
             onClick={() => onPath([p.name])}
-            // Esc hides the tooltip until the pointer or the focus leaves
-            onKeyDown={(e) => {
-              if (e.key === "Escape") e.currentTarget.classList.add("tip-off");
-            }}
-            onBlur={(e) => e.currentTarget.classList.remove("tip-off")}
-            onMouseLeave={(e) => e.currentTarget.classList.remove("tip-off")}
+            {...cardTip}
             aria-describedby={p.description ? `agent-${p.name}` : undefined}
           >
             {startOf(p) ? (
@@ -144,14 +146,7 @@ export function Agents({
               )}
             </span>
             {p.description && (
-              // aria-hidden: out of the card's name (read once, as its
-              // description, through aria-describedby)
-              <span className="item-card-info" aria-hidden="true">
-                <InfoIcon />
-                <span role="tooltip" id={`agent-${p.name}`}>
-                  {p.description}
-                </span>
-              </span>
+              <CardInfo id={`agent-${p.name}`} text={p.description} />
             )}
           </button>
         ))}

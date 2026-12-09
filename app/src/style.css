@@ -2894,18 +2894,42 @@ form.stack,
 .project-head {
   gap: 10px;
 }
-/* the icon and the folder: buttons as every other (outlined) */
+/* the name in a grey field, the icon at its left and the folder at its
+   right, inside it; its focus the blue edge inside, as a filled field's */
+.project-name-field {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: var(--quiet-bg);
+}
+.project-name-field:has(> input:focus) {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
 .project-icon-picker {
   position: relative;
 }
-.project-icon-button {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+.project-icon-button,
+.project-folder-button {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
   padding: 0;
+  color: var(--nav-muted);
+  /* a ground between the field's and the hover's: they read as buttons */
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--quiet-bg), var(--menu-line));
 }
+.project-icon-button:hover:not(:disabled),
+.project-folder-button:hover:not(:disabled),
 .project-icon-button[aria-expanded="true"] {
-  background: var(--quiet-bg-hover);
+  border-radius: 6px;
+  background: var(--menu-line);
+  color: var(--text);
 }
 /* the picker: over the dialog, below its button */
 .project-picker {
@@ -2913,9 +2937,39 @@ form.stack,
   bottom: auto;
   left: 0;
   right: auto;
-  width: 324px;
+  width: 288px;
   gap: 8px;
   padding: 10px;
+}
+/* the search over the icons, first: a grey field, its focus the blue edge
+   inside, as a filled field's */
+.icon-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background: var(--quiet-bg);
+  color: var(--nav-muted);
+}
+.icon-search:has(input:focus) {
+  box-shadow: inset 0 0 0 1px var(--focus);
+}
+.icon-search input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  border: 0;
+  background: transparent;
+  font-size: 13px;
+  outline: none;
+  box-shadow: none;
+}
+.icon-none {
+  margin: 0;
+  padding: 6px 0;
+  font-size: 13px;
+  text-align: center;
 }
 .project-colors {
   padding: 8px 0;
@@ -2940,9 +2994,9 @@ form.stack,
   font-size: 14px;
 }
 .project-picker .project-swatch {
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
   justify-content: center;
   border-radius: 50%;
@@ -2962,27 +3016,20 @@ form.stack,
 .project-icons,
 .project-colors {
   display: grid;
-  grid-template-columns: repeat(9, 30px);
-  gap: 4px;
+  grid-template-columns: repeat(9, 28px);
+  gap: 2px;
 }
 .project-picker .project-icons button {
   justify-content: center;
-  width: 30px;
-  height: 30px;
-  min-height: 30px;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
   padding: 0;
   border: 0;
   border-radius: 8px;
 }
 .project-picker .project-icons button.chosen {
   background: var(--nav-selected);
-}
-.project-folder-button {
-  flex: none;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  padding: 0;
 }
 /* the folder chosen, under the name: its path fades at the left, so
    that its last folders stay read; edit and remove beside it */
@@ -3130,11 +3177,6 @@ textarea.filled-input {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-}
-.project-tile .tile-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
 }
 .search-dialog:not([open]) {
   display: none;
@@ -3420,30 +3462,85 @@ button.search-result:focus-visible {
 .diff .added {
   border-left: 3px solid var(--strong);
 }
-.project-tile {
-  position: relative;
-  display: block;
-  text-align: left;
-  width: 100%;
+/* a project's tile in its list: its icon's colour on a pastel of it, as
+   the artifacts' (icon on square at least 5:1 in both themes) */
+/* the icon takes the tile's shade, not its colour's plain one (that of
+   .pc-*, a menu's): :root to win over them in both themes */
+:root .project-kind .project-icon,
+:root[data-theme="dark"] .project-kind .project-icon {
+  color: inherit;
 }
-.project-tile:hover {
-  background: var(--hover);
+.project-kind.pc-default {
+  background: #e8e8e8;
+  color: #1f1f1f;
 }
-/* The tile's link: its title, stretched over the whole tile. */
-.tile-link {
-  all: unset;
-  cursor: pointer;
+.project-kind.pc-red {
+  background: #fee2e2;
+  color: #b91c1c;
 }
-.tile-link::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
+.project-kind.pc-orange {
+  background: #ffedd5;
+  color: #9a3412;
 }
-.tile-link:focus-visible::after {
-  outline: 3px solid var(--focus-halo);
-  outline-offset: 0;
-  box-shadow: inset 0 0 0 1px var(--focus);
+.project-kind.pc-amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+.project-kind.pc-green {
+  background: #dcfce7;
+  color: #166534;
+}
+.project-kind.pc-teal {
+  background: #ccfbf1;
+  color: #115e59;
+}
+.project-kind.pc-blue {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+.project-kind.pc-violet {
+  background: #ede9fe;
+  color: #6d28d9;
+}
+.project-kind.pc-pink {
+  background: #fce7f3;
+  color: #be185d;
+}
+:root[data-theme="dark"] .project-kind.pc-default {
+  background: #383838;
+  color: #f0f0f0;
+}
+:root[data-theme="dark"] .project-kind.pc-red {
+  background: #302626;
+  color: #f87171;
+}
+:root[data-theme="dark"] .project-kind.pc-orange {
+  background: #392d22;
+  color: #fb923c;
+}
+:root[data-theme="dark"] .project-kind.pc-amber {
+  background: #393220;
+  color: #fbbf24;
+}
+:root[data-theme="dark"] .project-kind.pc-green {
+  background: #24362b;
+  color: #4ade80;
+}
+:root[data-theme="dark"] .project-kind.pc-teal {
+  background: #213532;
+  color: #2dd4bf;
+}
+:root[data-theme="dark"] .project-kind.pc-blue {
+  background: #272f39;
+  color: #60a5fa;
+}
+:root[data-theme="dark"] .project-kind.pc-violet {
+  background: #2f2c39;
+  color: #a78bfa;
+}
+:root[data-theme="dark"] .project-kind.pc-pink {
+  background: #392931;
+  color: #f472b6;
 }
 .card > h3 > button {
   padding: 0;
@@ -3511,6 +3608,12 @@ select {
 }
 /* The description: an (i) with a tooltip where there is a mouse; on touch
    it is in the agent's page. Screen readers read it from the card. */
+/* at a card's right: how long ago, then its (i) */
+.item-card-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
 .item-card-info {
   display: none;
   color: var(--muted);

@@ -12,7 +12,8 @@ import {
   RotateCcwIcon,
   XIcon,
 } from "./icons";
-import { projectColors, projectIconNames } from "./projectIcons";
+import { projectColors } from "./projectIcons";
+import { IconSearch } from "./IconSearch";
 import {
   PlusMenu,
   CategoryIcon,
@@ -256,113 +257,98 @@ export function NewProjectDialog({
         }}
       >
         <div className="search-field project-head">
-          <div className="project-icon-picker" ref={pickerBox}>
-            <button
-              type="button"
-              className="outline-button project-icon-button"
-              aria-label={t("projectIcon")}
-              title={t("projectIcon")}
-              aria-haspopup="dialog"
-              aria-expanded={picking}
-              disabled={locked}
-              onClick={() => setPicking((p) => !p)}
-            >
-              <ProjectIcon name={icon} color={color} size={20} />
-            </button>
-            {picking && (
-              <div
-                className="picker-menu project-picker"
-                role="group"
+          {/* the name, the one field required, in a grey field with the
+              icon and the folder inside: it has the focus at the opening */}
+          <div className="project-name-field">
+            <div className="project-icon-picker" ref={pickerBox}>
+              <button
+                type="button"
+                className="icon-button project-icon-button"
                 aria-label={t("projectIcon")}
-                onKeyDown={(e) => {
-                  if (e.key !== "Escape") return;
-                  e.preventDefault(); // the picker's, not the dialog's
-                  e.stopPropagation();
-                  setPicking(false);
-                  pickerBox.current?.querySelector("button")?.focus();
-                }}
+                title={t("projectIcon")}
+                aria-haspopup="dialog"
+                aria-expanded={picking}
+                disabled={locked}
+                onClick={() => setPicking((p) => !p)}
               >
+                <ProjectIcon name={icon} color={color} size={20} />
+              </button>
+              {picking && (
                 <div
-                  className="project-icons"
-                  role="radiogroup"
+                  className="picker-menu project-picker"
+                  role="group"
                   aria-label={t("projectIcon")}
-                >
-                  {projectIconNames.map((n) => (
-                    <button
-                      type="button"
-                      key={n}
-                      role="radio"
-                      aria-checked={icon === n}
-                      aria-label={n}
-                      title={n}
-                      className={"quiet" + (icon === n ? " chosen" : "")}
-                      onClick={() => setIcon(n)}
-                    >
-                      <ProjectIcon name={n} size={18} />
-                    </button>
-                  ))}
-                </div>
-                <div
-                  className="project-colors"
-                  role="radiogroup"
-                  aria-label={t("projectColor")}
-                >
-                  {projectColors.map((c) => (
-                    <button
-                      type="button"
-                      key={c}
-                      role="radio"
-                      aria-checked={color === c}
-                      aria-label={t(("color_" + c) as Key)}
-                      title={t(("color_" + c) as Key)}
-                      className="project-swatch"
-                      onClick={() => setColor(c)}
-                    >
-                      <span className={"swatch-dot pc-" + c} />
-                    </button>
-                  ))}
-                </div>
-                <button
-                  type="button"
-                  className="project-reset"
-                  disabled={icon === "lightbulb" && color === "default"}
-                  onClick={() => {
-                    setIcon("lightbulb");
-                    setColor("default");
+                  onKeyDown={(e) => {
+                    if (e.key !== "Escape") return;
+                    e.preventDefault(); // the picker's, not the dialog's
+                    e.stopPropagation();
+                    setPicking(false);
+                    pickerBox.current?.querySelector("button")?.focus();
                   }}
                 >
-                  <RotateCcwIcon size={16} />
-                  {t("resetIcon")}
-                </button>
-              </div>
-            )}
+                  <IconSearch icon={icon} onPick={setIcon} />
+                  <div
+                    className="project-colors"
+                    role="radiogroup"
+                    aria-label={t("projectColor")}
+                  >
+                    {projectColors.map((c) => (
+                      <button
+                        type="button"
+                        key={c}
+                        role="radio"
+                        aria-checked={color === c}
+                        aria-label={t(("color_" + c) as Key)}
+                        title={t(("color_" + c) as Key)}
+                        className="project-swatch"
+                        onClick={() => setColor(c)}
+                      >
+                        <span className={"swatch-dot pc-" + c} />
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    className="project-reset"
+                    disabled={icon === "lightbulb" && color === "default"}
+                    onClick={() => {
+                      setIcon("lightbulb");
+                      setColor("default");
+                    }}
+                  >
+                    <RotateCcwIcon size={16} />
+                    {t("resetIcon")}
+                  </button>
+                </div>
+              )}
+            </div>
+            <input
+              ref={nameField}
+              required
+              maxLength={120}
+              value={name}
+              placeholder={t("nameExample")}
+              aria-label={t("projectName")}
+              disabled={locked}
+              onChange={(e) => setName(e.target.value)}
+            />
+            <button
+              type="button"
+              className="icon-button project-folder-button"
+              aria-label={t("projectFolder")}
+              title={folder ? folder.dir : t("projectFolderHint")}
+              disabled={locked}
+              onClick={() => {
+                if (canPick) void pick("folder");
+                else {
+                  setPath((p) => p ?? "");
+                  requestAnimationFrame(() => pathField.current?.focus());
+                }
+              }}
+            >
+              {folder ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
+            </button>
           </div>
-          <input
-            ref={nameField}
-            required
-            maxLength={120}
-            value={name}
-            placeholder={t("projectName")}
-            aria-label={t("projectName")}
-            disabled={locked}
-            onChange={(e) => setName(e.target.value)}
-          />
-          <button
-            type="button"
-            className="outline-button project-folder-button"
-            aria-label={t("projectFolder")}
-            title={folder ? folder.dir : t("projectFolderHint")}
-            disabled={locked}
-            onClick={() => {
-              if (canPick) void pick("folder");
-              else {
-                setPath((p) => p ?? "");
-                requestAnimationFrame(() => pathField.current?.focus());
-              }
-            }}
-          >
-            {folder ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
-          </button>
           <button
             type="button"
             className="quiet search-close"
