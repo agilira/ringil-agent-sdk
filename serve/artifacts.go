@@ -238,14 +238,7 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	if del != nil && artifact.StateOf(a) != artifact.Missing {
 		if err := del(a.Path); err != nil {
-			code := ErrInput
-			switch {
-			case errors.HasCode(err, trash.ErrNoTrash) && s.cfg.Erase != nil:
-				code = ErrNoTrash
-			case errors.HasCode(err, trash.ErrCancelled):
-				code = ErrCancelled
-			}
-			failure(w, http.StatusConflict, fail(code, err.Error()))
+			failure(w, http.StatusConflict, fail(s.deleteCode(err), err.Error()))
 			return
 		}
 	}
@@ -254,6 +247,19 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteCode is the code of a file's delete that failed: no trash (the
+// app asks to delete it for good, when it can), cancelled by the person,
+// else a plain failure.
+func (s *Server) deleteCode(err error) errors.ErrorCode {
+	switch {
+	case errors.HasCode(err, trash.ErrNoTrash) && s.cfg.Erase != nil:
+		return ErrNoTrash
+	case errors.HasCode(err, trash.ErrCancelled):
+		return ErrCancelled
+	}
+	return ErrInput
 }
 
 // renameArtifact gives the artifact a new title; its file keeps its name.

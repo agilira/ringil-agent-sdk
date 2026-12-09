@@ -421,36 +421,16 @@ func (c *cli) removeProjectFolder(s *project.Store, p project.Project, forever b
 	if err != nil {
 		return nil // nothing sure to remove: the folder stays
 	}
-	var keep []string
-	for _, f := range []func() (string, error){c.home, c.documents, c.cwd, c.configDir, c.dataDir} {
-		if f != nil {
-			if k, err := f(); err == nil && k != "" {
-				keep = append(keep, k)
-			}
-		}
-	}
-	all, err := s.List()
-	if err != nil {
+	shared, err := sharedFolder(s, p.ID, dir)
+	if err != nil || shared || c.holdsMore(dir) {
 		return err
 	}
-	for _, o := range all {
-		if o.ID == p.ID {
-			continue
-		}
-		for _, f := range append([]string{o.Folder}, o.Links...) {
-			if f != "" && (within(f, dir) || within(dir, f)) {
-				return nil
-			}
-		}
-	}
-	for _, k := range keep {
-		if within(dir, k) {
-			return nil
-		}
-	}
-	if filepath.Dir(dir) == dir || c.notOwn(dir, "") != nil {
-		return nil // a disk's root, or ringil's own
-	}
+	return c.deleteFolder(dir, forever)
+}
+
+// deleteFolder takes dir to the trash, or deletes it for good (forever,
+// or in a container).
+func (c *cli) deleteFolder(dir string, forever bool) error {
 	remove := c.trash
 	if forever || c.inContainer() {
 		remove = os.RemoveAll
@@ -462,6 +442,44 @@ func (c *cli) removeProjectFolder(s *project.Store, p project.Project, forever b
 		return errors.Wrap(err, project.ErrInput, "cannot delete the project's folder "+dir)
 	}
 	return nil
+}
+
+// sharedFolder says whether another project than id works in or links a
+// folder around dir or inside it.
+func sharedFolder(s *project.Store, id, dir string) (bool, error) {
+	all, err := s.List()
+	if err != nil {
+		return false, err
+	}
+	for _, o := range all {
+		if o.ID == id {
+			continue
+		}
+		for _, f := range append([]string{o.Folder}, o.Links...) {
+			if f != "" && (within(f, dir) || within(dir, f)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
+}
+
+// holdsMore says whether dir is a disk's root, ringil's own, or holds
+// the person's home or Documents, the working folder, or ringil's
+// configuration or data.
+func (c *cli) holdsMore(dir string) bool {
+	if filepath.Dir(dir) == dir || c.notOwn(dir, "") != nil {
+		return true
+	}
+	for _, f := range []func() (string, error){c.home, c.documents, c.cwd, c.configDir, c.dataDir} {
+		if f == nil {
+			continue
+		}
+		if k, err := f(); err == nil && k != "" && within(dir, k) {
+			return true
+		}
+	}
+	return false
 }
 
 // within says whether path is dir or inside it, by their real paths (a
