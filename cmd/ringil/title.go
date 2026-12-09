@@ -41,13 +41,8 @@ func (c *cli) titler(ctx *orpheus.Context) func(context.Context, serve.TitleAsk)
 				return "", nil
 			}
 		}
-		if p := c.serviceModel(ctx); p != nil {
-			if title, err := c.writeTitle(rctx, p, ask); err == nil && strings.TrimSpace(title) != "" {
-				return title, nil
-			}
-			if rctx.Err() != nil {
-				return "", rctx.Err()
-			}
+		if title, done, err := c.serviceTitle(ctx, rctx, ask); done {
+			return title, err
 		}
 		p, err := c.titleModel(ctx, ask)
 		if err != nil {
@@ -56,6 +51,23 @@ func (c *cli) titler(ctx *orpheus.Context) func(context.Context, serve.TitleAsk)
 		}
 		return c.writeTitle(rctx, p, ask)
 	}
+}
+
+// serviceTitle is the service model's title; done false when the chat's
+// model is to try (none, or it failed), true too when the ask was
+// called off, a second call then wasted.
+func (c *cli) serviceTitle(ctx *orpheus.Context, rctx context.Context, ask serve.TitleAsk) (string, bool, error) {
+	p := c.serviceModel(ctx)
+	if p == nil {
+		return "", false, nil
+	}
+	if title, err := c.writeTitle(rctx, p, ask); err == nil && strings.TrimSpace(title) != "" {
+		return title, true, nil
+	}
+	if err := rctx.Err(); err != nil {
+		return "", true, err
+	}
+	return "", false, nil
 }
 
 // writeTitle asks p for the title: a few words, with room for a model
