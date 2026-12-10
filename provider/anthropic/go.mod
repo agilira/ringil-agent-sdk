@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/agilira/go-errors v1.1.3
 	github.com/agilira/ringil-agent-sdk v0.0.0
-	github.com/anthropics/anthropic-sdk-go/v2 v2.13.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.18.0
 )
 
 require (
