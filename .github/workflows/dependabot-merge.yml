@@ -1,0 +1,40 @@
+# Merges a Dependabot pull request once CI is green on it, then runs the
+# full CI (the three systems) on main: a merge made with GITHUB_TOKEN
+# starts no workflow by itself. Nothing of the pull request is checked
+# out or run here: it only reads CI's result and asks GitHub to merge.
+# No concurrency group: a group keeps one run waiting and cancels the
+# others, and several pull requests go green at once on Mondays; the
+# merge is atomic and --match-head-commit guards a rebase (audit 10/12).
+name: Dependabot merge
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      SHA: ${{ github.event.workflow_run.head_sha }}
+    steps:
+    - name: Merge
+      run: |
+        pr=$(gh pr list --head "$BRANCH" --state open --json number,author,headRefOid \
+          --jq '.[] | select(.author.login == "app/dependabot" or .author.login == "dependabot[bot]") | select(.headRefOid == env.SHA) | .number')
+        if [ -z "$pr" ]; then echo "no open Dependabot pull request at $SHA: nothing to do"; exit 0; fi
+        gh pr merge "$pr" --merge --match-head-commit "$SHA"
+    - name: Full CI on main
+      run: gh workflow run ci.yml --ref main

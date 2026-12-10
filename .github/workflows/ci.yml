@@ -18,6 +18,8 @@ jobs:
   # Which systems to test. All three by default; a commit message with
   # [ci windows], [ci linux] or [ci macos] (combinable) tests only those,
   # for a fix of one system: macOS minutes cost ten times Linux ones.
+  # Dependabot's pull requests: Linux only; dependabot-merge.yml runs the
+  # three on main once one is merged (10/12).
   plan:
     runs-on: ubuntu-latest
     outputs:
@@ -27,8 +29,10 @@ jobs:
       env:
         MESSAGE: ${{ github.event.head_commit.message }}
         CHOSEN: ${{ github.event.inputs.os }}
+        AUTHOR: ${{ github.event.pull_request.user.login }}
       run: |
         want="$CHOSEN"
+        if [ -z "$want" ] && [ "$AUTHOR" = "dependabot[bot]" ]; then want=linux; fi
         if [ -z "$want" ]; then
           for os in linux windows macos; do
             case "$MESSAGE" in *"[ci $os]"*) want="$want $os";; esac

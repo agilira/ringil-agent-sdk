@@ -8,6 +8,8 @@
 # direct in the root, indirect in the others: bumped in the root only,
 # the others were left untidy).
 # CI checks that this list holds every go.mod (Modules listed and tidy).
+# Weekly, Linux only on its pull requests, merged by dependabot-merge.yml
+# when green; the three systems run on main after (10/12).
 
 version: 2
 updates:
@@ -27,7 +29,8 @@ updates:
     allow:
       - dependency-type: "all"
     schedule:
-      interval: "daily"
+      interval: "weekly"
+      day: "monday"
       time: "09:00"
       timezone: "Europe/Rome"
     groups:
