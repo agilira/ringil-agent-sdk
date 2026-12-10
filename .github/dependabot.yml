@@ -1,31 +1,34 @@
-# AGILira Standard Dependabot Configuration
-# Copy this file to .github/dependabot.yml in your project root
+# Dependabot for the Go modules of this repository.
+#
+# Every module is listed: the sub-modules and cmd/ringil take the root
+# through a replace, so a bump in one go.mod alone leaves the others
+# behind (go mod tidy fails in CI). group-by: dependency-name makes one
+# pull request per dependency, changing every go.mod that has it.
+# CI checks that this list holds every go.mod (Modules listed and tidy).
 
 version: 2
 updates:
-  # Enable version updates for Go modules
   - package-ecosystem: "gomod"
-    # Look for go.mod in the root directory
-    directory: "/"
-    # Check for updates daily
+    directories:
+      - "/"
+      - "/a2a"
+      - "/channel/slack"
+      - "/cmd/ringil"
+      - "/gitrepo"
+      - "/mcp"
+      - "/memory/sqlite"
+      - "/otel"
+      - "/provider/anthropic"
+      - "/secrets/keyring"
+      - "/secrets/store"
     schedule:
       interval: "daily"
       time: "09:00"
       timezone: "Europe/Rome"
-    # Group updates to reduce PR noise
     groups:
-      agilira:
-        patterns:
-          - "github.com/agilira/*"
-      golang:
-        patterns:
-          - "golang.org/x/*"
-      testing:
-        patterns:
-          - "github.com/stretchr/testify"
-          - "github.com/go-test/*"
-    # Auto-merge minor and patch updates for trusted dependencies
-    open-pull-requests-limit: 5
+      go-modules:
+        group-by: dependency-name
+    open-pull-requests-limit: 10
     reviewers:
       - "agilira"
     assignees:

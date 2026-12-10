@@ -135,6 +135,17 @@ jobs:
         go install github.com/fzipp/gocyclo/cmd/gocyclo@latest
     - name: Format
       run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+    - name: Modules listed and tidy
+      # every go.mod is in .github/dependabot.yml (a bump reaches all of
+      # them in one pull request) and is tidy
+      run: |
+        fail=0
+        for mod in $(find . -name go.mod -not -path '*/node_modules/*'); do
+          dir=$(dirname "$mod"); dir=${dir#.}; dir=${dir:-/}
+          grep -Fqx "      - \"$dir\"" .github/dependabot.yml || { echo "::error::$dir is not in .github/dependabot.yml"; fail=1; }
+          (cd "$(dirname "$mod")" && go mod tidy -diff) || { echo "::error::$dir is not tidy"; fail=1; }
+        done
+        exit $fail
     - name: Checks
       run: make lint security
     - name: Checks (CLI)
