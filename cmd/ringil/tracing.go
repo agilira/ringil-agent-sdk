@@ -203,9 +203,6 @@ func (c *cli) observers(ctx context.Context) []agent.Observer {
 	if l := c.ledger(); l != nil { // the month's spend, workers' calls too
 		out = append(out, l.Observe)
 	}
-	if o := c.projectObserver(); o != nil {
-		out = append(out, o)
-	}
 	tp, err := c.tracer(ctx)
 	switch {
 	case err != nil && c.traceWarned.CompareAndSwap(false, true):

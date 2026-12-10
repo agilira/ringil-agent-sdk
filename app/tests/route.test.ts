@@ -12,7 +12,7 @@ describe("routes", () => {
       { screen: "settings", tab: "keys", sub: ["~new"] },
       { screen: "agents", sub: ["assistente-vendite"] },
       { screen: "agents", sub: ["~new"] },
-      { screen: "projects", sub: ["p-1", "timeline"] },
+      { screen: "projects", sub: ["p-1", "context"] },
       { screen: "workflows", sub: ["~run", "r/1 %"] },
       ...screens.map((screen) => ({ screen })),
     ];

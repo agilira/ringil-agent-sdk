@@ -17,14 +17,8 @@ describe("breadcrumb", () => {
       "[workflows]→list › [run] r1",
     );
   });
-  it("in a project, its tab and its note", () => {
+  it("in a project, the project", () => {
     expect(text("projects", ["p1"])).toBe("[projects]→list › projects:p1");
-    expect(text("projects", ["p1", "timeline"])).toBe(
-      "[projects]→list › projects:p1→p1 › [timeline]",
-    );
-    expect(text("projects", ["p1", "notes", "dir", "a.md"])).toBe(
-      "[projects]→list › projects:p1→p1 › [notes]→p1/notes › dir/a.md",
-    );
   });
   it("in artifacts, the artifact", () => {
     expect(text("artifacts", ["a1"])).toBe("[artifacts]→list › artifacts:a1");

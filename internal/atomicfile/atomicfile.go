@@ -19,13 +19,28 @@ import (
 
 // Write replaces name in root with data, mode 0600.
 func Write(root *os.Root, name string, data []byte) error {
+	return write(root, name, data, 0o600, false)
+}
+
+// WriteMode replaces name in root with data, mode perm: a person's file
+// rewritten keeps the mode it had (a card's, 0644 in a shared folder).
+// The mode is set past the umask where the file system takes one: a
+// drive that refuses it (FAT, a share) keeps its own.
+func WriteMode(root *os.Root, name string, data []byte, perm os.FileMode) error {
+	return write(root, name, data, perm, true)
+}
+
+func write(root *os.Root, name string, data []byte, perm os.FileMode, chmod bool) error {
 	// Beside the file, in its own directory: a rename stays within one
 	// directory, and the temporary name is hidden.
 	// filepath, not path: a name joined with filepath has \ on Windows.
 	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"-"+strings.ToLower(rand.Text()[:12])+".tmp")
-	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|lockfile.NoFollow, 0o600)
+	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|lockfile.NoFollow, perm)
 	if err != nil {
 		return err
+	}
+	if chmod {
+		_ = f.Chmod(perm) // the umask's bits back; best effort, as said
 	}
 	if err := fill(f, data); err != nil {
 		return discard(err, root, tmp)

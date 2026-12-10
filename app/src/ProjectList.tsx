@@ -223,7 +223,7 @@ export function useDeleteProject() {
     }
   }
   // takeOff removes the project only: its files stay where they are, its
-  // board, timeline and notes go (asked, not as a danger: audit 10/12)
+  // wiki and cards with them (asked, not as a danger: audit 10/12)
   async function takeOff(id: string) {
     if (!(await ask(t("removeProjectConfirm"), t("removeProject"), true)))
       return false;

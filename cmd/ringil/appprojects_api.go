@@ -8,7 +8,6 @@ package main
 import (
 	"net/http"
 	"os"
-	"strconv"
 
 	"github.com/agilira/go-errors"
 
@@ -19,25 +18,16 @@ import (
 
 func (c *cli) mountProjects(srv *serve.Server) {
 	routes := map[string]http.HandlerFunc{
-		"GET /v1/projects":                         c.listProjects,
-		"POST /v1/projects":                        c.createProject,
-		"POST /v1/projects/pick":                   c.pickProjectFolder,
-		"POST /v1/projects/folder":                 c.checkProjectFolder,
-		"PUT /v1/projects/{id}/files/{path...}":    c.putProjectFile,
-		"GET /v1/projects/{id}":                    c.getProject,
-		"PATCH /v1/projects/{id}":                  c.patchProject,
-		"DELETE /v1/projects/{id}":                 c.deleteProject,
-		"GET /v1/projects/{id}/removal":            c.projectRemoval,
-		"POST /v1/projects/{id}/wiki":              c.retryWiki,
-		"POST /v1/projects/{id}/cards":             c.addCard,
-		"PATCH /v1/projects/{id}/cards/{card}":     c.changeCard,
-		"DELETE /v1/projects/{id}/cards/{card}":    c.removeCard,
-		"GET /v1/projects/{id}/timeline":           c.getTimeline,
-		"POST /v1/projects/{id}/timeline":          c.postTimeline,
-		"GET /v1/projects/{id}/notes":              c.listNotes,
-		"GET /v1/projects/{id}/notes/{path...}":    c.getNote,
-		"PUT /v1/projects/{id}/notes/{path...}":    c.putNote,
-		"DELETE /v1/projects/{id}/notes/{path...}": c.deleteNote,
+		"GET /v1/projects":                      c.listProjects,
+		"POST /v1/projects":                     c.createProject,
+		"POST /v1/projects/pick":                c.pickProjectFolder,
+		"POST /v1/projects/folder":              c.checkProjectFolder,
+		"PUT /v1/projects/{id}/files/{path...}": c.putProjectFile,
+		"GET /v1/projects/{id}":                 c.getProject,
+		"PATCH /v1/projects/{id}":               c.patchProject,
+		"DELETE /v1/projects/{id}":              c.deleteProject,
+		"GET /v1/projects/{id}/removal":         c.projectRemoval,
+		"POST /v1/projects/{id}/wiki":           c.retryWiki,
 	}
 	for pattern, h := range routes {
 		srv.Mount(pattern, h)
@@ -88,15 +78,14 @@ func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 }
 
 type projectIn struct {
-	Name     *string           `json:"name,omitempty"`
-	Brief    *string           `json:"brief,omitempty"`
-	Columns  *[]project.Column `json:"columns,omitempty"`
-	Folder   *string           `json:"folder,omitempty"`
-	Links    *[]string         `json:"links,omitempty"`
-	Sources  *[]string         `json:"sources,omitempty"`
-	Icon     *string           `json:"icon,omitempty"`
-	Color    *string           `json:"color,omitempty"`
-	Archived *bool             `json:"archived,omitempty"`
+	Name     *string   `json:"name,omitempty"`
+	Brief    *string   `json:"brief,omitempty"`
+	Folder   *string   `json:"folder,omitempty"`
+	Links    *[]string `json:"links,omitempty"`
+	Sources  *[]string `json:"sources,omitempty"`
+	Icon     *string   `json:"icon,omitempty"`
+	Color    *string   `json:"color,omitempty"`
+	Archived *bool     `json:"archived,omitempty"`
 	// Git, at creation: make the folder chosen a git repository when it
 	// is not one (the folder Ringil makes always is).
 	Git bool `json:"git,omitempty"`
@@ -119,9 +108,6 @@ func (in projectIn) apply(p *project.Project) {
 	}
 	if in.Brief != nil {
 		p.Brief = *in.Brief
-	}
-	if in.Columns != nil {
-		p.Columns = *in.Columns
 	}
 	if in.Folder != nil {
 		p.Folder = *in.Folder
@@ -168,7 +154,7 @@ func (c *cli) createProject(w http.ResponseWriter, r *http.Request) {
 func (c *cli) storeProject(w http.ResponseWriter, p project.Project, git func(folder string) bool) bool {
 	kept := false
 	c.withProjects(w, func(s *project.Store) {
-		created, err := s.Create(p, "user")
+		created, err := s.Create(p)
 		if err != nil {
 			projectFail(w, err)
 			return
@@ -197,7 +183,7 @@ func (c *cli) makeProjectFolder(p *project.Project) (string, error) {
 		}
 		return p.Folder, nil
 	}
-	if err := (project.Project{ID: "p", Name: p.Name, Columns: project.DefaultColumns(), Brief: p.Brief, Icon: p.Icon, Color: p.Color, Links: p.Links, Sources: p.Sources}).Check(); err != nil {
+	if err := (project.Project{ID: "p", Name: p.Name, Brief: p.Brief, Icon: p.Icon, Color: p.Color, Links: p.Links, Sources: p.Sources}).Check(); err != nil {
 		return "", err // refused before a folder is made for it
 	}
 	dir, err := c.newProjectFolder(p.Name)
@@ -224,11 +210,9 @@ func (c *cli) getProject(w http.ResponseWriter, r *http.Request) {
 			projectFail(w, err)
 			return
 		}
-		cards, err := s.Cards(id)
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
+		// a folder not there (renamed, a drive away) shows no cards: the
+		// page still opens, to give the project its folder again
+		cards, _ := project.Cards(p.Folder)
 		writeJSON(w, http.StatusOK, ProjectOut{Project: p, Cards: append([]project.Card{}, cards...), Wiki: c.wikiState(p)})
 	})
 }
@@ -243,7 +227,7 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.withProjects(w, func(s *project.Store) {
-		p, err := s.Update(r.PathValue("id"), "user", func(p *project.Project) error { in.apply(p); return nil })
+		p, err := s.Update(r.PathValue("id"), func(p *project.Project) error { in.apply(p); return nil })
 		if err != nil {
 			projectFail(w, err)
 			return
@@ -290,192 +274,4 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 func keepFolder(r *http.Request) bool {
 	k := r.URL.Query().Get("keep")
 	return k != "" && k != "false"
-}
-
-type cardIn struct {
-	Title  *string `json:"title,omitempty"`
-	Text   *string `json:"text,omitempty"`
-	Column *string `json:"column,omitempty"`
-	Index  *int    `json:"index,omitempty"`
-	Agent  *string `json:"agent,omitempty"`
-	Person *string `json:"person,omitempty"`
-}
-
-// checkAgent: a card's agent is one serve runs, or none.
-func (c *cli) checkAgent(w http.ResponseWriter, name *string) bool {
-	if name == nil || *name == "" || *name == "default" {
-		return true
-	}
-	p, ok := c.conf().Profiles[*name]
-	switch {
-	case !ok:
-		fail(w, http.StatusBadRequest, "PROJECT", "no agent "+*name)
-		return false
-	case p.Tools != nil:
-		fail(w, http.StatusBadRequest, "PROJECT", "agent "+*name+" is for the chats' members or the public: it cannot work on projects")
-		return false
-	}
-	return true
-}
-
-func (c *cli) addCard(w http.ResponseWriter, r *http.Request) {
-	var in cardIn
-	if !decodeJSONLimit(w, r, &in, 128<<10) || !c.checkAgent(w, in.Agent) {
-		return
-	}
-	id := r.PathValue("id")
-	card := project.Card{Title: deref(in.Title), Text: deref(in.Text), Column: deref(in.Column), Agent: deref(in.Agent), Person: deref(in.Person)}
-	c.withProjects(w, func(s *project.Store) {
-		made, ev, err := s.AddCard(id, "user", card)
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		c.handedOn(s, id, ev)
-		writeJSON(w, http.StatusCreated, made)
-	})
-}
-
-func (c *cli) changeCard(w http.ResponseWriter, r *http.Request) {
-	var in cardIn
-	if !decodeJSONLimit(w, r, &in, 128<<10) || !c.checkAgent(w, in.Agent) {
-		return
-	}
-	id := r.PathValue("id")
-	ch := project.Change{Title: in.Title, Text: in.Text, Column: in.Column, Index: in.Index, Agent: in.Agent, Person: in.Person}
-	c.withProjects(w, func(s *project.Store) {
-		card, evs, err := s.ChangeCard(id, r.PathValue("card"), "user", ch)
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		for _, ev := range evs {
-			c.handedOn(s, id, ev)
-		}
-		writeJSON(w, http.StatusOK, card)
-	})
-}
-
-// handedOn starts the run of a card the user handed to an agent.
-func (c *cli) handedOn(s *project.Store, id string, ev project.Event) {
-	if p, err := s.Get(id); err == nil {
-		c.handOff(p, ev)
-	}
-}
-
-func (c *cli) removeCard(w http.ResponseWriter, r *http.Request) {
-	c.withProjects(w, func(s *project.Store) {
-		if err := s.RemoveCard(r.PathValue("id"), r.PathValue("card"), "user"); err != nil {
-			projectFail(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-}
-
-// TimelineOut is a page of the timeline and the last Seq there is.
-type TimelineOut struct {
-	Events []project.Event `json:"events"`
-	Last   int64           `json:"last"`
-}
-
-func (c *cli) getTimeline(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	from, err1 := strconv.ParseInt(or(q.Get("from"), "0"), 10, 64)
-	limit, err2 := strconv.Atoi(or(q.Get("limit"), "100"))
-	if err1 != nil || err2 != nil || from < 0 || limit < 1 || limit > 1000 {
-		fail(w, http.StatusBadRequest, "PROJECT", "from is an event's number (0: the latest), limit 1 to 1000")
-		return
-	}
-	c.withProjects(w, func(s *project.Store) {
-		evs, last, err := s.Timeline(r.PathValue("id"), from, limit)
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, TimelineOut{Events: evs, Last: last})
-	})
-}
-
-type timelineIn struct {
-	Kind string `json:"kind"`
-	Text string `json:"text"`
-	Card string `json:"card,omitempty"`
-}
-
-func (c *cli) postTimeline(w http.ResponseWriter, r *http.Request) {
-	var in timelineIn
-	if !decodeJSON(w, r, &in) {
-		return
-	}
-	kind := map[string]project.EventKind{"comment": project.Comment, "decision": project.Decision}[in.Kind]
-	if kind == "" {
-		fail(w, http.StatusBadRequest, "PROJECT", "kind is comment or decision")
-		return
-	}
-	c.withProjects(w, func(s *project.Store) {
-		ev, err := s.Log(r.PathValue("id"), project.Event{Actor: "user", Kind: kind, Text: in.Text, Card: in.Card})
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		writeJSON(w, http.StatusCreated, ev)
-	})
-}
-
-func (c *cli) listNotes(w http.ResponseWriter, r *http.Request) {
-	c.withProjects(w, func(s *project.Store) {
-		list, err := s.Notes(r.PathValue("id"))
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, nonNil(list))
-	})
-}
-
-func (c *cli) getNote(w http.ResponseWriter, r *http.Request) {
-	c.withProjects(w, func(s *project.Store) {
-		text, err := s.Note(r.PathValue("id"), r.PathValue("path"))
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, map[string]string{"text": text})
-	})
-}
-
-type noteIn struct {
-	Text string `json:"text"`
-}
-
-func (c *cli) putNote(w http.ResponseWriter, r *http.Request) {
-	var in noteIn
-	if !decodeJSONLimit(w, r, &in, 2<<20) {
-		return
-	}
-	c.withProjects(w, func(s *project.Store) {
-		if err := s.WriteNote(r.PathValue("id"), r.PathValue("path"), in.Text, "user"); err != nil {
-			projectFail(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-}
-
-func (c *cli) deleteNote(w http.ResponseWriter, r *http.Request) {
-	c.withProjects(w, func(s *project.Store) {
-		if err := s.RemoveNote(r.PathValue("id"), r.PathValue("path"), "user"); err != nil {
-			projectFail(w, err)
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
-	})
-}
-
-func deref(s *string) string {
-	if s == nil {
-		return ""
-	}
-	return *s
 }

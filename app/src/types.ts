@@ -183,7 +183,7 @@ export interface Project {
   sources?: string[];
   icon?: string;
   color?: string;
-  columns: { name: string; auto?: boolean }[];
+  // cards: the work, a file each in its folder, by status
   cards?: Card[];
   created: string;
   // changed: when anything in it last changed (the list's order)
@@ -191,24 +191,13 @@ export interface Project {
   // wiki: its wiki being written in the background, or not written
   wiki?: "writing" | "failed";
 }
+// Card is a piece of work of a project: .ringil/cards/<slug>.md.
 export interface Card {
-  id: string;
+  slug: string;
   title: string;
-  text?: string;
-  column: string;
-  agent?: string;
-  person?: string;
-  conversations?: string[];
-}
-export interface Timeline {
-  seq: number;
-  at: string;
-  actor: string;
-  kind: string;
-  text?: string;
-  card?: string;
-  conversation?: string;
-  run?: string;
+  status: "todo" | "doing" | "done";
+  created?: string;
+  changed: string;
 }
 // Capability is one thing a model can do, as the server names it.
 export type Capability =

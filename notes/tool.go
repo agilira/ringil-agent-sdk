@@ -38,7 +38,7 @@ type input struct {
 // Tool returns the notes tool.
 func (n *Notes) Tool() agent.Tool {
 	desc := "Your notebooks of Markdown files: " + n.describeScopes() + ". " +
-		"Keep working notes there: progress, findings, decisions, open questions, next steps; keep each scope's INDEX.md short and current, it is shown to you every turn. " +
+		"Keep working notes there: progress, findings, decisions, open questions, next steps; keep each scope's index short and current, it is shown to you every turn. " +
 		"Never store credentials. Commands: view (a directory lists its files, a file shows numbered lines), create, str_replace, insert, delete, rename. " +
 		"To save or write a note, call this tool with command create, the path and file_text; to add to a file, str_replace or insert."
 	return agent.NewTool(DefaultName, desc, n.run)
@@ -238,11 +238,11 @@ func create(root *os.Root, s Scope, rel, text string) (string, error) {
 		return "", agent.ToolError(ErrInput, "This scope has too many files; merge or delete some.")
 	}
 	if dir := path.Dir(rel); dir != "." {
-		if err := root.MkdirAll(dir, 0o700); err != nil {
+		if err := root.MkdirAll(dir, s.dirMode()); err != nil {
 			return "", errors.Wrap(err, ErrIO, "cannot create the folder")
 		}
 	}
-	if err := atomicfile.Write(root, rel, []byte(text)); err != nil {
+	if err := s.write(root, rel, []byte(text)); err != nil {
 		return "", errors.Wrap(err, ErrIO, "cannot write the note")
 	}
 	return "Saved /" + s.Name + "/" + rel + ".", nil
@@ -263,7 +263,7 @@ func edit(root *os.Root, s Scope, rel string, fn func(string) (string, error)) (
 	if err := checkText(next); err != nil {
 		return "", err
 	}
-	if err := atomicfile.Write(root, rel, []byte(next)); err != nil {
+	if err := s.write(root, rel, []byte(next)); err != nil {
 		return "", errors.Wrap(err, ErrIO, "cannot write the note")
 	}
 	return "Updated /" + s.Name + "/" + rel + ".", nil
@@ -317,7 +317,7 @@ func rename(root *os.Root, s Scope, rel, newPath string, n *Notes) (string, erro
 		return "", err
 	}
 	if dir := path.Dir(rel2); dir != "." {
-		if err := root.MkdirAll(dir, 0o700); err != nil {
+		if err := root.MkdirAll(dir, s.dirMode()); err != nil {
 			return "", errors.Wrap(err, ErrIO, "cannot create the folder")
 		}
 	}

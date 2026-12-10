@@ -25,6 +25,8 @@ import (
 const (
 	WikiDir  = ".ringil/wiki"
 	CardsDir = ".ringil/cards"
+	// WikiIndex is the wiki's index, in WikiDir: shown to every session.
+	WikiIndex = "index.md"
 	// AgentsFile is the project's instructions, at the top of its folder:
 	// every agent reads it as a rule.
 	AgentsFile = "AGENTS.md"
@@ -153,8 +155,28 @@ func splitFiles(answer string) []DraftFile {
 
 // HasWiki says whether folder has a wiki: its index is there.
 func HasWiki(folder string) bool {
-	info, err := os.Stat(filepath.Join(folder, filepath.FromSlash(WikiDir), "index.md"))
+	info, err := os.Stat(filepath.Join(folder, filepath.FromSlash(WikiDir), WikiIndex))
 	return err == nil && info.Mode().IsRegular()
+}
+
+// WikiFolder is folder's wiki directory, made when missing: a directory
+// of the folder, neither it nor .ringil a link (a repository's .ringil
+// leading elsewhere would take the notes written there with it).
+func WikiFolder(folder string) (string, error) {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return "", errors.Wrap(err, ErrStore, "cannot open the project's folder")
+	}
+	defer func() { _ = root.Close() }()
+	for _, dir := range []string{path.Dir(WikiDir), WikiDir} { // nothing made through a link
+		if err := root.Mkdir(dir, 0o755); err != nil && !stderrors.Is(err, fs.ErrExist) {
+			return "", errors.Wrap(err, ErrStore, "cannot make "+dir)
+		}
+		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
+			return "", errors.New(ErrStore, dir+" of the project's folder is not a directory")
+		}
+	}
+	return filepath.Join(folder, filepath.FromSlash(WikiDir)), nil
 }
 
 // WriteDraft writes d in folder, never over a file there: AGENTS.md when
@@ -206,12 +228,12 @@ func (w *draftWriter) pages(name string, pages []DraftFile, now time.Time) {
 		w.put(WikiDir+"/"+p.Name+".md", p.Text)
 	}
 	if !hasLog {
-		w.put(WikiDir+"/log.md", "# Log\n\n- "+now.Format(time.DateOnly)+": "+line(name)+"\n")
+		w.put(WikiDir+"/log.md", "# Log\n\n- "+now.Format(time.DateOnly)+": "+flat(name)+"\n")
 	}
 	if index == nil {
 		index = &DraftFile{Name: "index", Text: indexFile(name, titles)}
 	}
-	w.put(WikiDir+"/index.md", index.Text)
+	w.put(WikiDir+"/"+WikiIndex, index.Text)
 }
 
 // put writes text at rel, made new: a file there is left as it is. After
@@ -264,7 +286,7 @@ func hasFile(folder, name string) bool {
 func titleOf(f DraftFile) string {
 	for l := range strings.SplitSeq(f.Text, "\n") {
 		if t, ok := strings.CutPrefix(strings.TrimSpace(l), "# "); ok && strings.TrimSpace(t) != "" {
-			return line(strings.TrimSpace(t))
+			return flat(t)
 		}
 	}
 	return f.Name
@@ -274,7 +296,7 @@ func titleOf(f DraftFile) string {
 func indexFile(name string, pages []DraftFile) string {
 	var b strings.Builder
 	b.WriteString("# ")
-	b.WriteString(line(name))
+	b.WriteString(flat(name))
 	b.WriteString("\n\n")
 	for _, p := range pages {
 		fmt.Fprintf(&b, "- [%s](%s.md)\n", p.Text, p.Name)
@@ -288,7 +310,7 @@ func indexFile(name string, pages []DraftFile) string {
 func cardFile(c DraftFile, now time.Time) string {
 	title := titleOf(c)
 	quoted, _ := json.Marshal(title) // a JSON string is a YAML one
-	text := c.Text
+	text := cardBody(c.Text)
 	if !strings.HasPrefix(strings.TrimSpace(text), "# ") {
 		text = "# " + title + "\n\n" + text
 	}

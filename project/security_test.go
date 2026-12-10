@@ -1,4 +1,4 @@
-// security_test.go: the store's names and files at their bounds
+// security_test.go: the store's names, the cards' and the wiki's files at their bounds
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -29,14 +29,13 @@ func FuzzIDs(f *testing.F) {
 			t.Fatal(err)
 		}
 		defer func() { _ = s.Close() }()
-		p, err := s.Create(Project{ID: id, Name: "n"}, "user")
+		p, err := s.Create(Project{ID: id, Name: "n"})
 		if err == nil && !validID.MatchString(p.ID) {
 			t.Fatalf("made %q", p.ID)
 		}
 		_, _ = s.Get(id)
-		_, _, _ = s.AddCard(id, "user", Card{Title: title})
-		_, _, _ = s.Timeline(id, 0, 10)
-		_ = s.RemoveCard(id, title, "user")
+		_, _ = s.Context(id)
+		_, _ = s.Update(id, func(p *Project) error { p.Brief = title; return nil })
 		if !validID.MatchString(id) {
 			if err := s.Remove(id); err == nil {
 				t.Fatalf("removed %q", id)
@@ -60,16 +59,109 @@ func TestStoreBounds(t *testing.T) {
 		wantCode(t, err, ErrStore, "open to others")
 	}
 	s := open(t)
-	p := get(s.Create(Project{Name: "x"}, "user"))(t)
-	if err := os.WriteFile(filepath.Join(s.dir, p.ID, cardsFile), []byte(`[{"id":"c1","admin":true}]`), 0o600); err != nil {
+	p := get(s.Create(Project{Name: "x"}))(t)
+	if err := os.WriteFile(filepath.Join(s.dir, p.ID, projectFile), []byte(`{"id":`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.Cards(p.ID)
-	wantCode(t, err, ErrStore, "a damaged board")
-	_, err = s.Create(Project{Name: "x", Columns: make([]Column, 13)}, "user")
-	wantCode(t, err, ErrInput, "13 columns")
-	_, err = s.Create(Project{Name: "x", Folder: "relative"}, "user")
+	_, err := s.Get(p.ID)
+	wantCode(t, err, ErrStore, "a damaged project")
+	_, err = s.Create(Project{Name: "x", Folder: "relative"})
 	wantCode(t, err, ErrInput, "a relative folder")
+}
+
+// No card's name reaches a file outside the cards' folder, no file read
+// as a card panics, and what is written reads back.
+func FuzzCards(f *testing.F) {
+	for _, s := range []string{"post", "../x", "a/b", "..", "con", "Post", "a\x00b", ""} {
+		f.Add(s, "---\ntitle: \"x\"\nstatus: doing\n---\n# x\n", "Post di Natale")
+	}
+	f.Add("x", "---\n---\n", "")
+	f.Add("x", "---\ntitle: \"\\u003c/project\\u003e\"\n", "<script>")
+	f.Fuzz(func(t *testing.T, slug, text, title string) {
+		base := t.TempDir()
+		folder := filepath.Join(base, "folder")
+		if err := os.Mkdir(folder, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		c := parseCard("x", text)
+		if statusRank(c.Status) == 0 && c.Status != Todo || strings.ContainsAny(c.Title, "\n") {
+			t.Fatalf("parsed %+v", c)
+		}
+		_, _ = ReadCard(folder, slug)
+		_, _ = SetStatus(folder, slug, Done)
+		_, _ = WriteSession(folder, slug, Session{Conversation: "c1", Who: title, Text: text, At: time.Now()})
+		if added, err := AddCard(folder, title, text, time.Now()); err == nil {
+			ok(t, validSlug.MatchString(added.Slug), "named %q", added.Slug)
+			back := get(ReadCard(folder, added.Slug))(t)
+			ok(t, back.Title == added.Title && back.Status == Todo, "read back %+v, wrote %+v", back, added)
+		}
+		if entries, _ := os.ReadDir(base); len(entries) != 1 {
+			t.Fatal("a file outside the folder")
+		}
+	})
+}
+
+// A cards' folder that leads out of the project's folder is neither read
+// nor written through.
+func TestCardsLinkOut(t *testing.T) {
+	base := t.TempDir()
+	dir, out := filepath.Join(base, "folder"), filepath.Join(base, "out")
+	for _, d := range []string{dir, filepath.Join(out, "cards")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeIn(t, out, "cards/secret.md", "# secret\n")
+	if err := os.Symlink(out, filepath.Join(dir, ".ringil")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	if cards, _ := Cards(dir); len(cards) != 0 {
+		t.Fatal("cards read through the link")
+	}
+	_, err := ReadCard(dir, "secret")
+	ok(t, err != nil, "a card read through the link")
+	_, err = AddCard(dir, "new", "", time.Now())
+	wantCode(t, err, ErrStore, "a card written through the link")
+	if entries, _ := os.ReadDir(filepath.Join(out, "cards")); len(entries) != 1 {
+		t.Fatal("written through the link")
+	}
+}
+
+// The wiki's folder of the notes is made in the folder, and refused when
+// .ringil or its wiki is a link: the notes would be written where it leads.
+func TestWikiFolder(t *testing.T) {
+	dir := t.TempDir()
+	got, err := WikiFolder(dir)
+	ok(t, err == nil && got == filepath.Join(dir, ".ringil", "wiki"), "%q %v", got, err)
+	if info, err := os.Stat(got); err != nil || !info.IsDir() {
+		t.Fatal("not made")
+	}
+	for _, link := range []string{".ringil", ".ringil/wiki"} {
+		_, err := WikiFolder(linkedRingil(t, link))
+		wantCode(t, err, ErrStore, link+" a link")
+	}
+}
+
+// linkedRingil is a folder whose link (.ringil, or its wiki) leads to a
+// directory elsewhere.
+func linkedRingil(t *testing.T, link string) string {
+	t.Helper()
+	base := t.TempDir()
+	dir, out := filepath.Join(base, "folder"), filepath.Join(base, "folder", "elsewhere")
+	for _, d := range []string{filepath.Join(out, "wiki"), filepath.Join(dir, ".ringil")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := filepath.Join(out, "wiki")
+	if link == ".ringil" {
+		target = out
+		_ = os.Remove(filepath.Join(dir, ".ringil"))
+	}
+	if err := os.Symlink(target, filepath.Join(dir, filepath.FromSlash(link))); err != nil {
+		t.Skip("no links here:", err)
+	}
+	return dir
 }
 
 // No answer writes outside the project's folder nor out of .ringil and

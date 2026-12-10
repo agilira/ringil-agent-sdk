@@ -194,7 +194,7 @@ func linkInStore(t *testing.T, c *cli, id, dir string) {
 		t.Fatal(err)
 	}
 	defer func() { _ = s.Close() }()
-	if _, err := s.Update(id, "user", func(x *project.Project) error { x.Links = append(x.Links, dir); return nil }); err != nil {
+	if _, err := s.Update(id, func(x *project.Project) error { x.Links = append(x.Links, dir); return nil }); err != nil {
 		t.Fatal(err)
 	}
 }

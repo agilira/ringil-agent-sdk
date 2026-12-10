@@ -710,3 +710,24 @@ func (c *cli) savedList() string {
 	b.WriteString("</saved_workflows>")
 	return b.String()
 }
+
+// startWaiting starts a run, waiting while serve is full, a while.
+func startWaiting(ctx context.Context, srv *serve.Server, r serve.Request) (serve.Snapshot, error) {
+	deadline := time.Now().Add(busyFor)
+	for {
+		snap, err := srv.StartFrom(r)
+		switch {
+		case err == nil:
+			return snap, nil
+		case !errors.HasCode(err, serve.ErrBusy):
+			return snap, err
+		case time.Now().After(deadline):
+			return snap, errors.Wrap(err, ErrUsage, "serve stayed full for "+busyFor.String()+": raise serve.max_runs, or run fewer things at once")
+		}
+		select {
+		case <-ctx.Done():
+			return snap, ctx.Err()
+		case <-time.After(busyWait):
+		}
+	}
+}

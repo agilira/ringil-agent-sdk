@@ -541,7 +541,6 @@ export function App() {
         path={sub}
         onPath={onPath}
         onNew={() => setNewProject("click")}
-        profiles={profiles}
         onChat={openChat}
         onRefresh={refresh}
         nativeUpload={nativeUpload}

@@ -31,6 +31,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -60,8 +61,17 @@ type Scope struct {
 	Dir string
 	// ReadOnly lets the model read but not change the scope.
 	ReadOnly bool
-	// NoIndex leaves the scope's INDEX.md out of the system prompt.
+	// NoIndex leaves the scope's index out of the system prompt.
 	NoIndex bool
+	// Index is the name of its index file: IndexFile when none (a
+	// project's wiki has its own, index.md).
+	Index string
+	// Shared: Dir is a person's folder, not the agent's own (a project's
+	// wiki, kept in git with their files): files made readable as theirs
+	// are (0644, one rewritten keeps its mode), folders 0755, and the
+	// directory taken however its owner set its permissions. Still never
+	// a link.
+	Shared bool
 	// About says what the scope is for, in the tool's description.
 	About string
 	// ConfirmChanges asks the host's approval before any change here
@@ -69,6 +79,38 @@ type Scope struct {
 	// which a prompt injection could otherwise rewrite for every future
 	// session. Deleting asks in every scope.
 	ConfirmChanges bool
+}
+
+// dirMode is the mode of the folders made in the scope.
+func (s Scope) dirMode() os.FileMode {
+	if s.Shared {
+		return 0o755
+	}
+	return 0o700
+}
+
+// write replaces rel in the scope's root with data: private, or in a
+// shared scope readable as the person's files, one there in its mode.
+func (s Scope) write(root *os.Root, rel string, data []byte) error {
+	if !s.Shared {
+		return atomicfile.Write(root, rel, data)
+	}
+	mode := os.FileMode(0o644)
+	if info, err := root.Lstat(rel); err == nil && info.Mode().IsRegular() {
+		mode = info.Mode().Perm() // a link's 0777 is not a file's
+	}
+	if mode&0o200 == 0 { // made read only by its owner: left as it is
+		return agent.ToolError(ErrDenied, "/"+s.Name+"/"+rel+" is read only.")
+	}
+	return atomicfile.WriteMode(root, rel, data, mode)
+}
+
+// index is the name of the scope's index file.
+func (s Scope) index() string {
+	if s.Index != "" {
+		return s.Index
+	}
+	return IndexFile
 }
 
 // Notes is a set of scopes.
@@ -86,7 +128,7 @@ func New(scopes ...Scope) (*Notes, error) {
 		if !scopeName.MatchString(s.Name) || n.scopes[s.Name].Name != "" || s.Dir == "" {
 			return nil, errors.New(ErrConfig, "scope names are distinct lowercase words with a directory")
 		}
-		if err := prepare(s.Dir); err != nil {
+		if err := prepare(s.Dir, s.Shared); err != nil {
 			return nil, err
 		}
 		n.scopes[s.Name] = s
@@ -98,15 +140,15 @@ func New(scopes ...Scope) (*Notes, error) {
 	return n, nil
 }
 
-// prepare creates the directory private, and refuses one that is a link
-// or writable by others.
-func prepare(dir string) error {
+// prepare creates the directory (private, unless shared), and refuses
+// one that is a link, or writable by others when not shared.
+func prepare(dir string, shared bool) error {
 	dir = filepath.Clean(dir) // "link/" would make Lstat follow the link
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, Scope{Shared: shared}.dirMode()); err != nil {
 		return errors.Wrap(err, ErrConfig, "cannot create the notes directory")
 	}
 	info, err := os.Lstat(dir)
-	if err != nil || !info.IsDir() || lockfile.CheckPrivate(info) != nil {
+	if err != nil || !info.IsDir() || (!shared && lockfile.CheckPrivate(info) != nil) {
 		return errors.New(ErrConfig, "the notes directory must be a real directory of yours, not writable by others: "+dir)
 	}
 	return nil
@@ -129,11 +171,11 @@ func (n *Notes) Context(context.Context) (string, error) {
 				b.WriteString("\n")
 			}
 		}
-		text, err := readFile(s, IndexFile)
+		text, err := readFile(s, s.index())
 		if err != nil || strings.TrimSpace(text) == "" {
 			continue
 		}
-		if line, ok := indexLine("/"+name+"/"+IndexFile, text); ok {
+		if line, ok := indexLine("/"+name+"/"+s.index(), text); ok {
 			b.Write(line)
 			b.WriteString("\n")
 		}
@@ -220,6 +262,7 @@ func (n *Notes) describeScopes() string {
 		if a := n.scopes[name].About; a != "" {
 			about = ": " + a
 		}
+		about += "; its index " + n.scopes[name].index()
 		parts = append(parts, "/"+name+" ("+mode+about+")")
 	}
 	sort.Strings(parts)

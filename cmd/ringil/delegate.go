@@ -119,8 +119,10 @@ func (c *cli) prepareWorker(canAdd, restricted bool) func(context.Context, strin
 			return delegate.Setup{}, err
 		}
 		scopes := []notes.Scope{{Name: "scratchpad", Dir: filepath.Join(dir, "scratch")}}
-		if c.projectNotes != "" {
-			scopes = append(scopes, notes.Scope{Name: "project", Dir: c.projectNotes, ReadOnly: true})
+		if c.projectNotes.Dir != "" {
+			s := c.projectNotes
+			s.ReadOnly = true
+			scopes = append(scopes, s)
 		}
 		nb, err := notes.New(scopes...)
 		if err != nil {

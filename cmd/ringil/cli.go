@@ -108,8 +108,9 @@ type cli struct {
 	notes *notes.Notes
 	// crew runs the agent's sub-agents, background ones included.
 	crew *delegate.Crew
-	// projectNotes is the project notes folder, for workers to read.
-	projectNotes string
+	// projectNotes is the project notes' scope, for workers to read (no
+	// Dir: none).
+	projectNotes notes.Scope
 	// memoryNotesOn: the notebooks hold the memory's files (memoryNotes)
 	memoryNotesOn bool
 	// readTools are the file reading tools, for read-only workers.
@@ -211,8 +212,6 @@ type cli struct {
 	// id; projects the store its tools use.
 	project  string
 	projects *project.Store
-	// handDepth is how deep in a chain of hand-offs the run is.
-	handDepth int
 	// workflowLife is serve's: the workflows it runs in the background
 	// end with it.
 	workflowLife context.Context

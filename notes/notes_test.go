@@ -179,3 +179,78 @@ func checkListed(t *testing.T, n *Notes) {
 		t.Fatalf("a name broke out: %q", got)
 	}
 }
+
+// A scope's own index (a project's wiki, index.md) is the one shown, and
+// the one the tool's description names.
+func TestScopeIndex(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "index.md"), []byte("# Wiki"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	n, err := New(Scope{Name: "project", Dir: dir, Index: "index.md"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := n.Context(bg)
+	if err != nil || !strings.Contains(got, `"path":"/project/index.md","text":"# Wiki"`) {
+		t.Fatalf("%q %v", got, err)
+	}
+	if desc := n.Tool().Spec().Description; !strings.Contains(desc, "its index index.md") {
+		t.Fatalf("%q", desc)
+	}
+}
+
+// A shared scope (a project's wiki, in the person's folder) is taken with
+// the permissions its owner gave it, and its notes are readable as their
+// files are; a private one refuses a folder others can write.
+func TestSharedScope(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("no Unix permissions")
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o777); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := New(Scope{Name: "project", Dir: dir}); err == nil {
+		t.Fatal("a private scope took a folder others can write")
+	}
+	n, err := New(Scope{Name: "project", Dir: dir, Shared: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, n, input{Command: "create", Path: "/project/sub/a.md", FileText: "x"})
+	wantMode(t, filepath.Join(dir, "sub", "a.md"), 0o644)
+	if info, err := os.Stat(filepath.Join(dir, "sub")); err != nil || info.Mode().Perm()&0o055 == 0 {
+		t.Fatalf("%v %v", err, info.Mode())
+	}
+	if err := os.Chmod(filepath.Join(dir, "sub", "a.md"), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	must(t, n, input{Command: "str_replace", Path: "/project/sub/a.md", OldStr: "x", NewStr: "y"})
+	wantMode(t, filepath.Join(dir, "sub", "a.md"), 0o640)
+	wantLinkAndReadOnly(t, n, dir)
+}
+
+// wantLinkAndReadOnly: in a shared scope a link written over is a file
+// of 0644, not of the link's 0777; a page its owner made read only stays.
+func wantLinkAndReadOnly(t *testing.T, n *Notes, dir string) {
+	t.Helper()
+	if err := os.Symlink("sub/a.md", filepath.Join(dir, "ln.md")); err != nil {
+		t.Fatal(err)
+	}
+	must(t, n, input{Command: "create", Path: "/project/ln.md", FileText: "z"})
+	wantMode(t, filepath.Join(dir, "ln.md"), 0o644)
+	if err := os.Chmod(filepath.Join(dir, "ln.md"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(t, n, input{Command: "create", Path: "/project/ln.md", FileText: "w"}); err == nil {
+		t.Fatal("a read only page written over")
+	}
+}
+
+func wantMode(t *testing.T, path string, mode os.FileMode) {
+	t.Helper()
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+		t.Fatalf("%s: %v %v", path, err, info)
+	}
+}

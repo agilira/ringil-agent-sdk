@@ -91,7 +91,7 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   await page.getByRole("button", { name: "Close", exact: true }).click();
 });
 
-test("accessible screens, project handoff and automation", async ({ page }) => {
+test("accessible screens, a project and automation", async ({ page }) => {
   await signin(page);
   for (const theme of ["Light", "Dark"]) {
     // the theme is in the app's menu, the hamburger at the top left
@@ -162,45 +162,13 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
     .fill("Acceptance " + unique);
   await page
     .getByLabel("Describe the project (optional)", { exact: true })
-    .fill("Test the board with a real agent.");
+    .fill("Test the project with a real agent.");
   await page.getByRole("button", { name: "Create", exact: true }).click();
-  await page.getByRole("button", { name: "New card", exact: true }).click();
-  await page.getByLabel("Title", { exact: true }).fill("Confirm the handoff");
-  await page
-    .getByLabel("Content", { exact: true })
-    .fill("Say hello briefly. Do not call tools.");
-  await choose(page, "Agent", "Ringil");
-  await page.getByRole("button", { name: "Save", exact: true }).click();
-  await expect(page.locator(".card")).toContainText("Confirm the handoff");
-  await choose(page.locator(".card"), "Column", "Review");
-  // the select only chooses; the button moves (an arrow does not move it)
-  await page
-    .getByRole("button", { name: "Move: Confirm the handoff", exact: true })
-    .click();
-  await expect(
-    page.getByRole("region", { name: "Review", exact: true }).locator(".card"),
-  ).toContainText("Confirm the handoff");
-  await page.getByRole("tab", { name: "Timeline", exact: true }).click();
-  await expect(page.locator(".timeline")).toContainText("run started", {
-    timeout: 30000,
-  });
-  await page
-    .locator(".timeline")
-    .getByRole("button", { name: /^Sessions: / })
-    .first()
-    .click();
-  await settle(page);
-  await page
-    .getByRole("button", { name: "Projects", exact: true })
-    .first()
-    .click();
-  await page
-    .getByRole("button", { name: "Acceptance " + unique, exact: true })
-    .click();
-  await page.getByRole("tab", { name: "Timeline", exact: true }).click();
-  await expect(page.locator(".timeline")).toContainText("run ended", {
-    timeout: 180000,
-  });
+  // the project's page: its title, its wiki written in the background
+  // (or said not written, with a retry), its sessions
+  await expect(page.locator(".project-title")).toContainText(
+    "Acceptance " + unique,
+  );
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await page
     .getByRole("button", { name: "Automations", exact: true })
@@ -267,48 +235,4 @@ async function signin(page: import("@playwright/test").Page) {
     page.getByRole("heading", { name: "What shall we work on?" }),
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-}
-
-// choose picks an option of one of the app's menus (SelectField): the
-// button named "<name>: <current>", then the item.
-async function choose(
-  scope: import("@playwright/test").Page | import("@playwright/test").Locator,
-  name: string,
-  option: string,
-) {
-  await scope
-    .getByRole("button", { name: new RegExp(`^${name}: `) })
-    .first()
-    .click();
-  await scope
-    .getByRole("menu", { name, exact: true })
-    .getByRole("menuitemradio", { name: option })
-    .click();
-}
-
-async function settle(page: import("@playwright/test").Page) {
-  const stop = page.getByRole("button", { name: "Stop", exact: true });
-  // Wait for the run snapshot to attach before observing its final state.
-  await expect
-    .poll(
-      async () =>
-        (await stop.isVisible()) || (await page.locator(".answer").count()) > 0,
-    )
-    .toBeTruthy();
-  const end = Date.now() + 150000;
-  while (Date.now() < end && (await stop.isVisible())) {
-    const approval = page
-      .getByRole("button", { name: "Yes", exact: true })
-      .first();
-    if (await approval.isVisible())
-      await Promise.all([
-        page.waitForResponse(
-          (r) =>
-            r.url().includes("/approvals/") && r.request().method() === "POST",
-        ),
-        approval.click(),
-      ]);
-    await page.waitForTimeout(250);
-  }
-  await expect(stop).toBeHidden();
 }

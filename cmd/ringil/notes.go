@@ -42,12 +42,11 @@ func (c *cli) notebooks(ctx *orpheus.Context) (*notes.Notes, error) {
 	if err != nil {
 		return nil, err
 	}
-	project := c.projectNotesDir(root, cwd)
-	c.projectNotes = project
 	// The agent keeps its project notes as Claude Code keeps its memory,
 	// without asking at each change (found 21/11: every note was a
 	// question); deleting one still asks, in every scope.
-	scopes := []notes.Scope{{Name: "scratchpad", Dir: scratch}, {Name: "project", Dir: project}}
+	c.projectNotes = c.projectScope(root, cwd)
+	scopes := []notes.Scope{{Name: "scratchpad", Dir: scratch}, c.projectNotes}
 	if s, ok := c.memoryNotes(ctx); ok {
 		scopes = append(scopes, s)
 	}

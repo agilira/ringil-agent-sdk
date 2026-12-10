@@ -1,4 +1,4 @@
-import type { Approval, RunEvent, Card } from "./types";
+import type { Approval, RunEvent } from "./types";
 export function approvalsAfter(current: Approval[], event: RunEvent) {
   if (event.kind === "approval" && event.approval)
     return [
@@ -10,21 +10,6 @@ export function approvalsAfter(current: Approval[], event: RunEvent) {
   if (event.kind === "run_end") return [];
   return current;
 }
-export function boardMove(
-  cards: Card[],
-  id: string,
-  column: string,
-  index: number,
-): Card[] {
-  const card = cards.find((c) => c.id === id);
-  if (!card) throw new Error("Unknown card");
-  const rest = cards.filter((c) => c.id !== id);
-  const target = rest.filter((c) => c.column === column);
-  const position = index < 0 ? target.length : Math.min(index, target.length);
-  target.splice(position, 0, { ...card, column });
-  return [...rest.filter((c) => c.column !== column), ...target];
-}
-
 export function decisionBody(
   approval: Approval,
   allow: boolean,
@@ -198,14 +183,6 @@ export function crumbs(
   else if (item === "~run")
     out.push({ label: `${label("run")} ${rest[0] ?? ""}`.trim(), to: sub });
   else out.push({ label: named(screen, item), to: [item] });
-  if (screen === "projects" && item !== newItem && rest[0]) {
-    out.push({ label: label(rest[0]), to: [item, rest[0]] });
-    if (rest[0] === "notes" && rest.length > 1)
-      out.push({
-        label: rest[1] === newItem ? label("newNote") : rest.slice(1).join("/"),
-        to: sub,
-      });
-  }
   out[out.length - 1].to = null;
   return out;
 }

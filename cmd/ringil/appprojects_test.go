@@ -10,36 +10,19 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	goerrors "github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/notes"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trash"
 )
-
-func timelineOf(t *testing.T, call appCall, id string) []project.Event {
-	t.Helper()
-	var out TimelineOut
-	if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects/"+id+"/timeline?limit=1000", "", http.StatusOK)), &out); err != nil {
-		t.Fatal(err)
-	}
-	return out.Events
-}
-
-func hasKind(evs []project.Event, kind project.EventKind) bool {
-	for _, e := range evs {
-		if e.Kind == kind {
-			return true
-		}
-	}
-	return false
-}
 
 // newProject makes a project from the app and returns it.
 func newProject(t *testing.T, call appCall, body string) project.Project {
@@ -51,37 +34,24 @@ func newProject(t *testing.T, call appCall, body string) project.Project {
 	return p
 }
 
-// A project's board and timeline are changed and read from the app.
+// A project is made from the app; its cards are the files of its folder,
+// read as they are; it is archived, then removed.
 func TestAppProjects(t *testing.T) {
 	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
 		p := newProject(t, call, `{"name":"Q4 launch","brief":"Ship it"}`)
-		var card project.Card
-		if err := json.Unmarshal([]byte(must(t, call, "POST", "/v1/projects/"+p.ID+"/cards", `{"title":"numbers","column":"Review"}`, http.StatusCreated)), &card); err != nil {
+		if _, err := project.AddCard(p.Folder, "Numbers", "the figures", time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		must(t, call, "PATCH", "/v1/projects/"+p.ID+"/cards/"+card.ID, `{"column":"Done"}`, http.StatusOK)
-		must(t, call, "POST", "/v1/projects/"+p.ID+"/cards", `{"title":"x","agent":"nobody"}`, http.StatusBadRequest)
-		must(t, call, "POST", "/v1/projects/"+p.ID+"/timeline", `{"kind":"decision","text":"go in December"}`, http.StatusCreated)
+		if _, err := project.SetStatus(p.Folder, "numbers", project.Done); err != nil {
+			t.Fatal(err)
+		}
 		var got ProjectOut
-		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects/"+p.ID, "", http.StatusOK)), &got); err != nil || len(got.Cards) != 1 || got.Cards[0].Column != "Done" {
+		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects/"+p.ID, "", http.StatusOK)), &got); err != nil || len(got.Cards) != 1 || got.Cards[0].Status != project.Done {
 			t.Fatalf("%v %+v", err, got)
 		}
-		if evs := timelineOf(t, call, p.ID); len(evs) != 4 || evs[3].Kind != project.Decision {
-			t.Fatalf("%+v", evs)
+		for _, gone := range []string{"/cards", "/timeline", "/notes"} {
+			must(t, call, "GET", "/v1/projects/"+p.ID+gone, "", http.StatusNotFound)
 		}
-	})
-}
-
-// A project's notes are written and read from the app; it is archived,
-// then removed.
-func TestAppProjectNotes(t *testing.T) {
-	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
-		p := newProject(t, call, `{"name":"notes"}`)
-		must(t, call, "PUT", "/v1/projects/"+p.ID+"/notes/plan/dates.md", `{"text":"Dec 1"}`, http.StatusNoContent)
-		if out := must(t, call, "GET", "/v1/projects/"+p.ID+"/notes/plan/dates.md", "", http.StatusOK); !strings.Contains(out, "Dec 1") {
-			t.Fatalf("%s", out)
-		}
-		must(t, call, "GET", "/v1/projects/"+p.ID+"/notes/..%2Fx.md", "", http.StatusBadRequest)
 		must(t, call, "PATCH", "/v1/projects/"+p.ID, `{"archived":true}`, http.StatusOK)
 		if out := must(t, call, "GET", "/v1/projects", "", http.StatusOK); out != "[]\n" {
 			t.Fatalf("an archived project listed: %s", out)
@@ -91,47 +61,79 @@ func TestAppProjectNotes(t *testing.T) {
 	})
 }
 
-// endedRuns counts the runs the timeline saw end.
-func endedRuns(t *testing.T, call appCall, id string) int {
-	n := 0
-	for _, e := range timelineOf(t, call, id) {
-		if e.Kind == project.RunEnded {
-			n++
-		}
-	}
-	return n
-}
-
-// A run on a project is told its brief and board, has its tools, and is
-// recorded on its timeline; a card the model hands to an agent in To do
-// starts that agent's run on it.
-func TestRunOnAProjectHandsOn(t *testing.T) {
+// A run on a project is told its brief, its wiki's index and its board,
+// has its tools, and keeps what it does in the folder: a card, its
+// session's section, a page of the wiki (the notes' scope project).
+func TestRunOnAProject(t *testing.T) {
 	steps := []fake.Step{
-		fake.Call("project_card", `{"action":"add","title":"write the draft","agent":"default"}`),
-		fake.Reply("handed on"),
-		fake.Reply("draft written"),
+		fake.Call("project_card", `{"action":"add","title":"Write the draft","text":"done when sent"}`),
+		fake.Call("project_card", `{"action":"session","card":"write-the-draft","text":"Outline written."}`),
+		fake.Call("notes", `{"command":"create","path":"/project/tone.md","file_text":"# Tone\nPlain."}`),
+		fake.Reply("on it"),
 	}
 	appAPI(t, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
 		p := newProject(t, call, `{"name":"report","brief":"The monthly report"}`)
-		snap, err := srv.StartFrom(serve.Request{Profile: "default", Conversation: "plan-1", Project: p.ID, Input: agent.UserText("plan it")})
-		if err != nil {
+		if _, err := project.WriteDraft(p.Folder, p.Name, project.Draft{Pages: []project.DraftFile{{Name: "state", Text: "# State\nNew."}}}, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if end, err := srv.Wait(t.Context(), snap.ID); err != nil || end.Text != "handed on" {
-			t.Fatalf("%v %+v", err, end)
-		}
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "plan-1", Project: p.ID, Input: agent.UserText("plan it")})
 		first := h.script.Requests()[0]
-		if !strings.Contains(contextOf(first), "The monthly report") || !hasTool(first, "project_board") {
-			t.Fatal("the run was not told the project, or has not its tools")
+		if got := contextOf(first); !strings.Contains(got, "The monthly report") || !strings.Contains(got, "[State](state.md)") || !hasTool(first, "project_board") || hasTool(first, "project_log") {
+			t.Fatalf("the run was not told the project, or has not its tools: %s", got)
 		}
-		waitFor(t, func() bool { return endedRuns(t, call, p.ID) == 2 }) // the planner's run and the one it handed the card to
-		if evs := timelineOf(t, call, p.ID); !hasKind(evs, project.CardCreated) || !hasKind(evs, project.RunStarted) {
-			t.Fatalf("%+v", evs)
+		wantKeptInTheFolder(t, p.Folder)
+	})
+}
+
+// A project whose folder went (renamed, a drive away) still opens, with
+// no cards, and a run on it works without making the folder again: its
+// notes are the start folder's, Ringil's own, as a project's without one.
+func TestProjectFolderGone(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", []fake.Step{fake.Reply("ok")}, func(h *harness, srv *serve.Server, call appCall) {
+		p := newProject(t, call, `{"name":"gone","brief":"b"}`)
+		root := t.TempDir()
+		h.c.project = p.ID
+		wiki := h.c.projectScope(root, "/start")
+		if err := os.Rename(p.Folder, p.Folder+"-moved"); err != nil {
+			t.Fatal(err)
 		}
-		if n := strings.Count(must(t, call, "GET", "/v1/conversations?project="+p.ID, "", http.StatusOK), `"id":`); n != 2 {
-			t.Fatalf("%d conversations on the project", n)
+		own := h.c.projectScope(root, "/start")
+		h.c.project = ""
+		wantScopes(t, wiki, own, p.Folder, filepath.Join(root, projectsDir, projectKey("/start"), "notes"))
+		var got ProjectOut
+		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects/"+p.ID, "", http.StatusOK)), &got); err != nil || len(got.Cards) != 0 {
+			t.Fatalf("%v %+v", err, got)
+		}
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "c-1", Project: p.ID, Input: agent.UserText("go")})
+		if _, err := os.Stat(p.Folder); !os.IsNotExist(err) {
+			t.Fatalf("the folder made again: %v", err)
 		}
 	})
+}
+
+// wantScopes: the notes of a project with its folder are its wiki, the
+// person's; without it, those of the start folder (own), Ringil's.
+func wantScopes(t *testing.T, wiki, own notes.Scope, folder, ownDir string) {
+	t.Helper()
+	if wiki.Dir != filepath.Join(folder, ".ringil", "wiki") || !wiki.Shared || wiki.Index != "index.md" || !wiki.NoIndex {
+		t.Fatalf("the wiki's scope: %+v", wiki)
+	}
+	if own.Dir != ownDir || own.Shared || own.Index != "" {
+		t.Fatalf("the notes of the start folder: %+v", own)
+	}
+}
+
+// wantKeptInTheFolder: the run of TestRunOnAProject left its card, its
+// section and its page of the wiki in folder.
+func wantKeptInTheFolder(t *testing.T, folder string) {
+	t.Helper()
+	card, err := project.ReadCard(folder, "write-the-draft")
+	if err != nil || !strings.Contains(card.Text, "[Ringil](ringil://session/plan-1)\nOutline written.") {
+		t.Fatalf("%v %q", err, card.Text)
+	}
+	if b, err := os.ReadFile(filepath.Join(folder, ".ringil", "wiki", "tone.md")); err != nil || !strings.Contains(string(b), "Plain.") {
+		t.Fatalf("the note is not a page of the wiki: %v", err)
+	}
 }
 
 // contextOf is the host's context blocks of a request's last user message.
@@ -156,65 +158,11 @@ func hasTool(req *agent.Request, name string) bool {
 	return false
 }
 
-// Hand-offs are bounded per card, per project and along a chain.
-func TestHandOffsAreBounded(t *testing.T) {
-	// the counts are the process's: a test run again (-count) starts
-	// from none (03/12: refused at 0 from the second run)
-	handOffs.mu.Lock()
-	clear(handOffs.runs)
-	handOffs.mu.Unlock()
-	for i := range maxHandOffs {
-		if !takeHandOff("pb", "cbounded1") {
-			t.Fatalf("refused at %d", i)
-		}
-	}
-	if takeHandOff("pb", "cbounded1") {
-		t.Fatal("an eleventh hand-off of a card in an hour was taken")
-	}
-	for i := range maxProjectHandOffs - maxHandOffs {
-		if !takeHandOff("pb", "cfresh"+strconv.Itoa(i)) {
-			t.Fatalf("a fresh card refused at %d", i)
-		}
-	}
-	if takeHandOff("pb", "cfreshlast") {
-		t.Fatal("fresh cards went past the project's bound")
-	}
-	if !takeHandOff("pother", "cother1") {
-		t.Fatal("another project was held too")
-	}
-}
-
-// A run's depth in a chain of hand-offs is read off its source.
-func TestHandOffDepth(t *testing.T) {
-	if handDepthOf("project:pb:3") != 3 || handDepthOf("trigger:x") != 0 || handDepthOf("project:pb:x") != maxHandOffDepth {
-		t.Fatal("depth of a source")
-	}
-}
-
-// A card call that may hand on is asked; one that only records is not.
-func TestHandOnIsAsked(t *testing.T) {
-	for in, want := range map[string]bool{
-		`{"action":"add","title":"x","agent":"writer"}`:   true,
-		`{"action":"add","title":"x"}`:                    false,
-		`{"action":"change","card":"c1","column":"Done"}`: true,
-		`{"action":"change","card":"c1","title":"y"}`:     false,
-		`{"action":"remove","card":"c1"}`:                 false,
-		`not json`:                                        true,
-	} {
-		if got := mayHandOn(agent.ToolCall{Name: project.CardTool, Input: []byte(in)}); got != want {
-			t.Errorf("%s: %v", in, got)
-		}
-	}
-}
-
-// An archived project takes no card and no run; a project that is not
-// there takes no run; an agent of the chats takes no card.
+// An archived project takes no run, nor does a project that is not there.
 func TestProjectsRefuse(t *testing.T) {
-	appAPI(t, "models: [openai:m]\nprofiles:\n  guest: {tools: [], memory: chat}\n", []fake.Step{fake.Reply("x")}, func(_ *harness, srv *serve.Server, call appCall) {
+	appAPI(t, "models: [openai:m]\n", []fake.Step{fake.Reply("x")}, func(_ *harness, srv *serve.Server, call appCall) {
 		p := newProject(t, call, `{"name":"old"}`)
-		must(t, call, "POST", "/v1/projects/"+p.ID+"/cards", `{"title":"x","agent":"guest"}`, http.StatusBadRequest)
 		must(t, call, "PATCH", "/v1/projects/"+p.ID, `{"archived":true}`, http.StatusOK)
-		must(t, call, "POST", "/v1/projects/"+p.ID+"/cards", `{"title":"x"}`, http.StatusBadRequest)
 		for _, id := range []string{p.ID, "not-there"} { // refused at once, as a bad request
 			must(t, call, "POST", "/v1/runs", `{"profile":"default","project":"`+id+`","input":"x"}`, http.StatusBadRequest)
 			if _, err := srv.StartFrom(serve.Request{Profile: "default", Project: id, Input: agent.UserText("x")}); err == nil {
@@ -225,66 +173,41 @@ func TestProjectsRefuse(t *testing.T) {
 	})
 }
 
-// An agent makes a project of the conversation: the conversation moves
-// into it, a first card given to an agent starts it; the tool is not in
-// a run already on a project.
+// An agent makes a project of the conversation: it has a folder of its
+// own, the conversation moves into it; the tool is not in a run already
+// on a project.
 func TestStartProjectFromAChat(t *testing.T) {
 	steps := []fake.Step{
-		fake.Call("start_project", `{"name":"Q1 plan","brief":"Plan Q1","cards":[{"title":"numbers","agent":"default"}]}`),
+		fake.Call("start_project", `{"name":"Q1 plan","brief":"Plan Q1"}`),
 		fake.Reply("made it"),
-		fake.Reply("numbers done"),
+		fake.Reply("on the project"),
 	}
 	appAPI(t, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
-		snap, err := srv.StartFrom(serve.Request{Profile: "default", Conversation: "chat-1", Input: agent.UserText("this is getting big")})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if end, err := srv.Wait(t.Context(), snap.ID); err != nil || end.Text != "made it" {
-			t.Fatalf("%v %+v", err, end)
-		}
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "chat-1", Input: agent.UserText("this is getting big")})
 		var list []project.Project
-		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects", "", http.StatusOK)), &list); err != nil || len(list) != 1 {
+		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects", "", http.StatusOK)), &list); err != nil || len(list) != 1 || !isDir(list[0].Folder) {
 			t.Fatalf("%v %+v", err, list)
 		}
 		id := list[0].ID
-		waitFor(t, func() bool { return endedRuns(t, call, id) == 1 }) // the card's run
 		if out := must(t, call, "GET", "/v1/conversations?project="+id, "", http.StatusOK); !strings.Contains(out, `"id":"chat-1"`) {
 			t.Fatalf("the conversation was not moved: %s", out)
 		}
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "chat-1", Project: id, Input: agent.UserText("go on")})
 		if !hasTool(h.script.Requests()[0], "start_project") || hasTool(h.script.Requests()[2], "start_project") {
 			t.Fatal("start_project offered where it should not, or not where it should")
 		}
 	})
 }
 
-// A key in another case cannot hide a hand-off from the approval.
-func TestHandOnInAnyCase(t *testing.T) {
-	for _, in := range []string{
-		`{"action":"add","title":"t","agent":"worker","AGENT":""}`,
-		`{"action":"add","title":"t","agent":"worker","Agent":null}`,
-		`{"action":"change","card":"c1","Agent":"worker"}`,
-		`{"action":"change","card":"c1","COLUMN":"To do"}`,
-		`{"Action":"change","action":"add","card":"c1","column":"To do"}`,
-	} {
-		if !mayHandOn(agent.ToolCall{Name: project.CardTool, Input: []byte(in)}) {
-			t.Errorf("%s passed unasked", in)
-		}
+// runOn runs r on srv to its end.
+func runOn(t *testing.T, srv *serve.Server, r serve.Request) {
+	t.Helper()
+	snap, err := srv.StartFrom(r)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-// A hand-off's conversation ID stays within the session ID limit even
-// for 64-character agent names.
-func TestHandOffConversationLength(t *testing.T) {
-	if got := handOffConversation("c1234567890", "writer"); got != "p-c1234567890-writer" {
-		t.Fatalf("short: %q", got)
-	}
-	long := strings.Repeat("a", 64)
-	got := handOffConversation("c1234567890", long)
-	if len(got) > 64 || agent.ValidateSessionID(got) != nil {
-		t.Fatalf("long invalid (%d): %q", len(got), got)
-	}
-	if got != handOffConversation("c1234567890", long) {
-		t.Fatal("handOffConversation not deterministic")
+	if _, err := srv.Wait(t.Context(), snap.ID); err != nil {
+		t.Fatal(err)
 	}
 }
 
