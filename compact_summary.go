@@ -40,28 +40,54 @@ type cachedSummary struct {
 	hash string
 	text string // delimited, as placed in the view
 	body string // the model's words, extended by the next summary
+	// kept: an answer that followed it is in the conversation, marked
+	// Summarized; until then a reuse still says so (audit 10/12: a call
+	// that failed after the summary lost its mark)
+	kept bool
 }
+
+// minSummaryRoom is the least of the transcript, in bytes, worth a summary:
+// below it the model would summarize nothing.
+const minSummaryRoom = 1024
+
+// summaryBy is the model that wrote a summary and where it runs, for its
+// cost's account (10/12: a service model's summary was booked to nobody).
+type summaryBy struct{ model, provider, hash string }
 
 // summary returns a delimited summary of msgs, extending the longest
 // summary already made for a prefix of msgs instead of starting over.
-func (c *compactor) summary(ctx context.Context, msgs []Message, budget int) (string, Usage, error) {
+func (c *compactor) summary(ctx context.Context, msgs []Message, budget int) (string, Usage, summaryBy, error) {
 	hashes := prefixHashes(msgs)
 	prev := c.lookup(hashes)
 	if prev.n == len(msgs) {
-		return prev.text, Usage{}, nil
+		return prev.text, Usage{}, summaryBy{}, nil
+	}
+	writer := c.provider
+	if c.cfg.Summarizer != nil { // not cmp.Or: == on a provider whose type is not comparable panics
+		writer = c.cfg.Summarizer
+		// its own window, when it says one: the chat's may be larger
+		// (audit 10/12: 270k tokens to a 128k model, refused at every call)
+		if w := writer.Info().ContextWindow; w > 0 {
+			budget = min(budget, int(float64(w)*defaultThreshold))
+		}
 	}
 	req := c.summaryRequest(prev, msgs[prev.n:], budget)
-	resp, err := c.provider.Generate(ctx, req, nil)
-	if err != nil {
-		return "", Usage{}, errors.Wrap(err, ErrCompaction, "summary call failed")
+	if req == nil {
+		return "", Usage{}, summaryBy{}, errors.New(ErrCompaction, "no room in the window for the conversation to summarize")
 	}
+	resp, err := writer.Generate(ctx, req, nil)
+	if err != nil {
+		return "", Usage{}, summaryBy{}, errors.Wrap(err, ErrCompaction, "summary call failed")
+	}
+	model, provider, _ := answeredBy(resp, writer)
+	by := summaryBy{model: model, provider: provider, hash: hashes[len(msgs)]}
 	body := strings.TrimSpace(resp.Message.Text())
 	if body == "" {
-		return "", resp.Usage, errors.New(ErrCompaction, "the model returned an empty summary")
+		return "", resp.Usage, by, errors.New(ErrCompaction, "the model returned an empty summary")
 	}
 	text := wrapSummary(body, len(msgs), hashes[len(msgs)], c.hint(" ", " shows the originals when the summary is not enough."))
 	c.store(cachedSummary{n: len(msgs), hash: hashes[len(msgs)], text: text, body: body})
-	return text, resp.Usage, nil
+	return text, resp.Usage, by, nil
 }
 
 // lookup finds the cached summary covering the longest prefix of the
@@ -76,6 +102,18 @@ func (c *compactor) lookup(hashes []string) cachedSummary {
 		}
 	}
 	return best
+}
+
+// markKept records that an answer marked Summarized followed the summary
+// cached under hash.
+func (c *compactor) markKept(hash string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i := range c.summaries {
+		if c.summaries[i].hash == hash {
+			c.summaries[i].kept = true
+		}
+	}
 }
 
 func (c *compactor) store(s cachedSummary) {
@@ -118,11 +156,15 @@ func (c *compactor) summaryRequest(prev cachedSummary, msgs []Message, budget in
 	}
 	head.WriteString("Conversation since then:\n")
 	tail := "\n\n" + cmp.Or(c.cfg.SummaryTask, summaryTask)
-	room := int(float64(budget)*bytesPerToken*0.9) - head.Len() - len(tail) - len(summarySystem)
+	// the transcript and the summary written share the budget
+	room := int(float64(budget-c.cfg.summaryMax(budget))*bytesPerToken*0.9) - head.Len() - len(tail) - len(summarySystem)
+	if room < minSummaryRoom {
+		return nil // a window too small to show the model what to summarize (audit 10/12)
+	}
 	return &Request{
 		System:    summarySystem,
 		Messages:  []Message{UserText(head.String() + fitTail(transcript(msgs), room) + tail)},
-		MaxTokens: c.cfg.summaryMax(),
+		MaxTokens: c.cfg.summaryMax(budget),
 	}
 }
 

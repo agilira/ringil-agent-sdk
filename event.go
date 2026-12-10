@@ -114,7 +114,8 @@ type Event struct {
 	Result *Result
 	// Model is the model that answered, on EventModel (the router's
 	// choice, else its provider's ModelInfo.Name), Provider where it runs
-	// when a router says, Switched the models left during the call.
+	// when a router says, Switched the models left during the call. On
+	// EventCompacted, the model that wrote the summary, when one did.
 	Model    string
 	Provider string
 	Switched []ModelSwitch

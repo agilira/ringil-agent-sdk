@@ -566,5 +566,9 @@
   "agentMenu": "Agent menu",
   "mainAgentDescription": "Ringil's own agent",
   "newSessions": "New sessions",
-  "newSessionsHelp": "The model and the thinking a new session starts with; each session can change them."
+  "newSessionsHelp": "The model and the thinking a new session starts with; each session can change them.",
+  "stepSummarizedConversation": "Summarized the conversation",
+  "stepSummarized": "Summarized",
+  "noun_context_1": "the conversation",
+  "noun_context_n": "the conversation {n} times"
 }

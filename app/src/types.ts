@@ -146,6 +146,8 @@ export interface Message {
   searches?: Search[];
   // recalled: the memories recalled for a user message
   recalled?: Recalled[];
+  // summarized: the older turns were summarized before this answer
+  summarized?: boolean;
 }
 // Search is a web search the model ran by itself: what it searched and
 // the pages found.

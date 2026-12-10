@@ -49,7 +49,6 @@ var globals = []globalFlag{
 	{"no-memory", "", flagBool, "do not recall or keep memories across conversations"},
 	{"context-window", "", flagInt, "model context size in tokens; compaction starts near it or near max-context, the smaller (0: the model's own, else max-context)"},
 	{"max-context", "", flagInt, "most tokens a conversation grows to before it is shortened, even under a larger context-window: cost and attention (0: 400000)"},
-	{"summarize", "", flagBool, "summarize left-out turns with the model instead of dropping them (costs a call)"},
 	{"session", "S", flagString, "save the conversation under this name and resume it next time"},
 	{"sessions-dir", "", flagString, "where sessions are stored (default: the user config directory)"},
 }

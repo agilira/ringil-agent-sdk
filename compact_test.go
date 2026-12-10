@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,7 +121,7 @@ func TestOldTurnsAreLeftOut(t *testing.T) {
 		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
 	}
 	p := fake.New(fake.Reply("ok"))
-	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 2000})
+	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 2000, Compaction: agent.Compaction{NoSummary: true}})
 	got := compactedEvents(t, a, agent.NewConversation(history...), "ultima domanda")
 	if len(got) != 1 || !strings.Contains(got[0], "earlier messages left out") {
 		t.Fatalf("events %v", got)
@@ -146,7 +147,7 @@ func TestSummaryReplacesOldTurnsAndIsCached(t *testing.T) {
 	// One summary call, then the answer; the second run on an identical
 	// conversation reuses the summary.
 	p := fake.New(fake.Reply("RIASSUNTO"), fake.Reply("ok"), fake.Reply("ok again"))
-	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 2000, Compaction: agent.Compaction{Summarize: true}})
+	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 2000, Compaction: agent.Compaction{}})
 	if _, err := a.Run(context.Background(), conv, agent.UserText("ultima")); err != nil {
 		t.Fatal(err)
 	}
@@ -164,6 +165,93 @@ func TestSummaryReplacesOldTurnsAndIsCached(t *testing.T) {
 	}
 	if len(p.Requests()) != 3 {
 		t.Fatalf("summary not cached: %d calls", len(p.Requests()))
+	}
+}
+
+// 10/12: the summary is the default, and the Summarizer writes it, at the
+// summary's own cap: the chat's model only answers.
+func TestSummarizerWritesTheSummaryByDefault(t *testing.T) {
+	var history []agent.Message
+	for range 10 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	chat := fake.New(fake.Reply("ok"))
+	cheap := fake.New(fake.Reply("RIASSUNTO ECONOMICO"))
+	a := newAgent(t, agent.Config{Provider: chat, ContextWindow: 2000, Compaction: agent.Compaction{Summarizer: cheap}})
+	if _, err := a.Run(context.Background(), agent.NewConversation(history...), agent.UserText("ultima")); err != nil {
+		t.Fatal(err)
+	}
+	sum, said := cheap.Requests(), chat.Requests()
+	if len(sum) != 1 || !strings.Contains(sum[0].Messages[0].Text(), "Write the updated summary") || sum[0].MaxTokens != 256 { // an eighth of 1500, raised to the floor
+		t.Fatalf("summary requests %d, cap %d", len(sum), func() int {
+			if len(sum) == 0 {
+				return 0
+			}
+			return sum[0].MaxTokens
+		}())
+	}
+	if len(said) != 1 || !strings.Contains(said[0].Messages[0].Parts[0].Text, "RIASSUNTO ECONOMICO") {
+		t.Fatalf("the chat's model: %d calls, the summary not in its view", len(said))
+	}
+}
+
+// A small window keeps its recent turns: the summary's cap is an eighth of
+// the budget, not 4096 tokens that would leave room for nothing (audit
+// 10/12: an 8k window kept only the new message).
+func TestSmallWindowKeepsRecentTurns(t *testing.T) {
+	var history []agent.Message
+	for range 10 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	chat := fake.New(fake.Reply("ok"))
+	cheap := fake.New(fake.Reply("RIASSUNTO"))
+	a := newAgent(t, agent.Config{Provider: chat, ContextWindow: 8000, MaxTokens: 1000, Compaction: agent.Compaction{Summarizer: cheap}})
+	if _, err := a.Run(context.Background(), agent.NewConversation(history...), agent.UserText("ultima")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(chat.Requests()[0].Messages); n < 3 { // the summary, the last turn, the new message
+		t.Fatalf("the view kept %d messages", n)
+	}
+}
+
+// A Summarizer with a smaller window than the chat's gets a transcript that
+// fits its own (audit 10/12: refused at every call, the plain note forever).
+func TestSummarizerWindowBoundsItsTranscript(t *testing.T) {
+	history := make([]agent.Message, 0, 80)
+	for range 40 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	cheap := fake.NewWithInfo(agent.ModelInfo{Name: "cheap", ContextWindow: 4000}, fake.Reply("RIASSUNTO"))
+	a := newAgent(t, agent.Config{Provider: fake.New(fake.Reply("ok")), ContextWindow: 20000, Compaction: agent.Compaction{Summarizer: cheap}})
+	if _, err := a.Run(context.Background(), agent.NewConversation(history...), agent.UserText("ultima")); err != nil {
+		t.Fatal(err)
+	}
+	req := cheap.Requests()[0]
+	if got := len(req.Messages[0].Text())/4 + req.MaxTokens; got > 3000 {
+		t.Fatalf("about %d tokens sent to a 4000-token model", got)
+	}
+}
+
+// The compacted event names the model that wrote the summary: its cost is
+// booked to it, not to nobody (10/12).
+func TestCompactedNamesTheSummaryWriter(t *testing.T) {
+	var history []agent.Message
+	for range 10 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	cheap := fake.New(fake.Reply("RIASSUNTO"))
+	var got agent.Event
+	a := newAgent(t, agent.Config{Provider: fake.New(fake.Reply("ok")), ContextWindow: 2000, Compaction: agent.Compaction{Summarizer: cheap},
+		Observers: []agent.Observer{func(ev agent.Event) {
+			if ev.Kind == agent.EventCompacted {
+				got = ev
+			}
+		}}})
+	if _, err := a.Run(context.Background(), agent.NewConversation(history...), agent.UserText("ultima")); err != nil {
+		t.Fatal(err)
+	}
+	if got.Model == "" || got.Model != cheap.Info().Name || !strings.HasSuffix(got.Text, " summarized") {
+		t.Fatalf("compacted event %+v", got)
 	}
 }
 
@@ -325,12 +413,82 @@ func TestSummaryTask(t *testing.T) {
 		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
 	}
 	p := fake.New(fake.Reply("RIASSUNTO"), fake.Reply("ok"))
-	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 2000, Compaction: agent.Compaction{Summarize: true, SummaryTask: "Keep only the customer's orders."}})
+	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 2000, Compaction: agent.Compaction{SummaryTask: "Keep only the customer's orders."}})
 	if _, err := a.Run(context.Background(), agent.NewConversation(history...), agent.UserText("ultima")); err != nil {
 		t.Fatal(err)
 	}
 	req := p.Requests()[0]
 	if text := req.Messages[0].Text(); !strings.Contains(text, "Keep only the customer's orders.") || strings.Contains(text, "Write the updated summary") || !strings.Contains(req.System, "data") {
 		t.Fatalf("%q", text)
+	}
+}
+
+// A window too small to show the conversation is not summarized: no call,
+// the plain note (audit 10/12: "[transcript omitted]" was summarized).
+func TestTinyWindowDoesNotSummarizeNothing(t *testing.T) {
+	var history []agent.Message
+	for range 10 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	cheap := fake.New(fake.Reply("RIASSUNTO"))
+	a := newAgent(t, agent.Config{Provider: fake.New(fake.Reply("ok")), ContextWindow: 400, Compaction: agent.Compaction{Summarizer: cheap}})
+	if _, err := a.Run(context.Background(), agent.NewConversation(history...), agent.UserText("ultima")); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(cheap.Requests()); n != 0 {
+		t.Fatalf("%d summary calls with no room", n)
+	}
+}
+
+// The answer that followed a summary keeps it, for the session: an app
+// shows the row where it happened after a reload (10/12); a summary reused
+// is no news.
+func TestAnswerAfterASummaryIsMarked(t *testing.T) {
+	var history []agent.Message
+	for range 10 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	conv := agent.NewConversation(history...)
+	a := newAgent(t, agent.Config{Provider: fake.New(fake.Reply("ok"), fake.Reply("ancora")), ContextWindow: 2000,
+		Compaction: agent.Compaction{Summarizer: fake.New(fake.Reply("RIASSUNTO"))}})
+	for range 2 {
+		if _, err := a.Run(context.Background(), conv, agent.UserText("ultima")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if marked := answersMarked(conv.Messages(), "ok", "ancora"); len(marked) != 2 || !marked[0] || marked[1] {
+		t.Fatalf("marked %v", marked)
+	}
+}
+
+// answersMarked is whether each answer saying one of texts followed a summary.
+func answersMarked(msgs []agent.Message, texts ...string) []bool {
+	var out []bool
+	for _, m := range msgs {
+		if m.Role == agent.RoleAssistant && slices.Contains(texts, m.Text()) {
+			out = append(out, m.Summarized)
+		}
+	}
+	return out
+}
+
+// A call that fails after the summary does not lose its mark: the next
+// answer, on the summary reused, carries it (audit 10/12).
+func TestMarkSurvivesAFailedCall(t *testing.T) {
+	var history []agent.Message
+	for range 10 {
+		history = append(history, agent.UserText(strings.Repeat("domanda ", 200)), agent.AssistantText(strings.Repeat("risposta ", 200)))
+	}
+	conv := agent.NewConversation(history...)
+	a := newAgent(t, agent.Config{Provider: fake.New(fake.Fail(errors.New(agent.ErrProviderAuth, "down")), fake.Reply("ok")), ContextWindow: 2000,
+		Compaction: agent.Compaction{Summarizer: fake.New(fake.Reply("RIASSUNTO"))}})
+	if _, err := a.Run(context.Background(), conv, agent.UserText("ultima")); err == nil {
+		t.Fatal("the first call should fail")
+	}
+	if _, err := a.Run(context.Background(), conv, agent.UserText("ultima")); err != nil {
+		t.Fatal(err)
+	}
+	if marked := answersMarked(conv.Messages(), "ok"); len(marked) != 1 || !marked[0] {
+		t.Fatalf("marked %v", marked)
 	}
 }

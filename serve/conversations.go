@@ -154,6 +154,8 @@ type HistoryMessage struct {
 	// Recalled are the memories recalled for a user message, as the
 	// model saw them.
 	Recalled []wireMemory `json:"recalled,omitzero"`
+	// Summarized: the older turns were summarized before this answer.
+	Summarized bool `json:"summarized,omitzero"`
 }
 
 // HistoryResult is a tool's result in the history.
@@ -314,7 +316,7 @@ func page(total, from, limit int) (int, int) {
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
 	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), At: m.At,
-		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m))}
+		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m)), Summarized: m.Summarized}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
 	}

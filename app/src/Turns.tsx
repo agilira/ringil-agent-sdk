@@ -86,6 +86,21 @@ export function turns(messages: Message[]): Turn[] {
     // what a tool paid for itself (an image made) is the turn's too
     if (m.cost) turn.cost = (turn.cost ?? 0) + m.cost;
     if (m.role !== "assistant") continue; // tool results go with their calls
+    // the conversation summarized before this answer: a row in its place,
+    // kept in the session as the assistants keep it (10/12)
+    if (m.summarized) {
+      if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
+      turn.answer = undefined;
+      turn.steps.push({
+        kind: "call",
+        call: {
+          id: `compacted-${m.index ?? out.length}`,
+          name: compactedStep,
+          input: {},
+        },
+        result: { content: "" },
+      });
+    }
     if (m.model)
       turn.by = {
         model: m.model,
@@ -134,6 +149,10 @@ export function segments(steps: Step[]): Segment[] {
   return out;
 }
 
+// compactedStep names the row of a conversation summarized to fit: no
+// tool has this name (theirs are letters, digits, _ and -).
+export const compactedStep = "ringil:compacted";
+
 // verbs: what a tool did, as a person says it; its object is the input's
 // file, command, address or search, and its noun what the closed line
 // counts. Any other tool: "Used" and its name.
@@ -149,6 +168,7 @@ type Noun =
   | "memory_deleted"
   | "memory_file"
   | "plan"
+  | "context"
   | "tool";
 type Verb = {
   verb: Key;
@@ -209,6 +229,15 @@ const verbs: Record<string, Verb> = {
     verb: "stepDeletedMemory",
     summary: "stepDeleted",
     noun: "memory_deleted",
+    bare: true,
+  },
+  // the conversation shortened to fit the model's context, its old turns
+  // summarized (agent.EventCompacted, a row of its own as Cursor shows
+  // it, 10/12): not a tool, the host's
+  [compactedStep]: {
+    verb: "stepSummarizedConversation",
+    summary: "stepSummarized",
+    noun: "context",
     bare: true,
   },
   // plan mode's end (cmd/ringil plan.go): "Presented a plan"

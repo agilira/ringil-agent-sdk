@@ -565,6 +565,10 @@ type Message struct {
 	// stamps it, in UTC): an app says "3 hours ago" under an answer. Zero
 	// for a message of before. No provider reads it.
 	At time.Time `json:"at,omitzero"`
+	// Summarized says the conversation's older turns were summarized just
+	// before the call that wrote this assistant message: an app shows it
+	// where it happened, as the assistants do (10/12). No provider reads it.
+	Summarized bool `json:"summarized,omitempty"`
 }
 
 // ModelSwitch is a model left for another during one call: From did not

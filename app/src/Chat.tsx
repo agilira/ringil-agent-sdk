@@ -68,6 +68,7 @@ import {
   sourcesOf,
   searchSteps,
   recalledStep,
+  compactedStep,
   widgetsOf,
   type WebResult,
   type Memory,
@@ -431,6 +432,29 @@ export function Chat({
                 : [],
             ),
           ]);
+        }
+        // the conversation summarized to fit the model's context: a row,
+        // as Cursor says it (10/12)
+        // only a summary written now: one reused, or old results only
+        // shortened, is no news (audit 10/12: a row at every call)
+        if (
+          e.kind === "compacted" &&
+          !e.parent &&
+          e.model &&
+          e.text?.endsWith(" summarized")
+        ) {
+          const id = `compacted-${++liveSearches.current}`;
+          // a call retried on a smaller budget summarizes again: one row,
+          // as the session keeps it (audit 10/12)
+          setActivity((a) => {
+            const last = a[a.length - 1];
+            return last && "call" in last && last.call.name === compactedStep
+              ? a
+              : [
+                  ...a,
+                  { call: { id, name: compactedStep, input: {} }, output: "" },
+                ];
+          });
         }
         // the memories recalled before the model saw the turn: a row
         if (e.kind === "recalled" && e.recalled?.length && !e.parent) {

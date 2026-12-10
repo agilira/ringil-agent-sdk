@@ -48,7 +48,6 @@ type config struct {
 	// MaxContext bounds the context a conversation grows to before it is
 	// shortened, in tokens; zero means defaultMaxContext.
 	MaxContext     int      `argus:"max_context"`
-	Summarize      bool     `argus:"summarize"`
 	AllowHTTP      bool     `argus:"allow_http"`
 	AllowDomains   []string `argus:"allow_domains"`
 	NoTools        bool     `argus:"no_tools"`
@@ -450,7 +449,7 @@ func (f *config) stringOf(name string) string {
 
 func (f *config) boolOf(name string) bool {
 	return map[string]bool{
-		"summarize": f.Summarize, "allow-http": f.AllowHTTP, "no-tools": f.NoTools,
+		"allow-http": f.AllowHTTP, "no-tools": f.NoTools,
 		"no-memory": f.NoMemory, "no-approvals": f.NoApprovals, "accept-edits": f.AcceptEdits,
 	}[name]
 }

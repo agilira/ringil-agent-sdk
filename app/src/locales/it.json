@@ -566,5 +566,9 @@
   "agentMenu": "Menu dell'agente",
   "mainAgentDescription": "L'agente di Ringil",
   "newSessions": "Nuove sessioni",
-  "newSessionsHelp": "Il modello e il ragionamento con cui parte una nuova sessione; ogni sessione può cambiarli."
+  "newSessionsHelp": "Il modello e il ragionamento con cui parte una nuova sessione; ogni sessione può cambiarli.",
+  "stepSummarizedConversation": "Ha riassunto la conversazione",
+  "stepSummarized": "Riassunta",
+  "noun_context_1": "la conversazione",
+  "noun_context_n": "la conversazione {n} volte"
 }

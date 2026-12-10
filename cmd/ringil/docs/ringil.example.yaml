@@ -78,7 +78,7 @@ instructions: company.md
 
 max_turns: 40                  # model calls per prompt; 0 no limit
 context_window: 128000         # compaction starts near it
-summarize: false               # summarize left-out turns (costs a call)
+# a long chat's old turns are summarized, by service_model when set
 allow_domains: [pypi.org, "*.github.com"]   # bash reaches them unasked
 accept_edits: false            # write files without asking
 no_approvals: false            # never ask before a tool call

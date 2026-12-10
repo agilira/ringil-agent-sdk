@@ -23,7 +23,8 @@ import (
 //
 // First, old tool results are replaced by a one-line stub (size and hash);
 // the most recent ones stay whole. If that is not enough, the oldest turns
-// are left out, or summarized by the model when Summarize is set. Enough is
+// are summarized by a model (Summarizer, else the agent's), or left out
+// with a plain note when NoSummary is set. Enough is
 // cut to leave room for several more turns, so a growing chat is not
 // re-compacted, and re-summarized, on every turn.
 //
@@ -38,12 +39,19 @@ type Compaction struct {
 	Threshold float64
 	// KeepResults is how many recent tool results stay whole; zero means 4.
 	KeepResults int
-	// Summarize replaces left-out turns with a summary written by the
-	// model. A summary costs one model call; it is extended, not rewritten,
-	// when more turns are left out later. If summarizing fails, the turns
-	// are left out with a plain note instead.
-	Summarize bool
-	// SummaryMaxTokens caps the summary's length; zero means 1024.
+	// NoSummary leaves the oldest turns out with a plain note, instead of
+	// the summary that replaces them by default (10/12: a chat that drops
+	// what was said loses the person's goals and decisions). A summary
+	// costs one model call; it is extended, not rewritten, when more turns
+	// are left out later. If summarizing fails, the turns are left out
+	// with a plain note instead.
+	NoSummary bool
+	// Summarizer writes the summaries; nil, the agent's provider. A cheap
+	// model does it as well as the chat's (measured 10/12) for a fraction
+	// of the cost.
+	Summarizer Provider
+	// SummaryMaxTokens caps the summary's length; zero means 4096 (a model
+	// that reasons first spent 1024 before writing a word, 10/12).
 	SummaryMaxTokens int
 	// SummaryTask replaces what the summarizer is asked to keep (by
 	// default the user's goals, decisions, facts, actions with their
@@ -59,7 +67,8 @@ type Compaction struct {
 const (
 	defaultThreshold   = 0.75
 	defaultKeepResults = 4
-	defaultSummaryMax  = 1024
+	defaultSummaryMax  = 4096
+	minSummaryMax      = 256
 	// stubMinBytes: results shorter than this are kept, a stub would not
 	// save anything.
 	stubMinBytes = 256
@@ -92,11 +101,15 @@ func (c Compaction) keep() int {
 	return c.KeepResults
 }
 
-func (c Compaction) summaryMax() int {
-	if c.SummaryMaxTokens <= 0 {
-		return defaultSummaryMax
+// summaryMax is the summary's cap within budget: an eighth of it at most,
+// so a small window (8k, a local model) keeps its recent turns and the
+// summary request still fits (audit 10/12).
+func (c Compaction) summaryMax(budget int) int {
+	limit := c.SummaryMaxTokens
+	if limit <= 0 {
+		limit = defaultSummaryMax
 	}
-	return c.SummaryMaxTokens
+	return max(min(limit, budget/8), minSummaryMax)
 }
 
 // compactor builds the view of a conversation sent to the model. One
@@ -207,6 +220,13 @@ type compacted struct {
 	msgs  []Message
 	what  string
 	usage Usage
+	// model, provider: who wrote the summary that cost usage
+	model, provider string
+	// summarized: a summary no answer was marked with yet (written now,
+	// or reused after the call that followed it failed); summary: its
+	// cache key, for markKept
+	summarized bool
+	summary    string
 }
 
 // view returns the messages to send within budget tokens.
@@ -335,22 +355,24 @@ func plural(n int, what string) string {
 
 // shorten leaves out the oldest turns. The cut is chosen with a plain note,
 // which costs nothing, keeping at most half the budget when possible so the
-// next turns still fit; only then, if enabled, is the left-out part
-// summarized.
+// next turns still fit; then the left-out part is summarized, unless
+// NoSummary.
 func (c *compactor) shorten(ctx context.Context, v *sized, budget int) compacted {
 	if out, ok := c.reuse(v, budget); ok {
 		return out
 	}
-	cut := v.cut(budget, c.reserve())
+	cut := v.cut(budget, c.reserve(budget))
 	if cut == 0 {
 		return compacted{}
 	}
-	note, usage, how := c.countNote(cut), Usage{}, "left out"
-	if c.cfg.Summarize {
-		if summary, used, err := c.summary(ctx, v.msgs[:cut], budget); err == nil {
-			note, usage, how = summary, used, "summarized"
+	note, usage, how, by := c.countNote(cut), Usage{}, "left out", summaryBy{}
+	if !c.cfg.NoSummary {
+		summary, used, writer, err := c.summary(ctx, v.msgs[:cut], budget)
+		usage, by = used, writer
+		if err == nil {
+			note, how = summary, "summarized"
 		} else {
-			usage, how = used, "left out (summary failed)"
+			how = "left out (summary failed)"
 		}
 	} else {
 		// Kept, so that the next calls cut at the same place while it
@@ -359,7 +381,8 @@ func (c *compactor) shorten(ctx context.Context, v *sized, budget int) compacted
 		c.store(cachedSummary{n: cut, hash: hashes[cut], text: note})
 	}
 	v.drop(cut, note)
-	return compacted{what: plural(cut, "earlier message") + " " + how, usage: usage}
+	return compacted{what: plural(cut, "earlier message") + " " + how, usage: usage, model: by.model, provider: by.provider,
+		summarized: how == "summarized" && by.hash != "", summary: by.hash}
 }
 
 // reuse applies the summary already made for the longest prefix of this
@@ -380,15 +403,15 @@ func (c *compactor) reuse(v *sized, budget int) (compacted, bool) {
 	if prev.body == "" {
 		how = " left out"
 	}
-	return compacted{what: plural(prev.n, "earlier message") + how}, true
+	return compacted{what: plural(prev.n, "earlier message") + how, summarized: prev.body != "" && !prev.kept, summary: prev.hash}, true
 }
 
 // reserve is the room, in bytes, kept for the note that replaces the cut.
-func (c *compactor) reserve() int {
-	if !c.cfg.Summarize {
+func (c *compactor) reserve(budget int) int {
+	if c.cfg.NoSummary {
 		return 200
 	}
-	return int(float64(c.cfg.summaryMax()+100) * bytesPerToken)
+	return int(float64(c.cfg.summaryMax(budget)+100) * bytesPerToken)
 }
 
 func (c *compactor) countNote(n int) string {

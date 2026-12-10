@@ -496,6 +496,7 @@ type run struct {
 	disc       *discovery    // nil when every schema is sent
 	histMu     sync.Mutex    // guards msgs against read_history running in parallel
 	compacted  bool          // the view has left messages out: read_history is offered
+	summarized string        // the summary (its cache key) the next answer is marked with
 	hist       Tool          // read_history, nil when compaction is off or the host has its own
 	loops      *loopDetector // nil when disabled
 	loopStop   bool          // LoopStop refused a call: the run ends after this batch
@@ -927,11 +928,16 @@ func (r *run) keep(ctx context.Context, resp *Response) (*Response, error) {
 	msg.Role = RoleAssistant
 	msg.Model, msg.Provider, msg.Switched = answeredBy(resp, r.cfg.Provider)
 	msg.Cost = min(validCost(resp.Usage.Cost), maxCost)
+	msg.Summarized = r.summarized != ""
 	r.uniqueIDs(msg.Calls)
 	// Recorded before any tool runs: after a crash the record shows what
 	// was about to be done.
 	if err := r.add(ctx, msg); err != nil {
 		return nil, err
+	}
+	if msg.Summarized {
+		r.compactor.markKept(r.summarized)
+		r.summarized = ""
 	}
 	resp.Message = msg
 	return resp, r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: msg.Model, Provider: msg.Provider, Switched: msg.Switched,
@@ -981,13 +987,17 @@ func (r *run) generate(ctx context.Context, full *Request, budget int) (*Respons
 		// A summary is a model call: its cost belongs to this run.
 		r.result.Usage = r.result.Usage.Add(view.usage)
 		if view.what != "" {
-			if err := r.emit(Event{Kind: EventCompacted, Text: view.what, Usage: view.usage}); err != nil {
+			if err := r.emit(Event{Kind: EventCompacted, Text: view.what, Usage: view.usage, Model: view.model, Provider: view.provider}); err != nil {
 				return nil, false, err
 			}
 		}
 		req.Messages = view.msgs
 		if view.what != "" {
 			r.compacted = true
+		}
+		r.summarized = ""
+		if view.summarized {
+			r.summarized = view.summary
 		}
 	}
 	req.Tools = r.withHistory(req.Tools)

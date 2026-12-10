@@ -3,6 +3,7 @@ import {
   turns,
   summary,
   stepWords,
+  compactedStep,
   segments,
   waitLabel,
   memories,
@@ -156,6 +157,22 @@ describe("stepWords", () => {
     expect(stepWords(call("2", "custom", { x: 1 }), t as never)).toEqual({
       verb: "Usato",
       object: "custom",
+    });
+  });
+  it("keeps the summary's row in the session, before its answer (10/12)", () => {
+    const [turn] = turns([
+      { role: "user", text: "q" },
+      { role: "assistant", text: "a", summarized: true },
+    ] as Message[]);
+    expect(turn.steps.map((s) => s.kind === "call" && s.call.name)).toEqual([
+      compactedStep,
+    ]);
+    expect(turn.answer).toBe("a");
+  });
+  it("says a conversation summarized to fit, as a row of its own (10/12)", () => {
+    expect(stepWords(call("3", compactedStep, {}), t as never)).toEqual({
+      verb: "Ha riassunto la conversazione",
+      object: "",
     });
   });
 });

@@ -182,7 +182,7 @@ func TestHostContextOnlyWhenItChanges(t *testing.T) {
 	rules, notes := "Regole: rispondi in italiano.", "Note: nessuna"
 	p := fake.New(fake.Reply("a"), fake.Reply("b"), fake.Reply("c"), fake.Reply("d"))
 	conv := agent.NewConversation()
-	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 400, Compaction: agent.Compaction{},
+	a := newAgent(t, agent.Config{Provider: p, ContextWindow: 400, Compaction: agent.Compaction{NoSummary: true},
 		Context: func(context.Context) ([]agent.ContextBlock, error) {
 			return []agent.ContextBlock{{Name: "rules", Text: rules}, {Name: "notes", Text: notes}}, nil
 		}})
