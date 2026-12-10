@@ -5146,3 +5146,17 @@ button.cap:disabled {
   color: var(--nav-text);
   background: var(--menu-hover);
 }
+/* the project's wiki, written in the background: a line under the brief */
+.project-wiki {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.project-wiki.muted .ico {
+  animation: spin 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .project-wiki.muted .ico {
+    animation: none;
+  }
+}

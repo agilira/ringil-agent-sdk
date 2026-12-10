@@ -28,6 +28,7 @@ func (c *cli) mountProjects(srv *serve.Server) {
 		"PATCH /v1/projects/{id}":                  c.patchProject,
 		"DELETE /v1/projects/{id}":                 c.deleteProject,
 		"GET /v1/projects/{id}/removal":            c.projectRemoval,
+		"POST /v1/projects/{id}/wiki":              c.retryWiki,
 		"POST /v1/projects/{id}/cards":             c.addCard,
 		"PATCH /v1/projects/{id}/cards/{card}":     c.changeCard,
 		"DELETE /v1/projects/{id}/cards/{card}":    c.removeCard,
@@ -176,6 +177,7 @@ func (c *cli) storeProject(w http.ResponseWriter, p project.Project, git func(fo
 		if git(created.Folder) {
 			gitInit(created.Folder)
 		}
+		c.seedWiki(created)
 		writeJSON(w, http.StatusCreated, created)
 	})
 	return kept
@@ -206,10 +208,12 @@ func (c *cli) makeProjectFolder(p *project.Project) (string, error) {
 	return dir, nil
 }
 
-// ProjectOut is a project with its board.
+// ProjectOut is a project with its board, and its wiki's state while it
+// is written in the background ("writing", "failed"; none once there).
 type ProjectOut struct {
 	project.Project
 	Cards []project.Card `json:"cards"`
+	Wiki  string         `json:"wiki,omitempty"`
 }
 
 func (c *cli) getProject(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +229,7 @@ func (c *cli) getProject(w http.ResponseWriter, r *http.Request) {
 			projectFail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, ProjectOut{Project: p, Cards: append([]project.Card{}, cards...)})
+		writeJSON(w, http.StatusOK, ProjectOut{Project: p, Cards: append([]project.Card{}, cards...), Wiki: c.wikiState(p)})
 	})
 }
 
@@ -276,6 +280,7 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 			projectFail(w, err)
 			return
 		}
+		c.wikis.forget(id)
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

@@ -130,6 +130,10 @@ type cli struct {
 	// noTitles keeps a new chat's short title unwritten (tests: their
 	// scripted model answers the runs' calls, and no other)
 	noTitles bool
+	// noWiki keeps a new project's wiki unwritten (tests, as noTitles)
+	noWiki bool
+	// wikis are the projects' wikis being written in the background
+	wikis *wikiJobs
 	// askMu keeps one question on screen at a time: workers run in
 	// parallel and may all need the user.
 	askMu sync.Mutex
@@ -318,6 +322,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		caps:         &savedCaps{},
 		keyMarks:     &keyChecks{},
 		imports:      &importing{},
+		wikis:        &wikiJobs{},
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},
 		actedIn:      &actModes{},

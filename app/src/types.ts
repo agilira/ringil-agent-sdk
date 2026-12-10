@@ -188,6 +188,8 @@ export interface Project {
   created: string;
   // changed: when anything in it last changed (the list's order)
   changed?: string;
+  // wiki: its wiki being written in the background, or not written
+  wiki?: "writing" | "failed";
 }
 export interface Card {
   id: string;

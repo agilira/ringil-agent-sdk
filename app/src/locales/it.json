@@ -576,5 +576,8 @@
   "removeProjectConfirm": "Rimuovere questo progetto da Ringil? I file restano nella sua cartella; board, timeline e note vengono eliminate.",
   "deleteProjectOnlyConfirm": "Eliminare questo progetto? L’azione è irreversibile.",
   "projectFolderShared": "La sua cartella «{folder}» resta: la usa un altro progetto.",
-  "projectFolderStays": "La sua cartella «{folder}» resta dov’è."
+  "projectFolderStays": "La sua cartella «{folder}» resta dov’è.",
+  "wikiWriting": "Sto scrivendo la wiki del progetto…",
+  "wikiFailed": "La wiki del progetto non è stata scritta.",
+  "tryAgain": "Riprova"
 }

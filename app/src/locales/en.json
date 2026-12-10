@@ -576,5 +576,8 @@
   "removeProjectConfirm": "Remove this project from Ringil? Its files stay in its folder; its board, timeline and notes are deleted.",
   "deleteProjectOnlyConfirm": "Delete this project? This cannot be undone.",
   "projectFolderShared": "Its folder “{folder}” stays: another project uses it.",
-  "projectFolderStays": "Its folder “{folder}” stays where it is."
+  "projectFolderStays": "Its folder “{folder}” stays where it is.",
+  "wikiWriting": "Writing the project's wiki…",
+  "wikiFailed": "The project's wiki was not written.",
+  "tryAgain": "Try again"
 }

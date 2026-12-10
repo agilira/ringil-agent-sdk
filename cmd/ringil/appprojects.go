@@ -499,6 +499,7 @@ func (c *cli) startProjectTool() []agent.Tool {
 // projectStarted moves the run's conversation into the project just made
 // and hands its first cards on.
 func (c *cli) projectStarted(p project.Project, evs []project.Event) {
+	c.seedWiki(p)
 	if c.runConversation != "" {
 		id := p.ID
 		if err := c.server.ChangeConversation(context.Background(), c.runConversation, serve.ConversationChange{Project: &id}); err != nil {

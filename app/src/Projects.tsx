@@ -17,7 +17,7 @@ import {
 } from "./ui";
 import { notify, useErrorNote } from "./notify";
 import { SelectField } from "./AgentPicker";
-import { TrashIcon, UnlinkIcon } from "./icons";
+import { LoaderIcon, RefreshIcon, TrashIcon, UnlinkIcon } from "./icons";
 // projectTabs are a project's views, the second part of its address.
 const projectTabs = ["board", "timeline", "notes", "projectChats"] as const;
 // Projects: the list, or the project the address names ([id, tab]).
@@ -211,6 +211,14 @@ export function Projects({
       </div>
       {!project && error && <Notice>{error}</Notice>}
       <p className="muted">{project?.brief}</p>
+      <WikiState
+        state={project?.wiki}
+        onRetry={() =>
+          void api(`${base}/wiki`, "POST")
+            .then(reload)
+            .catch((e) => setError(message(e)))
+        }
+      />
       <div
         className="tabs"
         role="tablist"
@@ -360,6 +368,35 @@ export function Projects({
         )}
       </div>
     </>
+  );
+}
+
+// WikiState says the project's wiki being written in the background, or
+// that it was not, with a retry; nothing once it is there.
+function WikiState({
+  state,
+  onRetry,
+}: {
+  state?: string;
+  onRetry: () => void;
+}) {
+  const { t } = useI18n();
+  if (state === "writing")
+    return (
+      <p className="project-wiki muted" role="status">
+        <LoaderIcon size={16} />
+        {t("wikiWriting")}
+      </p>
+    );
+  if (state !== "failed") return null;
+  return (
+    <p className="project-wiki" role="status">
+      {t("wikiFailed")}
+      <button onClick={onRetry}>
+        <RefreshIcon size={16} />
+        {t("tryAgain")}
+      </button>
+    </p>
   );
 }
 

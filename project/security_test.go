@@ -9,7 +9,9 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+	"time"
 )
 
 // No id reaches a file outside the store, and nothing panics.
@@ -68,4 +70,61 @@ func TestStoreBounds(t *testing.T) {
 	wantCode(t, err, ErrInput, "13 columns")
 	_, err = s.Create(Project{Name: "x", Folder: "relative"}, "user")
 	wantCode(t, err, ErrInput, "a relative folder")
+}
+
+// No answer writes outside the project's folder nor out of .ringil and
+// AGENTS.md, and nothing panics.
+func FuzzDraft(f *testing.F) {
+	for _, s := range []string{"=== AGENTS.md\nx", "=== wiki/../../x.md\nx", "=== cards/a.md\n=== cards/a.md\n", "=== /etc/x.md\nx", "=== wiki\\..\\x.md\nx", "=== wiki/a.md\x00\nx"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, answer string) {
+		d, err := ParseDraft(answer)
+		if err != nil {
+			return
+		}
+		base := t.TempDir()
+		dir := filepath.Join(base, "folder")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		written, err := WriteDraft(dir, "n", d, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, w := range written {
+			if !draftPlace(w) {
+				t.Fatalf("wrote %q", w)
+			}
+		}
+		if entries, _ := os.ReadDir(base); len(entries) != 1 {
+			t.Fatal("a file outside the folder")
+		}
+	})
+}
+
+// A .ringil that leads out of the folder is not written through.
+func TestDraftLinkOut(t *testing.T) {
+	base := t.TempDir()
+	dir, out := filepath.Join(base, "folder"), filepath.Join(base, "out")
+	for _, d := range []string{dir, out} {
+		if err := os.Mkdir(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(out, filepath.Join(dir, ".ringil")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	_, err := WriteDraft(dir, "n", Draft{Pages: []DraftFile{{Name: "a", Text: "x"}}}, time.Now())
+	wantCode(t, err, ErrStore, "a link out")
+	if entries, _ := os.ReadDir(out); len(entries) != 0 {
+		t.Fatal("written through the link")
+	}
+}
+
+// draftPlace: w is where a draft writes, AGENTS.md or under .ringil's wiki
+// and cards.
+func draftPlace(w string) bool {
+	in := w == AgentsFile || strings.HasPrefix(w, ".ringil/wiki/") || strings.HasPrefix(w, ".ringil/cards/")
+	return in && !strings.Contains(w, "..")
 }
