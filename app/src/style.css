@@ -3655,14 +3655,6 @@ select {
 .item-card.renaming:hover {
   background: none;
 }
-.item-card-info {
-  display: none;
-  color: var(--muted);
-}
-.item-card-info [role="tooltip"] {
-  display: none;
-}
-.item-card-info [role="tooltip"],
 .tip-bubble {
   position: absolute;
   right: 0.5rem;
@@ -3677,18 +3669,6 @@ select {
   box-shadow: var(--shadow);
   font-size: 0.8rem;
   line-height: 1.4;
-}
-@media (hover: hover) and (pointer: fine) {
-  .item-card-info {
-    display: inline-flex;
-  }
-  .item-card-info:hover [role="tooltip"],
-  .item-card:focus-visible .item-card-info [role="tooltip"] {
-    display: block;
-  }
-  .item-card.tip-off .item-card-info [role="tooltip"] {
-    display: none;
-  }
 }
 @media (max-width: 600px) {
   .card-list {

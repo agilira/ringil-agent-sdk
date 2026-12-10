@@ -1,11 +1,106 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, message } from "./api";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
-import { DeleteButton, InfoTip, SwitchRow } from "./ui";
+import { DeleteButton, InfoTip, Segmented, SwitchRow } from "./ui";
 import { ChevronRightIcon, FolderOpenIcon, PenLineIcon } from "./icons";
-import { SelectField } from "./AgentPicker";
+import {
+  modelChoices,
+  modelRef,
+  SelectField,
+  thinkings,
+  thinkingWord,
+  writesText,
+} from "./AgentPicker";
+import type { Profile, Provider } from "./types";
 // The settings sections with state of their own.
+
+// NewSessions is what a new session starts with, the main agent's (Ringil,
+// ours: its model and its thinking are all the person sets of it, 10/12);
+// each choice is saved as made, as the others of General.
+export function NewSessions({ onSaved }: { onSaved: () => void }) {
+  const { t } = useI18n();
+  const [, setError] = useErrorNote();
+  const [main, setMain] = useState<Profile>();
+  const [providers, setProviders] = useState<Provider[]>([]);
+  const queue = useRef(Promise.resolve());
+  function read() {
+    return api<Profile[]>("/v1/settings/profiles")
+      .then((l) => setMain(l.find((p) => p.main)))
+      .catch((e) => setError(message(e)));
+  }
+  useEffect(() => {
+    read();
+    api<{ providers: Provider[] }>("/v1/settings/providers")
+      .then((p) => setProviders(p.providers ?? []))
+      .catch(() => {}); // the names alone, without logos
+  }, []);
+  if (!main) return null;
+  const models = (main.models ?? [])
+    .map(modelRef)
+    .filter((m) => writesText(m, providers));
+  const choices = modelChoices(models, providers);
+  const model = choices.find((c) => c.value === main.model) ?? choices[0];
+  const thinking = (thinkings as readonly string[]).includes(
+    main.thinking ?? "",
+  )
+    ? (main.thinking ?? "")
+    : "";
+  // saved: the model sent, the stored one only when still a choice (one
+  // gone would be refused, and every thinking change with it: audit 10/12)
+  const saved = choices.some((c) => c.value === main.model)
+    ? main.model
+    : undefined;
+  function save(next: { model?: string; thinking: string }) {
+    if (!main) return;
+    setMain({ ...main, ...next });
+    // one save after the other, in the order made; a refusal shows what
+    // is in force, read again, not what was before (audit 10/12)
+    queue.current = queue.current.then(() =>
+      api("/v1/settings/profiles/default", "PUT", {
+        ...(next.model ? { model: next.model } : {}),
+        ...(next.thinking ? { thinking: next.thinking } : {}),
+      })
+        .then(onSaved)
+        .catch((e) => {
+          setError(message(e));
+          return read();
+        }),
+    );
+  }
+  return (
+    <section className="surface stack">
+      <h2 className="section-title">{t("newSessions")}</h2>
+      <p className="muted">{t("newSessionsHelp")}</p>
+      {model && (
+        <div className="select-label">
+          {t("model")}
+          <SelectField
+            name={t("model")}
+            value={model.value}
+            options={choices}
+            onChange={(m) => save({ model: m, thinking })}
+          />
+        </div>
+      )}
+      <div className="select-label">
+        <span className="section-head">
+          {t("thinking")}
+          <InfoTip text={t("thinkingHelp")} />
+        </span>
+        <Segmented
+          label={t("thinking")}
+          value={thinking}
+          options={thinkings.map((k) => ({
+            value: k,
+            label: t(thinkingWord[k]),
+          }))}
+          onChange={(v) => save({ model: saved, thinking: v })}
+        />
+      </div>
+    </section>
+  );
+}
 export function Composio() {
   const { t } = useI18n();
   const [key, setKey] = useState("");

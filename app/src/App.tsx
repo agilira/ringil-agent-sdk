@@ -567,7 +567,7 @@ export function App() {
   // the screens without names.
   const itemNames: Partial<Record<Screen, (id: string) => string>> = {
     agents: (id) =>
-      agentTitle(profiles.find((p) => p.name === id) ?? { name: id }, t),
+      agentTitle(profiles.find((p) => p.name === id) ?? { name: id }),
     projects: (id) => projects.find((p) => p.id === id)?.name ?? id,
     artifacts: (id) => artifactTitles[id] ?? id,
   };

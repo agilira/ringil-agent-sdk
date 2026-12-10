@@ -362,7 +362,7 @@ export function AgentPicker({
   const current = profiles.find((p) => p.name === value) ?? { name: value };
   // the agent's name alone, as the model's (05/12); its role said to
   // screen readers
-  const label = agentTitle(current, t);
+  const label = agentTitle(current);
   const name = `${t("agent")}: ${label}`;
   if (profiles.length < 2)
     return (
@@ -379,8 +379,10 @@ export function AgentPicker({
       menuLabel={t("chooseAgent")}
       choices={profiles.map((p) => ({
         value: p.name,
-        title: agentTitle(p, t),
-        description: p.description,
+        title: agentTitle(p),
+        // Ringil's is ours, in the person's language (10/12)
+        description:
+          p.name === "default" ? t("mainAgentDescription") : p.description,
       }))}
       value={value}
       disabled={disabled}
@@ -443,6 +445,26 @@ export function ModePicker({
 // thinkings are how much an agent's text models think before they
 // answer, from each model's own way ("" for an agent, "auto" chosen in a
 // chat over its agent's level) to the most.
+// modelChoices are models as a select lists them: each with its name and
+// its provider's logo.
+export function modelChoices(models: string[], providers: Provider[]) {
+  return models.map((m): Choice => {
+    const { provider, model: bare, title: named } = modelNamed(m, providers);
+    const p = providers.find((x) => x.name === provider);
+    return {
+      value: m,
+      title: named || bare,
+      icon: (
+        <ProviderLogo
+          name={p?.native ? p.name : undefined}
+          model={m}
+          size={16}
+        />
+      ),
+    };
+  });
+}
+
 export const thinkings = ["", "low", "medium", "high", "extra", "max"] as const;
 export const thinkingWord: Record<string, Key> = {
   "": "thinkingAuto",

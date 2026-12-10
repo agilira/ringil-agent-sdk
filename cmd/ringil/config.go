@@ -85,8 +85,9 @@ type config struct {
 	texts  map[string]string
 	digest string
 
-	// Agent is the main agent's own: its title, description and
-	// instructions (only those: the rest of its settings are above).
+	// Agent is the main agent's own, Ringil's: the model its sessions
+	// start with, its thinking and its instructions (the rest of its
+	// settings are above); never a title nor a description (10/12).
 	Agent      profile                `argus:"agent"`
 	Profiles   map[string]profile     `argus:"profiles"`
 	MCPServers map[string]mcpEntry    `argus:"mcp_servers"`

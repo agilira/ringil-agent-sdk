@@ -6,7 +6,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -278,7 +277,7 @@ func (c *cli) checkProfileFlag(ctx *orpheus.Context) error {
 // profilesFor are the agents serve runs for f: "default" (the flags and
 // environment) and every profile.
 func (c *cli) profilesFor(ctx *orpheus.Context, f *config) []serve.Profile {
-	out := []serve.Profile{{Name: "default", Title: f.Agent.Title, Description: cmp.Or(f.Agent.Description, "the agent of ringil run"),
+	out := []serve.Profile{{Name: "default", Title: mainTitle, Description: "Ringil's own agent",
 		Model: f.Agent.Model, Thinking: f.Agent.Thinking,
 		New: c.runInstance(ctx, "default"), Images: c.readsImages(ctx, "default")}}
 	for _, name := range names(f.Profiles) {

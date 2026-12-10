@@ -3,8 +3,8 @@ export interface Profile {
   // name is the id requests choose the agent by; title the name people read.
   name: string;
   title?: string;
-  // main: the main agent ("default"): only its title, description and
-  // instructions are its own.
+  // main: the main agent ("default"), Ringil, ours: the app sets only the
+  // model its sessions start with and its thinking (10/12).
   main?: boolean;
   description?: string;
   models?: string[];

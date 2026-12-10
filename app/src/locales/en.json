@@ -223,9 +223,7 @@
   "denyReason": "What should the agent do instead? (optional)",
   "headersHelp": "Headers using secret references (advanced)",
   "back": "Back",
-  "mainAgent": "Main agent",
   "newAgent": "New agent",
-  "mainAgentSettings": "The main agent's tools and memory are in Settings.",
   "agentInstructions": "Instructions",
   "nameTaken": "That name is already in use: choose another.",
   "providerModel": "Write each model as provider:model, for example openai:whisper-1.",
@@ -564,5 +562,9 @@
   "trashProjectConfirm": "Move this project and its folder to the trash?",
   "deleteProjectConfirm": "Delete this project and its folder? This cannot be undone.",
   "noTrashConfirm": "This can't be moved to the trash. Delete it for good?",
-  "deleteForever": "Delete for good"
+  "deleteForever": "Delete for good",
+  "agentMenu": "Agent menu",
+  "mainAgentDescription": "Ringil's own agent",
+  "newSessions": "New sessions",
+  "newSessionsHelp": "The model and the thinking a new session starts with; each session can change them."
 }

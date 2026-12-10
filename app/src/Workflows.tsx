@@ -234,7 +234,7 @@ export function Workflows({
                   value={s.worker}
                   options={profiles.map((p) => ({
                     value: p.name,
-                    title: agentTitle(p, t),
+                    title: agentTitle(p),
                   }))}
                   onChange={(v) => update(i, { worker: v })}
                 />

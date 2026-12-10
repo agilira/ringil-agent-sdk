@@ -29,6 +29,9 @@ import (
 // one file each, beside ringil.yaml: <config>/ringil/profiles/<name>.md.
 const profilesDir = "profiles"
 
+// mainTitle is the main agent's name, ours (10/12).
+const mainTitle = "Ringil"
+
 // The agents' API, mounted with the settings: each agent is a profile of
 // ringil.yaml, with its own models, instructions, tools and memory.
 //
@@ -38,9 +41,10 @@ const profilesDir = "profiles"
 //	DELETE /v1/settings/profiles/{name}  remove one no trigger or chat uses
 //
 // serve takes a change at once: a new agent answers its next run, one
-// removed takes none. "default" is the main agent: its title, description
-// and instructions are its own (agent: in ringil.yaml), the rest are the
-// other settings; it is renamed, never removed.
+// removed takes none. "default" is the main agent, Ringil: ours, not the
+// person's to rename or instruct (10/12); the app sets only the model its
+// sessions start with and its thinking, never removes it. Instructions of
+// its own are ringil.yaml's (agent.instructions), for the CLI.
 func (c *cli) mountProfiles(octx *orpheus.Context, srv *serve.Server) {
 	srv.Mount("GET /v1/settings/profiles", http.HandlerFunc(c.getProfiles))
 	srv.Mount("PUT /v1/settings/profiles/{name}", c.putProfile(octx))
@@ -51,8 +55,8 @@ func (c *cli) mountProfiles(octx *orpheus.Context, srv *serve.Server) {
 // ProfileOut is an agent as the app shows it.
 type ProfileOut struct {
 	Name string `json:"name"`
-	// Main: the main agent, "default"; only its title, description and
-	// instructions are its own.
+	// Main: the main agent, "default", Ringil: the model its sessions
+	// start with and its thinking are all the app changes of it.
 	Main        bool     `json:"main,omitzero"`
 	Title       string   `json:"title,omitzero"`
 	Description string   `json:"description,omitzero"`
@@ -79,7 +83,7 @@ func (c *cli) getProfiles(w http.ResponseWriter, _ *http.Request) {
 		return
 	}
 	out := make([]ProfileOut, 0, 1+len(f.Profiles))
-	out = append(out, ProfileOut{Name: "default", Main: true, Title: f.Agent.Title, Description: f.Agent.Description,
+	out = append(out, ProfileOut{Name: "default", Main: true, Title: mainTitle,
 		Models: nonNil(f.textModels(c.caps.get(c))), Model: f.Agent.Model, Instructions: text, InstructionsPath: f.Agent.Instructions, Thinking: f.Agent.Thinking})
 	for _, name := range names(f.Profiles) {
 		p := f.Profiles[name]
@@ -213,49 +217,30 @@ func checkProfileCommon(in profileIn) string {
 	return ""
 }
 
-// checkMainIn says what is wrong with the main agent the app sends: its
-// title, description and instructions are all it has of its own.
+// checkMainIn says what is wrong with the main agent the app sends: the
+// model its sessions start with and its thinking are all it may change.
 func checkMainIn(in profileIn) string {
-	if msg := checkProfileCommon(in); msg != "" {
-		return msg
+	if in.Title != "" || in.Description != "" || in.Instructions != nil || len(in.Models) > 0 || in.Tools != nil || in.Memory != "" || in.MaxTurns != 0 {
+		return "the main agent is Ringil's own: only the model its sessions start with and its thinking change"
 	}
-	if len(in.Models) > 0 || in.Tools != nil || in.Memory != "" || in.MaxTurns != 0 {
-		return "the main agent's models, tools, memory and limits are in the settings"
-	}
-	return ""
+	return checkThinking(in.Thinking)
 }
 
-// writeMain writes the main agent's own: its instructions file
-// (<config>/ringil/profiles/default.md: no profile is named default), then
-// agent: in ringil.yaml; as writeProfile.
+// writeMain writes what the app sets of the main agent, the model its
+// sessions start with and its thinking, in agent: of ringil.yaml; its
+// instructions there stay. As writeProfile.
 func (c *cli) writeMain(w http.ResponseWriter, in profileIn) bool {
 	defer c.lockKeep()()
 	if c.settings == nil || c.settings.path == "" {
 		fail(w, http.StatusConflict, "SETTINGS_NO_FILE", "serve runs without a configuration directory: there is no ringil.yaml for the agents")
 		return false
 	}
-	p := profile{Title: in.Title, Description: in.Description, Model: in.Model, Thinking: in.Thinking}
-	own, undo := "", func() {}
-	if in.Instructions != nil {
-		own = filepath.Join(filepath.Dir(c.settings.path), profilesDir, "default.md")
-		var err error
-		if undo, err = replaceFile(own, []byte(*in.Instructions)); err != nil {
-			fail(w, http.StatusInternalServerError, "SETTINGS_INSTRUCTIONS", describe(err))
-			return false
-		}
-	}
 	if err := c.changeLocked(func(next *config) {
-		p.Instructions = cmp.Or(own, next.Agent.Instructions)
-		next.Agent = p
+		next.Agent.Model, next.Agent.Thinking = in.Model, in.Thinking
 	}, func(ed *edit) {
-		ed.set("agent", map[string]interface{}{})
-		ed.set("agent.title", p.Title)
-		ed.set("agent.description", p.Description)
-		ed.set("agent.default_model", p.Model)
-		ed.set("agent.instructions", c.asWritten(p.Instructions))
-		ed.set("agent.thinking", p.Thinking)
+		ed.set("agent.default_model", in.Model)
+		ed.set("agent.thinking", in.Thinking)
 	}); err != nil {
-		undo()
 		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
 		return false
 	}

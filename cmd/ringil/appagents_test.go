@@ -148,38 +148,36 @@ func TestAppAgents(t *testing.T) {
 	})
 }
 
-// The main agent takes a title, a description and instructions of its
-// own (agent: in ringil.yaml); an agent's title is free text and goes with
-// it to the list the chat chooses from.
+// The main agent is Ringil, ours (10/12): the app changes only the model
+// its sessions start with and its thinking, never its title, description
+// or instructions; its instructions in ringil.yaml stay. An agent's title
+// is free text and goes with it to the list the chat chooses from.
 func TestAppAgentTitles(t *testing.T) {
-	appAPI(t, "models: [openai:m]\n", []fake.Step{fake.Reply("ok")}, func(h *harness, srv *serve.Server, call appCall) {
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"title":"Assistente Vendite","description":"segue i clienti","instructions":"Rispondi in italiano."}`, http.StatusNoContent)
+	mine := filepath.Join(t.TempDir(), "mine.md")
+	if err := os.WriteFile(mine, []byte("Be brief."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	appAPI(t, "models: [openai:m]\nagent:\n  instructions: '"+filepath.ToSlash(mine)+"'\n", []fake.Step{fake.Reply("ok")}, func(h *harness, srv *serve.Server, call appCall) {
+		for _, body := range []string{`{"title":"Vendite"}`, `{"description":"x"}`, `{"instructions":"Rispondi in italiano."}`, `{"instructions":""}`} {
+			must(t, call, "PUT", "/v1/settings/profiles/default", body, http.StatusBadRequest)
+		}
+		must(t, call, "PUT", "/v1/settings/profiles/default", `{"model":"openai:m","thinking":"high"}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"title":"Scrittore dei report","description":"w"}`, http.StatusNoContent)
 		waitFor(t, func() bool {
-			return profileLabel(srv, "default") == "Assistente Vendite|segue i clienti" && profileLabel(srv, "writer") == "Scrittore dei report|w"
+			return profileLabel(srv, "default") == "Ringil|Ringil's own agent" && profileLabel(srv, "writer") == "Scrittore dei report|w"
 		})
-		checkTitledProfiles(t, h, srv, listProfiles(t, call))
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"title":"Vendite","description":"segue i clienti"}`, http.StatusNoContent)
-		waitFor(t, func() bool { return profileLabel(srv, "default") == "Vendite|segue i clienti" })
-		if got := listProfiles(t, call)[0]; got.Instructions != "Rispondi in italiano." {
-			t.Fatalf("renaming lost the instructions: %+v", got)
-		}
-		if strings.Contains(h.c.errOutText(), "not applied") {
-			t.Errorf("a revision was refused on the way: %s", h.c.errOutText())
-		}
+		checkMainIsRingil(t, h, listProfiles(t, call))
 	})
 }
 
-func checkTitledProfiles(t *testing.T, h *harness, srv *serve.Server, list []ProfileOut) {
+func checkMainIsRingil(t *testing.T, h *harness, list []ProfileOut) {
 	t.Helper()
-	if len(list) != 2 || !list[0].Main || list[0].Title != "Assistente Vendite" || list[0].Instructions != "Rispondi in italiano." || list[1].Title != "Scrittore dei report" {
+	if len(list) != 2 || !list[0].Main || list[0].Title != "Ringil" || list[0].Description != "" || list[1].Title != "Scrittore dei report" {
 		t.Fatalf("%+v", list)
 	}
-	privateFile(t, filepath.Join(h.dir, "ringil", "profiles", "default.md"))
-	fileHas(t, filepath.Join(h.dir, "ringil", "ringil.yaml"), "agent:", "Assistente Vendite", "profiles/default.md")
-	ranOn(t, srv, "default")
-	if reqs := h.script.Requests(); !strings.Contains(reqs[len(reqs)-1].System, "Rispondi in italiano.") {
-		t.Fatal("the main agent's instructions are not in its prompt")
+	fileHas(t, filepath.Join(h.dir, "ringil", "ringil.yaml"), "mine.md", "default_model: openai:m", "thinking: high")
+	if _, err := os.Stat(filepath.Join(h.dir, "ringil", "profiles", "default.md")); !os.IsNotExist(err) {
+		t.Fatalf("a file of the main agent's instructions: %v", err)
 	}
 }
 
@@ -338,7 +336,7 @@ func TestAppRevisionAuditedWithDocuments(t *testing.T) {
 	var dir string
 	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
 		dir = h.dir
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"title":"Main","instructions":"Lead the sales."}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/profiles/lead", `{"title":"Main","instructions":"Lead the sales."}`, http.StatusNoContent)
 	})
 	sum := sha256.Sum256([]byte("Lead the sales."))
 	data := auditRecords(t, filepath.Join(dir, "ringil", "audit.db"))
@@ -453,10 +451,8 @@ func TestAppPathsRelativeAndFromDisk(t *testing.T) {
 		must(t, call, "PUT", "/v1/settings/instructions", `{"text":"Be brief."}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"a","instructions":"You write.","tools":[]}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"b","tools":[]}`, http.StatusNoContent) // at once: the watcher lags
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"title":"Main","instructions":"You lead."}`, http.StatusNoContent)
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"title":"Main agent"}`, http.StatusNoContent)
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
-		fileHas(t, path, "instructions.md", "profiles/writer.md", "b", "profiles/default.md", "Main agent")
+		fileHas(t, path, "instructions.md", "profiles/writer.md", "b")
 		if b, _ := os.ReadFile(path); strings.Contains(string(b), filepath.ToSlash(h.dir)) || strings.Contains(string(b), h.dir) {
 			t.Fatalf("an absolute path in ringil.yaml:\n%s", b)
 		}
@@ -488,7 +484,7 @@ func TestDependencyChecksFailClosed(t *testing.T) {
 // a choice answers with it first.
 func TestAppAgentStartModel(t *testing.T) {
 	appAPI(t, "models: [openai:a, openai:b]\n", []fake.Step{fake.Reply("ok")}, func(h *harness, srv *serve.Server, call appCall) {
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"description":"x","model":"openai:b"}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/profiles/default", `{"model":"openai:b"}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"w","models":["openai:a","openai:b"],"model":"openai:b"}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/profiles/x", `{"description":"x","model":"openai:nowhere"}`, http.StatusBadRequest)
 		must(t, call, "PUT", "/v1/settings/profiles/x", `{"description":"x","models":["openai:a"],"model":"openai:b"}`, http.StatusBadRequest)

@@ -174,7 +174,7 @@ export function ProjectBoard({
                   { value: "", title: t("unassigned") },
                   ...agents.map((a) => ({
                     value: a.name,
-                    title: agentTitle(a, t),
+                    title: agentTitle(a),
                   })),
                 ]}
                 onChange={(v) => setCard({ ...card, agent: v })}

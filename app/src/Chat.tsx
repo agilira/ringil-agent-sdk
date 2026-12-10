@@ -302,7 +302,6 @@ export function Chat({
   // name is the agent's as people read it (its title), not its id.
   const name = agentTitle(
     profiles.find((p) => p.name === profile) ?? { name: profile },
-    t,
   );
   const asked = useRef(new Set<string>());
   useEffect(() => {

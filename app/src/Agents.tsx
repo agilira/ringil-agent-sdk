@@ -3,20 +3,21 @@ import { api, enc, message } from "./api";
 import type { Profile, Provider } from "./types";
 import { modelNamed } from "./AgentPicker";
 import { useI18n } from "./i18n";
-import {
-  useOpened,
-  useConfirm,
-  AddButton,
-  BackButton,
-  CardInfo,
-  cardTip,
-} from "./ui";
+import { useOpened, useConfirm, AddButton, BackButton } from "./ui";
+import { CardMenu } from "./ConversationMenu";
 import { AgentForm } from "./AgentForm";
-import { agentTitle, agentID, newItem, type PathSetter } from "./state";
-import { BotIcon, ProviderLogo } from "./icons";
+import {
+  agentTitle,
+  agentID,
+  newItem,
+  ownAgents,
+  type PathSetter,
+} from "./state";
+import { BotIcon, PenLineIcon, ProviderLogo, TrashIcon } from "./icons";
 import { useErrorNote } from "./notify";
-// Agents lists the user's agents, the main one first; one opened is edited
-// in place (AgentForm). Which one is open is the
+// Agents lists the person's own agents: the main one, Ringil, is ours and
+// not here (09/12); one opened is edited in place (AgentForm), each
+// card's ⋯ edits or deletes it. Which one is open is the
 // address's: path [id], or [~new] for a new one.
 export function Agents({
   path,
@@ -52,13 +53,12 @@ export function Agents({
   // startOf is the model an agent's chats start with: its own start, else
   // the first of its models, else the main agent's
   const mainModels = items.find((p) => p.main)?.models ?? [];
+  const custom = ownAgents(items);
   const startOf = (p: Profile) =>
-    p.model ||
-    (p.models?.length && !p.main ? p.models[0] : mainModels[0]) ||
-    "";
+    p.model || (p.models?.length ? p.models[0] : mainModels[0]) || "";
   useOpened(
     path[0] ?? "",
-    items,
+    custom,
     loaded,
     (p) => p.name,
     (p) => edit(p ?? ({} as Profile)),
@@ -81,7 +81,7 @@ export function Agents({
         <div className="page-header">
           <div className="title-head page-title">
             <BackButton onClick={() => onPath([])} />
-            <h1>{open.name ? agentTitle(open, t) : t("newAgent")}</h1>
+            <h1>{open.name ? agentTitle(open) : t("newAgent")}</h1>
           </div>
         </div>
         <AgentForm
@@ -99,7 +99,7 @@ export function Agents({
           onCancel={() => onPath([])}
           onError={setError}
           onDelete={
-            open.name && !open.main
+            open.name
               ? () =>
                   remove(
                     `/v1/settings/profiles/${enc(open.name)}`,
@@ -120,37 +120,55 @@ export function Agents({
         <AddButton onClick={() => onPath([newItem])} />
       </div>
       <div className="card-list">
-        {items.map((p) => (
-          <button
-            key={p.name}
-            className="item-card agent"
-            onClick={() => onPath([p.name])}
-            {...cardTip}
-            aria-describedby={p.description ? `agent-${p.name}` : undefined}
-          >
-            {startOf(p) ? (
-              <ProviderLogo
-                name={logoOf(startOf(p), providers)}
-                model={startOf(p)}
-                size={20}
-              />
-            ) : (
-              <BotIcon />
-            )}
-            <span className="item-card-text">
-              <strong>{agentTitle(p, t)}</strong>
-              {startOf(p) && (
-                <span className="muted agent-model">
-                  {titleOf(startOf(p), providers)}
-                </span>
+        {custom.map((p) => (
+          <div key={p.name} className="item-card-row">
+            <button
+              className="item-card agent"
+              onClick={() => onPath([p.name])}
+            >
+              {startOf(p) ? (
+                <ProviderLogo
+                  name={logoOf(startOf(p), providers)}
+                  model={startOf(p)}
+                  size={20}
+                />
+              ) : (
+                <BotIcon />
               )}
-            </span>
-            {p.description && (
-              <CardInfo id={`agent-${p.name}`} text={p.description} />
-            )}
-          </button>
+              <span className="item-card-text">
+                <strong>{agentTitle(p)}</strong>
+                {startOf(p) && (
+                  <span className="muted agent-model">
+                    {titleOf(startOf(p), providers)}
+                  </span>
+                )}
+              </span>
+            </button>
+            <CardMenu
+              label={t("agentMenu")}
+              items={[
+                {
+                  icon: <PenLineIcon size={16} />,
+                  label: t("edit"),
+                  onClick: () => onPath([p.name]),
+                },
+                {
+                  icon: <TrashIcon size={16} />,
+                  label: t("delete"),
+                  danger: true,
+                  onClick: () =>
+                    void remove(
+                      `/v1/settings/profiles/${enc(p.name)}`,
+                      done,
+                      setError,
+                    ),
+                },
+              ]}
+            />
+          </div>
         ))}
       </div>
+      {loaded && !custom.length && <p className="muted">{t("empty")}</p>}
     </>
   );
 }

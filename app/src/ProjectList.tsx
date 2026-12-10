@@ -33,18 +33,26 @@ export function ProjectList({
   nativeUpload?: boolean;
 }) {
   const { t } = useI18n();
-  const [items, setItems] = useState<Project[]>([]);
+  // all: the projects, the archived with them
+  const [all, setAll] = useState<Project[]>([]);
   const [archived, setArchived] = useState(false);
+  // the switch only with an archived project; the last one restored, the
+  // list is back to the others
+  const anyArchived = all.some((p) => p.archived);
+  const showArchived = archived && anyArchived;
+  const items = all.filter((p) => !!p.archived === showArchived);
   const [editing, setEditing] = useState<Project>();
   const [confirmDialog, deleteProject] = useDeleteProject();
   const [, setError] = useErrorNote();
   function list() {
-    api<Project[]>(`/v1/projects${archived ? "?archived=true" : ""}`)
-      // the switch on, the archived alone
-      .then((x) => setItems((x ?? []).filter((p) => !!p.archived === archived)))
+    api<Project[]>("/v1/projects?archived=true")
+      .then((x) => setAll(x ?? []))
       .catch((e) => setError(message(e)));
   }
-  useEffect(list, [archived]);
+  useEffect(list, []);
+  useEffect(() => {
+    if (!anyArchived) setArchived(false);
+  }, [anyArchived]);
   // changed: the list and the sidebar read again
   const changed = () => {
     list();
@@ -69,7 +77,13 @@ export function ProjectList({
         <h1 tabIndex={-1}>{t("projects")}</h1>
         <AddButton onClick={onNew} />
       </div>
-      <SwitchRow label={t("archived")} on={archived} onChange={setArchived} />
+      {anyArchived && (
+        <SwitchRow
+          label={t("archived")}
+          on={showArchived}
+          onChange={setArchived}
+        />
+      )}
       {confirmDialog}
       <div className="card-list">
         {items.map((p) => (

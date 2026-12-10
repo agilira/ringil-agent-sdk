@@ -2,7 +2,7 @@ import { Budget } from "./Budget";
 import { InstructionsField } from "./InstructionsField";
 import { waitForServer, restarted } from "./restart";
 import { Channels } from "./Channels";
-import { Composio, Scratchpads } from "./SettingsSections";
+import { Composio, NewSessions, Scratchpads } from "./SettingsSections";
 import { Providers } from "./Providers";
 import { SearchProviders } from "./SearchProviders";
 import { useEffect, useState } from "react";
@@ -237,6 +237,7 @@ export function Settings({
                 />
               </div>
             </div>
+            <NewSessions onSaved={onRefresh} />
             {/* what the app remembers of the person: theirs to see and to
                 remove (07/12); the lens finds them too */}
             {!memoryOff && (

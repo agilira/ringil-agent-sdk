@@ -44,13 +44,18 @@ export function decisionBody(
     ...(!allow && approval.explain && message ? { message } : {}),
   };
 }
-// agentTitle is the name people read for an agent: its title, else
-// "Main agent" for default and the id for the others.
-export function agentTitle(
-  p: { name: string; title?: string },
-  t: (k: "mainAgent") => string,
+// agentTitle is the name people read for an agent: Ringil for the main
+// one, ours (09/12: our base agent, not the person's to change); its
+// title, else its id, for the others.
+export function agentTitle(p: { name: string; title?: string }) {
+  return p.name === "default" ? "Ringil" : p.title || p.name;
+}
+// ownAgents are the agents the person made, the ones the Agents page lists
+// and edits: never the main one, Ringil, ours (10/12).
+export function ownAgents<T extends { name: string; main?: boolean }>(
+  all: T[],
 ) {
-  return p.title || (p.name === "default" ? t("mainAgent") : p.name);
+  return all.filter((p) => !p.main && p.name !== "default");
 }
 // agentID makes the id of a new agent from its title: letters and digits
 // without accents, words joined by -, at most 64; never "default" nor one

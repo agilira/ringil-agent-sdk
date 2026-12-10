@@ -51,7 +51,7 @@ func TestThinkingInEachProvidersWords(t *testing.T) {
 func TestAppAgentsThinking(t *testing.T) {
 	appAPI(t, "models: [openai:m]\n", []fake.Step{}, func(h *harness, srv *serve.Server, call appCall) {
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"w","thinking":"high"}`, http.StatusNoContent)
-		must(t, call, "PUT", "/v1/settings/profiles/default", `{"title":"Ringil","thinking":"max"}`, http.StatusNoContent)
+		must(t, call, "PUT", "/v1/settings/profiles/default", `{"thinking":"max"}`, http.StatusNoContent)
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"w","thinking":"huge"}`, http.StatusBadRequest)
 		waitFor(t, func() bool { return hasProfile(srv, "writer") })
 		var list []ProfileOut

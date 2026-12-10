@@ -169,7 +169,7 @@ test("accessible screens, project handoff and automation", async ({ page }) => {
   await page
     .getByLabel("Content", { exact: true })
     .fill("Say hello briefly. Do not call tools.");
-  await choose(page, "Agent", "Main agent");
+  await choose(page, "Agent", "Ringil");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.locator(".card")).toContainText("Confirm the handoff");
   await choose(page.locator(".card"), "Column", "Review");

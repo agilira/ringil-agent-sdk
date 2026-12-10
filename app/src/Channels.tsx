@@ -119,7 +119,7 @@ export function Channels({ profiles }: { profiles: Profile[] }) {
                     { value: "", title: t("unassigned") },
                     ...profiles
                       .filter((p) => p.name !== "default")
-                      .map((p) => ({ value: p.name, title: agentTitle(p, t) })),
+                      .map((p) => ({ value: p.name, title: agentTitle(p) })),
                   ]}
                   onChange={(v) => setData({ ...data, [field]: v })}
                 />

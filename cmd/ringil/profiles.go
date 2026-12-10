@@ -104,14 +104,11 @@ func checkTitle(title string) string {
 // models, tools, memory and limits are the settings at the top of the
 // file, which every run without a profile takes.
 func (p profile) checkMain() error {
-	if msg := checkTitle(p.Title); msg != "" {
-		return errors.New(ErrUsage, "agent: "+msg)
-	}
 	if msg := checkThinking(p.Thinking); msg != "" {
 		return errors.New(ErrUsage, "agent: "+msg)
 	}
 	if p.hasNonMainSettings() {
-		return errors.New(ErrUsage, "agent holds the main agent's title, description and instructions; its models, tools, memory and limits are the settings at the top of the file")
+		return errors.New(ErrUsage, "agent holds the main agent's start model, thinking and instructions; its models, tools, memory and limits are the settings at the top of the file")
 	}
 	return nil
 }

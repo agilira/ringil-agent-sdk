@@ -1024,45 +1024,6 @@ export function InfoTip({ text }: { text: string }) {
   );
 }
 
-// CardInfo is a card's (i) with its description in a tooltip (an agent's,
-// a project's brief): shown on the pointer or the card's focus, out of the
-// card's name (aria-hidden) and read as its description through the
-// card's aria-describedby={id}; a long one is its excerpt. The card takes cardTip, so that Esc hides
-// it until the pointer or the focus leaves.
-export function CardInfo({ id, text }: { id: string; text: string }) {
-  return (
-    <span className="item-card-info" aria-hidden="true">
-      <InfoIcon />
-      <span role="tooltip" id={id}>
-        {excerpt(text, maxTip)}
-      </span>
-    </span>
-  );
-}
-
-// maxTip bounds a card's tooltip, in characters: a long brief is its start.
-const maxTip = 240;
-
-// excerpt is text up to max characters, cut at a word when there is one
-// near the end.
-export function excerpt(text: string, max: number) {
-  const flat = text.replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  const cut = flat.slice(0, max);
-  const space = cut.lastIndexOf(" ");
-  return (space > max * 0.7 ? cut.slice(0, space) : cut).trimEnd() + "…";
-}
-
-export const cardTip = {
-  onKeyDown: (e: import("react").KeyboardEvent<HTMLElement>) => {
-    if (e.key === "Escape") e.currentTarget.classList.add("tip-off");
-  },
-  onBlur: (e: import("react").FocusEvent<HTMLElement>) =>
-    e.currentTarget.classList.remove("tip-off"),
-  onMouseLeave: (e: import("react").MouseEvent<HTMLElement>) =>
-    e.currentTarget.classList.remove("tip-off"),
-};
-
 // FadingTitle is a title on one line that, when cut, fades out instead of
 // ending in dots (they read as a menu's button, 05/12); only when cut, so
 // a short one keeps its last letters.

@@ -327,7 +327,7 @@ export function Automations({
               value={String(body.profile ?? "default")}
               options={profiles.map((p) => ({
                 value: p.name,
-                title: agentTitle(p, t),
+                title: agentTitle(p),
               }))}
               onChange={(v) => setBody({ ...body, profile: v })}
             />

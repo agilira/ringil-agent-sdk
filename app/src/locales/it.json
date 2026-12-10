@@ -223,9 +223,7 @@
   "denyReason": "Cosa deve fare invece l’agente? (facoltativo)",
   "headersHelp": "Intestazioni con riferimenti a segreti (avanzato)",
   "back": "Indietro",
-  "mainAgent": "Agente principale",
   "newAgent": "Nuovo agente",
-  "mainAgentSettings": "Strumenti e memoria dell'agente principale sono nelle Impostazioni.",
   "agentInstructions": "Istruzioni",
   "nameTaken": "Questo nome è già usato: scegline un altro.",
   "providerModel": "Scrivi ogni modello come provider:modello, per esempio openai:whisper-1.",
@@ -564,5 +562,9 @@
   "trashProjectConfirm": "Spostare nel cestino questo progetto e la sua cartella?",
   "deleteProjectConfirm": "Eliminare questo progetto e la sua cartella? L’azione è irreversibile.",
   "noTrashConfirm": "Non si può spostare nel cestino. Eliminarlo definitivamente?",
-  "deleteForever": "Elimina definitivamente"
+  "deleteForever": "Elimina definitivamente",
+  "agentMenu": "Menu dell'agente",
+  "mainAgentDescription": "L'agente di Ringil",
+  "newSessions": "Nuove sessioni",
+  "newSessionsHelp": "Il modello e il ragionamento con cui parte una nuova sessione; ogni sessione può cambiarli."
 }

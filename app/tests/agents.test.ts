@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { agentID, agentTitle } from "../src/state";
-const t = () => "Main agent";
+import { agentID, agentTitle, ownAgents } from "../src/state";
 describe("agent names", () => {
   it("makes the id from the title, without accents, never default or taken", () => {
     expect(agentID("Assistente Vendite", [])).toBe("assistente-vendite");
@@ -15,12 +14,21 @@ describe("agent names", () => {
     for (const s of ["a b", "--x--", "ﬁle", "Ⅻ", "a".repeat(64) + " b"])
       expect(agentID(s, ["agent"])).toMatch(/^[a-z0-9-]{1,64}$/);
   });
-  it("reads the title, else Main agent for default and the id", () => {
-    expect(agentTitle({ name: "default" }, t)).toBe("Main agent");
-    expect(agentTitle({ name: "default", title: "Vendite" }, t)).toBe(
-      "Vendite",
+  it("names the main agent Ringil, the others by their title, else id", () => {
+    expect(agentTitle({ name: "default" })).toBe("Ringil");
+    expect(agentTitle({ name: "default", title: "Vendite" })).toBe("Ringil");
+    expect(agentTitle({ name: "writer", title: "Scrittore" })).toBe(
+      "Scrittore",
     );
-    expect(agentTitle({ name: "writer" }, t)).toBe("writer");
+    expect(agentTitle({ name: "writer" })).toBe("writer");
+  });
+  it("lists the person's own agents, never Ringil", () => {
+    const all = [
+      { name: "default", main: true },
+      { name: "writer" },
+      { name: "default" },
+    ];
+    expect(ownAgents(all).map((p) => p.name)).toEqual(["writer"]);
   });
 });
 

@@ -317,3 +317,24 @@ func TestRepliesIsDropped(t *testing.T) {
 		t.Fatalf("%d backups\n%s", len(baks), data)
 	}
 }
+
+// 10/12: the main agent is Ringil, ours: a file of before with its title
+// and description loses them, its model and instructions kept.
+func TestMainAgentTitleIsDropped(t *testing.T) {
+	h := newHarness(t, "")
+	mine := filepath.Join(t.TempDir(), "mine.md")
+	if err := os.WriteFile(mine, []byte("Be brief."), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := writeConfig(t, h.dir, "models: [openai:m]\nagent:\n  title: Vendite\n  description: segue i clienti\n  default_model: 'openai:m'\n  instructions: '"+filepath.ToSlash(mine)+"'\n")
+	loaded(t, h.c, nil, func(*orpheus.Context) error {
+		if a := h.c.conf().Agent; a.Title != "" || a.Description != "" || a.Model != "openai:m" || filepath.Base(a.Instructions) != "mine.md" {
+			t.Fatalf("agent %+v", a)
+		}
+		return nil
+	})
+	data, _ := os.ReadFile(path)
+	if strings.Contains(string(data), "Vendite") || strings.Contains(string(data), "segue") || !strings.Contains(string(data), "mine.md") {
+		t.Fatalf("%s", data)
+	}
+}
