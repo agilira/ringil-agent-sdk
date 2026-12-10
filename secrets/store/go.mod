@@ -12,7 +12,7 @@ require (
 	github.com/agilira/go-timecache v1.0.4 // indirect
 	github.com/danieljoos/wincred v1.2.3 // indirect
 	github.com/godbus/dbus/v5 v5.2.2 // indirect
-	golang.org/x/sys v0.50.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
 )
 
 replace github.com/agilira/ringil-agent-sdk => ../..
