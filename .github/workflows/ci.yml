@@ -14,6 +14,12 @@ on:
 permissions:
   contents: read
 
+# A new push to the same branch or pull request cancels the run before it:
+# only the last commit's result counts, and old runs fill the queue (10/12).
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Which systems to test. All three by default; a commit message with
   # [ci windows], [ci linux] or [ci macos] (combinable) tests only those,
