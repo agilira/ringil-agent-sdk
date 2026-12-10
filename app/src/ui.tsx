@@ -657,12 +657,20 @@ export function Mermaid({ text }: { text: string }) {
 }
 // AddButton is the app's one way to start a new item (04/12): "+ Add
 // new", at the top right of a list's page, shown on the list only.
-export function AddButton({ onClick }: { onClick: () => void }) {
+// AddButton is the app's one "make a new one": blue, its plus, its word
+// (addNew, or the page's own: a project's new session, 10/12).
+export function AddButton({
+  onClick,
+  label,
+}: {
+  onClick: () => void;
+  label?: string;
+}) {
   const { t } = useI18n();
   return (
     <button className="primary" onClick={onClick}>
       <PlusIcon size={16} />
-      {t("addNew")}
+      {label ?? t("addNew")}
     </button>
   );
 }
@@ -701,7 +709,8 @@ export function useConfirm() {
     safe?: boolean;
     answer: (yes: boolean) => void;
   } | null>(null);
-  // safe: the action deletes nothing (an import): the plain primary
+  // safe: the action deletes none of the person's files (an import, a
+  // project taken off its folder): the plain primary
   const ask = (text: string, action?: string, safe?: boolean) =>
     new Promise<boolean>((answer) => setAsked({ text, action, safe, answer }));
   const reply = (yes: boolean) => {

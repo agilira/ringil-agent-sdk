@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeName } from "../src/NewProjectDialog";
+import { safeName, nameFor, folderName } from "../src/NewProjectDialog";
 
 // A dropped file's name is one the server takes on every system.
 describe("safeName", () => {
@@ -14,4 +14,18 @@ describe("safeName", () => {
     expect(safeName("lpt1")).toBe("_lpt1");
   });
   it("never leaves nothing", () => expect(safeName("...")).toBe("_"));
+});
+
+// 10/12: the name written by hand wins; none, the folder's.
+describe("nameFor", () => {
+  it("takes the folder's name when none is written", () => {
+    expect(nameFor("", "", "/home/a/Menu estate/")).toBe("Menu estate");
+    expect(folderName("C:\\Users\\a\\Logo")).toBe("Logo");
+  });
+  it("keeps a name written by hand", () =>
+    expect(nameFor("Campagna", "", "/x/Menu")).toBe("Campagna"));
+  it("keeps the name for a folder with none (/)", () =>
+    expect(nameFor("Menu", "Menu", "/")).toBe("Menu"));
+  it("follows the folder while the name is the folder's", () =>
+    expect(nameFor("Menu", "Menu", "/x/Logo")).toBe("Logo"));
 });

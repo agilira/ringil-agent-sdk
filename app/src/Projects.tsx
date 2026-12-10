@@ -13,10 +13,11 @@ import {
   useConfirm,
   usePolling,
   Notice,
+  AddButton,
 } from "./ui";
 import { notify, useErrorNote } from "./notify";
 import { SelectField } from "./AgentPicker";
-import { TrashIcon } from "./icons";
+import { TrashIcon, UnlinkIcon } from "./icons";
 // projectTabs are a project's views, the second part of its address.
 const projectTabs = ["board", "timeline", "notes", "projectChats"] as const;
 // Projects: the list, or the project the address names ([id, tab]).
@@ -56,7 +57,7 @@ export function Projects({
   const [chats, setChats] = useState<Conversation[]>([]);
   const [comment, setComment] = useState("");
   const [kind, setKind] = useState("comment");
-  const [deleteDialog, deleteProject] = useDeleteProject();
+  const [deleteDialog, deleteProject, takeOffProject] = useDeleteProject();
   const [agents, setAgents] = useState<Profile[]>([]);
   const base = `/v1/projects/${enc(id)}`;
   function reload() {
@@ -166,9 +167,9 @@ export function Projects({
             <FadingTitle text={project?.name ?? t("loading")} />
           </h1>
         </div>
+        <AddButton label={t("newChat")} onClick={() => onChat("", id)} />
       </div>
       <div className="actions project-actions">
-        <button onClick={() => onChat("", id)}>{t("newChat")}</button>
         <button
           onClick={() =>
             api(base, "PATCH", { archived: !project?.archived })
@@ -181,6 +182,18 @@ export function Projects({
           }
         >
           {t(project?.archived ? "restore" : "archive")}
+        </button>
+        <button
+          onClick={() =>
+            void takeOffProject(id).then((done) => {
+              if (!done) return;
+              setId("");
+              onRefresh();
+            })
+          }
+        >
+          <UnlinkIcon size={16} />
+          {t("removeProject")}
         </button>
         <button
           className="danger-button"

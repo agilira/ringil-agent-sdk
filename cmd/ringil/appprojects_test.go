@@ -288,6 +288,32 @@ func TestHandOffConversationLength(t *testing.T) {
 	}
 }
 
+// wantFate: deleting project id does fate to its folder, the server says.
+func wantFate(t *testing.T, call appCall, id, fate string) {
+	t.Helper()
+	if out := must(t, call, "GET", "/v1/projects/"+id+"/removal", "", http.StatusOK); !strings.Contains(out, `"`+fate+`"`) {
+		t.Fatalf("the folder's fate: %s, want %s", out, fate)
+	}
+}
+
+// Removing a project only (keep=true) leaves its folder and what is in it
+// (10/12: a folder of the person's own).
+func TestRemoveProjectKeepsTheFolder(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		p := newProject(t, call, `{"name":"Menu"}`)
+		file := filepath.Join(p.Folder, "a.txt")
+		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.c.trash = func(string) error { t.Fatal("the trash was called"); return nil }
+		must(t, call, "DELETE", "/v1/projects/"+p.ID+"?keep=true", "", http.StatusNoContent)
+		must(t, call, "GET", "/v1/projects/"+p.ID, "", http.StatusNotFound)
+		if _, err := os.Stat(file); err != nil {
+			t.Fatalf("the file of a project removed: %v", err)
+		}
+	})
+}
+
 // Deleting a project deletes its folder; a folder another project works
 // in or links, or the working folder, stays.
 func TestDeleteProjectFolder(t *testing.T) {
@@ -296,6 +322,7 @@ func TestDeleteProjectFolder(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(p.Folder, "a.txt"), []byte("x"), 0o600); err != nil {
 			t.Fatal(err)
 		}
+		wantFate(t, call, p.ID, "goes")
 		must(t, call, "DELETE", "/v1/projects/"+p.ID, "", http.StatusNoContent)
 		if _, err := os.Stat(p.Folder); !os.IsNotExist(err) {
 			t.Fatalf("the folder of a deleted project is there: %v", err)
@@ -317,6 +344,7 @@ func TestDeleteProjectFolder(t *testing.T) {
 		one := newProject(t, call, string(body))
 		body, _ = json.Marshal(map[string]string{"name": "Two", "folder": shared})
 		newProject(t, call, string(body))
+		wantFate(t, call, one.ID, "shared")
 		must(t, call, "DELETE", "/v1/projects/"+one.ID, "", http.StatusNoContent)
 		if !isDir(shared) {
 			t.Fatal("a folder another project works in was deleted")

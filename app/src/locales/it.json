@@ -559,8 +559,8 @@
   "updating": "Aggiornamento…",
   "editProject": "Modifica progetto",
   "projectMenu": "Menu del progetto",
-  "trashProjectConfirm": "Spostare nel cestino questo progetto e la sua cartella?",
-  "deleteProjectConfirm": "Eliminare questo progetto e la sua cartella? L’azione è irreversibile.",
+  "trashProjectConfirm": "Spostare nel cestino questo progetto e la sua cartella «{folder}»?",
+  "deleteProjectConfirm": "Eliminare questo progetto e la sua cartella «{folder}»? L’azione è irreversibile.",
   "noTrashConfirm": "Non si può spostare nel cestino. Eliminarlo definitivamente?",
   "deleteForever": "Elimina definitivamente",
   "agentMenu": "Menu dell'agente",
@@ -570,5 +570,11 @@
   "stepSummarizedConversation": "Ha riassunto la conversazione",
   "stepSummarized": "Riassunta",
   "noun_context_1": "la conversazione",
-  "noun_context_n": "la conversazione {n} volte"
+  "noun_context_n": "la conversazione {n} volte",
+  "inTheFolder": "Nella cartella del progetto",
+  "removeProject": "Rimuovi progetto",
+  "removeProjectConfirm": "Rimuovere questo progetto da Ringil? I file restano nella sua cartella; board, timeline e note vengono eliminate.",
+  "deleteProjectOnlyConfirm": "Eliminare questo progetto? L’azione è irreversibile.",
+  "projectFolderShared": "La sua cartella «{folder}» resta: la usa un altro progetto.",
+  "projectFolderStays": "La sua cartella «{folder}» resta dov’è."
 }

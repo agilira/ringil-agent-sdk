@@ -342,3 +342,23 @@ func TestIconAndLinks(t *testing.T) {
 	evs, _, _ := s.Timeline(p.ID, 0, 10)
 	ok(t, evs[len(evs)-1].Text == "linked folders, icon", "%+v", evs[len(evs)-1])
 }
+
+// Sources are paths inside the folder, each once (10/12).
+func TestSourcesAreInsideTheFolder(t *testing.T) {
+	ok := Project{ID: "p", Name: "P", Columns: DefaultColumns(), Folder: "/x", Sources: []string{"CLAUDE.md", "readme.MD"}}
+	if err := ok.Check(); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][]string{{"/etc/passwd"}, {"../CLAUDE.md"}, {"docs/DESIGN.md"}, {".env"}, {""}, {"CLAUDE.md", "claude.md"}} {
+		p := ok
+		p.Sources = bad
+		if err := p.Check(); !errors.HasCode(err, ErrInput) {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	p := ok
+	p.Folder = ""
+	if err := p.Check(); !errors.HasCode(err, ErrInput) {
+		t.Errorf("sources without a folder: %v", err)
+	}
+}

@@ -27,6 +27,7 @@ func (c *cli) mountProjects(srv *serve.Server) {
 		"GET /v1/projects/{id}":                    c.getProject,
 		"PATCH /v1/projects/{id}":                  c.patchProject,
 		"DELETE /v1/projects/{id}":                 c.deleteProject,
+		"GET /v1/projects/{id}/removal":            c.projectRemoval,
 		"POST /v1/projects/{id}/cards":             c.addCard,
 		"PATCH /v1/projects/{id}/cards/{card}":     c.changeCard,
 		"DELETE /v1/projects/{id}/cards/{card}":    c.removeCard,
@@ -91,12 +92,24 @@ type projectIn struct {
 	Columns  *[]project.Column `json:"columns,omitempty"`
 	Folder   *string           `json:"folder,omitempty"`
 	Links    *[]string         `json:"links,omitempty"`
+	Sources  *[]string         `json:"sources,omitempty"`
 	Icon     *string           `json:"icon,omitempty"`
 	Color    *string           `json:"color,omitempty"`
 	Archived *bool             `json:"archived,omitempty"`
 	// Git, at creation: make the folder chosen a git repository when it
 	// is not one (the folder Ringil makes always is).
 	Git bool `json:"git,omitempty"`
+}
+
+// applyFolders applies what the project reads: its linked folders, and
+// the files of its folder its wiki starts from.
+func (in projectIn) applyFolders(p *project.Project) {
+	if in.Links != nil {
+		p.Links = *in.Links
+	}
+	if in.Sources != nil {
+		p.Sources = *in.Sources
+	}
 }
 
 func (in projectIn) apply(p *project.Project) {
@@ -112,9 +125,7 @@ func (in projectIn) apply(p *project.Project) {
 	if in.Folder != nil {
 		p.Folder = *in.Folder
 	}
-	if in.Links != nil {
-		p.Links = *in.Links
-	}
+	in.applyFolders(p)
 	if in.Icon != nil {
 		p.Icon = *in.Icon
 	}
@@ -184,7 +195,7 @@ func (c *cli) makeProjectFolder(p *project.Project) (string, error) {
 		}
 		return p.Folder, nil
 	}
-	if err := (project.Project{ID: "p", Name: p.Name, Columns: project.DefaultColumns(), Brief: p.Brief, Icon: p.Icon, Color: p.Color, Links: p.Links}).Check(); err != nil {
+	if err := (project.Project{ID: "p", Name: p.Name, Columns: project.DefaultColumns(), Brief: p.Brief, Icon: p.Icon, Color: p.Color, Links: p.Links, Sources: p.Sources}).Check(); err != nil {
 		return "", err // refused before a folder is made for it
 	}
 	dir, err := c.newProjectFolder(p.Name)
@@ -244,7 +255,9 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 	c.withProjects(w, func(s *project.Store) {
 		id := r.PathValue("id")
 		p, err := s.Get(id)
-		if err == nil {
+		// keep: the project only, its files where they are (10/12: a
+		// folder of the person's own, with more in it)
+		if err == nil && !keepFolder(r) {
 			err = c.removeProjectFolder(s, p, r.URL.Query().Get("forever") == "true")
 		}
 		if err == nil {
@@ -265,6 +278,13 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+}
+
+// keepFolder: the delete keeps the project's folder (?keep=); any value
+// but none or "false" keeps it, so a client's "1" never trashes it.
+func keepFolder(r *http.Request) bool {
+	k := r.URL.Query().Get("keep")
+	return k != "" && k != "false"
 }
 
 type cardIn struct {

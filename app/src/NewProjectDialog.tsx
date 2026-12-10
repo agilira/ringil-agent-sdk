@@ -27,9 +27,25 @@ import {
 } from "./Attach";
 import type { Project } from "./types";
 
-// Chosen is the folder picked for the project: its path, and whether it
-// is a git repository already.
-type Chosen = { dir: string; git: boolean };
+// Chosen is the folder picked for the project: its path, whether it is a
+// git repository already, and the files in it a wiki starts from (its
+// CLAUDE.md, AGENTS.md, DESIGN.md, MOTION.md, README.md: 10/12).
+type Chosen = { dir: string; git: boolean; found?: string[] };
+
+// folderName is the last name of a path.
+export const folderName = (dir: string) =>
+  dir
+    .replace(/[\\/]+$/, "")
+    .split(/[\\/]/)
+    .pop() ?? "";
+
+// nameFor is the project's name once dir is its folder: the name written
+// by hand stays; none, or the one the last folder gave (auto), becomes
+// the folder's (10/12).
+export function nameFor(name: string, auto: string, dir: string): string {
+  const own = folderName(dir);
+  return (name.trim() && name !== auto) || !own ? name : own;
+}
 
 // NewProjectDialog makes a project (08/12), in a box like the search's:
 // its icon and name, its folder (none chosen: Projects/<name> in the
@@ -71,6 +87,25 @@ export function NewProjectDialog({
   const [git, setGit] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
   const [links, setLinks] = useState<string[]>(project?.links ?? []);
+  // sources: the folder's files the wiki starts from, found in it
+  const [sources, setSources] = useState<string[]>(project?.sources ?? []);
+  // autoName: the name the folder gave, replaced by the next folder's;
+  // one written by hand stays (10/12)
+  const autoName = useRef("");
+  // chosen: a folder taken for the project, its name and its seed files
+  // now: the name and the sources as they are, for a create that has
+  // just checked the folder (its state is the render's before, audit 10/12)
+  const now = useRef({ name, sources });
+  now.current = { name, sources };
+  const chosen = (got: Chosen) => {
+    const next = nameFor(now.current.name, autoName.current, got.dir);
+    if (next !== now.current.name) autoName.current = next;
+    now.current = { name: next, sources: got.found ?? [] };
+    setFolder(got);
+    setPath(got.dir);
+    setSources(now.current.sources);
+    setName(next);
+  };
   const [over, setOver] = useState(false);
   const [busy, setBusy] = useState("");
   const busyRef = useRef("");
@@ -140,8 +175,7 @@ export function NewProjectDialog({
         const more = await fromPaths([got.dir]);
         setFiles((fs) => [...fs, ...more]);
       } else if (kind === "folder") {
-        setFolder(got);
-        setPath(got.dir);
+        chosen(got);
         setGit(false);
       } else if (!links.includes(got.dir)) setLinks([...links, got.dir]);
     } catch (e) {
@@ -154,17 +188,18 @@ export function NewProjectDialog({
     const dir = text.trim();
     if (!dir) {
       setFolder(undefined);
+      setSources([]);
       return undefined;
     }
     if (dir === folder?.dir) return folder;
     try {
       const got = await api<Chosen>("/v1/projects/folder", "POST", { dir });
-      setFolder(got);
-      setPath(got.dir);
+      chosen(got);
       setError("");
       return got;
     } catch (e) {
       setFolder(undefined);
+      setSources([]);
       setError(message(e));
       return null; // refused: no project made with it
     }
@@ -194,7 +229,8 @@ export function NewProjectDialog({
     setBusy(creating);
     try {
       const place = path === null ? undefined : await checkPath(path);
-      if (place === null) {
+      if (place === null || !now.current.name.trim()) {
+        busyRef.current = "";
         setBusy("");
         return;
       }
@@ -207,13 +243,17 @@ export function NewProjectDialog({
             // only when changed: a linked folder on a disk taken away
             // would refuse any other change
             ...(sameList(links, project.links ?? []) ? {} : { links }),
+            ...(sameList(sources, project.sources ?? []) ? {} : { sources }),
           })
         : await api<Project>("/v1/projects", "POST", {
-            name: name.trim(),
+            name: now.current.name.trim(),
             icon,
             ...(color !== "default" ? { color } : {}),
             brief,
             ...(place ? { folder: place.dir, git: !place.git && git } : {}),
+            ...(place && now.current.sources.length
+              ? { sources: now.current.sources }
+              : {}),
             ...(links.length ? { links } : {}),
           });
       const p = made.current;
@@ -395,6 +435,7 @@ export function NewProjectDialog({
             onClear={() => {
               setPath(null);
               setFolder(undefined);
+              setSources([]);
               setError("");
             }}
             tools={
@@ -486,10 +527,27 @@ export function NewProjectDialog({
             />
           </div>
           <div className="project-drop">
-            {files.length + links.length === 0 ? (
+            {files.length + links.length + sources.length === 0 ? (
               <p className="muted">{t("contextDrop")}</p>
             ) : (
               <div className="attachments">
+                {/* the folder's own files: read there, not copied */}
+                {sources.map((s) => (
+                  <span className="chip" key={"s" + s} title={t("inTheFolder")}>
+                    <FolderOpenIcon size={14} />
+                    <span className="chip-name">{s}</span>
+                    <button
+                      type="button"
+                      disabled={locked}
+                      aria-label={`${t("remove")} ${s}`}
+                      onClick={() =>
+                        setSources((ss) => ss.filter((x) => x !== s))
+                      }
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </span>
+                ))}
                 {files.map((f, i) => (
                   <span className="chip" key={"f" + i}>
                     <CategoryIcon category={pendingCategory(f)} />

@@ -72,10 +72,45 @@ Thumbs.db
 `
 
 // projectFolderOut answers the folder dialog: the folder chosen ("" if
-// closed) and whether it is a git repository.
+// closed), whether it is a git repository, and the files in it a wiki
+// starts from (seedFiles).
 type projectFolderOut struct {
-	Dir string `json:"dir"`
-	Git bool   `json:"git"`
+	Dir   string   `json:"dir"`
+	Git   bool     `json:"git"`
+	Found []string `json:"found,omitempty"`
+}
+
+// seedFiles are the seed files at the top of dir (project.SeedNames), in
+// that order, with their own spelling: regular files, or links to one
+// inside dir (CLAUDE.md -> AGENTS.md, audit 10/12).
+func seedFiles(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, want := range project.SeedNames {
+		for _, e := range entries {
+			if strings.EqualFold(e.Name(), want) && seedFile(dir, e) {
+				out = append(out, e.Name())
+				break
+			}
+		}
+	}
+	return out
+}
+
+// seedFile: e is a regular file, or a link to one inside dir.
+func seedFile(dir string, e os.DirEntry) bool {
+	if e.Type().IsRegular() {
+		return true
+	}
+	if e.Type()&os.ModeSymlink == 0 {
+		return false
+	}
+	p := filepath.Join(dir, e.Name())
+	info, err := os.Stat(p)
+	return err == nil && info.Mode().IsRegular() && within(dir, p)
 }
 
 // pickProjectFolder shows the system's folder dialog for a project's
@@ -117,7 +152,11 @@ func (c *cli) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, "SETTINGS_NO_DIALOG", describe(err))
 		return
 	}
-	writeJSON(w, http.StatusOK, projectFolderOut{Dir: dir, Git: dir != "" && isGitRepo(dir)})
+	out := projectFolderOut{Dir: dir}
+	if dir != "" {
+		out.Git, out.Found = isGitRepo(dir), seedFiles(dir)
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // exists: something (a folder, a file, a link) is at p.
@@ -142,10 +181,9 @@ func (c *cli) checkProjectFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Dir    string `json:"dir"`
-		Git    bool   `json:"git"`
-		Exists bool   `json:"exists"`
-	}{dir, isDir(dir) && isGitRepo(dir), isDir(dir)})
+		projectFolderOut
+		Exists bool `json:"exists"`
+	}{projectFolderOut{Dir: dir, Git: isDir(dir) && isGitRepo(dir), Found: seedFiles(dir)}, isDir(dir)})
 }
 
 // isGitRepo: dir is in a git repository (its own .git, or a parent's).
@@ -414,18 +452,69 @@ func writeNew(root *os.Root, name string, body io.Reader) (bool, error) {
 // or its own, or a folder another project works in or links, around or
 // inside it. forever: for good, the trash having refused it.
 func (c *cli) removeProjectFolder(s *project.Store, p project.Project, forever bool) error {
-	if p.Folder == "" || !isDir(p.Folder) {
+	fate, err := c.folderFate(s, p)
+	if err != nil || fate != folderGoes {
+		return err
+	}
+	dir, err := filepath.Abs(p.Folder) // as folderFate found it
+	if err != nil {
 		return nil
+	}
+	return c.deleteFolder(dir, forever)
+}
+
+// What a delete does to a project's folder: the app's question says it
+// (10/12: a folder another project uses stays, and the person is told).
+const (
+	folderNone   = "none"   // no folder, or gone already
+	folderGoes   = "goes"   // to the trash, or for good
+	folderShared = "shared" // another project works in or links it
+	folderKept   = "kept"   // it holds more: home, a disk, Ringil's own
+)
+
+// folderFate says what deleting p does to its folder. (Not the folder
+// too: returned, gosec's taint analysis then flags sinks all over cmd.)
+func (c *cli) folderFate(s *project.Store, p project.Project) (string, error) {
+	if p.Folder == "" || !isDir(p.Folder) {
+		return folderNone, nil
 	}
 	dir, err := filepath.Abs(p.Folder)
 	if err != nil {
-		return nil // nothing sure to remove: the folder stays
+		return folderKept, nil // nothing sure to remove: the folder stays
 	}
 	shared, err := sharedFolder(s, p.ID, dir)
-	if err != nil || shared || c.holdsMore(dir) {
-		return err
+	switch {
+	case err != nil:
+		return "", err
+	case shared:
+		return folderShared, nil
+	case c.holdsMore(dir):
+		return folderKept, nil
 	}
-	return c.deleteFolder(dir, forever)
+	return folderGoes, nil
+}
+
+// projectRemoval answers what deleting the project does to its folder,
+// and the folder's name: {"folder": "none" | "goes" | "shared" | "kept",
+// "name": "Menu"}. The app's question names it from here, not from a
+// project it may not have read yet (audit 10/12).
+func (c *cli) projectRemoval(w http.ResponseWriter, r *http.Request) {
+	c.withProjects(w, func(s *project.Store) {
+		p, err := s.Get(r.PathValue("id"))
+		fate := ""
+		if err == nil {
+			fate, err = c.folderFate(s, p)
+		}
+		if err != nil {
+			projectFail(w, err)
+			return
+		}
+		out := map[string]string{"folder": fate}
+		if p.Folder != "" {
+			out["name"] = filepath.Base(p.Folder)
+		}
+		writeJSON(w, http.StatusOK, out)
+	})
 }
 
 // deleteFolder takes dir to the trash, or deletes it for good (forever,

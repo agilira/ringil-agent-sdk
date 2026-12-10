@@ -464,7 +464,8 @@ func (c *cli) logSystem(id, card, text string) {
 //	POST   /v1/projects                         {"name","brief"?,"columns"?,"folder"?} make one: 201 with it
 //	GET    /v1/projects/{id}                    one, with its board
 //	PATCH  /v1/projects/{id}                    {"name"?,"brief"?,"columns"?,"folder"?,"archived"?}
-//	DELETE /v1/projects/{id}                    remove it, with its cards, timeline and notes
+//	GET    /v1/projects/{id}/removal            what a delete does to its folder: none, goes, shared, kept
+//	DELETE /v1/projects/{id}                    remove it, with its cards, timeline and notes, and its folder (?keep=true: the folder stays)
 //	POST   /v1/projects/{id}/cards              {"title","text"?,"column"?,"agent"?,"person"?} a card: 201
 //	PATCH  /v1/projects/{id}/cards/{card}       {"title"?,"text"?,"column"?,"index"?,"agent"?,"person"?} change or move it
 //	DELETE /v1/projects/{id}/cards/{card}       take it off the board

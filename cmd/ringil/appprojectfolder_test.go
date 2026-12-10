@@ -253,3 +253,41 @@ func TestProjectNewHasItsFolder(t *testing.T) {
 		t.Fatal("the folder of a project not made is left")
 	}
 }
+
+// writeFiles makes each file, and its folders, in dir.
+func writeFiles(t *testing.T, dir string, names ...string) {
+	t.Helper()
+	for _, f := range names {
+		p := filepath.Join(dir, f)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// The seed files at the top of a folder, any case, in their order; not a
+// folder of that name nor one further down (10/12).
+func TestSeedFiles(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, "readme.MD", "Claude.md", "notes.md", "sub/AGENTS.md")
+	if err := os.Mkdir(filepath.Join(dir, "DESIGN.md"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := seedFiles(dir); strings.Join(got, ",") != "Claude.md,readme.MD" {
+		t.Fatalf("%q", got)
+	}
+	// a link to a file of the folder counts; one leading out does not
+	out := filepath.Join(t.TempDir(), "secret.md")
+	if err := os.WriteFile(out, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if os.Symlink(filepath.Join(dir, "notes.md"), filepath.Join(dir, "agents.md")) != nil || os.Symlink(out, filepath.Join(dir, "motion.md")) != nil {
+		t.Skip("no symbolic links here")
+	}
+	if got := seedFiles(dir); strings.Join(got, ",") != "Claude.md,agents.md,readme.MD" {
+		t.Fatalf("with links %q", got)
+	}
+}

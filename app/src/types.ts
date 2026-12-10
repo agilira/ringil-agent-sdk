@@ -179,6 +179,8 @@ export interface Project {
   // reads where they are
   folder?: string;
   links?: string[];
+  // sources: files of its folder its wiki starts from (CLAUDE.md...)
+  sources?: string[];
   icon?: string;
   color?: string;
   columns: { name: string; auto?: boolean }[];

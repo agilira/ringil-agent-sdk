@@ -22,6 +22,7 @@ package project
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/json"
@@ -91,6 +92,10 @@ type Project struct {
 	// Links are folders the project reads where they are (a shared
 	// folder, the photos), absolute; its agents never write in them.
 	Links []string `json:"links,omitempty"`
+	// Sources are files of its folder its wiki starts from, by their path
+	// there (the CLAUDE.md, AGENTS.md, DESIGN.md, MOTION.md, README.md
+	// found when the folder was chosen, 10/12).
+	Sources []string `json:"sources,omitempty"`
 	// Icon is the project's icon, by its name in the app's set.
 	Icon string `json:"icon,omitempty"`
 	// Color is its icon's colour, by its name in the app's set.
@@ -138,13 +143,7 @@ func (p Project) Check() error {
 	case p.Folder != "" && !filepath.IsAbs(p.Folder):
 		return errors.New(ErrInput, "a project's folder is an absolute path")
 	}
-	if err := checkLooks(p.Icon, p.Color); err != nil {
-		return err
-	}
-	if err := checkLinks(p.Folder, p.Links); err != nil {
-		return err
-	}
-	return checkColumns(p.Columns)
+	return cmp.Or(checkLooks(p.Icon, p.Color), checkLinks(p.Folder, p.Links), checkSources(p.Folder, p.Sources), checkColumns(p.Columns))
 }
 
 // checkLooks: a project's icon and colour are names, or none.
@@ -154,6 +153,31 @@ func checkLooks(icon, color string) error {
 		return errors.New(ErrInput, "a project's icon is a name of 1-32 lowercase letters, digits and -")
 	case color != "" && !validIcon.MatchString(color):
 		return errors.New(ErrInput, "a project's colour is a name of 1-32 lowercase letters, digits and -")
+	}
+	return nil
+}
+
+// SeedNames are the files at the top of a project's folder its wiki starts
+// from, in lower case: the agents' rules, the design, the motion, the
+// readme (10/12).
+var SeedNames = []string{"claude.md", "agents.md", "design.md", "motion.md", "readme.md"}
+
+// checkSources: sources are seed files of the folder (SeedNames, any
+// case), each once, and only with a folder.
+func checkSources(folder string, sources []string) error {
+	if len(sources) > 0 && folder == "" {
+		return errors.New(ErrInput, "a project's sources are files of its folder: choose the folder")
+	}
+	seen := map[string]bool{}
+	for _, s := range sources {
+		key := strings.ToLower(s)
+		switch {
+		case !slices.Contains(SeedNames, key):
+			return errors.New(ErrInput, "a source is one of the folder's CLAUDE.md, AGENTS.md, DESIGN.md, MOTION.md, README.md")
+		case seen[key]:
+			return errors.New(ErrInput, "a source is named once")
+		}
+		seen[key] = true
 	}
 	return nil
 }
@@ -519,6 +543,7 @@ func changes(a, b Project) string {
 		{a.Brief != b.Brief, "brief"},
 		{a.Folder != b.Folder, "folder"},
 		{!slices.Equal(a.Links, b.Links), "linked folders"},
+		{!slices.Equal(a.Sources, b.Sources), "sources"},
 		{a.Icon != b.Icon || a.Color != b.Color, "icon"},
 		{a.Archived != b.Archived, map[bool]string{true: "archived", false: "unarchived"}[b.Archived]},
 		{len(a.Columns) != len(b.Columns) || !sameColumns(a.Columns, b.Columns), "columns"},

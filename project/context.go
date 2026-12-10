@@ -47,20 +47,29 @@ func (s *Store) Context(id string, events int) (string, error) {
 		b.WriteString(line(p.Folder))
 		b.WriteString("\nThe project's files are there, and you work there: look at them before making something for it. An image you make for the project starts from its images there (its logo, its products, its people), so it stays the project's own.\n")
 	}
-	if len(p.Links) > 0 {
-		b.WriteString("\nLinked folders (read them; nothing is written there):\n")
-		for _, l := range p.Links {
-			b.WriteString("- ")
-			b.WriteString(line(l))
-			b.WriteString("\n")
-		}
-	}
+	listOf(&b, "Its own guides, in the folder (read them before working on it):", p.Sources)
+	listOf(&b, "Linked folders (read them; nothing is written there):", p.Links)
 	b.WriteString("\nBoard:\n")
 	b.WriteString(boardText(p, cards))
 	b.WriteString("\nLatest on the timeline:\n")
 	b.WriteString(timelineText(evs))
 	b.WriteString("</project>")
 	return b.String(), nil
+}
+
+// listOf writes title and items a line each, nothing when there are none.
+func listOf(b *strings.Builder, title string, items []string) {
+	if len(items) == 0 {
+		return
+	}
+	b.WriteString("\n")
+	b.WriteString(title)
+	b.WriteString("\n")
+	for _, it := range items {
+		b.WriteString("- ")
+		b.WriteString(line(it))
+		b.WriteString("\n")
+	}
 }
 
 // boardText lists the board, column by column, a card a line.

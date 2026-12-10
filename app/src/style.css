@@ -309,6 +309,12 @@ input[type="checkbox"] {
 a {
   color: var(--strong);
 }
+/* a page's heading takes the focus when the page opens, for the keyboard
+   and screen readers (App.tsx): it is where they start, not a control, so
+   no ring (10/12: WebKit drew its own on a project made with the mouse) */
+h1[tabindex="-1"]:focus {
+  outline: none;
+}
 button:focus-visible,
 a:focus-visible,
 summary:focus-visible,

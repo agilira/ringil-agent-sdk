@@ -559,8 +559,8 @@
   "updating": "Updating…",
   "editProject": "Edit project",
   "projectMenu": "Project menu",
-  "trashProjectConfirm": "Move this project and its folder to the trash?",
-  "deleteProjectConfirm": "Delete this project and its folder? This cannot be undone.",
+  "trashProjectConfirm": "Move this project and its folder “{folder}” to the trash?",
+  "deleteProjectConfirm": "Delete this project and its folder “{folder}”? This cannot be undone.",
   "noTrashConfirm": "This can't be moved to the trash. Delete it for good?",
   "deleteForever": "Delete for good",
   "agentMenu": "Agent menu",
@@ -570,5 +570,11 @@
   "stepSummarizedConversation": "Summarized the conversation",
   "stepSummarized": "Summarized",
   "noun_context_1": "the conversation",
-  "noun_context_n": "the conversation {n} times"
+  "noun_context_n": "the conversation {n} times",
+  "inTheFolder": "In the project's folder",
+  "removeProject": "Remove project",
+  "removeProjectConfirm": "Remove this project from Ringil? Its files stay in its folder; its board, timeline and notes are deleted.",
+  "deleteProjectOnlyConfirm": "Delete this project? This cannot be undone.",
+  "projectFolderShared": "Its folder “{folder}” stays: another project uses it.",
+  "projectFolderStays": "Its folder “{folder}” stays where it is."
 }

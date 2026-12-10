@@ -11,6 +11,7 @@ import {
   PenLineIcon,
   ProjectIcon,
   TrashIcon,
+  UnlinkIcon,
 } from "./icons";
 import { Ago } from "./Turns";
 import { CardMenu } from "./ConversationMenu";
@@ -42,7 +43,7 @@ export function ProjectList({
   const showArchived = archived && anyArchived;
   const items = all.filter((p) => !!p.archived === showArchived);
   const [editing, setEditing] = useState<Project>();
-  const [confirmDialog, deleteProject] = useDeleteProject();
+  const [confirmDialog, deleteProject, takeOffProject] = useDeleteProject();
   const [, setError] = useErrorNote();
   function list() {
     api<Project[]>("/v1/projects?archived=true")
@@ -63,8 +64,8 @@ export function ProjectList({
       .then(changed)
       .catch((e) => setError(message(e)));
   }
-  async function remove(p: Project) {
-    if (!(await deleteProject(p.id))) return;
+  async function remove(p: Project, keep = false) {
+    if (!(await (keep ? takeOffProject(p.id) : deleteProject(p.id)))) return;
     changed();
     // the focus to the page's heading, the card gone
     requestAnimationFrame(() =>
@@ -135,6 +136,11 @@ export function ProjectList({
                       onClick: () => archive(p),
                     },
                 {
+                  icon: <UnlinkIcon size={16} />,
+                  label: t("removeProject"),
+                  onClick: () => void remove(p, true),
+                },
+                {
                   icon: <TrashIcon size={16} />,
                   label: t("delete"),
                   onClick: () => void remove(p),
@@ -178,17 +184,56 @@ export function useDeleteProject() {
       .then((w) => setLocal(!!w.open))
       .catch(() => {});
   }, []);
+  // remove deletes the project, and its folder when the server will: the
+  // question says what happens to it, and names it, as the server answers
+  // (10/12: a folder another project uses stays, and is said to). A folder
+  // said to stay is kept by the delete too, whatever changed meanwhile.
   async function remove(id: string) {
-    const asked = local
-      ? ask(t("trashProjectConfirm"), t("moveToTrash"))
-      : ask(t("deleteProjectConfirm"));
+    let fate = "",
+      name = "";
+    try {
+      ({ folder: fate, name = "" } = await api<{
+        folder: string;
+        name?: string;
+      }>(`/v1/projects/${enc(id)}/removal`));
+    } catch (e) {
+      setError(message(e));
+      return false;
+    }
+    const goes = fate === "goes";
+    const said = goes
+      ? t(local ? "trashProjectConfirm" : "deleteProjectConfirm").replace(
+          "{folder}",
+          name,
+        )
+      : // nothing to the trash: the project's own data go for good
+        t("deleteProjectOnlyConfirm") +
+        (fate === "shared"
+          ? " " + t("projectFolderShared").replace("{folder}", name)
+          : fate === "kept"
+            ? " " + t("projectFolderStays").replace("{folder}", name)
+            : "");
+    const asked = local && goes ? ask(said, t("moveToTrash")) : ask(said);
     if (!(await asked)) return false;
     try {
-      return await erase(`/v1/projects/${enc(id)}`);
+      return await erase(`/v1/projects/${enc(id)}${goes ? "" : "?keep=true"}`);
     } catch (e) {
       setError(message(e));
       return false;
     }
   }
-  return [confirmDialog, remove] as const;
+  // takeOff removes the project only: its files stay where they are, its
+  // board, timeline and notes go (asked, not as a danger: audit 10/12)
+  async function takeOff(id: string) {
+    if (!(await ask(t("removeProjectConfirm"), t("removeProject"), true)))
+      return false;
+    try {
+      await api(`/v1/projects/${enc(id)}?keep=true`, "DELETE");
+      return true;
+    } catch (e) {
+      setError(message(e));
+      return false;
+    }
+  }
+  return [confirmDialog, remove, takeOff] as const;
 }
