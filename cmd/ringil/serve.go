@@ -35,6 +35,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
 	"github.com/agilira/ringil-agent-sdk/metrics"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
@@ -91,6 +92,8 @@ func (c *cli) serveOn(ctx *orpheus.Context, parent context.Context, l net.Listen
 		return err
 	}
 	defer stopAll()
+	// the PDF engine compiled while the app opens: the first PDF does not wait
+	document.Prepare()
 	c.note("serving on http://" + l.Addr().String() + "/v1/ ; bearer token " + where)
 	if c.inContainer() {
 		c.note("  * in a container: listening on every interface of its network, answering the loopback and the host (" + c.peersText() + ") only")

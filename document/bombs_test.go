@@ -86,18 +86,21 @@ func pdfBomb(pages, size int) []byte {
 	return b.Bytes()
 }
 
-// A small PDF whose pages all decode one large stream stops at the bound,
-// quickly, and says which pages it did not read.
+// A small PDF whose pages all decode one large stream is cut at
+// Limits.Time, in time, and says which pages it did not read.
 func TestPDFDecodeBomb(t *testing.T) {
+	if _, err := pdfEngine(); err != nil { // started: its compiling is not the read's
+		t.Fatal(err)
+	}
 	start := time.Now()
-	d, err := readPDFBytes(pdfBomb(200, 4<<20), Limits{Decoded: 8 << 20})
+	d, err := readPDFBytes(pdfBomb(200, 4<<20), Limits{Time: 300 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if took := time.Since(start); took > 10*time.Second {
+	if took := time.Since(start); took > 3*time.Second {
 		t.Fatalf("took %v", took)
 	}
-	if !strings.Contains(d.Text, "decodes to more than 8 MiB") || !strings.Contains(d.Text, "to 200 are not read") {
+	if !strings.Contains(d.Text, "took more than 300ms") || !strings.Contains(d.Text, "to 200 are not read") {
 		t.Fatalf("%q", d.Text)
 	}
 }

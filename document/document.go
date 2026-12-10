@@ -5,8 +5,8 @@
 
 // Package document reads the text of office documents: Word (.docx),
 // Excel (.xlsx), PowerPoint (.pptx) and OpenDocument (.odt, .ods, .odp)
-// with the standard library alone, and PDF (github.com/agilira/pdf, a fork of ledongthuc/pdf with reference cycles fixed,
-// page by page). The office formats are zip files of XML; the text
+// with the standard library alone, and PDF (PDFium, Chrome's engine, run
+// as WebAssembly: page by page). The office formats are zip files of XML; the text
 // comes out in reading order, with the structure a reader needs: the
 // sheets and their rows with cell references, the slides in their order,
 // table cells separated by " | ".
@@ -21,9 +21,11 @@ package document
 import (
 	"archive/zip"
 	"bytes"
+	"fmt"
 	"io"
 	"path"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/agilira/go-errors"
@@ -48,10 +50,10 @@ type Limits struct {
 	// Text is the most text returned; default 16 MiB. Past it the text
 	// ends with a note.
 	Text int
-	// Decoded is the most bytes a PDF's streams may decode to, together;
-	// default 128 MiB (some ten seconds of work). Past it the pages left
-	// are named as not read.
-	Decoded int64
+	// Time is the most a PDF may take to read; default 10 seconds. Past
+	// it the engine is stopped and the pages left are named as not read
+	// (a few kilobytes can decode to gigabytes).
+	Time time.Duration
 }
 
 func (l Limits) withDefaults() Limits {
@@ -64,8 +66,8 @@ func (l Limits) withDefaults() Limits {
 	if l.Text <= 0 {
 		l.Text = 16 << 20
 	}
-	if l.Decoded <= 0 {
-		l.Decoded = 128 << 20
+	if l.Time <= 0 {
+		l.Time = 10 * time.Second
 	}
 	return l
 }
@@ -288,4 +290,13 @@ func partName(name string) string {
 		return r
 	}, name)
 	return short(name)
+}
+
+// short is a value as a short line, never a file's content at length.
+func short(v any) string {
+	s := fmt.Sprint(v)
+	if len(s) > 120 {
+		s = s[:validCut(s, 120)] + "…"
+	}
+	return s
 }

@@ -6,70 +6,275 @@
 package document
 
 import (
-	"fmt"
+	stderrors "errors"
 	"io"
+	"os"
+	"path/filepath"
+	"runtime/debug"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 
 	"github.com/agilira/go-errors"
-	"github.com/agilira/pdf"
+	"github.com/klippa-app/go-pdfium"
+	pdfiumerrors "github.com/klippa-app/go-pdfium/errors"
+	"github.com/klippa-app/go-pdfium/references"
+	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/webassembly"
+	"github.com/tetratelabs/wazero"
+	"github.com/tetratelabs/wazero/api"
+	"github.com/tetratelabs/wazero/experimental"
 )
 
-// maxPages bounds the pages read; past it the text ends with a note.
-// Limits.Decoded bounds what the streams decode to: a few kilobytes can
-// decode to gigabytes, and one stream can be every page's content.
-const maxPages = 2000
+// PDF is read by PDFium, Chrome's PDF engine (10/12: the Go library of
+// before was a fork we had to keep), built to WebAssembly and run by
+// wazero: no cgo, the same on every system; a damaged or hostile file
+// runs with no folder of the computer, its memory bounded and its time
+// cut by Limits.Time.
 
-// pdfDoc is Read for a PDF.
+const (
+	// maxPages bounds the pages read; past it the text ends with a note.
+	maxPages = 2000
+	// pdfMemoryPages bounds one PDFium instance's memory, in WebAssembly
+	// pages of 64 KiB: 256 MiB. The host holds about twice that while it
+	// grows (audit 10/12: a 25 KiB PDF filled 1 GiB, 2.4 GiB on the host).
+	pdfMemoryPages = 4096
+	// pdfInstances is the most PDFs read at once.
+	pdfInstances = 2
+)
+
+var (
+	pdfMu   sync.Mutex
+	pdfPool pdfium.Pool
+)
+
+// pdfEngine is the PDFium pool, started on the first PDF: compiling the
+// engine takes a moment that a run reading no PDF never pays. A start that
+// fails is tried again on the next PDF, not kept (audit 10/12).
+func pdfEngine() (pdfium.Pool, error) {
+	pdfMu.Lock()
+	defer pdfMu.Unlock()
+	if pdfPool != nil {
+		return pdfPool, nil
+	}
+	cache := engineCacheDir()
+	pool, err := startEngine(cache)
+	if err != nil && cache != "" {
+		// a cache that cannot be written, or a damaged file in it: it is
+		// emptied, and the engine compiled again without it
+		_ = os.RemoveAll(cache)
+		pool, err = startEngine("")
+	}
+	if err != nil {
+		return nil, errors.Wrap(err, ErrFormat, "the PDF reader could not start")
+	}
+	pdfPool = pool
+	return pool, nil
+}
+
+// startEngine starts the pool, its compiled engine kept in cache ("" none).
+func startEngine(cache string) (pdfium.Pool, error) {
+	c := wazero.NewRuntimeConfig().
+		// the exception handling the engine is built with; a cut read
+		// stops the engine mid-call; memory bounded
+		WithCoreFeatures(api.CoreFeaturesV2 | experimental.CoreFeaturesExceptionHandling).
+		WithCloseOnContextDone(true).
+		WithMemoryLimitPages(pdfMemoryPages)
+	if cache != "" {
+		cc, err := wazero.NewCompilationCacheWithDir(cache)
+		if err != nil {
+			return nil, err
+		}
+		c = c.WithCompilationCache(cc)
+	}
+	return webassembly.Init(webassembly.Config{
+		MinIdle: 0, MaxIdle: 1, MaxTotal: pdfInstances,
+		RuntimeConfig: c,
+		// no folder of the computer: the file comes through a reader
+		// (audit 10/12: the default mounts the whole disk)
+		FSConfig: wazero.NewFSConfig(),
+	})
+}
+
+// engineCacheDir keeps the compiled engine in the user's cache folder:
+// compiling it takes some five seconds, reading it back a fraction (10/12).
+// "" when there is none. The cache of another wazero's version is removed.
+func engineCacheDir() string {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return ""
+	}
+	dir = filepath.Join(dir, "ringil", "pdfium")
+	if !writable(dir) {
+		return "" // compiled, then refused at the write: five seconds twice (audit 10/12)
+	}
+	version := wazeroVersion()
+	if version == "" {
+		return dir
+	}
+	own := "wazero-" + version + "-"
+	if old, err := os.ReadDir(dir); err == nil {
+		for _, e := range old {
+			if strings.HasPrefix(e.Name(), "wazero-") && !strings.HasPrefix(e.Name(), own) {
+				_ = os.RemoveAll(filepath.Join(dir, e.Name()))
+			}
+		}
+	}
+	return dir
+}
+
+// writable says whether files can be written in dir, made if missing.
+func writable(dir string) bool {
+	if os.MkdirAll(dir, 0o700) != nil {
+		return false
+	}
+	f, err := os.CreateTemp(dir, ".probe-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	return os.Remove(name) == nil
+}
+
+// wazeroVersion is the version wazero names its cache with.
+func wazeroVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, m := range info.Deps {
+			if m.Path == "github.com/tetratelabs/wazero" {
+				return m.Version
+			}
+		}
+	}
+	return ""
+}
+
+// Prepare starts the PDF engine in the background, so that the first PDF
+// read does not wait for it: a host calls it when it starts.
+func Prepare() {
+	go func() { _, _ = pdfEngine() }()
+}
+
+// pdfDoc is Read for a PDF. Limits.Time is the whole read's, the wait for
+// a free engine included.
 func pdfDoc(r io.ReaderAt, size int64, limits Limits) (Doc, error) {
 	limits = limits.withDefaults()
+	pool, err := pdfEngine()
+	if err != nil {
+		return Doc{}, err
+	}
+	start := time.Now()
+	inst, err := pool.GetInstance(limits.Time)
+	if err != nil {
+		if time.Since(start) >= limits.Time {
+			return Doc{}, errors.New(ErrTooLarge, "the PDF reader is busy with other files: read it again in a moment")
+		}
+		return Doc{}, errors.Wrap(err, ErrFormat, "the PDF reader could not start")
+	}
+	// past the time, the engine is stopped wherever it is; the reader it
+	// was given is let go (go-pdfium keeps it after a Kill)
+	src := &dropReader{r: io.NewSectionReader(r, 0, size)}
+	var stopped atomic.Bool
+	timer := time.AfterFunc(limits.Time-time.Since(start), func() {
+		stopped.Store(true)
+		_ = inst.Kill()
+		src.drop()
+	})
+	defer func() {
+		if timer.Stop() {
+			_ = inst.Close()
+		}
+		src.drop()
+	}()
+	return readOpen(inst, src, size, limits, &stopped)
+}
+
+// readOpen reads the PDF src with inst.
+func readOpen(inst pdfium.Pdfium, src *dropReader, size int64, limits Limits, stopped *atomic.Bool) (Doc, error) {
 	out := &writer{max: limits.Text}
-	scans, pages, err := readPDF(r, size, limits.Decoded, out)
+	doc, err := inst.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: size})
+	if err != nil {
+		return Doc{}, openError(err, stopped.Load(), limits.Time)
+	}
+	defer func() {
+		if !stopped.Load() {
+			_, _ = inst.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
+		}
+	}()
+	pages, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
+	if err != nil {
+		return Doc{}, openError(err, stopped.Load(), limits.Time)
+	}
+	p := pdfPages{inst: inst, doc: doc.Document, pages: pages.PageCount, stopped: stopped, after: limits.Time}
+	scans, err := p.write(out)
 	if err != nil && !errors.HasCode(err, errFull) {
 		return Doc{}, err
 	}
-	return Doc{Kind: PDF, Text: out.String(), Cut: out.cut, Scans: scans, Pages: pages}, nil
+	return Doc{Kind: PDF, Text: out.String(), Cut: out.cut, Scans: scans, Pages: p.pages}, nil
 }
 
-// readPDF: the text of each page, in order, under "## Page N". A scanned
-// page has no text: it is named as such, for the host to send the page
-// to a model that reads images. The library reports a damaged file by
-// panicking: that is turned into an error here (it starts no goroutine).
-func readPDF(r io.ReaderAt, size, decoded int64, out *writer) (scans, pages int, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = errors.New(ErrFormat, "a damaged PDF ("+short(v)+")")
-			scans, pages = 0, 0
-		}
-	}()
-	rd, err := openPDF(r, size)
-	if err != nil {
-		return 0, 0, err
+// dropReader is the file given to the engine, let go of when the read is
+// cut: a Kill leaves go-pdfium holding it (audit 10/12: 50 MiB a read).
+type dropReader struct {
+	mu sync.Mutex
+	r  *io.SectionReader
+}
+
+func (d *dropReader) Read(b []byte) (int, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.r == nil {
+		return 0, io.ErrClosedPipe
 	}
-	rd.SetDecodeLimit(decoded)
-	scans, err = writePages(rd, decoded, out)
-	return scans, rd.NumPage(), err
+	return d.r.Read(b)
 }
 
-func openPDF(r io.ReaderAt, size int64) (*pdf.Reader, error) {
-	rd, err := pdf.NewReader(r, size)
+func (d *dropReader) Seek(off int64, whence int) (int64, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.r == nil {
+		return 0, io.ErrClosedPipe
+	}
+	return d.r.Seek(off, whence)
+}
+
+func (d *dropReader) drop() {
+	d.mu.Lock()
+	d.r = nil
+	d.mu.Unlock()
+}
+
+// openError is why a PDF could not be opened, in words a person acts on.
+func openError(err error, stopped bool, after time.Duration) error {
 	switch {
-	case err == nil:
-		return rd, nil
-	case strings.Contains(err.Error(), "encrypt") || strings.Contains(err.Error(), "password"):
-		return nil, errors.New(ErrFormat, "a password-protected PDF: open it, remove the password, and read it again")
+	case stopped:
+		return errors.New(ErrTooLarge, "the PDF takes more than "+after.String()+" to open")
+	case stderrors.Is(err, pdfiumerrors.ErrPassword):
+		return errors.New(ErrFormat, "a password-protected PDF: open it, remove the password, and read it again")
 	}
-	return nil, errors.New(ErrFormat, "not a valid PDF")
+	return errors.New(ErrFormat, "not a valid PDF")
 }
 
-// writePages writes each page's text, at most maxPages, and counts the
-// pages without text.
-func writePages(rd *pdf.Reader, decoded int64, out *writer) (int, error) {
-	pages, empty := rd.NumPage(), 0
-	for n := 1; n <= pages && n <= maxPages; n++ {
-		text, err := pageText(rd, n)
-		if overDecoded(err) {
-			return empty, out.write("[the PDF decodes to more than " + strconv.FormatInt(decoded>>20, 10) + " MiB: pages " + strconv.Itoa(n) + " to " + strconv.Itoa(pages) + " are not read]\n")
+// pdfPages writes an open PDF's pages.
+type pdfPages struct {
+	inst    pdfium.Pdfium
+	doc     references.FPDF_DOCUMENT
+	pages   int
+	stopped *atomic.Bool
+	after   time.Duration
+}
+
+// write writes each page's text under "## Page N", at most maxPages, and
+// counts the pages without text: scanned, named as such for the host to
+// send the page to a model that reads images.
+func (p pdfPages) write(out *writer) (int, error) {
+	empty := 0
+	for n := 1; n <= p.pages && n <= maxPages; n++ {
+		text, err := p.page(n)
+		if err != nil && p.stopped.Load() { // a page read whole is kept, even at the bell
+			return empty, out.write("[reading the PDF took more than " + p.after.String() + ": pages " + strconv.Itoa(n) + " to " + strconv.Itoa(p.pages) + " are not read]\n")
 		}
 		text, blank := pageNote(text, err)
 		if blank {
@@ -79,44 +284,31 @@ func writePages(rd *pdf.Reader, decoded int64, out *writer) (int, error) {
 			return empty, err
 		}
 	}
+	return empty, p.end(out, empty)
+}
+
+// end is the note after the last page read: the pages past maxPages, or a
+// PDF of scans only.
+func (p pdfPages) end(out *writer, empty int) error {
 	switch {
-	case pages > maxPages:
-		return empty, out.write("[" + strconv.Itoa(pages-maxPages) + " more pages not read]\n")
-	case pages > 0 && empty == pages:
-		return empty, out.write("[no page has text: the PDF is scanned]\n")
+	case p.pages > maxPages:
+		return out.write("[" + strconv.Itoa(p.pages-maxPages) + " more pages not read]\n")
+	case p.pages > 0 && empty == p.pages:
+		return out.write("[no page has text: the PDF is scanned]\n")
 	}
-	return empty, nil
+	return nil
 }
 
-// pageText is one page's text; a page the library cannot read is an
-// error, not the end of the document.
-func pageText(rd *pdf.Reader, n int) (text string, err error) {
-	defer func() {
-		if v := recover(); v != nil {
-			err = fmt.Errorf("page %d: %s", n, short(v))
-		}
-	}()
-	p := rd.Page(n)
-	if p.V.IsNull() {
-		return "", nil
-	}
-	return p.GetPlainText(nil)
-}
+var pdfNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
-// short is a recovered value as a short line, never the file's content
-// at length.
-func short(v any) string {
-	s := fmt.Sprint(v)
-	if len(s) > 120 {
-		s = s[:validCut(s, 120)] + "…"
+// page is page n's text, its lines ended by \n; a page the engine cannot
+// read is an error, not the end of the document.
+func (p pdfPages) page(n int) (string, error) {
+	res, err := p.inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: p.doc, Index: n - 1}}})
+	if err != nil {
+		return "", err
 	}
-	return s
-}
-
-// overDecoded: the page stopped at the decode limit (the library reports
-// it by its text: its panic is recovered as a new error).
-func overDecoded(err error) bool {
-	return err != nil && strings.Contains(err.Error(), pdf.ErrDecodeLimit.Error())
+	return pdfNewlines.Replace(res.Text), nil
 }
 
 // pageNote is a page's text as written: a note for a page that could not
