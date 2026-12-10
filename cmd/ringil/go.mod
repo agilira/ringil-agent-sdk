@@ -32,7 +32,7 @@ require (
 	dario.cat/mergo v1.0.2 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProtonMail/go-crypto v1.3.0 // indirect
-	github.com/a2aproject/a2a-go/v2 v2.8.0 // indirect
+	github.com/a2aproject/a2a-go/v2 v2.9.0 // indirect
 	github.com/agilira/flash-flags v1.3.5 // indirect
 	github.com/agilira/go-timecache v1.0.4 // indirect
 	github.com/agilira/pdf v0.0.0-20261126025143-c7c2ed834228 // indirect
