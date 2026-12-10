@@ -345,7 +345,7 @@ func TestIconAndLinks(t *testing.T) {
 
 // Sources are paths inside the folder, each once (10/12).
 func TestSourcesAreInsideTheFolder(t *testing.T) {
-	ok := Project{ID: "p", Name: "P", Columns: DefaultColumns(), Folder: "/x", Sources: []string{"CLAUDE.md", "readme.MD"}}
+	ok := Project{ID: "p", Name: "P", Columns: DefaultColumns(), Folder: t.TempDir(), Sources: []string{"CLAUDE.md", "readme.MD"}}
 	if err := ok.Check(); err != nil {
 		t.Fatal(err)
 	}
