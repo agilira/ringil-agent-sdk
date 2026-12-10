@@ -37,7 +37,7 @@ require (
 	github.com/agilira/go-timecache v1.0.4 // indirect
 	github.com/agilira/pdf v0.0.0-20261126025143-c7c2ed834228 // indirect
 	github.com/agilira/ringil-agent-sdk/secrets/keyring v0.0.0 // indirect
-	github.com/anthropics/anthropic-sdk-go/v2 v2.13.0 // indirect
+	github.com/anthropics/anthropic-sdk-go/v2 v2.18.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/cenkalti/backoff/v5 v5.0.3 // indirect
