@@ -3,7 +3,10 @@
 # Every module is listed: the sub-modules and cmd/ringil take the root
 # through a replace, so a bump in one go.mod alone leaves the others
 # behind (go mod tidy fails in CI). group-by: dependency-name makes one
-# pull request per dependency, changing every go.mod that has it.
+# pull request per dependency, changing every go.mod that has it;
+# dependency-type all takes the indirect ones too (golang.org/x/sys is
+# direct in the root, indirect in the others: bumped in the root only,
+# the others were left untidy).
 # CI checks that this list holds every go.mod (Modules listed and tidy).
 
 version: 2
@@ -21,6 +24,8 @@ updates:
       - "/provider/anthropic"
       - "/secrets/keyring"
       - "/secrets/store"
+    allow:
+      - dependency-type: "all"
     schedule:
       interval: "daily"
       time: "09:00"
