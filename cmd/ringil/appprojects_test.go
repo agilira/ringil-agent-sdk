@@ -501,6 +501,7 @@ func TestOnlyTheOwnersChatIsTheOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = s.Close() }) // an open folder is not removed on Windows (CI 11/12)
 	p, err := s.Create(project.Project{Name: "Forno"})
 	if err != nil {
 		t.Fatal(err)

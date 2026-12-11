@@ -7,6 +7,7 @@ package main
 
 import (
 	"os"
+	"runtime"
 	"testing"
 
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
@@ -57,12 +58,15 @@ func slowScan(t *testing.T, folder, first, head string) {
 func TestScanFails(t *testing.T) {
 	folder, first, _ := twoCommits(t)
 	writeTexts(t, folder, map[string]string{"sub/c.md": "c\n"})
-	if err := os.Chmod(folder+"/sub", 0); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.Chmod(folder+"/sub", 0o700) })
-	if s := scanChanges(folder, first); s != nil && os.Geteuid() != 0 {
-		t.Fatalf("a scan git could not do: %+v", s)
+	// a folder no one can read: Windows has no such mode (CI 11/12), root reads it all the same
+	if runtime.GOOS != "windows" && os.Geteuid() != 0 {
+		if err := os.Chmod(folder+"/sub", 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(folder+"/sub", 0o700) })
+		if s := scanChanges(folder, first); s != nil {
+			t.Fatalf("a scan git could not do: %+v", s)
+		}
 	}
 	if s := scanChanges(t.TempDir(), ""); s != nil {
 		t.Fatal("a folder with no repository scanned")
