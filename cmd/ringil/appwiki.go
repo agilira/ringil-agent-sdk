@@ -241,6 +241,7 @@ func (c *cli) sameProject(p project.Project) bool {
 	if err != nil {
 		return false
 	}
+	defer closeQuietly(s) // CI 11/12: left open, Windows kept the folder
 	now, err := s.Get(p.ID)
 	return err == nil && now.Folder == p.Folder && now.Created.Equal(p.Created)
 }

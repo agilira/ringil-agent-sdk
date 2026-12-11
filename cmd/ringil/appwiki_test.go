@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -314,5 +315,35 @@ func wantOwnTag(t *testing.T, seed string) {
 	open, end := seed[:strings.Index(seed, ">")+1], seed[strings.LastIndex(seed, "</"):]
 	if len(open) != len("<project-0123456789>") || end != "</"+open[1:] || strings.Count(seed, open[1:]) != 2 {
 		t.Fatalf("the block's tag: %q … %q", open, end)
+	}
+}
+
+// CI 11/12: sameProject left the projects' store open: Windows would not
+// remove the folder. Linux tells it by the process' open files.
+func TestSameProjectClosesTheStore(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("open files counted in /proc")
+	}
+	root := t.TempDir()
+	c := &cli{configDir: func() (string, error) { return root, nil }}
+	s, err := c.projectStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Create(project.Project{Name: "Forno"})
+	_ = s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func() int {
+		fds, _ := os.ReadDir("/proc/self/fd")
+		return len(fds)
+	}
+	before := open()
+	for range 20 {
+		c.sameProject(p)
+	}
+	if after := open(); after > before+2 {
+		t.Fatalf("the store left open: %d files, %d before", after, before)
 	}
 }
