@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -63,6 +64,81 @@ func TestAppProjects(t *testing.T) {
 		}
 		must(t, call, "DELETE", "/v1/projects/"+p.ID, "", http.StatusNoContent)
 		must(t, call, "GET", "/v1/projects/"+p.ID, "", http.StatusNotFound)
+	})
+}
+
+// The list is sorted as the app asks: by name, by when made, the latest
+// changed first by default; another order is refused.
+func TestAppProjectsSorted(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		// made Alfa then beta: the latest made (and changed) first, else
+		// by name, never the ids' order the store reads them in
+		newProject(t, call, `{"name":"Alfa"}`)
+		time.Sleep(10 * time.Millisecond)
+		newProject(t, call, `{"name":"beta"}`)
+		order := func(sort string) string {
+			var list []project.Project
+			if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects?sort="+sort, "", http.StatusOK)), &list); err != nil {
+				t.Fatal(err)
+			}
+			out := ""
+			for _, p := range list {
+				out += p.Name + ","
+			}
+			return out
+		}
+		for sort, want := range map[string]string{"": "beta,Alfa,", "created": "beta,Alfa,", "name": "Alfa,beta,"} {
+			if got := order(sort); got != want {
+				t.Errorf("sort=%q: %s", sort, got)
+			}
+		}
+		newProject(t, call, `{"name":"gamma"}`)
+		if got := order("name"); got != "Alfa,beta,gamma," {
+			t.Errorf("by name: %s", got)
+		}
+		must(t, call, "GET", "/v1/projects?sort=status", "", http.StatusBadRequest)
+	})
+}
+
+// The list comes a page at a time, its count in X-Total-Count; the
+// archived ones are a list of their own, counted for the app's switch.
+func TestAppProjectsPaged(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		for _, n := range []string{"a", "b", "c", "d", "e"} {
+			newProject(t, call, `{"name":"`+n+`"}`)
+		}
+		p := newProject(t, call, `{"name":"old"}`)
+		must(t, call, "PATCH", "/v1/projects/"+p.ID, `{"archived":true}`, http.StatusOK)
+		list := func(query string) (string, string, string) {
+			rec := httptest.NewRecorder()
+			h.c.listProjects(rec, httptest.NewRequest("GET", "/v1/projects?"+query, nil))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", query, rec.Code, rec.Body)
+			}
+			var got []project.Project
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatal(err)
+			}
+			out := ""
+			for _, p := range got {
+				out += p.Name + ","
+			}
+			return out, rec.Header().Get("X-Total-Count"), rec.Header().Get("X-Archived-Count")
+		}
+		for query, want := range map[string]string{
+			"sort=name&limit=2":          "a,b, 5 1",
+			"sort=name&offset=2&limit=2": "c,d, 5 1",
+			"sort=name&offset=4&limit=2": "e, 5 1",
+			"sort=name&offset=9&limit=2": " 5 1",
+			"archived=true":              "old, 1 1",
+		} {
+			names, total, archived := list(query)
+			if got := names + " " + total + " " + archived; got != want {
+				t.Errorf("%s: %q, want %q", query, got, want)
+			}
+		}
+		must(t, call, "GET", "/v1/projects?limit=0", "", http.StatusBadRequest)
+		must(t, call, "GET", "/v1/projects?offset=-1", "", http.StatusBadRequest)
 	})
 }
 

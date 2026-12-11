@@ -5180,3 +5180,34 @@ button.cap:disabled {
   font-weight: 600;
   margin-bottom: 4px;
 }
+/* a list page's tools, left of its + Add new (11/12): the lens and the
+   order's menu, the same on every list's page; grey at rest, darker
+   under the pointer, so they read as buttons beside the blue one */
+.page-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.page-tools > .primary {
+  margin-left: 4px;
+}
+.page-tools > .icon-button,
+.page-menu summary {
+  min-width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--quiet-bg);
+}
+.page-tools > .icon-button:hover,
+.page-menu summary:hover,
+.page-menu[open] > summary {
+  color: var(--text);
+  background: var(--quiet-bg-hover);
+}
+/* a menu's choice: its check at the end */
+.menu .menu-check {
+  display: flex;
+  margin-left: auto;
+  color: var(--text);
+}

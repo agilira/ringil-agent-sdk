@@ -732,22 +732,14 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 			return strings.Contains(strings.ToLower(cmp.Or(c.Title, c.ID)), words)
 		})
 	}
-	offset, limit, err := listPage(q)
+	offset, limit, err := ListPage(q)
 	if err != nil {
 		failure(w, http.StatusBadRequest, err)
 		return
 	}
 	// the count before the page: the app's pages are numbered from it
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list)))
-	if offset > 0 || limit > 0 {
-		start := min(offset, len(list))
-		end := len(list)
-		if limit > 0 {
-			end = start + min(limit, len(list)-start) // offset+limit could overflow
-		}
-		list = list[start:end]
-	}
-	respond(w, http.StatusOK, list)
+	respond(w, http.StatusOK, Page(list, offset, limit))
 }
 
 // oneConversation is a conversation's line of the list, without the list:
@@ -768,22 +760,34 @@ func (s *Server) oneConversation(w http.ResponseWriter, r *http.Request) {
 	failure(w, http.StatusNotFound, fail(ErrNotFound, "no conversation "+id))
 }
 
-// maxListPage bounds a page of the list.
+// maxListPage bounds a page of a list.
 const maxListPage = 200
 
-// listPage is ?offset= and ?limit=: limit 0 is the whole list.
-func listPage(q url.Values) (offset, limit int, err error) {
+// ListPage reads a list's page from ?offset= and ?limit= (the app's
+// lists: conversations, projects): limit 0 is the whole list.
+func ListPage(q url.Values) (offset, limit int, err error) {
 	if v := q.Get("offset"); v != "" {
 		if offset, err = strconv.Atoi(v); err != nil || offset < 0 {
-			return 0, 0, fail(ErrInput, "offset is a number of conversations, from 0")
+			return 0, 0, fail(ErrInput, "offset is a number of items, from 0")
 		}
 	}
 	if v := q.Get("limit"); v != "" {
 		if limit, err = strconv.Atoi(v); err != nil || limit < 1 || limit > maxListPage {
-			return 0, 0, fail(ErrInput, "limit is a number of conversations, from 1 to 200")
+			return 0, 0, fail(ErrInput, "limit is a number of items, from 1 to 200")
 		}
 	}
 	return offset, limit, nil
+}
+
+// Page is list's page: limit items from offset (limit 0: all of them
+// from it); an offset past the end is an empty page.
+func Page[T any](list []T, offset, limit int) []T {
+	start := min(max(offset, 0), len(list))
+	end := len(list)
+	if limit > 0 {
+		end = start + min(limit, len(list)-start) // offset+limit could overflow
+	}
+	return list[start:end]
 }
 
 // keep is the conversations of list that ok keeps, in its order.

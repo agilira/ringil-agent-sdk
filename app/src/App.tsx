@@ -10,7 +10,7 @@ import { Breadcrumb } from "./Breadcrumb";
 import { Bell } from "./TopTools";
 import { MediaMenus, type Media, type MediaKind } from "./MediaMenus";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
-import { SearchDialog, type Found } from "./SearchDialog";
+import { SearchDialog, type Found, type Kind } from "./SearchDialog";
 import { NewProjectDialog } from "./NewProjectDialog";
 import {
   desktop,
@@ -195,6 +195,12 @@ export function App() {
   // searching: the app's search is open, from the keyboard ("key") or a
   // click ("click"), "" closed
   const [searching, setSearching] = useState<"" | "key" | "click">("");
+  // searchTag: the tag it opens on (a list's lens: its own, 11/12)
+  const [searchTag, setSearchTag] = useState<Kind | "all">("all");
+  function search(how: "key" | "click", tag: Kind | "all" = "all") {
+    setSearchTag(tag);
+    setSearching(how);
+  }
   // newProject: the new project's dialog is open, over the page the
   // person is on (08/12): closed, they are where they were
   // ("key": opened from the keyboard, the focus goes back where it was)
@@ -248,7 +254,7 @@ export function App() {
       shift: false,
       letter: "K",
       code: "KeyK",
-      onSelect: () => setSearching("key"),
+      onSelect: () => search("key"),
     },
     {
       key: "settings",
@@ -579,6 +585,7 @@ export function App() {
         path={sub}
         onPath={onPath}
         onNew={() => setNewProject("click")}
+        onSearch={() => search("click", "projects")}
         onChat={openChat}
         onRefresh={refresh}
         nativeUpload={nativeUpload}
@@ -727,6 +734,7 @@ export function App() {
               onClose={() => setSearching("")}
               onOpen={openFound}
               byKey={searching === "key"}
+              tag={searchTag}
             />
           )}
           {narrow && phoneOpen && (
@@ -753,7 +761,7 @@ export function App() {
               naming={conversations.find(pending)?.id}
               conversation={conversation}
               onOpenChat={openChat}
-              onSearch={(byKey) => setSearching(byKey ? "key" : "click")}
+              onSearch={(byKey) => search(byKey ? "key" : "click")}
               onAdd={(s, byKey) =>
                 s === "projects"
                   ? setNewProject(byKey ? "key" : "click")

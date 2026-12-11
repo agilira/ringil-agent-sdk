@@ -22,6 +22,7 @@ import { useI18n } from "./i18n";
 import {
   CheckIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   CopyIcon,
   InfoIcon,
   LinkIcon,
@@ -1122,4 +1123,90 @@ export function FilledField({
       </span>
     </div>
   );
+}
+
+// perPage: the items on a page of the app's lists (chats, projects: 20)
+export const perPage = 20;
+
+// pageCount is how many pages total items fill.
+export function pageCount(total: number) {
+  return Math.max(1, Math.ceil(total / perPage));
+}
+
+// Pages are a list's numbered pages (chats, projects), with the way to
+// the one before and after; nothing when there is one.
+export function Pages({
+  page,
+  last,
+  onPage,
+}: {
+  page: number;
+  last: number;
+  onPage: (n: number) => void;
+}) {
+  const { t } = useI18n();
+  // an arrow that ends disabled (the first page, the last) would drop the
+  // focus: it goes to the page's number
+  function go(n: number, from: HTMLElement) {
+    onPage(n);
+    if (n === 1 || n === last)
+      requestAnimationFrame(() => {
+        if (
+          document.activeElement === from ||
+          document.activeElement === document.body
+        )
+          from
+            .closest(".pages")
+            ?.querySelector<HTMLElement>('[aria-current="page"]')
+            ?.focus();
+      });
+  }
+  if (last < 2) return null;
+  return (
+    <nav className="pages" aria-label={t("pages")}>
+      <button
+        aria-label={t("previousPage")}
+        disabled={page === 1}
+        onClick={(e) => go(page - 1, e.currentTarget)}
+      >
+        <ChevronLeftIcon size={16} />
+      </button>
+      {numbers(page, last).map((n, i) =>
+        n === 0 ? (
+          <span key={"gap" + i} className="pages-gap" aria-hidden="true">
+            …
+          </span>
+        ) : (
+          <button
+            key={n}
+            aria-current={n === page ? "page" : undefined}
+            onClick={() => onPage(n)}
+          >
+            {n}
+          </button>
+        ),
+      )}
+      <button
+        aria-label={t("nextPage")}
+        disabled={page === last}
+        onClick={(e) => go(page + 1, e.currentTarget)}
+      >
+        <ChevronRightIcon size={16} />
+      </button>
+    </nav>
+  );
+}
+
+// numbers are the pages shown: all up to 7, else the first, the last and
+// the ones beside the current, 0 for a gap.
+export function numbers(page: number, last: number): number[] {
+  if (last <= 7) return Array.from({ length: last }, (_, i) => i + 1);
+  const from = Math.max(2, Math.min(page - 1, last - 4));
+  const to = Math.min(last - 1, Math.max(page + 1, 5));
+  const out = [1];
+  if (from > 2) out.push(0);
+  for (let n = from; n <= to; n++) out.push(n);
+  if (to < last - 1) out.push(0);
+  out.push(last);
+  return out;
 }

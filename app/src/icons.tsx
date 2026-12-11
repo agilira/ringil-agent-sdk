@@ -290,6 +290,15 @@ export const ArrowDownIcon = (p: P) => (
     <path d="m19 12-7 7-7-7" />
   </Svg>
 );
+// SortIcon: a list's order (Lucide arrow-up-down)
+export const SortIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m21 16-4 4-4-4" />
+    <path d="M17 20V4" />
+    <path d="m3 8 4-4 4 4" />
+    <path d="M7 4v16" />
+  </Svg>
+);
 export const StopIcon = (p: P) => (
   <Svg {...p}>
     <rect

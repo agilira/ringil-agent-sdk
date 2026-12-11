@@ -11,6 +11,7 @@ import { api, enc, message } from "./api";
 import type { Conversation, Project } from "./types";
 import { useI18n } from "./i18n";
 import {
+  CheckIcon,
   ChevronRightIcon,
   FolderIcon,
   MoreIcon,
@@ -23,17 +24,24 @@ import {
 // a chat's in the sidebar: an icon before each word, the one that deletes
 // in red.
 export type CardMenuItem = {
-  icon: ReactNode;
+  icon?: ReactNode;
   label: string;
   onClick: () => void;
   danger?: boolean;
+  // checked: a choice among the menu's (a list's order): its check at
+  // the end when it is the one
+  checked?: boolean;
 };
+// With an icon of its own it is a page's menu (a list's order, 11/12):
+// the bare icon button of the page's header.
 export function CardMenu({
   label,
   items,
+  icon,
 }: {
   label: string;
   items: CardMenuItem[];
+  icon?: ReactNode;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
@@ -44,7 +52,7 @@ export function CardMenu({
   return (
     <details
       ref={details}
-      className="conversation-menu item-card-menu"
+      className={"conversation-menu " + (icon ? "page-menu" : "item-card-menu")}
       onToggle={(e) => setOpen(e.currentTarget.open)}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !e.currentTarget.open) return;
@@ -54,15 +62,23 @@ export function CardMenu({
       }}
     >
       <summary aria-label={label} title={label}>
-        <MoreIcon size={16} />
+        {icon ?? <MoreIcon size={16} />}
       </summary>
       {open && (
-        <div className="menu placed" style={place}>
+        <div
+          className="menu placed"
+          style={place}
+          role={
+            items.some((it) => it.checked !== undefined) ? "menu" : undefined
+          }
+        >
           {items.map((it) => (
             <button
               key={it.label}
               type="button"
               className={it.danger ? "danger" : undefined}
+              role={it.checked === undefined ? undefined : "menuitemradio"}
+              aria-checked={it.checked}
               onClick={() => {
                 close();
                 it.onClick();
@@ -70,6 +86,11 @@ export function CardMenu({
             >
               {it.icon}
               {it.label}
+              {it.checked && (
+                <span className="menu-check">
+                  <CheckIcon size={16} />
+                </span>
+              )}
             </button>
           ))}
         </div>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { numbers, when } from "../src/Chats";
+import { when } from "../src/Chats";
+import { numbers } from "../src/ui";
 import { parseRoute, routePath } from "../src/state";
 
 describe("every chat's page", () => {

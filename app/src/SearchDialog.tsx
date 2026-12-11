@@ -15,7 +15,8 @@ import {
 import type { Artifact, Conversation, Project } from "./types";
 
 // Kind is one of the search's tags (07/12): what it looks among.
-type Kind = "chats" | "memory" | "artifacts" | "projects" | "automations";
+export type Kind =
+  "chats" | "memory" | "artifacts" | "projects" | "automations";
 const kinds: Kind[] = [
   "chats",
   "memory",
@@ -68,12 +69,15 @@ export function SearchDialog({
   onClose,
   onOpen,
   byKey,
+  tag: first = "all",
 }: {
   onClose: () => void;
   onOpen: (f: Found) => void;
   // byKey: opened from the keyboard (Ctrl/⌘+K), the focus goes back
   // where it was; opened with a click, nothing is left marked (07/12)
   byKey: boolean;
+  // tag: the tag it opens on (a list's lens opens on its own, 11/12)
+  tag?: Kind | "all";
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -81,7 +85,7 @@ export function SearchDialog({
   // opening: a result is being opened: the focus is the new screen's
   const opening = useRef(false);
   const [q, setQ] = useState("");
-  const [tag, setTag] = useState<Kind | "all">("all");
+  const [tag, setTag] = useState<Kind | "all">(first);
   const [error, setError] = useState("");
   const [lists, setLists] = useState<{
     chats: Conversation[];

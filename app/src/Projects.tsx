@@ -13,6 +13,7 @@ export function Projects({
   path,
   onPath,
   onNew,
+  onSearch,
   onChat,
   onRefresh,
   nativeUpload = false,
@@ -21,6 +22,8 @@ export function Projects({
   onPath: PathSetter;
   // onNew opens the new project's dialog (the app's)
   onNew: () => void;
+  // onSearch opens the app's search on the projects
+  onSearch: () => void;
   onChat: (id?: string, project?: string) => void;
   onRefresh: () => void;
   nativeUpload?: boolean;
@@ -67,6 +70,7 @@ export function Projects({
       <ProjectList
         onOpen={setId}
         onNew={onNew}
+        onSearch={onSearch}
         onRefresh={onRefresh}
         nativeUpload={nativeUpload}
       />

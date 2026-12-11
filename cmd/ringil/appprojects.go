@@ -165,7 +165,7 @@ func (c *cli) projectWiki() (string, bool) {
 
 // The projects' API, mounted with the settings:
 //
-//	GET    /v1/projects                         the projects, the latest changed first (?archived=true with the archived)
+//	GET    /v1/projects                         the projects, the latest changed first (?archived=true the archived; ?sort=created|name; ?offset=&limit=)
 //	POST   /v1/projects                         {"name","brief"?,"folder"?,"links"?,"sources"?,"git"?} make one: 201 with it
 //	GET    /v1/projects/{id}                    one, with its cards and its wiki's state
 //	PATCH  /v1/projects/{id}                    {"name"?,"brief"?,"folder"?,"links"?,"icon"?,"color"?,"archived"?}

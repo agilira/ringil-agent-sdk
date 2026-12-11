@@ -8,6 +8,7 @@ package main
 import (
 	"net/http"
 	"os"
+	"strconv"
 
 	"github.com/agilira/go-errors"
 
@@ -59,21 +60,42 @@ func projectFail(w http.ResponseWriter, err error) {
 	fail(w, code, "PROJECT", describe(err))
 }
 
+// listProjects is the projects, the archived ones (?archived=true) or
+// the others, in the order asked (?sort=), a page at a time (?offset=,
+// ?limit=, as the conversations): the count of them in X-Total-Count,
+// the archived ones' in X-Archived-Count (the app's switch to them).
 func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
-	all := r.URL.Query().Get("archived") == "true"
+	q := r.URL.Query()
+	archived := q.Get("archived") == "true"
+	by, good := project.ParseOrder(q.Get("sort"))
+	if !good {
+		fail(w, http.StatusBadRequest, "PROJECT", "sort is changed, created or name")
+		return
+	}
+	offset, limit, err := serve.ListPage(q)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "PROJECT", describe(err))
+		return
+	}
 	c.withProjects(w, func(s *project.Store) {
 		list, err := s.List()
 		if err != nil {
 			projectFail(w, err)
 			return
 		}
-		out := []project.Project{}
+		out, gone := []project.Project{}, 0
 		for _, p := range list {
-			if all || !p.Archived {
+			if p.Archived {
+				gone++
+			}
+			if p.Archived == archived {
 				out = append(out, p)
 			}
 		}
-		writeJSON(w, http.StatusOK, out)
+		project.Sort(out, by)
+		w.Header().Set("X-Total-Count", strconv.Itoa(len(out)))
+		w.Header().Set("X-Archived-Count", strconv.Itoa(gone))
+		writeJSON(w, http.StatusOK, serve.Page(out, offset, limit))
 	})
 }
 

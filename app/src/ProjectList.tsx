@@ -1,58 +1,128 @@
-import { useEffect, useState } from "react";
-import { api, enc, message } from "./api";
+import { useEffect, useRef, useState } from "react";
+import { api, enc, message, response } from "./api";
 import type { Project } from "./types";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
-import { SwitchRow, AddButton, useConfirm } from "./ui";
+import {
+  SwitchRow,
+  AddButton,
+  useConfirm,
+  Pages,
+  pageCount,
+  perPage,
+} from "./ui";
+import type { Key } from "./i18n";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ExternalLinkIcon,
   PenLineIcon,
   ProjectIcon,
+  SearchIcon,
+  SortIcon,
   TrashIcon,
   UnlinkIcon,
 } from "./icons";
 import { Ago } from "./Turns";
 import { CardMenu } from "./ConversationMenu";
 import { NewProjectDialog } from "./NewProjectDialog";
-// ProjectList: the projects (or the archived ones), the latest changed
-// first, as the artifacts' list: the project's icon on its tile, its name,
+// sortKey keeps the list's order between sessions.
+const sortKey = "ringil.projectsSort";
+// Order is how the list is sorted, by the server (?sort=): the latest
+// changed first, the latest made first, by name (11/12).
+type Order = "changed" | "created" | "name";
+const orders: { value: Order; label: Key }[] = [
+  { value: "changed", label: "sortChanged" },
+  { value: "created", label: "sortCreated" },
+  { value: "name", label: "sortName" },
+];
+function keptOrder(): Order {
+  try {
+    const kept = localStorage.getItem(sortKey);
+    return orders.some((o) => o.value === kept) ? (kept as Order) : "changed";
+  } catch {
+    return "changed";
+  }
+}
+
+// ProjectList: the projects (or the archived ones), in the order chosen
+// (the latest changed first, else made, else by name), as the artifacts'
+// list: the project's icon on its tile, its name,
 // at the right how long ago it changed and its ⋯ menu (09/12): Open,
 // Edit (the new project's dialog, filled), Archive or Restore, Delete
 // (its folder to the trash, as any desktop program). Its + opens the new
-// project's dialog.
+// project's dialog; left of it the lens (the app's search, on the
+// projects' tag) and the order's menu.
 export function ProjectList({
   onOpen,
   onNew,
+  onSearch,
   onRefresh,
   nativeUpload = false,
 }: {
   onOpen: (id: string) => void;
   onNew: () => void;
+  onSearch: () => void;
   onRefresh: () => void;
   nativeUpload?: boolean;
 }) {
   const { t } = useI18n();
-  // all: the projects, the archived with them
-  const [all, setAll] = useState<Project[]>([]);
+  // items: the page shown, of the projects or of the archived ones (the
+  // server's pages, sorted there: 11/12); total: how many there are
+  const [items, setItems] = useState<Project[]>([]);
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [archived, setArchived] = useState(false);
+  const [order, setOrder] = useState<Order>(keptOrder);
   // the switch only with an archived project; the last one restored, the
   // list is back to the others
-  const anyArchived = all.some((p) => p.archived);
+  const [archivedCount, setArchivedCount] = useState(0);
+  const anyArchived = archivedCount > 0;
   const showArchived = archived && anyArchived;
-  const items = all.filter((p) => !!p.archived === showArchived);
   const [editing, setEditing] = useState<Project>();
   const [confirmDialog, deleteProject, takeOffProject] = useDeleteProject();
   const [, setError] = useErrorNote();
+  // asked: the last list asked; an older answer (another order, page or
+  // list, or the same one asked again since) never overwrites it, nor
+  // says its error
+  const asked = useRef(0);
   function list() {
-    api<Project[]>("/v1/projects?archived=true")
-      .then((x) => setAll(x ?? []))
-      .catch((e) => setError(message(e)));
+    const mine = ++asked.current;
+    const path =
+      `/v1/projects?sort=${order}&offset=${(page - 1) * perPage}` +
+      `&limit=${perPage}` +
+      (showArchived ? "&archived=true" : "");
+    response(path)
+      .then(async (r) => {
+        const n = Number(r.headers.get("X-Total-Count") ?? 0);
+        const got = ((await r.json()) ?? []) as Project[];
+        if (asked.current !== mine) return;
+        setArchivedCount(Number(r.headers.get("X-Archived-Count") ?? 0));
+        // a page emptied (its last project gone): the last one there is
+        if (!got.length && page > 1) return setPage(pageCount(n));
+        setTotal(n);
+        setItems(got);
+      })
+      .catch((e) => {
+        if (asked.current === mine) setError(message(e));
+      });
   }
-  useEffect(list, []);
+  useEffect(list, [order, page, showArchived]);
+  function sortBy(by: Order) {
+    try {
+      localStorage.setItem(sortKey, by);
+    } catch {
+      // no storage: keeps the choice for this view only
+    }
+    setOrder(by);
+    setPage(1);
+  }
+  function showArchivedList(on: boolean) {
+    setArchived(on);
+    setPage(1);
+  }
   useEffect(() => {
-    if (!anyArchived) setArchived(false);
+    if (!anyArchived) showArchivedList(false);
   }, [anyArchived]);
   // changed: the list and the sidebar read again
   const changed = () => {
@@ -76,13 +146,33 @@ export function ProjectList({
     <>
       <div className="page-header">
         <h1 tabIndex={-1}>{t("projects")}</h1>
-        <AddButton onClick={onNew} />
+        <div className="page-tools">
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("searchProjects")}
+            title={t("searchProjects")}
+            onClick={onSearch}
+          >
+            <SearchIcon size={18} />
+          </button>
+          <CardMenu
+            label={t("sortBy")}
+            icon={<SortIcon size={18} />}
+            items={orders.map((o) => ({
+              label: t(o.label),
+              checked: o.value === order,
+              onClick: () => sortBy(o.value),
+            }))}
+          />
+          <AddButton onClick={onNew} />
+        </div>
       </div>
       {anyArchived && (
         <SwitchRow
           label={t("archived")}
           on={showArchived}
-          onChange={setArchived}
+          onChange={showArchivedList}
         />
       )}
       {confirmDialog}
@@ -152,6 +242,7 @@ export function ProjectList({
         ))}
       </div>
       {!items.length && <p className="muted">{t("empty")}</p>}
+      <Pages page={page} last={pageCount(total)} onPage={setPage} />
       {editing && (
         <NewProjectDialog
           project={editing}
