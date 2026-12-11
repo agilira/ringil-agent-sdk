@@ -1,0 +1,295 @@
+// gallery.go: the media a person kept, for the app
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package serve
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"os"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/gallery"
+	"github.com/agilira/ringil-agent-sdk/internal/collation"
+)
+
+// GalleryList is a page of the gallery, and whether this computer opens
+// its files (Config.Open), as Artifacts.
+type GalleryList struct {
+	Open  bool           `json:"open"`
+	Items []gallery.Item `json:"items"`
+}
+
+// galleryTypes are the gallery's filter: an SVG is an image.
+var galleryTypes = map[string][]string{
+	"image": {artifact.Image, artifact.SVG},
+	"video": {artifact.Video},
+	"audio": {artifact.Audio},
+}
+
+// galleryList is the gallery, of one type (?type=image|video|audio) or
+// all, with words (?q=, in its title, tags, description or name), the
+// latest saved first, the latest written about, or by name (?sort=
+// created|changed|name, as the app's other lists), a page at a time
+// (?offset=&limit=, X-Total-Count): the app scrolls it without end.
+func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsGallery(w) {
+		return
+	}
+	q, err := readGalleryQuery(r.URL.Query())
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
+	items, err := s.cfg.Gallery.List(r.Context())
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	items = slices.DeleteFunc(items, func(it gallery.Item) bool {
+		return (q.kinds != nil && !slices.Contains(q.kinds, it.Kind)) || !gallery.Matches(it, q.words)
+	})
+	sortGallery(items, q.by)
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(items)))
+	respond(w, http.StatusOK, GalleryList{Open: s.cfg.Open != nil, Items: Page(items, q.offset, q.limit)})
+}
+
+// sortGallery sorts items (the latest saved first, as List gives them):
+// the latest written about first, or by title as a person reads it;
+// ties keep the latest saved first.
+func sortGallery(items []gallery.Item, by string) {
+	switch by {
+	case "changed":
+		slices.SortStableFunc(items, func(a, b gallery.Item) int { return b.Updated.Compare(a.Updated) })
+	case "name":
+		slices.SortStableFunc(items, func(a, b gallery.Item) int { return collation.Compare(a.Title, b.Title) })
+	}
+}
+
+// galleryQuery is what a page of the gallery asks.
+type galleryQuery struct {
+	kinds         []string
+	words, by     string
+	offset, limit int
+}
+
+func readGalleryQuery(v url.Values) (galleryQuery, error) {
+	q := galleryQuery{words: v.Get("q"), by: v.Get("sort")}
+	var ok bool
+	if q.kinds, ok = galleryTypes[v.Get("type")]; !ok && v.Get("type") != "" {
+		return q, fail(ErrInput, "type is image, video or audio")
+	}
+	switch q.by {
+	case "", "created", "changed", "name":
+	default:
+		return q, fail(ErrInput, "sort is created, changed or name")
+	}
+	var err error
+	q.offset, q.limit, err = ListPage(v)
+	return q, err
+}
+
+// gallerySave keeps an artifact's file in the gallery ({"artifact", and
+// "title", "tags", "description" if written}): 201 with the item, or 200
+// with the one the same content already is.
+func (s *Server) gallerySave(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsGallery(w) {
+		return
+	}
+	var in struct {
+		Artifact string `json:"artifact"`
+		gallery.Meta
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if s.cfg.Artifacts == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the server keeps no artifacts"))
+		return
+	}
+	a, err := s.cfg.Artifacts.Get(r.Context(), in.Artifact)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	it, added, err := s.cfg.Gallery.Save(r.Context(), a, in.Meta)
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	code := http.StatusOK
+	if added {
+		code = http.StatusCreated
+	}
+	respond(w, code, it)
+}
+
+func (s *Server) galleryOne(w http.ResponseWriter, r *http.Request) {
+	if it, ok := s.galleryItem(w, r); ok {
+		respond(w, http.StatusOK, it)
+	}
+}
+
+// galleryUpdate writes the title, the tags or the description given.
+func (s *Server) galleryUpdate(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsGallery(w) {
+		return
+	}
+	var m gallery.Meta
+	if !readJSON(w, r, &m) {
+		return
+	}
+	it, err := s.cfg.Gallery.Update(r.Context(), r.PathValue("id"), m)
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	respond(w, http.StatusOK, it)
+}
+
+// galleryRemove deletes the item and its copy; the artifact it came
+// from stays.
+func (s *Server) galleryRemove(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsGallery(w) {
+		return
+	}
+	if err := s.cfg.Gallery.Remove(r.Context(), r.PathValue("id")); err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// galleryContent sends the copy, in the ranges a player asks, as itself
+// (an SVG in a sandbox that runs nothing), or as a download (?download).
+// Its address names its content: the browser keeps it.
+func (s *Server) galleryContent(w http.ResponseWriter, r *http.Request) {
+	it, ok := s.galleryItem(w, r)
+	if !ok {
+		return
+	}
+	f, thumb, err := s.galleryFile(r.Context(), it, r.URL.Query())
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	defer func() { _ = f.Close() }()
+	h := w.Header()
+	if thumb != "" {
+		it.MediaType = thumb // the small copy's own type
+	}
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	switch {
+	case r.URL.Query().Has("download") || (it.Kind != artifact.SVG && !artifact.Inline(it.MediaType)):
+		h.Set("Content-Type", "application/octet-stream")
+		h.Set("Content-Disposition", `attachment; filename="`+downloadName(it.Name)+`"`)
+	case it.Kind == artifact.SVG:
+		h.Set("Content-Type", "image/svg+xml")
+		h.Set("Content-Security-Policy", svgCSP)
+	default:
+		h.Set("Content-Type", it.MediaType)
+	}
+	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// galleryFile is the file answered: with ?thumb=ThumbVersion the
+// picture's small copy for the grid (its media type said), where it has
+// one; else the item's (another version's address too: never a copy
+// made another way kept under it).
+func (s *Server) galleryFile(ctx context.Context, it gallery.Item, q url.Values) (*os.File, string, error) {
+	if q.Get("thumb") == gallery.ThumbVersion && !q.Has("download") {
+		f, kind, ok, err := s.cfg.Gallery.Thumb(ctx, it)
+		switch {
+		case err != nil && !errors.HasCode(err, gallery.ErrInput):
+			return nil, "", err
+		case ok:
+			return f, kind, nil
+		} // none, or a picture not read here (damaged): the item's file
+	}
+	f, err := s.cfg.Gallery.Open(it)
+	return f, "", err
+}
+
+// galleryOpen opens the copy with the computer's program, or its folder
+// ({"folder": true}): only where the host opens files (Config.Open).
+func (s *Server) galleryOpen(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Open == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "this server opens no files: download it"))
+		return
+	}
+	var in struct {
+		Folder bool `json:"folder"`
+	}
+	if !readOptionalJSON(w, r, &in, 1<<10) {
+		return
+	}
+	it, ok := s.galleryItem(w, r)
+	if !ok {
+		return
+	}
+	if err := s.cfg.Open(s.cfg.Gallery.Path(it), in.Folder); err != nil {
+		failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// galleryItem is the item the path names.
+func (s *Server) galleryItem(w http.ResponseWriter, r *http.Request) (gallery.Item, bool) {
+	if !s.keepsGallery(w) {
+		return gallery.Item{}, false
+	}
+	it, err := s.cfg.Gallery.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return gallery.Item{}, false
+	}
+	return it, true
+}
+
+// keepsGallery answers 404 where the server keeps no gallery.
+func (s *Server) keepsGallery(w http.ResponseWriter) bool {
+	if s.cfg.Gallery == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the server keeps no gallery"))
+		return false
+	}
+	return true
+}
+
+// keptInGallery is the gallery's item of each content, by its SHA-256:
+// an artifact listed says it is kept (the app's menu: saved, not to save
+// again). Empty without a gallery, or when it cannot be read.
+func (s *Server) keptInGallery(ctx context.Context) map[string]string {
+	kept := map[string]string{}
+	if s.cfg.Gallery == nil {
+		return kept
+	}
+	items, err := s.cfg.Gallery.List(ctx)
+	if err != nil {
+		return kept
+	}
+	for _, it := range items {
+		kept[it.SHA256] = it.ID
+	}
+	return kept
+}
+
+func galleryStatus(err error) int {
+	switch {
+	case errors.HasCode(err, gallery.ErrNotFound):
+		return http.StatusNotFound
+	case errors.HasCode(err, gallery.ErrInput):
+		return http.StatusBadRequest
+	}
+	return status(err)
+}

@@ -1,0 +1,167 @@
+// Media.tsx: a picture or a video as the app shows it, everywhere
+//
+// Its place is sized before it loads (the width and height its file
+// says, read by the server), breathing until it has loaded, then the
+// media shown with a short fade (11/12). A picture loads as it nears
+// the screen (the browser's own lazy loading); a video likewise, by an
+// observer: many videos open at once are many players (WebKitGTK).
+
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
+import type { CSSProperties, SyntheticEvent } from "react";
+
+// near: how far from the screen a video starts to load.
+const near = "400px";
+// frameWait: how long a video of a grid waits for its first frame, past
+// its metadata, before it is shown without (its length, its place).
+const frameWait = 1500;
+
+export type MediaProps = {
+  kind: "image" | "video";
+  src: string;
+  alt?: string;
+  // width, height: the file's, when known: the place's shape before it
+  // loads (the browser's aspect ratio from them).
+  width?: number;
+  height?: number;
+  // className: the picture's or the video's own; boxClassName the
+  // place's around it, style its too.
+  className?: string;
+  boxClassName?: string;
+  style?: CSSProperties;
+  // eager: loaded at once (one on the whole screen).
+  eager?: boolean;
+  // a video's: its controls, muted.
+  controls?: boolean;
+  muted?: boolean;
+  onLoad?: (e: SyntheticEvent<HTMLImageElement>) => void;
+};
+
+export function Media(p: MediaProps) {
+  // shownSrc: the src loaded: another src is another media, breathing
+  // again until it has loaded (audit 11/12)
+  const [shownSrc, setShownSrc] = useState("");
+  const shown = shownSrc === p.src;
+  const show = useCallback(() => setShownSrc(p.src), [p.src]);
+  const box =
+    "media" +
+    (shown ? " media-shown" : " media-loading") +
+    (p.boxClassName ? " " + p.boxClassName : "");
+  const sized = p.width && p.height ? { width: p.width, height: p.height } : {};
+  return (
+    <span className={box} style={p.style}>
+      {p.kind === "video" ? (
+        <Video key={p.src} {...p} sized={sized} onShown={show} />
+      ) : (
+        <Picture key={p.src} {...p} sized={sized} onShown={show} />
+      )}
+    </span>
+  );
+}
+
+type Inner = MediaProps & {
+  sized: { width?: number; height?: number };
+  onShown: () => void;
+};
+
+function Picture({
+  src,
+  alt,
+  className,
+  eager,
+  sized,
+  onShown,
+  onLoad,
+}: Inner) {
+  const ref = useRef<HTMLImageElement>(null);
+  // one already loaded (from the cache) before its handler was there
+  useLayoutEffect(() => {
+    if (ref.current?.complete && ref.current.naturalWidth > 0) onShown();
+  }, [src, onShown]);
+  return (
+    <img
+      ref={ref}
+      className={className}
+      src={src}
+      alt={alt ?? ""}
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      {...sized}
+      onLoad={(e) => {
+        onShown();
+        onLoad?.(e);
+      }}
+      // a picture that does not load stops breathing all the same
+      onError={onShown}
+    />
+  );
+}
+
+function Video({
+  src,
+  alt,
+  className,
+  eager,
+  sized,
+  controls,
+  muted,
+  onShown,
+}: Inner) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const [inSight, setInSight] = useState(!!eager);
+  const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    const el = ref.current;
+    if (inSight || !el) return;
+    const seen = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        setInSight(true);
+        seen.disconnect();
+      },
+      { rootMargin: near },
+    );
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [inSight]);
+  // a wait still running when it goes (another page) shows nothing of
+  // its own: audit 11/12
+  useEffect(() => () => clearTimeout(wait.current), []);
+  function shown() {
+    clearTimeout(wait.current);
+    onShown();
+  }
+  return (
+    <video
+      ref={ref}
+      className={className}
+      // not loaded until near: its place only, breathing. In a grid only
+      // its head then (its first frame): a whole file each took one of
+      // the six connections a page has, the pictures queued behind
+      // (11/12); one on its own (eager: a panel, the whole screen) is
+      // loaded to play
+      src={inSight ? src : undefined}
+      preload={!inSight ? "none" : eager ? "auto" : "metadata"}
+      aria-label={alt}
+      controls={controls}
+      muted={muted}
+      playsInline
+      {...sized}
+      // shown with a frame to show (WebKit has none yet at its metadata:
+      // black, audit 11/12); in a grid, where it may load no more than
+      // its head, at most a moment after its metadata all the same
+      onLoadedData={shown}
+      onLoadedMetadata={() => {
+        if (eager) return;
+        clearTimeout(wait.current); // another src's, on the same video
+        wait.current = setTimeout(shown, frameWait);
+      }}
+      onError={shown}
+    />
+  );
+}

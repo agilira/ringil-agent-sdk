@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
+	"github.com/agilira/ringil-agent-sdk/internal/indexcache"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -32,6 +33,8 @@ type Local struct {
 	MaxArtifacts int
 	// now is the clock, for tests.
 	now func() time.Time
+	// kept is the index as last read, for the reads (snapshot)
+	kept indexcache.Cache[*index]
 }
 
 const (
@@ -130,31 +133,47 @@ func cleanPath(p string) bool {
 
 // List implements Store.
 func (l *Local) List(ctx context.Context, scope string) ([]Artifact, error) {
+	idx, err := l.snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out []Artifact
-	err := l.locked(ctx, func(idx *index) (bool, error) {
-		for _, a := range idx.Artifacts {
-			if scope == "" || a.Scope == scope {
-				out = append(out, a)
-			}
+	for _, a := range idx.Artifacts {
+		if scope == "" || a.Scope == scope {
+			out = append(out, a)
 		}
-		return false, nil
-	})
+	}
 	slices.SortStableFunc(out, func(x, y Artifact) int { return y.Updated.Compare(x.Updated) })
-	return out, err
+	return out, nil
 }
 
 // Get implements Store.
 func (l *Local) Get(ctx context.Context, id string) (Artifact, error) {
-	var found Artifact
-	err := l.locked(ctx, func(idx *index) (bool, error) {
-		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
-		if at < 0 {
-			return false, errors.New(ErrNotFound, "no such artifact")
-		}
-		found = idx.Artifacts[at]
-		return false, nil
-	})
-	return found, err
+	idx, err := l.snapshot(ctx)
+	if err != nil {
+		return Artifact{}, err
+	}
+	at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
+	if at < 0 {
+		return Artifact{}, errors.New(ErrNotFound, "no such artifact")
+	}
+	return idx.Artifacts[at], nil
+}
+
+// snapshot is the index as it is, for a read: under no lock (the index
+// is replaced whole, never written in place), decoded again only when it
+// changed (11/12: each picture shown, each range of a video, queued on
+// the lock and decoded the whole index). Read only: never changed.
+func (l *Local) snapshot(ctx context.Context) (*index, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(l.dir)
+	if err != nil {
+		return nil, errors.Wrap(err, ErrIO, "cannot open the artifact directory")
+	}
+	defer closeRoot(root)
+	return l.kept.Get(root, indexFile, func() (*index, error) { return readIndex(root) })
 }
 
 // Remove implements Store.

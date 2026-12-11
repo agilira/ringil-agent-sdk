@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useI18n } from "./i18n";
 import { SideList, type More } from "./AgentPicker";
-import { ChevronRightIcon, MenuIcon } from "./icons";
+import { ChevronRightIcon, LogoIcon } from "./icons";
 
 // MenuAction is one of the menu's rows: something it does, with the
 // keyboard shortcut that does it too, shown beside it.
@@ -117,7 +117,7 @@ export function AppMenu({
         title={t("menu")}
         onClick={() => setOpen((o) => !o)}
       >
-        <MenuIcon size={18} />
+        <LogoIcon size={18} />
       </button>
       {open && (
         <div

@@ -19,6 +19,8 @@ import {
   dragFrom,
   hasWindowButtons,
   resizable,
+  signInAgain,
+  signInStuck,
   windowAction,
 } from "./desktop";
 import { notify, Toaster } from "./notify";
@@ -37,7 +39,7 @@ import {
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
-  PlusIcon,
+  SquarePenIcon,
   SearchIcon,
   SettingsIcon,
   XIcon,
@@ -55,6 +57,7 @@ import {
   sidebarScreens,
 } from "./state";
 import { ArtifactsPage } from "./Artifacts";
+import { GalleryPage } from "./Gallery";
 import { Projects } from "./Projects";
 import { Connections } from "./Connections";
 import { Automations } from "./Automations";
@@ -222,7 +225,7 @@ export function App() {
     {
       key: "newChat",
       label: t("newChat"),
-      icon: <PlusIcon size={16} />,
+      icon: <SquarePenIcon size={16} />,
       shift: true,
       letter: "O",
       code: "KeyO",
@@ -327,6 +330,10 @@ export function App() {
   const [artifactTitles, setArtifactTitles] = useState<Record<string, string>>(
     {},
   );
+  // galleryTitles are the gallery's titles, for its breadcrumb.
+  const [galleryTitles, setGalleryTitles] = useState<Record<string, string>>(
+    {},
+  );
   // signedout: the session expired (or never began), or the person ended it
   const [signedout, setSignedout] = useState<"" | "expired" | "out">("");
   const [setup, setSetup] = useState<boolean | null>(null);
@@ -404,13 +411,22 @@ export function App() {
     return () => window.removeEventListener(restarted, refresh);
   }, []);
   useEffect(() => {
-    const handler = (e: Event) =>
+    const handler = (e: Event) => {
+      // the desktop app signs its window in again itself: no page to
+      // read, a moment and it is back (11/12)
+      if (
+        !signInStuck(e) &&
+        (e as CustomEvent).detail !== "out" &&
+        signInAgain()
+      )
+        return;
       setSignedout((was) =>
         // a request still on its way after a sign-out does not change it
         was === "out" || (e as CustomEvent).detail === "out"
           ? "out"
           : "expired",
       );
+    };
     window.addEventListener("signedout", handler);
     refresh();
     api<{ ready: boolean }>("/v1/setup")
@@ -605,6 +621,16 @@ export function App() {
         }
       />
     ),
+    gallery: () => (
+      <GalleryPage
+        path={sub}
+        onPath={onPath}
+        onSearch={() => search("click", "gallery")}
+        onList={(list) =>
+          setGalleryTitles(Object.fromEntries(list.map((i) => [i.id, i.title])))
+        }
+      />
+    ),
     agents: () => <Agents path={sub} onPath={onPath} onRefresh={refresh} />,
     server: () => <Server />,
   };
@@ -615,6 +641,7 @@ export function App() {
       agentTitle(profiles.find((p) => p.name === id) ?? { name: id }),
     projects: (id) => projects.find((p) => p.id === id)?.name ?? id,
     artifacts: (id) => artifactTitles[id] ?? id,
+    gallery: (id) => galleryTitles[id] ?? id,
   };
   // open is the conversation shown in the chat, if any: its title and menu
   // go in the bar at the top.

@@ -15,6 +15,7 @@ import {
   WorkflowIcon,
   FolderIcon,
   BotIcon,
+  ImageIcon,
   LayersIcon,
   SettingsIcon,
   PanelIcon,
@@ -32,6 +33,7 @@ import {
   ChevronRightIcon,
   SearchIcon,
   PlusIcon,
+  SquarePenIcon,
   ServerIcon,
 } from "./icons";
 import { shortcutText } from "./AppMenu";
@@ -137,6 +139,7 @@ export const screenIcons: Record<Screen, ReactNode> = {
   workflows: <WorkflowIcon size={16} />,
   projects: <FolderIcon size={16} />,
   artifacts: <LayersIcon size={16} />,
+  gallery: <ImageIcon size={16} />,
   agents: <BotIcon size={16} />,
   server: <ServerIcon size={16} />,
 };
@@ -270,7 +273,7 @@ export function Sidebar({
         <nav aria-label="Ringil">
           <NavItem
             label={t("newChat")}
-            icon={<PlusIcon size={16} />}
+            icon={<SquarePenIcon size={16} />}
             current={screen === "newChat" && !conversation}
             onClick={() => onOpenChat()}
           />

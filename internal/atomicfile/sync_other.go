@@ -9,5 +9,5 @@ package atomicfile
 
 import "os"
 
-// syncDir: on Windows a rename is durable once the file was synced.
-func syncDir(*os.Root) error { return nil }
+// SyncDir: on Windows a rename is durable once the file was synced.
+func SyncDir(*os.Root, string) error { return nil }

@@ -69,11 +69,42 @@ export interface Artifact {
   media_type: string;
   scope: string;
   size: number;
+  sha256: string;
   updated: string;
+  // width, height, duration: a media's, from its file (none where it
+  // does not say): its place sized before it loads
+  width?: number;
+  height?: number;
+  duration?: number;
   conversation_title?: string;
+  // gallery: the gallery's item of the same content, when kept there
+  gallery?: string;
   state?: "present" | "changed" | "missing";
   // version: the file as it is now; a view reads it again when it changes
   version?: string;
+}
+// GalleryItem is a media kept in the gallery (/v1/gallery): a copy of
+// its own, its words, and its shape as the server read it (0: unknown).
+export interface GalleryItem {
+  id: string;
+  title: string;
+  tags: string[];
+  description?: string;
+  kind: string;
+  media_type: string;
+  name: string;
+  size: number;
+  width?: number;
+  height?: number;
+  duration?: number;
+  from?: string;
+  scope?: string;
+  created: string;
+  updated: string;
+}
+export interface GalleryList {
+  open: boolean;
+  items: GalleryItem[];
 }
 // Artifacts are a list of them, and whether this computer opens them
 // (else they are downloaded: the server runs in a container).

@@ -371,6 +371,16 @@ export function Chat({
   const closeViewer = useCallback(() => setViewing(""), []);
   // reference puts an image made in the message being written: the agent
   // starts the next one from it
+  // saved: kept in the gallery; every artifact of the same content is
+  // (the server keeps one item of each content)
+  function saved(a: Artifact, item: string) {
+    setArts((x) => ({
+      ...x,
+      artifacts: x.artifacts.map((y) =>
+        y.sha256 === a.sha256 ? { ...y, gallery: item } : y,
+      ),
+    }));
+  }
   function reference(a: Artifact) {
     setViewing("");
     imageFile(a)
@@ -799,8 +809,12 @@ export function Chat({
   // It follows the list growing and the view shrinking too (the box
   // taller with a file or a longer draft): watching the list alone, the
   // line under the last message went under the box (02/12, an image).
+  // The scroller is the list's own parent, never scroller.current: a
+  // child's ref is set before its parent's, and on a chat opened anew
+  // (a reload, a link) it was still null here, the end never followed
+  // (11/12: a chat opened at its top, its images under the fold).
   const followList = useCallback((list: HTMLDivElement | null) => {
-    const el = scroller.current;
+    const el = list?.parentElement;
     if (!el || !list) return;
     const follow = () => {
       if (stick.current) el.scrollTop = el.scrollHeight;
@@ -1412,6 +1426,7 @@ export function Chat({
                         open={arts.open}
                         onView={setViewing}
                         onReference={reference}
+                        onSaved={saved}
                       />
                     )}
                     {made
@@ -1723,6 +1738,7 @@ export function Chat({
           open={arts.open}
           onAt={setViewing}
           onReference={reference}
+          onSaved={saved}
           onClose={closeViewer}
         />
       )}

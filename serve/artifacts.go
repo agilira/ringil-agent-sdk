@@ -36,16 +36,26 @@ type Artifact struct {
 	// Category is what it holds, as the app shows and filters it
 	// (artifact.CategoryOf): document, web, media...
 	Category string `json:"category"`
+	// Gallery is the gallery's item of the same content, "" none: kept
+	// already, the app does not offer to keep it again.
+	Gallery string `json:"gallery,omitzero"`
+	// Shape is a media's width, height and length, from its file: the
+	// app gives it its place before it loads.
+	artifact.Shape
 }
 
-// listedArtifact is a as the app lists it.
-func listedArtifact(a artifact.Artifact, conversationTitle string) Artifact {
+// listedArtifact is a as the app lists it; kept is the gallery's item of
+// each content (keptInGallery).
+func (s *Server) listedArtifact(a artifact.Artifact, conversationTitle string, kept map[string]string) Artifact {
+	version := artifact.VersionOf(a)
 	return Artifact{
 		Artifact:          a,
 		ConversationTitle: conversationTitle,
 		State:             artifact.StateOf(a),
-		Version:           artifact.VersionOf(a),
+		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
+		Gallery:           kept[a.SHA256],
+		Shape:             s.shapes.of(a, version),
 	}
 }
 
@@ -94,8 +104,9 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 			titles[c.ID] = c.Title
 		}
 	}
+	kept := s.keptInGallery(ctx)
 	for _, a := range list {
-		out.Artifacts = append(out.Artifacts, listedArtifact(a, titles[a.Scope]))
+		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, titles[a.Scope], kept))
 	}
 	return out, nil
 }
@@ -185,7 +196,7 @@ func (s *Server) oneArtifact(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	respond(w, http.StatusOK, listedArtifact(a, title))
+	respond(w, http.StatusOK, s.listedArtifact(a, title, s.keptInGallery(r.Context())))
 }
 
 func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {
@@ -225,7 +236,7 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if artifact.Played(a.Kind) && (artifact.Inline(a.MediaType) || r.URL.Query().Has("download")) {
+	if streamed(a.Kind) && (artifact.Inline(a.MediaType) || r.URL.Query().Has("download")) {
 		s.playArtifact(w, r, a)
 		return
 	}
@@ -279,23 +290,37 @@ func keptPage(h http.Header, a artifact.Artifact, q url.Values) {
 	}
 }
 
-// playArtifact sends a video or a sound in the ranges the player asks,
+// streamed: the kinds sent from the file as it is read, never whole in
+// memory: a video, a sound, a picture (11/12: each picture shown was
+// read whole and its SHA-256 computed again).
+func streamed(kind string) bool { return artifact.Played(kind) || kind == artifact.Image }
+
+// playArtifact sends a video, a sound or a picture in the ranges asked,
 // read from the file as it goes, never whole: a seek reads only its
 // part. No modification time: the file may be rewritten in place, and a
-// range of the old must not join one of the new.
+// range of the old must not join one of the new. Not hashed to say it
+// changed (audit 11/12: each picture read twice; the app lists the state).
 func (s *Server) playArtifact(w http.ResponseWriter, r *http.Request, a artifact.Artifact) {
-	f, changed, err := artifact.Open(a)
+	f, err := artifact.Open(a)
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	defer func() { _ = f.Close() }()
 	h := w.Header()
-	if changed {
-		h.Set("X-Artifact-Changed", "1")
-	}
 	contentHeaders(h, a, r.URL.Query())
+	keptMedia(h, a, r.URL.Query())
 	http.ServeContent(w, r, "", time.Time{}, f)
+}
+
+// keptMedia lets the app keep a media while its file stays as it is:
+// its address names the version it was listed at (?v), and the file now
+// is that version (11/12: each picture, each video, read again at each
+// view). An edited file is another version: another address.
+func keptMedia(h http.Header, a artifact.Artifact, q url.Values) {
+	if v := q.Get("v"); v != "" && v == artifact.VersionOf(a) && !q.Has("download") {
+		h.Set("Cache-Control", "private, max-age=86400")
+	}
 }
 
 // contentHeaders say how the browser takes a's bytes: never from a cache,

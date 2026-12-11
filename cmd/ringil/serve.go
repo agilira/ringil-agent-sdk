@@ -229,7 +229,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	arts, err := c.appArtifacts()
+	arts, gal, err := c.appKept()
 	if err != nil {
 		return nil, "", err
 	}
@@ -237,7 +237,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, Title: c.titler(ctx)})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {

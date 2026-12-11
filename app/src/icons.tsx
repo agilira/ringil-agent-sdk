@@ -90,12 +90,28 @@ export const SearchIcon = (p: P) => (
     <circle cx="11" cy="11" r="8" />
   </Svg>
 );
-export const MenuIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M4 6h16" />
-    <path d="M4 12h16" />
-    <path d="M4 18h16" />
-  </Svg>
+// LogoIcon is Ringil's star (11/12): its rays a third thicker than the
+// logo's, to be read at a button's size; the text's colour, as the icons
+export const LogoIcon = (p: P) => (
+  <svg
+    className="ico"
+    width={p.size ?? 18}
+    height={p.size ?? 18}
+    viewBox="0 0 500 500"
+    fill="currentColor"
+    aria-hidden="true"
+    focusable="false"
+  >
+    <polygon points="250.00,0.00 276.66,205.13 250.00,250.00 223.34,205.13" />
+    <polygon points="250.00,500.00 276.66,294.87 250.00,250.00 223.34,294.87" />
+    <polygon points="0.00,250.00 205.13,223.34 250.00,250.00 205.13,276.66" />
+    <polygon points="500.00,250.00 294.87,223.34 250.00,250.00 294.87,276.66" />
+    <polygon points="394.87,105.13 287.05,222.94 250.00,250.00 269.62,200.39" />
+    <polygon points="394.87,394.87 269.62,299.61 250.00,250.00 287.05,277.06" />
+    <polygon points="105.13,394.87 212.95,277.06 250.00,250.00 230.38,299.61" />
+    <polygon points="105.13,105.13 230.38,200.39 250.00,250.00 212.95,222.94" />
+    <circle cx="250" cy="250" r="10" />
+  </svg>
 );
 export const MoreIcon = (p: P) => (
   <Svg {...p}>
@@ -223,7 +239,8 @@ export const PenLineIcon = (p: P) => (
     <path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z" />
   </Svg>
 );
-// SquarePenIcon: a square with a pen, to manage a set (lucide square-pen)
+// SquarePenIcon: a square with a pen, a new session (lucide square-pen):
+// a + beside the star of the menu read as one more star (11/12)
 export const SquarePenIcon = (p: P) => (
   <Svg {...p}>
     <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
@@ -256,6 +273,22 @@ export const MinimiseIcon = (p: P) => (
 export const MaximiseIcon = (p: P) => (
   <Svg {...p}>
     <rect width="14" height="14" x="5" y="5" rx="1.5" />
+  </Svg>
+);
+export const BookmarkIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z" />
+  </Svg>
+);
+export const BookmarkCheckIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z" />
+    <path d="m9 10 2 2 4-4" />
+  </Svg>
+);
+export const PlayIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 3v18l14-9Z" />
   </Svg>
 );
 export const CheckIcon = (p: P) => (

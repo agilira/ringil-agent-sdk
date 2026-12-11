@@ -74,6 +74,10 @@ export async function api<T = void>(
   return text.trim() ? (JSON.parse(text) as T) : (undefined as T);
 }
 export const enc = encodeURIComponent;
+
+// artifactContent is where an artifact's file is read (its own bytes).
+export const artifactContent = (id: string) =>
+  `/v1/artifacts/${enc(id)}/content`;
 export function message(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }

@@ -1,3 +1,4 @@
+import { Media } from "./Media";
 import { waitForServer } from "./restart";
 import {
   memo,
@@ -467,7 +468,7 @@ export const Markdown = memo(function Markdown({
             } catch {
               return <span>{alt || src}</span>;
             }
-            return <img src={src} alt={alt ?? ""} />;
+            return <Media kind="image" src={src} alt={alt ?? ""} />;
           },
           // a link out opens a tab; one in the page (a footnote) stays
           a: ({ children, node: _, ...p }) =>

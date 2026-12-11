@@ -68,6 +68,13 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open)
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename it; the file keeps its name
 //	DELETE /v1/artifacts/{id}                    take it off the list, its file away with it (with Config.Delete; ?forever=true with Config.Erase)
+//	GET    /v1/gallery                           {"open","items"}: the media kept on purpose, the latest saved first (?sort=changed|name), of one type (?type=image|video|audio), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
+//	POST   /v1/gallery                           {"artifact","title"?,"tags"?,"description"?} keep an artifact's media, a copy of its own: 201, or 200 with the item of the same content
+//	GET    /v1/gallery/{id}                      one item
+//	GET    /v1/gallery/{id}/content              its copy as itself (an SVG in a sandbox), in ranges, kept by the browser; ?download a download
+//	POST   /v1/gallery/{id}/open                 {"folder"?} open the copy with the computer's program, or its folder (with Config.Open)
+//	PATCH  /v1/gallery/{id}                      {"title"?,"tags"?,"description"?} write about it
+//	DELETE /v1/gallery/{id}                      delete it and its copy; the artifact it came from stays
 //	GET    /v1/audio                             {"transcribe","speech"} which halves of the voice are on
 //	POST   /v1/audio/transcriptions              the recording as the body (audio/webm, ogg, mpeg, wav, mp4) → {"text"}
 //	POST   /v1/audio/speech                      {"text"} → the audio, its type in Content-Type
@@ -109,6 +116,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
 	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
+	mux.HandleFunc("GET /v1/gallery", s.galleryList)
+	mux.HandleFunc("POST /v1/gallery", s.gallerySave)
+	mux.HandleFunc("GET /v1/gallery/{id}", s.galleryOne)
+	mux.HandleFunc("GET /v1/gallery/{id}/content", s.galleryContent)
+	mux.HandleFunc("POST /v1/gallery/{id}/open", s.galleryOpen)
+	mux.HandleFunc("PATCH /v1/gallery/{id}", s.galleryUpdate)
+	mux.HandleFunc("DELETE /v1/gallery/{id}", s.galleryRemove)
 	mux.HandleFunc("GET /v1/audio", s.audioInfo)
 	mux.HandleFunc("POST /v1/audio/transcriptions", s.transcribe)
 	mux.HandleFunc("POST /v1/audio/speech", s.speak)

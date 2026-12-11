@@ -5,6 +5,7 @@ import { Segmented } from "./ui";
 import {
   ClockIcon,
   FolderIcon,
+  ImageIcon,
   LayersIcon,
   MemoryIcon,
   MessageIcon,
@@ -12,15 +13,16 @@ import {
   TrashIcon,
   XIcon,
 } from "./icons";
-import type { Artifact, Conversation, Project } from "./types";
+import type { Artifact, Conversation, GalleryItem, Project } from "./types";
 
 // Kind is one of the search's tags (07/12): what it looks among.
 export type Kind =
-  "chats" | "memory" | "artifacts" | "projects" | "automations";
+  "chats" | "memory" | "artifacts" | "gallery" | "projects" | "automations";
 const kinds: Kind[] = [
   "chats",
   "memory",
   "artifacts",
+  "gallery",
   "projects",
   "automations",
 ];
@@ -29,6 +31,7 @@ const tagLabel: Record<Kind | "all", Key> = {
   chats: "chats",
   memory: "memory",
   artifacts: "artifacts",
+  gallery: "gallery",
   projects: "projects",
   automations: "automations",
 };
@@ -39,6 +42,7 @@ const placeholder: Record<Kind | "all", Key> = {
   chats: "searchChats",
   memory: "searchMemories",
   artifacts: "searchArtifacts",
+  gallery: "searchGallery",
   projects: "searchProjects",
   automations: "searchAutomations",
 };
@@ -46,6 +50,7 @@ const kindIcon: Record<Kind, ReactNode> = {
   chats: <MessageIcon size={16} />,
   memory: <MemoryIcon size={16} />,
   artifacts: <LayersIcon size={16} />,
+  gallery: <ImageIcon size={16} />,
   projects: <FolderIcon size={16} />,
   automations: <ClockIcon size={16} />,
 };
@@ -100,9 +105,10 @@ export function SearchDialog({
   const [lists, setLists] = useState<{
     chats: Conversation[];
     artifacts: Artifact[];
+    gallery: GalleryItem[];
     projects: Project[];
     automations: { name: string; prompt?: string }[];
-  }>({ chats: [], artifacts: [], projects: [], automations: [] });
+  }>({ chats: [], artifacts: [], gallery: [], projects: [], automations: [] });
   const [memories, setMemories] = useState<Memory[]>([]);
   // memoryOff: the memory is off here (--no-memory): no tag, no error
   const [memoryOff, setMemoryOff] = useState(false);
@@ -123,10 +129,14 @@ export function SearchDialog({
         .catch(() => []),
       api<Project[]>("/v1/projects").catch(() => []),
       api<{ name: string; prompt?: string }[]>("/v1/triggers").catch(() => []),
-    ]).then(([chats, artifacts, projects, automations]) =>
+      api<{ items: GalleryItem[] }>("/v1/gallery")
+        .then((x) => x.items)
+        .catch(() => []),
+    ]).then(([chats, artifacts, projects, automations, gallery]) =>
       setLists({
         chats: chats ?? [],
         artifacts: artifacts ?? [],
+        gallery: gallery ?? [],
         projects: projects ?? [],
         automations: automations ?? [],
       }),
@@ -178,6 +188,19 @@ export function SearchDialog({
           id: a.id,
           title: a.title,
           detail: a.conversation_title,
+        })),
+      gallery: lists.gallery
+        .filter((g) =>
+          matches(
+            [g.title, g.name, g.description ?? "", ...g.tags].join(" "),
+            q,
+          ),
+        )
+        .map((g) => ({
+          kind: "gallery",
+          id: g.id,
+          title: g.title,
+          detail: g.tags.join(", "),
         })),
       projects: lists.projects
         .filter((p) => matches(p.name + " " + (p.brief ?? ""), q))

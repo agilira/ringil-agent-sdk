@@ -440,6 +440,41 @@ func TestArtifactVideoPlaysInRanges(t *testing.T) {
 	checkDownload(t, s, a.ID, string(data))
 }
 
+// A picture is sent from its file in ranges too; kept by the browser at
+// the version it was listed at (?v), never at another (edited since).
+func TestArtifactMediaKeptAtItsVersion(t *testing.T) {
+	s := artifactAPI(t, false)
+	data := []byte("\x89PNG-not-really")
+	path := filepath.Join(s.dir, "a.png")
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	a, err := s.arts.Add(context.Background(), artifact.Artifact{Path: path, Kind: artifact.Image, MediaType: "image/png", Scope: "chat1",
+		Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])})
+	if err != nil {
+		t.Fatal(err)
+	}
+	url := "/v1/artifacts/" + a.ID + "/content"
+	part := s.raw("GET", url, "Authorization", "Bearer "+token, "Range", "bytes=1-3")
+	if got := body(part); part.StatusCode != http.StatusPartialContent || got != "PNG" || part.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %q %v", part.StatusCode, got, part.Header)
+	}
+	v := artifact.VersionOf(a)
+	for q, want := range map[string]string{"?v=" + v: "private, max-age=86400", "?v=old": "no-store", "?v=" + v + "&download": "no-store"} {
+		checkKept(t, s, url+q, string(data), want)
+	}
+}
+
+// checkKept: url is the whole file, kept by the browser as want says.
+func checkKept(t *testing.T, s *artifactServer, url, data, want string) {
+	t.Helper()
+	resp := s.raw("GET", url, "Authorization", "Bearer "+token)
+	if got := body(resp); resp.StatusCode != http.StatusOK || got != data || resp.Header.Get("Cache-Control") != want {
+		t.Fatalf("%s: %d %q %v", url, resp.StatusCode, got, resp.Header)
+	}
+}
+
 // checkDownload: ?download is the whole file, as an attachment.
 func checkDownload(t *testing.T, s *artifactServer, id, want string) {
 	t.Helper()

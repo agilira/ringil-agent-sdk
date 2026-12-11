@@ -54,6 +54,58 @@ function send(message: string) {
   post?.(message);
 }
 
+// key: the window's, which its address carries in once (ringil puts it
+// on the sign-in link): with it the page asks to be signed in again when
+// its session ends; kept for the tab's reloads, gone from the address.
+// An artifact's frame reaches the channel too, but never reads it.
+const keyName = "ringil.desktopKey";
+const key = (() => {
+  if (typeof location === "undefined" || !post) return "";
+  const m = /^#ringil-desktop=([A-Za-z0-9]+)$/.exec(location.hash);
+  if (m) {
+    sessionStorage.setItem(keyName, m[1]);
+    history.replaceState(
+      history.state,
+      "",
+      location.pathname + location.search,
+    );
+  }
+  return sessionStorage.getItem(keyName) ?? "";
+})();
+
+// inWindow: the app is in Ringil's own window, signed in by it (no
+// session of its own to end).
+export const inWindow = key !== "";
+
+// signInAgain asks the window for a new session (it reloads, signed in);
+// false outside the window, or when asked a moment ago (refused again at
+// once: the signed-out page then, never a loop; ringil bounds it too).
+// This page asked already: the other requests refused with it wait for
+// the same reload (audit 11/12: the second one showed the signed-out
+// page meanwhile); none in waitReload, the page says what to do.
+const askedName = "ringil.desktopSignInAsked";
+const waitReload = 5_000;
+let asking = false;
+export function signInAgain() {
+  if (!key) return false;
+  if (asking) return true;
+  const was = Number(sessionStorage.getItem(askedName) ?? 0);
+  if (Date.now() - was < 60_000) return false;
+  sessionStorage.setItem(askedName, String(Date.now()));
+  asking = true;
+  send("ringil:signin:" + key);
+  setTimeout(() => {
+    window.dispatchEvent(new CustomEvent("signedout", { detail: "stuck" }));
+  }, waitReload);
+  return true;
+}
+
+// signInStuck: the reload asked never came (ringil could not make a
+// link): the signed-out page now.
+export function signInStuck(e: Event) {
+  return (e as CustomEvent).detail === "stuck";
+}
+
 // windowAction: the title bar's buttons, through Ringil's API (the
 // session's, from the app's own page: never from an artifact's frame,
 // which the window's channel would let through).

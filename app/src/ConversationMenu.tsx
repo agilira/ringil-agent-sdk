@@ -36,6 +36,9 @@ export type CardMenuItem = {
   // heading: a group's name, said above its first item (a list's
   // order, then its type)
   heading?: string;
+  // disabled: it says what is so (a media in the gallery), nothing to
+  // do; still reached by the keys and read (aria-disabled, audit 11/12)
+  disabled?: boolean;
 };
 // groups are a menu's items in their groups: one starts at each item with
 // a heading; those before the first have none.
@@ -48,15 +51,18 @@ function groups(items: CardMenuItem[]) {
   return out;
 }
 // With an icon of its own it is a page's menu (a list's order, 11/12):
-// the bare icon button of the page's header.
+// the bare icon button of the page's header; with a class of its own, a
+// menu placed by its container (a media's, over it or in a bar).
 export function CardMenu({
   label,
   items,
   icon,
+  className,
 }: {
   label: string;
   items: CardMenuItem[];
   icon?: ReactNode;
+  className?: string;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
@@ -68,11 +74,17 @@ export function CardMenu({
   return (
     <details
       ref={details}
-      className={"conversation-menu " + (icon ? "page-menu" : "item-card-menu")}
+      className={
+        "conversation-menu " +
+        (className ?? (icon ? "page-menu" : "item-card-menu"))
+      }
       onToggle={(e) => setOpen(e.currentTarget.open)}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !e.currentTarget.open) return;
-        e.stopPropagation(); // the menu's Escape, not the page's
+        // the menu's Escape, not the page's, nor the dialog's it is in
+        // (the whole screen's image: Escape closed it with the menu)
+        e.stopPropagation();
+        e.preventDefault();
         close();
         e.currentTarget.querySelector("summary")?.focus();
       }}
@@ -94,10 +106,19 @@ export function CardMenu({
                 key={it.label}
                 type="button"
                 className={it.danger ? "danger" : undefined}
+                aria-disabled={it.disabled}
                 role={it.checked === undefined ? undefined : "menuitemradio"}
                 aria-checked={it.checked}
-                onClick={() => {
+                onClick={(e) => {
+                  if (it.disabled) return;
+                  // the focus back on the menu's button, as with Escape:
+                  // the item goes with the menu, and the focus with it out
+                  // of its place (a dialog's keys lost, audit 11/12)
+                  const summary = e.currentTarget
+                    .closest("details")
+                    ?.querySelector("summary");
                   close();
+                  summary?.focus();
                   it.onClick();
                 }}
               >

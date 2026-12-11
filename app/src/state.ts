@@ -83,6 +83,7 @@ export const screens = [
   "workflows",
   "projects",
   "artifacts",
+  "gallery",
   "agents",
   // server: a Ringil server of the person's own, from the sidebar's foot
   "server",
@@ -94,6 +95,7 @@ export type Screen = (typeof screens)[number];
 export const sidebarScreens: readonly Screen[] = [
   "projects",
   "artifacts",
+  "gallery",
   "automations",
   "connections",
 ];

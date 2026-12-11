@@ -44,6 +44,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/session/file"
 )
 
@@ -163,6 +164,9 @@ type Config struct {
 	// under /v1/artifacts. A store of its own: every scope in it is a
 	// conversation's.
 	Artifacts artifact.Store
+	// Gallery keeps the media a person saved on purpose, copies of their
+	// own (/v1/gallery); nil, the server keeps none.
+	Gallery gallery.Store
 	// Open opens an artifact's file with the computer's own program, or
 	// its folder: set it on one's own computer (the app then opens files
 	// instead of downloading them), never in a container.
@@ -214,6 +218,7 @@ type Server struct {
 	now       func() time.Time
 	app       *appAuth
 	uploads   chan struct{} // large bodies read at once: MaxRuns
+	shapes    shapeCache    // the media artifacts' (listedArtifact)
 }
 
 // fail is an error whose message the API's caller sees.

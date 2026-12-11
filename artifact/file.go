@@ -11,9 +11,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strconv"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/internal/filestamp"
 )
 
 // States of an artifact's file.
@@ -73,7 +74,7 @@ func VersionOf(a Artifact) string {
 	if err != nil || !info.Mode().IsRegular() {
 		return ""
 	}
-	return strconv.FormatInt(info.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(info.Size(), 36)
+	return filestamp.Of(info) // its time, size and (where said) change: a time set back is another version
 }
 
 // unlinked says whether path goes through no link.
@@ -108,14 +109,11 @@ func Read(a Artifact, max int64) (data []byte, changed bool, err error) {
 
 // Open opens a's file to be read in parts (a video played, sought in
 // ranges): only a regular file at the very path added, through no link,
-// as Read; the caller closes it. changed says the file is not as added,
-// as StateOf checks it, without reading it whole.
-func Open(a Artifact) (f *os.File, changed bool, err error) {
-	f, _, err = open(a)
-	if err != nil {
-		return nil, false, err
-	}
-	return f, StateOf(a) == Changed, nil
+// as Read; the caller closes it. Whether it changed is StateOf's, asked
+// apart: not hashed at each range a player asks (11/12).
+func Open(a Artifact) (*os.File, error) {
+	f, _, err := open(a)
+	return f, err
 }
 
 // open opens a's file only where it was added: a regular file whose path

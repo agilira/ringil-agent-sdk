@@ -286,7 +286,7 @@ func TestOldVideoIsAVideo(t *testing.T) {
 	}
 }
 
-// Open reads only the file added, through no link, and says when it
+// Open reads only the file added, through no link; StateOf says when it
 // changed.
 func TestOpen(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
@@ -296,16 +296,16 @@ func TestOpen(t *testing.T) {
 	}
 	sum := sha256.Sum256([]byte("video"))
 	a := Artifact{Path: path, Size: 5, SHA256: hex.EncodeToString(sum[:])}
-	f, changed, err := Open(a)
-	if err != nil || changed {
-		t.Fatalf("%v %v", err, changed)
+	f, err := Open(a)
+	if err != nil || StateOf(a) != Present {
+		t.Fatalf("%v %v", err, StateOf(a))
 	}
 	_ = f.Close()
 	if err := os.WriteFile(path, []byte("other"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if f, changed, err := Open(a); err != nil || !changed {
-		t.Fatalf("%v %v", err, changed)
+	if f, err := Open(a); err != nil || StateOf(a) != Changed {
+		t.Fatalf("%v %v", err, StateOf(a))
 	} else {
 		_ = f.Close()
 	}
@@ -313,7 +313,7 @@ func TestOpen(t *testing.T) {
 	if err := os.Symlink(path, link); err != nil {
 		t.Skip(err)
 	}
-	if _, _, err := Open(Artifact{Path: link, Size: 5, SHA256: a.SHA256}); !errors.HasCode(err, ErrMissing) {
+	if _, err := Open(Artifact{Path: link, Size: 5, SHA256: a.SHA256}); !errors.HasCode(err, ErrMissing) {
 		t.Fatalf("through a link: %v", err)
 	}
 }

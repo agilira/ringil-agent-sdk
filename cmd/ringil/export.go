@@ -37,7 +37,8 @@ func (c *cli) stateRoot() (string, error) {
 // agents' instructions, artifacts, skills, triggers
 // (their webhooks' secrets with them), ringil.yaml, AGENTS.md and the
 // user's instructions, the
-// chat apps' records, and the documents sent in the chats. Left out: the
+// chat apps' records, the documents sent in the chats, and the media
+// gallery (the media a person kept, 11/12). Left out: the
 // secrets store, serve's token and sign-ins (credentials), the audit log
 // (a record is never replaced by an older one), caches.
 func (c *cli) stateSources(ctx *orpheus.Context) (map[string]backup.Source, error) {
@@ -69,6 +70,7 @@ func (c *cli) stateSources(ctx *orpheus.Context) (map[string]backup.Source, erro
 	}
 	if data, err := c.dataDir(); err == nil {
 		sources["inbox"] = backup.Source{Path: filepath.Join(data, "inbox")}
+		sources["gallery"] = backup.Source{Path: filepath.Join(data, "gallery")}
 	}
 	return sources, nil
 }

@@ -10,10 +10,16 @@ package main
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/subtle"
 	"embed"
+	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
 	"runtime"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,8 +53,12 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	}
 	c.embeddedApp = app
 	var win atomic.Pointer[application.WebviewWindow]
+	again := &signInAgain{key: rand.Text()}
 	wa := application.New(application.Options{ // a second launch exits in here, before any serve starts
 		Name: "Ringil",
+		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {
+			again.asked(m)
+		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "tech.ringil.app", OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			if w := win.Load(); w != nil {
 				w.Show()
@@ -62,7 +72,10 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	if err != nil {
 		return err
 	}
+	again.relink = sv.relink
+	sv.link = again.marked(sv.link)
 	w := wa.Window.NewWithOptions(windowOptions(sv))
+	again.open = func(link string) { w.SetURL(link) }
 	wa.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		if sv.own {
 			awaitOwnTitleBar(w)
@@ -71,6 +84,57 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	})
 	win.Store(w)
 	return runWindow(wa, sv.served, sv.stop)
+}
+
+// signInAgain signs the window in again when its session ends (the least
+// used, past maxSessions of them, or unused a week): the app is this
+// program, there is nothing to ask the person (11/12: "session expired"
+// in the app). The page asks with the key its address carried in (the
+// browser keeps the fragment over signin's redirect, which has none); an
+// artifact's frame, which reaches the window's channel too, never sees
+// it: no sign-in, no reload from there.
+type signInAgain struct {
+	key    string
+	relink func() (string, error)
+	open   func(link string) // the window to it
+	mu     sync.Mutex
+	last   time.Time
+}
+
+// signInAgainPrefix starts the page's message; the key follows it.
+const signInAgainPrefix = "ringil:signin:"
+
+// againEvery bounds the sign-ins asked: a session refused at once (its
+// file not written) shows the page that says so, never a loop.
+const againEvery = time.Minute
+
+// marked is a sign-in link with the key, for the page.
+func (s *signInAgain) marked(link string) string {
+	return link + "#ringil-desktop=" + s.key
+}
+
+// asked signs the window in again, when the message is the page's.
+func (s *signInAgain) asked(m string) {
+	got, ok := strings.CutPrefix(m, signInAgainPrefix)
+	if !ok || s.key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.key)) != 1 || s.open == nil || s.relink == nil {
+		return
+	}
+	s.mu.Lock()
+	now := time.Now()
+	soon := now.Sub(s.last) < againEvery
+	if !soon {
+		s.last = now
+	}
+	s.mu.Unlock()
+	if soon {
+		return
+	}
+	link, err := s.relink()
+	if err != nil { // said; the page, its reload not come, says what to do
+		fmt.Fprintln(os.Stderr, "ringil: the window could not sign in again:", err)
+		return
+	}
+	s.open(s.marked(link))
 }
 
 // windowOptions: the app draws the title bar (desktop.ts), inside the
@@ -131,6 +195,7 @@ func windowActions(win *atomic.Pointer[application.WebviewWindow]) http.Handler 
 // process, with the title bar's window actions.
 type desktopRun struct {
 	link   string
+	relink func() (string, error) // a new sign-in link, for signInAgain
 	served <-chan error
 	stop   func()
 	own    bool
@@ -163,7 +228,8 @@ func (c *cli) desktopOnRunning(ctx *orpheus.Context, token string) (desktopRun, 
 		return desktopRun{}, err
 	}
 	ended := make(chan error, 1)
-	return desktopRun{link: link, served: ended, stop: func() { ended <- nil }}, nil
+	relink := func() (string, error) { return c.signInLink(ctx) }
+	return desktopRun{link: link, relink: relink, served: ended, stop: func() { ended <- nil }}, nil
 }
 
 // desktopStartServe starts serve in this process, with the title bar's
@@ -174,18 +240,21 @@ func (c *cli) desktopStartServe(ctx *orpheus.Context, win *atomic.Pointer[applic
 		return desktopRun{}, err
 	}
 	run, cancel := context.WithCancel(ctx.Context())
-	ready, served := make(chan string, 1), make(chan error, 1)
+	ready, served := make(chan *serve.Server, 1), make(chan error, 1)
+	var base string
 	go func() {
 		defer closeQuietly(l)
 		served <- c.serveOn(ctx, run, l, func(srv *serve.Server, addr string) {
 			srv.Mount("GET /v1/window", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 			srv.Mount("POST /v1/window/{action}", windowActions(win))
-			ready <- "http://" + localOf(addr) + srv.SignInPath()
+			base = "http://" + localOf(addr)
+			ready <- srv
 		})
 	}()
 	select {
-	case link := <-ready:
-		return desktopRun{link: link, served: served, stop: cancel, own: true}, nil
+	case srv := <-ready:
+		relink := func() (string, error) { return base + srv.SignInPath(), nil }
+		return desktopRun{link: base + srv.SignInPath(), relink: relink, served: served, stop: cancel, own: true}, nil
 	case err := <-served:
 		cancel()
 		return desktopRun{}, err

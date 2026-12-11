@@ -50,6 +50,7 @@ func TestStateExportImport(t *testing.T) {
 	writeState(t, filepath.Join(root, "ringil.yaml"), "models: [openai:m]\n")
 	writeState(t, filepath.Join(root, "triggers", "t.json"), "{}")
 	writeState(t, filepath.Join(h.dir, "data", "inbox", "c1", "doc.pdf"), "%PDF")
+	writeState(t, filepath.Join(h.dir, "data", "gallery", "files", "abc.png"), "PNG")
 	writeState(t, filepath.Join(root, "oauth", "srv.json"), "TOKEN")
 	writeState(t, filepath.Join(root, "telegram-sessions.json"), `{"chat":"abc"}`)
 	archive := filepath.Join(t.TempDir(), "state.tar.gz")
@@ -58,6 +59,7 @@ func TestStateExportImport(t *testing.T) {
 	}
 	writeState(t, filepath.Join(root, "sessions", "abc.jsonl"), "changed")
 	writeState(t, filepath.Join(root, "sessions", "later.jsonl"), "after")
+	writeState(t, filepath.Join(h.dir, "data", "gallery", "files", "abc.png"), "changed")
 	if code := h.run("state", "import", archive); code != exitOK {
 		t.Fatalf("import %d: %s", code, h.err)
 	}
@@ -67,11 +69,14 @@ func TestStateExportImport(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(root, "sessions", "later.jsonl")); !os.IsNotExist(err) {
 		t.Fatal("a session made after the export survived")
 	}
-	if got := readState(t, filepath.Join(root, "telegram-sessions.json")); got != `{"chat":"abc"}` {
-		t.Fatalf("chat records %q", got)
-	}
-	if got := readState(t, filepath.Join(h.dir, "data", "inbox", "c1", "doc.pdf")); got != "%PDF" {
-		t.Fatalf("inbox %q", got)
+	for path, want := range map[string]string{
+		filepath.Join(root, "telegram-sessions.json"):               `{"chat":"abc"}`,
+		filepath.Join(h.dir, "data", "inbox", "c1", "doc.pdf"):      "%PDF",
+		filepath.Join(h.dir, "data", "gallery", "files", "abc.png"): "PNG",
+	} {
+		if got := readState(t, path); got != want {
+			t.Fatalf("%s: %q", path, got)
+		}
 	}
 	copies, _ := filepath.Glob(filepath.Join(h.dir, "data", "backups", "before-import-*.tar.gz"))
 	if len(copies) != 1 || !strings.Contains(h.err.String(), "the state before is in") {

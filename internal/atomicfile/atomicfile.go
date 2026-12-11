@@ -9,7 +9,9 @@
 package atomicfile
 
 import (
+	"bytes"
 	"crypto/rand"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -30,7 +32,17 @@ func WriteMode(root *os.Root, name string, data []byte, perm os.FileMode) error 
 	return write(root, name, data, perm, true)
 }
 
+// WriteFrom replaces name in root with what r gives, mode 0600, read as
+// it goes: a large file (a video kept) never whole in memory.
+func WriteFrom(root *os.Root, name string, r io.Reader) error {
+	return writeFrom(root, name, r, 0o600, false)
+}
+
 func write(root *os.Root, name string, data []byte, perm os.FileMode, chmod bool) error {
+	return writeFrom(root, name, bytes.NewReader(data), perm, chmod)
+}
+
+func writeFrom(root *os.Root, name string, r io.Reader, perm os.FileMode, chmod bool) error {
 	// Beside the file, in its own directory: a rename stays within one
 	// directory, and the temporary name is hidden.
 	// filepath, not path: a name joined with filepath has \ on Windows.
@@ -42,13 +54,13 @@ func write(root *os.Root, name string, data []byte, perm os.FileMode, chmod bool
 	if chmod {
 		_ = f.Chmod(perm) // the umask's bits back; best effort, as said
 	}
-	if err := fill(f, data); err != nil {
+	if err := fill(f, r); err != nil {
 		return discard(err, root, tmp)
 	}
 	if err := root.Rename(tmp, name); err != nil {
 		return discard(err, root, tmp)
 	}
-	return syncDir(root)
+	return SyncDir(root, filepath.Dir(name))
 }
 
 // discard removes the temporary file, keeping the first failure.
@@ -64,8 +76,8 @@ type cleanupError struct{ err, cleanup error }
 func (e *cleanupError) Error() string { return e.err.Error() + " (cleanup: " + e.cleanup.Error() + ")" }
 func (e *cleanupError) Unwrap() error { return e.err }
 
-func fill(f *os.File, data []byte) error {
-	_, err := f.Write(data)
+func fill(f *os.File, r io.Reader) error {
+	_, err := io.Copy(f, r)
 	if err == nil {
 		err = f.Sync()
 	}

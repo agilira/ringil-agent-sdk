@@ -13,6 +13,7 @@ import { useI18n, type Key, type Language } from "./i18n";
 import { useConfirm, RestartControl, Notice } from "./ui";
 import { useErrorNote, notify } from "./notify";
 import { SelectField } from "./AgentPicker";
+import { inWindow } from "./desktop";
 import { ChartIcon, ChevronRightIcon, TrashIcon } from "./icons";
 // The settings sections, in the order the sidebar lists them.
 export const settingsTabs = [
@@ -285,27 +286,30 @@ export function Settings({
               </section>
             )}
             {/* out of the way, there when wanted: a browser reached from
-              another computer (Docker, a server) ends its session here */}
-            <section className="surface stack">
-              <h2 className="section-title">{t("session")}</h2>
-              <div className="setting-row">
-                <p className="muted">{t("signOutHelp")}</p>
-                <button
-                  type="button"
-                  onClick={() =>
-                    api("/v1/signout", "POST")
-                      .then(() =>
-                        window.dispatchEvent(
-                          new CustomEvent("signedout", { detail: "out" }),
-                        ),
-                      )
-                      .catch((e) => setError(message(e)))
-                  }
-                >
-                  {t("signout")}
-                </button>
-              </div>
-            </section>
+              another computer (Docker, a server) ends its session here;
+              the app's own window has none to end */}
+            {!inWindow && (
+              <section className="surface stack">
+                <h2 className="section-title">{t("session")}</h2>
+                <div className="setting-row">
+                  <p className="muted">{t("signOutHelp")}</p>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      api("/v1/signout", "POST")
+                        .then(() =>
+                          window.dispatchEvent(
+                            new CustomEvent("signedout", { detail: "out" }),
+                          ),
+                        )
+                        .catch((e) => setError(message(e)))
+                    }
+                  >
+                    {t("signout")}
+                  </button>
+                </div>
+              </section>
+            )}
           </>
         ) : tab === "providers" ? (
           <Providers

@@ -6,7 +6,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { api, ApiError, enc, message, response } from "./api";
+import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, orders, useKept } from "./ListTools";
 import {
   XIcon,
@@ -21,12 +21,12 @@ import {
   CopyIcon,
   CheckIcon,
   TrashIcon,
-  ImagePlusIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   PenLineIcon,
 } from "./icons";
 import { CardMenu, TitleField } from "./ConversationMenu";
+import { Media } from "./Media";
+import { MediaMenu } from "./MediaMenu";
+import { MediaViewer } from "./MediaViewer";
 import { Ago } from "./Turns";
 import {
   KindTile,
@@ -57,7 +57,12 @@ import { useErrorNote } from "./notify";
 // the computer's program or shows its folder; in a container (open
 // false) it downloads it.
 
-const content = (a: Artifact) => `/v1/artifacts/${enc(a.id)}/content`;
+const content = (a: Artifact) => artifactContent(a.id);
+// media is a picture's, a video's, a sound's address at its version: the
+// browser keeps it while the file stays the same (11/12: read again at
+// each view); an edit is another address.
+const media = (a: Artifact) =>
+  artifactContent(a.id) + (a.version ? `?v=${enc(a.version)}` : "");
 
 // maxPreview bounds a text shown in the app, in bytes.
 const maxPreview = 2 << 20;
@@ -99,12 +104,14 @@ export function MadeImages({
   open,
   onView,
   onReference,
+  onSaved,
 }: {
   images: Artifact[];
   coming?: { id: string; aspect?: string; count: number }[];
   open: boolean;
   onView: (id: string) => void;
   onReference: (a: Artifact) => void;
+  onSaved: (a: Artifact, item: string) => void;
 }) {
   const { t } = useI18n();
   const places = coming.flatMap((c) => {
@@ -127,20 +134,30 @@ export function MadeImages({
             onClick={() => onView(a.id)}
             aria-label={a.title}
           >
-            <img
-              src={content(a)}
+            <Media
+              kind="image"
+              src={media(a)}
               alt={a.title}
-              loading="lazy"
-              // never wider than it is: a small image is not blown up
+              width={a.width}
+              height={a.height}
+              // never wider than it is: a small image is not blown up;
+              // alone, its place sized before it loads (60vh tall at most)
+              boxClassName={a.width && a.height ? "made-sized" : undefined}
+              style={sizedPlace(a, images.length + places.length === 1)}
               onLoad={(e) => {
                 const img = e.currentTarget;
-                if (img.naturalWidth > 0)
-                  img.style.maxWidth = `min(100%, ${img.naturalWidth}px)`;
+                if (!a.width && img.naturalWidth > 0 && img.parentElement)
+                  img.parentElement.style.maxWidth = `min(100%, ${img.naturalWidth}px)`;
               }}
             />
           </button>
           <span className="made-image-tools">
-            <ImageTools a={a} open={open} onReference={onReference} />
+            <MediaMenu
+              a={a}
+              open={open}
+              onReference={onReference}
+              onSaved={onSaved}
+            />
           </span>
         </div>
       ))}
@@ -164,6 +181,19 @@ export function MadeImages({
 
 // layout is a set of n images': one alone, or n columns (four in two
 // rows of two, large enough to choose from).
+// sizedPlace is the place of an image of known shape: never wider than
+// the image; alone, its width also that of the image 60vh tall (its
+// height then follows: the place is right before it loads).
+export function sizedPlace(
+  a: { width?: number; height?: number },
+  alone: boolean,
+): CSSProperties {
+  if (!a.width) return {};
+  if (!alone || !a.height) return { maxWidth: `min(100%, ${a.width}px)` };
+  const w = `min(100%, ${a.width}px, calc(60vh * ${a.width / a.height}))`;
+  return { width: w, maxWidth: "100%" };
+}
+
 function layout(n: number) {
   return {
     className: "made-images" + (n === 1 ? " made-one" : ""),
@@ -171,71 +201,9 @@ function layout(n: number) {
   };
 }
 
-// ImageTools are what one does with an image made: open it with the
-// computer's program or show it in its folder (on one's own computer),
-// else download it; start a new one from it.
-function ImageTools({
-  a,
-  open,
-  onReference,
-  withApp = false,
-}: {
-  a: Artifact;
-  open: boolean;
-  onReference: (a: Artifact) => void;
-  // withApp: also open it with the computer's program (the full screen)
-  withApp?: boolean;
-}) {
-  const { t } = useI18n();
-  const [, setError] = useErrorNote();
-  return (
-    <>
-      {/* on a server it comes down; on one's own computer it is there */}
-      {!open && (
-        <a
-          className="bar-button"
-          href={content(a) + "?download"}
-          aria-label={t("download")}
-          title={t("download")}
-        >
-          <DownloadIcon size={16} />
-        </a>
-      )}
-      {open && withApp && (
-        <BarButton
-          label={t("openWithApp")}
-          onClick={() =>
-            api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
-              folder: false,
-            }).catch((e) => setError(message(e)))
-          }
-        >
-          <ExternalLinkIcon size={16} />
-        </BarButton>
-      )}
-      {open && (
-        <BarButton
-          label={t("showInFolder")}
-          onClick={() =>
-            api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
-              folder: true,
-            }).catch((e) => setError(message(e)))
-          }
-        >
-          <FolderOpenIcon size={16} />
-        </BarButton>
-      )}
-      <BarButton label={t("useAsReference")} onClick={() => onReference(a)}>
-        <ImagePlusIcon size={16} />
-      </BarButton>
-    </>
-  );
-}
-
-// ImageViewer shows the chat's images on the whole screen, from the one
-// clicked: the arrows (and the keys) go to the one before and after, the
-// versions made on the way; Esc or × closes it. A modal dialog: the chat
-// behind takes no focus, and the focus goes back where it was.
+// ImageViewer shows the chat's images on the whole screen (MediaViewer),
+// from the one clicked, the versions made on the way among them; each
+// with its ⋯.
 export function ImageViewer({
   images,
   at,
@@ -243,6 +211,7 @@ export function ImageViewer({
   onAt,
   onClose,
   onReference,
+  onSaved,
 }: {
   images: Artifact[];
   at: string;
@@ -250,97 +219,36 @@ export function ImageViewer({
   onAt: (id: string) => void;
   onClose: () => void;
   onReference: (a: Artifact) => void;
+  onSaved: (a: Artifact, item: string) => void;
 }) {
-  const { t } = useI18n();
-  const i = images.findIndex((a) => a.id === at);
-  const a = images[i];
-  const go = (step: number) => {
-    const next = images[i + step];
-    if (next) onAt(next.id);
-  };
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = dialog.current;
-    const opener = document.activeElement as HTMLElement | null;
-    d?.showModal();
-    return () => {
-      d?.close();
-      opener?.focus();
-    };
-  }, []);
-  // an image no longer in the chat: nothing to show
-  useEffect(() => {
-    if (!a) onClose();
-  }, [a, onClose]);
   return (
-    <dialog
-      ref={dialog}
-      className="image-viewer"
-      aria-label={a?.title}
-      tabIndex={-1}
-      onCancel={(e) => {
-        e.preventDefault();
-        onClose();
+    <MediaViewer
+      items={images.map((a) => ({
+        id: a.id,
+        title: a.title,
+        name: fileName(a.path),
+        kind: a.kind,
+        src: media(a),
+        width: a.width,
+        height: a.height,
+      }))}
+      at={at}
+      onAt={onAt}
+      onClose={onClose}
+      tools={(id) => {
+        const a = images.find((x) => x.id === id);
+        return (
+          a && (
+            <MediaMenu
+              a={a}
+              open={open}
+              onReference={onReference}
+              onSaved={onSaved}
+            />
+          )
+        );
       }}
-      onKeyDown={(e) => {
-        // the keys are the viewer's: not the page's behind it
-        e.stopPropagation();
-        if (e.key === "ArrowLeft") go(-1);
-        if (e.key === "ArrowRight") go(1);
-      }}
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      {a && (
-        <>
-          <div className="image-viewer-bar">
-            <span className="image-viewer-name">{fileName(a.path)}</span>
-            {images.length > 1 && (
-              <span className="image-viewer-count">
-                {i + 1} / {images.length}
-              </span>
-            )}
-            <span className="bar-tools">
-              <ImageTools a={a} open={open} onReference={onReference} withApp />
-              <BarButton label={t("close")} onClick={onClose}>
-                <XIcon size={16} />
-              </BarButton>
-            </span>
-          </div>
-          {images.length > 1 && (
-            <>
-              {/* both stay, so the focus on one stays: the first has no
-                  before, the last no after */}
-              <button
-                className="image-viewer-go before"
-                aria-label={t("previousImage")}
-                title={t("previousImage")}
-                aria-disabled={i === 0}
-                onClick={() => go(-1)}
-              >
-                <ChevronLeftIcon size={24} />
-              </button>
-              <button
-                className="image-viewer-go after"
-                aria-label={t("nextImage")}
-                title={t("nextImage")}
-                aria-disabled={i === images.length - 1}
-                onClick={() => go(1)}
-              >
-                <ChevronRightIcon size={24} />
-              </button>
-            </>
-          )}
-          <img
-            key={a.id}
-            className="image-viewer-image"
-            src={content(a)}
-            alt={a.title}
-          />
-        </>
-      )}
-    </dialog>
+    />
   );
 }
 
@@ -955,22 +863,31 @@ export function Preview({
   const rev = `${a.id}:${a.version ?? ""}`;
   if (a.kind === "image")
     return (
-      <img
+      <Media
         key={rev}
+        kind="image"
         className="artifact-image"
-        src={content(a)}
+        boxClassName="artifact-media"
+        src={media(a)}
         alt={a.title}
+        width={a.width}
+        height={a.height}
+        eager
       />
     );
   if (a.kind === "video")
     return (
-      <video
+      <Media
         key={rev}
+        kind="video"
         className="artifact-video"
-        src={content(a)}
+        boxClassName="artifact-media"
+        src={media(a)}
+        alt={a.title}
+        width={a.width}
+        height={a.height}
         controls
-        preload="metadata"
-        aria-label={a.title}
+        eager
       />
     );
   if (a.kind === "audio")
@@ -978,7 +895,7 @@ export function Preview({
       <audio
         key={rev}
         className="artifact-audio"
-        src={content(a)}
+        src={media(a)}
         controls
         preload="metadata"
         aria-label={a.title}

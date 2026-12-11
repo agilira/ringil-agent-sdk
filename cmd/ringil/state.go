@@ -15,6 +15,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/gallery"
 )
 
 // artifacts is the terminal's store: a scope per project. A run of serve
@@ -29,6 +30,27 @@ func (c *cli) artifacts() (*artifact.Local, error) {
 
 // appArtifacts is the store of serve's conversations, which the app reads.
 func (c *cli) appArtifacts() (*artifact.Local, error) { return c.artifactStore("app-artifacts") }
+
+// appKept are the app's artifacts and its gallery.
+func (c *cli) appKept() (*artifact.Local, *gallery.Local, error) {
+	arts, err := c.appArtifacts()
+	if err != nil {
+		return nil, nil, err
+	}
+	gal, err := c.appGallery()
+	return arts, gal, err
+}
+
+// appGallery is the app's media gallery (11/12): the copies of the media
+// a person kept, in the data directory, where they outlive the chats and
+// the folders they were made in.
+func (c *cli) appGallery() (*gallery.Local, error) {
+	data, err := c.dataDir()
+	if err != nil {
+		return nil, errors.Wrap(err, ErrUsage, "no user data directory")
+	}
+	return gallery.NewLocal(filepath.Join(data, "gallery"))
+}
 
 func (c *cli) artifactStore(name string) (*artifact.Local, error) {
 	base, err := c.configDir()

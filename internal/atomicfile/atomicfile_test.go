@@ -6,9 +6,13 @@
 package atomicfile
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 // Audit 18/11: the temporary name of "dir/x" was ".dir/x-...", in a
@@ -77,5 +81,30 @@ func TestOpenRegular(t *testing.T) {
 			_ = f.Close()
 			t.Fatalf("%s opened", name)
 		}
+	}
+}
+
+// 11/12: a file written from a reader (a video kept in the gallery) is
+// whole once there, and a reader that fails leaves nothing, not even its
+// temporary file.
+func TestWriteFrom(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	if err := WriteFrom(root, "v.mp4", strings.NewReader("frames")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := Read(root, "v.mp4", 10); err != nil || string(got) != "frames" {
+		t.Fatalf("%q %v", got, err)
+	}
+	broken := io.MultiReader(strings.NewReader("half"), iotest.ErrReader(errors.New("cut")))
+	if err := WriteFrom(root, "w.mp4", broken); err == nil {
+		t.Fatal("a reader that failed was kept")
+	}
+	entries, err := os.ReadDir(root.Name())
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("leftovers %v %v", entries, err)
 	}
 }

@@ -8,7 +8,7 @@ import {
   ArchiveRestoreIcon,
   MoreIcon,
   PinIcon,
-  PlusIcon,
+  SquarePenIcon,
   TrashIcon,
 } from "./icons";
 import { Pages, SwitchRow, pageCount, perPage, useConfirm } from "./ui";
@@ -233,7 +233,7 @@ export function Chats({
               setChoosing(true);
             }}
           >
-            {/* a grey + as the list's other icons (11/12): the sidebar's
+            {/* a grey icon as the list's others (11/12): the sidebar's
                 New session is there anyway, the page needs no blue */}
             <button
               type="button"
@@ -242,7 +242,7 @@ export function Chats({
               title={t("newChat")}
               onClick={onNew}
             >
-              <PlusIcon size={18} />
+              <SquarePenIcon size={18} />
             </button>
           </ListTools>
         )}

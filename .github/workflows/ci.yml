@@ -167,3 +167,8 @@ jobs:
         for m in . mcp otel a2a channel/slack gitrepo memory/sqlite provider/anthropic secrets/keyring secrets/store cmd/ringil; do
           (cd $m && GOARCH=arm64 go vet ./... && GOOS=windows go vet ./... && GOOS=darwin go vet ./...) || exit 1
         done
+        # The file stamps read each system's own stat fields: 32-bit and
+        # the BSDs differ from linux/amd64.
+        for t in linux/386 linux/arm openbsd/amd64 freebsd/amd64 netbsd/amd64; do
+          GOOS=${t%/*} GOARCH=${t#*/} go vet ./internal/filestamp || exit 1
+        done
