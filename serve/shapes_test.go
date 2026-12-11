@@ -32,11 +32,7 @@ func writePNG(t *testing.T, p string, w, h int) {
 // A shape is read once per version: the file changed, read again; none
 // for a file gone; the cache started over past maxShapes.
 func TestShapeCache(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var is a link
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := filepath.Join(dir, "a.png")
+	p := filepath.Join(realTemp(t), "a.png")
 	writePNG(t, p, 30, 20)
 	a := artifact.Artifact{ID: "a", Path: p, Kind: artifact.Image, MediaType: "image/png"}
 	var c shapeCache
@@ -64,4 +60,15 @@ func TestShapeCache(t *testing.T) {
 	if len(pages.kept) != 0 {
 		t.Fatal("a page kept")
 	}
+}
+
+// realTemp is a temporary directory at its real path (macOS: /var is a
+// link; Windows: a short name): an artifact opens only there.
+func realTemp(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

@@ -233,10 +233,7 @@ func FuzzProbe(f *testing.F) {
 
 // A media's shape from its file; nothing for a page, or a file gone.
 func TestShapeOf(t *testing.T) {
-	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var is a link
-	if err != nil {
-		t.Fatal(err)
-	}
+	dir := realTemp(t)
 	var b bytes.Buffer
 	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 30, 20))); err != nil {
 		t.Fatal(err)
@@ -352,4 +349,15 @@ func TestJPEGOrientation(t *testing.T) {
 	if jpegOrientation(cut) != 0 {
 		t.Error("a cut EXIF read")
 	}
+}
+
+// realTemp is a temporary directory at its real path (macOS: /var is a
+// link; Windows: a short name): an artifact opens only there.
+func realTemp(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
