@@ -5211,3 +5211,18 @@ button.cap:disabled {
   margin-left: auto;
   color: var(--text);
 }
+/* a menu's group's name (a list's order, its type), as the pickers' */
+.menu .menu-heading {
+  margin: 4px 10px 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+/* a menu's named group: its items one under the other, as the menu's */
+.menu > [role="group"] {
+  display: grid;
+}
+.menu [role="group"] + [role="group"] > .menu-heading {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}

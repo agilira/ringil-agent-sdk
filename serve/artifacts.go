@@ -9,12 +9,15 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/collation"
 	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
@@ -30,6 +33,20 @@ type Artifact struct {
 	// Version is the file as it is now (artifact.VersionOf): a view reads
 	// the file again when it changes.
 	Version string `json:"version,omitzero"`
+	// Category is what it holds, as the app shows and filters it
+	// (artifact.CategoryOf): document, web, media...
+	Category string `json:"category"`
+}
+
+// listedArtifact is a as the app lists it.
+func listedArtifact(a artifact.Artifact, conversationTitle string) Artifact {
+	return Artifact{
+		Artifact:          a,
+		ConversationTitle: conversationTitle,
+		State:             artifact.StateOf(a),
+		Version:           artifact.VersionOf(a),
+		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
+	}
 }
 
 // Artifacts is a list of them, and whether this computer opens them
@@ -78,18 +95,97 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 		}
 	}
 	for _, a := range list {
-		out.Artifacts = append(out.Artifacts, Artifact{Artifact: a, ConversationTitle: titles[a.Scope], State: artifact.StateOf(a), Version: artifact.VersionOf(a)})
+		out.Artifacts = append(out.Artifacts, listedArtifact(a, titles[a.Scope]))
 	}
 	return out, nil
 }
 
+// allArtifacts is every artifact, of one category (?type=) or all, in
+// the order asked (?sort=: changed, the default, created, name), a page
+// at a time (?offset=, ?limit=, as the conversations): the count of them
+// in X-Total-Count.
 func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	by, err := artifactOrder(q.Get("sort"))
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
+	var only artifact.Category
+	if v := q.Get("type"); v != "" {
+		c, ok := artifact.ParseCategory(v)
+		if !ok {
+			failure(w, http.StatusBadRequest, fail(ErrInput, "type is one of document, web, media, video, audio, data, code, archive, other"))
+			return
+		}
+		only = c
+	}
+	offset, limit, err := ListPage(q)
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
 	list, err := s.ListArtifacts(r.Context(), "")
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	if only != "" {
+		list.Artifacts = slices.DeleteFunc(list.Artifacts, func(a Artifact) bool { return a.Category != string(only) })
+	}
+	sortArtifacts(list.Artifacts, by)
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
+	list.Artifacts = Page(list.Artifacts, offset, limit)
 	respond(w, http.StatusOK, list)
+}
+
+// artifactOrder reads ?sort= of the artifacts: "" is "changed".
+func artifactOrder(word string) (string, error) {
+	switch word {
+	case "", "changed":
+		return "changed", nil
+	case "created", "name":
+		return word, nil
+	}
+	return "", fail(ErrInput, "sort is changed, created or name")
+}
+
+// sortArtifacts sorts list: the latest changed first, the latest made
+// first, or by title as a person reads it (case and accents aside); ties
+// keep the latest changed first.
+func sortArtifacts(list []Artifact, by string) {
+	slices.SortStableFunc(list, func(a, b Artifact) int {
+		n := 0
+		switch by {
+		case "created":
+			n = b.Created.Compare(a.Created)
+		case "name":
+			n = collation.Compare(a.Title, b.Title)
+		}
+		if n == 0 {
+			n = b.Updated.Compare(a.Updated)
+		}
+		return n
+	})
+}
+
+// oneArtifact is an artifact as the list has it: the app's page on one
+// that is not among the list's page.
+func (s *Server) oneArtifact(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	title := ""
+	if convs, err := s.Conversations(r.Context()); err == nil {
+		for _, c := range convs {
+			if c.ID == a.Scope {
+				title = c.Title
+				break
+			}
+		}
+	}
+	respond(w, http.StatusOK, listedArtifact(a, title))
 }
 
 func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {

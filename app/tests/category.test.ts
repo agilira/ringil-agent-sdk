@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
 import { categoryOf, extension } from "../src/category";
 
 describe("categoryOf", () => {
@@ -32,4 +33,21 @@ describe("extension", () => {
     expect(extension("C:\\w\\A.Tar.GZ")).toBe("gz");
     expect(extension("/w/.env")).toBe("");
   });
+});
+
+// The server's cases (artifact/testdata/categories.json): the artifacts'
+// filter runs there, the cards here, and they never disagree.
+describe("categoryOf, as the server's", () => {
+  const cases = JSON.parse(
+    readFileSync(
+      new URL("../../artifact/testdata/categories.json", import.meta.url),
+      "utf8",
+    ),
+  ) as { kind: string; path: string; category: string }[];
+  it.each(cases.map((c) => [c.kind, c.path, c.category]))(
+    "%s %s is %s",
+    (kind, path, want) => {
+      expect(categoryOf({ kind, path })).toBe(want);
+    },
+  );
 });

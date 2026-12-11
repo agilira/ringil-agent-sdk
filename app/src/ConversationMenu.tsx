@@ -31,7 +31,20 @@ export type CardMenuItem = {
   // checked: a choice among the menu's (a list's order): its check at
   // the end when it is the one
   checked?: boolean;
+  // heading: a group's name, said above its first item (a list's
+  // order, then its type)
+  heading?: string;
 };
+// groups are a menu's items in their groups: one starts at each item with
+// a heading; those before the first have none.
+function groups(items: CardMenuItem[]) {
+  const out: { heading?: string; items: CardMenuItem[] }[] = [];
+  for (const it of items) {
+    if (it.heading || !out.length) out.push({ heading: it.heading, items: [] });
+    out[out.length - 1].items.push(it);
+  }
+  return out;
+}
 // With an icon of its own it is a page's menu (a list's order, 11/12):
 // the bare icon button of the page's header.
 export function CardMenu({
@@ -49,6 +62,7 @@ export function CardMenu({
     if (details.current) details.current.open = false;
   };
   const place = useMenuPlace(details, open, close);
+  const menuId = useId();
   return (
     <details
       ref={details}
@@ -72,27 +86,40 @@ export function CardMenu({
             items.some((it) => it.checked !== undefined) ? "menu" : undefined
           }
         >
-          {items.map((it) => (
-            <button
-              key={it.label}
-              type="button"
-              className={it.danger ? "danger" : undefined}
-              role={it.checked === undefined ? undefined : "menuitemradio"}
-              aria-checked={it.checked}
-              onClick={() => {
-                close();
-                it.onClick();
-              }}
-            >
-              {it.icon}
-              {it.label}
-              {it.checked && (
-                <span className="menu-check">
-                  <CheckIcon size={16} />
-                </span>
-              )}
-            </button>
-          ))}
+          {groups(items).map((g, gi) => {
+            const buttons = g.items.map((it) => (
+              <button
+                key={it.label}
+                type="button"
+                className={it.danger ? "danger" : undefined}
+                role={it.checked === undefined ? undefined : "menuitemradio"}
+                aria-checked={it.checked}
+                onClick={() => {
+                  close();
+                  it.onClick();
+                }}
+              >
+                {it.icon}
+                {it.label}
+                {it.checked && (
+                  <span className="menu-check">
+                    <CheckIcon size={16} />
+                  </span>
+                )}
+              </button>
+            ));
+            if (!g.heading) return buttons;
+            // a named group (a list's order, its type): said as one
+            const head = menuId + "-g" + gi;
+            return (
+              <div key={head} role="group" aria-labelledby={head}>
+                <p id={head} className="menu-heading">
+                  {g.heading}
+                </p>
+                {buttons}
+              </div>
+            );
+          })}
         </div>
       )}
     </details>

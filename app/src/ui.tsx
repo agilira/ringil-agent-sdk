@@ -1148,7 +1148,7 @@ export function Pages({
   // an arrow that ends disabled (the first page, the last) would drop the
   // focus: it goes to the page's number
   function go(n: number, from: HTMLElement) {
-    onPage(n);
+    turn(n, from);
     if (n === 1 || n === last)
       requestAnimationFrame(() => {
         if (
@@ -1160,6 +1160,12 @@ export function Pages({
             ?.querySelector<HTMLElement>('[aria-current="page"]')
             ?.focus();
       });
+  }
+  // turn shows page n from its top, as a website's pages (11/12): the
+  // list the page scrolls in goes back up
+  function turn(n: number, from: HTMLElement) {
+    onPage(n);
+    scrollerOf(from)?.scrollTo({ top: 0 });
   }
   if (last < 2) return null;
   return (
@@ -1180,7 +1186,7 @@ export function Pages({
           <button
             key={n}
             aria-current={n === page ? "page" : undefined}
-            onClick={() => onPage(n)}
+            onClick={(e) => turn(n, e.currentTarget)}
           >
             {n}
           </button>
@@ -1195,6 +1201,17 @@ export function Pages({
       </button>
     </nav>
   );
+}
+
+// scrollerOf is the box el scrolls in: its nearest ancestor that
+// scrolls, else the document's.
+function scrollerOf(el: HTMLElement): Element | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const y = getComputedStyle(p).overflowY;
+    if ((y === "auto" || y === "scroll") && p.scrollHeight > p.clientHeight)
+      return p;
+  }
+  return document.scrollingElement;
 }
 
 // numbers are the pages shown: all up to 7, else the first, the last and

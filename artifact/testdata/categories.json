@@ -1,0 +1,102 @@
+[
+ {
+  "kind": "html",
+  "path": "/w/landing.html",
+  "category": "web"
+ },
+ {
+  "kind": "",
+  "path": "/w/old.HTM",
+  "category": "web"
+ },
+ {
+  "kind": "code",
+  "path": "/w/data.json",
+  "category": "data"
+ },
+ {
+  "kind": "text",
+  "path": "/w/sales.csv",
+  "category": "data"
+ },
+ {
+  "kind": "image",
+  "path": "/w/a.PNG",
+  "category": "media"
+ },
+ {
+  "kind": "svg",
+  "path": "/w/logo.svg",
+  "category": "media"
+ },
+ {
+  "kind": "mermaid",
+  "path": "/w/flow.mmd",
+  "category": "media"
+ },
+ {
+  "kind": "video",
+  "path": "/w/clip.mp4",
+  "category": "video"
+ },
+ {
+  "kind": "",
+  "path": "/w/song.flac",
+  "category": "audio"
+ },
+ {
+  "kind": "",
+  "path": "/w/all.tar.gz",
+  "category": "archive"
+ },
+ {
+  "kind": "email",
+  "path": "/w/news.eml",
+  "category": "document"
+ },
+ {
+  "kind": "markdown",
+  "path": "/w/notes.md",
+  "category": "document"
+ },
+ {
+  "kind": "",
+  "path": "/w/brief.docx",
+  "category": "document"
+ },
+ {
+  "kind": "code",
+  "path": "/w/main.go",
+  "category": "code"
+ },
+ {
+  "kind": "",
+  "path": "C:\\w\\style.css",
+  "category": "code"
+ },
+ {
+  "kind": "",
+  "path": "/w/.env",
+  "category": "other"
+ },
+ {
+  "kind": "",
+  "path": "/w/README",
+  "category": "other"
+ },
+ {
+  "kind": "pdf",
+  "path": "/w/menu.pdf",
+  "category": "document"
+ },
+ {
+  "kind": "",
+  "path": "/w/x.webm",
+  "category": "video"
+ },
+ {
+  "kind": "",
+  "path": "/w/x.zip/",
+  "category": "other"
+ }
+]

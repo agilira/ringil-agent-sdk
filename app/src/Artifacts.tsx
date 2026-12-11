@@ -6,7 +6,8 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { api, enc, message, response } from "./api";
+import { api, ApiError, enc, message, response } from "./api";
+import { ListTools, orders, useKept } from "./ListTools";
 import {
   XIcon,
   LayersIcon,
@@ -27,7 +28,13 @@ import {
 } from "./icons";
 import { CardMenu, TitleField } from "./ConversationMenu";
 import { Ago } from "./Turns";
-import { KindTile, categoryOf, kindLine } from "./category";
+import {
+  KindTile,
+  artifactTypes,
+  categoryOf,
+  kindLine,
+  type ArtifactType,
+} from "./category";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
 import {
@@ -37,7 +44,9 @@ import {
   Mermaid,
   ErrorBox,
   useConfirm,
-  useOpened,
+  Pages,
+  pageCount,
+  perPage,
 } from "./ui";
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
@@ -445,16 +454,33 @@ export function ArtifactsPage({
   path,
   onPath,
   onChat,
+  onSearch,
   onList,
 }: {
   path: string[];
   onPath: PathSetter;
   onChat: (conversation: string) => void;
+  // onSearch opens the app's search on the artifacts
+  onSearch: () => void;
   onList: (items: Artifact[]) => void;
 }) {
   const { t } = useI18n();
+  // list: the page shown (the server's pages, sorted and filtered there:
+  // 11/12); total: how many there are of the type shown
   const [list, setList] = useState<Artifacts>({ open: false, artifacts: [] });
+  const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
   const [loaded, setLoaded] = useState(false);
+  const [order, setOrder] = useKept(
+    "ringil.artifactsSort",
+    orders.map((o) => o.value),
+    "changed",
+  );
+  const [type, setType] = useKept<"all" | ArtifactType>(
+    "ringil.artifactsType",
+    ["all", ...artifactTypes],
+    "all",
+  );
   const [shown, setShown] = useState<Artifact | null>(null);
   const [, setError] = useErrorNote();
   const [renaming, setRenaming] = useState("");
@@ -473,39 +499,77 @@ export function ArtifactsPage({
       setError(message(e));
       return;
     }
-    const rest = list.artifacts.filter((x) => x.id !== a.id);
-    setList({ ...list, artifacts: rest });
-    onList(rest);
+    reload();
     // the focus to the page's heading, the card gone
     requestAnimationFrame(() =>
       document.querySelector<HTMLElement>(".page-header h1")?.focus(),
     );
   }
-  // replace puts an artifact changed (renamed) in the list
+  // replace puts an artifact changed (renamed) in the page at once, then
+  // reads the page again: by name it may move
   const replace = (x: Artifact) => {
     const next = list.artifacts.map((y) => (y.id === x.id ? x : y));
     setList({ ...list, artifacts: next });
-    onList(next);
+    reload();
   };
-  useEffect(() => {
-    api<Artifacts>("/v1/artifacts")
-      .then((x) => {
-        setList(x);
-        onList(x.artifacts);
+  // asked: the last list asked; an older answer (another order, type or
+  // page, or the same one asked again since) never overwrites it, nor
+  // says its error
+  const asked = useRef(0);
+  function reload() {
+    const mine = ++asked.current;
+    const path =
+      `/v1/artifacts?sort=${order}&offset=${(page - 1) * perPage}` +
+      `&limit=${perPage}` +
+      (type !== "all" ? `&type=${type}` : "");
+    response(path)
+      .then(async (r) => {
+        const n = Number(r.headers.get("X-Total-Count") ?? 0);
+        const got = ((await r.json()) ?? {
+          open: false,
+          artifacts: [],
+        }) as Artifacts;
+        if (asked.current !== mine) return;
+        // a page emptied (its last artifact gone): the last one there is
+        if (!got.artifacts.length && page > 1) return setPage(pageCount(n));
+        setTotal(n);
+        setList(got);
         setLoaded(true);
       })
-      .catch((e) => setError(message(e)));
-  }, []);
-  useOpened(
-    // an address of another depth names none: gone takes it to the list
-    path.length === 0 ? "" : path.length === 1 ? path[0] : "~",
-    list.artifacts,
-    loaded,
-    (a) => a.id,
-    (a) => setShown(a ?? null),
-    () => setShown(null),
-    () => onPath([], { replace: true }), // an artifact no longer there
-  );
+      .catch((e) => {
+        if (asked.current === mine) setError(message(e));
+      });
+  }
+  useEffect(reload, [order, type, page]);
+  // the titles the breadcrumb knows: the page's and the one open, which
+  // may be on another page
+  useEffect(() => {
+    onList(shown ? [...list.artifacts, shown] : list.artifacts);
+  }, [list, shown]);
+  // the one the address names: read by its id, on whatever page it is
+  const id = path.length === 1 ? path[0] : "";
+  useEffect(() => {
+    if (path.length > 1) return onPath([], { replace: true });
+    // another one named: never the one before under its address
+    setShown(null);
+    if (!id) return;
+    let live = true;
+    api<Artifact>(`/v1/artifacts/${enc(id)}`)
+      .then((a) => {
+        if (!live) return;
+        setShown(a);
+      })
+      .catch((e) => {
+        if (!live) return;
+        // one no longer there (deleted, a stale address): the list
+        if (e instanceof ApiError && e.status === 404)
+          onPath([], { replace: true });
+        else setError(message(e));
+      });
+    return () => {
+      live = false;
+    };
+  }, [id, path.length]);
   // Esc goes back to the list, as it closes the panel: only from the page
   // itself, never while something else is open (a dialog, a menu, the
   // bell, the sidebar: Esc is theirs; audit 02/12) or a field has it
@@ -543,9 +607,7 @@ export function ArtifactsPage({
             open={list.open}
             onAsk={() => onChat(shown.scope)}
             onForget={() => {
-              const rest = list.artifacts.filter((x) => x.id !== shown.id);
-              setList({ ...list, artifacts: rest });
-              onList(rest);
+              reload();
               onPath([], { replace: true });
             }}
             extra={
@@ -571,10 +633,34 @@ export function ArtifactsPage({
     <>
       <div className="page-header">
         <h1 tabIndex={-1}>{t("artifacts")}</h1>
-        <OpenWorkdir />
+        <ListTools
+          searchLabel={t("searchArtifacts")}
+          onSearch={onSearch}
+          order={order}
+          onOrder={(o) => {
+            setOrder(o);
+            setPage(1);
+          }}
+          filters={{
+            heading: t("showType"),
+            items: (["all", ...artifactTypes] as const).map((v) => ({
+              value: v,
+              label: t(v === "all" ? "showAll" : (("show_" + v) as Key)),
+            })),
+            value: type,
+            onChange: (v) => {
+              setType(v as "all" | ArtifactType);
+              setPage(1);
+            },
+          }}
+        >
+          <OpenWorkdir />
+        </ListTools>
       </div>
       {loaded && list.artifacts.length === 0 && (
-        <p className="muted">{t("noArtifacts")}</p>
+        <p className="muted">
+          {t(type === "all" ? "noArtifacts" : "noArtifactsOfType")}
+        </p>
       )}
       {confirmDialog}
       <div className="card-list">
@@ -650,6 +736,7 @@ export function ArtifactsPage({
           ),
         )}
       </div>
+      <Pages page={page} last={pageCount(total)} onPage={setPage} />
     </>
   );
 }

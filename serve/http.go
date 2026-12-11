@@ -60,7 +60,8 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, move it to a project ("" out of one), set its approvals or its model
 //	DELETE /v1/conversations/{id}                delete it
-//	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest first, each with its conversation and state (present, changed, missing); open: this server opens them (else the app downloads)
+//	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest changed first (?sort=created|name), of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
+//	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open)
@@ -101,6 +102,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("GET /v1/artifacts", s.allArtifacts)
 	mux.HandleFunc("GET /v1/conversations/{id}/artifacts", s.conversationArtifacts)
+	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)

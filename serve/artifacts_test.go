@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	goerrors "github.com/agilira/go-errors"
 
@@ -128,7 +129,7 @@ func checkListed(t *testing.T, s *artifactServer) {
 		t.Fatalf("%+v", all)
 	}
 	a := all.Artifacts[0]
-	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present, Version: a.Version}
+	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present, Version: a.Version, Category: "web"}
 	want.Title, want.Kind, want.Scope, want.Path = "Landing", artifact.HTML, "chat1", filepath.Join(s.dir, "page.html")
 	if a != want || a.Version == "" {
 		t.Fatalf("%+v", a)
@@ -466,5 +467,91 @@ func TestArtifactDeletedForGood(t *testing.T) {
 	s.json("DELETE", "/v1/artifacts/"+a.ID+"?forever=true", http.StatusNoContent, nil)
 	if _, err := os.Stat(a.Path); !os.IsNotExist(err) || len(s.erased) != 1 || len(s.deleted) != 0 {
 		t.Fatalf("%v %v %v", err, s.erased, s.deleted)
+	}
+}
+
+// fileArtifact is name of dir as an artifact of chat1, its file written.
+func fileArtifact(t *testing.T, dir, name, kind, title string) artifact.Artifact {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		data = []byte(name)
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sum := sha256.Sum256(data)
+	return artifact.Artifact{Path: path, Kind: kind, Title: title, Scope: "chat1", Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
+}
+
+// listedArtifacts is the titles of GET /v1/artifacts?query and its
+// X-Total-Count.
+func (s *artifactServer) listedArtifacts(query string) string {
+	s.t.Helper()
+	resp := s.raw("GET", "/v1/artifacts?"+query, "Authorization", "Bearer "+token)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		s.t.Fatalf("%s: %d", query, resp.StatusCode)
+	}
+	var out Artifacts
+	_ = json.NewDecoder(resp.Body).Decode(&out)
+	titles := make([]string, len(out.Artifacts))
+	for i, a := range out.Artifacts {
+		titles[i] = a.Title + ":" + a.Category
+	}
+	return resp.Header.Get("X-Total-Count") + " " + strings.Join(titles, ",")
+}
+
+// The list is sorted, filtered by category and paged by the server: the
+// order and the filter hold over every artifact, not a page.
+func TestArtifactsSortedFilteredPaged(t *testing.T) {
+	s := artifactAPI(t, false)
+	add := func(name, kind, title string) {
+		t.Helper()
+		if _, err := s.arts.Add(context.Background(), fileArtifact(t, s.dir, name, kind, title)); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	add("a.html", artifact.HTML, "Zeta")
+	add("b.png", "image", "alfa")
+	add("c.md", "markdown", "Èlite")
+	add("a.html", artifact.HTML, "Zeta") // changed again: the latest
+	for query, want := range map[string]string{
+		"":                           "3 Zeta:web,Èlite:document,alfa:media",
+		"sort=created":               "3 Èlite:document,alfa:media,Zeta:web",
+		"sort=name":                  "3 alfa:media,Èlite:document,Zeta:web",
+		"sort=name&limit=2":          "3 alfa:media,Èlite:document",
+		"sort=name&offset=2&limit=2": "3 Zeta:web",
+		"type=media":                 "1 alfa:media",
+		"type=video":                 "0 ",
+		"type=web&sort=name":         "1 Zeta:web",
+	} {
+		if got := s.listedArtifacts(query); got != want {
+			t.Errorf("%q: %s, want %s", query, got, want)
+		}
+	}
+	for _, bad := range []string{"sort=type", "type=image", "type=folder", "limit=0", "offset=-1"} {
+		if code, _ := s.do("GET", "/v1/artifacts?"+bad, ""); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
+	}
+}
+
+// One artifact reads by its id, as the list has it; another is 404.
+func TestArtifactByID(t *testing.T) {
+	s := artifactAPI(t, false)
+	made, err := s.arts.Add(context.Background(), fileArtifact(t, s.dir, "page.html", artifact.HTML, "Landing"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var one Artifact
+	s.json("GET", "/v1/artifacts/"+made.ID, http.StatusOK, &one)
+	if one.ID != made.ID || one.Category != "web" || one.State != artifact.Present || one.Version == "" {
+		t.Fatalf("%+v", one)
+	}
+	if code, _ := s.do("GET", "/v1/artifacts/nope", ""); code != http.StatusNotFound {
+		t.Errorf("another: %d", code)
 	}
 }

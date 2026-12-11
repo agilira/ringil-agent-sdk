@@ -30,6 +30,21 @@ export type Category =
   | "link"
   | "other";
 
+// ArtifactType is a category the artifacts' list shows alone (its menu's
+// filter, 11/12), in the menu's order: as the server's (artifact.Categories)
+export const artifactTypes = [
+  "document",
+  "web",
+  "media",
+  "video",
+  "audio",
+  "data",
+  "code",
+  "archive",
+  "other",
+] as const;
+export type ArtifactType = (typeof artifactTypes)[number];
+
 const data = new Set([
   "csv",
   "tsv",

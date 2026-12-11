@@ -11,40 +11,19 @@ import {
   pageCount,
   perPage,
 } from "./ui";
-import type { Key } from "./i18n";
+import { ListTools, orders, useKept, type Order } from "./ListTools";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   ExternalLinkIcon,
   PenLineIcon,
   ProjectIcon,
-  SearchIcon,
-  SortIcon,
   TrashIcon,
   UnlinkIcon,
 } from "./icons";
 import { Ago } from "./Turns";
 import { CardMenu } from "./ConversationMenu";
 import { NewProjectDialog } from "./NewProjectDialog";
-// sortKey keeps the list's order between sessions.
-const sortKey = "ringil.projectsSort";
-// Order is how the list is sorted, by the server (?sort=): the latest
-// changed first, the latest made first, by name (11/12).
-type Order = "changed" | "created" | "name";
-const orders: { value: Order; label: Key }[] = [
-  { value: "changed", label: "sortChanged" },
-  { value: "created", label: "sortCreated" },
-  { value: "name", label: "sortName" },
-];
-function keptOrder(): Order {
-  try {
-    const kept = localStorage.getItem(sortKey);
-    return orders.some((o) => o.value === kept) ? (kept as Order) : "changed";
-  } catch {
-    return "changed";
-  }
-}
-
 // ProjectList: the projects (or the archived ones), in the order chosen
 // (the latest changed first, else made, else by name), as the artifacts'
 // list: the project's icon on its tile, its name,
@@ -73,7 +52,11 @@ export function ProjectList({
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [archived, setArchived] = useState(false);
-  const [order, setOrder] = useState<Order>(keptOrder);
+  const [order, setOrder] = useKept(
+    "ringil.projectsSort",
+    orders.map((o) => o.value),
+    "changed",
+  );
   // the switch only with an archived project; the last one restored, the
   // list is back to the others
   const [archivedCount, setArchivedCount] = useState(0);
@@ -109,11 +92,6 @@ export function ProjectList({
   }
   useEffect(list, [order, page, showArchived]);
   function sortBy(by: Order) {
-    try {
-      localStorage.setItem(sortKey, by);
-    } catch {
-      // no storage: keeps the choice for this view only
-    }
     setOrder(by);
     setPage(1);
   }
@@ -146,27 +124,14 @@ export function ProjectList({
     <>
       <div className="page-header">
         <h1 tabIndex={-1}>{t("projects")}</h1>
-        <div className="page-tools">
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t("searchProjects")}
-            title={t("searchProjects")}
-            onClick={onSearch}
-          >
-            <SearchIcon size={18} />
-          </button>
-          <CardMenu
-            label={t("sortBy")}
-            icon={<SortIcon size={18} />}
-            items={orders.map((o) => ({
-              label: t(o.label),
-              checked: o.value === order,
-              onClick: () => sortBy(o.value),
-            }))}
-          />
+        <ListTools
+          searchLabel={t("searchProjects")}
+          onSearch={onSearch}
+          order={order}
+          onOrder={sortBy}
+        >
           <AddButton onClick={onNew} />
-        </div>
+        </ListTools>
       </div>
       {anyArchived && (
         <SwitchRow
