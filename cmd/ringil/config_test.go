@@ -585,11 +585,14 @@ func TestARefusalIsRetried(t *testing.T) {
 		if runtime.GOOS == "windows" {
 			return nil
 		}
+		// open to others first, then written: written first, the watcher
+		// could read "Shared." while still private, and rightly apply it
+		// (seen on macOS CI, 11/12)
 		later := filepath.Join(root, "later.md")
-		if err := os.WriteFile(later, []byte("Shared."), 0o600); err != nil {
+		if err := os.Chmod(later, 0o666); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.Chmod(later, 0o666); err != nil {
+		if err := os.WriteFile(later, []byte("Shared."), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		waitFor(t, func() bool { return strings.Contains(h.c.errOutText(), "not writable by others") })
