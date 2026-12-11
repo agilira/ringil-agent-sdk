@@ -290,6 +290,13 @@ export const ArrowDownIcon = (p: P) => (
     <path d="m19 12-7 7-7-7" />
   </Svg>
 );
+// SelectIcon: a list's selection (Lucide square-check)
+export const SelectIcon = (p: P) => (
+  <Svg {...p}>
+    <rect x="3" y="3" width="18" height="18" rx="2" />
+    <path d="m9 12 2 2 4-4" />
+  </Svg>
+);
 // SortIcon: a list's order (Lucide arrow-up-down)
 export const SortIcon = (p: P) => (
   <Svg {...p}>

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -505,6 +506,28 @@ func gone(t *testing.T, path, what string) {
 
 // Pin and profile are kept with the title; a change keeps what it does
 // not touch; a bad profile is refused.
+// Has says a session is stored: one deleted is not, a bad id is refused.
+func TestHas(t *testing.T) {
+	ts, _ := titled(t)
+	ctx := context.Background()
+	has := ts.(interface {
+		Has(context.Context, string) (bool, error)
+	})
+	if ok, err := has.Has(ctx, "a"); !ok || err != nil {
+		t.Fatalf("a: %v %v", ok, err)
+	}
+	label(t, ts, func(l *agent.Labels) { l.Pinned = true })
+	if err := ts.Delete(ctx, "a"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := has.Has(ctx, "a"); ok || err != nil {
+		t.Fatalf("deleted: %v %v", ok, err)
+	}
+	if _, err := has.Has(ctx, "../x"); err == nil {
+		t.Fatal("a bad id was looked for")
+	}
+}
+
 func TestLabels(t *testing.T) {
 	ts, _ := titled(t)
 	label(t, ts, func(l *agent.Labels) { l.Title, l.Pinned, l.Profile = "Sales", true, "writer" })
@@ -629,5 +652,27 @@ func TestLabelsBadMediaCostOnlyThemselves(t *testing.T) {
 	}
 	if l, _ := again.(agent.LabelStore).Labels(context.Background(), "a"); l.Media != nil || l.Title != "x" || l.Model != "a:b" {
 		t.Fatalf("bad media written by hand were taken, or cost the rest: %+v", l)
+	}
+}
+
+// A session is listed with when it was made, which a later change leaves
+// as it was, and archived as its labels say.
+func TestListedCreatedAndArchived(t *testing.T) {
+	ts, _ := titled(t)
+	ctx := context.Background()
+	first, err := ts.List(ctx)
+	if err != nil || len(first) != 1 || first[0].Created.IsZero() || first[0].Created.After(first[0].Updated) {
+		t.Fatalf("%v %+v", err, first)
+	}
+	time.Sleep(20 * time.Millisecond)
+	sess := open(t, ts, "a")
+	if err := sess.Append(ctx, agent.UserText("again")); err != nil {
+		t.Fatal(err)
+	}
+	_ = sess.Close()
+	label(t, ts, func(l *agent.Labels) { l.Archived = true })
+	list, _ := ts.List(ctx)
+	if !list[0].Archived || !list[0].Created.Equal(first[0].Created) || !list[0].Updated.After(first[0].Created) {
+		t.Fatalf("%+v, made %v", list[0], first[0].Created)
 	}
 }

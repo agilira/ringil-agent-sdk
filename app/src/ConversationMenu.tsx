@@ -11,6 +11,8 @@ import { api, enc, message } from "./api";
 import type { Conversation, Project } from "./types";
 import { useI18n } from "./i18n";
 import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
   CheckIcon,
   ChevronRightIcon,
   FolderIcon,
@@ -284,9 +286,19 @@ export function ConversationMenu({
               )}
             </div>
           )}
-          <button onClick={() => patch({ pinned: !c.pinned })}>
-            <PinIcon size={16} />
-            {t(c.pinned ? "unpin" : "pin")}
+          {!c.archived && (
+            <button onClick={() => patch({ pinned: !c.pinned })}>
+              <PinIcon size={16} />
+              {t(c.pinned ? "unpin" : "pin")}
+            </button>
+          )}
+          <button onClick={() => patch({ archived: !c.archived })}>
+            {c.archived ? (
+              <ArchiveRestoreIcon size={16} />
+            ) : (
+              <ArchiveIcon size={16} />
+            )}
+            {t(c.archived ? "restore" : "archive")}
           </button>
           <button
             className="danger"

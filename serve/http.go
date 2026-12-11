@@ -53,12 +53,13 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/runs/{id}/tasks/{task}/stop       stop one of its workers (the task's number): the agent goes on, told
 //	POST   /v1/runs/{id}/approvals/{approval}    {"allow", "remember"?, "message"?} answer a waiting tool call
 //	DELETE /v1/runs/{id}                         forget a finished run
-//	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest first (?project= those of a project)
+//	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest changed first (?sort=created|name), the archived ones apart (?archived=true; X-Archived-Count), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count)
+//	POST   /v1/conversations/batch               {"action":"pin|unpin|archive|unarchive|delete","ids"|"all":{"q","archived"}} several at once: {"done","failed":[{"id","error"}]}
 //	GET    /v1/conversations/{id}/messages       a page of its messages (?from=&limit=; the last 200 by default)
 //	GET    /v1/conversations/{id}/messages/{index}/attachments/{n}  a message's n-th image (as itself) or PDF (downloaded)
 //	POST   /v1/conversations/{id}/messages/{index}/attachments/{n}/open  {"folder"?} opens a file or folder sent, where the host opens files
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
-//	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, move it to a project ("" out of one), set its approvals or its model
+//	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model
 //	DELETE /v1/conversations/{id}                delete it
 //	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest changed first (?sort=created|name), of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
 //	GET    /v1/artifacts/{id}                    one, as the list has it
@@ -98,6 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}/messages/{index}/attachments/{n}", s.attachment)
 	mux.HandleFunc("POST /v1/conversations/{id}/messages/{index}/attachments/{n}/open", s.openSent)
 	mux.HandleFunc("POST /v1/uploads", s.uploadFile)
+	mux.HandleFunc("POST /v1/conversations/batch", s.batchConversations)
 	mux.HandleFunc("PATCH /v1/conversations/{id}", s.changeConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
 	mux.HandleFunc("GET /v1/artifacts", s.allArtifacts)

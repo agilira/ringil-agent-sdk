@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/collation"
 )
 
 // Bounds of a page of history.
@@ -35,6 +36,8 @@ type ConversationInfo struct {
 	// then the first message's words stand in (an app shows them as such).
 	Titled bool `json:"titled,omitzero"`
 	Pinned bool `json:"pinned,omitzero"`
+	// Archived: kept out of the list, among the archived ones.
+	Archived bool `json:"archived,omitzero"`
 	// Project is the project it works on, the host's name for it.
 	Project string `json:"project,omitzero"`
 	// Profile is the agent that answered it last.
@@ -52,7 +55,9 @@ type ConversationInfo struct {
 	// (Labels.Media): a kind left out the host's choice.
 	Media   map[string]string `json:"media,omitzero"`
 	Updated time.Time         `json:"updated"`
-	Size    int64             `json:"size"`
+	// Created is when it was made, as far as the store knows.
+	Created time.Time `json:"created"`
+	Size    int64     `json:"size"`
 	// Running: a run of it is going; its messages are read from its events
 	// until it ends.
 	Running bool `json:"running,omitzero"`
@@ -89,7 +94,7 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Updated: i.Updated, Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
@@ -111,7 +116,7 @@ func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	for _, j := range s.runs {
 		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
 			seen[strings.ToLower(j.conversation)] = true
-			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Updated: j.started, Running: true})
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Updated: j.started, Created: j.started, Running: true})
 		}
 	}
 	return out
@@ -371,8 +376,9 @@ func files(m agent.Message) []agent.Part {
 // a field left nil stays as it is.
 type ConversationChange struct {
 	// Title, empty, removes it.
-	Title  *string `json:"title,omitempty"`
-	Pinned *bool   `json:"pinned,omitempty"`
+	Title    *string `json:"title,omitempty"`
+	Pinned   *bool   `json:"pinned,omitempty"`
+	Archived *bool   `json:"archived,omitempty"`
 	// Project moves it to a project (the host's name), or out of one ("").
 	Project *string `json:"project,omitempty"`
 	// Mode sets how much its runs do without asking (Labels.Mode), ""
@@ -393,6 +399,12 @@ type ConversationChange struct {
 // ChangeConversation changes a conversation's title, pin, project, mode,
 // model, thinking or media.
 func (s *Server) ChangeConversation(ctx context.Context, id string, c ConversationChange) error {
+	return s.changeConversationIf(ctx, id, c, s.exists)
+}
+
+// changeConversationIf is ChangeConversation, with exists saying the
+// conversation is there (a batch reads the list once for all of them).
+func (s *Server) changeConversationIf(ctx context.Context, id string, c ConversationChange, exists func(context.Context, string) bool) error {
 	if err := agent.ValidateSessionID(id); err != nil {
 		return err
 	}
@@ -413,7 +425,7 @@ func (s *Server) ChangeConversation(ctx context.Context, id string, c Conversati
 		return err
 	}
 	defer release()
-	if !s.exists(ctx, id) {
+	if !exists(ctx, id) {
 		return fail(ErrNotFound, "no conversation "+id)
 	}
 	return ls.Label(ctx, id, c.apply)
@@ -423,7 +435,7 @@ func (s *Server) ChangeConversation(ctx context.Context, id string, c Conversati
 func (c ConversationChange) check() error {
 	switch {
 	case c.empty():
-		return fail(ErrInput, "nothing to change: give a title, pinned, project, mode, model, thinking or media")
+		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking or media")
 	case c.badChoice() != "":
 		return fail(ErrInput, c.badChoice())
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
@@ -457,7 +469,7 @@ func (c ConversationChange) badWork() string {
 
 // empty: c changes nothing.
 func (c ConversationChange) empty() bool {
-	return c.Title == nil && c.Pinned == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil &&
+	return c.Title == nil && c.Pinned == nil && c.Archived == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil &&
 		len(c.Media) == 0
 }
 
@@ -476,14 +488,30 @@ func withoutCleared(media map[string]string) map[string]string {
 	return out
 }
 
+// place: pinned, a conversation is back in the list; archived, it
+// leaves the top of it too: never both (one archived and pinned would
+// come back pinned).
+func (c ConversationChange) place(l *agent.Labels) {
+	if c.Pinned != nil {
+		l.Pinned = *c.Pinned
+		if l.Pinned {
+			l.Archived = false
+		}
+	}
+	if c.Archived != nil {
+		l.Archived = *c.Archived
+		if l.Archived {
+			l.Pinned = false
+		}
+	}
+}
+
 // apply makes the change on l.
 func (c ConversationChange) apply(l *agent.Labels) {
 	if c.Title != nil {
 		l.Title, l.Titled = *c.Title, true
 	}
-	if c.Pinned != nil {
-		l.Pinned = *c.Pinned
-	}
+	c.place(l)
 	if c.Project != nil {
 		l.Project = *c.Project
 	}
@@ -519,6 +547,12 @@ func applyMedia(l *agent.Labels, media map[string]string) {
 
 // DeleteConversation removes a stored conversation that has no run going.
 func (s *Server) DeleteConversation(ctx context.Context, id string) error {
+	return s.deleteConversationIf(ctx, id, s.exists)
+}
+
+// deleteConversationIf is DeleteConversation, with exists saying the
+// conversation is there.
+func (s *Server) deleteConversationIf(ctx context.Context, id string, exists func(context.Context, string) bool) error {
 	if err := agent.ValidateSessionID(id); err != nil {
 		return err
 	}
@@ -530,7 +564,7 @@ func (s *Server) DeleteConversation(ctx context.Context, id string) error {
 		return err
 	}
 	defer release()
-	if !s.exists(ctx, id) {
+	if !exists(ctx, id) {
 		return fail(ErrNotFound, "no conversation "+id)
 	}
 	if err := s.cfg.Store.Delete(ctx, id); err != nil {
@@ -545,19 +579,8 @@ func (s *Server) DeleteConversation(ctx context.Context, id string) error {
 }
 
 func (s *Server) exists(ctx context.Context, id string) bool {
-	if s.cfg.Store == nil {
-		return false
-	}
-	infos, err := s.cfg.Store.List(ctx)
-	if err != nil {
-		return false
-	}
-	for _, i := range infos {
-		if i.ID == id {
-			return true
-		}
-	}
-	return false
+	has, err := s.presence(ctx)
+	return err == nil && has(ctx, id)
 }
 
 // labelRun marks a conversation with the profile of the run starting on
@@ -582,12 +605,16 @@ func (s *Server) labelRun(ctx context.Context, id string, j *job, conv agent.Con
 	return nil
 }
 
-// runLabels marks l for a run: its agent, the project asked if any; a
+// runLabels marks l for a run: its agent, the project asked if any, out
+// of the archived ones; a
 // new conversation's title, mode and model, and no answer kept from
 // before. A conversation going on changes its mode and model with
 // ChangeConversation only.
 func runLabels(l *agent.Labels, fresh bool, title string, j *job) {
 	l.Profile = j.profile
+	// a message to one archived brings it back to the list, as a mail's
+	// answer does: never new messages in a conversation nobody sees
+	l.Archived = false
 	if j.project != "" {
 		l.Project = j.project
 	}
@@ -720,6 +747,36 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	by, err := conversationOrder(q.Get("sort"))
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
+	list, gone := filterConversations(list, q)
+	w.Header().Set("X-Archived-Count", strconv.Itoa(gone))
+	sortConversations(list, by)
+	offset, limit, err := ListPage(q)
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
+	// the count before the page: the app's pages are numbered from it
+	w.Header().Set("X-Total-Count", strconv.Itoa(len(list)))
+	respond(w, http.StatusOK, Page(list, offset, limit))
+}
+
+// filterConversations keeps the conversations of list a query names:
+// the archived ones (archived=true) or the others, those of a project
+// (project=, "" none), pinned or not (pinned=), whose title holds q's
+// words; archived is how many are archived, for the app's switch to them.
+func filterConversations(list []ConversationInfo, q url.Values) (kept []ConversationInfo, archived int) {
+	only := q.Get("archived") == "true"
+	list = keep(list, func(c ConversationInfo) bool {
+		if c.Archived {
+			archived++
+		}
+		return c.Archived == only
+	})
 	if p, ok := q["project"]; ok { // ?project= : those of none
 		list = keep(list, func(c ConversationInfo) bool { return c.Project == p[0] })
 	}
@@ -732,14 +789,43 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 			return strings.Contains(strings.ToLower(cmp.Or(c.Title, c.ID)), words)
 		})
 	}
-	offset, limit, err := ListPage(q)
-	if err != nil {
-		failure(w, http.StatusBadRequest, err)
-		return
+	return list, archived
+}
+
+// conversationOrder reads ?sort= of the conversations: "" is "changed".
+func conversationOrder(word string) (string, error) {
+	switch word {
+	case "", "changed":
+		return "changed", nil
+	case "created", "name":
+		return word, nil
 	}
-	// the count before the page: the app's pages are numbered from it
-	w.Header().Set("X-Total-Count", strconv.Itoa(len(list)))
-	respond(w, http.StatusOK, Page(list, offset, limit))
+	return "", fail(ErrInput, "sort is changed, created or name")
+}
+
+// sortConversations sorts list, the pinned first as ever: the latest
+// changed first, the latest made first, or by title as a person reads it
+// (case and accents aside); ties keep the latest changed first.
+func sortConversations(list []ConversationInfo, by string) {
+	slices.SortStableFunc(list, func(a, b ConversationInfo) int {
+		if a.Pinned != b.Pinned {
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
+		n := 0
+		switch by {
+		case "created":
+			n = b.Created.Compare(a.Created)
+		case "name":
+			n = collation.Compare(cmp.Or(a.Title, a.ID), cmp.Or(b.Title, b.ID))
+		}
+		if n == 0 {
+			n = b.Updated.Compare(a.Updated)
+		}
+		return n
+	})
 }
 
 // oneConversation is a conversation's line of the list, without the list:

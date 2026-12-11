@@ -24,6 +24,8 @@ export interface Conversation {
   // titled: its title was written; until then its first words stand in
   titled?: boolean;
   pinned?: boolean;
+  // archived: kept out of the lists, among the archived ones
+  archived?: boolean;
   project?: string;
   profile?: string;
   // mode is the approvals chosen for it: "accept-edits" (Auto),
@@ -38,6 +40,7 @@ export interface Conversation {
   // out, the list's first
   media?: Partial<Record<"image" | "video" | "audio", string>>;
   updated: string;
+  created?: string;
   running?: boolean;
 }
 export interface Call {

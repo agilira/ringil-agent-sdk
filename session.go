@@ -65,15 +65,20 @@ type Store interface {
 type SessionInfo struct {
 	ID      string
 	Updated time.Time
+	// Created is when the session was made, as far as the store knows
+	// (the file store: its file's birth, where the system keeps one);
+	// Updated when it does not.
+	Created time.Time
 	Size    int64
-	// Title, Pinned, Profile, Project, Mode, Model, Thinking and Media
-	// are the session's Labels, set by the host (LabelStore): zero when
-	// none were.
+	// Title, Pinned, Archived, Profile, Project, Mode, Model, Thinking and
+	// Media are the session's Labels, set by the host (LabelStore): zero
+	// when none were.
 	Title string
 	// Titled: the title was written (Labels.Titled), not the first
 	// message's words standing in.
 	Titled   bool
 	Pinned   bool
+	Archived bool
 	Profile  string
 	Project  string
 	Mode     Mode
@@ -93,6 +98,8 @@ type Labels struct {
 	Titled bool `json:"titled,omitempty"`
 	// Pinned keeps the session at the top of the list.
 	Pinned bool `json:"pinned,omitempty"`
+	// Archived keeps the session out of the list, in the archived ones.
+	Archived bool `json:"archived,omitempty"`
 	// Profile is the agent that answered last, by the host's name: 0-64
 	// letters, digits, - and _.
 	Profile string `json:"profile,omitempty"`
@@ -170,7 +177,7 @@ const (
 
 // IsZero: no label at all (a store keeps no file for it).
 func (l Labels) IsZero() bool {
-	return l.Title == "" && !l.Pinned && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.noChoices()
+	return l.Title == "" && !l.Pinned && !l.Archived && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.noChoices()
 }
 
 // noChoices: the person chose nothing for the session's runs.

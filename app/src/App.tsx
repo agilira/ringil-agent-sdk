@@ -952,7 +952,16 @@ export function App() {
                         setShown(c);
                         openChat(c.id, c.project);
                       }}
+                      onNew={() => openChat()}
+                      onSearch={() => search("click", "chats")}
                       onDelete={setDeleting}
+                      onGone={(ids) => {
+                        // the chat open among them: a new one in its place
+                        if (ids.includes(conversation)) {
+                          setConversation("");
+                          setChatKey((k) => k + 1);
+                        }
+                      }}
                       onChanged={refresh}
                       onError={setError}
                     />

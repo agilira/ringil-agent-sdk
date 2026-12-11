@@ -32,6 +32,16 @@ const tagLabel: Record<Kind | "all", Key> = {
   projects: "projects",
   automations: "automations",
 };
+// placeholder: the field's words, as its tag narrows it (11/12): a
+// list's lens opens on its own, and says so
+const placeholder: Record<Kind | "all", Key> = {
+  all: "searchPlaceholder",
+  chats: "searchChats",
+  memory: "searchMemories",
+  artifacts: "searchArtifacts",
+  projects: "searchProjects",
+  automations: "searchAutomations",
+};
 const kindIcon: Record<Kind, ReactNode> = {
   chats: <MessageIcon size={16} />,
   memory: <MemoryIcon size={16} />,
@@ -103,7 +113,11 @@ export function SearchDialog({
     field.current?.focus();
     // what is searched by its words: read once, filtered here
     Promise.all([
-      api<Conversation[]>("/v1/conversations").catch(() => []),
+      // the archived ones too: found, they open as any (11/12)
+      Promise.all([
+        api<Conversation[]>("/v1/conversations").catch(() => []),
+        api<Conversation[]>("/v1/conversations?archived=true").catch(() => []),
+      ]).then(([live, archived]) => [...(live ?? []), ...(archived ?? [])]),
       api<{ artifacts: Artifact[] }>("/v1/artifacts")
         .then((x) => x.artifacts)
         .catch(() => []),
@@ -237,7 +251,7 @@ export function SearchDialog({
           <input
             ref={field}
             value={q}
-            placeholder={t("searchPlaceholder")}
+            placeholder={t(placeholder[tag])}
             aria-label={t("search")}
             onChange={(e) => setQ(e.target.value)}
           />

@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
 import { useI18n, type Key } from "./i18n";
-import { SearchIcon, SortIcon } from "./icons";
+import { SearchIcon, SelectIcon, SortIcon, XIcon } from "./icons";
 
 // Order is how a list of the app is sorted, by the server (?sort=): the
 // latest changed first, the latest made first, alphabetical (11/12).
@@ -48,6 +48,7 @@ export function ListTools({
   order,
   onOrder,
   filters,
+  onSelect,
   children,
 }: {
   searchLabel: string;
@@ -61,6 +62,8 @@ export function ListTools({
     value: string;
     onChange: (v: string) => void;
   };
+  // onSelect: the list's items can be chosen (its select button)
+  onSelect?: () => void;
   // children: the page's own action after them (+ Add new)
   children?: ReactNode;
 }) {
@@ -95,7 +98,122 @@ export function ListTools({
         icon={<SortIcon size={18} />}
         items={items}
       />
+      {onSelect && (
+        <button
+          type="button"
+          className="icon-button"
+          aria-label={t("select")}
+          title={t("select")}
+          onClick={onSelect}
+        >
+          <SelectIcon size={18} />
+        </button>
+      )}
       {children}
     </div>
+  );
+}
+
+// SelectAction is one thing a selection does (pin, archive, delete):
+// an icon with its word in the tooltip, the one that deletes in red.
+export type SelectAction = {
+  key: string;
+  label: string;
+  icon: ReactNode;
+  onClick: () => void;
+  danger?: boolean;
+};
+
+// SelectionBar is a list's header while choosing (11/12), the same on
+// every list: the page's box (all of the page, some, none), how many are
+// chosen, what to do with them, and the way out. Under it, as Gmail's,
+// the way to choose every one of the list once the page is chosen whole.
+export function SelectionBar({
+  count,
+  pageCount,
+  pageChosen,
+  total,
+  all,
+  actions,
+  onPage,
+  onAll,
+  onDone,
+  busy = false,
+}: {
+  // count: how many are chosen; pageChosen: of the page's pageCount
+  count: number;
+  pageCount: number;
+  pageChosen: number;
+  // total: how many the list holds; all: every one of them is chosen
+  total: number;
+  all: boolean;
+  actions: SelectAction[];
+  onPage: (on: boolean) => void;
+  onAll: (on: boolean) => void;
+  onDone: () => void;
+  // busy: a change is being made, the actions wait for it
+  busy?: boolean;
+}) {
+  const { t } = useI18n();
+  const box = useRef<HTMLInputElement>(null);
+  // the bar comes up in place of the list's tools: the keyboard goes on
+  // from its first box, not from the page's top
+  useEffect(() => box.current?.focus(), []);
+  const whole = pageCount > 0 && pageChosen === pageCount;
+  useEffect(() => {
+    if (box.current) box.current.indeterminate = pageChosen > 0 && !whole;
+  }, [pageChosen, whole]);
+  return (
+    <>
+      <div className="selection-bar" role="toolbar" aria-label={t("selection")}>
+        <input
+          ref={box}
+          type="checkbox"
+          aria-label={t("selectPage")}
+          title={t("selectPage")}
+          checked={whole}
+          onChange={(e) => onPage(e.currentTarget.checked)}
+        />
+        <span className="selection-count" aria-live="polite">
+          {t("chosenCount").replace("{n}", String(count))}
+        </span>
+        <span className="selection-actions">
+          {actions.map((a) => (
+            <button
+              key={a.key}
+              type="button"
+              className={"icon-button" + (a.danger ? " danger-icon" : "")}
+              aria-label={a.label}
+              title={a.label}
+              disabled={count === 0 || busy}
+              onClick={a.onClick}
+            >
+              {a.icon}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t("endSelection")}
+            title={t("endSelection")}
+            onClick={onDone}
+          >
+            <XIcon size={18} />
+          </button>
+        </span>
+      </div>
+      {whole && total > pageCount && (
+        <p className="selection-all">
+          {all
+            ? t("chosenAll").replace("{n}", String(total))
+            : t("chosenPage").replace("{n}", String(pageCount))}{" "}
+          <button type="button" className="quiet" onClick={() => onAll(!all)}>
+            {all
+              ? t("clearSelection")
+              : t("chooseAll").replace("{n}", String(total))}
+          </button>
+        </p>
+      )}
+    </>
   );
 }

@@ -720,6 +720,27 @@ export function ArtifactsPage({
                     onClick: () => onPath([a.id]),
                   },
                   {
+                    // the chat it was made in, to go on from it (11/12),
+                    // as the bar of the one open
+                    icon: <MessageIcon size={16} />,
+                    label: t("openChat"),
+                    onClick: () => onChat(a.scope),
+                  },
+                  // its own folder (the common one, a project's), on this
+                  // computer and while the file is there, as the bar's
+                  ...(list.open && a.state !== "missing"
+                    ? [
+                        {
+                          icon: <FolderOpenIcon size={16} />,
+                          label: t("showInFolder"),
+                          onClick: () =>
+                            api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
+                              folder: true,
+                            }).catch((e) => setError(message(e))),
+                        },
+                      ]
+                    : []),
+                  {
                     icon: <PenLineIcon size={16} />,
                     label: t("rename"),
                     onClick: () => setRenaming(a.id),
@@ -1297,17 +1318,21 @@ function OpenWorkdir() {
       .catch(() => setCan(false));
   }, []);
   if (!can) return null;
+  // a grey icon as the list's others (11/12): opening the folder is not
+  // the page's main action, it has none
   return (
     <button
-      className="primary"
+      type="button"
+      className="icon-button"
+      aria-label={t("openFolder")}
+      title={t("openFolder")}
       onClick={() =>
         api("/v1/settings/workdir/open", "POST").catch((e) =>
           setError(message(e)),
         )
       }
     >
-      <FolderOpenIcon size={16} />
-      {t("openFolder")}
+      <FolderOpenIcon size={18} />
     </button>
   );
 }

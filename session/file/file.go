@@ -257,7 +257,7 @@ func (s *store) List(ctx context.Context) ([]agent.SessionInfo, error) {
 	}
 	var out []agent.SessionInfo
 	for _, e := range entries {
-		if item, ok := sessionEntry(root, e); ok {
+		if item, ok := sessionEntry(root, s.dir, e); ok {
 			out = append(out, item)
 		}
 	}
@@ -273,7 +273,7 @@ func (s *store) openRoot() *os.Root {
 	return root
 }
 
-func sessionEntry(root *os.Root, e os.DirEntry) (agent.SessionInfo, bool) {
+func sessionEntry(root *os.Root, dir string, e os.DirEntry) (agent.SessionInfo, bool) {
 	id, ok := strings.CutSuffix(e.Name(), dataExt)
 	if !ok || !e.Type().IsRegular() || agent.ValidateSessionID(id) != nil {
 		return agent.SessionInfo{}, false
@@ -283,7 +283,28 @@ func sessionEntry(root *os.Root, e os.DirEntry) (agent.SessionInfo, bool) {
 		return agent.SessionInfo{}, false // removed while listing
 	}
 	l := readLabels(root, id)
-	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Titled: l.Titled, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media}, true
+	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Created: born(dir, e.Name(), info), Size: info.Size(), Title: l.Title, Titled: l.Titled, Pinned: l.Pinned, Archived: l.Archived, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media}, true
+}
+
+// Has says the session id is stored: its history is there (one stat,
+// not the list of them all).
+func (s *store) Has(ctx context.Context, id string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	if err := agent.ValidateSessionID(id); err != nil {
+		return false, err
+	}
+	var there bool
+	err := s.withRoot(func(root *os.Root) error {
+		info, err := root.Lstat(name(id, dataExt))
+		if err != nil && !os.IsNotExist(err) {
+			return ioError(err, "cannot read session")
+		}
+		there = err == nil && info.Mode().IsRegular()
+		return nil
+	})
+	return there, err
 }
 
 // Delete removes a session that nobody has open.

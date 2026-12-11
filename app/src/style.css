@@ -302,9 +302,51 @@ label:has(input[type="checkbox"]) {
   flex-direction: row;
   align-items: center;
 }
+/* The app's one checkbox (11/12), drawn here, never the system's (GTK's
+   was dark red): 16px, a thin grey edge; chosen, the app's blue with a
+   small white check; some chosen (a selection's page box), a white dash */
 input[type="checkbox"] {
-  min-width: 20px;
-  min-height: 20px;
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 4px;
+  background: var(--bg) center / 10px 10px no-repeat;
+  cursor: pointer;
+  transition:
+    background-color 0.12s,
+    border-color 0.12s;
+}
+input[type="checkbox"]:hover {
+  border-color: var(--muted);
+}
+input[type="checkbox"]:checked,
+input[type="checkbox"]:indeterminate {
+  border-color: var(--accent);
+  background-color: var(--accent);
+}
+input[type="checkbox"]:checked {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2 5.2 4.1 7.3 8 2.9' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+input[type="checkbox"]:indeterminate {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M2.5 5h5' fill='none' stroke='white' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E");
+}
+input[type="checkbox"]:checked:hover,
+input[type="checkbox"]:indeterminate:hover {
+  border-color: var(--accent-hover);
+  background-color: var(--accent-hover);
+}
+input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+input[type="checkbox"]:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 a {
   color: var(--strong);
@@ -682,23 +724,29 @@ summary {
   background: var(--nav-selected);
   color: var(--nav-text);
 }
-/* every chat: a search, rows with the date at the right, numbered pages */
-.chats-search {
-  width: 100%;
-  margin-bottom: 12px;
-}
+/* every chat's list reads as a table (11/12): rows a little taller, a
+   light line under each, under the pointer the light grey of the page's
+   icon buttons, not the sidebar's */
 .chats-list {
   list-style: none;
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 2px;
 }
 .chats-row {
-  height: 44px;
+  height: 50px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+}
+.chats-row:last-child {
+  border-bottom: 0;
+}
+.chats-row:hover,
+.chats-row.chosen {
+  background: var(--quiet-bg);
 }
 .chats-row > button {
-  height: 44px;
+  height: 50px;
   gap: 16px;
 }
 .chats-date {
@@ -740,6 +788,12 @@ summary {
 .conversation-row.selected .conversation-menu,
 .conversation-menu[open],
 .conversation-menu:focus-within {
+  opacity: 1;
+}
+/* in the chats' page, as in the projects' and the artifacts' lists, the
+   ⋯ always shows: a menu nobody sees is a menu nobody finds (11/12); the
+   sidebar keeps it under the pointer only */
+.chats-row .conversation-menu {
   opacity: 1;
 }
 .conversation-menu {
@@ -5225,4 +5279,61 @@ button.cap:disabled {
   margin-top: 6px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+/* a list's header while choosing (11/12), the same on every list: the
+   page's box, how many are chosen, the actions as icons, the way out */
+.selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 8px 0 14px;
+  margin-bottom: 8px;
+  border-radius: 10px;
+  background: var(--quiet-bg);
+}
+.selection-count {
+  flex: 1;
+  font-size: 14px;
+  font-weight: 500;
+}
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.selection-actions .icon-button:hover:not(:disabled) {
+  background: var(--quiet-bg-hover);
+}
+.selection-actions .icon-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.selection-actions .danger-icon,
+.selection-actions .danger-icon:hover:not(:disabled) {
+  color: var(--danger);
+}
+.selection-actions .danger-icon:hover:not(:disabled) {
+  background: var(--delete-bg);
+}
+.selection-all {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: center;
+}
+.selection-all .quiet {
+  display: inline;
+  padding: 0 2px;
+  min-height: 0;
+  color: var(--strong);
+  font-weight: 500;
+}
+/* a row while choosing: its box at the left */
+.chats-list.choosing .chats-row {
+  padding-left: 14px;
+  gap: 4px;
+}
+.row-check {
+  flex: none;
 }
