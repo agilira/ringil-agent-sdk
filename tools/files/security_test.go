@@ -106,3 +106,17 @@ func TestSecurityPolicyEvasionVariants(t *testing.T) {
 		}
 	}
 }
+
+// Excluder is Excluded compiled once: the same answers; a pattern that
+// does not compile hides everything.
+func TestExcluder(t *testing.T) {
+	ex := Excluder(nil)
+	for _, p := range []string{"/repo/.env", "/home/u/.ssh/id_rsa", "/repo/main.go", "/repo/.env.example"} {
+		if ex(p) != Excluded(p, nil) {
+			t.Errorf("%q answered otherwise", p)
+		}
+	}
+	if !Excluder([]string{"["})("/repo/main.go") {
+		t.Error("a bad pattern hid nothing")
+	}
+}

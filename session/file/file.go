@@ -283,7 +283,7 @@ func sessionEntry(root *os.Root, e os.DirEntry) (agent.SessionInfo, bool) {
 		return agent.SessionInfo{}, false // removed while listing
 	}
 	l := readLabels(root, id)
-	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media}, true
+	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Size: info.Size(), Title: l.Title, Titled: l.Titled, Pinned: l.Pinned, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media}, true
 }
 
 // Delete removes a session that nobody has open.

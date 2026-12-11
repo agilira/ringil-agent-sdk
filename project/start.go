@@ -64,7 +64,7 @@ func (s *Store) start(opts StartOptions, in startIn) (Project, error) {
 		if err != nil {
 			return Project{}, err
 		}
-		p.Folder = dir
+		p.Folder, p.Made = dir, true
 		if back != nil {
 			undo = back
 		}

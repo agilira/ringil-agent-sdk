@@ -51,7 +51,7 @@ func TestSignatureRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, who := range []gitrepo.Signature{{}, {Name: "a"}, {Name: "a <x@y>", Email: "e"}, {Name: "a\ncommitter b", Email: "e"}, {Name: "a", Email: "e>"}} {
-		if _, err := gitrepo.Commit(context.Background(), dir, who, func([]gitrepo.Change) string { return "x" }); !errors.HasCode(err, gitrepo.ErrInput) {
+		if _, err := gitrepo.Commit(context.Background(), dir, who, nil, func([]gitrepo.Change) string { return "x" }); !errors.HasCode(err, gitrepo.ErrInput) {
 			t.Errorf("%+v: %v", who, err)
 		}
 	}
@@ -78,4 +78,33 @@ func TestOnlyOurs(t *testing.T) {
 	if ours, err := gitrepo.Ours(linked, "project"); ours || err != nil {
 		t.Fatalf("a .git link: %v %v", ours, err)
 	}
+}
+
+// A file's diff reads nothing out of the folder: a path leading out of
+// it, a link to a file outside.
+func TestFileDiffStaysIn(t *testing.T) {
+	base := t.TempDir()
+	dir := filepath.Join(base, "folder")
+	if ok, err := gitrepo.Init(mkdir(t, dir), "project", ""); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	if err := os.WriteFile(filepath.Join(base, "secret.md"), []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(base, "secret.md"), filepath.Join(dir, "link.md")); err != nil {
+		t.Skip("no links here:", err)
+	}
+	for _, p := range []string{"../secret.md", "link.md"} {
+		if d, _ := gitrepo.FileDiff(dir, "", p, 1000); strings.Contains(d, "secret") {
+			t.Fatalf("%s read: %q", p, d)
+		}
+	}
+}
+
+func mkdir(t *testing.T, dir string) string {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

@@ -29,9 +29,12 @@ const (
 
 // ConversationInfo is a stored conversation, as a list of chats shows it.
 type ConversationInfo struct {
-	ID     string `json:"id"`
-	Title  string `json:"title,omitzero"`
-	Pinned bool   `json:"pinned,omitzero"`
+	ID    string `json:"id"`
+	Title string `json:"title,omitzero"`
+	// Titled: its title was written, by the person or for them; until
+	// then the first message's words stand in (an app shows them as such).
+	Titled bool `json:"titled,omitzero"`
+	Pinned bool `json:"pinned,omitzero"`
 	// Project is the project it works on, the host's name for it.
 	Project string `json:"project,omitzero"`
 	// Profile is the agent that answered it last.
@@ -86,7 +89,7 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Updated: i.Updated, Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Updated: i.Updated, Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)

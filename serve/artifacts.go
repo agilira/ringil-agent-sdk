@@ -40,8 +40,13 @@ type Artifacts struct {
 	Artifacts []Artifact `json:"artifacts"`
 }
 
-// maxShown bounds a file the app shows or downloads.
-const maxShown = 256 << 20
+// maxShown bounds a file the app shows or downloads; maxEmailPage the
+// page of an email, its pictures in it (11/12: within maxShown, one
+// picture named a thousand times made a page of gigabytes).
+const (
+	maxShown     = 256 << 20
+	maxEmailPage = 32 << 20
+)
 
 // pageCSP is a page's when the app shows it: a sandbox of no origin,
 // running its own scripts and styles but reaching nothing, not even this
@@ -49,6 +54,10 @@ const maxShown = 256 << 20
 const (
 	pageCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
 	svgCSP  = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+	// emailCSP is an email's page: someone else's HTML, as a mail
+	// reader shows it, its styles and its pictures in it, but no script
+	// (11/12).
+	emailCSP = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:"
 )
 
 // ListArtifacts lists the artifacts of a conversation, every one's for
@@ -129,14 +138,49 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	if emailHead(w, a, data, r.URL.Query()) {
+		return
+	}
 	h := w.Header()
 	if changed {
 		h.Set("X-Artifact-Changed", "1")
 	}
 	contentHeaders(h, a, r.URL.Query())
-	data = s.withAssets(a, data, r.URL.Query())
+	keptPage(h, a, r.URL.Query())
+	data = s.shown(a, data, r.URL.Query())
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) // #nosec G705 -- never a page of this origin: a sandbox CSP of no origin, nosniff
+}
+
+// shown is what a view shows of a file's bytes: a page with its pictures
+// in it, an email as the page it reads as; else the bytes as they are.
+func (s *Server) shown(a artifact.Artifact, data []byte, q url.Values) []byte {
+	if a.Kind == artifact.Email && q.Has("view") && !q.Has("download") {
+		return artifact.EmailPage(data, maxEmailPage)
+	}
+	return s.withAssets(a, data, q)
+}
+
+// emailHead answers an email's head (?headers), as JSON: the app shows it
+// over the page, out of the email's reach (11/12).
+func emailHead(w http.ResponseWriter, a artifact.Artifact, data []byte, q url.Values) bool {
+	if a.Kind != artifact.Email || !q.Has("headers") {
+		return false
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	respond(w, http.StatusOK, artifact.EmailHeaders(data))
+	return true
+}
+
+// keptPage lets the app keep an email's page while its file stays as it
+// is: the address names the version it was made of (?v), and one of the
+// file now is the same page (11/12: each view read and decoded the whole
+// email again).
+func keptPage(h http.Header, a artifact.Artifact, q url.Values) {
+	v := q.Get("v")
+	if a.Kind == artifact.Email && q.Has("view") && !q.Has("download") && v != "" && v == artifact.VersionOf(a) {
+		h.Set("Cache-Control", "private, max-age=86400")
+	}
 }
 
 // playArtifact sends a video or a sound in the ranges the player asks,
@@ -191,6 +235,11 @@ func viewHeaders(h http.Header, kind string) bool {
 	case artifact.SVG:
 		h.Set("Content-Type", "image/svg+xml")
 		h.Set("Content-Security-Policy", svgCSP)
+		return true
+	case artifact.Email:
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Content-Security-Policy", emailCSP)
+		h.Set("X-DNS-Prefetch-Control", "off") // its addresses are not even looked up
 		return true
 	}
 	return false

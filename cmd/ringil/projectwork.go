@@ -1,0 +1,215 @@
+// projectwork.go: what a run on a project changed in its folder, committed at its end
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+
+	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/gitrepo"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/project"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
+)
+
+// projectWork is the paths a run changed in its project's folder: its
+// commit takes those only, so two chats working on the project at once
+// never commit each other's work half done.
+type projectWork struct {
+	folder string // its real path
+	// startHead is the commit the run started from: what the run did not
+	// commit itself after it is told to the next.
+	startHead string
+	// told: the run was told what changed since the last (since seenFrom);
+	// if not, the next is told from the same commit.
+	told     bool
+	seenFrom string
+	mu       sync.Mutex
+	touched  map[string]bool
+	// turn is what the person asked in the run and its last answer: what
+	// the project's librarian keeps of it (keepKnown).
+	turn sessionTurn
+}
+
+func newProjectWork(folder string) *projectWork {
+	return &projectWork{folder: scanKey(folder), touched: map[string]bool{}}
+}
+
+// mark keeps p, absolute or from the folder, when it is in the folder.
+// No work (nil), nothing.
+func (w *projectWork) mark(p string) {
+	if w == nil || p == "" {
+		return
+	}
+	abs := filepath.FromSlash(p)
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(w.folder, abs)
+	}
+	abs = filepath.Clean(abs)
+	real := filepath.Join(pathsec.Real(filepath.Dir(abs)), filepath.Base(abs)) // the file may be gone
+	rel, err := filepath.Rel(w.folder, real)
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return
+	}
+	w.mu.Lock()
+	w.touched[filepath.ToSlash(rel)] = true
+	w.mu.Unlock()
+}
+
+// paths are the paths marked, in order.
+func (w *projectWork) paths() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	out := make([]string, 0, len(w.touched))
+	for p := range w.touched {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// commit commits what the run changed, by "Ringil · <agent>", when the
+// folder is a repository Ringil made for the project: a person's own is
+// theirs.
+func (w *projectWork) commit(ctx context.Context, who string) (gitrepo.Committed, error) {
+	paths := w.paths()
+	if len(paths) == 0 {
+		return gitrepo.Committed{}, nil
+	}
+	ours, err := gitrepo.Ours(w.folder, projectMark)
+	if err != nil || !ours {
+		return gitrepo.Committed{}, nil //nolint:nilerr // no repository of ours: nothing to commit, the files are written
+	}
+	sig := gitrepo.Signature{Name: "Ringil · " + who, Email: ringilSignature.Email}
+	return gitrepo.Commit(ctx, w.folder, sig, paths, commitMessage)
+}
+
+// openProjectWork keeps what the run changes in folder, committed when
+// it ends.
+func (c *cli) openProjectWork(folder string) {
+	w := newProjectWork(folder)
+	w.startHead, _ = gitrepo.Head(w.folder)
+	c.projectWork = w
+	w.start()
+	id := c.project
+	c.addCloser(func() error {
+		defer w.stop()
+		ctx, cancel := context.WithTimeout(context.Background(), historyTimeout)
+		defer cancel()
+		own, err := w.commit(ctx, c.worker())
+		if err != nil && c.log != nil {
+			c.log.Warn("project history not saved", "error", err.Error())
+		}
+		if seen, ok := c.seenOf(id); ok && w.told {
+			c.keepSeen(id, w.seenAfter(own, seen))
+		}
+		if seen, ok := c.seenOf(id); ok {
+			rescan(w.folder, seen) // ready for the next run
+		}
+		c.keepKnown(id, w)
+		return err
+	})
+}
+
+// seenOf is the commit project id's last run ended on, from the store
+// opened again: the run's own is closed before its work (11/12: a closed
+// store answered "", and the next run's scan started from nothing).
+func (c *cli) seenOf(id string) (string, bool) {
+	s, err := c.projectStore()
+	if err != nil {
+		return "", false
+	}
+	defer closeQuietly(s)
+	return s.Seen(id), true
+}
+
+// seenAfter is the commit the next run is told the changes since: the
+// run's own, when it is on the commit the run started from or on seen,
+// the one the project is at now (Ringil's keeping, committed meanwhile:
+// never moved back before it); seen, when the run committed nothing and
+// it moved since the run was told; else that start, so what another hand
+// committed meanwhile is told.
+func (w *projectWork) seenAfter(own gitrepo.Committed, seen string) string {
+	switch {
+	case own.Hash != "" && (own.Parent == w.startHead || seen != "" && own.Parent == seen):
+		return own.Hash
+	case own.Hash == "" && seen != "" && seen != w.seenFrom:
+		return seen // moved by Ringil's keeping meanwhile: kept
+	}
+	return w.startHead
+}
+
+// keepSeen keeps head as the commit project id's last run ended on: the
+// next is told what changed since.
+func (c *cli) keepSeen(id, head string) {
+	if head == "" {
+		return
+	}
+	s, err := c.projectStore()
+	if err != nil {
+		return
+	}
+	defer closeQuietly(s)
+	_ = s.SetSeen(id, head) // at worst the next run is told more
+}
+
+// keptDirs are the folders of a run's project only Ringil writes: its
+// .ringil, the wiki and the cards it keeps (11/12: an agent that wrote
+// them told the person so). Read by the tools, never written.
+func (c *cli) keptDirs() []string {
+	if c.projectWork == nil {
+		return nil
+	}
+	if _, err := project.WikiFolder(c.projectWork.folder); err != nil {
+		return nil // no .ringil of the folder's own: nothing kept there
+	}
+	return []string{filepath.Join(c.projectWork.folder, filepath.FromSlash(ringilDir))}
+}
+
+// excluded are the paths the file tools never show: the defaults, and in
+// a project's run its .ringil, Ringil's own (11/12: the agent read and
+// spoke of it; what it knows comes in the project's context).
+func (c *cli) excluded() []string {
+	if c.projectWork == nil {
+		return files.DefaultExclude
+	}
+	return append(slices.Clone(files.DefaultExclude), ringilDir)
+}
+
+// projectWrites are the write tools, each path they write marked for the
+// run's commit on its project.
+func (c *cli) projectWrites(tools []agent.Tool) []agent.Tool {
+	if c.projectWork == nil {
+		return tools
+	}
+	out := make([]agent.Tool, len(tools))
+	for i, t := range tools {
+		out[i] = marking{Tool: t, w: c.projectWork}
+	}
+	return out
+}
+
+type marking struct {
+	agent.Tool
+	w *projectWork
+}
+
+func (m marking) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	out, err := m.Tool.Call(ctx, input)
+	var in struct {
+		Path string `json:"path"`
+	}
+	if err == nil && json.Unmarshal(input, &in) == nil {
+		m.w.mark(in.Path)
+	}
+	return out, err
+}

@@ -5,6 +5,7 @@ import { useI18n, type Key } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { sidebarScreens, type Page, type Screen } from "./state";
 import { IconPill } from "./ui";
+import { excerpt, shortTitle } from "./titles";
 import {
   GlobeIcon,
   MessageIcon,
@@ -175,6 +176,7 @@ export function Sidebar({
   onBack,
   onSettings,
   conversations,
+  naming,
   conversation,
   onOpenChat,
   onSearch,
@@ -193,6 +195,9 @@ export function Sidebar({
   onBack: () => void;
   onSettings: () => void;
   conversations: Conversation[];
+  // naming: the chat whose title is being written (its message's for
+  // now): a quiet place of a title, not the message
+  naming?: string;
   conversation: string;
   onOpenChat: (id?: string, project?: string) => void;
   // onSearch opens the app's search: by the keyboard (Enter or Space on
@@ -333,11 +338,23 @@ export function Sidebar({
                   />
                 ) : (
                   <button
-                    title={c.title || c.id}
+                    title={
+                      naming === c.id
+                        ? shortTitle(c.title ?? "")
+                        : c.title || c.id
+                    }
                     aria-current={inChat(c.id) ? "page" : undefined}
                     onClick={() => onOpenChat(c.id, c.project)}
                   >
-                    <span className="row-title">{c.title || c.id}</span>
+                    <span className="row-title">
+                      {naming === c.id ? (
+                        <span className="title-excerpt">
+                          {excerpt(c.title ?? "")}
+                        </span>
+                      ) : (
+                        c.title || c.id
+                      )}
+                    </span>
                     {c.pinned && (
                       <span className="pin">
                         <PinIcon size={14} />

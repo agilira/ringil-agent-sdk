@@ -207,7 +207,7 @@ func (c *cli) checkPlace(what, raw string, missing bool) (string, error) {
 	if !isDir(dir) && (!missing || exists(dir) || !isDir(filepath.Dir(dir))) {
 		return "", errors.New(project.ErrInput, what+" is not a folder there: "+dir)
 	}
-	if files.Excluded(absReal(dir), ownStateExcluded) {
+	if files.Excluded(absReal(dir), files.DefaultExclude) {
 		return "", errors.New(project.ErrInput, what+" holds credentials or keys, which no agent reads: "+dir)
 	}
 	return dir, nil

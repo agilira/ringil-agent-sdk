@@ -17,8 +17,9 @@
 //	<root>/<id>/project.json
 //
 // An agent that works on a project gets its Context at every run: the
-// brief, the wiki's index and the board, so the next agent knows what the
-// last one did without being told. Every change of the store is written
+// brief, the wiki's pages and the board, so the next agent knows what the
+// last one did without being told. The agents only read them: after each
+// session the host writes what it changed (ParseUpdate, WriteUpdate). Every change of the store is written
 // whole (a reader never sees half of it), under the project's lock, so
 // that several processes may share it.
 package project
@@ -83,6 +84,10 @@ type Project struct {
 	// Folder, when set, is the absolute path of the files the project
 	// works on (a repository, a shared folder).
 	Folder string `json:"folder,omitempty"`
+	// Made: Ringil made Folder for it, and what is in it was given for the
+	// project (its documents are read for its wiki); a person's own
+	// folder chosen is not (11/12).
+	Made bool `json:"made,omitempty"`
 	// Links are folders the project reads where they are (a shared
 	// folder, the photos), absolute; its agents never write in them.
 	Links []string `json:"links,omitempty"`
@@ -482,6 +487,34 @@ func (s *Store) ids() ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// seenFile keeps the commit of a project's folder its last run ended on.
+const seenFile = "seen.json"
+
+type seen struct {
+	Head string `json:"head"`
+}
+
+var validHead = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
+
+// Seen is the commit of its folder (a hash) the project's last run ended
+// on: what changed since is told to the next. "" when none is known.
+func (s *Store) Seen(id string) string {
+	var v seen
+	if s.read(id, seenFile, &v) != nil || !validHead.MatchString(v.Head) {
+		return ""
+	}
+	return v.Head
+}
+
+// SetSeen keeps head, a commit's hash, as the one the project's last run
+// ended on. It is not a change of the project: its order stays.
+func (s *Store) SetSeen(id, head string) error {
+	if !validHead.MatchString(head) {
+		return errors.New(ErrInput, "a commit's hash is 40 or 64 hexadecimal digits")
+	}
+	return s.locked(id, func() error { return s.write(id, seenFile, seen{Head: head}) })
 }
 
 // locked runs fn holding the project's lock.

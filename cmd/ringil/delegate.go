@@ -43,6 +43,7 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 	if err != nil {
 		return nil, err
 	}
+	c.workerAdds = map[string]bool{"general": true}
 	mine := c.agentWorkers(general, takenNames(parentTools))
 	crew, err := delegate.NewCrew(delegate.Team{
 		Config: agent.Config{
@@ -133,7 +134,7 @@ func (c *cli) prepareWorker(canAdd, restricted bool) func(context.Context, strin
 		}
 		return delegate.Setup{
 			Tools:   append([]agent.Tool{nb.Tool(), todo.Tool()}, c.workerArtifacts(canAdd, restricted)...),
-			Context: c.runContext(nb, !restricted),
+			Context: c.runContext(nb, !restricted, true), // its task is the agent's, not the owner's word
 			Done:    func() error { return os.RemoveAll(dir) },
 		}, nil
 	}

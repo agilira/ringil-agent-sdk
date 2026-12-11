@@ -61,7 +61,7 @@ func Tools(s Store, a Access) []agent.Tool {
 	if a.Files != nil {
 		// It changes no file, only the list of what the user finds: the
 		// file itself was written under the file tools' own approval.
-		out = append(out, agent.NewTool("add_artifact", "After making a file the user asked for (a document, a page, an image, a spreadsheet, an app) with your file tools, add it here: the user finds it among their artifacts and can open it, and you find it again later. Write it where the user wants it: the working folder, or the folder they named.", t.add, agent.Internal()))
+		out = append(out, agent.NewTool("add_artifact", "A file the user asked for made otherwise than by write_file or generate_image (by a command, a conversion: those two show theirs on their own), add it here: the user finds it among their artifacts and can open it, and you find it again later. Write it where the user wants it: the working folder, or the folder they named.", t.add, agent.Internal()))
 	}
 	return out
 }

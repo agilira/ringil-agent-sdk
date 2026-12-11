@@ -133,6 +133,7 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
     case "markdown":
     case "text":
     case "pdf":
+    case "email":
       return "document";
     case "code":
       return "code";

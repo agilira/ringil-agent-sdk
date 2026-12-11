@@ -687,8 +687,8 @@ func (c *cli) forbiddenTriggerPath(p string) bool {
 	if p == "" {
 		return false
 	}
-	return gatePath("a trigger's path", p) != nil || files.Excluded(filepath.Clean(p), ownStateExcluded) ||
-		files.Excluded(absReal(p), ownStateExcluded) || c.inOwnState(p)
+	return gatePath("a trigger's path", p) != nil || files.Excluded(filepath.Clean(p), files.DefaultExclude) ||
+		files.Excluded(absReal(p), files.DefaultExclude) || c.inOwnState(p)
 }
 
 // checkLookTool: the tool a trigger asks, if any, is there and only reads.
@@ -708,15 +708,24 @@ func (c *cli) checkLookTool(tool string) error {
 
 // inOwnState: path is in the agent's configuration directory.
 func (c *cli) inOwnState(path string) bool {
-	base, err := c.configDir()
-	if err != nil {
+	if _, err := c.configDir(); err != nil {
 		return true
 	}
-	state := absReal(filepath.Join(base, "ringil"))
 	path = absReal(path)
-	// Inside it, or above it: a directory above lists the state's names
-	// (audit 27/11, through a link too).
-	return dirs.Within(path, state) || dirs.Within(state, path)
+	// Inside one of its own folders, or above it: a directory above lists
+	// the state's names (audit 27/11, through a link too); the same folders
+	// the file tools never take (11/12: a memory folder elsewhere, the backups).
+	mem, _ := c.memoryRoot()
+	for _, own := range c.ownDirs() {
+		state := absReal(own)
+		// a memory folder chosen elsewhere (in Documents, say) leaves the
+		// folders above it to watch: what they list of it are notes' names
+		above := own != mem && dirs.Within(state, path)
+		if dirs.Within(path, state) || above {
+			return true
+		}
+	}
+	return false
 }
 
 // triggerDefaults fills what the agent left out of a trigger it makes.

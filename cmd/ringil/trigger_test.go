@@ -8,6 +8,7 @@ package main
 import (
 	"context"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -122,13 +123,58 @@ func TestATriggerRunMakesNoTriggerAndRunsNoAskedCommand(t *testing.T) {
 }
 
 func TestTheAgentsStateIsNotForTheFileTools(t *testing.T) {
-	for _, p := range []string{"/home/u/.config/ringil/triggers/triggers.json", "/home/u/.config/ringil/skills/a/SKILL.md", "/home/u/.config/ringil/ringil.yaml"} {
-		if !files.Excluded(p, ownStateExcluded) {
+	home := t.TempDir()
+	c := &cli{configDir: func() (string, error) { return filepath.Join(home, ".config"), nil },
+		dataDir: func() (string, error) { return filepath.Join(home, ".local", "share", "ringil"), nil }}
+	state := filepath.Join(home, ".config", "ringil")
+	work := filepath.Join(home, "Documents", "Ringil", "Projects", "Natale")
+	for _, d := range []string{filepath.Join(state, "projects"), work} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ws, err := files.New(files.Config{Dirs: []string{home}, Own: c.ownDirs(), Exclude: files.DefaultExclude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	// 10/12: "ringil/projects" as a name hid every folder called so, the
+	// app's own Documents/Ringil/Projects first: the state is its folder
+	if err := ws.CanSave(ctx, filepath.Join(work, "index.html")); err != nil {
+		t.Fatalf("a project's folder under Documents/Ringil/Projects refused: %v", err)
+	}
+	for _, p := range []string{"projects/project.json", "ringil.yaml"} {
+		if err := os.WriteFile(filepath.Join(state, p), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ws.ReadFile(ctx, filepath.Join(state, p), 10); err == nil {
 			t.Errorf("%s visible", p)
 		}
 	}
-	if files.Excluded("/home/u/.config/ringil/inbox/telegram-42/doc.txt", ownStateExcluded) {
-		t.Error("the inbox hidden")
+	if !c.usableFolder(work) {
+		t.Error("a project's folder under Documents/Ringil/Projects not usable")
+	}
+}
+
+// 11/12: the backups hold a whole copy of the state.
+func TestTheStatesBackupsAreNotForTheFileTools(t *testing.T) {
+	home := t.TempDir()
+	c := &cli{configDir: func() (string, error) { return filepath.Join(home, ".config"), nil },
+		dataDir: func() (string, error) { return filepath.Join(home, ".local", "share", "ringil"), nil }}
+	ctx := context.Background()
+	backup := filepath.Join(home, ".local", "share", "ringil", "backups", "before-import.tar.gz")
+	if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backup, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := files.New(files.Config{Dirs: []string{home}, Own: c.ownDirs(), Exclude: files.DefaultExclude})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.ReadFile(ctx, backup, 10); err == nil || !c.inOwnState(backup) {
+		t.Error("a backup of the state visible")
 	}
 }
 
@@ -172,5 +218,24 @@ func TestATriggerRunSeesNoOtherAutomation(t *testing.T) {
 		if n := tool.Spec().Name; n == "list_triggers" || n == "delete_trigger" {
 			t.Fatalf("%s offered in a trigger's run", n)
 		}
+	}
+}
+
+// 11/12: a memory folder chosen in Documents keeps its notes from the
+// triggers, not Documents itself.
+func TestATriggerWatchesAboveAMemoryElsewhere(t *testing.T) {
+	home := t.TempDir()
+	docs := filepath.Join(home, "Documents")
+	mem := filepath.Join(docs, "Memoria")
+	c := &cli{configDir: func() (string, error) { return filepath.Join(home, ".config"), nil }, settings: &settings{}}
+	c.settings.current.Store(&config{Memory: memoryStore{Dir: mem}})
+	if c.inOwnState(docs) {
+		t.Error("Documents refused for the memory in it")
+	}
+	if !c.inOwnState(filepath.Join(mem, "note.md")) {
+		t.Error("the memory's notes watched")
+	}
+	if !c.inOwnState(home) {
+		t.Error("a folder above the state watched")
 	}
 }

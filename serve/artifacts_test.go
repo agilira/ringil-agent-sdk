@@ -315,6 +315,67 @@ func TestArtifactSVGViewAndStrictOpenBody(t *testing.T) {
 	checkChunkedEmptyOpen(t, s, a.ID)
 }
 
+// An email shows (?view) as the page it reads as, in a sandbox that runs
+// nothing and loads nothing; without ?view it is its source, as text.
+func TestArtifactEmailView(t *testing.T) {
+	s := artifactAPI(t, true)
+	eml := "Subject: Natale\r\nContent-Type: text/html\r\n\r\n<p>Auguri</p><script>x()</script>"
+	id := addEmail(t, s, eml)
+	resp := s.raw("GET", "/v1/artifacts/"+id+"/content?view", "Authorization", "Bearer "+token)
+	page := body(resp)
+	if csp := resp.Header.Get("Content-Security-Policy"); resp.Header.Get("Content-Type") != "text/html; charset=utf-8" || csp != emailCSP {
+		t.Fatalf("ct=%q csp=%q", resp.Header.Get("Content-Type"), csp)
+	}
+	if strings.Contains(page, "Natale") || !strings.Contains(page, "<p>Auguri</p>") { // the head is the app's
+		t.Fatalf("%s", page)
+	}
+	resp = s.raw("GET", "/v1/artifacts/"+id+"/content", "Authorization", "Bearer "+token)
+	if source := body(resp); resp.Header.Get("Content-Type") != "text/plain; charset=utf-8" || source != eml {
+		t.Fatalf("source: %q %q", resp.Header.Get("Content-Type"), source)
+	}
+}
+
+// An email's head comes as JSON, its date in RFC 3339; its page is kept by
+// the app only under the version of the file it was made of.
+func TestArtifactEmailHeadAndKept(t *testing.T) {
+	s := artifactAPI(t, true)
+	id := addEmail(t, s, "Subject: =?utf-8?q?Bon_Natale?=\r\nFrom: a@x\r\nDate: Thu, 11 Dec 2026 10:00:00 +0100\r\n\r\nhi")
+	var head artifact.EmailHead
+	s.json("GET", "/v1/artifacts/"+id+"/content?headers", http.StatusOK, &head)
+	if head != (artifact.EmailHead{Subject: "Bon Natale", From: "a@x", Date: "2026-12-11T10:00:00+01:00"}) {
+		t.Fatalf("%+v", head)
+	}
+	a, _ := s.arts.Get(t.Context(), id)
+	for v, want := range map[string]string{artifact.VersionOf(a): "private, max-age=86400", "old": "no-store", "": "no-store"} {
+		resp := s.raw("GET", "/v1/artifacts/"+id+"/content?view&v="+v, "Authorization", "Bearer "+token)
+		if got := resp.Header.Get("Cache-Control"); got != want || resp.Header.Get("X-DNS-Prefetch-Control") != "off" {
+			t.Errorf("v=%q: %q", v, got)
+		}
+	}
+}
+
+// An email's sandbox runs no script and loads nothing but its own
+// pictures and fonts.
+func TestEmailCSPRunsNothing(t *testing.T) {
+	if !strings.HasPrefix(emailCSP, "sandbox;") || strings.Contains(emailCSP, "allow-") || strings.Contains(emailCSP, "script-src") || !strings.Contains(emailCSP, "default-src 'none'") {
+		t.Fatalf("an email may run or load: %q", emailCSP)
+	}
+}
+
+// addEmail is an email artifact of eml, in s's folder.
+func addEmail(t *testing.T, s *artifactServer, eml string) string {
+	t.Helper()
+	p := filepath.Join(s.dir, "news.eml")
+	if err := os.WriteFile(p, []byte(eml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a, err := s.arts.Add(t.Context(), artifact.Artifact{Path: p, Kind: artifact.Email, MediaType: "message/rfc822", Scope: "chat1", Size: int64(len(eml)), SHA256: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a.ID
+}
+
 func checkChunkedEmptyOpen(t *testing.T, s *artifactServer, id string) {
 	t.Helper()
 	req, err := http.NewRequest("POST", s.url+"/v1/artifacts/"+id+"/open", strings.NewReader(""))

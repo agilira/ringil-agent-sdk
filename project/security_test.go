@@ -34,7 +34,7 @@ func FuzzIDs(f *testing.F) {
 			t.Fatalf("made %q", p.ID)
 		}
 		_, _ = s.Get(id)
-		_, _ = s.Context(id)
+		_, _ = s.Context(id, true)
 		_, _ = s.Update(id, func(p *Project) error { p.Brief = title; return nil })
 		if !validID.MatchString(id) {
 			if err := s.Remove(id); err == nil {
@@ -89,7 +89,7 @@ func FuzzCards(f *testing.F) {
 		}
 		_, _ = ReadCard(folder, slug)
 		_, _ = SetStatus(folder, slug, Done)
-		_, _ = WriteSession(folder, slug, Session{Conversation: "c1", Who: title, Text: text, At: time.Now()})
+		_, _ = AppendSession(folder, slug, Session{Conversation: "c1", Who: title, Text: text, At: time.Now()})
 		if added, err := AddCard(folder, title, text, time.Now()); err == nil {
 			ok(t, validSlug.MatchString(added.Slug), "named %q", added.Slug)
 			back := get(ReadCard(folder, added.Slug))(t)
@@ -180,7 +180,7 @@ func FuzzDraft(f *testing.F) {
 		if err := os.Mkdir(dir, 0o755); err != nil {
 			t.Fatal(err)
 		}
-		written, err := WriteDraft(dir, "n", d, time.Now())
+		written, err := WriteDraft(dir, "n", d, false, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -207,7 +207,7 @@ func TestDraftLinkOut(t *testing.T) {
 	if err := os.Symlink(out, filepath.Join(dir, ".ringil")); err != nil {
 		t.Skip("no links here:", err)
 	}
-	_, err := WriteDraft(dir, "n", Draft{Pages: []DraftFile{{Name: "a", Text: "x"}}}, time.Now())
+	_, err := WriteDraft(dir, "n", Draft{Pages: []DraftFile{{Name: "a", Text: "x"}}}, false, time.Now())
 	wantCode(t, err, ErrStore, "a link out")
 	if entries, _ := os.ReadDir(out); len(entries) != 0 {
 		t.Fatal("written through the link")
@@ -219,4 +219,41 @@ func TestDraftLinkOut(t *testing.T) {
 func draftPlace(w string) bool {
 	in := w == AgentsFile || strings.HasPrefix(w, ".ringil/wiki/") || strings.HasPrefix(w, ".ringil/cards/")
 	return in && !strings.Contains(w, "..")
+}
+
+// No update answer writes outside the project's folder nor out of
+// .ringil's wiki and cards, and nothing panics.
+func FuzzUpdate(f *testing.F) {
+	for _, s := range []string{"=== wiki/a.md\n# A\n", "=== wiki/../../x.md\nx", "=== cards/a.md\nstatus: done\ntitle: ../../x\nx", "=== AGENTS.md\nx", "=== cards/con.md\nx", "=== wiki/index.md\n=== wiki/b.md\n# B"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, answer string) {
+		base := t.TempDir()
+		dir := filepath.Join(base, "folder")
+		if err := os.Mkdir(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		written, _, _ := WriteUpdate(dir, "n", false, ParseUpdate(answer), Session{Conversation: "c1", Who: "Ringil", At: time.Now()}, ReadKnown(dir, 1<<10, 1<<10))
+		for _, w := range written {
+			if !strings.HasPrefix(w, ".ringil/wiki/") && !strings.HasPrefix(w, ".ringil/cards/") || strings.Contains(w, "..") {
+				t.Fatalf("wrote %q", w)
+			}
+		}
+		if entries, _ := os.ReadDir(base); len(entries) != 1 {
+			t.Fatal("a file outside the folder")
+		}
+	})
+}
+
+// An update is not written through a .ringil that leads out of the
+// folder.
+func TestUpdateLinkOut(t *testing.T) {
+	for _, link := range []string{".ringil", ".ringil/wiki"} {
+		dir := linkedRingil(t, link)
+		_, _, err := WriteUpdate(dir, "n", false, ParseUpdate("=== wiki/a.md\n# A\n"), Session{Conversation: "c1", At: time.Now()}, Known{})
+		wantCode(t, err, ErrStore, link+" a link")
+		if entries, _ := os.ReadDir(filepath.Join(dir, "elsewhere", "wiki")); len(entries) != 0 {
+			t.Fatal("written through the link")
+		}
+	}
 }

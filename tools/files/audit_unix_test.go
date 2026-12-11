@@ -8,6 +8,8 @@
 package files
 
 import (
+	"context"
+	"os"
 	"path/filepath"
 	"syscall"
 	"testing"
@@ -35,5 +37,33 @@ func TestFifoDoesNotHang(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("a tool blocked on a FIFO")
+	}
+}
+
+// 11/12: an own folder made after the tools start, under a link, is
+// still theirs (the backups, made at the first import).
+func TestOwnFolderMadeLaterUnderALink(t *testing.T) {
+	home := t.TempDir()
+	real := filepath.Join(home, "real")
+	if err := os.MkdirAll(real, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(home, "data")
+	if err := os.Symlink(real, link); err != nil {
+		t.Fatal(err)
+	}
+	ws, err := New(Config{Dirs: []string{home}, Own: []string{filepath.Join(link, "backups")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(real, "backups", "state.tar.gz")
+	if err := os.MkdirAll(filepath.Dir(backup), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(backup, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ws.ReadFile(context.Background(), backup, 10); err == nil {
+		t.Error("an own folder made later read by its real path")
 	}
 }

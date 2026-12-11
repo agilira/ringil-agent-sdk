@@ -140,3 +140,32 @@ func FuzzKindOf(f *testing.F) {
 		}
 	})
 }
+
+// An email's page, whatever the email: valid UTF-8, within its bound
+// whatever the input's size, and none of the email's text as markup when
+// it has no HTML part; its head, valid UTF-8 on one line.
+func FuzzEmailPage(f *testing.F) {
+	f.Add(newsletter())
+	f.Add([]byte("Subject: =?x-unknown?q?a?=\n\n<script>alert(1)</script>"))
+	f.Add([]byte("Content-Type: multipart/related; boundary=b\n\n--b\nContent-Type: text/html\n\n<img src=cid:x>\n--b\nContent-Type: text/html\nContent-ID: <x>\n\n<script>\n--b--"))
+	f.Add([]byte("\xff\xfe: \x00\n\n"))
+	f.Fuzz(func(t *testing.T, raw []byte) {
+		const max = 1 << 16
+		got := string(EmailPage(raw, max))
+		if !utf8.ValidString(got) {
+			t.Fatalf("not UTF-8: %q", got)
+		}
+		if len(got) > max+4096 {
+			t.Fatalf("%d bytes from %d", len(got), len(raw))
+		}
+		if !strings.Contains(strings.ToLower(string(raw)), "text/html") && strings.Contains(got, "<script") {
+			t.Fatalf("markup from a text body: %q", got)
+		}
+		head := EmailHeaders(raw)
+		for _, v := range []string{head.Subject, head.From, head.To, head.Cc, head.Date, head.DateText} {
+			if !utf8.ValidString(v) || strings.ContainsAny(v, "\r\n") || len(v) > maxEmailHeader+3 {
+				t.Fatalf("head %q", v)
+			}
+		}
+	})
+}

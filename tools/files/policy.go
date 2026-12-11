@@ -6,11 +6,13 @@
 package files
 
 import (
-	"github.com/agilira/ringil-agent-sdk/dirs"
 	"path"
 	"path/filepath"
 	"strings"
 	"unicode"
+
+	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
 // DefaultExclude are patterns of paths the tools never show or read,
@@ -39,12 +41,19 @@ var DefaultExclude = []string{
 
 // Excluded reports whether the absolute path abs matches the exclusion
 // patterns (DefaultExclude when nil): the same test the file tools apply.
-func Excluded(abs string, patterns []string) bool {
+func Excluded(abs string, patterns []string) bool { return Excluder(patterns)(abs) }
+
+// Excluder is Excluded with patterns compiled once: for a walk that
+// tests many paths. Patterns that do not compile exclude everything.
+func Excluder(patterns []string) func(abs string) bool {
 	if patterns == nil {
 		patterns = DefaultExclude
 	}
 	pol, err := newPolicy(patterns)
-	return err != nil || pol.excluded(abs)
+	if err != nil {
+		return func(string) bool { return true }
+	}
+	return pol.excluded
 }
 
 // DefaultProtected are paths that hold people's own instructions and tool
@@ -148,17 +157,15 @@ func (p policy) inRoot(abs string) bool {
 	return false
 }
 
-// withRoots adds whole directories to p, by their real path where they
-// exist.
+// withRoots adds whole directories to p, by their real path: of the part
+// that exists when one is still to be made (a folder of backups, under a
+// link, audit 11/12).
 func (p policy) withRoots(roots []string) policy {
 	for _, r := range roots {
 		if r == "" || !filepath.IsAbs(r) {
 			continue
 		}
-		if real, err := filepath.EvalSymlinks(r); err == nil {
-			r = real
-		}
-		p.roots = append(p.roots, filepath.Clean(r))
+		p.roots = append(p.roots, filepath.Clean(pathsec.Real(r)))
 	}
 	return p
 }

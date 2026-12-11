@@ -21,6 +21,8 @@ export interface Profile {
 export interface Conversation {
   id: string;
   title?: string;
+  // titled: its title was written; until then its first words stand in
+  titled?: boolean;
   pinned?: boolean;
   project?: string;
   profile?: string;

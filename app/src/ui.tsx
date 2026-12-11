@@ -1055,6 +1055,18 @@ export function FadingTitle({ text }: { text: string }) {
   );
 }
 
+// TitlePending is a title still being written: a quiet bar of a
+// title's width on its line (the line keeps its height: nothing moves
+// when the title comes), its words for screen readers (text, short).
+export function TitlePending({ text }: { text: string }) {
+  return (
+    <span className="title-pending">
+      <span className="sr-only">{text}</span>
+      <span className="title-shimmer" aria-hidden="true" />
+    </span>
+  );
+}
+
 // FilledField is a secondary field (08/12): the quiet grey of the
 // buttons beside it, no frame, a little darker while written in
 // (.filled-input, a textarea's too); its ×, inside at its end, empties it

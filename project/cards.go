@@ -299,6 +299,11 @@ func cut(s string, n int) string {
 // today; its name from its title, one there taken making it -2, -3...
 // A line of body that would read as a session's heading is kept as text.
 func AddCard(folder, title, body string, now time.Time) (Card, error) {
+	return addCard(folder, title, body, slugOf(title), MaxCards+1, now)
+}
+
+// addCard is AddCard named slug, or with -2, -3... up to tries names.
+func addCard(folder, title, body, slug string, tries int, now time.Time) (Card, error) {
 	title = flat(title)
 	if title == "" || !text(title, maxCardTitle) || !cardText(body) {
 		return Card{}, errors.New(ErrInput, "a card has a title of 1-200 bytes and a text of at most 64 KiB")
@@ -318,7 +323,7 @@ func AddCard(folder, title, body string, now time.Time) (Card, error) {
 		md += "\n" + cardBody(t) + "\n"
 	}
 	c.Text = frontOf(c) + md
-	c.Slug, err = createCard(folder, slugOf(title), c.Text)
+	c.Slug, err = createCard(folder, slug, c.Text, tries)
 	return c, err
 }
 
@@ -447,15 +452,16 @@ func foldAccents(s string) string {
 }
 
 // createCard writes text as a new card of folder: named slug, or slug-2,
-// -3... the first no file has, made exclusively so a card written at the
-// same time (the wiki's) is never written over. It answers the name.
-func createCard(folder, slug, text string) (string, error) {
+// -3... the first no file has, of tries names, made exclusively so a card
+// written at the same time (the wiki's) is never written over. It answers
+// the name.
+func createCard(folder, slug, text string, tries int) (string, error) {
 	root, err := cardsRoot(folder)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = root.Close() }()
-	for i := 1; i <= MaxCards+1; i++ {
+	for i := 1; i <= tries; i++ {
 		try := slug
 		if i > 1 {
 			try = slug + "-" + strconv.Itoa(i)
@@ -557,15 +563,17 @@ func lineEnd(l string) string {
 	return "\n"
 }
 
-// WriteSession writes a session's section in the card slug of folder:
-// the one with its link, its body written whole again, else a new one at
-// the end, its heading the day, the agent and the link.
-func WriteSession(folder, slug string, s Session) (Card, error) {
+// AppendSession adds what a run of a session did to the card slug of
+// folder: an entry under its time at the end of the session's section
+// (the one with its link), else a new section at the end, its heading the
+// day, the agent and the link. What the section holds stays: each run
+// adds, none rewrites (11/12: a chat's second message erased its first's).
+func AppendSession(folder, slug string, s Session) (Card, error) {
 	if !validConversation.MatchString(s.Conversation) {
 		return Card{}, errors.New(ErrInput, "a session is named by its conversation")
 	}
 	if !cardText(s.Text) || strings.TrimSpace(s.Text) == "" {
-		return Card{}, errors.New(ErrInput, "a session's section is a text of 1 byte to 64 KiB")
+		return Card{}, errors.New(ErrInput, "a session's entry is a text of 1 byte to 64 KiB")
 	}
 	return changeCard(folder, slug, func(c Card) string {
 		next := withSession(c.Text, s)
@@ -576,10 +584,11 @@ func WriteSession(folder, slug string, s Session) (Card, error) {
 	})
 }
 
-// withSession is text with s's section in it: after the heading Ringil
-// wrote with its link, up to the next heading of a section (# to ###),
-// outside code. Its body's own headings are made ####, and a block of
-// code it leaves open is closed, so its section ends where it ends.
+// withSession is text with s's entry in it: at the end of the section
+// after the heading Ringil wrote with its link, up to the next heading of
+// a section (# to ###) outside code, under a #### of its time; else a new
+// section. Its body's own headings are made ####, and a block of code it
+// leaves open is closed, so its section ends where it ends.
 func withSession(text string, s Session) string {
 	lines := strings.Split(strings.TrimRight(strings.ReplaceAll(text, "\r\n", "\n"), "\n"), "\n")
 	body := sessionBody(s.Text)
@@ -587,8 +596,13 @@ func withSession(text string, s Session) string {
 	for i, l := range lines {
 		if m := sessionHeading.FindStringSubmatch(l); m != nil && out[i] && m[1] == s.Conversation {
 			end := sectionEnd(lines, out, i+1)
-			next := append(append(append([]string{}, lines[:i+1]...), body...), "")
-			return strings.TrimRight(strings.Join(append(next, lines[end:]...), "\n"), "\n") + "\n"
+			kept := strings.TrimRight(strings.Join(lines[:end], "\n"), "\n")
+			entry := "\n\n#### " + s.At.Format("2006-01-02 15:04") + "\n" + strings.Join(body, "\n") + "\n"
+			rest := strings.Join(lines[end:], "\n")
+			if rest != "" {
+				rest = "\n" + rest + "\n"
+			}
+			return kept + entry + rest
 		}
 	}
 	who := strings.NewReplacer("[", "", "]", "", "(", "", ")", "").Replace(flat(s.Who))

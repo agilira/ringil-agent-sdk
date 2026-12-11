@@ -141,9 +141,10 @@ func TestKindOf(t *testing.T) {
 		"a.md": Markdown, "A.HTML": HTML, "logo.svg": SVG, "flow.mmd": Mermaid,
 		"photo.png": Image, "brief.pdf": PDF, "scan.tiff": File, "main.go": Code, "notes.txt": Text,
 		"sheet.xlsx": File, "README": File, "reel.mp4": Video, "song.wav": Audio, "old.avi": File,
+		"news.EML": Email, "mail": Email,
 	} {
 		media := map[string]string{"photo.png": "image/png", "scan.tiff": "image/tiff", "reel.mp4": "video/mp4",
-			"song.wav": "audio/wav", "old.avi": "video/x-msvideo"}[name]
+			"song.wav": "audio/wav", "old.avi": "video/x-msvideo", "mail": "message/rfc822"}[name]
 		if got, _ := KindOf(name, media); got != want {
 			t.Errorf("%s: %s, want %s", name, got, want)
 		}
@@ -266,6 +267,14 @@ func TestOldVideoIsAVideo(t *testing.T) {
 	got, err := l.Get(context.Background(), a.ID)
 	if err != nil || got.Kind != Video {
 		t.Fatalf("%v %+v", err, got)
+	}
+	// an email kept as a file before 11/12 is one now
+	eml, err := l.Add(context.Background(), Artifact{Path: filepath.Join(dir, "news.eml"), Kind: File, MediaType: "message/rfc822", Scope: "c", SHA256: strings.Repeat("0", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := l.Get(context.Background(), eml.ID); got.Kind != Email {
+		t.Fatalf("%+v", got)
 	}
 	// a file kept as a file by choice stays one
 	md, err := l.Add(context.Background(), Artifact{Path: filepath.Join(dir, "notes.md"), Kind: File, MediaType: "text/markdown", Scope: "c", SHA256: strings.Repeat("0", 64)})

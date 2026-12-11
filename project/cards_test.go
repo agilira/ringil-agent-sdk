@@ -84,27 +84,27 @@ func TestSetStatus(t *testing.T) {
 	wantCode(t, err, ErrNotFound, "no such card")
 }
 
-// A session's section is added at the end under its heading, then
-// written whole again in place, the rest of the card as it was: the
-// person's words after it, another session's section.
-func TestWriteSession(t *testing.T) {
+// A session's section is added at the end under its heading; each run
+// after adds an entry of its time at the section's end: what was there,
+// the person's words in it, another session's section, all stay.
+func TestAppendSession(t *testing.T) {
 	dir := t.TempDir()
 	get(AddCard(dir, "Post", "10 post.", day))(t)
 	at := time.Date(2026, 12, 10, 10, 42, 0, 0, time.UTC)
-	get(WriteSession(dir, "post", Session{Conversation: "abc", Who: "Gemini [3.5]", Text: "Post 1-4.", At: at}))(t)
-	get(WriteSession(dir, "post", Session{Conversation: "def", Who: "", Text: "Immagini.", At: at.Add(time.Hour)}))(t)
+	get(AppendSession(dir, "post", Session{Conversation: "abc", Who: "Gemini [3.5]", Text: "Post 1-4.", At: at}))(t)
+	get(AppendSession(dir, "post", Session{Conversation: "def", Who: "", Text: "Immagini.", At: at.Add(time.Hour)}))(t)
 	path := filepath.Join(dir, ".ringil", "cards", "post.md")
 	b, _ := os.ReadFile(path)
 	if err := os.WriteFile(path, []byte(strings.Replace(string(b), "Post 1-4.\n", "Post 1-4.\nNota mia: tono più caldo.\n", 1)), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	c := get(WriteSession(dir, "post", Session{Conversation: "abc", Who: "Gemini", Text: "Post 1-6.\nProssimo: reel.", At: at.Add(2 * time.Hour)}))(t)
+	c := get(AppendSession(dir, "post", Session{Conversation: "abc", Who: "Gemini", Text: "Post 5-6.\nProssimo: reel.", At: at.Add(2 * time.Hour)}))(t)
 	want := "# Post\n\n10 post.\n\n" +
-		"### 2026-12-10 10:42 · [Gemini 3.5](ringil://session/abc)\nPost 1-6.\nProssimo: reel.\n\n" +
+		"### 2026-12-10 10:42 · [Gemini 3.5](ringil://session/abc)\nPost 1-4.\nNota mia: tono più caldo.\n\n#### 2026-12-10 12:42\nPost 5-6.\nProssimo: reel.\n\n" +
 		"### 2026-12-10 11:42 · [session](ringil://session/def)\nImmagini.\n"
 	ok(t, strings.HasSuffix(c.Text, want), "%q", c.Text)
 	for _, bad := range []Session{{Conversation: "", Text: "x"}, {Conversation: "a b", Text: "x"}, {Conversation: "abc", Text: "  "}} {
-		_, err := WriteSession(dir, "post", bad)
+		_, err := AppendSession(dir, "post", bad)
 		wantCode(t, err, ErrInput, bad.Conversation)
 	}
 }
@@ -153,19 +153,19 @@ func TestSessionText(t *testing.T) {
 	fake := "### 2026-12-10 09:00 · [x](ringil://session/b9)"
 	get(AddCard(dir, "Post", "Intro.\n"+fake+"\nnot b9's.", day))(t)
 	write := func(conv, text string) string {
-		return get(WriteSession(dir, "post", Session{Conversation: conv, Who: "Ringil", Text: text, At: at}))(t).Text
+		return get(AppendSession(dir, "post", Session{Conversation: conv, Who: "Ringil", Text: text, At: at}))(t).Text
 	}
 	write("a2", "did x\n### Next steps\n- y\n```sh\n# a comment\n```")
-	got := write("a2", "did x and z\n## Next steps\n- w\n```\nopen")
-	ok(t, !strings.Contains(got, "- y") && strings.Count(got, "Next steps") == 1 && strings.Contains(got, "#### Next steps\n- w\n```\nopen\n```\n"), "%q", got)
+	got := write("a2", "did z\n## Next steps\n- w\n```\nopen")
+	ok(t, strings.Contains(got, "#### Next steps\n- y") && strings.Count(got, "Next steps") == 2 && strings.Contains(got, "#### Next steps\n- w\n```\nopen\n```\n"), "%q", got)
 	write("a2", "again\n"+fake+"\nmine")
 	got = write("b9", "b9 did this")
 	ok(t, strings.Contains(got, "\\"+fake+"\nnot b9's.") && strings.Contains(got, "mine") && strings.HasSuffix(got, "(ringil://session/b9)\nb9 did this\n"), "%q", got)
-	ok(t, strings.Count(got, "](ringil://session/a2)") == 1, "%q", got)
+	ok(t, strings.Count(got, "](ringil://session/a2)") == 1 && strings.Count(got, "#### 2026-12-10 10:42") == 2, "%q", got)
 	// a block of code a card leaves open ends at the first section
 	get(AddCard(dir, "Open", "```\nsome code", day))(t)
 	for range 2 {
-		get(WriteSession(dir, "open", Session{Conversation: "c1", Text: "x", At: at}))(t)
+		get(AppendSession(dir, "open", Session{Conversation: "c1", Text: "x", At: at}))(t)
 	}
 	got = read(t, dir, ".ringil/cards/open.md")
 	ok(t, strings.Count(got, "(ringil://session/c1)") == 1 && strings.Contains(got, "some code\n```\n"), "%q", got)
@@ -173,11 +173,11 @@ func TestSessionText(t *testing.T) {
 	// after an info-string line; inline code opens no fence
 	heading := "### 2026-12-10 10:42 · [Ringil](ringil://session/c1)"
 	writeIn(t, dir, ".ringil/cards/copy.md", "# Copy\n\n```md\n```go\n"+heading+"\nkept\n```\n\n```inline``` text\n"+heading+"\nold\n")
-	got = get(WriteSession(dir, "copy", Session{Conversation: "c1", Text: "new", At: at}))(t).Text
-	ok(t, strings.HasSuffix(got, "```md\n```go\n"+heading+"\nkept\n```\n\n```inline``` text\n"+heading+"\nnew\n"), "%q", got)
+	got = get(AppendSession(dir, "copy", Session{Conversation: "c1", Text: "new", At: at}))(t).Text
+	ok(t, strings.HasSuffix(got, "```md\n```go\n"+heading+"\nkept\n```\n\n```inline``` text\n"+heading+"\nold\n\n#### 2026-12-10 10:42\nnew\n"), "%q", got)
 	// a card of Windows' lines keeps them
 	writeIn(t, dir, ".ringil/cards/crlf.md", "---\r\ntitle: C\r\n---\r\nBody.\r\n")
-	get(WriteSession(dir, "crlf", Session{Conversation: "c1", Text: "x", At: at}))(t)
+	get(AppendSession(dir, "crlf", Session{Conversation: "c1", Text: "x", At: at}))(t)
 	got = read(t, dir, ".ringil/cards/crlf.md")
 	ok(t, strings.Count(got, "\n") == strings.Count(got, "\r\n"), "%q", got)
 }
@@ -193,6 +193,6 @@ func TestBigCard(t *testing.T) {
 	ok(t, c.Big && len(c.Text) <= maxCardFile && strings.HasPrefix(c.Text, "---") && utf8.ValidString(c.Text), "%d", len(c.Text))
 	_, err := SetStatus(dir, "big", Done)
 	wantCode(t, err, ErrInput, "a big card changed")
-	_, err = WriteSession(dir, "big", Session{Conversation: "a", Text: "x", At: day})
+	_, err = AppendSession(dir, "big", Session{Conversation: "a", Text: "x", At: day})
 	wantCode(t, err, ErrInput, "a big card changed")
 }

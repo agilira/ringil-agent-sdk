@@ -1,5 +1,6 @@
 import type { Media } from "./MediaMenus";
 import { createOf } from "./create";
+import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
 import {
   NoticeLine,
@@ -31,6 +32,7 @@ import type {
   Conversation,
   Message,
   Profile,
+  Project,
   Provider,
   Run,
   RunEvent,
@@ -48,8 +50,17 @@ import {
   ArrowDownIcon,
   StopIcon,
   CodeIcon,
+  ProjectIcon,
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
+import {
+  keepModel,
+  keptModel,
+  keepThinking,
+  keptThinking,
+  keptOnceSaved,
+  preferredModel,
+} from "./keptmodel";
 import { notify } from "./notify";
 import { Markdown, Notice } from "./ui";
 import {
@@ -77,7 +88,6 @@ import {
   ArtifactCard,
   ArtifactPanel,
   ImageViewer,
-  ImagesComing,
   MadeImages,
   imageFile,
 } from "./Artifacts";
@@ -128,9 +138,6 @@ type Activity =
 // stays in the bell; "" (clearing) has nothing left to clear.
 const setError = (text: string) => notify("error", text);
 
-// adding are the tools whose answer names the artifacts they added.
-const adding = new Set(["add_artifact", "generate_image"]);
-
 // imageAsked is the shape and the count of the images a generate_image
 // call asks for (its input, whole or still coming as text).
 function imageAsked(input: unknown): { aspect?: string; count: number } {
@@ -162,6 +169,8 @@ const lastSaid: {
 export function Chat({
   conversation,
   project,
+  projects = [],
+  onProjectOff,
   profiles,
   nativeUpload = false,
   onCreated,
@@ -179,6 +188,10 @@ export function Chat({
 }: {
   conversation: string;
   project?: string;
+  // projects: App's list, for a new chat's project to show itself
+  projects?: Project[];
+  // onProjectOff takes a new chat out of its project
+  onProjectOff?: () => void;
   profiles: Profile[];
   nativeUpload?: boolean;
   onCreated: (id: string, message: Message, run: Run) => void;
@@ -346,19 +359,12 @@ export function Chat({
     setArts(list);
     return true;
   }
-  // artifactsOf are the artifacts a call added: add_artifact's, or the
-  // images generate_image made; those whose path its answer names, in
-  // brackets (a call that failed added none).
+  // artifactsOf are the artifacts a call added (addedBy)
   function artifactsOf(
     c: Call,
     answer?: { content: string; is_error?: boolean },
   ) {
-    if (!adding.has(c.name) || !answer || answer.is_error) return [];
-    // in the order the answer names them: the first made first
-    const at = (a: Artifact) => answer.content.indexOf(`(${a.path})`);
-    return arts.artifacts
-      .filter((a) => at(a) >= 0)
-      .sort((a, b) => at(a) - at(b));
+    return addedBy(c.name, answer, arts.artifacts);
   }
   // viewing is the image on the whole screen
   const [viewing, setViewing] = useState("");
@@ -682,6 +688,9 @@ export function Chat({
   // The model: the one chosen for this chat, kept with it, else the
   // list's first (a new chat starts there). The list is the agent's own
   // models when it has them, else the text models of the Providers page.
+  // A new chat starts from the model last chosen (keptModel), for its
+  // agent and while its default holds; one no longer offered is the
+  // list's first (answering).
   const [model, setModel] = useState(() =>
     conversation && modelOf !== undefined && !initialRun ? modelOf : "",
   );
@@ -710,18 +719,29 @@ export function Chat({
     if (conversation && thinkingOf !== undefined && !initialRun)
       setThinking(thinkingOf);
   }, [conversation, thinkingOf]);
+  // the agent's own level; a new chat starts from the level last chosen
+  // for its agent (keptThinking), as from its model
+  const agentThinking =
+    profiles.find((p) => p.name === profile)?.thinking ?? "";
+  const thinkingNow = preferredModel(conversation, thinking, () =>
+    keptThinking(profile, agentThinking),
+  );
   function chooseThinking(next: string) {
     const before = thinking;
+    const agent = profile;
+    const from = agentThinking;
     setThinking(next);
-    if (conversation)
-      api(`/v1/conversations/${enc(conversation)}`, "PATCH", {
-        thinking: next,
-      })
-        .then(onRefresh)
-        .catch((e) => {
-          setThinking(before);
-          setError(message(e));
-        });
+    const saved = conversation
+      ? api(`/v1/conversations/${enc(conversation)}`, "PATCH", {
+          thinking: next,
+        })
+      : undefined;
+    keptOnceSaved(saved, () => keepThinking(next, agent, from))
+      .then(() => conversation && onRefresh())
+      .catch((e) => {
+        setThinking(before);
+        setError(message(e));
+      });
   }
   const own = profiles.find((p) => p.name === profile)?.models;
   const models = (own?.length ? own : autoModels)
@@ -730,10 +750,16 @@ export function Chat({
   // answering: the model that answers, as the server takes it. One not in
   // the agent's list (another agent chosen, the model taken off the
   // list) is the list's first there: so it is here.
-  const answering = models.includes(model) ? model : "";
   // the model shown: the agent's own start (agent's model), else the
   // list's first
   const start = profiles.find((p) => p.name === profile)?.model ?? "";
+  // its default: the agent's own, else the list's first (Settings'):
+  // a pick is kept while it holds (audit 11/12)
+  const byDefault = start || models[0] || "";
+  const preferred = preferredModel(conversation, model, () =>
+    keptModel(profile, byDefault),
+  );
+  const answering = models.includes(preferred) ? preferred : "";
   const chatModel =
     answering || (models.includes(start) ? start : models[0]) || "";
   // chooseAgent moves the chat to an agent, and to the model it starts
@@ -741,23 +767,29 @@ export function Chat({
   // (04/12); one without keeps the model chosen, where it has it. Both go
   // with the next message, as the agent does: nothing is saved for a
   // choice not sent (audit 04/12).
+  // (One without its own keeps the model shown, the kept one too.)
   function chooseAgent(next: string) {
     setProfile(next);
     const own = profiles.find((p) => p.name === next)?.model;
     if (own) setModel(own);
+    else if (!model && preferred) setModel(preferred);
   }
   function chooseModel(next: string) {
     const before = model;
+    const agent = profile;
+    const from = byDefault;
     setModel(next);
-    // a conversation going on keeps it from its next run; a new one
-    // with its first message
-    if (conversation)
-      api(`/v1/conversations/${enc(conversation)}`, "PATCH", { model: next })
-        .then(onRefresh)
-        .catch((e) => {
-          setModel(before);
-          setError(message(e));
-        });
+    // a conversation going on keeps it from its next run, and the next
+    // new chat starts from it once kept; a new one with its first message
+    const saved = conversation
+      ? api(`/v1/conversations/${enc(conversation)}`, "PATCH", { model: next })
+      : undefined;
+    keptOnceSaved(saved, () => keepModel(next, agent, from))
+      .then(() => conversation && onRefresh())
+      .catch((e) => {
+        setModel(before);
+        setError(message(e));
+      });
   }
   // The chat follows its end while the person is there: whatever grows
   // it (a piece of the answer, a step, a card), it stays at the bottom;
@@ -857,7 +889,7 @@ export function Chat({
         // it (a conversation going on changes it with PATCH)
         ...(answering ? { model: answering } : {}),
         // the level chosen, as the model
-        ...(thinking ? { thinking } : {}),
+        ...(thinkingNow ? { thinking: thinkingNow } : {}),
         // the generations' models, as the model; what this message asks
         // to make, its own
         ...(Object.keys(media).length ? { media } : {}),
@@ -929,6 +961,8 @@ export function Chat({
       setText("");
       setActivity([]);
       if (!conversation) {
+        // the model it was made with stays its own (kept no longer read)
+        if (answering) setModel(answering);
         onCreated(id, userMessage, r);
       } else attach(r);
       onRefresh();
@@ -952,7 +986,7 @@ export function Chat({
         // the message the page shows: one changed since is not sent
         again: user.index,
         ...(answering ? { model: answering } : {}),
-        ...(thinking ? { thinking } : {}),
+        ...(thinkingNow ? { thinking: thinkingNow } : {}),
         ...(Object.keys(media).length ? { media } : {}),
       });
       // shown at once as it was, its images read from the first one
@@ -1072,6 +1106,11 @@ export function Chat({
     !activity.length &&
     !text &&
     !approvals.length;
+  // inProject: the project a new chat will work in (started from its
+  // page), shown in the box as a chip; a chat going on keeps its own.
+  const inProject = conversation
+    ? undefined
+    : projects.find((p) => p.id === project);
   // The composer's controls, placed by the home and the chat (reference 01
   // and 18). Icons, no words: the names are for screen readers.
   const plusButton = (
@@ -1365,21 +1404,16 @@ export function Chat({
                     {!turn.answer && costLine && (
                       <div className="turn-actions">{costLine}</div>
                     )}
-                    {made.some((a) => a.kind === "image") && (
+                    {(made.some((a) => a.kind === "image") ||
+                      coming.length > 0) && (
                       <MadeImages
                         images={made.filter((a) => a.kind === "image")}
+                        coming={coming}
                         open={arts.open}
                         onView={setViewing}
                         onReference={reference}
                       />
                     )}
-                    {coming.map((c) => (
-                      <ImagesComing
-                        key={c.id}
-                        aspect={c.aspect}
-                        count={c.count}
-                      />
-                    ))}
                     {made
                       .filter((a) => a.kind !== "image")
                       .map((a) => (
@@ -1538,8 +1572,33 @@ export function Chat({
                 </button>
               </div>
             )}
-            {(files.length > 0 || cites.length > 0 || !!work) && (
+            {(files.length > 0 ||
+              cites.length > 0 ||
+              !!work ||
+              !!inProject) && (
               <div className="attachments">
+                {inProject && (
+                  <span className="chip">
+                    <ProjectIcon
+                      name={inProject.icon}
+                      color={inProject.color}
+                      size={14}
+                    />
+                    <span className="chip-name">{inProject.name}</span>
+                    {onProjectOff && (
+                      <button
+                        type="button"
+                        aria-label={`${t("remove")} ${inProject.name}`}
+                        onClick={() => {
+                          onProjectOff();
+                          input.current?.focus();
+                        }}
+                      >
+                        <XIcon size={14} />
+                      </button>
+                    )}
+                  </span>
+                )}
                 {createOf(work) && (
                   <span className="chip create-chip">
                     {createOf(work)!.icon(14)}
@@ -1632,10 +1691,8 @@ export function Chat({
                 models={models}
                 providers={providerList}
                 value={chatModel}
-                thinking={thinking}
-                agentThinking={
-                  profiles.find((p) => p.name === profile)?.thinking ?? ""
-                }
+                thinking={thinkingNow}
+                agentThinking={agentThinking}
                 onChange={chooseModel}
                 onThinking={chooseThinking}
               />

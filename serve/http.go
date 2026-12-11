@@ -62,7 +62,7 @@ var writeTimeout = 30 * time.Second
 //	DELETE /v1/conversations/{id}                delete it
 //	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest first, each with its conversation and state (present, changed, missing); open: this server opens them (else the app downloads)
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
-//	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
+//	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open)
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename it; the file keeps its name
 //	DELETE /v1/artifacts/{id}                    take it off the list, its file away with it (with Config.Delete; ?forever=true with Config.Erase)

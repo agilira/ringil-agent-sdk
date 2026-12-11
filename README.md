@@ -317,7 +317,7 @@ strumenti dei file, con le loro approvazioni. `artifact` ne tiene l'ancora: perc
 conversazione in cui è nato, dimensione e SHA-256 al momento in cui è stato aggiunto. Niente
 copie e niente versioni: il file è dell'utente; uno spostato o cancellato risulta mancante,
 uno cambiato risulta cambiato. Il tipo (`markdown`, `html`, `svg`, `mermaid`, `image`, `pdf`,
-`code` con il linguaggio, `text`, `file`) viene dal nome e dice come un'app lo mostra.
+`code` con il linguaggio, `text`, `email` per un .eml, `file`) viene dal nome e dice come un'app lo mostra.
 
 ```go
 store, _ := artifact.NewLocal(dir)

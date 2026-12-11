@@ -27,7 +27,7 @@ func (c *cli) mountProjects(srv *serve.Server) {
 		"PATCH /v1/projects/{id}":               c.patchProject,
 		"DELETE /v1/projects/{id}":              c.deleteProject,
 		"GET /v1/projects/{id}/removal":         c.projectRemoval,
-		"POST /v1/projects/{id}/wiki":           c.retryWiki,
+		"POST /v1/projects/{id}/wiki":           c.startWiki,
 	}
 	for pattern, h := range routes {
 		srv.Mount(pattern, h)
@@ -109,8 +109,8 @@ func (in projectIn) apply(p *project.Project) {
 	if in.Brief != nil {
 		p.Brief = *in.Brief
 	}
-	if in.Folder != nil {
-		p.Folder = *in.Folder
+	if in.Folder != nil && *in.Folder != p.Folder {
+		p.Folder, p.Made = *in.Folder, false // another folder: the person's
 	}
 	in.applyFolders(p)
 	if in.Icon != nil {
@@ -163,7 +163,8 @@ func (c *cli) storeProject(w http.ResponseWriter, p project.Project, git func(fo
 		if git(created.Folder) {
 			gitInit(created.Folder)
 		}
-		c.seedWiki(created)
+		// the wiki waits for POST /wiki: the context the app copies in
+		// after this is what it is written from (10/12)
 		writeJSON(w, http.StatusCreated, created)
 	})
 	return kept
@@ -190,7 +191,7 @@ func (c *cli) makeProjectFolder(p *project.Project) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	p.Folder = dir
+	p.Folder, p.Made = dir, true
 	return dir, nil
 }
 
@@ -213,6 +214,9 @@ func (c *cli) getProject(w http.ResponseWriter, r *http.Request) {
 		// a folder not there (renamed, a drive away) shows no cards: the
 		// page still opens, to give the project its folder again
 		cards, _ := project.Cards(p.Folder)
+		if p.Folder != "" && isDir(p.Folder) {
+			rescan(scanKey(p.Folder), s.Seen(id)) // the page opened: a run comes, git is read meanwhile
+		}
 		writeJSON(w, http.StatusOK, ProjectOut{Project: p, Cards: append([]project.Card{}, cards...), Wiki: c.wikiState(p)})
 	})
 }
@@ -227,10 +231,14 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.withProjects(w, func(s *project.Store) {
-		p, err := s.Update(r.PathValue("id"), func(p *project.Project) error { in.apply(p); return nil })
+		var was string
+		p, err := s.Update(r.PathValue("id"), func(p *project.Project) error { was = p.Folder; in.apply(p); return nil })
 		if err != nil {
 			projectFail(w, err)
 			return
+		}
+		if was != p.Folder && was != "" {
+			forgetScans(was) // what changed there is no more this project's
 		}
 		writeJSON(w, http.StatusOK, p)
 	})
@@ -265,6 +273,9 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.wikis.forget(id)
+		if p.Folder != "" {
+			forgetScans(p.Folder)
+		}
 		w.WriteHeader(http.StatusNoContent)
 	})
 }

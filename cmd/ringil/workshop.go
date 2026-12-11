@@ -250,7 +250,7 @@ func (w *workshop) commitOne(ctx context.Context, name string) error {
 	if !ours {
 		return nil // not a repository Ringil made, or one in the middle of something
 	}
-	if _, err := gitrepo.Commit(ctx, dir, ringilSignature, commitMessage); err != nil {
+	if _, err := gitrepo.Commit(ctx, dir, ringilSignature, nil, commitMessage); err != nil {
 		return errors.New(name + ": " + err.Error())
 	}
 	return nil

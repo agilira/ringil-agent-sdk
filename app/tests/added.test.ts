@@ -1,0 +1,37 @@
+import { describe, it, expect } from "vitest";
+import { addedBy } from "../src/added";
+import type { Artifact } from "../src/types";
+
+const art = (path: string) => ({ id: path, title: path, path }) as Artifact;
+const all = [art("/w/a.html"), art("/w/b.txt"), art("/w/c.png")];
+
+describe("artifacts a call added", () => {
+  it("are those a bash command made, as its answer names them", () => {
+    const answer = {
+      content:
+        "done\nShown to the user (/w/b.txt).\nShown to the user (/w/a.html).",
+    };
+    expect(addedBy("bash", answer, all).map((a) => a.path)).toEqual([
+      "/w/b.txt",
+      "/w/a.html",
+    ]);
+  });
+  it("are never what a command prints in brackets", () => {
+    const answer = {
+      content:
+        "# Post\n![logo](/w/c.png)\nsee (/w/a.html)\nShown to the user (/w/b.txt).",
+    };
+    expect(addedBy("bash", answer, all).map((a) => a.path)).toEqual([
+      "/w/b.txt",
+    ]);
+    expect(
+      addedBy("add_artifact", { content: 'Added "c" (/w/c.png)' }, all),
+    ).toHaveLength(1);
+  });
+  it("are none for a failed call or a tool that adds none", () => {
+    const answer = { content: "Shown to the user (/w/a.html)." };
+    expect(addedBy("bash", { ...answer, is_error: true }, all)).toEqual([]);
+    expect(addedBy("read_file", answer, all)).toEqual([]);
+    expect(addedBy("write_file", answer, all)).toHaveLength(1);
+  });
+});

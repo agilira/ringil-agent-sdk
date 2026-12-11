@@ -6,6 +6,7 @@ describe("categoryOf", () => {
     ["markdown", "/w/notes.md", "document"],
     ["text", "/w/a.txt", "document"],
     ["pdf", "/w/a.pdf", "document"],
+    ["email", "/w/news.eml", "document"],
     ["file", "/w/report.docx", "document"],
     ["html", "/w/404.html", "web"],
     ["code", "/w/main.go", "code"],

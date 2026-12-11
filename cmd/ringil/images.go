@@ -142,6 +142,9 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn) (str
 	if folder != "" {
 		c.shop.mark(folder)
 	}
+	for _, p := range saved {
+		c.projectWork.mark(p)
+	}
 	// the images saved were paid and are shown: an answer, not an error
 	out := madeLine(model, made, saved, c.keepMade(ctx, saved))
 	if err != nil {
@@ -257,12 +260,13 @@ func (c *cli) countImages(ctx context.Context, by imageModel, made *agent.ImageR
 	}
 }
 
-// saveImages saves every image as a new file at path (its extension the
-// image's own), up to the first that cannot be: the paths saved.
+// saveImages saves every image as a new file at path, in the kind it
+// names (asAsked), up to the first that cannot be: the paths saved.
 func (c *cli) saveImages(ctx context.Context, path string, images []agent.Part) ([]string, error) {
 	var saved []string
 	for _, img := range images {
-		real, err := c.ws.SaveNew(ctx, withExt(path, img.MIME), img.Data)
+		at, data := asAsked(path, img)
+		real, err := c.ws.SaveNew(ctx, at, data)
 		if err != nil {
 			return saved, err
 		}

@@ -69,7 +69,10 @@ type SessionInfo struct {
 	// Title, Pinned, Profile, Project, Mode, Model, Thinking and Media
 	// are the session's Labels, set by the host (LabelStore): zero when
 	// none were.
-	Title    string
+	Title string
+	// Titled: the title was written (Labels.Titled), not the first
+	// message's words standing in.
+	Titled   bool
 	Pinned   bool
 	Profile  string
 	Project  string

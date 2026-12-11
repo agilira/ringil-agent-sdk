@@ -27,7 +27,7 @@ func read(t *testing.T, dir, rel string) string {
 }
 
 // An answer's files are read by their "=== path" lines: text before the
-// first, paths of another kind, bad slugs, Windows' device names, a file
+// first, AGENTS.md (Ringil's), paths of another kind, bad slugs, Windows' device names, a file
 // twice and empty files are left out; the folder's spelling (.ringil/)
 // and names in capitals or with _ are taken.
 func TestParseDraft(t *testing.T) {
@@ -49,9 +49,6 @@ func TestParseDraft(t *testing.T) {
 	d, err := ParseDraft(answer)
 	if err != nil {
 		t.Fatal(err)
-	}
-	if d.Agents != "# Bakery\nWarm tone.\n" {
-		t.Fatalf("agents %q", d.Agents)
 	}
 	if names(d.Pages) != "stato,tono,upper,note-tono" || d.Pages[0].Text != "# Stato\nAppena partito.\n" {
 		t.Fatalf("pages %+v", d.Pages)
@@ -76,31 +73,32 @@ func TestParseDraftBounds(t *testing.T) {
 	for i := range 20 {
 		fmt.Fprintf(&b, "=== wiki/p%c.md\n# P\n=== cards/c%c.md\n# C\n", 'a'+i, 'a'+i)
 	}
-	fmt.Fprintf(&b, "=== AGENTS.md\n%s\n", strings.Repeat("x", maxDraftFile+1))
 	d, err := ParseDraft(b.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Pages) != maxDraftPages+2 || len(d.Cards) != maxDraftCards || d.Agents != "" {
-		t.Fatalf("pages %d cards %d agents %d", len(d.Pages), len(d.Cards), len(d.Agents))
+	if len(d.Pages) != maxDraftPages+2 || len(d.Cards) != maxDraftCards {
+		t.Fatalf("pages %d cards %d", len(d.Pages), len(d.Cards))
 	}
 }
 
-// A draft is written in the folder: AGENTS.md, the cards with their
-// title, status and day in front, the pages, a log and, last, an index of
-// their titles when the model wrote none.
+// A draft is written in the folder Ringil made: AGENTS.md, Ringil's map
+// of the folder with no fact nor what the file tools hide, its sum kept, the cards with their title, status and day in front, the
+// pages, a log and, last, an index of their titles when the model wrote
+// none.
 func TestWriteDraft(t *testing.T) {
 	dir := t.TempDir()
+	writeFiles(t, dir, "menu.pdf", "foto/logo.png", ".hidden", "id_rsa", "server.pem", "CLAUDE.md", "ringil.yaml") // the last five never in the map
 	d := Draft{
-		Agents: "# Bakery\n",
-		Pages:  []DraftFile{{Name: "stato", Text: "# Stato attuale\nNuovo.\n"}, {Name: "tono", Text: "Niente titolo.\n"}},
-		Cards:  []DraftFile{{Name: "post", Text: "# Post \"Natale\"\n10 post.\n"}, {Name: "menu", Text: "Il menu.\n"}},
+		Pages: []DraftFile{{Name: "stato", Text: "# Stato attuale\nNuovo.\n"}, {Name: "tono", Text: "Niente titolo.\n"}},
+		Cards: []DraftFile{{Name: "post", Text: "# Post \"Natale\"\n10 post.\n"}, {Name: "menu", Text: "Il menu.\n"}},
 	}
-	written, err := WriteDraft(dir, "Forno\nRossi", d, day)
+	written, err := WriteDraft(dir, "Forno\nRossi", d, true, day)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "AGENTS.md,.ringil/cards/post.md,.ringil/cards/menu.md,.ringil/wiki/stato.md,.ringil/wiki/tono.md,.ringil/wiki/log.md,.ringil/wiki/index.md"
+	wantText(t, dir, "AGENTS.md", "# Forno Rossi\n\n- foto/\n- menu.pdf\n")
+	want := "AGENTS.md,.ringil/agents.sha,.ringil/cards/post.md,.ringil/cards/menu.md,.ringil/wiki/stato.md,.ringil/wiki/tono.md,.ringil/wiki/log.md,.ringil/wiki/index.md"
 	if strings.Join(written, ",") != want {
 		t.Fatalf("written %v", written)
 	}
@@ -125,14 +123,11 @@ func TestWriteDraft(t *testing.T) {
 func TestWriteDraftOwnIndex(t *testing.T) {
 	dir := t.TempDir()
 	d := Draft{Pages: []DraftFile{{Name: "index", Text: "# Mappa\n"}, {Name: "log", Text: "# Diario\n"}}}
-	if _, err := WriteDraft(dir, "x", d, day); err != nil {
+	if _, err := WriteDraft(dir, "x", d, false, day); err != nil {
 		t.Fatal(err)
 	}
 	if read(t, dir, ".ringil/wiki/index.md") != "# Mappa\n" || read(t, dir, ".ringil/wiki/log.md") != "# Diario\n" {
 		t.Fatal("the model's index or log was replaced")
-	}
-	if _, err := os.Stat(filepath.Join(dir, "AGENTS.md")); err == nil {
-		t.Fatal("an AGENTS.md written with none in the draft")
 	}
 }
 
@@ -143,8 +138,8 @@ func TestWriteDraftKeepsFiles(t *testing.T) {
 	for rel, text := range map[string]string{"agents.md": "mine", ".ringil/wiki/stato.md": "my page", ".ringil/cards/post.md": "my card"} {
 		writeIn(t, dir, rel, text)
 	}
-	d := Draft{Agents: "new", Pages: []DraftFile{{Name: "stato", Text: "new"}}, Cards: []DraftFile{{Name: "post", Text: "new"}}}
-	written, err := WriteDraft(dir, "x", d, day)
+	d := Draft{Pages: []DraftFile{{Name: "stato", Text: "new"}}, Cards: []DraftFile{{Name: "post", Text: "new"}}}
+	written, err := WriteDraft(dir, "x", d, false, day)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +157,7 @@ func TestWriteDraftKeepsFiles(t *testing.T) {
 // A folder that is not there is said, nothing made.
 func TestWriteDraftNoFolder(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "gone")
-	_, err := WriteDraft(dir, "x", Draft{Agents: "a"}, day)
+	_, err := WriteDraft(dir, "x", Draft{}, false, day)
 	wantCode(t, err, ErrStore, "no folder")
 	if _, err := os.Stat(dir); err == nil {
 		t.Fatal("the folder was made")
@@ -187,7 +182,7 @@ func TestWriteDraftCutShort(t *testing.T) {
 	dir := t.TempDir()
 	writeIn(t, dir, ".ringil/cards", "") // a file where the cards' folder goes
 	d := Draft{Pages: []DraftFile{{Name: "stato", Text: "# Stato\n"}}, Cards: []DraftFile{{Name: "post", Text: "# Post\n"}}}
-	_, err := WriteDraft(dir, "x", d, day)
+	_, err := WriteDraft(dir, "x", d, false, day)
 	wantCode(t, err, ErrStore, "the cards' folder is a file")
 	if HasWiki(dir) {
 		t.Fatal("an index after an error")
@@ -201,4 +196,20 @@ func names(files []DraftFile) string {
 		out[i] = f.Name
 	}
 	return strings.Join(out, ",")
+}
+
+// wantText: rel in dir holds want.
+func wantText(t *testing.T, dir, rel, want string) {
+	t.Helper()
+	if got := read(t, dir, rel); got != want {
+		t.Fatalf("%s %q", rel, got)
+	}
+}
+
+// writeFiles writes each of rels in dir.
+func writeFiles(t *testing.T, dir string, rels ...string) {
+	t.Helper()
+	for _, rel := range rels {
+		writeIn(t, dir, rel, "x")
+	}
 }

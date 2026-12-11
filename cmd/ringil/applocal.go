@@ -122,7 +122,7 @@ func localInfo(from string) (fs.FileInfo, error) {
 	switch {
 	case err != nil || !(info.IsDir() || info.Mode().IsRegular()):
 		return nil, errors.New(project.ErrInput, what+" is not a file or a folder there: "+from)
-	case files.Excluded(absReal(from), ownStateExcluded):
+	case files.Excluded(absReal(from), files.DefaultExclude):
 		return nil, errors.New(project.ErrInput, what+" holds credentials or keys, which no agent reads: "+from)
 	case !info.IsDir() && info.Size() > maxUpload:
 		return nil, errors.New(project.ErrInput, "a file sent is at most 4 GiB: "+from)
@@ -195,9 +195,9 @@ func (l *localList) add(dir, p string, d fs.DirEntry) error {
 	rel, _ := filepath.Rel(dir, p)
 	rel = filepath.ToSlash(rel)
 	switch {
-	case files.Excluded(p, ownStateExcluded) && d.IsDir():
+	case files.Excluded(p, files.DefaultExclude) && d.IsDir():
 		return filepath.SkipDir
-	case files.Excluded(p, ownStateExcluded):
+	case files.Excluded(p, files.DefaultExclude):
 		return nil
 	case strings.Count(rel, "/") >= maxLocalDepth-1:
 		return errors.New(project.ErrInput, "the folder is more than 31 deep: "+rel)

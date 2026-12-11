@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -252,5 +253,75 @@ func wantMode(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
 	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
 		t.Fatalf("%s: %v %v", path, err, info)
+	}
+}
+
+// A scope's Wrote is told each path a command changed, the two of a
+// rename, none of a reading.
+func TestWrote(t *testing.T) {
+	var got []string
+	n, err := New(Scope{Name: "project", Dir: t.TempDir(), Wrote: func(rel string) { got = append(got, rel) }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, n, input{Command: "create", Path: "/project/a/b.md", FileText: "x"})
+	must(t, n, input{Command: "view", Path: "/project/a/b.md"})
+	must(t, n, input{Command: "str_replace", Path: "/project/a/b.md", OldStr: "x", NewStr: "y"})
+	must(t, n, input{Command: "rename", Path: "/project/a/b.md", NewPath: "/project/c.md"})
+	if strings.Join(got, ",") != "a/b.md,a/b.md,a/b.md,c.md" {
+		t.Fatalf("%v", got)
+	}
+}
+
+// Lock holds the scope's lock for a host writing in it by itself (a
+// project's wiki, Ringil's): an agent's change waits for it; a lock not
+// had in time is an error.
+func TestLock(t *testing.T) {
+	dir, locks := t.TempDir(), t.TempDir()
+	s := Scope{Name: "project", Dir: dir, Shared: true, LockDir: locks}
+	n, err := New(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := Lock(bg, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = n.Tool().Call(bg, json.RawMessage(`{"command":"create","path":"/project/a.md","file_text":"x"}`))
+	}()
+	select {
+	case <-done:
+		t.Fatal("a change while the scope is locked")
+	case <-time.After(100 * time.Millisecond):
+	}
+	ctx, cancel := context.WithTimeout(bg, 50*time.Millisecond)
+	defer cancel()
+	if _, err := Lock(ctx, s); err == nil {
+		t.Fatal("locked twice")
+	}
+	unlock()
+	<-done
+	if _, err := os.Stat(filepath.Join(dir, "a.md")); err != nil {
+		t.Fatal("the change after the lock not made", err)
+	}
+}
+
+// A scope's lock kept apart (a project's wiki, in a person's folder)
+// leaves nothing of it in the folder.
+func TestLockDir(t *testing.T) {
+	dir, locks := t.TempDir(), t.TempDir()
+	n, err := New(Scope{Name: "project", Dir: dir, Shared: true, LockDir: locks})
+	if err != nil {
+		t.Fatal(err)
+	}
+	must(t, n, input{Command: "create", Path: "/project/a.md", FileText: "x"})
+	if _, err := os.Stat(filepath.Join(dir, lockName)); !os.IsNotExist(err) {
+		t.Fatal("the lock in the folder")
+	}
+	if _, err := os.Stat(filepath.Join(locks, lockName)); err != nil {
+		t.Fatal("no lock where it is kept", err)
 	}
 }

@@ -179,7 +179,10 @@ func numbered(text string, start, end int) string {
 	}
 	var b strings.Builder
 	for i := start; i <= end; i++ {
-		b.WriteString(strconv.Itoa(i) + "\t" + lines[i-1] + "\n")
+		b.WriteString(strconv.Itoa(i))
+		b.WriteByte('\t')
+		b.WriteString(lines[i-1])
+		b.WriteByte('\n')
 	}
 	if b.Len() == 0 {
 		return "(no lines in that range)"
@@ -190,19 +193,62 @@ func numbered(text string, start, end int) string {
 // change runs a writing command under the scope's lock, so that two
 // agents sharing a scope never lose each other's edits.
 func change(ctx context.Context, s Scope, rel string, in input, n *Notes) (string, error) {
+	unlock, err := Lock(ctx, s)
+	if err != nil {
+		return "", err
+	}
+	defer unlock()
 	root, err := os.OpenRoot(s.Dir)
 	if err != nil {
 		return "", errors.Wrap(err, ErrIO, "cannot open the notes")
 	}
 	defer closeRoot(root)
-	lock, err := lockfile.Open(root, lockName)
+	out, err := command(root, s, rel, in, n)
+	if err == nil && s.Wrote != nil {
+		s.Wrote(rel)
+		if _, rel2, rerr := n.resolve(in.NewPath); in.Command == "rename" && rerr == nil {
+			s.Wrote(rel2)
+		}
+	}
+	return out, err
+}
+
+// Lock takes s's lock, the one its changes take, until unlock: a host
+// writing in the scope by itself (a project's wiki, Ringil's) never
+// interleaves with an agent's change, nor another host's. It waits until
+// ctx ends.
+func Lock(ctx context.Context, s Scope) (unlock func(), err error) {
+	root, err := os.OpenRoot(s.Dir)
 	if err != nil {
-		return "", errors.Wrap(err, ErrIO, "cannot lock the notes")
+		return nil, errors.Wrap(err, ErrIO, "cannot open the notes")
 	}
-	defer closeFile(lock)
+	defer closeRoot(root)
+	lock, err := lockOf(s, root)
+	if err != nil {
+		return nil, errors.Wrap(err, ErrIO, "cannot lock the notes")
+	}
 	if err := lockfile.Lock(ctx, lock); err != nil {
-		return "", err
+		closeFile(lock)
+		return nil, err
 	}
+	return func() { closeFile(lock) }, nil // closed, it is released
+}
+
+// lockOf opens the scope's lock: in its LockDir, else in its root.
+func lockOf(s Scope, root *os.Root) (*os.File, error) {
+	if s.LockDir == "" {
+		return lockfile.Open(root, lockName)
+	}
+	dir, err := os.OpenRoot(s.LockDir)
+	if err != nil {
+		return nil, err
+	}
+	defer closeRoot(dir)
+	return lockfile.Open(dir, lockName)
+}
+
+// command runs a writing command in the scope's root.
+func command(root *os.Root, s Scope, rel string, in input, n *Notes) (string, error) {
 	switch in.Command {
 	case "create":
 		return create(root, s, rel, in.FileText)

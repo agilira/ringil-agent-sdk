@@ -61,7 +61,8 @@ import { Automations } from "./Automations";
 import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { Server } from "./Server";
-import { Confirm, FadingTitle } from "./ui";
+import { Confirm, FadingTitle, TitlePending } from "./ui";
+import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height).
 const titleBarHeight = 45;
@@ -356,6 +357,41 @@ export function App() {
       })
       .catch((e) => setError(message(e)));
   }
+  // naming: the chat just made whose title is being written, with its
+  // first message's words. The server writes it beside the first run,
+  // in seconds, and tells no one: its line is read a few times
+  // (titleWaits) until the title is there, then the lists; the run's
+  // end was 20-60 s later (11/12).
+  const [naming, setNaming] = useState<{ id: string; text: string }>();
+  useEffect(() => {
+    if (!naming) return;
+    let stop = false;
+    let timer = 0;
+    const read = (i: number) => {
+      if (i >= titleWaits.length) {
+        setNaming(undefined); // none came: the message's words stay
+        return;
+      }
+      timer = window.setTimeout(() => {
+        api<Conversation>(`/v1/conversations/${enc(naming.id)}`)
+          .then((c) => {
+            if (stop) return;
+            if (c?.titled) {
+              refresh();
+              setNaming(undefined);
+            } else read(i + 1);
+          })
+          .catch(() => !stop && read(i + 1));
+      }, titleWaits[i]);
+    };
+    read(0);
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+    };
+  }, [naming]);
+  // pending: c's title is still its first message's, its own coming
+  const pending = (c?: Conversation) => !!c && naming?.id === c.id && !c.titled;
   // a restart from anywhere: the lists read again from the new server
   useEffect(() => {
     window.addEventListener(restarted, refresh);
@@ -410,7 +446,9 @@ export function App() {
     const set = (name?: string) =>
       (document.title = name ? `${name} · Ringil` : "Ringil");
     if (screen === "newChat") {
-      set(current?.title || t("newChat"));
+      // a title coming: the message's first words, not all of it
+      const title = current?.title;
+      set((pending(current) ? shortTitle(title ?? "") : title) || t("newChat"));
       return;
     }
     const main = document.querySelector("main");
@@ -425,7 +463,7 @@ export function App() {
         characterData: true,
       });
     return () => watch.disconnect();
-  }, [routeKey, current?.title, language]);
+  }, [routeKey, current?.title, language, naming]);
   // Not when the focus is already in the page: a change made there (a
   // project's tab by arrows, a card opening its form) keeps it.
   const lastRoute = useRef(routeKey);
@@ -712,6 +750,7 @@ export function App() {
               onBack={() => go(back)}
               onSettings={openSettings}
               conversations={conversations}
+              naming={conversations.find(pending)?.id}
               conversation={conversation}
               onOpenChat={openChat}
               onSearch={(byKey) => setSearching(byKey ? "key" : "click")}
@@ -759,7 +798,13 @@ export function App() {
                     projects={projects}
                     summary={
                       <>
-                        <FadingTitle text={open.title || open.id} />
+                        {pending(open) ? (
+                          <span className="topbar-title">
+                            <TitlePending text={shortTitle(open.title ?? "")} />
+                          </span>
+                        ) : (
+                          <FadingTitle text={open.title || open.id} />
+                        )}
                         <ChevronDownIcon size={12} />
                       </>
                     }
@@ -846,6 +891,8 @@ export function App() {
                   key={chatKey}
                   conversation={conversation}
                   project={chatProject}
+                  projects={projects}
+                  onProjectOff={() => setChatProject("")}
                   profiles={profiles}
                   nativeUpload={nativeUpload}
                   initialMessage={
@@ -860,7 +907,11 @@ export function App() {
                   }
                   modelOf={open ? (open.model ?? "") : undefined}
                   thinkingOf={open ? (open.thinking ?? "") : undefined}
-                  title={current?.title}
+                  title={
+                    pending(current)
+                      ? shortTitle(current?.title ?? "")
+                      : current?.title
+                  }
                   initialRun={
                     initialMessage?.id === conversation
                       ? initialMessage.run
@@ -869,6 +920,7 @@ export function App() {
                   onCreated={(id, m, run) => {
                     replaceNext.current = true; // "/" becomes the chat made
                     setInitialMessage({ id, message: m, run });
+                    setNaming({ id, text: m.text ?? "" });
                     setConversation(id);
                   }}
                   onRefresh={refresh}

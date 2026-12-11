@@ -41,3 +41,17 @@ func readRegular(f *os.File, max int64) ([]byte, error) {
 	}
 	return io.ReadAll(io.LimitReader(f, max))
 }
+
+// OpenRegular opens name in root for reading only if it is a regular
+// file, as Read does (no blocking, no link at the name), at any size.
+func OpenRegular(root *os.Root, name string) (*os.File, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|nonBlock|lockfile.NoFollow, 0)
+	if err != nil {
+		return nil, err
+	}
+	if info, err := f.Stat(); err != nil || !info.Mode().IsRegular() {
+		_ = f.Close()
+		return nil, ErrNotRegular
+	}
+	return f, nil
+}

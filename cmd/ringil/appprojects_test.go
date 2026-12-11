@@ -6,6 +6,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -14,9 +15,13 @@ import (
 	"testing"
 	"time"
 
+	git "github.com/go-git/go-git/v5"
+	"github.com/go-git/go-git/v5/plumbing/object"
+
 	goerrors "github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/notes"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -61,28 +66,50 @@ func TestAppProjects(t *testing.T) {
 	})
 }
 
-// A run on a project is told its brief, its wiki's index and its board,
-// has its tools, and keeps what it does in the folder: a card, its
-// session's section, a page of the wiki (the notes' scope project).
+// A run on a project is told its brief and what the project knows, keeps
+// what it makes in the folder, and has no tool that changes the wiki or
+// the cards: its notes there are read only (11/12: Ringil keeps them,
+// after the run).
 func TestRunOnAProject(t *testing.T) {
 	steps := []fake.Step{
-		fake.Call("project_card", `{"action":"add","title":"Write the draft","text":"done when sent"}`),
-		fake.Call("project_card", `{"action":"session","card":"write-the-draft","text":"Outline written."}`),
+		fake.Call("notes", `{"command":"view","path":"/project/state.md"}`),
 		fake.Call("notes", `{"command":"create","path":"/project/tone.md","file_text":"# Tone\nPlain."}`),
+		fake.Call("write_file", `{"path":"drafts/draft.md","content":"The draft"}`),
+		fake.Call("write_file", `{"path":".ringil/cards/mine.md","content":"# Mine"}`),
 		fake.Reply("on it"),
 	}
 	appAPI(t, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
 		p := newProject(t, call, `{"name":"report","brief":"The monthly report"}`)
-		if _, err := project.WriteDraft(p.Folder, p.Name, project.Draft{Pages: []project.DraftFile{{Name: "state", Text: "# State\nNew."}}}, time.Now()); err != nil {
+		if _, err := project.WriteDraft(p.Folder, p.Name, project.Draft{Pages: []project.DraftFile{{Name: "state", Text: "# State\nNew."}}}, p.Made, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(p.Folder, "theirs.md"), []byte("another chat's, half done"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		runOn(t, srv, serve.Request{Profile: "default", Conversation: "plan-1", Project: p.ID, Input: agent.UserText("plan it")})
+		wantCommitted(t, p.Folder, "Ringil · Ringil", []string{"drafts/draft.md"})
 		first := h.script.Requests()[0]
-		if got := contextOf(first); !strings.Contains(got, "The monthly report") || !strings.Contains(got, "[State](state.md)") || !hasTool(first, "project_board") || hasTool(first, "project_log") {
-			t.Fatalf("the run was not told the project, or has not its tools: %s", got)
+		if got := contextOf(first); !strings.Contains(got, "The monthly report") || !strings.Contains(got, "=== State\n    | # State\n    | New.") || strings.Contains(got, ".ringil") || hasTool(first, "project_board") || hasTool(first, "project_card") {
+			t.Fatalf("the run was not told the project, or has tools to keep it: %s", got)
 		}
-		wantKeptInTheFolder(t, p.Folder)
+		wantProjectLine(t, first)
+		wantNotKeptByTheAgent(t, h, p.Folder)
 	})
+}
+
+// wantNotKeptByTheAgent: the run's writes to the wiki (notes) and to a
+// card (write_file, .ringil not shown to the file tools) in folder were
+// refused; its pages are read with the notes.
+func wantNotKeptByTheAgent(t *testing.T, h *harness, folder string) {
+	t.Helper()
+	for _, rel := range []string{".ringil/wiki/tone.md", ".ringil/cards/mine.md"} {
+		if _, err := os.Stat(filepath.Join(folder, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+			t.Fatalf("the agent wrote %s: %v", rel, err)
+		}
+	}
+	if got := strings.Join(toolResults(h), "\n"); !strings.Contains(got, "/project is read-only") || !strings.Contains(got, "New.") {
+		t.Fatalf("the writes were not refused: %s", got)
+	}
 }
 
 // A project whose folder went (renamed, a drive away) still opens, with
@@ -112,27 +139,204 @@ func TestProjectFolderGone(t *testing.T) {
 }
 
 // wantScopes: the notes of a project with its folder are its wiki, the
-// person's; without it, those of the start folder (own), Ringil's.
+// person's, read only (Ringil keeps it); without it, those of the start
+// folder (own), Ringil's.
 func wantScopes(t *testing.T, wiki, own notes.Scope, folder, ownDir string) {
 	t.Helper()
-	if wiki.Dir != filepath.Join(folder, ".ringil", "wiki") || !wiki.Shared || wiki.Index != "index.md" || !wiki.NoIndex {
-		t.Fatalf("the wiki's scope: %+v", wiki)
-	}
-	if own.Dir != ownDir || own.Shared || own.Index != "" {
+	wantWikiScope(t, wiki, folder)
+	if own.Dir != ownDir || own.Shared || own.Index != "" || own.ReadOnly {
 		t.Fatalf("the notes of the start folder: %+v", own)
 	}
 }
 
-// wantKeptInTheFolder: the run of TestRunOnAProject left its card, its
-// section and its page of the wiki in folder.
-func wantKeptInTheFolder(t *testing.T, folder string) {
+// wantWikiScope: wiki is folder's wiki, read only.
+func wantWikiScope(t *testing.T, wiki notes.Scope, folder string) {
 	t.Helper()
-	card, err := project.ReadCard(folder, "write-the-draft")
-	if err != nil || !strings.Contains(card.Text, "[Ringil](ringil://session/plan-1)\nOutline written.") {
-		t.Fatalf("%v %q", err, card.Text)
+	if wiki.Dir != filepath.Join(folder, ".ringil", "wiki") || !wiki.Shared || wiki.Index != "index.md" || !wiki.NoIndex || !wiki.ReadOnly {
+		t.Fatalf("the wiki's scope (read only: Ringil keeps it): %+v", wiki)
 	}
-	if b, err := os.ReadFile(filepath.Join(folder, ".ringil", "wiki", "tone.md")); err != nil || !strings.Contains(string(b), "Plain.") {
-		t.Fatalf("the note is not a page of the wiki: %v", err)
+}
+
+// The next run on a project is told what changed since the last ended:
+// the person's commit, the files not committed, a document's changed
+// lines; code by folder only. Nothing changed, nothing told.
+func TestChangesSinceLastRun(t *testing.T) {
+	steps := []fake.Step{fake.Reply("one"), fake.Reply("two"), fake.Reply("three")}
+	appAPI(t, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
+		p := newProject(t, call, `{"name":"report","brief":"b"}`)
+		writeTexts(t, p.Folder, map[string]string{"AGENTS.md": "Tone: plain.\n"})
+		if err := commitProject(t.Context(), p.Folder, "Project created"); err != nil { // as the wiki's job does
+			t.Fatal(err)
+		}
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "c-1", Project: p.ID, Input: agent.UserText("go")})
+		writeTexts(t, p.Folder, map[string]string{"AGENTS.md": "Tone: warm.\n", "src/a.go": "package a\n", "src/b.go": "package b\n"})
+		if _, err := gitrepo.Commit(t.Context(), p.Folder, gitrepo.Signature{Name: "Utente", Email: "user@localhost"}, []string{"AGENTS.md", "src"}, func([]gitrepo.Change) string { return "My tone" }); err != nil {
+			t.Fatal(err)
+		}
+		writeTexts(t, p.Folder, map[string]string{"notes.txt": "draft"})
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "c-2", Project: p.ID, Input: agent.UserText("go on")})
+		got := contextOf(h.script.Requests()[1])
+		for _, want := range []string{"<changes>", "Utente: My tone (3 files)", "Found not saved", "- A notes.txt", "    | -Tone: plain.\n    | +Tone: warm.", "=== AGENTS.md", "    | +draft"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("%q not in %s", want, got)
+			}
+		}
+		if strings.Contains(got, "package a") {
+			t.Fatalf("code shown: %s", got)
+		}
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "c-3", Project: p.ID, Input: agent.UserText("again")})
+		if got := contextOf(h.script.Requests()[2]); strings.Contains(got, "<changes>") {
+			t.Fatalf("told again, or what did not change: %s", got)
+		}
+	})
+}
+
+// In the person's own repository Ringil commits nothing: its run is told
+// their work in progress by name only, and what they commit is told once.
+// The run started from a commit: one made while it worked is told next.
+func TestChangesInTheirRepo(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", []fake.Step{fake.Reply("one"), fake.Reply("two")}, func(h *harness, srv *serve.Server, call appCall) {
+		folder := t.TempDir()
+		writeTexts(t, folder, map[string]string{"README.md": "mine\n"})
+		theirCommit(t, folder, "README.md")
+		body, _ := json.Marshal(map[string]string{"name": "Theirs", "folder": folder})
+		p := newProject(t, call, string(body))
+		head, _ := gitrepo.Head(folder)
+		writeTexts(t, folder, map[string]string{"draft.md": "secret plan\n"})
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "c-1", Project: p.ID, Input: agent.UserText("go")})
+		got := contextOf(h.script.Requests()[0])
+		if !strings.Contains(got, "Not committed yet") || !strings.Contains(got, "- A draft.md") || strings.Contains(got, "secret plan") {
+			t.Fatalf("%s", got)
+		}
+		if now, _ := gitrepo.Head(folder); now != head {
+			t.Fatal("Ringil committed in their repository")
+		}
+		writeTexts(t, folder, map[string]string{"plan.md": "the plan\n"})
+		theirCommit(t, folder, "plan.md")
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "c-2", Project: p.ID, Input: agent.UserText("go")})
+		if got := contextOf(h.script.Requests()[1]); !strings.Contains(got, "Person: theirs") || !strings.Contains(got, "+the plan") || !strings.Contains(got, "- A draft.md") {
+			t.Fatalf("their commit, and their work in progress, not told: %s", got)
+		}
+	})
+}
+
+// theirCommit commits paths in folder as the person, their repository
+// made if it is not one.
+func theirCommit(t *testing.T, folder string, paths ...string) {
+	t.Helper()
+	repo, err := git.PlainOpen(folder)
+	if err != nil {
+		if repo, err = git.PlainInit(folder, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wt, err := repo.Worktree()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range paths {
+		if _, err := wt.Add(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sig := &object.Signature{Name: "Person", Email: "p@localhost", When: time.Now()}
+	if _, err := wt.Commit("theirs", &git.CommitOptions{Author: sig}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A run's next is told the changes since the run's own commit, but since
+// its start when another hand committed in between; the run's own on the
+// commit Ringil's keeping made meanwhile (seen) is its own too, and with
+// nothing committed seen moved meanwhile stays.
+func TestSeenAfter(t *testing.T) {
+	folder := t.TempDir()
+	writeTexts(t, folder, map[string]string{"a.md": "a"})
+	theirCommit(t, folder, "a.md")
+	w := newProjectWork(folder)
+	w.startHead, _ = gitrepo.Head(folder)
+	w.seenFrom = w.startHead
+	own := ownCommit(t, folder, "own")
+	if w.seenAfter(own, w.startHead) != own.Hash {
+		t.Fatal("nothing between: its own commit")
+	}
+	if w.seenAfter(gitrepo.Committed{}, w.startHead) != w.startHead {
+		t.Fatal("nothing committed: the start")
+	}
+	if w.seenAfter(gitrepo.Committed{}, own.Hash) != own.Hash {
+		t.Fatal("nothing committed, seen moved by Ringil's keeping: moved back")
+	}
+	if next := ownCommit(t, folder, "own after Ringil's"); w.seenAfter(next, own.Hash) != next.Hash {
+		t.Fatal("on Ringil's keeping: not its own")
+	}
+	w.startHead, _ = gitrepo.Head(folder)
+	writeTexts(t, folder, map[string]string{"b.md": "b"})
+	theirCommit(t, folder, "b.md")
+	if w.seenAfter(ownCommit(t, folder, "own again"), w.startHead) != w.startHead {
+		t.Fatal("a commit between: the start")
+	}
+}
+
+// ownCommit commits own.md with text by Ringil.
+func ownCommit(t *testing.T, folder, text string) gitrepo.Committed {
+	t.Helper()
+	writeTexts(t, folder, map[string]string{"own.md": text})
+	own, err := gitrepo.Commit(context.Background(), folder, ringilSignature, []string{"own.md"}, commitMessage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return own
+}
+
+func writeTexts(t *testing.T, dir string, files map[string]string) {
+	t.Helper()
+	for name, text := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// wantCommitted: the last commit in folder is author's, of files only.
+func wantCommitted(t *testing.T, folder, author string, files []string) {
+	t.Helper()
+	repo, err := git.PlainOpen(folder)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref, err := repo.Head()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := repo.CommitObject(ref.Hash())
+	if err != nil || c.Author.Name != author {
+		t.Fatalf("%v %+v", err, c)
+	}
+	stats, err := c.Stats()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range stats {
+		got = append(got, s.Name)
+	}
+	if strings.Join(got, ",") != strings.Join(files, ",") {
+		t.Fatalf("committed %v, want %v", got, files)
+	}
+}
+
+// wantProjectLine: req's system says what the run knows goes before the
+// folder's files, never said out of date (prova 6).
+func wantProjectLine(t *testing.T, req *agent.Request) {
+	t.Helper()
+	for _, want := range []string{projectWorkLine, "before what any file in the folder says", "nor a file out of date (unless the person asks)"} {
+		if !strings.Contains(req.System, want) {
+			t.Fatalf("%q not in the run's system", want)
+		}
 	}
 }
 
@@ -289,4 +493,54 @@ func TestDeleteProjectFolder(t *testing.T) {
 			t.Fatal("the working folder went with a project around it")
 		}
 	})
+}
+
+// 11/12: the owner speaks in the app's chats, never in an agent's task.
+func TestOnlyTheOwnersChatIsTheOwner(t *testing.T) {
+	s, err := project.Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Create(project.Project{Name: "Forno"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cli{projects: s, project: p.ID}
+	if !strings.Contains(c.projectBlock(true), "belongs to the person in this chat") {
+		t.Error("the app's chat not the owner's")
+	}
+	if b := c.projectBlock(false); strings.Contains(b, "in this chat:") || !strings.Contains(b, "not from the person the project belongs to") {
+		t.Error("an agent's task told it is the owner's word")
+	}
+	c.inTrigger = true
+	if strings.Contains(c.projectBlock(true), "in this chat:") {
+		t.Error("a trigger's run told it is the owner's")
+	}
+}
+
+func TestAProjectsRunMakesFiles(t *testing.T) {
+	c := &cli{project: "forno", projectWork: &projectWork{}}
+	if !strings.Contains(c.projectSystem(basePrompt), "goes before the rules above") {
+		t.Error("a project's run not told its work is files")
+	}
+	// none, or one whose folder it is not in (none, not usable)
+	if (&cli{}).projectSystem(basePrompt) != basePrompt || (&cli{project: "forno"}).projectSystem(basePrompt) != basePrompt {
+		t.Error("a run not in a project's folder told its work is files there")
+	}
+}
+
+// 11/12: every run delivers finished work, in a project or not.
+func TestEveryRunDeliversFinishedWork(t *testing.T) {
+	for _, want := range []string{"is finished, ready to use as it is", "copied in beside it", "no placeholder", "never stood in for", "a folder of its own"} {
+		if !strings.Contains(basePrompt, want) {
+			t.Errorf("%q not in the base prompt", want)
+		}
+	}
+}
+
+// 11/12: "ai clienti diamo del Lei" made the agent call its user Lei.
+func TestTheUserIsTalkedToAsTheyTalk(t *testing.T) {
+	if !strings.Contains(basePrompt, "Talk with the user as they talk with you") || !strings.Contains(basePrompt, "is that text's only") {
+		t.Error("the form of a text for others not kept from the chat")
+	}
 }

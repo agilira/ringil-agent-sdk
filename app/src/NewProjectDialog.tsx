@@ -283,6 +283,10 @@ export function NewProjectDialog({
         });
         copied.current.add(l);
       }
+      // the wiki is written from the context, now in the folder
+      if (!project) {
+        await api(`/v1/projects/${enc(p.id)}/wiki`, "POST").catch(() => {});
+      }
       onMade(p);
     } catch (e) {
       setError(message(e));

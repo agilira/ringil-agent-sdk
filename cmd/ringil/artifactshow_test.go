@@ -1,0 +1,222 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
+)
+
+// 11/12: a file the agent makes is shown in the chat, whether it says so
+// or not, in the app's runs (shared); one changed again is not shown
+// twice. In the terminal the tools are left as they are.
+func TestAFileMadeIsShown(t *testing.T) {
+	c, work := showingCli(t)
+	write := agent.NewTool("write_file", "", func(_ context.Context, in struct {
+		Path    string `json:"path"`
+		Content string `json:"content"`
+	}) (string, error) {
+		return "Wrote " + in.Path, os.WriteFile(filepath.Join(work, in.Path), []byte(in.Content), 0o600)
+	})
+	tool := c.showMade([]agent.Tool{write}, work)[0]
+	call := func() string {
+		out, err := tool.Call(artifact.WithScope(context.Background(), "conv-1"), json.RawMessage(`{"path":"post-1.txt","content":"Buon Natale"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Content
+	}
+	if first := call(); !strings.Contains(first, "Shown to the user (") || !strings.Contains(first, "post-1.txt)") {
+		t.Fatalf("a new file not shown: %q", first)
+	}
+	store, err := c.artifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := store.List(context.Background(), "")
+	if err != nil || len(list) != 1 {
+		t.Fatalf("%v %v", list, err)
+	}
+	if again := call(); strings.Contains(again, "Shown") {
+		t.Fatalf("a file there already shown again: %q", again)
+	}
+}
+
+// showingCli is an app run's cli (shared) working in a new folder, its
+// artifacts kept in another.
+func showingCli(t *testing.T) (*cli, string) {
+	t.Helper()
+	cfg, work := t.TempDir(), t.TempDir()
+	c := &cli{configDir: func() (string, error) { return cfg, nil }, cwd: func() (string, error) { return work, nil }, shared: true}
+	ws, err := files.New(files.Config{Dirs: []string{work}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ws = ws
+	return c, work
+}
+
+// shell is a bash tool whose command is fn, run in the work folder.
+func shell(fn func()) agent.Tool {
+	return agent.NewTool("bash", "", func(context.Context, struct {
+		Command string `json:"command"`
+	}) (string, error) {
+		fn()
+		return "done", nil
+	})
+}
+
+// callShell runs tool, wrapped as an app run's bash, and answers its
+// output.
+func callShell(t *testing.T, c *cli, work string, fn func()) string {
+	t.Helper()
+	out, err := c.showMade([]agent.Tool{shell(fn)}, work)[0].Call(artifact.WithScope(context.Background(), "conv-1"), json.RawMessage(`{"command":"x"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out.Content
+}
+
+// prova 7: a file a bash command makes (a heredoc, a cp) is shown as
+// write_file's is; a copy of a file already there (an image copied into
+// the newsletter's folder), a file changed and what is hidden or excluded
+// are not.
+func TestAFileBashMakesIsShown(t *testing.T) {
+	c, work := showingCli(t)
+	c.projectWork = newProjectWork(work)
+	writeTexts(t, work, map[string]string{"foto/logo.png": "PNG-logo", "note.txt": "old", ".git/x": "x"})
+	got := callShell(t, c, work, func() {
+		writeTexts(t, work, map[string]string{"newsletter/index.html": "<h1>Natale</h1>", "newsletter/mail.eml": "Subject: hi\n\nhi", "newsletter/logo.png": "PNG-logo", "note.txt": "changed", ".env": "K=v", "node_modules/a.js": "x", ".git/y": "y"})
+	})
+	if !strings.Contains(got, "done\nShown to the user (") || !strings.Contains(got, "index.html)") || !strings.Contains(got, "mail.eml)") || strings.Count(got, "Shown to the user") != 2 {
+		t.Fatalf("output %q", got)
+	}
+	if paths := strings.Join(c.projectWork.paths(), ","); paths != "newsletter/index.html,newsletter/mail.eml" {
+		t.Fatalf("projectWork paths %q", paths)
+	}
+}
+
+// One command shows at most maxShownAtOnce files.
+func TestBashShowsBounded(t *testing.T) {
+	c, work := showingCli(t)
+	got := callShell(t, c, work, func() {
+		for i := range maxShownAtOnce + 5 {
+			writeTexts(t, work, map[string]string{fmt.Sprintf("post-%02d.txt", i): fmt.Sprint("post ", i)})
+		}
+	})
+	if strings.Count(got, "Shown to the user") != maxShownAtOnce {
+		t.Fatalf("output %q", got)
+	}
+}
+
+// In the terminal (not shared) there is no chat: write_file and bash are
+// left as they are.
+func TestTheTerminalShowsNothing(t *testing.T) {
+	c := &cli{}
+	tools := []agent.Tool{agent.NewTool("write_file", "", func(context.Context, struct{}) (string, error) { return "", nil }), shell(func() {})}
+	for i, tool := range c.showMade(tools, t.TempDir()) {
+		if tool != tools[i] {
+			t.Fatalf("a terminal run's %s shows what it makes", tool.Spec().Name)
+		}
+	}
+}
+
+// A run with no conversation (a workflow's, a trigger's) keeps nothing;
+// a worker only when it may add artifacts (a restricted one, explore,
+// may not), as add_artifact is given it.
+func TestWhoShowsWhatItMakes(t *testing.T) {
+	adds := map[string]bool{"general": true, "copy": false}
+	for _, tc := range []struct {
+		scope, worker  string
+		isWorker, want bool
+	}{{"conv-1", "", false, true}, {"", "", false, false}, {"conv-1", "general", true, true}, {"conv-1", "copy", true, false}, {"conv-1", "explore", true, false}} {
+		if showsIn(tc.scope, tc.worker, tc.isWorker, adds) != tc.want {
+			t.Errorf("%+v", tc)
+		}
+	}
+	c, work := showingCli(t)
+	got, err := c.showMade([]agent.Tool{shell(func() { writeTexts(t, work, map[string]string{"a.md": "x"}) })}, work)[0].Call(context.Background(), json.RawMessage(`{"command":"x"}`))
+	if err != nil || strings.Contains(got.Content, "Shown to the user") {
+		t.Fatalf("a run with no conversation showed %q", got.Content)
+	}
+}
+
+// Build noise shows nothing: past maxNewAtOnce new files none, code and
+// unknown files never; a file of a size nothing had is never read for
+// its sum.
+func TestBashShowsNoNoise(t *testing.T) {
+	c, work := showingCli(t)
+	got := callShell(t, c, work, func() {
+		writeTexts(t, work, map[string]string{"main.go": "package main", "app.bin": "\x00\x01", "out/report.pdf": "%PDF-1.4"})
+	})
+	if strings.Count(got, "Shown to the user") != 1 || !strings.Contains(got, "report.pdf)") {
+		t.Fatalf("output %q", got)
+	}
+	got = callShell(t, c, work, func() {
+		for i := range maxNewAtOnce + 1 {
+			writeTexts(t, work, map[string]string{fmt.Sprintf("dist/p%02d.html", i): "x"})
+		}
+	})
+	if strings.Contains(got, "Shown to the user") {
+		t.Fatalf("a build's files shown: %q", got)
+	}
+	cp := newCopies(map[string]int64{filepath.Join(work, "main.go"): 12})
+	if cp.copyOf(filepath.Join(work, "app.bin"), 2) || len(cp.sums) != 0 {
+		t.Fatal("a file of a size nothing had was summed")
+	}
+}
+
+// A folder past maxListed (its folders counted) is not looked in again
+// that run; a file already an artifact of the conversation (a worker's,
+// a background command's) is not shown again; one command's window at
+// a time in a folder.
+func TestBashShowsOnce(t *testing.T) {
+	c, work := showingCli(t)
+	got := callShell(t, c, work, func() {
+		writeTexts(t, work, map[string]string{"a.md": "x"})
+		if _, ok := c.keepOne(artifact.WithScope(context.Background(), "conv-1"), filepath.Join(work, "a.md")); !ok {
+			t.Fatal("not kept")
+		}
+	})
+	if strings.Contains(got, "Shown to the user") {
+		t.Fatalf("an artifact shown again: %q", got)
+	}
+	big := t.TempDir()
+	for i := range maxListed + 1 {
+		if err := os.Mkdir(filepath.Join(big, fmt.Sprint(i)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tool := c.showMade([]agent.Tool{shell(func() {})}, big)[0].(bashShowing)
+	if _, err := tool.Call(artifact.WithScope(context.Background(), "conv-1"), json.RawMessage(`{"command":"x"}`)); err != nil || !tool.big.Load() {
+		t.Fatal("a folder past the bound not remembered")
+	}
+	unlock := lockWindow(work)
+	taken := make(chan struct{})
+	go func() { lockWindow(work)(); close(taken) }()
+	select {
+	case <-taken:
+		t.Fatal("two windows at once in a folder")
+	case <-time.After(20 * time.Millisecond):
+	}
+	unlock()
+	<-taken
+}
+
+// 11/12: in the app a reply linked the files it made as on a web page.
+func TestTheAppsFilesAreNotLinked(t *testing.T) {
+	if got := (&cli{shared: true}).shownSystem("base"); !strings.Contains(got, "never link it") {
+		t.Errorf("the app's run not told: %q", got)
+	}
+	if got := (&cli{}).shownSystem("base"); got != "base" {
+		t.Errorf("the terminal's run told: %q", got)
+	}
+}

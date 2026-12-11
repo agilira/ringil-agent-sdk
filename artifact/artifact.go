@@ -16,8 +16,9 @@
 //
 // Its kind, from the file's name and media type, says how an app shows
 // it: markdown, html (a page, in a sandboxed frame), svg, mermaid, image,
-// pdf, code (with its language), text, or file (anything else: opened
-// with the computer's own program).
+// pdf, code (with its language), text, email (an .eml, shown as the
+// email it is: EmailPage), or file (anything else: opened with the
+// computer's own program).
 //
 // The model works through Tools: add_artifact adds a file it made,
 // list_artifacts finds the ones made before. The host gives the scope of
@@ -57,6 +58,7 @@ const (
 	PDF      = "pdf"
 	Code     = "code"
 	Text     = "text"
+	Email    = "email"
 	File     = "file"
 )
 
@@ -111,6 +113,7 @@ var kinds = map[string]string{
 	".mmd": Mermaid, ".mermaid": Mermaid,
 	".pdf": PDF,
 	".txt": Text, ".log": Text, ".csv": Text, ".tsv": Text,
+	".eml": Email,
 }
 
 // languages are the code files known by extension, with their language.
@@ -152,6 +155,9 @@ func KindOf(name, mediaType string) (kind, language string) {
 	if l, ok := languages[ext]; ok {
 		return Code, l
 	}
+	if mediaType == "message/rfc822" {
+		return Email, ""
+	}
 	family, _, _ := strings.Cut(mediaType, "/")
 	if k, ok := byFamily[family]; ok && inline[mediaType] {
 		return k, ""
@@ -169,10 +175,11 @@ var byFamily = map[string]string{"image": Image, "video": Video, "audio": Audio}
 // asks it in ranges to seek.
 func Played(kind string) bool { return kind == Video || kind == Audio }
 
-// Textual says whether kind is read as text (an app shows its content).
+// Textual says whether kind is read as text (an app shows its content;
+// an email's is its source, its page is EmailPage's).
 func Textual(kind string) bool {
 	switch kind {
-	case Markdown, HTML, SVG, Mermaid, Code, Text:
+	case Markdown, HTML, SVG, Mermaid, Code, Text, Email:
 		return true
 	}
 	return false

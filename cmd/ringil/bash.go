@@ -40,6 +40,7 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 	if base, err := c.configDir(); err == nil {
 		cfg.Never = []string{filepath.Join(base, "ringil")}
 	}
+	cfg.Never = append(cfg.Never, c.keptDirs()...) // what the project knows comes in its context
 	sh, err := bash.New(cfg)
 	if err != nil {
 		return nil, err

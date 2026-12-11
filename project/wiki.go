@@ -42,13 +42,14 @@ const (
 // validSlug names a page or a card: its file's name without .md.
 var validSlug = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,59}$`)
 
-// Draft is a project's first wiki, as a model wrote it: the instructions,
-// the pages (the index and the log among them, else Ringil writes them)
-// and the first cards, each a page of Markdown from its # title.
+// Draft is a project's first wiki, as a model wrote it: the pages (the
+// index and the log among them, else Ringil writes them) and the first
+// cards, each a page of Markdown from its # title. Never AGENTS.md: a
+// model's held facts (the tone, "tu") that, read as a rule, won over what
+// the project knew later (11/12); Ringil writes it, a map of the folder.
 type Draft struct {
-	Agents string
-	Pages  []DraftFile
-	Cards  []DraftFile
+	Pages []DraftFile
+	Cards []DraftFile
 }
 
 // DraftFile is a page or a card: its slug, and its Markdown.
@@ -58,7 +59,7 @@ type DraftFile struct {
 }
 
 // ParseDraft reads a model's answer, files one after another, each after
-// a line "=== <path>": AGENTS.md, wiki/<slug>.md or cards/<slug>.md. A
+// a line "=== <path>": wiki/<slug>.md or cards/<slug>.md. AGENTS.md, a
 // path of another kind, a slug not [a-z0-9-], a file named twice, past
 // the bounds or empty is left out, as is text before the first; nothing
 // left is an error.
@@ -68,7 +69,7 @@ func ParseDraft(answer string) (Draft, error) {
 	for _, f := range splitFiles(answer) {
 		dir, slug, ok := draftPath(f.Name)
 		key := dir + "/" + slug
-		if !ok || seen[key] || strings.TrimSpace(f.Text) == "" || len(f.Text) > maxDraftFile {
+		if !ok || dir == "" || seen[key] || strings.TrimSpace(f.Text) == "" || len(f.Text) > maxDraftFile {
 			continue
 		}
 		seen[key] = true
@@ -93,8 +94,6 @@ func (d *Draft) hasPage() bool {
 // add puts text, by its normalized dir and slug, where it goes in d.
 func (d *Draft) add(dir, slug, text string) {
 	switch {
-	case dir == "" && d.Agents == "":
-		d.Agents = text
 	case dir == "wiki" && len(d.Pages) < maxDraftPages+2: // the index and the log besides
 		d.Pages = append(d.Pages, DraftFile{Name: slug, Text: text})
 	case dir == "cards" && len(d.Cards) < maxDraftCards:
@@ -111,12 +110,20 @@ func draftPath(p string) (dir, slug string, ok bool) {
 		return "", "", true
 	}
 	dir, name, found := strings.Cut(p, "/")
-	slug, md := strings.CutSuffix(strings.ToLower(name), ".md")
-	slug = strings.NewReplacer("_", "-", " ", "-").Replace(slug)
-	if !found || !md || !validSlug.MatchString(slug) || reservedName(slug) || (dir != "wiki" && dir != "cards") {
+	slug, ok = nameSlug(name)
+	if !found || !ok || (dir != "wiki" && dir != "cards") {
 		return "", "", false
 	}
 	return dir, slug, true
+}
+
+// nameSlug is a file's name made a slug: in lower case, its _ and spaces
+// -, without .md; ok when it is one (a Markdown file, [a-z0-9-], no
+// device's name).
+func nameSlug(name string) (string, bool) {
+	slug, md := strings.CutSuffix(strings.ToLower(name), ".md")
+	slug = strings.NewReplacer("_", "-", " ", "-").Replace(slug)
+	return slug, md && validSlug.MatchString(slug) && !reservedName(slug)
 }
 
 // reservedName: Windows keeps the name for a device (con, aux, nul, prn,
@@ -179,21 +186,22 @@ func WikiFolder(folder string) (string, error) {
 	return filepath.Join(folder, filepath.FromSlash(WikiDir)), nil
 }
 
-// WriteDraft writes d in folder, never over a file there: AGENTS.md when
-// the folder has none (in any case), the pages, the index and the log
+// WriteDraft writes d in folder, never over a file there: in a folder
+// Ringil made (made), AGENTS.md when it has none (in any case), Ringil's
+// map of it with no fact (AgentsMap); the pages, the index and the log
 // when d has none (the pages' titles, a line for the day), and the cards,
 // each with its title, "todo" and the day in front. It answers the files
 // written, by their path in the folder. Everything stays in folder, a
 // link that leads out of it included.
-func WriteDraft(folder, name string, d Draft, now time.Time) ([]string, error) {
+func WriteDraft(folder, name string, d Draft, made bool, now time.Time) ([]string, error) {
 	root, err := os.OpenRoot(folder)
 	if err != nil {
 		return nil, errors.Wrap(err, ErrStore, "cannot open the project's folder")
 	}
 	defer func() { _ = root.Close() }()
 	w := &draftWriter{root: root}
-	if d.Agents != "" && !hasFile(folder, AgentsFile) {
-		w.put(AgentsFile, d.Agents)
+	if made && !hasFile(folder, AgentsFile) {
+		w.agentsMap(folder, name)
 	}
 	for _, c := range d.Cards {
 		w.put(CardsDir+"/"+c.Name+".md", cardFile(c, now))

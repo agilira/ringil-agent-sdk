@@ -44,19 +44,19 @@ func (c *cli) worker() string {
 	return c.roleName
 }
 
-// projectTools are the tools of a run of serve on a project (ProjectOf):
-// its board and cards, the store open for the run.
-func (c *cli) projectTools() []agent.Tool {
+// openProjects opens, in a run of serve on a project (ProjectOf), the
+// store its block is read from, for the run. No tools: the project's
+// wiki and cards are Ringil's to keep, after the run (keepKnown).
+func (c *cli) openProjects() {
 	if c.project == "" || c.restricted() {
-		return nil
+		return
 	}
 	store, err := c.projectStore()
 	if err != nil {
-		return nil
+		return
 	}
 	c.addCloser(store.Close)
 	c.projects = store
-	return store.Tools(c.project, project.ToolOptions{Conversation: c.runConversation, Who: c.worker()})
 }
 
 // checkRunProject: the project a run is on is there and not archived
@@ -88,6 +88,7 @@ func (c *cli) enterProject() {
 	if p.Folder != "" && c.usableFolder(p.Folder) {
 		folder := p.Folder
 		c.cwd = func() (string, error) { return folder, nil }
+		c.openProjectWork(folder)
 	}
 	work, _ := c.cwd()
 	for _, l := range p.Links {
@@ -102,7 +103,7 @@ func (c *cli) enterProject() {
 // usableFolder: dir is a folder there, that the file tools take: none of
 // the system's or ringil's own, holding no keys.
 func (c *cli) usableFolder(dir string) bool {
-	return isDir(dir) && gatePath("", dir) == nil && c.notOwn(dir, "") == nil && !files.Excluded(absReal(dir), ownStateExcluded)
+	return isDir(dir) && gatePath("", dir) == nil && c.notOwn(dir, "") == nil && !files.Excluded(absReal(dir), files.DefaultExclude)
 }
 
 // foldersOverlap: one of the folders a and work holds the other, by their real
@@ -117,11 +118,13 @@ func foldersOverlap(a, work string) bool {
 
 // projectBlock is the project's context for the model, at each run: its
 // brief, board and latest events.
-func (c *cli) projectBlock() string {
+func (c *cli) projectBlock(main bool) string {
 	if c.projects == nil {
 		return ""
 	}
-	text, err := c.projects.Context(c.project)
+	// the owner is in the app's chats; not behind a trigger, a chat app
+	// (others write there) or an agent's task (audit 11/12)
+	text, err := c.projects.Context(c.project, main && !c.inTrigger && !c.chatRun())
 	if err != nil {
 		return ""
 	}
@@ -129,12 +132,14 @@ func (c *cli) projectBlock() string {
 }
 
 // projectScope is the notes' scope "project" of a run: its project's
-// wiki, in a run on one with a folder the file tools take (the notes are
-// its pages, 08/12: the person's files, its index already in <project>);
-// else the notes of the start folder, Ringil's own.
+// wiki, read only, in a run on one with a folder the file tools take
+// (the notes are its pages, 08/12: the person's files; told in <project>
+// as far as they fit, the rest read here). Ringil keeps it, after the
+// run (keepKnown, 11/12: an agent that writes it tells the person so).
+// Else the notes of the start folder, Ringil's own.
 func (c *cli) projectScope(root, cwd string) notes.Scope {
 	if dir, ok := c.projectWiki(); ok {
-		return notes.Scope{Name: "project", Dir: dir, Index: project.WikiIndex, NoIndex: true, Shared: true}
+		return notes.Scope{Name: "project", Dir: dir, Index: project.WikiIndex, NoIndex: true, Shared: true, ReadOnly: true}
 	}
 	return notes.Scope{Name: "project", Dir: filepath.Join(root, projectsDir, projectKey(cwd), "notes")}
 }
@@ -156,20 +161,6 @@ func (c *cli) projectWiki() (string, bool) {
 	}
 	dir, err := project.WikiFolder(p.Folder)
 	return dir, err == nil
-}
-
-// projectFree: the project's tools run without asking, as the notes do:
-// they change only what the project's agents share (a rule may still ask).
-func (c *cli) projectFree(p *agent.Policy, call agent.ToolCall, spec agent.ToolSpec) bool {
-	if c.project == "" || p.AskedByRule(call, spec) {
-		return false
-	}
-	for _, n := range project.ToolNames {
-		if call.Name == n {
-			return true
-		}
-	}
-	return false
 }
 
 // The projects' API, mounted with the settings:
@@ -221,6 +212,10 @@ const projectNote = "This run makes a project the user asked for with /project: 
 // projectSystem adds, in a run started with /project, what it is for.
 func (c *cli) projectSystem(system string) string {
 	switch {
+	case !c.projecting && c.projectWork != nil:
+		// the project's block comes as context, after the rules above: the
+		// exception to them is said here (audit 11/12)
+		return system + "\n\n" + projectWorkLine
 	case !c.projecting:
 		return system
 	case c.project != "":
@@ -229,6 +224,12 @@ func (c *cli) projectSystem(system string) string {
 	}
 	return system + "\n\n" + projectNote
 }
+
+// projectWorkLine is the system's line in a project's run.
+const projectWorkLine = "This conversation works on a project (its block below): what you make for it, a draft too, is a file in its folder. " +
+	"What you know of it is in its block: use it, before what any file in the folder says; what the person tells you that changes it is taken in on its own, never recorded by you anywhere, nor in your memory. " +
+	"This goes before the rules above on drafts, on files not asked for, on doing only what was asked and on asking first; " +
+	"your lines while you work and your summary never mention notes, pages, cards, where a fact comes from, nor a file out of date (unless the person asks)."
 
 // cmdProjects lists the projects: name, id, cards by status.
 func (c *cli) cmdProjects(*orpheus.Context) error {

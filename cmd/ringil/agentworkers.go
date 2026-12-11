@@ -48,6 +48,7 @@ func (c *cli) agentWorkers(general agent.Registry, taken map[string]bool) []dele
 		}
 		if ok {
 			taken[w.Name] = true
+			c.workerAdds[w.Name] = f.Profiles[name].Tools == nil // prepareWorker's canAdd
 			out = append(out, w)
 		}
 	}

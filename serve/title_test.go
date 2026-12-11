@@ -50,6 +50,10 @@ func TestANewConversationIsTitled(t *testing.T) {
 	if got := a.titleOf("chat-1"); got != "Password reset" {
 		t.Fatalf("title %q", got)
 	}
+	var c ConversationInfo
+	if a.json("GET", "/v1/conversations/chat-1", http.StatusOK, &c); !c.Titled {
+		t.Fatal("a written title not told as written")
+	}
 	a.ran("chat-1", "thanks")
 	mu.Lock()
 	defer mu.Unlock()

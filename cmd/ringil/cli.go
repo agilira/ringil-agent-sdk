@@ -108,6 +108,9 @@ type cli struct {
 	notes *notes.Notes
 	// crew runs the agent's sub-agents, background ones included.
 	crew *delegate.Crew
+	// workerAdds are the workers that may add artifacts, by name: what
+	// they make is shown as the agent's is (prepareWorker's canAdd).
+	workerAdds map[string]bool
 	// projectNotes is the project notes' scope, for workers to read (no
 	// Dir: none).
 	projectNotes notes.Scope
@@ -188,6 +191,13 @@ type cli struct {
 	// serveStarter starts serve in the background for ringil (the app);
 	// nil, startServe. Tests replace it.
 	serveStarter func(ctx context.Context, addr, token string, given []string) error
+	// projectWork is what a run on a project changes in its folder,
+	// committed when it ends (projectwork.go); nil off a project.
+	projectWork *projectWork
+	// changesOnce works out, at the run's start, what changed in its
+	// project's folder since its last run (projectchanges.go).
+	changesOnce sync.Once
+	changesText string
 	// shop is serve's working folder for one run: each artifact in its
 	// own folder, committed when the run ends (workshop.go).
 	shop *workshop
@@ -495,6 +505,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		return nil, err
 	}
 	c.notes = nb
+	c.openProjects()
 	tools, err := c.tools(ctx, mem, cat)
 	if err != nil {
 		return nil, err
@@ -523,7 +534,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		Hooks:         c.agentHooks(),
 		System:        system,
 		Instructions:  instructions,
-		Context:       c.runContext(nb, !c.restricted()),
+		Context:       c.runContext(nb, !c.restricted(), false),
 		MaxTurns:      c.maxTurns(ctx),
 		MaxCost:       c.maxCost,
 		ContextWindow: c.flagInt(ctx, "context-window"),
@@ -532,7 +543,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		// The model is told when it goes round in circles: small models
 		// need it, and the CLI runs them.
 		Loop:      agent.Loop{Action: agent.LoopWarn},
-		Observers: c.observers(ctx.Context()),
+		Observers: c.projectWork.observing(c.observers(ctx.Context())),
 	})
 }
 
@@ -540,7 +551,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt))))))
+	system = c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt)))))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -575,7 +586,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if reg, err = c.withRemote(ctx, reg, remote); err != nil {
 		return nil, err
 	}
-	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: ownStateExcluded,
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
 		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx)})
 	if err != nil {
 		return nil, err
@@ -585,7 +596,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.shopWrites(ws.WriteTools()), sh, c.imageTools(ctx))...)
+	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(ws.WriteTools())), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx))...)
 }
 
 func (c *cli) ownDirs() []string {
@@ -596,6 +607,13 @@ func (c *cli) ownDirs() []string {
 	own := []string{filepath.Join(base, "ringil")}
 	if mem, err := c.memoryRoot(); err == nil && !dirs.Within(pathsec.Real(mem), pathsec.Real(own[0])) {
 		own = append(own, mem) // a memory folder chosen elsewhere is as much its own
+	}
+	if c.dataDir != nil {
+		if data, err := c.dataDir(); err == nil {
+			// the backups hold a whole copy of the state (audit 11/12); the
+			// rest of the data folder (a chat's inbox) the agent reads
+			own = append(own, filepath.Join(data, "backups"))
+		}
 	}
 	return own
 }
@@ -699,7 +717,7 @@ func (c *cli) withDelegate(ctx *orpheus.Context, model agent.Provider, tools age
 
 // runContext adds to every run the project's rules (AGENTS.md and the
 // other agents' files) and the notebooks' indexes.
-func (c *cli) runContext(nb *notes.Notes, withRules bool) func(context.Context) ([]agent.ContextBlock, error) {
+func (c *cli) runContext(nb *notes.Notes, withRules, worker bool) func(context.Context) ([]agent.ContextBlock, error) {
 	cfg, ok := c.rulesConfig()
 	ok = ok && withRules
 	return func(ctx context.Context) ([]agent.ContextBlock, error) {
@@ -713,8 +731,11 @@ func (c *cli) runContext(nb *notes.Notes, withRules bool) func(context.Context) 
 		if c.catalog != nil {
 			blocks = append(blocks, agent.ContextBlock{Name: "skills", Text: c.catalog.Instructions()})
 		}
-		if text := c.projectBlock(); text != "" {
+		if text := c.projectBlock(!worker); text != "" {
 			blocks = append(blocks, agent.ContextBlock{Name: "project", Text: text})
+		}
+		if text := c.projectChanges(); text != "" {
+			blocks = append(blocks, agent.ContextBlock{Name: "changes", Text: text})
 		}
 		if text := c.savedList(); text != "" {
 			blocks = append(blocks, agent.ContextBlock{Name: "workflows", Text: text})
@@ -805,7 +826,6 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 		}
 		extra = append(extra, c.workflowTools()...)
 	}
-	extra = append(extra, c.projectTools()...)
 	extra = append(extra, c.planTools()...)
 	extra = append(extra, c.startProjectTool()...)
 	return append(extra, c.laterTools()...)
@@ -861,7 +881,7 @@ func (c *cli) decide(ctx context.Context, call agent.ToolCall, spec agent.ToolSp
 	if d, decided := c.triggerDecision(p, call, spec); decided {
 		return d, nil
 	}
-	if c.notesFree(ctx, p, call, spec) || c.projectFree(p, call, spec) {
+	if c.notesFree(ctx, p, call, spec) {
 		return agent.Allow(), nil
 	}
 	return p.Approve(ctx, call, spec)
@@ -1036,19 +1056,6 @@ func (c *cli) notesMustAsk(ctx context.Context, call agent.ToolCall) bool {
 	}
 	return c.notes != nil && c.notes.NeedsApproval(call)
 }
-
-// ownStateExcluded are the file tools' exclusions plus the agent's own
-// state: its triggers, skills, configuration, tokens and chat records change
-// only through their tools and commands, which ask.
-var ownStateExcluded = append(slices.Clone(files.DefaultExclude),
-	"ringil/triggers", "ringil/skills", "ringil/ringil.yaml", "ringil/serve-token",
-	"ringil/telegram-phones.json", "ringil/telegram-sessions.json",
-	"ringil/slack-phones.json", "ringil/slack-sessions.json",
-	"ringil/instructions.md", "ringil/secrets", "ringil/secrets.enc",
-	"ringil/audit.db", "ringil/audit.db-wal", "ringil/audit.db-shm",
-	"ringil/sessions", "ringil/memory", "ringil/artifacts", "ringil/app-artifacts",
-	"ringil/projects", "ringil/workflows", "ringil/saved-workflows",
-	"ringil/app-sessions.json", "ringil/oauth")
 
 // showCall shows, before asking, what a call would do in full when a
 // line cannot: a workflow's plan, a skill's instructions.

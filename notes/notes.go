@@ -72,6 +72,14 @@ type Scope struct {
 	// directory taken however its owner set its permissions. Still never
 	// a link.
 	Shared bool
+	// LockDir is where the lock two agents writing the scope take is
+	// kept: Dir when "". A Shared scope's is kept out of the person's
+	// folder (10/12: it showed in their git, committed with the pages).
+	LockDir string
+	// Wrote, when set, is told each path of the scope (with /) a command
+	// changed: created, edited, removed, renamed from and to. A host keeps
+	// a run's work with it (its commit).
+	Wrote func(rel string)
 	// About says what the scope is for, in the tool's description.
 	About string
 	// ConfirmChanges asks the host's approval before any change here

@@ -54,7 +54,7 @@ const content = (a: Artifact) => `/v1/artifacts/${enc(a.id)}/content`;
 const maxPreview = 2 << 20;
 
 // previewed are the kinds shown as themselves, with their code beside.
-const previewed = new Set(["markdown", "html", "svg", "mermaid"]);
+const previewed = new Set(["markdown", "html", "svg", "mermaid", "email"]);
 
 // ArtifactCard is an artifact in the chat, where the agent made it: it
 // opens the panel beside the chat. An image shows itself (MadeImages).
@@ -80,20 +80,37 @@ export function ArtifactCard({
 // MadeImages are the images a turn made, in the chat as ChatGPT and
 // Claude show one (02/12: a card with its name hid it): across the
 // column, side by side to choose (layout). Each has its tools on hover; a
-// click shows it on the whole screen.
+// click shows it on the whole screen. The images still being made hold
+// their place in the same grid, in their shape (aspect, as the agent
+// asked them: "16:9"), so nothing moves when they arrive (10/12: two
+// coming stood one above the other, then snapped side by side).
 export function MadeImages({
   images,
+  coming = [],
   open,
   onView,
   onReference,
 }: {
   images: Artifact[];
+  coming?: { id: string; aspect?: string; count: number }[];
   open: boolean;
   onView: (id: string) => void;
   onReference: (a: Artifact) => void;
 }) {
+  const { t } = useI18n();
+  const places = coming.flatMap((c) => {
+    const [w, h] = (c.aspect ?? "").split(":").map(Number);
+    const r = w > 0 && h > 0 ? w / h : 1;
+    const n = Math.min(Math.max(c.count, 1), 4);
+    return Array.from({ length: n }, (_, i) => ({
+      key: `${c.id}-${i}`,
+      r,
+      first: i === 0,
+    }));
+  });
+  const n = images.length + places.length;
   return (
-    <div {...layout(images.length)}>
+    <div {...layout(n)}>
       {images.map((a) => (
         <div key={a.id} className="made-image">
           <button
@@ -118,6 +135,20 @@ export function MadeImages({
           </span>
         </div>
       ))}
+      {places.map((p) => (
+        <div
+          key={p.key}
+          className="made-image image-coming"
+          // the live region is the places' alone (the first of each ask):
+          // the images made beside are not read out again as others come
+          {...(p.first && { role: "status", "aria-label": t("imageComing") })}
+          style={{
+            aspectRatio: String(p.r),
+            // one alone is as an image made: at most 60% of the screen high
+            ...(n === 1 && { width: `min(100%, calc(60vh * ${p.r}))` }),
+          }}
+        />
+      ))}
     </div>
   );
 }
@@ -129,34 +160,6 @@ function layout(n: number) {
     className: "made-images" + (n === 1 ? " made-one" : ""),
     style: { "--columns": n === 4 ? 2 : Math.min(n, 3) } as CSSProperties,
   };
-}
-
-// ImagesComing hold the place of the images being made, in their shape
-// (aspect, as the agent asked them: "16:9").
-export function ImagesComing({
-  aspect,
-  count,
-}: {
-  aspect?: string;
-  count: number;
-}) {
-  const { t } = useI18n();
-  const [w, h] = (aspect ?? "").split(":").map(Number);
-  const r = w > 0 && h > 0 ? w / h : 1;
-  const n = Math.min(Math.max(count, 1), 4);
-  // one alone is as an image made: at most 60% of the screen high
-  const one = n > 1 ? {} : { width: `min(100%, calc(60vh * ${r}))` };
-  return (
-    <div {...layout(n)} role="status" aria-label={t("imageComing")}>
-      {Array.from({ length: n }, (_, i) => (
-        <div
-          key={i}
-          className="made-image image-coming"
-          style={{ aspectRatio: String(r), ...one }}
-        />
-      ))}
-    </div>
-  );
 }
 
 // ImageTools are what one does with an image made: open it with the
@@ -796,10 +799,12 @@ function fileName(path: string) {
 // text.
 const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
 
-// Preview shows the file: a page in a sandbox of no origin, an image, a
-// video, a sound or a PDF as itself, Markdown, Mermaid and SVG drawn, any other text as
-// code; with code, the text of what is drawn.
-function Preview({
+// Preview shows the file: a page in a sandbox of no origin, an email as
+// the email it is (the server's page of it, in a sandbox that runs
+// nothing), an image, a video, a sound or a PDF as itself, Markdown,
+// Mermaid and SVG drawn, any other text as code; with code, the text of
+// what is drawn.
+export function Preview({
   a,
   code,
   onText,
@@ -882,6 +887,23 @@ function Preview({
     );
   if (a.kind === "file")
     return <p className="muted artifact-note">{t("noPreview")}</p>;
+  // an email is someone else's HTML: no script, whatever its size (its
+  // pictures in it make it large; 11/12: it said "No preview"); its head
+  // is the app's, out of its reach. The page is kept while the file is
+  // the same (v: its version).
+  if (a.kind === "email" && !code)
+    return (
+      <div className="email-view">
+        <EmailHeader key={rev} a={a} />
+        <iframe
+          key={rev}
+          className="artifact-frame"
+          sandbox=""
+          src={`${content(a)}?view&v=${enc(a.version ?? "")}`}
+          title={a.title}
+        />
+      </div>
+    );
   if (large)
     return <p className="muted artifact-note">{t("tooLargeToShow")}</p>;
   if (a.kind === "html" && !code)
@@ -913,6 +935,60 @@ function Preview({
       alt={a.title}
       src={`data:image/svg+xml;charset=utf-8,${enc(text)}`}
     />
+  );
+}
+
+// EmailHead is an email's head, as the server reads it (?headers): its
+// date in RFC 3339, or as written when it could not be read.
+export type EmailHead = {
+  subject?: string;
+  from?: string;
+  to?: string;
+  cc?: string;
+  date?: string;
+  date_text?: string;
+};
+
+// EmailHeader is the head of the email a shows, read from the server; a
+// head that cannot be read is no head (the page still shows).
+function EmailHeader({ a }: { a: Artifact }) {
+  const [head, setHead] = useState<EmailHead | null>(null);
+  useEffect(() => {
+    const abort = new AbortController();
+    response(content(a) + "?headers", { signal: abort.signal })
+      .then((r) => r.json())
+      .then(setHead)
+      .catch(() => {});
+    return () => abort.abort();
+  }, [a.id, a.version]);
+  return head && <EmailHeadView head={head} />;
+}
+
+// EmailHeadView is an email's subject over who sent it, to whom and when,
+// in the app's language.
+export function EmailHeadView({ head }: { head: EmailHead }) {
+  const { t, language } = useI18n();
+  const date = head.date
+    ? new Date(head.date).toLocaleString(language)
+    : head.date_text;
+  const rows: [Key, string | undefined][] = [
+    ["emailFrom", head.from],
+    ["emailTo", head.to],
+    ["emailCc", head.cc],
+    ["emailDate", date],
+  ];
+  return (
+    <div className="email-head">
+      {head.subject && <div className="email-subject">{head.subject}</div>}
+      {rows.map(
+        ([key, value]) =>
+          value && (
+            <div key={key}>
+              <span className="muted">{t(key)}:</span> {value}
+            </div>
+          ),
+      )}
+    </div>
   );
 }
 

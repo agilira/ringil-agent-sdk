@@ -46,3 +46,36 @@ func writeRead(t *testing.T, root *os.Root, name string) {
 		t.Fatalf("%s: %q %v", name, got, err)
 	}
 }
+
+// OpenRegular opens a regular file, never a folder nor a link out of
+// its root.
+func TestOpenRegular(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "d"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "out")
+	if err := os.WriteFile(out, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Symlink(out, filepath.Join(dir, "l"))
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	f, err := OpenRegular(root, "a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = f.Close()
+	for _, name := range []string{"d", "l", "none"} {
+		if f, err := OpenRegular(root, name); err == nil {
+			_ = f.Close()
+			t.Fatalf("%s opened", name)
+		}
+	}
+}

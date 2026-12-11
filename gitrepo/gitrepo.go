@@ -9,7 +9,8 @@
 // repositories that carry the mark: a person's own clone is theirs.
 //
 // A commit stages everything the folder's .gitignore keeps, as git add -A,
-// and is made by the signature given: no hooks, no signing, nothing of the
+// or only the paths it is given (a run's, while another run works in the
+// same folder), and is made by the signature given: no hooks, no signing, nothing of the
 // person's git settings. One commit at a time in a repository, in this
 // process.
 package gitrepo
@@ -24,8 +25,10 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+	"github.com/go-git/go-billy/v5/osfs"
 	git "github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/format/gitignore"
 	"github.com/go-git/go-git/v5/plumbing/object"
 )
 
@@ -147,35 +150,47 @@ func Ours(dir, mark string) (bool, error) {
 	return cfg.Raw.Section(markSection).Option(mark) == "true", nil
 }
 
-// Commit stages everything in dir that its .gitignore keeps and commits
-// it as who, with the message message writes from the changes. Nothing
-// changed, no commit: nil, nil. The caller checks Ours first.
-func Commit(ctx context.Context, dir string, who Signature, message func([]Change) string) ([]Change, error) {
+// Commit stages in dir what its .gitignore keeps, of paths (relative to
+// dir, with / or the system's separator; a folder, all in it), or of all
+// with paths nil, and commits it as who, with the message message writes
+// from the changes. A path of paths not there is staged as removed; one
+// out of dir is refused. Nothing changed, no commit: the zero Committed.
+// The caller checks Ours first.
+func Commit(ctx context.Context, dir string, who Signature, paths []string, message func([]Change) string) (Committed, error) {
 	if who.Name == "" || who.Email == "" || strings.ContainsAny(who.Name+who.Email, "<>\n\r") {
-		return nil, errors.New(ErrInput, "a commit needs a name and an email, without <, > or new lines")
+		return Committed{}, errors.New(ErrInput, "a commit needs a name and an email, without <, > or new lines")
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return Committed{}, err
 	}
 	unlock := lock(dir)
 	defer unlock()
-	wt, changes, err := stage(dir)
+	wt, changes, err := stage(dir, paths)
 	if err != nil || len(changes) == 0 {
-		return nil, err
+		return Committed{}, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return Committed{}, err
 	}
+	parent, _ := Head(dir)
 	sig := &object.Signature{Name: who.Name, Email: who.Email, When: time.Now()}
-	if _, err := wt.Commit(message(changes), &git.CommitOptions{Author: sig, Committer: sig}); err != nil {
-		return nil, errors.Wrap(err, ErrRepo, "git commit "+dir)
+	hash, err := wt.Commit(message(changes), &git.CommitOptions{Author: sig, Committer: sig})
+	if err != nil {
+		return Committed{}, errors.Wrap(err, ErrRepo, "git commit "+dir)
 	}
-	return changes, nil
+	return Committed{Hash: hash.String(), Parent: parent, Changes: changes}, nil
 }
 
-// stage adds everything in dir to its index, as git add -A: the worktree,
-// and what is staged.
-func stage(dir string) (*git.Worktree, []Change, error) {
+// Committed is a commit Commit made: its hash, the commit it is on (""
+// for the first) and what it changed.
+type Committed struct {
+	Hash, Parent string
+	Changes      []Change
+}
+
+// stage adds paths of dir to its index, or everything (as git add -A)
+// with paths nil: the worktree, and what is staged.
+func stage(dir string, paths []string) (*git.Worktree, []Change, error) {
 	repo, err := git.PlainOpen(dir)
 	if err != nil {
 		return nil, nil, errors.Wrap(err, ErrRepo, "git open "+dir)
@@ -186,6 +201,14 @@ func stage(dir string) (*git.Worktree, []Change, error) {
 	}
 	if wt.Excludes, err = excludes(dir); err != nil {
 		return nil, nil, errors.Wrap(err, ErrRepo, "read "+dir)
+	}
+	wt.Excludes = append(wt.Excludes, personal(dir)...)
+	if paths != nil {
+		if err := stagePaths(dir, repo, wt, paths); err != nil {
+			return nil, nil, err
+		}
+		changes, err := staged(wt)
+		return wt, changes, err
 	}
 	if err := wt.AddWithOptions(&git.AddOptions{All: true}); err != nil {
 		// an index cut short (go-git writes it in place, and a run can be
@@ -200,6 +223,99 @@ func stage(dir string) (*git.Worktree, []Change, error) {
 	}
 	changes, err := staged(wt)
 	return wt, changes, err
+}
+
+// stagePaths stages paths only, on the index of the last commit: what
+// another hand staged is not this commit's, nor what a commit before left
+// half staged.
+func stagePaths(dir string, repo *git.Repository, wt *git.Worktree, paths []string) error {
+	if _, err := repo.Head(); err == nil {
+		if err := wt.Reset(&git.ResetOptions{Mode: git.MixedReset}); err != nil {
+			return errors.Wrap(err, ErrRepo, "git reset "+dir)
+		}
+	}
+	return addPaths(dir, repo, wt, paths)
+}
+
+// addPaths stages each of paths the .gitignore and the excludes keep: a
+// path gone is staged as removed, with all the files it had; one never
+// committed and gone is no change.
+func addPaths(dir string, repo *git.Repository, wt *git.Worktree, paths []string) error {
+	ps, err := gitignore.ReadPatterns(osfs.New(dir), nil)
+	if err != nil {
+		return errors.Wrap(err, ErrRepo, "read "+dir)
+	}
+	kept := gitignore.NewMatcher(append(ps, wt.Excludes...))
+	for _, p := range paths {
+		names, err := toStage(dir, repo, kept, p)
+		if err != nil {
+			return err
+		}
+		for _, n := range names {
+			if err := wt.AddWithOptions(&git.AddOptions{Path: n, SkipStatus: true}); err != nil {
+				return errors.Wrap(err, ErrRepo, "git add "+n)
+			}
+		}
+	}
+	return nil
+}
+
+// toStage are the paths p stages: itself; none when ignored; the files it
+// had when it is gone.
+func toStage(dir string, repo *git.Repository, kept gitignore.Matcher, p string) ([]string, error) {
+	rel, ok := inside(p)
+	if !ok {
+		return nil, errors.New(ErrInput, "a path to commit is in the folder: "+p)
+	}
+	parts := strings.Split(rel, "/")
+	info, err := os.Lstat(filepath.Join(dir, filepath.FromSlash(rel)))
+	if parts[0] == git.GitDirName || kept.Match(parts, err == nil && info.IsDir()) {
+		return nil, nil
+	}
+	if err != nil {
+		return tracked(repo, rel)
+	}
+	return []string{rel}, nil
+}
+
+// tracked are the files of the index at rel or under it.
+func tracked(repo *git.Repository, rel string) ([]string, error) {
+	idx, err := repo.Storer.Index()
+	if err != nil {
+		return nil, errors.Wrap(err, ErrRepo, "git index")
+	}
+	var out []string
+	for _, e := range idx.Entries {
+		if e.Name == rel || strings.HasPrefix(e.Name, rel+"/") {
+			out = append(out, e.Name)
+		}
+	}
+	return out, nil
+}
+
+// personal are the person's own ignores, git's beyond the .gitignore:
+// the repository's .git/info/exclude and their core.excludesFile.
+func personal(dir string) []gitignore.Pattern {
+	var out []gitignore.Pattern
+	if data, err := os.ReadFile(filepath.Join(dir, git.GitDirName, "info", "exclude")); err == nil { // #nosec G304 -- the repository's own file
+		for _, l := range strings.Split(string(data), "\n") {
+			if l = strings.TrimRight(l, "\r"); l != "" && !strings.HasPrefix(l, "#") {
+				out = append(out, gitignore.ParsePattern(l, nil))
+			}
+		}
+	}
+	if global, err := gitignore.LoadGlobalPatterns(osfs.New("")); err == nil {
+		out = append(out, global...)
+	}
+	return out
+}
+
+// inside is p as a path in the folder, with /; false when it leads out
+// of it or is the folder itself.
+func inside(p string) (string, bool) {
+	rel := filepath.ToSlash(filepath.Clean(filepath.FromSlash(p)))
+	bad := rel == "." || rel == ".." || strings.HasPrefix(rel, "../") || strings.HasPrefix(rel, "/") || filepath.IsAbs(p) || filepath.VolumeName(p) != ""
+	return rel, !bad
 }
 
 // staged are the changes in the index, by path.
