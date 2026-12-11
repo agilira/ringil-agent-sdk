@@ -233,7 +233,10 @@ func FuzzProbe(f *testing.F) {
 
 // A media's shape from its file; nothing for a page, or a file gone.
 func TestShapeOf(t *testing.T) {
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var is a link
+	if err != nil {
+		t.Fatal(err)
+	}
 	var b bytes.Buffer
 	if err := png.Encode(&b, image.NewRGBA(image.Rect(0, 0, 30, 20))); err != nil {
 		t.Fatal(err)

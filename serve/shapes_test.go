@@ -32,7 +32,11 @@ func writePNG(t *testing.T, p string, w, h int) {
 // A shape is read once per version: the file changed, read again; none
 // for a file gone; the cache started over past maxShapes.
 func TestShapeCache(t *testing.T) {
-	p := filepath.Join(t.TempDir(), "a.png")
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // macOS: /var is a link
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(dir, "a.png")
 	writePNG(t, p, 30, 20)
 	a := artifact.Artifact{ID: "a", Path: p, Kind: artifact.Image, MediaType: "image/png"}
 	var c shapeCache

@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -277,6 +278,9 @@ func TestMatches(t *testing.T) {
 // An index that cannot be written keeps no item and no copy (audit
 // 11/12: the copy stayed, named as an item, and nothing named it).
 func TestUnwrittenIndexKeepsNoCopy(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("a directory's mode does not keep Windows from writing in it")
+	}
 	g := newGallery(t)
 	ctx := context.Background()
 	if _, err := g.List(ctx); err != nil { // the lock made, as in use
