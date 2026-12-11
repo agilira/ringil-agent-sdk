@@ -5337,3 +5337,19 @@ button.cap:disabled {
 .row-check {
   flex: none;
 }
+/* a project's card (11/12): its name and how long ago one above the
+   other, some room between, the pair centred; at the right its pin */
+.project-card .item-card-text {
+  gap: 6px;
+}
+.project-card .muted {
+  font-size: 13px;
+}
+/* the pin full and dark, to be seen at a glance (11/12) */
+.project-card .pin {
+  display: inline-flex;
+  color: var(--text);
+}
+.project-card .pin svg {
+  fill: currentColor;
+}

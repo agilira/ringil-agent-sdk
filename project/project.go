@@ -33,6 +33,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -102,6 +103,9 @@ type Project struct {
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
 	Archived bool      `json:"archived,omitempty"`
+	// Pinned keeps it at the top of its list (11/12); never archived
+	// too: one makes the other go.
+	Pinned bool `json:"pinned,omitempty"`
 	// Changed is when anything in it last changed: the project itself, a
 	// card, a page of its wiki. List fills it; it is never kept.
 	Changed time.Time `json:"changed,omitzero"`
@@ -407,7 +411,11 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 		if err := change(&next); err != nil {
 			return err
 		}
-		next.ID, next.Created, next.Updated, next.Changed = p.ID, p.Created, s.now(), time.Time{}
+		next.ID, next.Created, next.Changed = p.ID, p.Created, time.Time{}
+		next.Updated = s.now()
+		if pinnedOnly(p, next) {
+			next.Updated = p.Updated // pinned is where it shows, not a change of it
+		}
 		if p.Archived && next.Archived {
 			return errors.New(ErrInput, "project "+id+" is archived: unarchive it first")
 		}
@@ -421,6 +429,12 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 		return nil
 	})
 	return out, err
+}
+
+// pinnedOnly: next is p but for its pin.
+func pinnedOnly(p, next Project) bool {
+	next.Pinned, next.Updated, next.Changed = p.Pinned, p.Updated, p.Changed
+	return reflect.DeepEqual(p, next)
 }
 
 // Remove deletes a project from the store: what Ringil kept of it. Its

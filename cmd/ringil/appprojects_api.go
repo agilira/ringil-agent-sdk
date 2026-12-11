@@ -108,6 +108,7 @@ type projectIn struct {
 	Icon     *string   `json:"icon,omitempty"`
 	Color    *string   `json:"color,omitempty"`
 	Archived *bool     `json:"archived,omitempty"`
+	Pinned   *bool     `json:"pinned,omitempty"`
 	// Git, at creation: make the folder chosen a git repository when it
 	// is not one (the folder Ringil makes always is).
 	Git bool `json:"git,omitempty"`
@@ -141,8 +142,24 @@ func (in projectIn) apply(p *project.Project) {
 	if in.Color != nil {
 		p.Color = *in.Color
 	}
+	in.place(p)
+}
+
+// place: pinned, a project is back in the list; archived, it leaves the
+// top of it too: never both (one archived and pinned would come back
+// pinned), as a chat (11/12).
+func (in projectIn) place(p *project.Project) {
+	if in.Pinned != nil {
+		p.Pinned = *in.Pinned
+		if p.Pinned {
+			p.Archived = false
+		}
+	}
 	if in.Archived != nil {
 		p.Archived = *in.Archived
+		if p.Archived {
+			p.Pinned = false
+		}
 	}
 }
 

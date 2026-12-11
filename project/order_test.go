@@ -43,6 +43,21 @@ func TestSortOrders(t *testing.T) {
 	}
 }
 
+// The pinned come first in every order, and keep it among themselves.
+func TestSortPinnedFirst(t *testing.T) {
+	for _, by := range []Order{ByChanged, ByCreated, ByName} {
+		list := sample()
+		list[3].Pinned, list[1].Pinned = true, true // Zeta, Èlite
+		Sort(list, by)
+		got := projectNames(list[:2])
+		ok(t, got == "Èlite,Zeta" || got == "Zeta,Èlite", "%s: %s", by, projectNames(list))
+	}
+	list := sample()
+	list[3].Pinned, list[1].Pinned = true, true
+	Sort(list, ByName)
+	ok(t, projectNames(list) == "Èlite,Zeta,alfa,beta", "by name: %s", projectNames(list))
+}
+
 // Two projects of one name keep the latest changed first.
 func TestSortNameTies(t *testing.T) {
 	list := []Project{

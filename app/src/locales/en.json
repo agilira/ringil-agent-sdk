@@ -38,6 +38,7 @@
   "rename": "Rename",
   "pin": "Pin",
   "unpin": "Unpin",
+  "pinned": "Pinned",
   "searchProjects": "Search projects",
   "noProjectsYet": "No projects yet",
   "noProjectFound": "No project found",

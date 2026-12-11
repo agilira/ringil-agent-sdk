@@ -180,6 +180,8 @@ export interface Project {
   name: string;
   brief?: string;
   archived?: boolean;
+  // pinned: at the top of the list
+  pinned?: boolean;
   // folder: where its files are and its sessions work; links: folders it
   // reads where they are
   folder?: string;

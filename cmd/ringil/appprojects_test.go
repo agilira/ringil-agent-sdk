@@ -67,6 +67,35 @@ func TestAppProjects(t *testing.T) {
 	})
 }
 
+// A pinned project is first in the list; archiving unpins it, pinning
+// brings it out of the archive: never both (11/12, as a chat).
+func TestAppProjectsPinned(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		a := newProject(t, call, `{"name":"Alfa"}`)
+		time.Sleep(10 * time.Millisecond)
+		newProject(t, call, `{"name":"beta"}`)
+		first := func(path string) project.Project {
+			var list []project.Project
+			if err := json.Unmarshal([]byte(must(t, call, "GET", path, "", http.StatusOK)), &list); err != nil || len(list) == 0 {
+				t.Fatalf("%v %v", err, list)
+			}
+			return list[0]
+		}
+		must(t, call, "PATCH", "/v1/projects/"+a.ID, `{"pinned":true}`, http.StatusOK)
+		if p := first("/v1/projects"); p.ID != a.ID || !p.Pinned {
+			t.Fatalf("pinned not first: %+v", p)
+		}
+		must(t, call, "PATCH", "/v1/projects/"+a.ID, `{"archived":true}`, http.StatusOK)
+		if p := first("/v1/projects?archived=true"); p.Pinned {
+			t.Fatalf("archived and pinned: %+v", p)
+		}
+		must(t, call, "PATCH", "/v1/projects/"+a.ID, `{"pinned":true}`, http.StatusOK)
+		if p := first("/v1/projects"); p.ID != a.ID || p.Archived || !p.Pinned {
+			t.Fatalf("not back pinned: %+v", p)
+		}
+	})
+}
+
 // The list is sorted as the app asks: by name, by when made, the latest
 // changed first by default; another order is refused.
 func TestAppProjectsSorted(t *testing.T) {

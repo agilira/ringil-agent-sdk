@@ -77,6 +77,17 @@ func TestProjects(t *testing.T) {
 	wantCode(t, err, ErrNotFound, "removed")
 }
 
+// Pinned is where a project shows, not a change of it: its last change
+// stays (the list by last change does not move it).
+func TestPinIsNoChange(t *testing.T) {
+	s := open(t)
+	p := get(s.Create(Project{Name: "Q4 launch"}))(t)
+	pinned := get(s.Update(p.ID, func(x *Project) error { x.Pinned = true; return nil }))(t)
+	ok(t, pinned.Pinned && pinned.Updated.Equal(p.Updated), "%+v", pinned)
+	briefed := get(s.Update(p.ID, func(x *Project) error { x.Brief = "b"; return nil }))(t)
+	ok(t, briefed.Pinned && briefed.Updated.After(p.Updated), "%+v", briefed)
+}
+
 // A project of before, with its board's columns in its file, still opens.
 func TestAProjectOfBeforeOpens(t *testing.T) {
 	s := open(t)

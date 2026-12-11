@@ -31,6 +31,12 @@ func ParseOrder(word string) (Order, bool) {
 // accents aside); projects equal in it keep the latest changed first.
 func Sort(list []Project, by Order) {
 	slices.SortStableFunc(list, func(a, b Project) int {
+		if a.Pinned != b.Pinned { // the pinned first, whatever the order
+			if a.Pinned {
+				return -1
+			}
+			return 1
+		}
 		n := 0
 		switch by {
 		case ByCreated:

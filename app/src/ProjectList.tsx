@@ -17,6 +17,7 @@ import {
   ArchiveRestoreIcon,
   ExternalLinkIcon,
   PenLineIcon,
+  PinIcon,
   ProjectIcon,
   TrashIcon,
   UnlinkIcon,
@@ -107,6 +108,11 @@ export function ProjectList({
     list();
     onRefresh();
   };
+  function pin(p: Project) {
+    api(`/v1/projects/${enc(p.id)}`, "PATCH", { pinned: !p.pinned })
+      .then(changed)
+      .catch((e) => setError(message(e)));
+  }
   function archive(p: Project) {
     api(`/v1/projects/${enc(p.id)}`, "PATCH", { archived: !p.archived })
       .then(changed)
@@ -144,8 +150,10 @@ export function ProjectList({
       <div className="card-list">
         {items.map((p) => (
           <div key={p.id} className="item-card-row">
+            {/* the name, how long ago under it, the pair centred (11/12):
+                at the right the pin of one pinned, where the date was */}
             <button
-              className="item-card"
+              className="item-card project-card"
               aria-describedby={"project-ago-" + p.id}
               onClick={() => onOpen(p.id)}
             >
@@ -159,11 +167,25 @@ export function ProjectList({
               </span>
               <span className="item-card-text">
                 <strong>{p.name}</strong>
+                <span
+                  className="muted"
+                  id={"project-ago-" + p.id}
+                  aria-hidden="true"
+                >
+                  <Ago
+                    at={
+                      order === "created" ? p.created : p.changed || p.created
+                    }
+                  />
+                </span>
               </span>
               <span className="item-card-end">
-                <span id={"project-ago-" + p.id} aria-hidden="true">
-                  <Ago at={p.changed || p.created} />
-                </span>
+                {p.pinned && (
+                  <span className="pin" title={t("pinned")}>
+                    <PinIcon size={16} />
+                    <span className="sr-only">{t("pinned")}</span>
+                  </span>
+                )}
               </span>
             </button>
             <CardMenu
@@ -179,6 +201,16 @@ export function ProjectList({
                   label: t("edit"),
                   onClick: () => setEditing(p),
                 },
+                // an archived one is pinned by restoring it first, as a chat
+                ...(p.archived
+                  ? []
+                  : [
+                      {
+                        icon: <PinIcon size={16} />,
+                        label: t(p.pinned ? "unpin" : "pin"),
+                        onClick: () => pin(p),
+                      },
+                    ]),
                 p.archived
                   ? {
                       icon: <ArchiveRestoreIcon size={16} />,
