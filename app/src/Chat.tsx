@@ -92,7 +92,7 @@ import {
   MadeMedia,
   played,
   inTurn,
-  imageFile,
+  mediaFile,
 } from "./Artifacts";
 import {
   PlusMenu,
@@ -188,8 +188,14 @@ export function Chat({
   thinkingOf,
   media,
   title,
+  initialFiles,
+  onSeeded,
 }: {
   conversation: string;
+  // initialFiles: what a new chat starts with, to be sent (a gallery's
+  // media used as a reference); onSeeded: taken
+  initialFiles?: File[];
+  onSeeded?: () => void;
   project?: string;
   // projects: App's list, for a new chat's project to show itself
   projects?: Project[];
@@ -266,6 +272,16 @@ export function Chat({
   // than the render it was made in (an image read again)
   const filesNow = useRef(files);
   filesNow.current = files;
+  // a new chat's files, once, as if dropped (12/12); taken, App's seed
+  // is let go (audit 12/12: a chat mounted again, back and forward, took
+  // them again; twice in a strict render)
+  const seeded = useRef(false);
+  useEffect(() => {
+    if (seeded.current || !initialFiles?.length) return;
+    seeded.current = true;
+    addFiles(initialFiles.map((file) => ({ kind: "file", file })));
+    onSeeded?.();
+  }, []);
   // a link being typed (the + menu's Link), "" none open
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   // arts are the conversation's artifacts; shown is the one open beside
@@ -384,9 +400,21 @@ export function Chat({
       ),
     }));
   }
+  // changed: a media renamed from its ⋯; the server renamed those of
+  // the same content too (renameAlike)
+  function changed(a: Artifact) {
+    setArts((x) => ({
+      ...x,
+      artifacts: x.artifacts.map((y) =>
+        y.id === a.id || (a.sha256 && y.sha256 === a.sha256)
+          ? { ...y, title: a.title }
+          : y,
+      ),
+    }));
+  }
   function reference(a: Artifact) {
     setViewing("");
-    imageFile(a)
+    mediaFile(a)
       .then((f) => {
         addFiles([{ kind: "file", file: f }]);
         input.current?.focus();
@@ -1431,6 +1459,7 @@ export function Chat({
                         onView={setViewing}
                         onReference={reference}
                         onSaved={saved}
+                        onChanged={changed}
                       />
                     )}
                     {made.some((a) => played.has(a.kind)) && (
@@ -1439,6 +1468,7 @@ export function Chat({
                         open={arts.open}
                         onReference={reference}
                         onSaved={saved}
+                        onChanged={changed}
                       />
                     )}
                     {made
@@ -1751,6 +1781,7 @@ export function Chat({
           onAt={setViewing}
           onReference={reference}
           onSaved={saved}
+          onChanged={changed}
           onClose={closeViewer}
         />
       )}

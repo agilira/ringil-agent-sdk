@@ -11,6 +11,32 @@ import {
 } from "react";
 import { bars, disc, hole, length, lift, seed } from "./cover";
 
+// The volume is one for all the app's media, kept between visits (12/12,
+// Antonio): set on one, the next played has it. Its level only, never
+// none: a mute is the player's own (audit 12/12: a video muted silenced
+// every sound, whose players have no sound button).
+const kept = "ringil.volume";
+let level = 1;
+try {
+  const v = JSON.parse(localStorage.getItem(kept) ?? "null");
+  if (v && typeof v.level === "number" && v.level > 0)
+    level = clampLevel(v.level);
+} catch {
+  // no storage (tests) or a broken value: the defaults
+}
+function clampLevel(v: number) {
+  return Math.min(1, Math.max(0, v));
+}
+function keep(to: number) {
+  if (to <= 0 || to === level) return;
+  level = to;
+  try {
+    localStorage.setItem(kept, JSON.stringify({ level }));
+  } catch {
+    // not kept: still this visit's
+  }
+}
+
 // tail: a place this near the end is the end (seconds).
 const tail = 0.25;
 // stuck: how long a media just started may keep its first frame before
@@ -59,9 +85,11 @@ export type Playback = {
   at: number;
   total: number;
   muted: boolean;
+  volume: number;
   toggle: () => void;
   seek: (to: number, play?: boolean) => void;
   mute: () => void;
+  setVolume: (v: number) => void;
 };
 
 // usePlayback follows the media element el: playing or not, where, how
@@ -78,6 +106,7 @@ export function usePlayback(
   const [at, setAt] = useState(0);
   const [total, setTotal] = useState(known ?? 0);
   const [muted, setMuted] = useState(false);
+  const [volume, setLevel] = useState(level);
   // a place asked before the file was read (preload none): WebKit drops a
   // seek then, so it waits for the file's head (audit 12/12)
   const pending = useRef<number | null>(null);
@@ -154,7 +183,6 @@ export function usePlayback(
         pending.current = null;
       }
     };
-    const volume = () => setMuted(el.muted);
     const on: [string, () => void][] = [
       ["play", play],
       ["playing", playingNow],
@@ -163,8 +191,10 @@ export function usePlayback(
       ["timeupdate", time],
       ["loadedmetadata", meta],
       ["durationchange", meta],
-      ["volumechange", volume],
     ];
+    el.volume = level;
+    setLevel(level);
+    setMuted(el.muted); // another element: its own
     for (const [name, f] of on) el.addEventListener(name, f);
     meta();
     return () => {
@@ -176,6 +206,9 @@ export function usePlayback(
   }, [el]);
   const start = useCallback((el: HTMLMediaElement) => {
     wanted.current = true;
+    // the volume last set, on another media maybe
+    el.volume = level;
+    setLevel(level);
     void el.play().catch(() => setOn(false));
   }, []);
   const stop = (el: HTMLMediaElement) => {
@@ -187,6 +220,7 @@ export function usePlayback(
     at,
     total,
     muted,
+    volume,
     toggle: () => {
       if (!el) return;
       if (el.paused) start(el);
@@ -206,8 +240,26 @@ export function usePlayback(
       setAt(place);
       if (!over && play && el.paused) start(el);
     },
+    // The volume and the mute are the player's as it sets them, never
+    // read back: WebKit's video says the one set a step before (audit
+    // 12/12: the slider, the mute and the level kept a step behind).
     mute: () => {
-      if (el) el.muted = !el.muted;
+      if (!el) return;
+      el.muted = !muted;
+      setMuted(!muted);
+    },
+    // none is muted, so the sign says it (the level kept stays the last
+    // heard); any other is heard
+    setVolume: (v: number) => {
+      if (!el) return;
+      const to = clampLevel(v);
+      if (to > 0) {
+        el.volume = to;
+        setLevel(to);
+        keep(to);
+      }
+      el.muted = to === 0;
+      setMuted(to === 0);
     },
   };
 }

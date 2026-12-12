@@ -17,6 +17,8 @@ export type Viewed = {
   height?: number;
   // a video's length, when known
   duration?: number;
+  // poster: a video's kept frame, shown at once while it loads
+  poster?: string;
 };
 
 // MediaViewer shows media on the whole screen, from the one clicked, the
@@ -164,6 +166,7 @@ function Shown({ m }: { m: Viewed }) {
         width={m.width}
         height={m.height}
         duration={m.duration}
+        poster={m.poster}
         eager
       />
     );

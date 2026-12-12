@@ -17,6 +17,7 @@ const render = (
       onView={() => {}}
       onReference={() => {}}
       onSaved={() => {}}
+      onChanged={() => {}}
     />,
   );
 const grids = (html: string) => html.match(/class="made-images/g)?.length;

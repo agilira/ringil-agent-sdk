@@ -2,8 +2,20 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useI18n } from "./i18n";
 import { Media } from "./Media";
 import { length } from "./cover";
-import { Glyph, place, seekByPointer, usePlayback } from "./player";
-import { ExpandIcon, ShrinkIcon, SpeakerIcon, SpeakerOffIcon } from "./icons";
+import {
+  Glyph,
+  place,
+  seekByPointer,
+  usePlayback,
+  type Playback,
+} from "./player";
+import {
+  ExpandIcon,
+  ShrinkIcon,
+  SpeakerIcon,
+  SpeakerLoudIcon,
+  SpeakerOffIcon,
+} from "./icons";
 
 // asleep: how long the controls stay, the pointer still, while it plays.
 const asleep = 2000;
@@ -11,9 +23,11 @@ const asleep = 2000;
 const skip = 10;
 
 // VideoPlayer is a video with the app's own player (12/12), as the
-// players people know (Netflix's, Antonio's reference): in the middle a
-// thin white ring with the play, and a step back and forward of ten
-// seconds beside it; at the bottom, over a shade, the time played, the
+// players people know. Never played yet: a solid play in the middle
+// (Vimeo's), its length in a corner, the bar only under the pointer.
+// Once played (Netflix's, Antonio's reference): in the middle a thin
+// white ring with the play, and while it plays a step back and forward
+// of ten seconds beside it; at the bottom, over a shade, the time played, the
 // line played (a seek, the time a click jumps to over the pointer), the
 // length, the sound and the whole screen. White, which reads on any
 // picture, a little soft (90%), whole under the pointer.
@@ -29,6 +43,7 @@ export function VideoPlayer({
   width,
   height,
   duration,
+  poster,
   eager,
   className,
   boxClassName,
@@ -39,6 +54,8 @@ export function VideoPlayer({
   width?: number;
   height?: number;
   duration?: number;
+  // poster: its frame, shown at once while the video loads
+  poster?: string;
   eager?: boolean;
   className?: string;
   boxClassName?: string;
@@ -50,6 +67,12 @@ export function VideoPlayer({
   const play = usePlayback(video, duration);
   const [awake, setAwake] = useState(true);
   const [whole, setWhole] = useState(false);
+  // started: played once. Before, a solid play (Vimeo's way) and its
+  // length, legible on any picture; after, the ring (12/12, Antonio)
+  const [started, setStarted] = useState(false);
+  useEffect(() => {
+    if (play.on) setStarted(true);
+  }, [play.on]);
   // the time under the pointer on the line, while it is there
   const [aim, setAim] = useState<number | null>(null);
   const sleep = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -80,11 +103,20 @@ export function VideoPlayer({
   const bySeek = seekByPointer(play);
   const share = (x: number) => (play.total ? Math.min(1, x / play.total) : 0);
   const playLabel = t(play.on ? "pauseVideo" : "playVideo");
+  // flash: the sign of what a click on the picture (or a key) did, shown
+  // a moment in the middle, as YouTube's: with a mouse the middle has no
+  // ring, and a click should be seen to land (12/12)
+  const [flash, setFlash] = useState<{ kind: "play" | "pause"; n: number }>();
+  const flip = () => {
+    setFlash((f) => ({ kind: play.on ? "pause" : "play", n: (f?.n ?? 0) + 1 }));
+    play.toggle();
+  };
   return (
     <div
       ref={box}
       className={
         "video-player" +
+        (started ? "" : " fresh") +
         (play.on && !awake ? " asleep" : "") +
         (whole ? " whole" : "") +
         (className ? " " + className : "")
@@ -104,9 +136,14 @@ export function VideoPlayer({
         const key = e.key.toLowerCase();
         if ((key === " " && el.tagName !== "BUTTON") || key === "k") {
           e.preventDefault();
-          play.toggle();
+          flip();
         } else if (key === "j") step(-skip);
         else if (key === "l") step(skip);
+        else if (key === "arrowup" || key === "arrowdown") {
+          // the volume, a tenth at a time
+          e.preventDefault();
+          louder(play, key === "arrowup" ? 0.1 : -0.1);
+        }
       }}
     >
       <Media
@@ -117,47 +154,94 @@ export function VideoPlayer({
         width={width}
         height={height}
         eager={eager}
+        poster={poster}
         boxClassName={boxClassName}
       />
-      {/* the picture's click, for the pointer: the keys have the ring
-          (one play to reach, one to hear read: audit 12/12) */}
+      {/* its frame over it until it is played: WebKit paints a video
+          not loaded yet black over its own poster (12/12) */}
+      {poster && !started && (
+        <img className="video-player-poster" src={poster} alt="" />
+      )}
+      {/* the picture's click, for the pointer: the keys have the bar's
+          play, or the ring (one play to reach, one to hear read: audit
+          12/12) */}
       <button
         type="button"
         className="video-player-toggle"
         tabIndex={-1}
         aria-hidden="true"
-        onClick={play.toggle}
+        onClick={flip}
       />
-      <div className="video-player-middle">
+      {flash && started && (
+        <span key={flash.n} className="video-player-flash" aria-hidden="true">
+          <Glyph kind={flash.kind} />
+        </span>
+      )}
+      {!started ? (
+        <>
+          <button
+            type="button"
+            className="video-player-start"
+            aria-label={`${playLabel}: ${title}`}
+            title={playLabel}
+            onClick={play.toggle}
+          >
+            <Glyph kind="play" />
+          </button>
+          {play.total > 0 && (
+            <span className="video-player-length" aria-hidden="true">
+              {length(play.total)}
+            </span>
+          )}
+        </>
+      ) : (
+        // paused, the ring alone; playing, the steps beside it, when
+        // the pointer wakes the controls
+        <div className="video-player-middle">
+          {play.on && (
+            <button
+              type="button"
+              className="video-player-skip"
+              aria-label={t("backTen")}
+              title={t("backTen")}
+              onClick={() => step(-skip)}
+            >
+              <Skip back />
+            </button>
+          )}
+          <button
+            type="button"
+            className="video-player-ring"
+            aria-label={playLabel}
+            title={playLabel}
+            onClick={play.toggle}
+          >
+            <Glyph kind={play.on ? "pause" : "play"} />
+          </button>
+          {play.on && (
+            <button
+              type="button"
+              className="video-player-skip"
+              aria-label={t("forwardTen")}
+              title={t("forwardTen")}
+              onClick={() => step(skip)}
+            >
+              <Skip />
+            </button>
+          )}
+        </div>
+      )}
+      <div className="video-player-bar">
+        {/* the play of a mouse's player; a touch screen has the ring */}
         <button
           type="button"
-          className="video-player-skip"
-          aria-label={t("backTen")}
-          title={t("backTen")}
-          onClick={() => step(-skip)}
-        >
-          <Skip back />
-        </button>
-        <button
-          type="button"
-          className="video-player-ring"
+          className="video-player-button video-player-bar-play"
           aria-label={playLabel}
           title={playLabel}
           onClick={play.toggle}
         >
           <Glyph kind={play.on ? "pause" : "play"} />
         </button>
-        <button
-          type="button"
-          className="video-player-skip"
-          aria-label={t("forwardTen")}
-          title={t("forwardTen")}
-          onClick={() => step(skip)}
-        >
-          <Skip />
-        </button>
-      </div>
-      <div className="video-player-bar">
         <span className="video-player-time">{length(play.at) || "0:00"}</span>
         <span
           className="video-player-line"
@@ -210,19 +294,7 @@ export function VideoPlayer({
         <span className="video-player-time">
           {length(play.total) || "0:00"}
         </span>
-        <button
-          type="button"
-          className="video-player-button"
-          aria-label={t(play.muted ? "soundOn" : "soundOff")}
-          title={t(play.muted ? "soundOn" : "soundOff")}
-          onClick={play.mute}
-        >
-          {play.muted ? (
-            <SpeakerOffIcon size={20} />
-          ) : (
-            <SpeakerIcon size={20} />
-          )}
-        </button>
+        <Volume play={play} />
         <button
           type="button"
           className="video-player-button"
@@ -234,6 +306,89 @@ export function VideoPlayer({
         </button>
       </div>
     </div>
+  );
+}
+
+// louder steps the volume by by; muted, up is the level it had (audit
+// 12/12: not a tenth), down stays none.
+function louder(play: Playback, by: number) {
+  if (play.muted) {
+    if (by > 0) play.setVolume(play.volume);
+    return;
+  }
+  play.setVolume(play.volume + by);
+}
+
+// Volume is the sound's button, its mute, with its level above it under
+// the pointer or the focus (Netflix's way, 12/12): a short upright line,
+// dragged or clicked, the arrows a tenth at a time.
+function Volume({ play }: { play: Playback }) {
+  const { t } = useI18n();
+  const heard = play.muted ? 0 : play.volume;
+  const by = (e: React.PointerEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    play.setVolume(r.height ? (r.bottom - e.clientY) / r.height : 0);
+  };
+  return (
+    <span className="video-player-volume">
+      <span className="video-player-level">
+        <span
+          className="video-player-level-line"
+          role="slider"
+          tabIndex={0}
+          aria-label={t("volume")}
+          aria-orientation="vertical"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={Math.round(heard * 100)}
+          aria-valuetext={`${Math.round(heard * 100)}%`}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            by(e);
+          }}
+          onPointerMove={(e) => {
+            if (e.currentTarget.hasPointerCapture(e.pointerId)) by(e);
+          }}
+          onKeyDown={(e) => {
+            const step = {
+              ArrowUp: 0.1,
+              ArrowRight: 0.1,
+              ArrowDown: -0.1,
+              ArrowLeft: -0.1,
+            }[e.key];
+            if (step === undefined) return;
+            e.preventDefault();
+            e.stopPropagation();
+            louder(play, step);
+          }}
+        >
+          <span className="video-player-level-track" />
+          <span
+            className="video-player-level-done"
+            style={{ height: `${heard * 100}%` }}
+          />
+          <span
+            className="video-player-level-dot"
+            style={{ bottom: `${heard * 100}%` }}
+          />
+        </span>
+      </span>
+      <button
+        type="button"
+        className="video-player-button"
+        aria-label={t(play.muted ? "soundOn" : "soundOff")}
+        title={t(play.muted ? "soundOn" : "soundOff")}
+        onClick={play.mute}
+      >
+        {heard === 0 ? (
+          <SpeakerOffIcon size={20} />
+        ) : heard <= 0.5 ? (
+          <SpeakerIcon size={20} />
+        ) : (
+          <SpeakerLoudIcon size={20} />
+        )}
+      </button>
+    </span>
   );
 }
 

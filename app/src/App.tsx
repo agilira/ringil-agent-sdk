@@ -575,8 +575,12 @@ export function App() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [theme]);
-  function openChat(id = "", project = "") {
+  // seed: the files a new chat starts with (a gallery's media used as a
+  // reference), taken by that chat alone
+  const [seed, setSeed] = useState<File[]>();
+  function openChat(id = "", project = "", files?: File[]) {
     setInitialMessage(undefined); // a chat opened follows its runs as they are
+    setSeed(files);
     setChatKey((k) => k + 1);
     setConversation(id);
     setChatProject(project);
@@ -625,6 +629,7 @@ export function App() {
       <GalleryPage
         path={sub}
         onPath={onPath}
+        onReference={(f) => openChat("", "", [f])}
         onSearch={() => search("click", "gallery")}
         onList={(list) =>
           setGalleryTitles(Object.fromEntries(list.map((i) => [i.id, i.title])))
@@ -926,6 +931,8 @@ export function App() {
                 <Chat
                   key={chatKey}
                   conversation={conversation}
+                  initialFiles={seed}
+                  onSeeded={() => setSeed(undefined)}
                   project={chatProject}
                   projects={projects}
                   onProjectOff={() => setChatProject("")}

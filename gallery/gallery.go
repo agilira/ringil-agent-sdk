@@ -55,8 +55,11 @@ type Item struct {
 	artifact.Shape
 	// From is the artifact it was saved from, and Scope that artifact's
 	// (its conversation): where it was made, while they are there.
-	From    string    `json:"from,omitzero"`
-	Scope   string    `json:"scope,omitzero"`
+	From  string `json:"from,omitzero"`
+	Scope string `json:"scope,omitzero"`
+	// Poster says a video has its frame kept (SetPoster): the grid
+	// shows it as a picture, not as a player.
+	Poster  bool      `json:"poster,omitzero"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
 }
@@ -90,6 +93,9 @@ type Store interface {
 	// The caller closes it. ctx ended, a copy not made yet is waited for
 	// no more.
 	Thumb(ctx context.Context, it Item) (*os.File, string, bool, error)
+	// SetPoster keeps a JPEG frame of the video id names as its small
+	// copy (its Thumb), and returns the item. One kept stays.
+	SetPoster(ctx context.Context, id string, jpeg []byte) (Item, error)
 	// Path is the item's copy, absolute: to open it with the computer's
 	// program or show its folder.
 	Path(it Item) string

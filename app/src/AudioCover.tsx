@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useI18n } from "./i18n";
 import { length, tone } from "./cover";
 import { Disc, Glyph, usePlayback, Wave } from "./player";
@@ -62,19 +62,17 @@ export function AudioCover({
 // wide, not to take the text's place. Its small cover on the left (the
 // disc with a note: a sound at a glance, one play only), on the right
 // the play, its kind and length, its title, and a wave across with its
-// reflection, a seek. Tools: its ⋯, top right.
+// reflection, a seek. Its ⋯ is its container's (MadeMedia).
 export function AudioRow({
   id,
   title,
   src,
   duration,
-  tools,
 }: {
   id: string;
   title: string;
   src: string;
   duration?: number;
-  tools?: ReactNode;
 }) {
   const { t } = useI18n();
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
@@ -112,7 +110,6 @@ export function AudioRow({
             </span>
             <span className="audio-row-title">{title}</span>
           </span>
-          {tools && <span className="audio-row-tools">{tools}</span>}
         </span>
         <Wave
           id={id}

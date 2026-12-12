@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/internal/collation"
 	"github.com/agilira/ringil-agent-sdk/trash"
 )
@@ -449,7 +450,56 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	if renamed.Title != a.Title && gallery.Kept(renamed.Kind) {
+		s.renameAlike(r.Context(), renamed.SHA256, renamed.Title)
+	}
 	respond(w, http.StatusOK, renamed)
+}
+
+// renameAlike gives title to every media of content sha, the chats' and
+// the gallery's: one renamed is renamed everywhere (12/12, Antonio). It
+// is the rename's echo: one that fails leaves that one as it was, the
+// rename asked done all the same; done whole, the asker gone midway.
+func (s *Server) renameAlike(ctx context.Context, sha, title string) {
+	if sha == "" {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	s.renameKept(ctx, sha, title)
+	s.renameMade(ctx, sha, title)
+}
+
+// renameKept renames the gallery's items of content sha.
+func (s *Server) renameKept(ctx context.Context, sha, title string) {
+	if s.cfg.Gallery == nil {
+		return
+	}
+	items, err := s.cfg.Gallery.List(ctx)
+	if err != nil {
+		return
+	}
+	for _, it := range items {
+		if it.SHA256 == sha && it.Title != title {
+			_, _ = s.cfg.Gallery.Update(ctx, it.ID, gallery.Meta{Title: &title})
+		}
+	}
+}
+
+// renameMade renames the chats' artifacts of content sha.
+func (s *Server) renameMade(ctx context.Context, sha, title string) {
+	if s.cfg.Artifacts == nil {
+		return
+	}
+	arts, err := s.cfg.Artifacts.List(ctx, "")
+	if err != nil {
+		return
+	}
+	for _, a := range arts {
+		// a media only: a page or a document of the same bytes is not one
+		if a.SHA256 == sha && a.Title != title && gallery.Kept(a.Kind) {
+			_, _ = s.cfg.Artifacts.Rename(ctx, a.ID, title)
+		}
+	}
 }
 
 // downloadName is the file's name as a header carries it.

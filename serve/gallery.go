@@ -7,6 +7,9 @@ package serve
 
 import (
 	"context"
+	stderrors "errors"
+	"io"
+	"mime"
 	"net/http"
 	"net/url"
 	"os"
@@ -147,7 +150,45 @@ func (s *Server) galleryUpdate(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &m) {
 		return
 	}
-	it, err := s.cfg.Gallery.Update(r.Context(), r.PathValue("id"), m)
+	before, err := s.cfg.Gallery.Get(r.Context(), r.PathValue("id"))
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	it, err := s.cfg.Gallery.Update(r.Context(), before.ID, m)
+	if err != nil {
+		failure(w, galleryStatus(err), err)
+		return
+	}
+	// renamed only when its name changed: a window saving its tags sends
+	// its name too (audit 12/12)
+	if it.Title != before.Title {
+		s.renameAlike(r.Context(), it.SHA256, it.Title)
+	}
+	respond(w, http.StatusOK, it)
+}
+
+// galleryPoster keeps a video's frame, drawn by the app (a JPEG, the
+// body), as its picture in the grid.
+func (s *Server) galleryPoster(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsGallery(w) {
+		return
+	}
+	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "image/jpeg" {
+		failure(w, http.StatusUnsupportedMediaType, fail(ErrInput, "send the frame as image/jpeg"))
+		return
+	}
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, gallery.MaxPosterBytes))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if stderrors.As(err, &tooBig) {
+			failure(w, http.StatusRequestEntityTooLarge, fail(ErrInput, "the frame is larger than 4 MiB"))
+			return
+		}
+		failure(w, http.StatusBadRequest, fail(ErrInput, "the frame was not received whole"))
+		return
+	}
+	it, err := s.cfg.Gallery.SetPoster(r.Context(), r.PathValue("id"), data)
 	if err != nil {
 		failure(w, galleryStatus(err), err)
 		return
@@ -214,6 +255,11 @@ func (s *Server) galleryFile(ctx context.Context, it gallery.Item, q url.Values)
 			return nil, "", err
 		case ok:
 			return f, kind, nil
+		case it.Kind == artifact.Video:
+			// never a video's bytes kept by the browser as its picture
+			// (audit 12/12)
+			const none = "no frame kept of this video"
+			return nil, "", errors.New(gallery.ErrNotFound, none).WithUserMessage(none)
 		} // none, or a picture not read here (damaged): the item's file
 	}
 	f, err := s.cfg.Gallery.Open(it)

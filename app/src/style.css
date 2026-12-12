@@ -1496,6 +1496,46 @@ span.picker {
     opacity: 1;
   }
 }
+/* a media alone in the chat (an image, a video, a sound): its ⋯ outside,
+   on its right, always there and plain, not over the picture (12/12,
+   Antonio). Grids and the gallery keep it over, on hover; a touch
+   screen too, where there is no room beside */
+.made-audio {
+  position: relative;
+}
+@media (hover: hover) {
+  .made-one .made-image {
+    overflow: visible;
+  }
+  .made-one .made-image-view {
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .made-one .made-image-tools,
+  .made-video > .made-image-tools,
+  .made-audio > .made-image-tools {
+    top: 0;
+    right: auto;
+    left: calc(100% + 4px);
+    opacity: 1;
+  }
+  .made-one .made-image-tools .media-menu summary,
+  .made-video > .made-image-tools .media-menu summary,
+  .made-audio > .made-image-tools .media-menu summary {
+    color: var(--muted);
+    background: none;
+    backdrop-filter: none;
+  }
+  .made-one .made-image-tools .media-menu summary:hover,
+  .made-one .made-image-tools .media-menu[open] > summary,
+  .made-video > .made-image-tools .media-menu summary:hover,
+  .made-video > .made-image-tools .media-menu[open] > summary,
+  .made-audio > .made-image-tools .media-menu summary:hover,
+  .made-audio > .made-image-tools .media-menu[open] > summary {
+    color: var(--text);
+    background: none;
+  }
+}
 /* the gallery (11/12): a masonry placed by the app (masonry.ts), each
    tile in its media's shape, filled edge to edge */
 .masonry {
@@ -1542,6 +1582,39 @@ span.picker {
   background: #00000073;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+/* a video's sign, in the middle: the glass of the player's first play
+   (.video-player-start), a film in it, growing a little under the
+   pointer */
+.masonry-film {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 38px;
+  border-radius: 8px;
+  background: #000000a6;
+  backdrop-filter: blur(6px);
+  color: #fff;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.masonry-film svg {
+  transition: transform 0.15s ease;
+}
+.masonry-view:hover .masonry-film svg {
+  transform: scale(1.15);
+}
+@media (prefers-reduced-motion: reduce) {
+  .masonry-film svg {
+    transition: none;
+  }
+  .masonry-view:hover .masonry-film svg {
+    transform: none;
+  }
 }
 .masonry-badge:empty {
   display: none;
@@ -1842,10 +1915,6 @@ span.picker {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.audio-row-tools {
-  flex: none;
-  align-self: flex-start;
-}
 .audio-row .wave {
   height: 34px;
 }
@@ -1865,6 +1934,15 @@ span.picker {
   width: 100%;
   height: 100%;
 }
+/* its frame, over the video until it is played */
+.video-player-poster {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
 /* playing, the pointer at rest: the picture alone */
 .video-player.asleep {
   cursor: none;
@@ -1877,6 +1955,78 @@ span.picker {
 .video-player.asleep:not(:has(:focus-visible)) .video-player-bar {
   opacity: 0;
   pointer-events: none;
+}
+/* never played: a solid play in the middle, legible on any picture
+   (Vimeo's way), dark glass, the app's colour under the pointer */
+.video-player-start {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 72px;
+  height: 48px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: #000000a6;
+  backdrop-filter: blur(6px);
+  color: #fff;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: background 0.15s ease;
+}
+.video-player-start svg {
+  width: 22px;
+  height: 22px;
+  fill: currentColor;
+  transition: transform 0.15s ease;
+}
+/* under the pointer its play grows a little, its glass the same (12/12):
+   the app's buttons' own hover (a light ground) is not its */
+.video-player-start:hover {
+  background: #000000a6;
+  color: #fff;
+}
+.video-player-start:hover svg {
+  transform: scale(1.15);
+}
+.video-player-start path {
+  transform: translateX(-0.5px);
+}
+.video-player-start:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* its length in a corner, as a preview's; the bar takes its place under
+   the pointer */
+.video-player-length {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #000000a6;
+  color: #fff;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.video-player.fresh .video-player-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+.video-player.fresh:hover .video-player-bar,
+.video-player.fresh:focus-within .video-player-bar {
+  opacity: 1;
+  pointer-events: auto;
+}
+.video-player.fresh:hover .video-player-length,
+.video-player.fresh:focus-within .video-player-length {
+  opacity: 0;
 }
 /* the middle: ten seconds back, the ring with its play, ten forward */
 .video-player-middle {
@@ -1900,14 +2050,15 @@ span.picker {
   color: #ffffffe6;
   cursor: pointer;
   pointer-events: auto;
-  filter: drop-shadow(0 1px 3px #00000080);
+  /* no fill: a soft wide shade keeps the white legible on a light
+     picture (12/12: a dark fill showed past the ring when it grew) */
+  filter: drop-shadow(0 2px 8px #00000059);
 }
 .video-player-middle .video-player-ring {
   width: 64px;
   height: 64px;
   border: 3px solid currentColor;
   border-radius: 50%;
-  background: #00000033;
   transition: transform 0.15s ease;
 }
 /* under the pointer: a little larger, white whole (12/12: no grey
@@ -1918,7 +2069,8 @@ span.picker {
   transform: scale(1.1);
 }
 .video-player-middle .video-player-ring:hover {
-  background: #00000033;
+  /* the ring is large: half the small ones' zoom reads the same (12/12) */
+  transform: scale(1.05);
 }
 .video-player-ring svg {
   width: 26px;
@@ -1970,6 +2122,141 @@ span.picker {
   color: #fff;
   background: none;
   transform: scale(1.1);
+}
+/* the bar's play, first in it */
+.video-player-bar-play svg {
+  width: 18px;
+  height: 18px;
+  fill: currentColor;
+}
+/* with a mouse the bar is the player: no ring, no steps in the middle,
+   a click on the picture plays (12/12, Antonio); a touch screen keeps
+   them, and has no play in its bar */
+@media (hover: hover) {
+  .video-player-middle {
+    display: none;
+  }
+}
+@media (hover: none) {
+  .video-player-bar-play {
+    display: none;
+  }
+}
+/* the sign of a click on the picture: in the middle a moment, growing as
+   it goes */
+.video-player-flash {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: #00000066;
+  color: #fff;
+  pointer-events: none;
+  animation: video-flash 0.6s ease-out forwards;
+}
+.video-player-flash svg {
+  width: 24px;
+  height: 24px;
+  fill: currentColor;
+}
+@keyframes video-flash {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(1.4);
+  }
+}
+@keyframes video-flash-still {
+  from {
+    opacity: 1;
+    transform: translate(-50%, -50%);
+  }
+  to {
+    opacity: 0;
+    transform: translate(-50%, -50%);
+  }
+}
+/* the volume: its level over its button, under the pointer or the
+   focus, on a dark glass as the first play's (12/12) */
+.video-player-volume {
+  position: relative;
+  display: flex;
+  flex: none;
+}
+.video-player-level {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  display: flex;
+  justify-content: center;
+  width: 36px;
+  padding: 12px 0;
+  border-radius: 8px;
+  background: #000000a6;
+  backdrop-filter: blur(6px);
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+  transition: opacity 0.15s ease;
+}
+/* the gap to the button, kept under the pointer */
+.video-player-level::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+.video-player-volume:hover .video-player-level,
+.video-player-volume:focus-within .video-player-level {
+  opacity: 1;
+  pointer-events: auto;
+}
+.video-player-level-line {
+  position: relative;
+  width: 16px;
+  height: 88px;
+  cursor: pointer;
+  touch-action: none;
+}
+.video-player-level-line:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+.video-player-level-track,
+.video-player-level-done {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 4px;
+  border-radius: 2px;
+  transform: translateX(-50%);
+}
+.video-player-level-track {
+  top: 0;
+  background: #ffffff4d;
+}
+.video-player-level-done {
+  background: #fff;
+}
+.video-player-level-dot {
+  position: absolute;
+  left: 50%;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, 50%);
 }
 .video-player-time {
   flex: none;
@@ -2067,8 +2354,14 @@ span.picker {
   object-fit: contain;
 }
 @media (prefers-reduced-motion: reduce) {
+  .video-player-flash {
+    animation-name: video-flash-still;
+  }
   .disc-glyph,
   .wave-played,
+  .video-player-start svg,
+  .video-player-start,
+  .video-player-length,
   .video-player-middle,
   .video-player-bar,
   .video-player-skip,
@@ -2079,7 +2372,9 @@ span.picker {
     transition: none;
   }
   .video-player-middle button:hover,
-  .video-player-button:hover {
+  .video-player-middle .video-player-ring:hover,
+  .video-player-button:hover,
+  .video-player-start:hover svg {
     transform: none;
   }
 }

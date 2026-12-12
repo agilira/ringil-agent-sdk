@@ -7,6 +7,7 @@ describe("mediaActions", () => {
   it("offers an image as a reference first, then keeps and opens it", () => {
     expect(mediaActions("image", true)).toEqual([
       "reference",
+      "edit",
       "save",
       "open",
       "folder",
@@ -15,14 +16,32 @@ describe("mediaActions", () => {
   it("brings an image down from a server, never opens it there", () => {
     expect(mediaActions("image", false)).toEqual([
       "reference",
+      "edit",
       "save",
       "download",
     ]);
   });
-  it("keeps any media in the gallery, a reference only an image", () => {
-    expect(mediaActions("video", true)).toEqual(["save", "open", "folder"]);
-    expect(mediaActions("audio", true)).toEqual(["save", "open", "folder"]);
-    expect(mediaActions("video", false)).toEqual(["save", "download"]);
+  it("starts from any media, keeps any in the gallery", () => {
+    expect(mediaActions("video", true)).toEqual([
+      "reference",
+      "edit",
+      "save",
+      "open",
+      "folder",
+    ]);
+    expect(mediaActions("audio", true)).toEqual([
+      "reference",
+      "edit",
+      "save",
+      "open",
+      "folder",
+    ]);
+    expect(mediaActions("video", false)).toEqual([
+      "reference",
+      "edit",
+      "save",
+      "download",
+    ]);
   });
   it("offers nothing for what is not a media", () => {
     expect(mediaActions("html", true)).toEqual([]);

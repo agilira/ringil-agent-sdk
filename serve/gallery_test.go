@@ -12,11 +12,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"net/http"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -263,6 +265,176 @@ func TestGalleryThumb(t *testing.T) {
 		if resp.StatusCode != http.StatusOK || err != nil || c.Width != width {
 			t.Errorf("%s: %d %v %d", path, resp.StatusCode, err, c.Width)
 		}
+	}
+}
+
+func jpegBytes(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	if err := jpeg.Encode(&b, image.NewRGBA(image.Rect(0, 0, w, h)), nil); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// posterServer is a gallery with a video saved, and its frame's paths.
+func posterServer(t *testing.T) (s *galleryServer, poster, thumb string) {
+	t.Helper()
+	s = galleryAPI(t)
+	_, v := s.save(`{"artifact":"` + s.made("v.mp4", []byte("a video"), "video/mp4").ID + `"}`)
+	return s, "/v1/gallery/" + v.ID + "/poster", "/v1/gallery/" + v.ID + "/content?thumb=" + gallery.ThumbVersion
+}
+
+// thumbShape is the frame ?thumb answers: its format and width.
+func (s *galleryServer) thumbShape(path string) (string, int) {
+	s.t.Helper()
+	resp := s.raw("GET", path, "Authorization", "Bearer "+token)
+	c, format, err := image.DecodeConfig(strings.NewReader(body(resp)))
+	if err != nil {
+		return "", 0
+	}
+	return format + " " + resp.Header.Get("Content-Type"), c.Width*10000 + c.Height
+}
+
+// A video's frame, drawn by the app, kept as its picture in the grid
+// (12/12): shrunk to its width, said on the item and the list,
+// asked as ?thumb; none before (the video itself), one kept stays.
+func TestGalleryPoster(t *testing.T) {
+	s, poster, thumb := posterServer(t)
+	// before its frame: none, never the video's bytes as a picture
+	if resp := s.raw("GET", thumb, "Authorization", "Bearer "+token); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("before its frame: %d", resp.StatusCode)
+	}
+	code, out := s.do("PUT", poster, string(jpegBytes(t, 1280, 720)), "Content-Type", "image/jpeg")
+	var it gallery.Item
+	if err := json.Unmarshal([]byte(out), &it); code != http.StatusOK || err != nil || !it.Poster {
+		t.Fatalf("kept: %d %s", code, out)
+	}
+	want := gallery.PosterWidth*10000 + 540
+	if format, shape := s.thumbShape(thumb); format != "jpeg image/jpeg" || shape != want {
+		t.Errorf("its frame: %s %d", format, shape)
+	}
+	if items, _ := s.listed("/v1/gallery"); !slices.ContainsFunc(items, func(x gallery.Item) bool { return x.Poster }) {
+		t.Error("the list does not say it")
+	}
+}
+
+// One frame kept stays: its address is kept by browsers for good.
+func TestGalleryPosterKeptOnce(t *testing.T) {
+	s, poster, thumb := posterServer(t)
+	for _, w := range []int{1280, 100} {
+		if code, _ := s.do("PUT", poster, string(jpegBytes(t, w, w*9/16)), "Content-Type", "image/jpeg"); code != http.StatusOK {
+			t.Fatalf("%d: %d", w, code)
+		}
+	}
+	if _, shape := s.thumbShape(thumb); shape != gallery.PosterWidth*10000+540 {
+		t.Errorf("replaced: %d", shape)
+	}
+}
+
+// Never a frame for a picture, nor what is not a JPEG, empty or too
+// large, nor for no item.
+func TestGalleryPosterRefused(t *testing.T) {
+	s, poster, _ := posterServer(t)
+	_, p := s.save(`{"artifact":"` + s.made("p.png", pngBytes(t, 3, 3), "image/png").ID + `"}`)
+	frame := string(jpegBytes(t, 64, 36))
+	for _, bad := range []struct {
+		path, data, kind string
+		code             int
+	}{
+		{"/v1/gallery/" + p.ID + "/poster", frame, "image/jpeg", http.StatusBadRequest},
+		{poster, string(pngBytes(t, 3, 3)), "image/jpeg", http.StatusBadRequest},
+		{poster, frame, "image/png", http.StatusUnsupportedMediaType},
+		{poster, "", "image/jpeg", http.StatusBadRequest},
+		{"/v1/gallery/nope/poster", frame, "image/jpeg", http.StatusNotFound},
+		{poster, strings.Repeat("x", gallery.MaxPosterBytes+1), "image/jpeg", http.StatusRequestEntityTooLarge},
+	} {
+		if code, _ := s.do("PUT", bad.path, bad.data, "Content-Type", bad.kind); code != bad.code {
+			t.Errorf("%s %s (%d bytes): %d, want %d", bad.path, bad.kind, len(bad.data), code, bad.code)
+		}
+	}
+}
+
+// One renamed is renamed everywhere (12/12): the chat's media renames
+// its gallery's copy, the gallery's copy renames the chat's media.
+func TestRenameAlike(t *testing.T) {
+	s := galleryAPI(t)
+	a := s.made("v.mp4", []byte("a video"), "video/mp4")
+	_, it := s.save(`{"artifact":"` + a.ID + `"}`)
+	if code, _ := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"Spot Natale"}`); code != http.StatusOK {
+		t.Fatalf("rename: %d", code)
+	}
+	if got, _ := s.gal.Get(context.Background(), it.ID); got.Title != "Spot Natale" {
+		t.Errorf("the gallery's: %q", got.Title)
+	}
+	if code, _ := s.do("PATCH", "/v1/gallery/"+it.ID, `{"title":"Spot Capodanno"}`); code != http.StatusOK {
+		t.Fatalf("rename: %d", code)
+	}
+	if got, _ := s.arts.Get(context.Background(), a.ID); got.Title != "Spot Capodanno" {
+		t.Errorf("the chat's: %q", got.Title)
+	}
+}
+
+// Tags saved with the same name, as the window sends them, rename
+// nothing: the echo is a rename's.
+func TestRenameAlikeOnlyRenamed(t *testing.T) {
+	s := galleryAPI(t)
+	a := s.made("v.mp4", []byte("a video"), "video/mp4")
+	_, it := s.save(`{"artifact":"` + a.ID + `"}`)
+	if _, err := s.arts.Rename(context.Background(), a.ID, "Altro nome"); err != nil {
+		t.Fatal(err)
+	}
+	body := `{"title":"` + it.Title + `","tags":["x"]}`
+	if code, _ := s.do("PATCH", "/v1/gallery/"+it.ID, body); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if got, _ := s.arts.Get(context.Background(), a.ID); got.Title != "Altro nome" {
+		t.Errorf("after tags: %q", got.Title)
+	}
+}
+
+// A page or a document renamed renames no other of the same bytes: the
+// echo is the media's.
+func TestRenameAlikeMediaOnly(t *testing.T) {
+	s := galleryAPI(t)
+	one := s.made("a.html", []byte("<p>same</p>"), "text/html")
+	other := s.made("b.html", []byte("<p>same</p>"), "text/html")
+	if code, _ := s.do("PATCH", "/v1/artifacts/"+one.ID, `{"title":"Pagina"}`); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if got, _ := s.arts.Get(context.Background(), other.ID); got.Title == "Pagina" {
+		t.Error("the other page was renamed")
+	}
+}
+
+// A frame said kept but gone (removed by hand) is never answered as the
+// video, and is kept again when sent; a frame past its bounds is not.
+func TestGalleryPosterGone(t *testing.T) {
+	s, poster, thumb := posterServer(t)
+	frame := string(jpegBytes(t, 640, 360))
+	if code, _ := s.do("PUT", poster, frame, "Content-Type", "image/jpeg"); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	items, _ := s.listed("/v1/gallery")
+	dir := filepath.Dir(filepath.Dir(s.gal.Path(items[0])))
+	kept, _ := filepath.Glob(filepath.Join(dir, "thumbs", "*.jpg"))
+	if len(kept) != 1 {
+		t.Fatalf("frames: %v", kept)
+	}
+	if err := os.Remove(kept[0]); err != nil {
+		t.Fatal(err)
+	}
+	if resp := s.raw("GET", thumb, "Authorization", "Bearer "+token); resp.StatusCode != http.StatusNotFound {
+		t.Errorf("gone: %d", resp.StatusCode)
+	}
+	if code, _ := s.do("PUT", poster, frame, "Content-Type", "image/jpeg"); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if format, _ := s.thumbShape(thumb); format != "jpeg image/jpeg" {
+		t.Errorf("kept again: %q", format)
+	}
+	if code, _ := s.do("PUT", poster, string(jpegBytes(t, 5000, 10)), "Content-Type", "image/jpeg"); code != http.StatusBadRequest {
+		t.Errorf("too wide: %d", code)
 	}
 }
 

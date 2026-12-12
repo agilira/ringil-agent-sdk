@@ -29,13 +29,7 @@ describe("a sound's cover in the gallery", () => {
 
 describe("a sound in the chat", () => {
   const html = renderToStaticMarkup(
-    <AudioRow
-      id="a1"
-      title="Voiceover spot"
-      src="/x.mp3"
-      duration={192}
-      tools={<i className="tools-here" />}
-    />,
+    <AudioRow id="a1" title="Voiceover spot" src="/x.mp3" duration={192} />,
   );
   it("is low and wide: its small cover with a note, one play", () => {
     expect(html).toMatch(/class="audio-row kind-\w+"/);
@@ -43,10 +37,9 @@ describe("a sound in the chat", () => {
     expect(html.match(/<circle/g)?.length).toBeGreaterThanOrEqual(3); // the note's
     expect(html.match(/aria-label="Play: Voiceover spot"/g)).toHaveLength(1);
   });
-  it("says its kind, its length and its title, its tools beside", () => {
+  it("says its kind, its length and its title", () => {
     expect(html).toContain("Audio · 3:12");
     expect(html).toContain("Voiceover spot");
-    expect(html).toContain("tools-here");
   });
   it("has a wave with its reflection, a seek", () => {
     expect(html).toContain("wave wave-mirror");
@@ -66,15 +59,19 @@ describe("a video in the app's own player", () => {
       duration={65}
     />,
   );
-  it("has the players' middle: a ring with the play, ten seconds each side", () => {
-    expect(html).toContain("video-player-ring");
+  it("shows a solid play and its length before it was ever played", () => {
+    // 12/12: the ring read poorly on a light picture; Vimeo's way first
+    expect(html).toContain("video-player fresh");
+    expect(html).toContain('class="video-player-start"');
+    expect(html).toContain('class="video-player-length"');
     // one play for the keys and the reader: the picture's own is hidden
-    expect(html.match(/aria-label="Play"/g)).toHaveLength(1);
+    expect(html.match(/aria-label="Play: Spot"/g)).toHaveLength(1);
     expect(html).toMatch(
       /video-player-toggle" tabindex="-1" aria-hidden="true"/,
     );
-    expect(html).toContain('aria-label="Back 10 seconds"');
-    expect(html).toContain('aria-label="Forward 10 seconds"');
+    // the ring and its steps only once played
+    expect(html).not.toContain("video-player-ring");
+    expect(html).not.toContain("Back 10 seconds");
     expect(html).not.toContain("disc"); // the sound's, not the video's
     expect(html).not.toContain("controls");
   });
@@ -86,6 +83,30 @@ describe("a video in the app's own player", () => {
     expect(html).not.toContain("video-player-bubble");
     expect(html).toContain('aria-label="Sound off"');
     expect(html).toContain('aria-label="Full screen"');
+  });
+  it("has its play first in its bar, and no sign of a click yet", () => {
+    // 12/12: with a mouse the bar is the player
+    expect(html).toMatch(
+      /<div class="video-player-bar"><button type="button" class="video-player-button video-player-bar-play" aria-label="Play"/,
+    );
+    expect(html).not.toContain("video-player-flash");
+  });
+  it("shows its kept frame while it loads, when it has one", () => {
+    // 12/12: no grey breathing on the whole screen, the frame at once
+    const kept = renderToStaticMarkup(
+      <VideoPlayer title="Spot" src="/v.mp4" poster="/v.jpg" eager />,
+    );
+    expect(kept).toContain('poster="/v.jpg"');
+    expect(kept).toContain(
+      '<img class="video-player-poster" src="/v.jpg" alt=""/>',
+    );
+    expect(html).not.toContain("poster=");
+  });
+  it("has its volume over the sound's button, full at first", () => {
+    // 12/12: a level, not only the mute
+    expect(html).toMatch(
+      /video-player-volume[^]*role="slider"[^]*aria-label="Volume"[^]*aria-valuenow="100"[^]*aria-label="Sound off"/,
+    );
   });
   it("loads nothing until near (a chat's), all at once on the whole screen", () => {
     expect(html).toContain('preload="none"');
@@ -110,12 +131,20 @@ describe("a turn's videos and sounds", () => {
         open={false}
         onReference={() => {}}
         onSaved={() => {}}
+        onChanged={() => {}}
       />,
     );
     expect(html).toContain("made-video");
     expect(html).toContain("video-player");
     expect(html).toContain("audio-row");
     expect(html).not.toContain("artifact-card");
+    // each alone with its ⋯ beside it, outside the media (12/12)
+    expect(html).toMatch(
+      /class="made-video"[^]*?<span class="made-image-tools">/,
+    );
+    expect(html).toMatch(
+      /class="made-audio"><div class="audio-row[^]*?<span class="made-image-tools">/,
+    );
   });
   it("hold a video's place by its wrapper, so the player is never 0 wide", () => {
     const tall = {
@@ -129,10 +158,11 @@ describe("a turn's videos and sounds", () => {
         open={false}
         onReference={() => {}}
         onSaved={() => {}}
+        onChanged={() => {}}
       />,
     );
     // audit 12/12: a fit-content wrapper around a size container was 0x0
     expect(html).toMatch(/class="made-video" style="width:min\(100%, 720px/);
-    expect(html).toMatch(/<div class="video-player"(?! style)/);
+    expect(html).toMatch(/<div class="video-player fresh"(?! style)/);
   });
 });

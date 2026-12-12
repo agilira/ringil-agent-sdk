@@ -122,6 +122,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/gallery/{id}/content", s.galleryContent)
 	mux.HandleFunc("POST /v1/gallery/{id}/open", s.galleryOpen)
 	mux.HandleFunc("PATCH /v1/gallery/{id}", s.galleryUpdate)
+	mux.HandleFunc("PUT /v1/gallery/{id}/poster", s.galleryPoster)
 	mux.HandleFunc("DELETE /v1/gallery/{id}", s.galleryRemove)
 	mux.HandleFunc("GET /v1/audio", s.audioInfo)
 	mux.HandleFunc("POST /v1/audio/transcriptions", s.transcribe)

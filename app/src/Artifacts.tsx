@@ -107,6 +107,7 @@ export function MadeImages({
   onView,
   onReference,
   onSaved,
+  onChanged,
 }: {
   images: Artifact[];
   coming?: { id: string; aspect?: string; count: number }[];
@@ -114,6 +115,7 @@ export function MadeImages({
   onView: (id: string) => void;
   onReference: (a: Artifact) => void;
   onSaved: (a: Artifact, item: string) => void;
+  onChanged: (a: Artifact) => void;
 }) {
   const { t } = useI18n();
   const places = coming.flatMap((c) => {
@@ -159,6 +161,7 @@ export function MadeImages({
               open={open}
               onReference={onReference}
               onSaved={onSaved}
+              onChanged={onChanged}
             />
           </span>
         </div>
@@ -191,14 +194,22 @@ export function MadeMedia({
   open,
   onReference,
   onSaved,
+  onChanged,
 }: {
   items: Artifact[];
   open: boolean;
   onReference: (a: Artifact) => void;
   onSaved: (a: Artifact, item: string) => void;
+  onChanged: (a: Artifact) => void;
 }) {
   const tools = (a: Artifact) => (
-    <MediaMenu a={a} open={open} onReference={onReference} onSaved={onSaved} />
+    <MediaMenu
+      a={a}
+      open={open}
+      onReference={onReference}
+      onSaved={onSaved}
+      onChanged={onChanged}
+    />
   );
   return (
     <div className="made-media">
@@ -218,14 +229,15 @@ export function MadeMedia({
             <span className="made-image-tools">{tools(a)}</span>
           </div>
         ) : (
-          <AudioRow
-            key={a.id}
-            id={a.id}
-            title={a.title}
-            src={media(a)}
-            duration={a.duration}
-            tools={tools(a)}
-          />
+          <div key={a.id} className="made-audio">
+            <AudioRow
+              id={a.id}
+              title={a.title}
+              src={media(a)}
+              duration={a.duration}
+            />
+            <span className="made-image-tools">{tools(a)}</span>
+          </div>
         ),
       )}
     </div>
@@ -272,6 +284,7 @@ export function ImageViewer({
   onClose,
   onReference,
   onSaved,
+  onChanged,
 }: {
   images: Artifact[];
   at: string;
@@ -280,6 +293,7 @@ export function ImageViewer({
   onClose: () => void;
   onReference: (a: Artifact) => void;
   onSaved: (a: Artifact, item: string) => void;
+  onChanged: (a: Artifact) => void;
 }) {
   return (
     <MediaViewer
@@ -304,6 +318,7 @@ export function ImageViewer({
               open={open}
               onReference={onReference}
               onSaved={onSaved}
+              onChanged={onChanged}
             />
           )
         );
@@ -312,8 +327,8 @@ export function ImageViewer({
   );
 }
 
-// imageFile is an image made, read again as a file to send.
-export async function imageFile(a: Artifact): Promise<File> {
+// mediaFile is a media made, read again as a file to send.
+export async function mediaFile(a: Artifact): Promise<File> {
   const r = await response(content(a));
   const blob = await r.blob();
   return new File([blob], fileName(a.path), {

@@ -14,10 +14,12 @@ import { fileItems } from "./MediaMenu";
 import { MediaViewer } from "./MediaViewer";
 import { AudioCover } from "./AudioCover";
 import { length } from "./cover";
+import { keepPoster } from "./poster";
 import { place } from "./masonry";
 import { useConfirm } from "./ui";
 import { useErrorNote } from "./notify";
-import { PlayIcon, TrashIcon } from "./icons";
+import { FilmIcon, ImagePlusIcon, PenLineIcon, TrashIcon } from "./icons";
+import { MediaEdit } from "./MediaEdit";
 import type { GalleryItem, GalleryList } from "./types";
 import type { PathSetter } from "./state";
 
@@ -57,9 +59,12 @@ export function GalleryPage({
   onPath,
   onSearch,
   onList,
+  onReference,
 }: {
   path: string[];
   onPath: PathSetter;
+  // onReference starts a new chat from the media, its file attached
+  onReference: (file: File) => void;
   onSearch: () => void;
   onList: (items: GalleryItem[]) => void;
 }) {
@@ -177,6 +182,13 @@ export function GalleryPage({
     () => onList(alone ? [...list.items, alone] : list.items),
     [list, alone],
   );
+  // editing: the item whose words are written (its ⋯, Edit)
+  const [editing, setEditing] = useState<GalleryItem | null>(null);
+  const replace = (kept: GalleryItem) =>
+    setList((x) => ({
+      ...x,
+      items: x.items.map((i) => (i.id === kept.id ? kept : i)),
+    }));
   async function remove(it: GalleryItem) {
     if (!(await ask(t("galleryDeleteConfirm"), t("delete")))) return;
     try {
@@ -206,6 +218,26 @@ export function GalleryPage({
         label={t(((it.kind === "svg" ? "image" : it.kind) + "Menu") as Key)}
         className="media-menu"
         items={[
+          {
+            icon: <ImagePlusIcon size={16} />,
+            label: t("useAsReference"),
+            onClick: () =>
+              void response(content(it))
+                .then((r) => r.blob())
+                .then((b) =>
+                  onReference(
+                    new File([b], it.name || it.title, {
+                      type: b.type || it.media_type,
+                    }),
+                  ),
+                )
+                .catch((e) => setError(message(e))),
+          },
+          {
+            icon: <PenLineIcon size={16} />,
+            label: t("edit"),
+            onClick: () => setEditing(it),
+          },
           ...(list.open ? [files.open, files.folder] : [files.download]),
           {
             icon: <TrashIcon size={16} />,
@@ -243,8 +275,32 @@ export function GalleryPage({
           {t(type === "all" ? "noGallery" : "noGalleryOfType")}
         </p>
       )}
-      <Masonry items={list.items} onView={(i) => onPath([i])} menu={menu} />
+      <Masonry
+        items={list.items}
+        onView={(i) => onPath([i])}
+        onKept={replace}
+        menu={menu}
+      />
       <div ref={end} aria-hidden="true" />
+      {editing && (
+        <MediaEdit
+          label={t("edit")}
+          words={{
+            title: editing.title,
+            tags: editing.tags ?? [],
+            description: editing.description ?? "",
+          }}
+          onSave={(w) =>
+            api<GalleryItem>(`/v1/gallery/${enc(editing.id)}`, "PATCH", w).then(
+              (kept) => {
+                replace(kept);
+                if (alone?.id === kept.id) setAlone(kept);
+              },
+            )
+          }
+          onClose={() => setEditing(null)}
+        />
+      )}
       {id && viewed.some((i) => i.id === id) && (
         <MediaViewer
           items={viewed.map((it) => ({
@@ -256,6 +312,7 @@ export function GalleryPage({
             width: it.width,
             height: it.height,
             duration: it.duration,
+            poster: it.poster ? thumb(it) : undefined,
           }))}
           at={id}
           onAt={(next) => onPath([next], { replace: true })}
@@ -272,6 +329,8 @@ export function GalleryPage({
 
 // thumbVersion is the server's gallery.ThumbVersion: changed with it.
 const thumbVersion = "1";
+// thumb is an item's small copy: a picture's, a video's kept frame.
+const thumb = (it: GalleryItem) => content(it) + "?thumb=" + thumbVersion;
 
 // Masonry lays the items out, each in its shape, in the columns the width
 // holds: placed by the app, so the page's order is the list's (the
@@ -280,10 +339,12 @@ const thumbVersion = "1";
 function Masonry({
   items,
   onView,
+  onKept,
   menu,
 }: {
   items: GalleryItem[];
   onView: (id: string) => void;
+  onKept: (it: GalleryItem) => void;
   menu: (it: GalleryItem) => React.ReactNode;
 }) {
   const grid = useRef<HTMLDivElement>(null);
@@ -323,7 +384,7 @@ function Masonry({
                 title={it.title}
                 onClick={() => onView(it.id)}
               >
-                <Tile it={it} />
+                <Tile it={it} onKept={onKept} />
               </button>
             )}
             <span className="made-image-tools">{menu(it)}</span>
@@ -333,23 +394,53 @@ function Masonry({
   );
 }
 
-// Tile is a media as the grid shows it: an image itself, a video's first
-// frame with its length (a sound is its cover, AudioCover).
-function Tile({ it }: { it: GalleryItem }) {
+// Tile is a media as the grid shows it: an image its small copy, a
+// video its kept frame with its length (a sound is its cover,
+// AudioCover). A video with no frame kept yet shows its head, once: its
+// frame is drawn and kept then (poster.ts), never loaded again in the
+// grid (12/12).
+function Tile({
+  it,
+  onKept,
+}: {
+  it: GalleryItem;
+  onKept: (it: GalleryItem) => void;
+}) {
+  const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  useEffect(() => {
+    if (!video || it.poster) return;
+    let live = true;
+    void keepPoster(it, video).then((kept) => live && kept && onKept(kept));
+    return () => {
+      live = false;
+    };
+  }, [video, it.poster]);
   if (it.kind === "video")
     return (
       <>
-        <Media
-          kind="video"
-          src={content(it) + "#t=0.1"}
-          width={it.width}
-          height={it.height}
-          muted
-        />
-        <span className="masonry-badge">
-          <PlayIcon size={12} />
-          {length(it.duration)}
+        {it.poster ? (
+          <Media
+            kind="image"
+            src={thumb(it)}
+            width={it.width}
+            height={it.height}
+          />
+        ) : (
+          <Media
+            kind="video"
+            src={content(it) + "#t=0.1"}
+            width={it.width}
+            height={it.height}
+            muted
+            onVideo={setVideo}
+          />
+        )}
+        {/* a sign, not a play: the tile opens it, the play is there
+            (12/12, Antonio: the player's glass, a film in it) */}
+        <span className="masonry-film" aria-hidden="true">
+          <FilmIcon size={20} />
         </span>
+        <span className="masonry-badge">{length(it.duration)}</span>
       </>
     );
   return (
@@ -357,11 +448,6 @@ function Tile({ it }: { it: GalleryItem }) {
     // screen (11/12: megabytes decoded for each tile). Asked by the way
     // it is made (the server's gallery.ThumbVersion): the browser keeps
     // it for good
-    <Media
-      kind="image"
-      src={content(it) + "?thumb=" + thumbVersion}
-      width={it.width}
-      height={it.height}
-    />
+    <Media kind="image" src={thumb(it)} width={it.width} height={it.height} />
   );
 }

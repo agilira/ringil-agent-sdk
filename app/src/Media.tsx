@@ -39,6 +39,9 @@ export type MediaProps = {
   // a video's: its controls, muted.
   controls?: boolean;
   muted?: boolean;
+  // poster: a video's picture, shown at once (its place no longer
+  // breathing) while the video loads behind it
+  poster?: string;
   // onVideo: the video element mounted (another for another src), for a
   // player of the app's own
   onVideo?: (el: HTMLVideoElement | null) => void;
@@ -113,6 +116,7 @@ function Video({
   sized,
   controls,
   muted,
+  poster,
   onVideo,
   onShown,
 }: Inner) {
@@ -140,6 +144,16 @@ function Video({
   // a wait still running when it goes (another page) shows nothing of
   // its own: audit 11/12
   useEffect(() => () => clearTimeout(wait.current), []);
+  // a poster loaded (kept by the browser, the grid's): shown at once
+  useEffect(() => {
+    if (!poster) return;
+    const p = new Image();
+    p.onload = () => shown();
+    p.src = poster;
+    return () => {
+      p.onload = null;
+    };
+  }, [poster]);
   function shown() {
     clearTimeout(wait.current);
     onShown();
@@ -158,6 +172,7 @@ function Video({
       aria-label={alt}
       controls={controls}
       muted={muted}
+      poster={poster}
       playsInline
       {...sized}
       // shown with a frame to show (WebKit has none yet at its metadata:

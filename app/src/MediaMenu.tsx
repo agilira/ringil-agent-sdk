@@ -3,8 +3,11 @@ import { useI18n, type Key } from "./i18n";
 import type { Artifact } from "./types";
 import { notify, useErrorNote } from "./notify";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
+import { MediaEdit } from "./MediaEdit";
+import { useState } from "react";
 import {
   BookmarkCheckIcon,
+  PenLineIcon,
   BookmarkIcon,
   DownloadIcon,
   ExternalLinkIcon,
@@ -15,7 +18,8 @@ import {
 // MediaAction is one thing done with a media made: start a new one from
 // it, open it with the computer's program, show it in its folder, bring
 // it down.
-export type MediaAction = "reference" | "save" | "open" | "folder" | "download";
+export type MediaAction =
+  "reference" | "edit" | "save" | "open" | "folder" | "download";
 
 // menus are the media kinds with a ⋯ of their own, and its name.
 const menus: Record<string, Key> = {
@@ -24,15 +28,15 @@ const menus: Record<string, Key> = {
   audio: "audioMenu",
 };
 
-// mediaActions are what a media's ⋯ offers, in its order (11/12): an
-// image is first a start for another; any media is kept in the gallery;
+// mediaActions are what a media's ⋯ offers, in its order (11/12): any
+// media is first a start for another (12/12: not an image only),
+// renamed (what is done most with one), kept in the gallery;
 // on one's own computer (open) the file is there, to open or find; on a
 // server it comes down. What is not a media has none.
 export function mediaActions(kind: string, open: boolean): MediaAction[] {
   if (!Object.hasOwn(menus, kind)) return [];
   const here: MediaAction[] = open ? ["open", "folder"] : ["download"];
-  const all: MediaAction[] = ["save", ...here];
-  return kind === "image" ? ["reference", ...all] : all;
+  return ["reference", "edit", "save", ...here];
 }
 
 // fileItems are what a media's ⋯ does with its file, the chat's and the
@@ -78,23 +82,34 @@ export function MediaMenu({
   open,
   onReference,
   onSaved,
+  onChanged,
 }: {
   a: Artifact;
   open: boolean;
   onReference?: (a: Artifact) => void;
+  // onChanged: renamed, as the server keeps it
+  onChanged?: (a: Artifact) => void;
   // onSaved: kept in the gallery, as item (the chat says it of every
   // artifact of the same content)
   onSaved: (a: Artifact, item: string) => void;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
+  const [editing, setEditing] = useState(false);
   const item: Record<MediaAction, CardMenuItem> = {
     reference: {
       icon: <ImagePlusIcon size={16} />,
       label: t("useAsReference"),
       onClick: () => onReference?.(a),
     },
-    // kept already: said, not offered again
+    edit: {
+      icon: <PenLineIcon size={16} />,
+      label: t("edit"),
+      onClick: () => setEditing(true),
+    },
+    // kept already: said, not offered again. The chat keeps, the gallery
+    // holds and deletes (12/12): never a delete of the vault from a chat,
+    // nor a way into the gallery with no way back
     save: a.gallery
       ? {
           icon: <BookmarkCheckIcon size={16} />,
@@ -121,14 +136,29 @@ export function MediaMenu({
     ),
   };
   const actions = mediaActions(a.kind, open).filter(
-    (x) => x !== "reference" || onReference,
+    (x) => (x !== "reference" || onReference) && (x !== "edit" || onChanged),
   );
   if (!actions.length) return null;
   return (
-    <CardMenu
-      label={t(menus[a.kind])}
-      items={actions.map((x) => item[x])}
-      className="media-menu"
-    />
+    <>
+      <CardMenu
+        label={t(menus[a.kind])}
+        items={actions.map((x) => item[x])}
+        className="media-menu"
+      />
+      {editing && (
+        // a chat's media: its name alone (its tags are the gallery's)
+        <MediaEdit
+          label={t("edit")}
+          words={{ title: a.title }}
+          onSave={(w) =>
+            api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
+              title: w.title,
+            }).then((x) => onChanged?.(x))
+          }
+          onClose={() => setEditing(false)}
+        />
+      )}
+    </>
   );
 }

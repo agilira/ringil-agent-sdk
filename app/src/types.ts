@@ -99,6 +99,8 @@ export interface GalleryItem {
   duration?: number;
   from?: string;
   scope?: string;
+  // poster: a video's frame is kept, its picture in the grid (?thumb)
+  poster?: boolean;
   created: string;
   updated: string;
 }
