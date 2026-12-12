@@ -1,7 +1,8 @@
 import { Media } from "./Media";
+import { VideoPlayer } from "./VideoPlayer";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useI18n } from "./i18n";
-import { ChevronLeftIcon, ChevronRightIcon, MusicIcon, XIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "./icons";
 
 // Viewed is a media the viewer shows: its words, its kind (image, svg,
 // video, audio) and where its bytes are.
@@ -14,6 +15,8 @@ export type Viewed = {
   // its file's, when known: its place before it loads
   width?: number;
   height?: number;
+  // a video's length, when known
+  duration?: number;
 };
 
 // MediaViewer shows media on the whole screen, from the one clicked, the
@@ -73,7 +76,7 @@ export function MediaViewer({
         e.stopPropagation();
         // an open menu's keys are its own, a player's seek its own
         const el = e.target as Element;
-        if (el.closest?.("details[open], video, audio")) return;
+        if (el.closest?.("details[open], video, audio, input")) return;
         if (e.key === "ArrowLeft") go(-1);
         if (e.key === "ArrowRight") go(1);
       }}
@@ -138,32 +141,31 @@ export function MediaViewer({
   );
 }
 
-// Shown is the media itself: an image drawn, a video or a sound ready to
-// play. Never played at once: in WebKitGTK a video with its sound,
+// shape is a video's, width over height: 16:9 not read.
+const shape = (m: Viewed) =>
+  m.width && m.height ? m.width / m.height : 16 / 9;
+
+// Shown is the media itself: an image drawn, a video in the app's own
+// player (12/12). A sound is never shown here: it plays where it is. Never played at once: in WebKitGTK a video with its sound,
 // started as it opened, stuck on its first frame one time in two
 // (11/12); played by its own button, every time.
 function Shown({ m }: { m: Viewed }) {
   if (m.kind === "video")
     return (
-      <Media
-        kind="video"
-        className="image-viewer-image"
-        boxClassName="image-viewer-media"
+      <VideoPlayer
+        // the screen's height less the bar's, in its shape: the whole
+        // video in sight, its controls on it
+        style={{
+          aspectRatio: String(shape(m)),
+          width: `min(100%, calc((100vh - 80px) * ${shape(m)}))`,
+        }}
         src={m.src}
-        alt={m.title}
+        title={m.title}
         width={m.width}
         height={m.height}
-        controls
+        duration={m.duration}
         eager
       />
-    );
-  if (m.kind === "audio")
-    return (
-      <div className="image-viewer-sound">
-        <MusicIcon size={48} />
-        <span>{m.title}</span>
-        <audio src={m.src} controls aria-label={m.title} />
-      </div>
     );
   return (
     <Media

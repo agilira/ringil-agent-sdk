@@ -27,6 +27,8 @@ import { CardMenu, TitleField } from "./ConversationMenu";
 import { Media } from "./Media";
 import { MediaMenu } from "./MediaMenu";
 import { MediaViewer } from "./MediaViewer";
+import { VideoPlayer } from "./VideoPlayer";
+import { AudioRow } from "./AudioCover";
 import { Ago } from "./Turns";
 import {
   KindTile,
@@ -178,6 +180,64 @@ export function MadeImages({
     </div>
   );
 }
+
+// MadeMedia are the videos and the sounds a turn made, in the chat as its
+// images (12/12: a card opened them in the artifacts' panel, which holds
+// documents only): a video at the column's width in the app's own
+// player, a sound low and wide (AudioRow); each played where it is, with
+// its ⋯.
+export function MadeMedia({
+  items,
+  open,
+  onReference,
+  onSaved,
+}: {
+  items: Artifact[];
+  open: boolean;
+  onReference: (a: Artifact) => void;
+  onSaved: (a: Artifact, item: string) => void;
+}) {
+  const tools = (a: Artifact) => (
+    <MediaMenu a={a} open={open} onReference={onReference} onSaved={onSaved} />
+  );
+  return (
+    <div className="made-media">
+      {items.map((a) =>
+        a.kind === "video" ? (
+          // its place sized here, in the video's shape (never wider than
+          // it, at most 60vh tall): the player fills it, and its ⋯ sits on
+          // its corner
+          <div key={a.id} className="made-video" style={sizedPlace(a, true)}>
+            <VideoPlayer
+              src={media(a)}
+              title={a.title}
+              width={a.width}
+              height={a.height}
+              duration={a.duration}
+            />
+            <span className="made-image-tools">{tools(a)}</span>
+          </div>
+        ) : (
+          <AudioRow
+            key={a.id}
+            id={a.id}
+            title={a.title}
+            src={media(a)}
+            duration={a.duration}
+            tools={tools(a)}
+          />
+        ),
+      )}
+    </div>
+  );
+}
+
+// played are the kinds the chat plays where they are (MadeMedia).
+export const played = new Set(["video", "audio"]);
+
+// inTurn: a kind the chat shows in the turn itself (an image, a video, a
+// sound), never in the panel beside (12/12: a sound made opened it).
+export const inTurn = (kind: string) => kind === "image" || played.has(kind);
 
 // layout is a set of n images': one alone, or n columns (four in two
 // rows of two, large enough to choose from).

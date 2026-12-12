@@ -12,10 +12,12 @@ import { ListTools, orders, useKept } from "./ListTools";
 import { CardMenu } from "./ConversationMenu";
 import { fileItems } from "./MediaMenu";
 import { MediaViewer } from "./MediaViewer";
+import { AudioCover } from "./AudioCover";
+import { length } from "./cover";
 import { place } from "./masonry";
 import { useConfirm } from "./ui";
 import { useErrorNote } from "./notify";
-import { MusicIcon, PlayIcon, TrashIcon } from "./icons";
+import { PlayIcon, TrashIcon } from "./icons";
 import type { GalleryItem, GalleryList } from "./types";
 import type { PathSetter } from "./state";
 
@@ -28,23 +30,22 @@ const perPage = 60;
 
 const content = (it: GalleryItem) => `/v1/gallery/${enc(it.id)}/content`;
 
+// soundRatio is a sound's tile: square, as a record's cover (12/12).
+const soundRatio = 1;
+
 // ratio is a tile's shape: the media's own, as the server read it; a
-// video not read 16:9, a sound and an image not read square (the app
-// never waits for a media to lay the grid out).
+// sound its cover's; a video not read 16:9, an image not read square
+// (the app never waits for a media to lay the grid out).
 export function ratio(it: GalleryItem) {
+  if (it.kind === "audio") return soundRatio;
   if (it.width && it.height) return it.width / it.height;
   return it.kind === "video" ? 16 / 9 : 1;
 }
 
-// length is a duration as a player says it: 1:05, 1:02:03.
-export function length(seconds?: number) {
-  if (!seconds || !isFinite(seconds)) return "";
-  const s = Math.round(seconds);
-  const two = (n: number) => String(n).padStart(2, "0");
-  const h = Math.floor(s / 3600);
-  const m = Math.floor(s / 60) % 60;
-  return h ? `${h}:${two(m)}:${two(s % 60)}` : `${m}:${two(s % 60)}`;
-}
+// viewable are the media the whole screen shows, in their order: images
+// and videos; a sound plays in its tile (12/12).
+export const viewable = (items: GalleryItem[]) =>
+  items.filter((i) => i.kind !== "audio");
 
 // GalleryPage is the media a person kept (11/12): a masonry, each in its
 // shape, the latest saved first, a step more as the scroll reaches the
@@ -165,7 +166,12 @@ export function GalleryPage({
       live = false;
     };
   }, [id, loaded, list.items.length]);
-  const viewed = alone ? [alone] : list.items;
+  const viewed = viewable(alone ? [alone] : list.items);
+  // an address naming a sound (an old link): the grid, where it plays
+  const named = alone ?? list.items.find((i) => i.id === id);
+  useEffect(() => {
+    if (named?.kind === "audio") onPath([], { replace: true });
+  }, [named]);
   // the titles the breadcrumb knows: those loaded, and one read alone
   useEffect(
     () => onList(alone ? [...list.items, alone] : list.items),
@@ -249,6 +255,7 @@ export function GalleryPage({
             src: content(it),
             width: it.width,
             height: it.height,
+            duration: it.duration,
           }))}
           at={id}
           onAt={(next) => onPath([next], { replace: true })}
@@ -299,15 +306,26 @@ function Masonry({
             className="masonry-tile"
             style={laid.places[i] as CSSProperties}
           >
-            <button
-              type="button"
-              className="masonry-view"
-              aria-label={it.title}
-              title={it.title}
-              onClick={() => onView(it.id)}
-            >
-              <Tile it={it} />
-            </button>
+            {it.kind === "audio" ? (
+              // a sound plays in its tile, never on the whole screen
+              // (12/12: one place to hear it)
+              <AudioCover
+                id={it.id}
+                title={it.title}
+                src={content(it)}
+                duration={it.duration}
+              />
+            ) : (
+              <button
+                type="button"
+                className="masonry-view"
+                aria-label={it.title}
+                title={it.title}
+                onClick={() => onView(it.id)}
+              >
+                <Tile it={it} />
+              </button>
+            )}
             <span className="made-image-tools">{menu(it)}</span>
           </div>
         ))}
@@ -316,7 +334,7 @@ function Masonry({
 }
 
 // Tile is a media as the grid shows it: an image itself, a video's first
-// frame with its length, a sound its name and length.
+// frame with its length (a sound is its cover, AudioCover).
 function Tile({ it }: { it: GalleryItem }) {
   if (it.kind === "video")
     return (
@@ -333,14 +351,6 @@ function Tile({ it }: { it: GalleryItem }) {
           {length(it.duration)}
         </span>
       </>
-    );
-  if (it.kind === "audio")
-    return (
-      <span className="masonry-sound">
-        <MusicIcon size={28} />
-        <span className="masonry-sound-title">{it.title}</span>
-        <span className="masonry-badge">{length(it.duration)}</span>
-      </span>
     );
   return (
     // its small copy (twice the tile): the whole file only on the whole

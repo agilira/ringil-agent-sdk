@@ -1546,31 +1546,542 @@ span.picker {
 .masonry-badge:empty {
   display: none;
 }
-.masonry-sound {
+/* the wavy disc (12/12, player.tsx): the media's colour (its kind-*),
+   its glyph in its hole; sized by its container */
+.disc {
+  container-type: inline-size; /* its glow sized by it */
+  --disc-deep: var(--tile-fg);
+  --disc-light: color-mix(in srgb, var(--tile-fg) 40%, var(--tile-bg));
+  position: relative;
+  flex: none;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+/* its glow: a still light behind it, not a filter on the moving edge
+   (drawn again each frame while it breathes, in software in WebKitGTK:
+   audit 12/12) */
+.disc::before {
+  content: "";
+  position: absolute;
+  inset: 6%;
+  border-radius: 50%;
+  box-shadow: 0 6cqw 20cqw color-mix(in srgb, var(--tile-fg) 40%, transparent);
+}
+.disc-shape {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.disc-light {
+  stop-color: var(--disc-light);
+}
+.disc-deep {
+  stop-color: var(--disc-deep);
+}
+.disc-hole {
+  fill: #141414;
+}
+.disc-glyph {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 22%;
+  height: 22%;
+  fill: var(--tile-fg);
+  transform: translate(-50%, -50%);
+  transition: transform 0.15s ease;
+}
+/* a player's wave (player.tsx): the part played in the full colour, the
+   seek on it, seen as the wave and taken by the keys */
+.wave {
+  position: relative;
+  flex: none;
+  display: block;
+  width: 100%;
+}
+.wave svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  fill: color-mix(in srgb, var(--tile-fg) 35%, transparent);
+}
+.wave-played {
+  position: absolute;
+  inset: 0;
+  transition: clip-path 0.25s linear;
+}
+.wave-played svg {
+  fill: var(--tile-fg);
+}
+.wave-aimed {
+  position: absolute;
+  inset: 0;
+}
+.wave-aimed svg {
+  fill: color-mix(in srgb, var(--tile-fg) 65%, transparent);
+}
+/* where a click jumps to, over the pointer (the video's bubble) */
+.wave-bubble {
+  position: absolute;
+  bottom: 100%;
+  margin-bottom: 4px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #000000b3;
+  color: #fff;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+/* the chat's: on the wave itself, clear of the play above it */
+.wave-mirror .wave-bubble {
+  top: 0;
+  bottom: auto;
+  margin: 0;
+}
+.wave .wave-echo {
+  opacity: 0.45;
+}
+.wave:not(:has(input)) {
+  /* no length yet, no seek: a click goes through to the player */
+  pointer-events: none;
+}
+.wave input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  /* the pointer seeks by the wave itself (seekByPointer); the range is
+     the keys' */
+  pointer-events: none;
+}
+.wave:has(input) {
+  cursor: pointer;
+}
+.wave:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+/* a sound's cover in the gallery (AudioCover): square and dark in both
+   themes, like a record's, in the dark theme's tones (light on the
+   dark); sized by its own width */
+.audio-cover {
+  container-type: size;
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
+  /* its own sizes in % (cqw is the box's inside, not the box) */
+  gap: 2.4%;
+  box-sizing: border-box;
+  width: 100%;
   height: 100%;
-  padding: 16px;
-  color: var(--muted);
+  padding: 6% 10%;
+  background: radial-gradient(
+    circle at 50% 36%,
+    color-mix(in srgb, var(--tile-fg) 30%, #151515),
+    #111111 78%
+  );
+  color: #f2f2f2;
 }
-.masonry-sound-title {
+/* the whole tile plays it: under the wave's seek and the menu */
+.audio-cover-toggle,
+.video-player-toggle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  cursor: pointer;
+}
+/* no button's grey under the pointer: the picture stays as it is */
+.audio-cover-toggle:hover,
+.audio-cover-toggle:active,
+.video-player-toggle:hover,
+.video-player-toggle:active {
+  background: none;
+}
+.audio-cover-toggle:focus-visible,
+.video-player-toggle:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.audio-cover-disc {
+  width: 48cqw;
+}
+.audio-cover:hover .disc-glyph {
+  transform: translate(-50%, -50%) scale(1.15);
+}
+.audio-cover-title {
   max-width: 100%;
   overflow: hidden;
-  color: var(--text);
-  font-size: 13px;
+  font-size: clamp(12px, 5.6cqw, 20px);
+  font-weight: 600;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.audio-cover .wave {
+  height: 8cqw;
+}
+.audio-cover-time {
+  display: flex;
+  justify-content: space-between;
+  width: 100%;
+  color: #ffffffa6;
+  font-size: clamp(11px, 4.6cqw, 14px);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* the videos and sounds a turn made, in the chat (MadeMedia) */
+.made-media {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.made-video {
+  position: relative;
+  max-width: 100%;
+}
+.made-video:hover .made-image-tools,
+.made-video:has(.media-menu[open]) .made-image-tools {
+  opacity: 1;
+}
+/* a sound in the chat (AudioRow, from Antonio's reference): low and
+   wide, its small cover left, a card's edge and corners */
+.audio-row {
+  display: flex;
+  height: 104px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.audio-row-art {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 104px;
+  background: radial-gradient(
+    circle at 50% 45%,
+    color-mix(in srgb, var(--tile-fg) 30%, #151515),
+    #111111 80%
+  );
+}
+.audio-row-art .disc {
+  width: 64px;
+}
+.audio-row-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: space-between;
+  min-width: 0;
+  padding: 12px 14px 10px;
+}
+.audio-row-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.audio-row-play {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--tile-fg);
+  color: var(--surface);
+  cursor: pointer;
+}
+.audio-row-play:hover {
+  background: color-mix(in srgb, var(--tile-fg) 85%, var(--text));
+}
+.audio-row-play svg {
+  width: 16px;
+  height: 16px;
+  fill: currentColor;
+}
+.audio-row-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.audio-row-kind {
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.audio-row-title {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* a sound on the whole screen: its name over its player */
-.image-viewer-sound {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
+.audio-row-tools {
+  flex: none;
+  align-self: flex-start;
+}
+.audio-row .wave {
+  height: 34px;
+}
+/* a video in the app's own player (VideoPlayer), as the players people
+   know (Netflix's): white on a shade, which reads on any picture */
+.video-player {
+  container-type: inline-size;
+  position: relative;
+  overflow: hidden;
+  border-radius: 12px;
+  background: #000;
   color: #fff;
+}
+.video-player .media,
+.video-player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* playing, the pointer at rest: the picture alone */
+.video-player.asleep {
+  cursor: none;
+}
+.video-player-middle,
+.video-player-bar {
+  transition: opacity 0.25s ease;
+}
+.video-player.asleep:not(:has(:focus-visible)) .video-player-middle,
+.video-player.asleep:not(:has(:focus-visible)) .video-player-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+/* the middle: ten seconds back, the ring with its play, ten forward */
+.video-player-middle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: clamp(12px, 5%, 40px);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+.video-player-middle button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffffffe6;
+  cursor: pointer;
+  pointer-events: auto;
+  filter: drop-shadow(0 1px 3px #00000080);
+}
+.video-player-middle .video-player-ring {
+  width: 64px;
+  height: 64px;
+  border: 3px solid currentColor;
+  border-radius: 50%;
+  background: #00000033;
+  transition: transform 0.15s ease;
+}
+/* under the pointer: a little larger, white whole (12/12: no grey
+   behind, the players' way) */
+.video-player-middle button:hover {
+  color: #fff;
+  background: none;
+  transform: scale(1.1);
+}
+.video-player-middle .video-player-ring:hover {
+  background: #00000033;
+}
+.video-player-ring svg {
+  width: 26px;
+  height: 26px;
+  fill: currentColor;
+}
+/* the play's triangle in its ring's middle by its weight (its centroid,
+   x 12.5 of 24), not its box: half a unit to the left */
+.video-player-ring path {
+  transform: translateX(-0.5px);
+}
+.video-player-skip {
+  width: 40px;
+  height: 40px;
+  transition: transform 0.15s ease;
+}
+.video-player-skip svg {
+  width: 30px;
+  height: 30px;
+}
+/* the bar: the line across, the time left, the sound, the whole screen */
+.video-player-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 40px 16px 10px;
+  background: linear-gradient(transparent, #000000b3);
+}
+.video-player-button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #ffffffe6;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.video-player-button:hover {
+  color: #fff;
+  background: none;
+  transform: scale(1.1);
+}
+.video-player-time {
+  flex: none;
+  color: #ffffffe6;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.video-player-line {
+  position: relative;
+  flex: 1;
+  height: 20px;
+  cursor: pointer;
+}
+.video-player-track,
+.video-player-done {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  height: 3px;
+  border-radius: 2px;
+  transform: translateY(-50%);
+  transition: height 0.15s ease;
+}
+.video-player-track {
+  right: 0;
+  background: #ffffff4d;
+}
+.video-player-done {
+  background: #ffffffe6;
+}
+.video-player-line:hover .video-player-track,
+.video-player-line:hover .video-player-done {
+  height: 5px;
+}
+.video-player-line:hover .video-player-done,
+.video-player-line:hover .video-player-dot {
+  background: #fff;
+}
+.video-player-dot {
+  position: absolute;
+  top: 50%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ffffffe6;
+  box-shadow: 0 1px 3px #00000066;
+  transform: translate(-50%, -50%);
+}
+/* where a click jumps to, over the pointer on the line */
+.video-player-bubble {
+  position: absolute;
+  bottom: 100%;
+  margin-bottom: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 3px #000000b3;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  pointer-events: none;
+}
+.video-player-line input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  pointer-events: none; /* the pointer's is the line's (seekByPointer) */
+}
+.video-player-line:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.video-player button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+/* small (a tall video in a narrow place): a smaller middle */
+@container (max-width: 380px) {
+  .video-player-middle .video-player-ring {
+    width: 48px;
+    height: 48px;
+  }
+  .video-player-skip svg {
+    width: 24px;
+    height: 24px;
+  }
+}
+/* on the whole screen: the picture whole, on black */
+.video-player.whole {
+  border-radius: 0;
+}
+.video-player.whole video {
+  object-fit: contain;
+}
+@media (prefers-reduced-motion: reduce) {
+  .disc-glyph,
+  .wave-played,
+  .video-player-middle,
+  .video-player-bar,
+  .video-player-skip,
+  .video-player-button,
+  .video-player-ring,
+  .video-player-track,
+  .video-player-done {
+    transition: none;
+  }
+  .video-player-middle button:hover,
+  .video-player-button:hover {
+    transform: none;
+  }
 }
 /* an image being made: its place, breathing */
 .image-coming {
@@ -1772,47 +2283,58 @@ span.picker {
   --tile-bg: #e3e8fb;
   --tile-fg: #2f47a8;
 }
-:root[data-theme="dark"] .kind-document {
+:root[data-theme="dark"] .kind-document,
+.dark-tones.kind-document {
   --tile-bg: #1f2b3d;
   --tile-fg: #8fb5ea;
 }
-:root[data-theme="dark"] .kind-web {
+:root[data-theme="dark"] .kind-web,
+.dark-tones.kind-web {
   --tile-bg: #33291a;
   --tile-fg: #e0b46a;
 }
-:root[data-theme="dark"] .kind-code {
+:root[data-theme="dark"] .kind-code,
+.dark-tones.kind-code {
   --tile-bg: #2c2c2c;
   --tile-fg: #d0d0d0;
 }
-:root[data-theme="dark"] .kind-data {
+:root[data-theme="dark"] .kind-data,
+.dark-tones.kind-data {
   --tile-bg: #1d3326;
   --tile-fg: #86c79c;
 }
-:root[data-theme="dark"] .kind-media {
+:root[data-theme="dark"] .kind-media,
+.dark-tones.kind-media {
   --tile-bg: #2c2440;
   --tile-fg: #b9a2e6;
 }
-:root[data-theme="dark"] .kind-other {
+:root[data-theme="dark"] .kind-other,
+.dark-tones.kind-other {
   --tile-bg: #2f2b27;
   --tile-fg: #c2b6a8;
 }
-:root[data-theme="dark"] .kind-video {
+:root[data-theme="dark"] .kind-video,
+.dark-tones.kind-video {
   --tile-bg: #3d2222;
   --tile-fg: #eaa0a0;
 }
-:root[data-theme="dark"] .kind-audio {
+:root[data-theme="dark"] .kind-audio,
+.dark-tones.kind-audio {
   --tile-bg: #3b2131;
   --tile-fg: #e5a1c7;
 }
-:root[data-theme="dark"] .kind-archive {
+:root[data-theme="dark"] .kind-archive,
+.dark-tones.kind-archive {
   --tile-bg: #352d17;
   --tile-fg: #d8c07a;
 }
-:root[data-theme="dark"] .kind-folder {
+:root[data-theme="dark"] .kind-folder,
+.dark-tones.kind-folder {
   --tile-bg: #17322f;
   --tile-fg: #7fcdc6;
 }
-:root[data-theme="dark"] .kind-link {
+:root[data-theme="dark"] .kind-link,
+.dark-tones.kind-link {
   --tile-bg: #232a45;
   --tile-fg: #a4b3ef;
 }

@@ -39,6 +39,9 @@ export type MediaProps = {
   // a video's: its controls, muted.
   controls?: boolean;
   muted?: boolean;
+  // onVideo: the video element mounted (another for another src), for a
+  // player of the app's own
+  onVideo?: (el: HTMLVideoElement | null) => void;
   onLoad?: (e: SyntheticEvent<HTMLImageElement>) => void;
 };
 
@@ -110,9 +113,14 @@ function Video({
   sized,
   controls,
   muted,
+  onVideo,
   onShown,
 }: Inner) {
   const ref = useRef<HTMLVideoElement>(null);
+  useLayoutEffect(() => {
+    onVideo?.(ref.current);
+    return () => onVideo?.(null);
+  }, [onVideo]);
   const [inSight, setInSight] = useState(!!eager);
   const wait = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {

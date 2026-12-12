@@ -89,6 +89,9 @@ import {
   ArtifactPanel,
   ImageViewer,
   MadeImages,
+  MadeMedia,
+  played,
+  inTurn,
   imageFile,
 } from "./Artifacts";
 import {
@@ -549,8 +552,9 @@ export function Chat({
           setError(e.error?.message ?? t("error"));
         if (e.kind === "artifact" && e.artifact && snapshot.conversation) {
           const id = e.artifact.id;
-          // an image shows itself in the turn: no panel beside
-          const beside = e.artifact.kind !== "image";
+          // a media shows itself in the turn (an image, a video, a
+          // sound): no panel beside
+          const beside = !inTurn(e.artifact.kind);
           loadArtifacts(snapshot.conversation)
             .then((still) => still && beside && setShown(id))
             .catch((x) => setError(message(x)));
@@ -1429,8 +1433,16 @@ export function Chat({
                         onSaved={saved}
                       />
                     )}
+                    {made.some((a) => played.has(a.kind)) && (
+                      <MadeMedia
+                        items={made.filter((a) => played.has(a.kind))}
+                        open={arts.open}
+                        onReference={reference}
+                        onSaved={saved}
+                      />
+                    )}
                     {made
-                      .filter((a) => a.kind !== "image")
+                      .filter((a) => a.kind !== "image" && !played.has(a.kind))
                       .map((a) => (
                         <ArtifactCard
                           key={a.id}
