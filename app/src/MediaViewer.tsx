@@ -32,14 +32,18 @@ export function MediaViewer({
   onAt,
   onClose,
   tools,
+  onShown,
 }: {
   items: Viewed[];
   at: string;
   onAt: (id: string) => void;
   onClose: () => void;
   tools: (id: string) => ReactNode;
+  // onShown: one was shown, looked at (12/12: the last opened first)
+  onShown?: (id: string) => void;
 }) {
   const { t } = useI18n();
+  useEffect(() => onShown?.(at), [at]);
   const i = items.findIndex((m) => m.id === at);
   const m = items[i];
   const go = (step: number) => {

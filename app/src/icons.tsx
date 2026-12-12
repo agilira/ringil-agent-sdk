@@ -54,6 +54,21 @@ export const FolderIcon = (p: P) => (
     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
   </Svg>
 );
+// FolderPlusIcon and FolderMinusIcon: into a project, out of it (lucide
+// folder-plus, folder-minus).
+export const FolderPlusIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 10v6" />
+    <path d="M9 13h6" />
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+  </Svg>
+);
+export const FolderMinusIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 13h6" />
+    <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
+  </Svg>
+);
 export const ServerIcon = (p: P) => (
   <Svg {...p}>
     <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
@@ -362,6 +377,26 @@ export const SpeakerIcon = (p: P) => (
   <Svg {...p}>
     <path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z" />
     <path d="M16 9a5 5 0 0 1 0 6" />
+  </Svg>
+);
+// LayoutListIcon and LayoutMasonryIcon are a page shown as a list, or as
+// a grid of pictures of their own shapes (lucide list, layout-dashboard).
+export const LayoutListIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 6h.01" />
+    <path d="M3 12h.01" />
+    <path d="M3 18h.01" />
+    <path d="M8 6h13" />
+    <path d="M8 12h13" />
+    <path d="M8 18h13" />
+  </Svg>
+);
+export const LayoutMasonryIcon = (p: P) => (
+  <Svg {...p}>
+    <rect width="7" height="9" x="3" y="3" rx="1" />
+    <rect width="7" height="5" x="14" y="3" rx="1" />
+    <rect width="7" height="9" x="14" y="12" rx="1" />
+    <rect width="7" height="5" x="3" y="16" rx="1" />
   </Svg>
 );
 // SpeakerLoudIcon is a sound played loud (a player's volume, high).

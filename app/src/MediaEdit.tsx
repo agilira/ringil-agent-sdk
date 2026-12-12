@@ -10,11 +10,19 @@ import { createPortal } from "react-dom";
 import { message } from "./api";
 import { useI18n } from "./i18n";
 import { XIcon } from "./icons";
+import { projectColors } from "./projectIcons";
+import type { Key } from "./i18n";
 import { lastInputPointer } from "./ui";
 
 // Words are what is written of a media: tags and description only where
 // it has them (a gallery's item).
-export type Words = { title: string; tags?: string[]; description?: string };
+// color only where it can have one (a gallery's video or sound, 12/12).
+export type Words = {
+  title: string;
+  tags?: string[];
+  description?: string;
+  color?: string;
+};
 
 // tagsOf is a field's text as tags: split at commas, trimmed, none empty,
 // none twice.
@@ -44,6 +52,8 @@ export function MediaEdit({
   const [title, setTitle] = useState(words.title);
   const [tags, setTags] = useState((words.tags ?? []).join(", "));
   const [description, setDescription] = useState(words.description ?? "");
+  const [color, setColor] = useState(words.color || "default");
+  const colored = words.color !== undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const details = words.tags !== undefined;
@@ -77,6 +87,7 @@ export function MediaEdit({
               title: named,
               tags: tagsOf(tags),
               description: description.trim(),
+              ...(colored ? { color: color === "default" ? "" : color } : {}),
             }
           : { title: named },
       );
@@ -154,6 +165,32 @@ export function MediaEdit({
               />
             </label>
           </>
+        )}
+        {colored && (
+          <div className="project-brief">
+            {t("projectColor")}
+            <div
+              className="project-colors media-colors"
+              role="radiogroup"
+              aria-label={t("projectColor")}
+            >
+              {projectColors.map((c) => (
+                <button
+                  type="button"
+                  key={c}
+                  role="radio"
+                  aria-checked={color === c}
+                  aria-label={t(("color_" + c) as Key)}
+                  title={t(("color_" + c) as Key)}
+                  className="project-swatch"
+                  disabled={busy}
+                  onClick={() => setColor(c)}
+                >
+                  <span className={"swatch-dot pc-" + c} />
+                </button>
+              ))}
+            </div>
+          </div>
         )}
         {error && (
           <p className="danger" role="alert">

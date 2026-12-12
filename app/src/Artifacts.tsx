@@ -7,7 +7,8 @@ import {
   type ReactNode,
 } from "react";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
-import { ListTools, orders, useKept } from "./ListTools";
+import { ListTools, openedOrders, useKept } from "./ListTools";
+import { dateOf, seen } from "./opened";
 import {
   XIcon,
   LayersIcon,
@@ -218,7 +219,12 @@ export function MadeMedia({
           // its place sized here, in the video's shape (never wider than
           // it, at most 60vh tall): the player fills it, and its ⋯ sits on
           // its corner
-          <div key={a.id} className="made-video" style={sizedPlace(a, true)}>
+          <div
+            key={a.id}
+            className="made-video"
+            style={sizedPlace(a, true)}
+            data-seen={`/v1/artifacts/${enc(a.id)}`}
+          >
             <VideoPlayer
               src={media(a)}
               title={a.title}
@@ -229,7 +235,11 @@ export function MadeMedia({
             <span className="made-image-tools">{tools(a)}</span>
           </div>
         ) : (
-          <div key={a.id} className="made-audio">
+          <div
+            key={a.id}
+            className="made-audio"
+            data-seen={`/v1/artifacts/${enc(a.id)}`}
+          >
             <AudioRow
               id={a.id}
               title={a.title}
@@ -308,6 +318,7 @@ export function ImageViewer({
       }))}
       at={at}
       onAt={onAt}
+      onShown={(i) => seen(`/v1/artifacts/${enc(i)}`)}
       onClose={onClose}
       tools={(id) => {
         const a = images.find((x) => x.id === id);
@@ -454,10 +465,11 @@ export function ArtifactsPage({
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
   const [loaded, setLoaded] = useState(false);
+  // the last opened first, unless chosen otherwise (12/12)
   const [order, setOrder] = useKept(
-    "ringil.artifactsSort",
-    orders.map((o) => o.value),
-    "changed",
+    "ringil.artifactsOrder",
+    openedOrders.map((o) => o.value),
+    "opened",
   );
   const [type, setType] = useKept<"all" | ArtifactType>(
     "ringil.artifactsType",
@@ -620,6 +632,7 @@ export function ArtifactsPage({
           searchLabel={t("searchArtifacts")}
           onSearch={onSearch}
           order={order}
+          choices={openedOrders}
           onOrder={(o) => {
             setOrder(o);
             setPage(1);
@@ -690,7 +703,7 @@ export function ArtifactsPage({
                 </span>
                 <span className="item-card-end">
                   <span id={"artifact-ago-" + a.id} aria-hidden="true">
-                    <Ago at={a.updated} />
+                    <Ago at={dateOf(a, order)} />
                   </span>
                 </span>
               </button>
@@ -771,6 +784,9 @@ function ArtifactView({
   // text is the file's, once read: Copy in the bar while its code is shown
   const [text, setText] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  // shown: looked at (12/12, the last opened first); not again as its
+  // file changes under a run
+  useEffect(() => seen(`/v1/artifacts/${enc(a.id)}`), [a.id]);
   function ask(folder: boolean) {
     setError("");
     api(`/v1/artifacts/${enc(a.id)}/open`, "POST", { folder }).catch((e) =>
@@ -842,6 +858,7 @@ function ArtifactView({
               <a
                 className="bar-button"
                 href={content(a) + "?download"}
+                onClick={() => seen(`/v1/artifacts/${enc(a.id)}`)}
                 aria-label={t("download")}
                 title={t("download")}
               >

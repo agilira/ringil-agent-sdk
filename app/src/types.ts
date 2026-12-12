@@ -70,7 +70,10 @@ export interface Artifact {
   scope: string;
   size: number;
   sha256: string;
+  created?: string;
   updated: string;
+  // opened: when a person last looked at it (12/12), none never
+  opened?: string;
   // width, height, duration: a media's, from its file (none where it
   // does not say): its place sized before it loads
   width?: number;
@@ -101,8 +104,14 @@ export interface GalleryItem {
   scope?: string;
   // poster: a video's frame is kept, its picture in the grid (?thumb)
   poster?: boolean;
+  // projects: those it is linked to (12/12, as many as wanted)
+  projects?: string[];
+  // color: a person's mark, a project icon's colour by name
+  color?: string;
   created: string;
   updated: string;
+  // opened: when a person last looked at it (12/12), none never
+  opened?: string;
 }
 export interface GalleryList {
   open: boolean;

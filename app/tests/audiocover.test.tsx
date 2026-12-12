@@ -143,7 +143,7 @@ describe("a turn's videos and sounds", () => {
       /class="made-video"[^]*?<span class="made-image-tools">/,
     );
     expect(html).toMatch(
-      /class="made-audio"><div class="audio-row[^]*?<span class="made-image-tools">/,
+      /class="made-audio" data-seen="[^"]*"><div class="audio-row[^]*?<span class="made-image-tools">/,
     );
   });
   it("hold a video's place by its wrapper, so the player is never 0 wide", () => {

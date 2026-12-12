@@ -8,7 +8,15 @@ import {
 } from "react";
 import { api, ApiError, enc, message, response } from "./api";
 import { useI18n, type Key } from "./i18n";
-import { ListTools, orders, useKept } from "./ListTools";
+import {
+  ListTools,
+  SelectionBar,
+  openedOrders,
+  useKept,
+  type SelectAction,
+} from "./ListTools";
+import { GalleryRows } from "./GalleryRows";
+import { Pages, pageCount, perPage as rowsPerPage } from "./ui";
 import { CardMenu } from "./ConversationMenu";
 import { fileItems } from "./MediaMenu";
 import { MediaViewer } from "./MediaViewer";
@@ -18,14 +26,28 @@ import { keepPoster } from "./poster";
 import { place } from "./masonry";
 import { useConfirm } from "./ui";
 import { useErrorNote } from "./notify";
-import { FilmIcon, ImagePlusIcon, PenLineIcon, TrashIcon } from "./icons";
+import {
+  FilmIcon,
+  ImagePlusIcon,
+  LayoutListIcon,
+  LayoutMasonryIcon,
+  FolderMinusIcon,
+  FolderPlusIcon,
+  PenLineIcon,
+  TrashIcon,
+} from "./icons";
 import { MediaEdit } from "./MediaEdit";
-import type { GalleryItem, GalleryList } from "./types";
+import type { GalleryItem, GalleryList, Project } from "./types";
+import { MediaProjects } from "./MediaProjects";
+import { dateOf, seen } from "./opened";
 import type { PathSetter } from "./state";
 
 // galleryTypes are the gallery's filter, in its menu's order.
 const galleryTypes = ["image", "video", "audio"] as const;
 type GalleryType = (typeof galleryTypes)[number];
+
+// noItems is a list not read yet: one, never a new one each render.
+const noItems: GalleryItem[] = [];
 
 // perPage is how many come with each step of the scroll.
 const perPage = 60;
@@ -60,9 +82,15 @@ export function GalleryPage({
   onSearch,
   onList,
   onReference,
+  project = "",
+  projects,
 }: {
   path: string[];
   onPath: PathSetter;
+  // project: the gallery of one project, in its page (12/12): its media
+  // only, under a heading of its own; projects: those a media can go to
+  project?: string;
+  projects: Project[];
   // onReference starts a new chat from the media, its file attached
   onReference: (file: File) => void;
   onSearch: () => void;
@@ -73,10 +101,11 @@ export function GalleryPage({
   const [list, setList] = useState<GalleryList>({ open: false, items: [] });
   const [total, setTotal] = useState(0);
   const [loaded, setLoaded] = useState(false);
+  // the last opened first, unless chosen otherwise (12/12)
   const [order, setOrder] = useKept(
-    "ringil.gallerySort",
-    orders.map((o) => o.value),
-    "created",
+    "ringil.galleryOrder",
+    openedOrders.map((o) => o.value),
+    "opened",
   );
   const [type, setType] = useKept<"all" | GalleryType>(
     "ringil.galleryType",
@@ -84,6 +113,26 @@ export function GalleryPage({
     "all",
   );
   const [confirmDialog, ask] = useConfirm();
+  const inProject = project ? `&project=${enc(project)}` : "";
+  // view: the grid (a masonry, read as it scrolls) or a list (a page at a
+  // time, as WordPress' media), kept; choosing is always in the list
+  // (12/12, Antonio: boxes on a masonry are awkward)
+  const [view, setView] = useKept<"grid" | "list">(
+    "ringil.galleryView",
+    ["grid", "list"],
+    "grid",
+  );
+  const [choosing, setChoosing] = useState(false);
+  const listed = view === "list" || choosing;
+  // the list's page: its items, how many in all; again when changed
+  const [page, setPage] = useState(1);
+  const [rows, setRows] = useState<GalleryItem[] | null>(null);
+  const [rowsTotal, setRowsTotal] = useState(0);
+  const [rowsAgain, setRowsAgain] = useState(0);
+  // chosen: the ids chosen; all: every one of the list (beyond its page)
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [all, setAll] = useState(false);
+  const [busy, setBusy] = useState(false);
   // asked: the last step asked; an older answer (another order or type)
   // never joins the list
   const asked = useRef(0);
@@ -101,7 +150,8 @@ export function GalleryPage({
     loading.current = true;
     const q =
       `/v1/gallery?sort=${order}&offset=${from}&limit=${perPage}` +
-      (type !== "all" ? `&type=${type}` : "");
+      (type !== "all" ? `&type=${type}` : "") +
+      inProject;
     response(q)
       .then(async (r) => {
         const got = (await r.json()) as GalleryList;
@@ -135,7 +185,40 @@ export function GalleryPage({
   // changed asked its next step of the type before)
   const next = useRef(() => {});
   next.current = () => load(read.current);
-  useEffect(() => load(0), [order, type]);
+  useEffect(() => load(0), [order, type, project]);
+  // another order or type: the list's first page, nothing chosen
+  useEffect(() => {
+    setPage(1);
+    setChosen(new Set());
+    setAll(false);
+  }, [order, type, project]);
+  useEffect(() => {
+    if (!listed) return;
+    const stop = new AbortController();
+    const q =
+      `/v1/gallery?sort=${order}&offset=${(page - 1) * rowsPerPage}` +
+      `&limit=${rowsPerPage}` +
+      (type !== "all" ? `&type=${type}` : "") +
+      inProject;
+    response(q, { signal: stop.signal })
+      .then(async (r) => {
+        const n = Number(r.headers.get("X-Total-Count") ?? 0);
+        const got = (await r.json()) as GalleryList;
+        // a page emptied (its last deleted): the last one there is
+        // (the same page still: shown empty, never stale rows)
+        if (!got.items.length && page > 1 && pageCount(n) !== page)
+          return setPage(pageCount(n));
+        setRowsTotal(n);
+        setRows(got.items);
+        // what is chosen is only what shows, unless all is
+        const here = new Set(got.items.map((i) => i.id));
+        setChosen((was) => new Set([...was].filter((i) => here.has(i))));
+      })
+      .catch((e) => {
+        if (!stop.signal.aborted) setError(message(e));
+      });
+    return () => stop.abort();
+  }, [listed, page, order, type, project, rowsAgain]);
   // the end of the grid in sight: the next step, while there is one
   const end = useRef<HTMLDivElement>(null);
   const more = read.current < total;
@@ -150,14 +233,22 @@ export function GalleryPage({
     );
     seen.observe(el);
     return () => seen.disconnect();
-  }, [more, steps]);
+  }, [more, steps, listed]);
+  // heading: the page's own (a project's gallery its Media), where the
+  // keyboard goes on from once a tile or the selection's bar is gone
+  const heading = () =>
+    document.querySelector<HTMLElement>(
+      project ? ".project-media-heading h2" : ".page-header h1",
+    );
+  // shown: what the page shows, the list's page or the grid's
+  const shown = listed ? (rows ?? noItems) : list.items;
   // the one the address names: among those loaded, else read alone
   const id = path.length === 1 ? path[0] : "";
   const [alone, setAlone] = useState<GalleryItem | null>(null);
   useEffect(() => {
     if (path.length > 1) return onPath([], { replace: true });
     setAlone(null);
-    if (!id || !loaded || list.items.some((i) => i.id === id)) return;
+    if (!id || !loaded || shown.some((i) => i.id === id)) return;
     let live = true;
     api<GalleryItem>(`/v1/gallery/${enc(id)}`)
       .then((it) => live && setAlone(it))
@@ -170,25 +261,43 @@ export function GalleryPage({
     return () => {
       live = false;
     };
-  }, [id, loaded, list.items.length]);
-  const viewed = viewable(alone ? [alone] : list.items);
+  }, [id, loaded, shown.length]);
+  const viewed = viewable(alone ? [alone] : shown);
   // an address naming a sound (an old link): the grid, where it plays
-  const named = alone ?? list.items.find((i) => i.id === id);
+  const named = alone ?? shown.find((i) => i.id === id);
   useEffect(() => {
     if (named?.kind === "audio") onPath([], { replace: true });
   }, [named]);
   // the titles the breadcrumb knows: those loaded, and one read alone
-  useEffect(
-    () => onList(alone ? [...list.items, alone] : list.items),
-    [list, alone],
-  );
+  useEffect(() => onList(alone ? [...shown, alone] : shown), [shown, alone]);
   // editing: the item whose words are written (its ⋯, Edit)
   const [editing, setEditing] = useState<GalleryItem | null>(null);
-  const replace = (kept: GalleryItem) =>
+  const replace = (kept: GalleryItem) => {
     setList((x) => ({
       ...x,
       items: x.items.map((i) => (i.id === kept.id ? kept : i)),
     }));
+    setRows((x) => x && x.map((i) => (i.id === kept.id ? kept : i)));
+  };
+  // linking: the item whose projects are chosen (its ⋯)
+  const [linking, setLinking] = useState<GalleryItem | null>(null);
+  // link saves an item's projects; out of this project's gallery, it
+  // leaves it (12/12: still in the gallery and its other projects)
+  async function link(it: GalleryItem, to: string[]) {
+    const kept = await api<GalleryItem>(`/v1/gallery/${enc(it.id)}`, "PATCH", {
+      projects: to,
+    });
+    if (project && !to.includes(project)) {
+      if (id === it.id) onPath([], { replace: true });
+      setList((x) => ({ ...x, items: x.items.filter((i) => i.id !== it.id) }));
+      setTotal((n) => n - 1);
+      read.current = Math.max(0, read.current - 1);
+      setRowsAgain((n) => n + 1);
+      return;
+    }
+    replace(kept);
+    if (alone?.id === kept.id) setAlone(kept);
+  }
   async function remove(it: GalleryItem) {
     if (!(await ask(t("galleryDeleteConfirm"), t("delete")))) return;
     try {
@@ -201,10 +310,9 @@ export function GalleryPage({
     setList((x) => ({ ...x, items: x.items.filter((i) => i.id !== it.id) }));
     setTotal((n) => n - 1);
     read.current = Math.max(0, read.current - 1); // the rest a place back
+    setRowsAgain((n) => n + 1);
     // the focus to the page's heading, the tile gone, as the artifacts'
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(".page-header h1")?.focus(),
-    );
+    requestAnimationFrame(() => heading()?.focus());
   }
   const menu = (it: GalleryItem) => {
     const files = fileItems(
@@ -238,50 +346,232 @@ export function GalleryPage({
             label: t("edit"),
             onClick: () => setEditing(it),
           },
-          ...(list.open ? [files.open, files.folder] : [files.download]),
           {
-            icon: <TrashIcon size={16} />,
-            label: t("delete"),
-            onClick: () => void remove(it),
-            danger: true,
+            icon: <FolderPlusIcon size={16} />,
+            label: t("addToProject"),
+            onClick: () => setLinking(it),
           },
+          ...(project
+            ? [
+                {
+                  icon: <FolderMinusIcon size={16} />,
+                  label: t("removeFromProject"),
+                  onClick: () =>
+                    void link(
+                      it,
+                      (it.projects ?? []).filter((p) => p !== project),
+                    ).catch((e) => setError(message(e))),
+                },
+              ]
+            : []),
+          ...(list.open ? [files.open, files.folder] : [files.download]),
+          // a project's page never deletes: out of it, above (12/12,
+          // Antonio: the gallery is the person's vault)
+          ...(project
+            ? []
+            : [
+                {
+                  icon: <TrashIcon size={16} />,
+                  label: t("delete"),
+                  onClick: () => void remove(it),
+                  danger: true,
+                },
+              ]),
         ]}
       />
     );
   };
+  function endChoosing() {
+    setChoosing(false);
+    setChosen(new Set());
+    setAll(false);
+    requestAnimationFrame(() => heading()?.focus());
+  }
+  function choose(i: string) {
+    setAll(false);
+    setChosen((was) => {
+      const next = new Set(was);
+      if (!next.delete(i)) next.add(i);
+      return next;
+    });
+  }
+  const count = all ? rowsTotal : chosen.size;
+  // actOnChosen deletes the chosen at once (the server's batch), asked
+  // first, for good; what could not be is said
+  // a project's page takes them out of it, never deletes them (12/12)
+  async function actOnChosen() {
+    if (busy) return;
+    const n = String(count);
+    if (
+      !project &&
+      !(await ask(
+        t("galleryDeleteChosenConfirm").replace("{n}", n),
+        t("delete"),
+      ))
+    )
+      return;
+    setBusy(true);
+    const action = project
+      ? { action: "unlink", project }
+      : { action: "delete" };
+    const body = all
+      ? { ...action, all: { type: type === "all" ? "" : type, project } }
+      : { ...action, ids: [...chosen] };
+    try {
+      const done = await api<{ ids: string[]; failed: { id: string }[] }>(
+        "/v1/gallery/batch",
+        "POST",
+        body,
+      );
+      if (done.failed.length)
+        setError(t("someNotDone").replace("{n}", String(done.failed.length)));
+      endChoosing();
+      setRowsAgain((x) => x + 1);
+      load(0); // the grid's too
+    } catch (e) {
+      setError(message(e)); // not made: what is chosen stays
+    } finally {
+      setBusy(false);
+    }
+  }
+  const actions: SelectAction[] = [
+    project
+      ? {
+          key: "unlink",
+          label: t("removeFromProject"),
+          icon: <FolderMinusIcon size={18} />,
+          onClick: () => void actOnChosen(),
+        }
+      : {
+          key: "delete",
+          label: t("delete"),
+          icon: <TrashIcon size={18} />,
+          onClick: () => void actOnChosen(),
+          danger: true,
+        },
+  ];
+  const empty = listed
+    ? rows !== null && rows.length === 0
+    : loaded && list.items.length === 0;
   return (
     <>
-      <div className="page-header">
-        <h1 tabIndex={-1}>{t("gallery")}</h1>
-        <ListTools
-          searchLabel={t("searchGallery")}
-          onSearch={onSearch}
-          order={order}
-          onOrder={setOrder}
-          filters={{
-            heading: t("showType"),
-            items: (["all", ...galleryTypes] as const).map((v) => ({
-              value: v,
-              label: t(v === "all" ? "showAll" : (("gallery_" + v) as Key)),
-            })),
-            value: type,
-            onChange: (v) => setType(v as "all" | GalleryType),
-          }}
-        />
+      <div
+        className={"page-header" + (project ? " project-media-heading" : "")}
+      >
+        {project ? (
+          <h2 tabIndex={-1}>{t("projectMedia")}</h2>
+        ) : (
+          <h1 tabIndex={-1}>{t("gallery")}</h1>
+        )}
+        {!choosing && (
+          <ListTools
+            searchLabel={t("searchGallery")}
+            onSearch={onSearch}
+            order={order}
+            onOrder={setOrder}
+            choices={openedOrders}
+            filters={{
+              heading: t("showType"),
+              items: (["all", ...galleryTypes] as const).map((v) => ({
+                value: v,
+                label: t(v === "all" ? "showAll" : (("gallery_" + v) as Key)),
+              })),
+              value: type,
+              onChange: (v) => setType(v as "all" | GalleryType),
+            }}
+            onSelect={() => {
+              // from the grid: the list's first page, read afresh (audit
+              // 12/12: an old page shown, chosen before it came)
+              if (view === "grid") {
+                setPage(1);
+                setRows(null);
+              }
+              setChoosing(true);
+            }}
+          >
+            {/* the other view: a list, or the grid (kept) */}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t(view === "grid" ? "showList" : "showGrid")}
+              title={t(view === "grid" ? "showList" : "showGrid")}
+              onClick={() => setView(view === "grid" ? "list" : "grid")}
+            >
+              {view === "grid" ? (
+                <LayoutListIcon size={18} />
+              ) : (
+                <LayoutMasonryIcon size={18} />
+              )}
+            </button>
+          </ListTools>
+        )}
       </div>
+      {choosing && (
+        <SelectionBar
+          count={count}
+          pageCount={shown.length}
+          pageChosen={shown.filter((i) => chosen.has(i.id)).length}
+          total={rowsTotal}
+          all={all}
+          actions={actions}
+          onPage={(on) => {
+            setAll(false);
+            setChosen(on ? new Set(shown.map((i) => i.id)) : new Set());
+          }}
+          onAll={(on) => {
+            setAll(on);
+            if (!on) setChosen(new Set());
+          }}
+          onDone={endChoosing}
+          busy={busy}
+        />
+      )}
       {confirmDialog}
-      {loaded && list.items.length === 0 && (
+      {empty && (
         <p className="muted">
-          {t(type === "all" ? "noGallery" : "noGalleryOfType")}
+          {t(
+            project && type === "all"
+              ? "noProjectMedia"
+              : type === "all"
+                ? "noGallery"
+                : "noGalleryOfType",
+          )}
         </p>
       )}
-      <Masonry
-        items={list.items}
-        onView={(i) => onPath([i])}
-        onKept={replace}
-        menu={menu}
-      />
-      <div ref={end} aria-hidden="true" />
+      {listed ? (
+        <>
+          <GalleryRows
+            items={shown}
+            thumb={thumb}
+            content={content}
+            dated={(it) => dateOf(it, order)}
+            choosing={choosing}
+            chosen={(i) => all || chosen.has(i)}
+            onChoose={choose}
+            onView={(i) => onPath([i])}
+            menu={menu}
+          />
+          <Pages
+            page={page}
+            last={pageCount(rowsTotal)}
+            onPage={(n) => {
+              setPage(n);
+              setChosen(new Set());
+              setAll(false);
+            }}
+          />
+        </>
+      ) : (
+        <>
+          <Masonry
+            items={list.items}
+            onView={(i) => onPath([i])}
+            onKept={replace}
+            menu={menu}
+          />
+          <div ref={end} aria-hidden="true" />
+        </>
+      )}
       {editing && (
         <MediaEdit
           label={t("edit")}
@@ -289,6 +579,10 @@ export function GalleryPage({
             title: editing.title,
             tags: editing.tags ?? [],
             description: editing.description ?? "",
+            // a colour for a video or a sound: a picture shows itself
+            ...(editing.kind === "video" || editing.kind === "audio"
+              ? { color: editing.color ?? "" }
+              : {}),
           }}
           onSave={(w) =>
             api<GalleryItem>(`/v1/gallery/${enc(editing.id)}`, "PATCH", w).then(
@@ -299,6 +593,15 @@ export function GalleryPage({
             )
           }
           onClose={() => setEditing(null)}
+        />
+      )}
+      {linking && (
+        <MediaProjects
+          title={linking.title}
+          linked={linking.projects ?? []}
+          projects={projects}
+          onSave={(to) => link(linking, to)}
+          onClose={() => setLinking(null)}
         />
       )}
       {id && viewed.some((i) => i.id === id) && (
@@ -316,6 +619,7 @@ export function GalleryPage({
           }))}
           at={id}
           onAt={(next) => onPath([next], { replace: true })}
+          onShown={(i) => seen(`/v1/gallery/${enc(i)}`)}
           onClose={() => onPath([])}
           tools={(at) => {
             const it = viewed.find((i) => i.id === at);
@@ -365,6 +669,7 @@ function Masonry({
           <div
             key={it.id}
             className="masonry-tile"
+            data-seen={`/v1/gallery/${enc(it.id)}`}
             style={laid.places[i] as CSSProperties}
           >
             {it.kind === "audio" ? (
@@ -375,6 +680,7 @@ function Masonry({
                 title={it.title}
                 src={content(it)}
                 duration={it.duration}
+                color={it.color}
               />
             ) : (
               <button

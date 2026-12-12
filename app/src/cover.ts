@@ -43,6 +43,11 @@ function random(s: number) {
 // tone is the colour of a sound's cover.
 export const tone = (id: string) => tones[seed(id) % tones.length];
 
+// coverClass is a sound's cover's colour class: the one a person gave it
+// (a project's colour, 12/12), else its own from its id.
+export const coverClass = (id: string, color?: string) =>
+  color ? `mc-${color}` : `kind-${tone(id)}`;
+
 // paces are how fast each of the disc's waves runs, in radians a second.
 const paces = [1.3, -1.8, 2.4];
 

@@ -185,6 +185,9 @@ export function crumbs(
   else if (item === "~run")
     out.push({ label: `${label("run")} ${rest[0] ?? ""}`.trim(), to: sub });
   else out.push({ label: named(screen, item), to: [item] });
+  // a project's media shown whole ([project, media], 12/12): its name
+  if (screen === "projects" && rest[0])
+    out.push({ label: named(screen, rest[0]), to: sub.slice(0, 2) });
   out[out.length - 1].to = null;
   return out;
 }

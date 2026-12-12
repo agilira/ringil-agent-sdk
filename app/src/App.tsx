@@ -7,6 +7,7 @@ import { Settings, settingsTabs, type SettingsTab } from "./Settings";
 import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
+import { seenOnPlay } from "./opened";
 import { Bell } from "./TopTools";
 import { MediaMenus, type Media, type MediaKind } from "./MediaMenus";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
@@ -91,6 +92,8 @@ export function App() {
     const kept = localStorage.getItem("ringil.font") || "";
     return FONTS.includes(kept) ? kept : "";
   });
+  // a media played anywhere is one looked at (12/12): the lists' order
+  useEffect(() => seenOnPlay(document), []);
   useEffect(() => {
     localStorage.setItem("ringil.font", font);
     if (font) document.documentElement.dataset.font = font;
@@ -609,6 +612,11 @@ export function App() {
         onChat={openChat}
         onRefresh={refresh}
         nativeUpload={nativeUpload}
+        projects={projects}
+        onGallerySearch={() => search("click", "gallery")}
+        onGalleryList={(list) =>
+          setGalleryTitles(Object.fromEntries(list.map((i) => [i.id, i.title])))
+        }
       />
     ),
     artifacts: () => (
@@ -631,6 +639,7 @@ export function App() {
         onPath={onPath}
         onReference={(f) => openChat("", "", [f])}
         onSearch={() => search("click", "gallery")}
+        projects={projects}
         onList={(list) =>
           setGalleryTitles(Object.fromEntries(list.map((i) => [i.id, i.title])))
         }
@@ -644,7 +653,9 @@ export function App() {
   const itemNames: Partial<Record<Screen, (id: string) => string>> = {
     agents: (id) =>
       agentTitle(profiles.find((p) => p.name === id) ?? { name: id }),
-    projects: (id) => projects.find((p) => p.id === id)?.name ?? id,
+    // a project, or a media of its gallery shown whole ([id, media])
+    projects: (id) =>
+      projects.find((p) => p.id === id)?.name ?? galleryTitles[id] ?? id,
     artifacts: (id) => artifactTitles[id] ?? id,
     gallery: (id) => galleryTitles[id] ?? id,
   };

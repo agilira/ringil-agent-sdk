@@ -94,7 +94,7 @@ func (l *Local) Add(ctx context.Context, a Artifact) (Artifact, error) {
 	err := l.locked(ctx, func(idx *index) (bool, error) {
 		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == a.ID })
 		if at >= 0 {
-			a.Created = idx.Artifacts[at].Created
+			a.Created, a.Opened = idx.Artifacts[at].Created, idx.Artifacts[at].Opened
 			if !titled {
 				a.Title = idx.Artifacts[at].Title
 			}
@@ -206,6 +206,21 @@ func (l *Local) Rename(ctx context.Context, id, title string) (Artifact, error) 
 		return true, nil
 	})
 	return renamed, err
+}
+
+// Opened implements Store.
+func (l *Local) Opened(ctx context.Context, id string) (Artifact, error) {
+	var seen Artifact
+	err := l.locked(ctx, func(idx *index) (bool, error) {
+		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
+		if at < 0 {
+			return false, errors.New(ErrNotFound, "no such artifact")
+		}
+		idx.Artifacts[at].Opened = l.now().UTC()
+		seen = idx.Artifacts[at]
+		return true, nil
+	})
+	return seen, err
 }
 
 // RemoveScope implements Store.

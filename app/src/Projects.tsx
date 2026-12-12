@@ -1,7 +1,8 @@
 import { useEffect, useState, useRef } from "react";
 import { ProjectList, useDeleteProject } from "./ProjectList";
+import { GalleryPage } from "./Gallery";
 import { api, ApiError, enc, message } from "./api";
-import type { Conversation, Project } from "./types";
+import type { Conversation, GalleryItem, Project } from "./types";
 import { useI18n } from "./i18n";
 import { type PathSetter } from "./state";
 import { BackButton, FadingTitle, usePolling, Notice, AddButton } from "./ui";
@@ -17,6 +18,9 @@ export function Projects({
   onChat,
   onRefresh,
   nativeUpload = false,
+  projects,
+  onGallerySearch,
+  onGalleryList,
 }: {
   path: string[];
   onPath: PathSetter;
@@ -24,9 +28,15 @@ export function Projects({
   onNew: () => void;
   // onSearch opens the app's search on the projects
   onSearch: () => void;
-  onChat: (id?: string, project?: string) => void;
+  onChat: (id?: string, project?: string, files?: File[]) => void;
   onRefresh: () => void;
   nativeUpload?: boolean;
+  // projects: every one, where a media of this one can go too;
+  // onGallerySearch opens the app's search on the gallery
+  projects: Project[];
+  onGallerySearch: () => void;
+  // onGalleryList: its media's titles, for the address's crumb
+  onGalleryList: (items: GalleryItem[]) => void;
 }) {
   const { t } = useI18n();
   const id = path[0] ?? "";
@@ -159,6 +169,18 @@ export function Projects({
           </div>
         ))}
       </div>
+      {/* its media (12/12): the gallery's, of this project; the address
+          [id, media] shows one on the whole screen */}
+      <GalleryPage
+        key={id}
+        project={id}
+        projects={projects}
+        path={path.slice(1)}
+        onPath={(next, how) => onPath([id, ...next], how)}
+        onReference={(f) => onChat("", id, [f])}
+        onSearch={onGallerySearch}
+        onList={onGalleryList}
+      />
     </>
   );
 }

@@ -5,7 +5,9 @@ import { Segmented } from "./ui";
 import {
   ClockIcon,
   FolderIcon,
+  FilmIcon,
   ImageIcon,
+  MusicIcon,
   LayersIcon,
   MemoryIcon,
   MessageIcon,
@@ -57,7 +59,23 @@ const kindIcon: Record<Kind, ReactNode> = {
 
 // Found is one result: what it says, and how it opens (a memory opens
 // nothing: it can be forgotten).
-type Found = { kind: Kind; id: string; title: string; detail?: string };
+type Found = {
+  kind: Kind;
+  id: string;
+  title: string;
+  detail?: string;
+  // icon: its own, else its kind's (a gallery's video, its sound: 12/12)
+  icon?: ReactNode;
+};
+// mediaIcon is a gallery item's, by its kind: a picture, a film, a note.
+const mediaIcon = (kind: string) =>
+  kind === "video" ? (
+    <FilmIcon size={16} />
+  ) : kind === "audio" ? (
+    <MusicIcon size={16} />
+  ) : (
+    <ImageIcon size={16} />
+  );
 type Memory = { id: string; content: string; created: string };
 
 // shown: the results of each kind shown under All.
@@ -201,6 +219,7 @@ export function SearchDialog({
           id: g.id,
           title: g.title,
           detail: g.tags.join(", "),
+          icon: mediaIcon(g.kind),
         })),
       projects: lists.projects
         .filter((p) => matches(p.name + " " + (p.brief ?? ""), q))
@@ -338,7 +357,7 @@ export function SearchDialog({
                       onOpen(f);
                     }}
                   >
-                    {kindIcon[f.kind]}
+                    {f.icon ?? kindIcon[f.kind]}
                     <span className="search-text">
                       {f.title}
                       {f.detail && <span className="muted"> · {f.detail}</span>}

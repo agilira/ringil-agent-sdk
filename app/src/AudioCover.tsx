@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useI18n } from "./i18n";
-import { length, tone } from "./cover";
+import { coverClass, length, tone } from "./cover";
 import { Disc, Glyph, usePlayback, Wave } from "./player";
 
 // AudioCover is a sound in the gallery (12/12, Antonio's design): a
@@ -13,11 +13,14 @@ export function AudioCover({
   title,
   src,
   duration,
+  color,
 }: {
   id: string;
   title: string;
   src: string;
   duration?: number;
+  // color: the one a person gave it, else its own (12/12)
+  color?: string;
 }) {
   const { t } = useI18n();
   const [audio, setAudio] = useState<HTMLAudioElement | null>(null);
@@ -25,7 +28,7 @@ export function AudioCover({
   const [over, setOver] = useState(false);
   return (
     <div
-      className={`audio-cover dark-tones kind-${tone(id)}`}
+      className={`audio-cover dark-tones ${coverClass(id, color)}`}
       onPointerEnter={() => setOver(true)}
       onPointerLeave={() => setOver(false)}
     >

@@ -81,6 +81,9 @@ type Artifact struct {
 	SHA256  string    `json:"sha256"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	// Opened is when a person last looked at it (Store.Opened): shown,
+	// played, opened, downloaded; zero never (12/12).
+	Opened time.Time `json:"opened,omitzero"`
 	// By names who added it: the agent, a worker.
 	By string `json:"by,omitempty"`
 }
@@ -100,6 +103,9 @@ type Store interface {
 	// Rename gives one artifact a new title (its file keeps its name),
 	// and returns it renamed.
 	Rename(ctx context.Context, id, title string) (Artifact, error)
+	// Opened says a person looked at the artifact id names now, and
+	// returns it: its Opened, nothing else changed.
+	Opened(ctx context.Context, id string) (Artifact, error)
 	// RemoveScope forgets every artifact of scope (a conversation gone);
 	// their files stay.
 	RemoveScope(ctx context.Context, scope string) error

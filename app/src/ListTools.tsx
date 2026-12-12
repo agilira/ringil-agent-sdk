@@ -5,11 +5,17 @@ import { SearchIcon, SelectIcon, SortIcon, XIcon } from "./icons";
 
 // Order is how a list of the app is sorted, by the server (?sort=): the
 // latest changed first, the latest made first, alphabetical (11/12).
-export type Order = "changed" | "created" | "name";
+export type Order = "changed" | "created" | "name" | "opened";
 export const orders: { value: Order; label: Key }[] = [
   { value: "changed", label: "sortChanged" },
   { value: "created", label: "sortCreated" },
   { value: "name", label: "sortName" },
+];
+// openedOrders are a list of files': the last opened first, as a drive's
+// (12/12, Antonio: the one shown to a client is the one looked for after)
+export const openedOrders: { value: Order; label: Key }[] = [
+  { value: "opened", label: "sortOpened" },
+  ...orders,
 ];
 
 // useKept is a list's choice (its order, its type) kept between sessions
@@ -50,7 +56,10 @@ export function ListTools({
   filters,
   onSelect,
   children,
+  choices = orders,
 }: {
+  // choices: the orders offered, the app's lists' by default
+  choices?: { value: Order; label: Key }[];
   searchLabel: string;
   onSearch: () => void;
   order: Order;
@@ -68,7 +77,7 @@ export function ListTools({
   children?: ReactNode;
 }) {
   const { t } = useI18n();
-  const items: CardMenuItem[] = orders.map((o, i) => ({
+  const items: CardMenuItem[] = choices.map((o, i) => ({
     label: t(o.label),
     heading: i === 0 && filters ? t("sortBy") : undefined,
     checked: o.value === order,

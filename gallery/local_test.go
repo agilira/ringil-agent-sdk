@@ -164,6 +164,38 @@ func TestFullGalleryRefuses(t *testing.T) {
 	}
 }
 
+// Opened marks when it was looked at, not when it was changed.
+func TestOpened(t *testing.T) {
+	l, ctx := newGallery(t), context.Background()
+	it, _, _ := l.Save(ctx, made(t, "a.png", pngOf(t, 1, 1), artifact.Image, "image/png"), Meta{})
+	seen, err := l.Opened(ctx, it.ID)
+	if err != nil || seen.Opened.IsZero() || !seen.Updated.Equal(it.Updated) {
+		t.Fatalf("opened: %+v %v", seen, err)
+	}
+	if _, err := l.Opened(ctx, "nope"); !errors.HasCode(err, ErrNotFound) {
+		t.Errorf("none: %v", err)
+	}
+}
+
+// RemoveMany deletes those there are at once, their copies with them;
+// one not there is not said deleted.
+func TestRemoveMany(t *testing.T) {
+	l, ctx := newGallery(t), context.Background()
+	a, _, _ := l.Save(ctx, made(t, "a.png", pngOf(t, 1, 1), artifact.Image, "image/png"), Meta{})
+	b, _, _ := l.Save(ctx, made(t, "b.png", pngOf(t, 2, 2), artifact.Image, "image/png"), Meta{})
+	c, _, _ := l.Save(ctx, made(t, "c.png", pngOf(t, 3, 3), artifact.Image, "image/png"), Meta{})
+	gone, err := l.RemoveMany(ctx, []string{a.ID, "nope", c.ID})
+	if err != nil || len(gone) != 2 {
+		t.Fatalf("gone %v %v", gone, err)
+	}
+	if left, _ := l.List(ctx); len(left) != 1 || left[0].ID != b.ID {
+		t.Errorf("left %v", left)
+	}
+	if _, err := os.Stat(l.Path(a)); !os.IsNotExist(err) {
+		t.Errorf("a's copy stays: %v", err)
+	}
+}
+
 // Written about: the title, the tags, the description, each kept as it
 // was when not given; the latest saved first.
 func TestUpdateAndList(t *testing.T) {

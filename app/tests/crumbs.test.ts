@@ -20,6 +20,11 @@ describe("breadcrumb", () => {
   it("in a project, the project", () => {
     expect(text("projects", ["p1"])).toBe("[projects]→list › projects:p1");
   });
+  it("a project's media shown whole, after the project", () => {
+    expect(text("projects", ["p1", "m1"])).toBe(
+      "[projects]→list › projects:p1→p1 › projects:m1",
+    );
+  });
   it("in artifacts, the artifact", () => {
     expect(text("artifacts", ["a1"])).toBe("[artifacts]→list › artifacts:a1");
   });

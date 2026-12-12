@@ -297,6 +297,21 @@ func (l *Local) Update(ctx context.Context, id string, m Meta) (Item, error) {
 	return updated, err
 }
 
+// Opened implements Store: its Opened, nothing else (not Updated).
+func (l *Local) Opened(ctx context.Context, id string) (Item, error) {
+	var seen Item
+	err := l.withIndex(ctx, func(idx *index) (bool, error) {
+		at := slices.IndexFunc(idx.Items, func(x Item) bool { return x.ID == id })
+		if at < 0 {
+			return false, errors.New(ErrNotFound, "no such item in the gallery")
+		}
+		idx.Items[at].Opened = l.now().UTC()
+		seen = idx.Items[at]
+		return true, nil
+	})
+	return seen, err
+}
+
 // Remove implements Store.
 func (l *Local) Remove(ctx context.Context, id string) error {
 	root, err := os.OpenRoot(l.dir)
@@ -309,17 +324,75 @@ func (l *Local) Remove(ctx context.Context, id string) error {
 		if at < 0 {
 			return false, errors.New(ErrNotFound, "no such item in the gallery")
 		}
-		if err := root.Remove(fileOf(idx.Items[at])); err != nil && !os.IsNotExist(err) {
-			return false, errors.Wrap(err, ErrIO, "cannot delete the file")
-		}
-		for _, kind := range thumbKinds {
-			if err := root.Remove(thumbOf(idx.Items[at], kind)); err != nil && !os.IsNotExist(err) {
-				return false, errors.Wrap(err, ErrIO, "cannot delete the small copy")
-			}
+		if err := removeFiles(root, idx.Items[at]); err != nil {
+			return false, err
 		}
 		idx.Items = slices.Delete(idx.Items, at, at+1)
 		return true, nil
 	})
+}
+
+// RemoveMany implements Store: under one lock, the index written once
+// (audit 12/12: a list's all, one by one, rewrote it each time).
+func (l *Local) RemoveMany(ctx context.Context, ids []string) ([]string, error) {
+	root, err := os.OpenRoot(l.dir)
+	if err != nil {
+		return nil, errors.Wrap(err, ErrIO, "cannot open the gallery")
+	}
+	defer closeRoot(root)
+	gone := []string{}
+	var failed error
+	err = l.locked(ctx, root, func(idx *index) (bool, error) {
+		idx.Items = slices.DeleteFunc(idx.Items, func(it Item) bool {
+			if failed != nil || !slices.Contains(ids, it.ID) {
+				return false
+			}
+			if failed = removeFiles(root, it); failed != nil {
+				return false
+			}
+			gone = append(gone, it.ID)
+			return true
+		})
+		// the index written with those deleted, even when one failed (its
+		// files gone, it must leave the index)
+		return len(gone) > 0, nil
+	})
+	if err == nil {
+		err = failed
+	}
+	return gone, err
+}
+
+// Unlink implements Store: under one lock, the index written once.
+func (l *Local) Unlink(ctx context.Context, ids []string, project string) ([]string, error) {
+	out := []string{}
+	err := l.withIndex(ctx, func(idx *index) (bool, error) {
+		for i, it := range idx.Items {
+			if !slices.Contains(ids, it.ID) || !InProject(it, project) {
+				continue
+			}
+			idx.Items[i].Projects = slices.DeleteFunc(slices.Clone(it.Projects), func(p string) bool { return p == project })
+			if len(idx.Items[i].Projects) == 0 {
+				idx.Items[i].Projects = nil
+			}
+			out = append(out, it.ID)
+		}
+		return len(out) > 0, nil
+	})
+	return out, err
+}
+
+// removeFiles deletes an item's copy and its small copies.
+func removeFiles(root *os.Root, it Item) error {
+	if err := root.Remove(fileOf(it)); err != nil && !os.IsNotExist(err) {
+		return errors.Wrap(err, ErrIO, "cannot delete the file")
+	}
+	for _, kind := range thumbKinds {
+		if err := root.Remove(thumbOf(it, kind)); err != nil && !os.IsNotExist(err) {
+			return errors.Wrap(err, ErrIO, "cannot delete the small copy")
+		}
+	}
+	return nil
 }
 
 // Path implements Store.

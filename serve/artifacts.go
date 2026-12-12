@@ -156,10 +156,19 @@ func artifactOrder(word string) (string, error) {
 	switch word {
 	case "", "changed":
 		return "changed", nil
-	case "created", "name":
+	case "created", "name", "opened":
 		return word, nil
 	}
-	return "", fail(ErrInput, "sort is changed, created or name")
+	return "", fail(ErrInput, "sort is opened, changed, created or name")
+}
+
+// lastSeen is when a person last met a file: opened, else changed (made,
+// at the least), whichever is the later (12/12).
+func lastSeen(opened, updated time.Time) time.Time {
+	if opened.After(updated) {
+		return opened
+	}
+	return updated
 }
 
 // sortArtifacts sorts list: the latest changed first, the latest made
@@ -171,6 +180,8 @@ func sortArtifacts(list []Artifact, by string) {
 		switch by {
 		case "created":
 			n = b.Created.Compare(a.Created)
+		case "opened":
+			n = lastSeen(b.Opened, b.Updated).Compare(lastSeen(a.Opened, a.Updated))
 		case "name":
 			n = collation.Compare(a.Title, b.Title)
 		}
@@ -390,6 +401,23 @@ func (s *Server) openArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.cfg.Open(a.Path, in.Folder); err != nil {
 		failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+		return
+	}
+	if !in.Folder { // its folder shown is not the file looked at
+		_, _ = s.cfg.Artifacts.Opened(r.Context(), a.ID)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// viewedArtifact says a person looked at it in the app (shown, played,
+// downloaded): the list's order by the last opened (12/12).
+func (s *Server) viewedArtifact(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	if _, err := s.cfg.Artifacts.Opened(r.Context(), a.ID); err != nil {
+		failure(w, artifactStatus(err), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

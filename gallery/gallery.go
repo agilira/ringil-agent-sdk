@@ -19,6 +19,7 @@ package gallery
 import (
 	"context"
 	"os"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -59,9 +60,18 @@ type Item struct {
 	Scope string `json:"scope,omitzero"`
 	// Poster says a video has its frame kept (SetPoster): the grid
 	// shows it as a picture, not as a player.
-	Poster  bool      `json:"poster,omitzero"`
+	Poster bool `json:"poster,omitzero"`
+	// Projects are those it is linked to, as many as a person wants: the
+	// item stays one, each project's gallery shows it (12/12).
+	Projects []string `json:"projects,omitzero"`
+	// Color is a person's mark for it, one of Colors (a project's own),
+	// to know it at a glance: a sound's cover, a row's icon.
+	Color   string    `json:"color,omitzero"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
+	// Opened is when a person last looked at it (Store.Opened), zero
+	// never (12/12).
+	Opened time.Time `json:"opened,omitzero"`
 }
 
 // Meta is what a person writes of an item; nil keeps what it has.
@@ -69,6 +79,17 @@ type Meta struct {
 	Title       *string   `json:"title"`
 	Tags        *[]string `json:"tags"`
 	Description *string   `json:"description"`
+	Projects    *[]string `json:"projects"`
+	// Color: one of Colors, "" (or "default") none.
+	Color *string `json:"color"`
+}
+
+// Colors are those an item can have: a project icon's, by name.
+var Colors = []string{"red", "orange", "amber", "green", "teal", "blue", "violet", "pink"}
+
+// InProject says whether it is linked to the project id names.
+func InProject(it Item, id string) bool {
+	return slices.Contains(it.Projects, id)
 }
 
 // Store keeps the gallery.
@@ -82,6 +103,17 @@ type Store interface {
 	Get(ctx context.Context, id string) (Item, error)
 	// Update writes m over the item's, and returns it.
 	Update(ctx context.Context, id string, m Meta) (Item, error)
+	// RemoveMany deletes those of ids there are, at once, and returns
+	// those it deleted (one not there is not); an error stops it, those
+	// deleted before it said.
+	RemoveMany(ctx context.Context, ids []string) ([]string, error)
+	// Unlink takes those of ids there are out of project, at once, and
+	// returns those it took out (one not in it is not): they stay in the
+	// gallery and their other projects.
+	Unlink(ctx context.Context, ids []string, project string) ([]string, error)
+	// Opened says a person looked at the item id names now (shown,
+	// played, opened, downloaded), and returns it.
+	Opened(ctx context.Context, id string) (Item, error)
 	// Remove deletes the item and its copy, for good: the artifact it
 	// came from, if still there, stays.
 	Remove(ctx context.Context, id string) error
@@ -116,10 +148,48 @@ const (
 	maxTag         = 50
 	maxTags        = 20
 	maxDescription = 2000
+	maxProjects    = 100
+	maxProjectID   = 200
 )
 
-// apply writes m over it, cleaned; a title left empty is refused.
+// apply writes m over it, cleaned; a title left empty, a colour not one
+// of Colors are refused.
 func apply(it *Item, m Meta) error {
+	if err := applyWords(it, m); err != nil {
+		return err
+	}
+	if m.Projects != nil {
+		it.Projects = cleanProjects(*m.Projects)
+	}
+	if m.Color != nil {
+		c := *m.Color
+		if c == "default" {
+			c = ""
+		}
+		if c != "" && !slices.Contains(Colors, c) {
+			return errors.New(ErrInput, "color is one of "+strings.Join(Colors, ", "))
+		}
+		it.Color = c
+	}
+	return nil
+}
+
+// cleanProjects are the project ids given, each once, at most maxProjects;
+// none is nil (an item of no project says none).
+func cleanProjects(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || len(id) > maxProjectID || len(out) == maxProjects || slices.Contains(out, id) {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
+}
+
+// applyWords writes m's words over it's.
+func applyWords(it *Item, m Meta) error {
 	if m.Title != nil {
 		t := oneLine(*m.Title, maxTitle)
 		if t == "" {

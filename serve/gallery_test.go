@@ -55,6 +55,11 @@ func galleryAPI(t *testing.T) *galleryServer {
 		Artifacts: arts, Gallery: gal, Open: func(path string, folder bool) error {
 			s.opened = append(s.opened, path)
 			return nil
+		}, CheckProject: func(_ context.Context, p string) error {
+			if p == "gone" {
+				return fail(ErrInput, "no project gone")
+			}
+			return nil
 		}}
 	s.api = newAPI(t, cfg)
 	return s
@@ -435,6 +440,137 @@ func TestGalleryPosterGone(t *testing.T) {
 	}
 	if code, _ := s.do("PUT", poster, string(jpegBytes(t, 5000, 10)), "Content-Type", "image/jpeg"); code != http.StatusBadRequest {
 		t.Errorf("too wide: %d", code)
+	}
+}
+
+// Linked to projects, as many as wanted, each once: each project's list
+// shows it; a project not there is refused, one linked already stays.
+func TestGalleryProjects(t *testing.T) {
+	s := galleryAPI(t)
+	_, a := s.save(`{"artifact":"` + s.made("a.png", pngBytes(t, 3, 3), "image/png").ID + `"}`)
+	s.save(`{"artifact":"` + s.made("b.png", pngBytes(t, 4, 4), "image/png").ID + `"}`)
+	code, out := s.do("PATCH", "/v1/gallery/"+a.ID, `{"projects":["xmas","xmas"," ","logo"]}`)
+	if code != http.StatusOK || !strings.Contains(out, `"projects":["xmas","logo"]`) {
+		t.Fatalf("linked: %d %s", code, out)
+	}
+	if items, _ := s.listed("/v1/gallery?project=logo"); len(items) != 1 || items[0].ID != a.ID {
+		t.Errorf("logo's: %v", items)
+	}
+	if code, _ := s.do("PATCH", "/v1/gallery/"+a.ID, `{"projects":["xmas","gone"]}`); code != http.StatusBadRequest {
+		t.Errorf("a project not there: %d", code)
+	}
+}
+
+// A colour of a project's, or none; another is refused.
+func TestGalleryColor(t *testing.T) {
+	s := galleryAPI(t)
+	_, a := s.save(`{"artifact":"` + s.made("a.png", pngBytes(t, 3, 3), "image/png").ID + `"}`)
+	if code, out := s.do("PATCH", "/v1/gallery/"+a.ID, `{"color":"red"}`); code != http.StatusOK || !strings.Contains(out, `"color":"red"`) {
+		t.Fatalf("red: %d %s", code, out)
+	}
+	if code, out := s.do("PATCH", "/v1/gallery/"+a.ID, `{"color":"default"}`); code != http.StatusOK || strings.Contains(out, `"color"`) {
+		t.Errorf("none: %d %s", code, out)
+	}
+	if code, _ := s.do("PATCH", "/v1/gallery/"+a.ID, `{"color":"#ff0000"}`); code != http.StatusBadRequest {
+		t.Errorf("not a colour of ours: %d", code)
+	}
+}
+
+// The last opened first: one looked at (or opened with the computer's
+// program) comes before one changed since; never opened, its change.
+func TestGalleryOpenedOrder(t *testing.T) {
+	s := galleryAPI(t)
+	_, a := s.save(`{"artifact":"` + s.made("a.png", pngBytes(t, 3, 3), "image/png").ID + `"}`)
+	_, b := s.save(`{"artifact":"` + s.made("b.png", pngBytes(t, 4, 4), "image/png").ID + `"}`)
+	order := func() string {
+		items, _ := s.listed("/v1/gallery?sort=opened")
+		return items[0].ID + "," + items[1].ID
+	}
+	if got := order(); got != b.ID+","+a.ID {
+		t.Fatalf("never opened, the latest saved first: %s", got)
+	}
+	if code, _ := s.do("POST", "/v1/gallery/"+a.ID+"/viewed", ""); code != http.StatusNoContent {
+		t.Fatalf("viewed: %d", code)
+	}
+	if got := order(); got != a.ID+","+b.ID {
+		t.Errorf("viewed first: %s", got)
+	}
+	s.do("POST", "/v1/gallery/"+b.ID+"/open", "")
+	if got := order(); got != b.ID+","+a.ID {
+		t.Errorf("opened first: %s", got)
+	}
+	if code, _ := s.do("POST", "/v1/gallery/nope/viewed", ""); code != http.StatusNotFound {
+		t.Errorf("none: %d", code)
+	}
+}
+
+// The artifacts' too: the last viewed first.
+func TestArtifactsOpenedOrder(t *testing.T) {
+	s := galleryAPI(t)
+	a := s.made("a.md", []byte("# a"), "text/markdown")
+	b := s.made("b.md", []byte("# b"), "text/markdown")
+	if code, _ := s.do("POST", "/v1/artifacts/"+a.ID+"/viewed", ""); code != http.StatusNoContent {
+		t.Fatalf("viewed: %d", code)
+	}
+	_, out := s.do("GET", "/v1/artifacts?sort=opened", "")
+	if strings.Index(out, a.ID) > strings.Index(out, b.ID) {
+		t.Errorf("the viewed first: %s", out)
+	}
+	if code, _ := s.do("GET", "/v1/artifacts?sort=seen", ""); code != http.StatusBadRequest {
+		t.Errorf("an order not known: %d", code)
+	}
+}
+
+// Several deleted at once: those named, or all of a list's type; one
+// gone already is said, the others deleted. Only delete, and one way of
+// naming them.
+func TestGalleryBatch(t *testing.T) {
+	s := galleryAPI(t)
+	_, a := s.save(`{"artifact":"` + s.made("a.png", pngBytes(t, 3, 3), "image/png").ID + `"}`)
+	_, b := s.save(`{"artifact":"` + s.made("b.png", pngBytes(t, 4, 4), "image/png").ID + `"}`)
+	_, v := s.save(`{"artifact":"` + s.made("v.mp4", []byte("a video"), "video/mp4").ID + `"}`)
+	_, out := s.do("POST", "/v1/gallery/batch", `{"action":"delete","ids":["`+a.ID+`","nope"]}`)
+	if want := `{"done":1,"ids":["` + a.ID + `"],"failed":[{"id":"nope","code":"GALLERY_NOT_FOUND","error":"no such item in the gallery"}]}`; strings.TrimSpace(out) != want {
+		t.Fatalf("by ids: %s", out)
+	}
+	if code, out := s.do("POST", "/v1/gallery/batch", `{"action":"delete","all":{"type":"image"}}`); code != http.StatusOK || !strings.Contains(out, b.ID) {
+		t.Fatalf("all images: %d %s", code, out)
+	}
+	if items, _ := s.listed("/v1/gallery"); len(items) != 1 || items[0].ID != v.ID {
+		t.Errorf("left: %v", items)
+	}
+}
+
+// Out of a project, several at once: they stay in the gallery and in
+// their other projects; one not in it is said.
+func TestGalleryBatchUnlink(t *testing.T) {
+	s := galleryAPI(t)
+	_, a := s.save(`{"artifact":"` + s.made("a.png", pngBytes(t, 3, 3), "image/png").ID + `"}`)
+	_, b := s.save(`{"artifact":"` + s.made("b.png", pngBytes(t, 4, 4), "image/png").ID + `"}`)
+	s.do("PATCH", "/v1/gallery/"+a.ID, `{"projects":["xmas","logo"]}`)
+	s.do("PATCH", "/v1/gallery/"+b.ID, `{"projects":["xmas"]}`)
+	_, out := s.do("POST", "/v1/gallery/batch", `{"action":"unlink","project":"logo","all":{"project":"xmas"}}`)
+	if !strings.Contains(out, `"done":1`) || !strings.Contains(out, `"no such item in this project"`) {
+		t.Fatalf("unlinked: %s", out)
+	}
+	if items, _ := s.listed("/v1/gallery"); len(items) != 2 {
+		t.Errorf("deleted: %v", items)
+	}
+	if items, _ := s.listed("/v1/gallery?project=logo"); len(items) != 0 {
+		t.Errorf("still in logo: %v", items)
+	}
+	if items, _ := s.listed("/v1/gallery?project=xmas"); len(items) != 2 {
+		t.Errorf("xmas lost: %v", items)
+	}
+}
+
+// A batch is a delete, of items named or of a list, one way at once.
+func TestGalleryBatchRefused(t *testing.T) {
+	s := galleryAPI(t)
+	for _, bad := range []string{`{"action":"pin","ids":["x"]}`, `{"action":"delete"}`, `{"action":"delete","ids":["x"],"all":{}}`, `{"action":"delete","all":{"type":"pdf"}}`, `{"action":"unlink","ids":["x"]}`, `{"action":"delete","project":"p","ids":["x"]}`} {
+		if code, _ := s.do("POST", "/v1/gallery/batch", bad); code != http.StatusBadRequest {
+			t.Errorf("%s: %d", bad, code)
+		}
 	}
 }
 

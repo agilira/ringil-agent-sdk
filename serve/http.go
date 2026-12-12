@@ -61,20 +61,24 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model
 //	DELETE /v1/conversations/{id}                delete it
-//	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest changed first (?sort=created|name), of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
+//	GET    /v1/artifacts                         {"open","artifacts"}: the files the agents made, the latest changed first (?sort=created|name|opened: the last opened, else changed), of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
 //	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
-//	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open)
+//	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open); the file opened is its last opened
+//	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename it; the file keeps its name
 //	DELETE /v1/artifacts/{id}                    take it off the list, its file away with it (with Config.Delete; ?forever=true with Config.Erase)
-//	GET    /v1/gallery                           {"open","items"}: the media kept on purpose, the latest saved first (?sort=changed|name), of one type (?type=image|video|audio), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
+//	GET    /v1/gallery                           {"open","items"}: the media kept on purpose, the latest saved first (?sort=changed|name|opened: the last opened, else changed), of one type (?type=image|video|audio), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
 //	POST   /v1/gallery                           {"artifact","title"?,"tags"?,"description"?} keep an artifact's media, a copy of its own: 201, or 200 with the item of the same content
 //	GET    /v1/gallery/{id}                      one item
 //	GET    /v1/gallery/{id}/content              its copy as itself (an SVG in a sandbox), in ranges, kept by the browser; ?download a download
-//	POST   /v1/gallery/{id}/open                 {"folder"?} open the copy with the computer's program, or its folder (with Config.Open)
-//	PATCH  /v1/gallery/{id}                      {"title"?,"tags"?,"description"?} write about it
+//	POST   /v1/gallery/{id}/open                 {"folder"?} open the copy with the computer's program, or its folder (with Config.Open); the copy opened is its last opened
+//	POST   /v1/gallery/{id}/viewed               a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
+//	PATCH  /v1/gallery/{id}                      {"title"?,"tags"?,"description"?,"projects"?,"color"?} write about it, link it to projects (each there), mark it with a colour
 //	DELETE /v1/gallery/{id}                      delete it and its copy; the artifact it came from stays
+//	PUT    /v1/gallery/{id}/poster               a video's frame (image/jpeg), drawn by the app: its picture in the grid, as ?thumb
+//	POST   /v1/gallery/batch                     {"action":"delete"|"unlink","project"?,"ids"|"all":{"type","q","project"}} several deleted at once, or taken out of a project (unlink, its project): {"done","ids","failed":[{"id","code","error"}]}
 //	GET    /v1/audio                             {"transcribe","speech"} which halves of the voice are on
 //	POST   /v1/audio/transcriptions              the recording as the body (audio/webm, ogg, mpeg, wav, mp4) → {"text"}
 //	POST   /v1/audio/speech                      {"text"} → the audio, its type in Content-Type
@@ -114,13 +118,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
+	mux.HandleFunc("POST /v1/artifacts/{id}/viewed", s.viewedArtifact)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
 	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
 	mux.HandleFunc("GET /v1/gallery", s.galleryList)
 	mux.HandleFunc("POST /v1/gallery", s.gallerySave)
+	mux.HandleFunc("POST /v1/gallery/batch", s.galleryBatch)
 	mux.HandleFunc("GET /v1/gallery/{id}", s.galleryOne)
 	mux.HandleFunc("GET /v1/gallery/{id}/content", s.galleryContent)
 	mux.HandleFunc("POST /v1/gallery/{id}/open", s.galleryOpen)
+	mux.HandleFunc("POST /v1/gallery/{id}/viewed", s.galleryViewed)
 	mux.HandleFunc("PATCH /v1/gallery/{id}", s.galleryUpdate)
 	mux.HandleFunc("PUT /v1/gallery/{id}/poster", s.galleryPoster)
 	mux.HandleFunc("DELETE /v1/gallery/{id}", s.galleryRemove)

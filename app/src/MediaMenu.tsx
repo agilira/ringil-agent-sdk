@@ -1,4 +1,5 @@
 import { api, artifactContent, enc, message } from "./api";
+import { seen } from "./opened";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact } from "./types";
 import { notify, useErrorNote } from "./notify";
@@ -68,6 +69,7 @@ export function fileItems(
         const link = document.createElement("a");
         link.href = content + "?download";
         link.click();
+        seen(base); // downloaded: looked at (12/12)
       },
     },
   };

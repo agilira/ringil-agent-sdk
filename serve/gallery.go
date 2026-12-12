@@ -15,6 +15,7 @@ import (
 	"os"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -58,7 +59,7 @@ func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items = slices.DeleteFunc(items, func(it gallery.Item) bool {
-		return (q.kinds != nil && !slices.Contains(q.kinds, it.Kind)) || !gallery.Matches(it, q.words)
+		return !listShows(it, q.kinds, q.words, q.project)
 	})
 	sortGallery(items, q.by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(items)))
@@ -72,6 +73,10 @@ func sortGallery(items []gallery.Item, by string) {
 	switch by {
 	case "changed":
 		slices.SortStableFunc(items, func(a, b gallery.Item) int { return b.Updated.Compare(a.Updated) })
+	case "opened":
+		slices.SortStableFunc(items, func(a, b gallery.Item) int {
+			return lastSeen(b.Opened, b.Updated).Compare(lastSeen(a.Opened, a.Updated))
+		})
 	case "name":
 		slices.SortStableFunc(items, func(a, b gallery.Item) int { return collation.Compare(a.Title, b.Title) })
 	}
@@ -81,19 +86,20 @@ func sortGallery(items []gallery.Item, by string) {
 type galleryQuery struct {
 	kinds         []string
 	words, by     string
+	project       string
 	offset, limit int
 }
 
 func readGalleryQuery(v url.Values) (galleryQuery, error) {
-	q := galleryQuery{words: v.Get("q"), by: v.Get("sort")}
+	q := galleryQuery{words: v.Get("q"), by: v.Get("sort"), project: v.Get("project")}
 	var ok bool
 	if q.kinds, ok = galleryTypes[v.Get("type")]; !ok && v.Get("type") != "" {
 		return q, fail(ErrInput, "type is image, video or audio")
 	}
 	switch q.by {
-	case "", "created", "changed", "name":
+	case "", "created", "changed", "name", "opened":
 	default:
-		return q, fail(ErrInput, "sort is created, changed or name")
+		return q, fail(ErrInput, "sort is opened, created, changed or name")
 	}
 	var err error
 	q.offset, q.limit, err = ListPage(v)
@@ -112,6 +118,10 @@ func (s *Server) gallerySave(w http.ResponseWriter, r *http.Request) {
 		gallery.Meta
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if err := s.checkLinks(r.Context(), nil, in.Meta); err != nil {
+		failure(w, http.StatusBadRequest, err)
 		return
 	}
 	if s.cfg.Artifacts == nil {
@@ -155,6 +165,10 @@ func (s *Server) galleryUpdate(w http.ResponseWriter, r *http.Request) {
 		failure(w, galleryStatus(err), err)
 		return
 	}
+	if err := s.checkLinks(r.Context(), before.Projects, m); err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
+	}
 	it, err := s.cfg.Gallery.Update(r.Context(), before.ID, m)
 	if err != nil {
 		failure(w, galleryStatus(err), err)
@@ -166,6 +180,23 @@ func (s *Server) galleryUpdate(w http.ResponseWriter, r *http.Request) {
 		s.renameAlike(r.Context(), it.SHA256, it.Title)
 	}
 	respond(w, http.StatusOK, it)
+}
+
+// checkLinks refuses a project m links that is not there (or archived);
+// those linked already stay, as a chat stays in its archived project.
+func (s *Server) checkLinks(ctx context.Context, had []string, m gallery.Meta) error {
+	if m.Projects == nil {
+		return nil
+	}
+	for _, p := range *m.Projects {
+		if p = strings.TrimSpace(p); p == "" || slices.Contains(had, p) {
+			continue
+		}
+		if err := s.checkProject(ctx, p); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // galleryPoster keeps a video's frame, drawn by the app (a JPEG, the
@@ -285,6 +316,22 @@ func (s *Server) galleryOpen(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.cfg.Open(s.cfg.Gallery.Path(it), in.Folder); err != nil {
 		failure(w, http.StatusConflict, fail(ErrInput, err.Error()))
+		return
+	}
+	if !in.Folder {
+		_, _ = s.cfg.Gallery.Opened(r.Context(), it.ID)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// galleryViewed says a person looked at it in the app (shown, played,
+// downloaded): the gallery's order by the last opened (12/12).
+func (s *Server) galleryViewed(w http.ResponseWriter, r *http.Request) {
+	if !s.keepsGallery(w) {
+		return
+	}
+	if _, err := s.cfg.Gallery.Opened(r.Context(), r.PathValue("id")); err != nil {
+		failure(w, galleryStatus(err), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

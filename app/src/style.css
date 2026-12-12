@@ -1619,6 +1619,221 @@ span.picker {
 .masonry-badge:empty {
   display: none;
 }
+/* a media's colour (12/12): a project icon's, as a sound's cover takes
+   it (dark, as every cover), its disc and wave in the light shade */
+.dark-tones.mc-red {
+  --tile-bg: #3d1f1f;
+  --tile-fg: #f87171;
+}
+.dark-tones.mc-orange {
+  --tile-bg: #3d2614;
+  --tile-fg: #fb923c;
+}
+.dark-tones.mc-amber {
+  --tile-bg: #3a2e12;
+  --tile-fg: #fbbf24;
+}
+.dark-tones.mc-green {
+  --tile-bg: #163220;
+  --tile-fg: #4ade80;
+}
+.dark-tones.mc-teal {
+  --tile-bg: #123230;
+  --tile-fg: #2dd4bf;
+}
+.dark-tones.mc-blue {
+  --tile-bg: #18264a;
+  --tile-fg: #60a5fa;
+}
+.dark-tones.mc-violet {
+  --tile-bg: #2a2045;
+  --tile-fg: #a78bfa;
+}
+.dark-tones.mc-pink {
+  --tile-bg: #3d1a2e;
+  --tile-fg: #f472b6;
+}
+/* a project's media (12/12): its own heading under the chats */
+.project-media-heading {
+  margin-top: 32px;
+}
+/* the projects a media is in: a box for each, searched */
+.media-projects-list {
+  display: grid;
+  gap: 2px;
+  max-height: 320px;
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.media-projects-list label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.media-projects-list label:hover {
+  background: var(--quiet-bg);
+}
+.media-projects-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.media-projects-note {
+  margin: 12px 10px;
+}
+/* a media's colours in its edit window, as a project's */
+.media-edit .media-colors {
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+}
+.media-edit .project-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+/* the gallery as a list (12/12, GalleryRows): rows as the chats', a
+   small picture first (not a button), the words, then kind, size, how
+   long ago and the ⋯ in columns */
+.gallery-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.gallery-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 60px;
+  padding: 0 8px;
+  border-bottom: 1px solid var(--line);
+}
+.gallery-row:last-child {
+  border-bottom: 0;
+}
+.gallery-row:hover,
+.gallery-row.chosen {
+  background: var(--quiet-bg);
+}
+.gallery-row-picture {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--quiet-bg);
+}
+.gallery-row-picture img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* a video's, a sound's icon: on its colour's pastel as a project's
+   tile, a project's grey without one (.project-kind.pc-*) */
+.gallery-row-main {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 60px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.gallery-row-main:hover {
+  background: none;
+}
+.gallery-row-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.gallery-row-words .row-title {
+  font-size: 14px;
+}
+.gallery-row-tags {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+/* a sound's play, before its words */
+.gallery-row-play {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--quiet-bg);
+}
+.gallery-row:hover .gallery-row-play {
+  background: var(--line);
+}
+.gallery-row-play svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+.gallery-row-kind,
+.gallery-row-size,
+.gallery-row-date {
+  flex: none;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.gallery-row-kind {
+  width: 72px;
+}
+.gallery-row-size {
+  width: 104px;
+}
+.gallery-row-date {
+  width: 96px;
+}
+.gallery-row-tools {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  width: 32px;
+}
+.gallery-rows.choosing .gallery-row {
+  gap: 10px;
+}
+/* narrow: the words, how long ago and the ⋯ */
+@media (max-width: 760px) {
+  .gallery-row-kind,
+  .gallery-row-size {
+    display: none;
+  }
+}
 /* the wavy disc (12/12, player.tsx): the media's colour (its kind-*),
    its glyph in its hole; sized by its container */
 .disc {

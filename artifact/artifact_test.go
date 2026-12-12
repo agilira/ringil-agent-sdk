@@ -114,6 +114,19 @@ func TestRename(t *testing.T) {
 	expect(t, err == nil, "the file was renamed")
 }
 
+// Opened marks when it was looked at, nothing else; added again, it
+// keeps it.
+func TestOpened(t *testing.T) {
+	s, dir, ctx := newStore(t), t.TempDir(), context.Background()
+	a, _ := s.Add(ctx, made(t, dir, "page.html", "<h1>Hi</h1>", "chat1"))
+	seen, err := s.Opened(ctx, a.ID)
+	expect(t, err == nil && seen.Opened.After(a.Updated) && seen.Updated.Equal(a.Updated), "opened: %+v %v", seen, err)
+	again, _ := s.Add(ctx, made(t, dir, "page.html", "<h1>Hi 2</h1>", "chat1"))
+	expect(t, again.Opened.Equal(seen.Opened), "added again: %+v", again)
+	_, err = s.Opened(ctx, "nope")
+	expect(t, errors.HasCode(err, ErrNotFound), "unknown: %v", err)
+}
+
 func expect(t *testing.T, ok bool, format string, args ...any) {
 	t.Helper()
 	if !ok {
