@@ -27,8 +27,10 @@ import { place } from "./masonry";
 import { useConfirm } from "./ui";
 import { useErrorNote } from "./notify";
 import {
-  FilmIcon,
   ImagePlusIcon,
+  PlayIcon,
+  PlusIcon,
+  UploadIcon,
   LayoutListIcon,
   LayoutMasonryIcon,
   FolderMinusIcon,
@@ -450,6 +452,34 @@ export function GalleryPage({
           danger: true,
         },
   ];
+  // the +: files of the computer kept in the gallery, one at a time (a
+  // project's gallery links them to it); those not kept said at the end
+  const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(0);
+  async function uploadFiles(files: File[]) {
+    if (!files.length) return;
+    setUploading(files.length);
+    let failed = 0;
+    let last: unknown;
+    for (const f of files) {
+      try {
+        await response(uploadURL(f.name, project), {
+          method: "POST",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: f,
+        });
+      } catch (e) {
+        failed++;
+        last = e;
+      }
+      setUploading((n) => n - 1); // those left
+    }
+    setUploading(0);
+    if (failed === 1) setError(message(last));
+    else if (failed) setError(t("someNotDone").replace("{n}", String(failed)));
+    load(0);
+    setRowsAgain((x) => x + 1);
+  }
   const empty = listed
     ? rows !== null && rows.length === 0
     : loaded && list.items.length === 0;
@@ -503,6 +533,19 @@ export function GalleryPage({
                 <LayoutMasonryIcon size={18} />
               )}
             </button>
+            {/* the +: from the computer (12/12), Pexels to come */}
+            <CardMenu
+              label={t("addMedia")}
+              icon={<PlusIcon size={18} />}
+              className="page-menu gallery-add"
+              items={[
+                {
+                  icon: <UploadIcon size={16} />,
+                  label: t("uploadFromComputer"),
+                  onClick: () => fileInput.current?.click(),
+                },
+              ]}
+            />
           </ListTools>
         )}
       </div>
@@ -526,8 +569,24 @@ export function GalleryPage({
           busy={busy}
         />
       )}
+      <input
+        ref={fileInput}
+        type="file"
+        multiple
+        hidden
+        accept={uploadTypes}
+        onChange={(e) => {
+          void uploadFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+      />
+      {uploading > 0 && (
+        <p className="muted" role="status">
+          {t("uploadingMedia").replace("{n}", String(uploading))}
+        </p>
+      )}
       {confirmDialog}
-      {empty && (
+      {empty && !uploading && (
         <p className="muted">
           {t(
             project && type === "all"
@@ -631,6 +690,23 @@ export function GalleryPage({
   );
 }
 
+// uploadTypes are the files the + offers: those the server keeps
+// (gallery.mediaTypes), the same on every system.
+const uploadTypes =
+  ".png,.jpg,.jpeg,.gif,.webp,.avif,.bmp,.svg," +
+  ".mp4,.m4v,.webm,.ogv," +
+  ".mp3,.wav,.ogg,.oga,.m4a,.aac,.flac";
+
+// uploadURL is where the + sends a file of name: a project's gallery
+// links it to the project.
+export const uploadURL = (name: string, project = "") =>
+  `/v1/gallery/upload?name=${enc(name)}` +
+  (project ? `&project=${enc(project)}` : "");
+
+// reducedMotion says the person asked for less motion: no preview plays.
+const reducedMotion = () =>
+  window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
+
 // thumbVersion is the server's gallery.ThumbVersion: changed with it.
 const thumbVersion = "1";
 // thumb is an item's small copy: a picture's, a video's kept frame.
@@ -662,6 +738,8 @@ function Masonry({
     return () => seen.disconnect();
   }, []);
   const laid = width ? place(items.map(ratio), width) : null;
+  // hovered: the tile under the pointer: a video's preview plays there
+  const [hovered, setHovered] = useState("");
   return (
     <div ref={grid} className="masonry" style={{ height: laid?.height ?? 0 }}>
       {laid &&
@@ -669,7 +747,10 @@ function Masonry({
           <div
             key={it.id}
             className="masonry-tile"
-            data-seen={`/v1/gallery/${enc(it.id)}`}
+            // audio plays in its tile; a video's hover preview is not "opened"
+            data-seen={
+              it.kind === "audio" ? `/v1/gallery/${enc(it.id)}` : undefined
+            }
             style={laid.places[i] as CSSProperties}
           >
             {it.kind === "audio" ? (
@@ -688,9 +769,14 @@ function Masonry({
                 className="masonry-view"
                 aria-label={it.title}
                 title={it.title}
-                onClick={() => onView(it.id)}
+                onClick={() => {
+                  setHovered(""); // never playing behind the viewer
+                  onView(it.id);
+                }}
+                onMouseEnter={() => setHovered(it.id)}
+                onMouseLeave={() => setHovered("")}
               >
-                <Tile it={it} onKept={onKept} />
+                <Tile it={it} hovered={hovered === it.id} onKept={onKept} />
               </button>
             )}
             <span className="made-image-tools">{menu(it)}</span>
@@ -704,15 +790,20 @@ function Masonry({
 // video its kept frame with its length (a sound is its cover,
 // AudioCover). A video with no frame kept yet shows its head, once: its
 // frame is drawn and kept then (poster.ts), never loaded again in the
-// grid (12/12).
+// grid (12/12). Under the pointer a video plays in its tile, silent, as
+// a preview (12/12, Antonio: the film's glass in the middle was ugly):
+// loaded only then, never for one in reduced motion.
 function Tile({
   it,
+  hovered,
   onKept,
 }: {
   it: GalleryItem;
+  hovered: boolean;
   onKept: (it: GalleryItem) => void;
 }) {
   const [video, setVideo] = useState<HTMLVideoElement | null>(null);
+  const [playing, setPlaying] = useState(false);
   useEffect(() => {
     if (!video || it.poster) return;
     let live = true;
@@ -721,6 +812,10 @@ function Tile({
       live = false;
     };
   }, [video, it.poster]);
+  const preview = hovered && !reducedMotion();
+  useEffect(() => {
+    if (!preview) setPlaying(false);
+  }, [preview]);
   if (it.kind === "video")
     return (
       <>
@@ -741,12 +836,24 @@ function Tile({
             onVideo={setVideo}
           />
         )}
-        {/* a sign, not a play: the tile opens it, the play is there
-            (12/12, Antonio: the player's glass, a film in it) */}
-        <span className="masonry-film" aria-hidden="true">
-          <FilmIcon size={20} />
+        {preview && (
+          <video
+            className={"masonry-preview" + (playing ? " playing" : "")}
+            src={content(it)}
+            muted
+            loop
+            autoPlay
+            playsInline
+            aria-hidden="true"
+            onPlaying={() => setPlaying(true)}
+          />
+        )}
+        {/* its length, a play's sign before it: a video at a glance,
+            the frame left clean (12/12) */}
+        <span className="masonry-badge">
+          <PlayIcon size={10} />
+          {length(it.duration)}
         </span>
-        <span className="masonry-badge">{length(it.duration)}</span>
       </>
     );
   return (

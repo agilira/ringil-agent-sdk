@@ -1434,7 +1434,7 @@ span.picker {
   padding: 0;
   border: 0;
   background: none;
-  cursor: zoom-in;
+  cursor: pointer;
 }
 .made-image-view img {
   display: block;
@@ -1558,7 +1558,7 @@ span.picker {
   border: 0;
   border-radius: 0;
   background: none;
-  cursor: zoom-in;
+  cursor: pointer;
 }
 .masonry-view .media,
 .masonry-view img,
@@ -1583,38 +1583,21 @@ span.picker {
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-/* a video's sign, in the middle: the glass of the player's first play
-   (.video-player-start), a film in it, growing a little under the
-   pointer */
-.masonry-film {
+/* a video's play sign, before its length in the badge (12/12) */
+.masonry-badge svg {
+  fill: currentColor;
+  stroke: none;
+}
+/* a video's preview under the pointer: over its frame, shown once it
+   plays (never a black flash while it loads) */
+.masonry-view .masonry-preview {
   position: absolute;
-  top: 50%;
-  left: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 38px;
-  border-radius: 8px;
-  background: #000000a6;
-  backdrop-filter: blur(6px);
-  color: #fff;
-  transform: translate(-50%, -50%);
-  pointer-events: none;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 0.2s ease;
 }
-.masonry-film svg {
-  transition: transform 0.15s ease;
-}
-.masonry-view:hover .masonry-film svg {
-  transform: scale(1.15);
-}
-@media (prefers-reduced-motion: reduce) {
-  .masonry-film svg {
-    transition: none;
-  }
-  .masonry-view:hover .masonry-film svg {
-    transform: none;
-  }
+.masonry-view .masonry-preview.playing {
+  opacity: 1;
 }
 .masonry-badge:empty {
   display: none;

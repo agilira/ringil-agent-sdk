@@ -630,5 +630,8 @@
   "projectFolderStays": "Its folder “{folder}” stays where it is.",
   "wikiWriting": "Writing the project's wiki…",
   "wikiFailed": "The project's wiki was not written.",
-  "tryAgain": "Try again"
+  "tryAgain": "Try again",
+  "addMedia": "Add media",
+  "uploadFromComputer": "Upload from computer",
+  "uploadingMedia": "Uploading media ({n})…"
 }

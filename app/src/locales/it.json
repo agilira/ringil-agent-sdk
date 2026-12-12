@@ -630,5 +630,8 @@
   "projectFolderStays": "La sua cartella «{folder}» resta dov’è.",
   "wikiWriting": "Sto scrivendo la wiki del progetto…",
   "wikiFailed": "La wiki del progetto non è stata scritta.",
-  "tryAgain": "Riprova"
+  "tryAgain": "Riprova",
+  "addMedia": "Aggiungi media",
+  "uploadFromComputer": "Carica dal computer",
+  "uploadingMedia": "Caricamento media ({n})…"
 }

@@ -206,7 +206,7 @@ func keepPoster(root *os.Root, idx *index, id string, small []byte) (Item, bool,
 	}
 	it := idx.Items[at]
 	if it.Kind != artifact.Video {
-		return Item{}, false, errors.New(ErrInput, "only a video has a frame kept")
+		return Item{}, false, refuse("only a video has a frame kept")
 	}
 	if _, err := root.Stat(thumbOf(it, "image/jpeg")); it.Poster && err == nil {
 		return it, false, nil
@@ -247,14 +247,14 @@ func posterOf(data []byte) ([]byte, error) {
 // posterSize is the size of data, a JPEG frame within the bounds.
 func posterSize(data []byte) (image.Config, error) {
 	if len(data) == 0 || len(data) > MaxPosterBytes {
-		return image.Config{}, errors.New(ErrInput, "the frame is empty or too large")
+		return image.Config{}, refuse("the frame is empty or too large")
 	}
 	c, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || format != "jpeg" {
-		return image.Config{}, errors.New(ErrInput, "the frame is not a JPEG")
+		return image.Config{}, refuse("the frame is not a JPEG")
 	}
 	if !posterBounded(c) {
-		return image.Config{}, errors.New(ErrInput, "the frame is not a picture kept here")
+		return image.Config{}, refuse("the frame is not a picture kept here")
 	}
 	return c, nil
 }
@@ -393,7 +393,7 @@ func readPicture(root *os.Root, it Item) (*image.NRGBA, int, error) {
 		wide = c.Height
 	}
 	if int64(c.Width)*int64(c.Height) > maxThumbPixels || wide <= ThumbWidth {
-		return nil, 0, errors.New(ErrInput, "no small copy of this picture")
+		return nil, 0, refuse("no small copy of this picture")
 	}
 	m, _, err := image.Decode(f)
 	if err != nil {

@@ -78,6 +78,7 @@ var writeTimeout = 30 * time.Second
 //	PATCH  /v1/gallery/{id}                      {"title"?,"tags"?,"description"?,"projects"?,"color"?} write about it, link it to projects (each there), mark it with a colour
 //	DELETE /v1/gallery/{id}                      delete it and its copy; the artifact it came from stays
 //	PUT    /v1/gallery/{id}/poster               a video's frame (image/jpeg), drawn by the app: its picture in the grid, as ?thumb
+//	POST   /v1/gallery/upload?name=&project=    a file of the computer (application/octet-stream), its type from its name: 201 with the item, or 200 with the one of the same content; linked to project if given
 //	POST   /v1/gallery/batch                     {"action":"delete"|"unlink","project"?,"ids"|"all":{"type","q","project"}} several deleted at once, or taken out of a project (unlink, its project): {"done","ids","failed":[{"id","code","error"}]}
 //	GET    /v1/audio                             {"transcribe","speech"} which halves of the voice are on
 //	POST   /v1/audio/transcriptions              the recording as the body (audio/webm, ogg, mpeg, wav, mp4) → {"text"}
@@ -124,6 +125,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/gallery", s.galleryList)
 	mux.HandleFunc("POST /v1/gallery", s.gallerySave)
 	mux.HandleFunc("POST /v1/gallery/batch", s.galleryBatch)
+	mux.HandleFunc("POST /v1/gallery/upload", s.galleryUpload)
 	mux.HandleFunc("GET /v1/gallery/{id}", s.galleryOne)
 	mux.HandleFunc("GET /v1/gallery/{id}/content", s.galleryContent)
 	mux.HandleFunc("POST /v1/gallery/{id}/open", s.galleryOpen)

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ratio, viewable } from "../src/Gallery";
+import { ratio, uploadURL, viewable } from "../src/Gallery";
 import { length } from "../src/cover";
 import type { GalleryItem } from "../src/types";
 
@@ -30,5 +30,17 @@ describe("gallery tiles", () => {
       item({ id: "c", kind: "video" }),
     ];
     expect(viewable(items).map((i) => i.id)).toEqual(["a", "c"]);
+  });
+});
+
+// 12/12: the gallery's + sends a file of the computer.
+describe("gallery uploads", () => {
+  it("name the file, and the project of the gallery it is sent from", () => {
+    expect(uploadURL("Foto & Natale.png")).toBe(
+      "/v1/gallery/upload?name=Foto%20%26%20Natale.png",
+    );
+    expect(uploadURL("a.mp4", "xmas 2026")).toBe(
+      "/v1/gallery/upload?name=a.mp4&project=xmas%202026",
+    );
   });
 });

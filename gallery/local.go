@@ -51,6 +51,8 @@ const (
 	maxIndex = 32 << 20
 	// idLen is an ID's length: its content's SHA-256, in part.
 	idLen = 24
+	// maxName bounds a file's name sent, in bytes.
+	maxName = 255
 )
 
 // NewLocal opens dir, creating it private.
@@ -124,13 +126,65 @@ type index struct {
 // Save implements Store.
 func (l *Local) Save(ctx context.Context, a artifact.Artifact, m Meta) (Item, bool, error) {
 	if !Kept(a.Kind) {
-		return Item{}, false, errors.New(ErrInput, "only an image, a video or a sound is kept in the gallery")
+		return Item{}, false, refuse("only an image, a video or a sound is kept in the gallery")
 	}
+	f, err := artifact.Open(a) // only the file at its very path, through no link
+	if err != nil {
+		return Item{}, false, errors.Wrap(err, ErrNotFound, "the file is no longer there")
+	}
+	defer closeFile(f)
 	it := Item{Title: oneLine(a.Title, maxTitle), Tags: []string{}, Kind: a.Kind, MediaType: a.MediaType,
 		Name: filepath.Base(a.Path), From: a.ID, Scope: a.Scope}
 	if it.Title == "" {
 		it.Title = it.Name
 	}
+	return l.add(ctx, it, f, m)
+}
+
+// Add implements Store.
+func (l *Local) Add(ctx context.Context, name string, body io.Reader, m Meta) (Item, bool, error) {
+	name = sentName(name)
+	ext := strings.ToLower(filepath.Ext(name))
+	mediaType := mediaTypes[ext]
+	kind, _ := artifact.KindOf(name, mediaType)
+	if name == "" || ext == name || mediaType == "" || !Kept(kind) {
+		return Item{}, false, refuse("only an image, a video or a sound is kept in the gallery")
+	}
+	title := strings.TrimSpace(name[:len(name)-len(ext)])
+	it := Item{Title: oneLine(title, maxTitle), Tags: []string{}, Kind: kind, MediaType: mediaType, Name: name}
+	return l.add(ctx, it, body, m)
+}
+
+// sentName is the file's own name of a name sent (a path, of any
+// system, kept to its last part), on one line, at most maxName bytes
+// with its extension kept; "" for none.
+func sentName(name string) string {
+	if at := strings.LastIndexAny(name, `/\`); at >= 0 {
+		name = name[at+1:]
+	}
+	name = oneLine(name, len(name))
+	if name == "." || name == ".." {
+		return ""
+	}
+	if ext := filepath.Ext(name); len(name) > maxName && len(ext) < maxName/2 {
+		return cut(name[:len(name)-len(ext)], maxName-len(ext)) + ext
+	}
+	return cut(name, maxName)
+}
+
+// mediaTypes are the media sent from the computer, by extension: a
+// fixed table, the same on every system (the system's own lacks some
+// on Windows), of those the app shows (artifact.Inline).
+var mediaTypes = map[string]string{
+	".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+	".avif": "image/avif", ".bmp": "image/bmp", ".svg": "image/svg+xml",
+	".mp4": "video/mp4", ".m4v": "video/mp4", ".webm": "video/webm", ".ogv": "video/ogg",
+	".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".oga": "audio/ogg", ".m4a": "audio/mp4",
+	".aac": "audio/aac", ".flac": "audio/flac",
+}
+
+// add keeps it, its copy read from src, with m.
+func (l *Local) add(ctx context.Context, it Item, src io.Reader, m Meta) (Item, bool, error) {
 	if err := apply(&it, m); err != nil {
 		return Item{}, false, err
 	}
@@ -139,7 +193,7 @@ func (l *Local) Save(ctx context.Context, a artifact.Artifact, m Meta) (Item, bo
 		return Item{}, false, errors.Wrap(err, ErrIO, "cannot open the gallery")
 	}
 	defer closeRoot(root)
-	tmp, err := l.copyIn(root, a, &it)
+	tmp, err := l.copyIn(root, src, &it)
 	if err != nil {
 		return Item{}, false, err
 	}
@@ -159,16 +213,11 @@ func cleanup(err error, root *os.Root, name string) error {
 	return err
 }
 
-// copyIn copies a's file into files/ under a name of its own, reading it
+// copyIn copies src into files/ under a name of its own, reading it
 // once: its size, SHA-256 and shape go to it. It returns that name. A
-// file edited since it was made is kept as it is now: what the person
-// sees is what they keep.
-func (l *Local) copyIn(root *os.Root, a artifact.Artifact, it *Item) (string, error) {
-	f, err := artifact.Open(a) // only the file at its very path, through no link
-	if err != nil {
-		return "", errors.Wrap(err, ErrNotFound, "the file is no longer there")
-	}
-	defer closeFile(f)
+// chat's file edited since it was made is kept as it is now: what the
+// person sees is what they keep.
+func (l *Local) copyIn(root *os.Root, f io.Reader, it *Item) (string, error) {
 	tmp := filepath.Join(filesDir, ".saving-"+strings.ToLower(rand.Text()[:12]))
 	h := sha256.New()
 	n := &counter{}
@@ -176,11 +225,15 @@ func (l *Local) copyIn(root *os.Root, a artifact.Artifact, it *Item) (string, er
 	if err := atomicfile.WriteFrom(root, tmp, src); err != nil {
 		return "", errors.Wrap(err, ErrIO, "cannot copy the file into the gallery")
 	}
+	if n.n == 0 {
+		return "", cleanup(refuse("the file is empty"), root, tmp)
+	}
 	if n.n > l.maxSize() {
-		return "", cleanup(errors.New(ErrInput, "the file is too large for the gallery"), root, tmp)
+		return "", cleanup(refuse("the file is too large for the gallery"), root, tmp)
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	it.ID, it.SHA256, it.Size = sum[:idLen], sum, n.n
+	var err error
 	if it.Shape, err = shapeIn(root, tmp, n.n, it.Kind, it.MediaType); err != nil {
 		return "", cleanup(errors.Wrap(err, ErrIO, "cannot read the copy in the gallery"), root, tmp)
 	}
@@ -209,7 +262,7 @@ func (l *Local) keep(ctx context.Context, root *os.Root, tmp string, it Item) (I
 			return false, nil
 		}
 		if len(idx.Items) >= l.maxItems() {
-			return false, errors.New(ErrInput, "the gallery is full")
+			return false, refuse("the gallery is full")
 		}
 		if err := moveIn(root, tmp, fileOf(it)); err != nil {
 			return false, err

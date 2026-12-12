@@ -18,6 +18,7 @@ package gallery
 
 import (
 	"context"
+	"io"
 	"os"
 	"slices"
 	"strings"
@@ -97,6 +98,11 @@ type Store interface {
 	// Save copies a's file into the gallery, with m. The same content
 	// saved before is the item it is, unchanged: added says which.
 	Save(ctx context.Context, a artifact.Artifact, m Meta) (item Item, added bool, err error)
+	// Add keeps a file sent from the computer, of name (its last part
+	// kept, its type read from its extension: a media the app shows),
+	// its content body, with m; as Save, the same content is the item it
+	// is (12/12).
+	Add(ctx context.Context, name string, body io.Reader, m Meta) (item Item, added bool, err error)
 	// List is every item, the latest saved first.
 	List(ctx context.Context) ([]Item, error)
 	// Get is the item id names.
@@ -167,7 +173,7 @@ func apply(it *Item, m Meta) error {
 			c = ""
 		}
 		if c != "" && !slices.Contains(Colors, c) {
-			return errors.New(ErrInput, "color is one of "+strings.Join(Colors, ", "))
+			return refuse("color is one of " + strings.Join(Colors, ", "))
 		}
 		it.Color = c
 	}
@@ -193,7 +199,7 @@ func applyWords(it *Item, m Meta) error {
 	if m.Title != nil {
 		t := oneLine(*m.Title, maxTitle)
 		if t == "" {
-			return errors.New(ErrInput, "a title is needed")
+			return refuse("a title is needed")
 		}
 		it.Title = t
 	}
@@ -227,6 +233,13 @@ func hasTag(tags []string, t string) bool {
 		}
 	}
 	return false
+}
+
+// refuse is an ErrInput of why, said to the person as a sentence: the
+// app shows it as it is (audit 12/12: "The run failed." said nothing).
+func refuse(why string) error {
+	r, n := utf8.DecodeRuneInString(why)
+	return errors.New(ErrInput, why).WithUserMessage(string(unicode.ToUpper(r)) + why[n:] + ".")
 }
 
 // oneLine is s on one line, its spaces one, at most max bytes.
