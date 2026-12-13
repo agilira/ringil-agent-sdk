@@ -17,9 +17,16 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
+// ProjectFolder is a project's folder, absolute and real, and whether the
+// project is archived (Config.ProjectFolders).
+type ProjectFolder struct {
+	Dir      string
+	Archived bool
+}
+
 // projectFolders are the projects' folders, by project (Config.ProjectFolders);
 // none when it is not set or cannot say.
-func (s *Server) projectFolders(ctx context.Context) map[string]string {
+func (s *Server) projectFolders(ctx context.Context) map[string]ProjectFolder {
 	if s.cfg.ProjectFolders == nil {
 		return nil
 	}
@@ -32,9 +39,10 @@ func (s *Server) projectFolders(ctx context.Context) map[string]string {
 
 // projectAt is the project whose folder path is in (13/12, Antonio: where
 // a work is says its project, not the chat that made it); "" for none.
-func projectAt(path string, folders map[string]string) string {
+func projectAt(path string, folders map[string]ProjectFolder) string {
 	best, at := "", ""
-	for id, dir := range folders {
+	for id, f := range folders {
+		dir := f.Dir
 		_, ok := placeIn(path, dir)
 		// the nearest folder; two projects of one, the first by id, the
 		// same each time (audit 13/12)
@@ -68,13 +76,13 @@ func (s *Server) generic(a artifact.Artifact) bool {
 // moves are the projects a's work can be moved into: those whose folder
 // Ringil keeps among the projects' of the working folder (Projects/<x>);
 // one elsewhere (a repository) is a workspace, not one of them.
-func (s *Server) moves(a artifact.Artifact, folders map[string]string) []string {
+func (s *Server) moves(a artifact.Artifact, folders map[string]ProjectFolder) []string {
 	if !s.generic(a) || workspace(filepath.Dir(a.Path), folders) {
 		return nil
 	}
 	var out []string
-	for id, dir := range folders {
-		if rel, ok := placeIn(dir, filepath.Join(s.cfg.Workdir, projectsDir)); ok && rel != "." && filepath.Dir(rel) == "." {
+	for id, f := range folders {
+		if rel, ok := placeIn(f.Dir, filepath.Join(s.cfg.Workdir, projectsDir)); ok && !f.Archived && rel != "." && filepath.Dir(rel) == "." {
 			out = append(out, id)
 		}
 	}
@@ -82,18 +90,15 @@ func (s *Server) moves(a artifact.Artifact, folders map[string]string) []string 
 	return out
 }
 
-// workspace: dir is a project's folder, in one, holds one, or is a
-// repository (its own .git): someone's place, never moved (audit 13/12:
-// two projects' folder was offered, its .git and AGENTS.md with it).
-func workspace(dir string, folders map[string]string) bool {
-	if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-		return true
-	}
+// workspace: dir is a project's folder (an archived one's too), in one,
+// or holds one: someone's place, never moved (audit 13/12: two projects'
+// folder was offered).
+func workspace(dir string, folders map[string]ProjectFolder) bool {
 	for _, f := range folders {
-		if _, ok := placeIn(f, dir); ok {
+		if _, ok := placeIn(f.Dir, dir); ok {
 			return true
 		}
-		if _, ok := placeIn(dir, f); ok {
+		if _, ok := placeIn(dir, f.Dir); ok {
 			return true
 		}
 	}
@@ -124,7 +129,7 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this artifact: move it when it is done"))
 		return
 	}
-	to := freeFolder(filepath.Join(folders[in.Project], filepath.Base(from)))
+	to := freeFolder(filepath.Join(folders[in.Project].Dir, filepath.Base(from)))
 	if err := os.Rename(from, to); err != nil {
 		failure(w, http.StatusConflict, fail(ErrInput, "the folder could not be moved: "+err.Error()))
 		return
@@ -139,7 +144,22 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	s.ownHistoryAway(to)
 	s.movedArtifact(w, r, a, filepath.Join(to, filepath.Base(a.Path)))
+}
+
+// ownHistoryAway takes a work's own .git, moved into a project kept in
+// git, to the trash (Config.Delete): the project's repository keeps it
+// from then on, as git keeps no repository in another (audit 13/12: its
+// files were never saved, and said unsaved at each run). In the trash,
+// not gone: it can be put back. None taken (no trash, none asked), it
+// stays.
+func (s *Server) ownHistoryAway(dir string) {
+	own := filepath.Join(dir, ".git")
+	if _, err := os.Lstat(own); err != nil || s.cfg.Delete == nil || !inGit(filepath.Dir(dir)) {
+		return
+	}
+	_ = s.cfg.Delete(own) // the work is moved all the same
 }
 
 // workBusy: a chat with a file in dir is running (its agent may write
@@ -186,5 +206,17 @@ func freeFolder(dir string) string {
 			return at
 		}
 		at = dir + "-" + strconv.Itoa(n)
+	}
+}
+
+// inGit: dir is in a git repository (its own .git, or a folder's above).
+func inGit(dir string) bool {
+	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+			return true
+		}
+		if filepath.Dir(d) == d {
+			return false
+		}
 	}
 }

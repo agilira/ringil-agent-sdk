@@ -328,10 +328,11 @@ func (c *cli) appSessionsFile() string {
 	return filepath.Join(root, "app-sessions.json")
 }
 
-// projectFolders are the folders of the projects not archived, real, by
-// project (serve.Config.ProjectFolders): a work in one is that project's,
-// and a work of the working folder moves into one Ringil keeps (13/12).
-func (c *cli) projectFolders(context.Context) (map[string]string, error) {
+// projectFolders are the folders of the projects, real, by project, and
+// whether each is archived (serve.Config.ProjectFolders): a work in one
+// is that project's and never moved; a work of the working folder moves
+// into one Ringil keeps, not archived (13/12).
+func (c *cli) projectFolders(context.Context) (map[string]serve.ProjectFolder, error) {
 	s, err := c.projectStore()
 	if err != nil {
 		return nil, err
@@ -341,13 +342,13 @@ func (c *cli) projectFolders(context.Context) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := map[string]string{}
+	out := map[string]serve.ProjectFolder{}
 	for _, p := range list {
-		if p.Folder == "" || p.Archived {
+		if p.Folder == "" {
 			continue
 		}
 		if real, err := filepath.EvalSymlinks(p.Folder); err == nil {
-			out[p.ID] = real
+			out[p.ID] = serve.ProjectFolder{Dir: real, Archived: p.Archived}
 		}
 	}
 	return out, nil

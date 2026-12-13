@@ -1,4 +1,4 @@
-// workshop_test.go: artifact folders, the guard on loose files, commits
+// workshop_test.go: artifact folders, the guard on loose files
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -13,11 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	git "github.com/go-git/go-git/v5"
-	"github.com/go-git/go-git/v5/plumbing/object"
-
 	agent "github.com/agilira/ringil-agent-sdk"
-	"github.com/agilira/ringil-agent-sdk/gitrepo"
 )
 
 func TestSlugOf(t *testing.T) {
@@ -127,125 +123,19 @@ func TestGuardKeepsLooseFilesOut(t *testing.T) {
 			t.Errorf("%s: passed %v, want %v (%v)", c.why, passed, c.passes, err)
 		}
 	}
-	if !w.touched["page"] {
-		t.Fatal("the folder written is not remembered for its commit")
-	}
 }
 
-func TestCommitMessage(t *testing.T) {
-	a, m, d := gitrepo.Added, gitrepo.Modified, gitrepo.Deleted
-	for want, in := range map[string][]gitrepo.Change{
-		"Add index.html, site.css; update app.js": {{Op: a, Path: "index.html"}, {Op: a, Path: "css/site.css"}, {Op: m, Path: "app.js"}},
-		"Remove old.md":  {{Op: d, Path: "old.md"}},
-		"Update 1 file":  {{Op: m, Path: strings.Repeat("x", 80)}},
-		"Update 2 files": {{Op: m, Path: strings.Repeat("x", 40)}, {Op: a, Path: strings.Repeat("y", 40)}},
-	} {
-		if got := commitMessage(in); got != want {
-			t.Errorf("commitMessage(%v) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-// gitShop is a workshop: with no git program on the computer, its works
-// have their history all the same.
-func gitShop(t *testing.T) *workshop {
-	t.Helper()
-	return shopIn(t)
-}
-
-// gitLog is dir's history, newest first: author|subject a line; "" with
-// no commit.
-func gitLog(t *testing.T, dir string) string {
-	t.Helper()
-	repo, err := git.PlainOpen(dir)
-	if err != nil {
-		t.Fatalf("git open %s: %v", dir, err)
-	}
-	iter, err := repo.Log(&git.LogOptions{})
-	if err != nil {
-		return ""
-	}
-	var lines []string
-	_ = iter.ForEach(func(c *object.Commit) error {
-		lines = append(lines, c.Author.Name+"|"+strings.TrimSpace(c.Message))
-		return nil
-	})
-	return strings.Join(lines, "\n")
-}
-
-// writeAndCommit writes index.html in dir, ends the run, and checks the
-// history.
-func writeAndCommit(t *testing.T, w *workshop, dir, text, history string) {
-	t.Helper()
-	if err := os.WriteFile(filepath.Join(dir, "index.html"), []byte(text), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.commit(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitLog(t, dir); got != history {
-		t.Fatalf("history: %q, want %q", got, history)
-	}
-}
-
-func TestArtifactHistory(t *testing.T) {
-	w := gitShop(t)
+// 13/12, Antonio: a work has no git history of its own (history is a
+// project's): its folder is no repository, and the agent is told nothing
+// of one.
+func TestWorkHasNoRepository(t *testing.T) {
+	w := shopIn(t)
 	out, err := w.make(context.Background(), newArtifactIn{Title: "Page"})
-	if err != nil || !strings.Contains(out, "git history") {
+	if err != nil || strings.Contains(out, "git") {
 		t.Fatalf("make: %q, %v", out, err)
 	}
-	dir := filepath.Join(w.root, "page")
-	writeAndCommit(t, w, dir, "<p>1</p>", "Ringil|Add .gitignore, index.html")
-	// the same again: nothing changed, no empty commit
-	writeAndCommit(t, w, dir, "<p>1</p>", "Ringil|Add .gitignore, index.html")
-	writeAndCommit(t, w, dir, "<p>2</p>", "Ringil|Update index.html\nRingil|Add .gitignore, index.html")
-}
-
-// TestNoCommitInTheirRepository: a clone of the person's in the working
-// folder, written by the agent, is not committed by Ringil; nor one of
-// Ringil's in the middle of a merge.
-func TestNoCommitInTheirRepository(t *testing.T) {
-	w := gitShop(t)
-	ctx := context.Background()
-	if err := os.Mkdir(filepath.Join(w.root, "theirs"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := git.PlainInit(filepath.Join(w.root, "theirs"), false); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(w.root, "theirs", ".env"), []byte("SECRET=1"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	w.mark("theirs")
-	if err := w.commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if gitLog(t, filepath.Join(w.root, "theirs")) != "" {
-		t.Fatal("Ringil committed in the person's own repository")
-	}
-}
-
-func TestNoCommitInTheMiddleOfAMerge(t *testing.T) {
-	w := gitShop(t)
-	ctx := context.Background()
-	if _, err := w.make(ctx, newArtifactIn{Title: "Page"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(w.root, "page", ".git", "MERGE_HEAD"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if ours, err := gitrepo.Ours(filepath.Join(w.root, "page"), artifactMark); ours || err != nil {
-		t.Fatalf("a repository in the middle of a merge is committed: %v", err)
-	}
-}
-
-func TestOutOfTimeIsSaid(t *testing.T) {
-	w := gitShop(t)
-	w.mark("a")
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	if err := w.commit(ctx); err == nil || !strings.Contains(err.Error(), "a: not saved") {
-		t.Fatalf("folders left unsaved were not said: %v", err)
+	if _, err := os.Stat(filepath.Join(w.root, "page", ".git")); !os.IsNotExist(err) {
+		t.Fatalf("a repository in the work: %v", err)
 	}
 }
 
@@ -260,29 +150,5 @@ func TestNewArtifactRunsUnaskedButNotInPlanMode(t *testing.T) {
 	}
 	if !ownersOnly[newArtifactTool] {
 		t.Fatal("a restricted role may list new_artifact")
-	}
-}
-
-func TestNoRepositoryInsideTheirs(t *testing.T) {
-	w := gitShop(t)
-	ctx := context.Background()
-	if _, err := git.PlainInit(w.root, false); err != nil {
-		t.Fatal(err)
-	}
-	out, err := w.make(ctx, newArtifactIn{Title: "Page"})
-	if err != nil || !strings.Contains(out, "no history of its own") {
-		t.Fatalf("make: %q, %v", out, err)
-	}
-	if _, err := os.Stat(filepath.Join(w.root, "page", ".git")); !os.IsNotExist(err) {
-		t.Fatal("a repository was made inside the person's own")
-	}
-	if err := os.WriteFile(filepath.Join(w.root, "page", "a.md"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := w.commit(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if gitLog(t, w.root) != "" {
-		t.Fatal("Ringil committed in the person's repository")
 	}
 }

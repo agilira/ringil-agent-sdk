@@ -8,11 +8,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"path"
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
@@ -212,4 +215,38 @@ func (m marking) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 		m.w.mark(in.Path)
 	}
 	return out, err
+}
+
+// historyTimeout bounds the commits at a run's end: a commit is not
+// stopped once begun, so the time left is checked between them.
+const historyTimeout = 80 * time.Second
+
+// ringilSignature makes Ringil's commits.
+var ringilSignature = gitrepo.Signature{Name: "Ringil", Email: "ringil@localhost"}
+
+// maxSubject bounds a commit's first line.
+const maxSubject = 72
+
+// commitMessage says what a commit adds, changes and removes:
+// "Add index.html, style.css; update app.js".
+func commitMessage(changes []gitrepo.Change) string {
+	verbs := map[gitrepo.Op]string{gitrepo.Added: "add", gitrepo.Modified: "update", gitrepo.Deleted: "remove"}
+	by := map[gitrepo.Op][]string{}
+	for _, c := range changes {
+		by[c.Op] = append(by[c.Op], path.Base(c.Path))
+	}
+	var parts []string
+	for _, op := range []gitrepo.Op{gitrepo.Added, gitrepo.Modified, gitrepo.Deleted} {
+		if len(by[op]) > 0 {
+			parts = append(parts, verbs[op]+" "+strings.Join(by[op], ", "))
+		}
+	}
+	msg := strings.Join(parts, "; ")
+	if msg == "" || len(msg) > maxSubject {
+		msg = "update " + strconv.Itoa(len(changes)) + " files"
+		if len(changes) == 1 {
+			msg = "update 1 file"
+		}
+	}
+	return strings.ToUpper(msg[:1]) + msg[1:]
 }

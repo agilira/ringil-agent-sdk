@@ -292,8 +292,8 @@ func TestSeedFiles(t *testing.T) {
 	}
 }
 
-// The serve's project folders are the projects' not archived, real, by
-// project (13/12: a work in one is that project's).
+// The serve's project folders are every project's, real, by project, an
+// archived one said (13/12: still its project's place, never moved into).
 func TestProjectFoldersForTheServe(t *testing.T) {
 	h := newHarness(t, "")
 	work, _ := filepath.EvalSymlinks(t.TempDir())
@@ -304,19 +304,21 @@ func TestProjectFoldersForTheServe(t *testing.T) {
 			t.Fatalf("exit %d: %s", code, h.out.String())
 		}
 	}
-	archiveProject(t, h.c, "Old")
+	archiveNamed(t, h.c, "Old")
 	got, err := h.c.projectFolders(context.Background())
-	if err != nil || len(got) != 1 {
+	if err != nil || len(got) != 2 {
 		t.Fatalf("%v %v", got, err)
 	}
-	for _, dir := range got {
-		if dir != filepath.Join(work, projectsFolder, "Winter menu") {
-			t.Errorf("folder %q", dir)
+	for _, f := range got {
+		name := filepath.Base(f.Dir)
+		if f.Dir != filepath.Join(work, projectsFolder, name) || f.Archived != (name == "Old") {
+			t.Errorf("folder %+v", f)
 		}
 	}
 }
 
-func archiveProject(t *testing.T, c *cli, name string) {
+// archiveNamed archives the project of that name.
+func archiveNamed(t *testing.T, c *cli, name string) {
 	t.Helper()
 	s, err := c.projectStore()
 	if err != nil {

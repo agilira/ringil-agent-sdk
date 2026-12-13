@@ -58,7 +58,7 @@ type Artifact struct {
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
 // gallery's item of each content (keptInGallery).
-func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work, folders map[string]string) Artifact {
+func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work, folders map[string]ProjectFolder) Artifact {
 	version := artifact.VersionOf(a)
 	var work *Work
 	if w, ok := works[filepath.Dir(a.Path)]; ok && s.inWork(a) {

@@ -120,8 +120,7 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 // makeImages makes in's images with the chat's model, counts what it
 // cost, saves them and keeps them as artifacts.
 func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn) (string, error) {
-	folder, err := c.imageFolder(in.Path)
-	if err != nil {
+	if err := c.imagePlace(in.Path); err != nil {
 		return "", err
 	}
 	if err := c.ws.CanSave(ctx, in.Path); err != nil {
@@ -138,9 +137,6 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn) (str
 	saved, err := c.saveImages(ctx, in.Path, made.Images)
 	if len(saved) == 0 {
 		return "", err
-	}
-	if folder != "" {
-		c.shop.mark(folder)
 	}
 	for _, p := range saved {
 		c.projectWork.mark(p)
@@ -182,21 +178,20 @@ func (c *cli) imageRequest(ctx context.Context, in imageIn) (agent.ImageRequest,
 	return req, c.budgetGate()(ctx, agent.ModelCall{})
 }
 
-// imageFolder checks where an image goes before it is paid for: an
-// image's name; with a workshop, in a work's folder (its name), never
-// loose in the working folder.
-func (c *cli) imageFolder(path string) (string, error) {
+// imagePlace checks where an image goes before it is paid for: an
+// image's name; with a workshop, in a work's folder, never loose in the
+// working folder.
+func (c *cli) imagePlace(path string) error {
 	if !imageExts[strings.ToLower(filepath.Ext(path))] {
-		return "", agent.ToolError(agent.ErrToolInput, "Give the image a file path ending in .png, .jpg or .webp.")
+		return agent.ToolError(agent.ErrToolInput, "Give the image a file path ending in .png, .jpg or .webp.")
 	}
 	if c.shop == nil {
-		return "", nil
+		return nil
 	}
-	name, loose := c.shop.folderOf(path)
-	if loose {
-		return "", agent.ToolError(agent.ErrToolInput, "Images are not saved loose in the working folder: call "+newArtifactTool+" for this work's folder and save inside it.")
+	if _, loose := c.shop.folderOf(path); loose {
+		return agent.ToolError(agent.ErrToolInput, "Images are not saved loose in the working folder: call "+newArtifactTool+" for this work's folder and save inside it.")
 	}
-	return name, nil
+	return nil
 }
 
 // imageExts are the names an image is saved under, by its kind.
