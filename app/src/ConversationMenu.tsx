@@ -58,11 +58,14 @@ export function CardMenu({
   items,
   icon,
   className,
+  tip = true,
 }: {
   label: string;
   items: CardMenuItem[];
   icon?: ReactNode;
   className?: string;
+  // tip: its name as a tooltip; none where it shows its name (a title)
+  tip?: boolean;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const [open, setOpen] = useState(false);
@@ -89,7 +92,7 @@ export function CardMenu({
         e.currentTarget.querySelector("summary")?.focus();
       }}
     >
-      <summary aria-label={label} title={label}>
+      <summary aria-label={label} title={tip ? label : undefined}>
         {icon ?? <MoreIcon size={16} />}
       </summary>
       {open && (

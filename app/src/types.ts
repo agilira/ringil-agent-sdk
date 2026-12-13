@@ -87,6 +87,9 @@ export interface Artifact {
   state?: "present" | "changed" | "missing";
   // version: the file as it is now; a view reads it again when it changes
   version?: string;
+  // work: the work it is a file of (a text's; 13/12): its title, how
+  // many files; what is named, renamed and deleted
+  work?: { title: string; files: number };
 }
 // GalleryItem is a media kept in the gallery (/v1/gallery): a copy of
 // its own, its words, and its shape as the server read it (0: unknown).

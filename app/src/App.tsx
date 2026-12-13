@@ -826,7 +826,14 @@ export function App() {
           <main className="main" id="main" tabIndex={-1}>
             {/* the bar at the top: in a chat its title with its menu (and a
                 line under it), elsewhere the way back inside an item */}
-            <header className={"topbar " + (open ? "bordered" : "")}>
+            <header
+              className={
+                "topbar " +
+                (open || (screen === "artifacts" && sub.length === 1)
+                  ? "bordered"
+                  : "")
+              }
+            >
               {screen === "newChat" ? (
                 open &&
                 (renaming ? (
@@ -870,6 +877,10 @@ export function App() {
                     onError={setError}
                   />
                 ))
+              ) : screen === "artifacts" && sub.length === 1 ? (
+                // an artifact open: its bar here, in the breadcrumb's
+                // place, a line won for it (13/12, Antonio)
+                <div id="topbar-slot" className="topbar-slot" />
               ) : (
                 <Breadcrumb
                   screen={screen === "settings" ? settingsTab : screen}
@@ -992,7 +1003,15 @@ export function App() {
                   }}
                 />
               ) : (
-                <div className="page">
+                <div
+                  className={
+                    // an artifact open: the page is it, edge to edge (13/12)
+                    "page" +
+                    (screen === "artifacts" && sub.length === 1
+                      ? " page-full"
+                      : "")
+                  }
+                >
                   {screen === "chats" ? (
                     <Chats
                       version={conversations}

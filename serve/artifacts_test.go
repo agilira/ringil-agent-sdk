@@ -71,7 +71,7 @@ func artifactAPI(t *testing.T, opens bool) *artifactServer {
 	input, _ := json.Marshal(map[string]string{"path": "page.html", "title": "Landing"})
 	model := fake.New(fake.Step{Calls: []agent.ToolCall{{Name: "add_artifact", Input: input}}}, fake.Reply("made it"))
 	s := &artifactServer{arts: arts, dir: dir}
-	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model, Tools: tools})}, Store: store, Artifacts: arts}
+	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model, Tools: tools})}, Store: store, Artifacts: arts, Workdir: dir}
 	if opens {
 		cfg.Open = func(path string, folder bool) error {
 			if folder {
@@ -131,7 +131,7 @@ func checkListed(t *testing.T, s *artifactServer) {
 	a := all.Artifacts[0]
 	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present, Version: a.Version, Category: "web"}
 	want.Title, want.Kind, want.Scope, want.Path = "Landing", artifact.HTML, "chat1", filepath.Join(s.dir, "page.html")
-	if a != want || a.Version == "" {
+	if a != want || a.Version == "" { // in the working folder itself: alone, no work
 		t.Fatalf("%+v", a)
 	}
 	if mine := s.list("/v1/conversations/chat1/artifacts"); len(mine.Artifacts) != 1 {
@@ -199,8 +199,9 @@ func TestArtifactForgotten(t *testing.T) {
 	}
 }
 
-// An artifact is renamed in place: its title changes, its file keeps its
-// name; an empty title is refused.
+// An artifact is renamed in place: its title changes (alone, in the
+// working folder itself: no work), its file keeps its name; an empty
+// title is refused.
 func TestArtifactRenamed(t *testing.T) {
 	s := artifactAPI(t, false)
 	s.ran("chat1", "make a page")
@@ -508,6 +509,11 @@ func TestArtifactDeletedForGood(t *testing.T) {
 // fileArtifact is name of dir as an artifact of chat1, its file written.
 func fileArtifact(t *testing.T, dir, name, kind, title string) artifact.Artifact {
 	t.Helper()
+	// each its own work, its own folder (13/12: a folder's texts are one)
+	dir = filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name)))
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	path := filepath.Join(dir, name)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -533,7 +539,7 @@ func (s *artifactServer) listedArtifacts(query string) string {
 	_ = json.NewDecoder(resp.Body).Decode(&out)
 	titles := make([]string, len(out.Artifacts))
 	for i, a := range out.Artifacts {
-		titles[i] = a.Title + ":" + a.Category
+		titles[i] = a.Named() + ":" + a.Category
 	}
 	return resp.Header.Get("X-Total-Count") + " " + strings.Join(titles, ",")
 }

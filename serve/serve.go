@@ -182,6 +182,12 @@ type Config struct {
 	// it (?forever=true) after Delete could not take it to the trash
 	// (trash.ErrNoTrash: answered as ErrNoTrash). Nil, never asked.
 	Erase func(path string) error
+	// Workdir is the folder, absolute and real, the chats work in: a
+	// folder in it an agent writes texts in is a work, one artifact
+	// (Projects/<project>/<work> too); a file anywhere else (the
+	// person's Downloads, a repository) is an artifact alone, never
+	// renamed or deleted with its neighbours (audit 13/12). Empty, none.
+	Workdir string
 	// Uploads is the folder, absolute, where the files and folders sent
 	// with a message are kept (POST /v1/uploads): in the working directory,
 	// where the agent's tools reach them. Empty, none are taken.

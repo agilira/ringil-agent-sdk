@@ -67,11 +67,8 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open); the file opened is its last opened
 //	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
-//	GET    /v1/artifacts/{id}/notes              the notes sent to an agent on its file: {"sent":[{"text","at"}]}, the latest first
-//	POST   /v1/artifacts/{id}/notes/sent         {"text"} a note sent to an agent, archived (64 KiB at most)
-//	DELETE /v1/artifacts/{id}/notes/sent?at=     delete the note of the archive sent at that time (as GET gives it)
-//	PATCH  /v1/artifacts/{id}                    {"title"} rename it; the file keeps its name
-//	DELETE /v1/artifacts/{id}                    take it off the list, its file away with it (with Config.Delete; ?forever=true with Config.Erase)
+//	PATCH  /v1/artifacts/{id}                    {"title"} rename its work (the folder of its texts; a media, itself); files keep their names and titles
+//	DELETE /v1/artifacts/{id}                    take its work off the list (a media, itself), its files away with it (with Config.Delete; ?forever=true with Config.Erase)
 //	GET    /v1/gallery                           {"open","items"}: the media kept on purpose, the latest saved first (?sort=changed|name|opened: the last opened, else changed), of one type (?type=image|video|audio), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
 //	POST   /v1/gallery                           {"artifact","title"?,"tags"?,"description"?} keep an artifact's media, a copy of its own: 201, or 200 with the item of the same content
 //	GET    /v1/gallery/{id}                      one item
@@ -123,9 +120,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
 	mux.HandleFunc("POST /v1/artifacts/{id}/viewed", s.viewedArtifact)
-	mux.HandleFunc("GET /v1/artifacts/{id}/notes", s.artifactNotes)
-	mux.HandleFunc("POST /v1/artifacts/{id}/notes/sent", s.sentArtifactNotes)
-	mux.HandleFunc("DELETE /v1/artifacts/{id}/notes/sent", s.forgetSentNote)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
 	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
 	mux.HandleFunc("GET /v1/gallery", s.galleryList)

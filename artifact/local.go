@@ -69,17 +69,8 @@ func (l *Local) maxArtifacts() int {
 type index struct {
 	Version   int        `json:"version"`
 	Artifacts []Artifact `json:"artifacts"`
-	// Notes are the person's notes, by the file they are about.
-	Notes map[string]Notes `json:"notes,omitempty"`
-}
-
-// keepNotes drops the notes of files no artifact has any longer.
-func (idx *index) keepNotes() {
-	for path := range idx.Notes {
-		if !slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return a.Path == path }) {
-			delete(idx.Notes, path)
-		}
-	}
+	// Works are the titles given to works, by their folder.
+	Works map[string]string `json:"works,omitempty"`
 }
 
 // idOf is the ID of the file at path in scope: the same file added again
@@ -115,7 +106,7 @@ func (l *Local) Add(ctx context.Context, a Artifact) (Artifact, error) {
 		if over := len(idx.Artifacts) - l.maxArtifacts(); over > 0 {
 			slices.SortStableFunc(idx.Artifacts, func(x, y Artifact) int { return x.Updated.Compare(y.Updated) })
 			idx.Artifacts = idx.Artifacts[over:]
-			idx.keepNotes()
+			idx.keepWorks()
 		}
 		return true, nil
 	})
@@ -196,7 +187,7 @@ func (l *Local) Remove(ctx context.Context, id string) error {
 		if len(idx.Artifacts) == n {
 			return false, errors.New(ErrNotFound, "no such artifact")
 		}
-		idx.keepNotes()
+		idx.keepWorks()
 		return true, nil
 	})
 }
@@ -270,7 +261,7 @@ func (l *Local) RemoveScope(ctx context.Context, scope string) error {
 	return l.locked(ctx, func(idx *index) (bool, error) {
 		n := len(idx.Artifacts)
 		idx.Artifacts = slices.DeleteFunc(idx.Artifacts, func(x Artifact) bool { return x.Scope == scope })
-		idx.keepNotes()
+		idx.keepWorks()
 		return len(idx.Artifacts) != n, nil
 	})
 }
@@ -309,24 +300,6 @@ func (l *Local) locked(ctx context.Context, fn func(*index) (bool, error)) error
 	return nil
 }
 
-// readNotes are the notes the index has, each read alone: one it cannot
-// read is left out, never the artifacts with it (13/12: a note of an
-// older shape made every artifact unreadable); one with nothing sent (a
-// draft, when drafts were kept) is none.
-func readNotes(raw map[string]json.RawMessage) map[string]Notes {
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make(map[string]Notes, len(raw))
-	for path, r := range raw {
-		var n Notes
-		if json.Unmarshal(r, &n) == nil && len(n.Sent) > 0 {
-			out[path] = n
-		}
-	}
-	return out
-}
-
 func readIndex(root *os.Root) (*index, error) {
 	idx := &index{Version: 1}
 	data, err := atomicfile.Read(root, indexFile, maxIndex)
@@ -337,14 +310,14 @@ func readIndex(root *os.Root) (*index, error) {
 		return nil, errors.Wrap(err, ErrIO, "cannot read the index")
 	}
 	var read struct {
-		Version   int                        `json:"version"`
-		Artifacts []Artifact                 `json:"artifacts"`
-		Notes     map[string]json.RawMessage `json:"notes"`
+		Version   int             `json:"version"`
+		Artifacts []Artifact      `json:"artifacts"`
+		Works     json.RawMessage `json:"works"`
 	}
 	if json.Unmarshal(data, &read) != nil || read.Version != 1 {
 		return nil, errors.New(ErrDamaged, "the artifact index is damaged")
 	}
-	idx.Artifacts, idx.Notes = read.Artifacts, readNotes(read.Notes)
+	idx.Artifacts, idx.Works = read.Artifacts, readWorks(read.Works)
 	// An entry the index could not have written is left out (and gone at
 	// the next write), so that one never blocks the others.
 	idx.Artifacts = slices.DeleteFunc(idx.Artifacts, func(a Artifact) bool {

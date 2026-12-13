@@ -502,11 +502,16 @@ func TestGalleryOpenedOrder(t *testing.T) {
 	}
 }
 
-// The artifacts' too: the last viewed first.
+// The artifacts' too: the last viewed first (each its own work).
 func TestArtifactsOpenedOrder(t *testing.T) {
 	s := galleryAPI(t)
-	a := s.made("a.md", []byte("# a"), "text/markdown")
-	b := s.made("b.md", []byte("# b"), "text/markdown")
+	for _, d := range []string{"a", "b"} {
+		if err := os.Mkdir(filepath.Join(s.dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := s.made("a/a.md", []byte("# a"), "text/markdown")
+	b := s.made("b/b.md", []byte("# b"), "text/markdown")
 	if code, _ := s.do("POST", "/v1/artifacts/"+a.ID+"/viewed", ""); code != http.StatusNoContent {
 		t.Fatalf("viewed: %d", code)
 	}

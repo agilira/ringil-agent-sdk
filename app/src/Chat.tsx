@@ -96,6 +96,7 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
+import { linked, rows, sameWork } from "./ArtifactTabs";
 import {
   PlusMenu,
   CategoryIcon,
@@ -423,7 +424,12 @@ export function Chat({
     setArts((x) => ({
       ...x,
       artifacts: x.artifacts.map((y) =>
-        renamedWith(a, y) ? { ...y, title: a.title } : y,
+        // a work renamed: its files carry its title (13/12)
+        a.work && sameWork(a, y)
+          ? { ...y, work: a.work }
+          : renamedWith(a, y)
+            ? { ...y, title: a.title }
+            : y,
       ),
     }));
   }
@@ -1811,10 +1817,14 @@ export function Chat({
               open={arts.open}
               // the documents, as the artifacts' page it opens lists
               // them: a media is in its turn (12/12)
-              count={arts.artifacts.filter((x) => !mediaCategory(x)).length}
+              count={rows(arts.artifacts.filter((x) => !mediaCategory(x)))}
               onArtifacts={onArtifacts}
               onChanged={changed}
               onReference={reference}
+              onLink={(href) => {
+                const to = linked(arts.artifacts, a, href);
+                if (to) setShown(to.id);
+              }}
               onClose={() => {
                 setShown("");
                 input.current?.focus(); // back to the message being written

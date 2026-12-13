@@ -46,6 +46,9 @@
   --quiet-bg: #f1f2f3;
   --quiet-bg-hover: #e6e7e9;
   --shadow: 0 8px 24px #0000000f, 0 1px 2px #0000000a;
+  /* what floats over a page of any colour (Ask Ringil: 13/12, light
+     pages hid it) */
+  --float-shadow: 0 6px 20px #0000002e, 0 2px 6px #0000001f;
   /* the frame's, from the reference */
   --frame-line: #e5e5e5;
   --bar-line: #e0e0e0;
@@ -126,6 +129,7 @@
   --quiet-bg: #2a2b2d;
   --quiet-bg-hover: #333437;
   --shadow: 0 8px 24px #00000066, 0 1px 2px #00000040;
+  --float-shadow: 0 6px 20px #00000080, 0 2px 6px #00000059;
   --frame-line: #303030;
   --bar-line: #343434;
   --footer-line: #3a3a3a;
@@ -973,7 +977,7 @@ summary {
   padding-left: 268px; /* after the frame controls, the lens among them */
 }
 /* the title and its chevron, one button: its ground on the page's */
-.topbar .conversation-menu summary {
+.topbar > .conversation-menu summary {
   height: 28px;
   gap: 12px;
   padding: 0 8px;
@@ -982,20 +986,20 @@ summary {
 }
 /* the title's text where it was, its ground reaching left of it: on the
    menu, not on the summary, whose width would then cut the title */
-.topbar .conversation-menu {
+.topbar > .conversation-menu {
   margin-left: -8px;
 }
-.topbar .conversation-menu summary:hover {
+.topbar > .conversation-menu summary:hover {
   background: var(--title-hover);
 }
-.topbar .conversation-menu[open] > summary {
+.topbar > .conversation-menu[open] > summary {
   background: var(--title-open);
 }
-.topbar .conversation-menu summary .ico {
+.topbar > .conversation-menu summary .ico {
   color: var(--nav-muted);
 }
-.topbar .conversation-menu,
-.topbar .conversation-menu summary {
+.topbar > .conversation-menu,
+.topbar > .conversation-menu summary {
   min-width: 0;
   max-width: 100%;
 }
@@ -1177,7 +1181,7 @@ span.picker {
   min-width: 0;
 }
 .artifact-name {
-  flex: 1;
+  flex: 0 1 auto; /* the page's chevron right after it */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1195,6 +1199,7 @@ span.picker {
   color: var(--step);
 }
 .bar-tools {
+  margin-left: auto;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4063,126 +4068,266 @@ button.sent-card:hover {
   flex-direction: column;
   min-height: 0;
 }
-/* On the Artifacts page: the same view in a framed box, the notepad
-   beside it when open (13/12). */
-.artifact-page {
-  position: relative;
-  display: flex;
-  height: min(72vh, 760px);
-  border: 1px solid var(--soft-line);
-  border-radius: 12px;
-  overflow: hidden;
+/* On the Artifacts page: the artifact edge to edge, its bar on top as
+   the chat's panel; Ask Ringil beside it as the chat's panel, narrower
+   (13/12, Antonio). */
+.page.page-full {
+  max-width: none;
+  height: 100%;
+  padding: 0;
+  margin: 0;
 }
-.artifact-page > .artifact-view {
+.artifact-page {
+  position: relative; /* a narrow screen: the panel over the artifact */
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+.artifact-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.artifact-main > .artifact-tab-view {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.artifact-main > .artifact-tab-view[hidden] {
+  display: none;
+}
+.artifact-tab-view > .artifact-view {
   flex: 1;
   min-width: 0;
 }
-.artifact-notes {
+/* the artifact's bar in the app's top bar, in the breadcrumb's place */
+.topbar-slot {
+  flex: 1;
+  min-width: 0;
+  align-self: stretch;
+  display: flex;
+}
+.topbar-slot > .artifact-bar {
+  flex: 1;
+  height: auto;
+  padding: 0 8px 0 0;
+  margin-left: -10px; /* its back where the breadcrumb began */
+  border-bottom: 0;
+}
+/* the page's title and chevron, one button opening its menu: as the
+   chat's title in the top bar (13/12, Antonio) */
+.artifact-title-menu {
+  min-width: 0;
+  margin-left: -2px;
+}
+/* the work's title: over the page menu's grey button, text as the chat's */
+.topbar-slot .artifact-title-menu summary {
+  height: 28px;
+  min-width: 0;
+  max-width: 100%;
+  gap: 12px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-text);
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.artifact-title-menu summary .artifact-file {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-title-menu summary .ico {
   flex: none;
-  width: 300px;
-  display: flex;
-  flex-direction: column;
-  border-left: 1px solid var(--soft-line);
-  background: var(--bg);
-}
-.artifact-notes-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 45px;
-  padding: 0 8px 0 14px;
-  border-bottom: 1px solid var(--bar-line);
-  font-size: 14px; /* its title as the artifact's beside it, not bold */
-}
-/* its title light, the colour of the icons beside it (13/12, Antonio) */
-.artifact-notes-title {
   color: var(--nav-muted);
 }
-.artifact-notes-tools {
-  display: flex;
-  gap: 2px;
+.topbar-slot .artifact-title-menu summary:hover {
+  background: var(--title-hover);
 }
-/* a field this big shows its caret: no ring (13/12, Antonio) */
-.artifact-notes textarea,
-.artifact-notes textarea:focus-visible {
+.topbar-slot .artifact-title-menu[open] > summary {
+  background: var(--title-open);
+}
+/* the files of a work, after its title, by their names: they narrow,
+   then the row scrolls, a fade at a side with more (13/12, Antonio) */
+.artifact-tabs {
+  flex: 0 1 auto;
+  margin-left: 8px;
+  padding-left: 12px;
+  border-left: 1px solid var(--frame-line);
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.artifact-tabs::-webkit-scrollbar {
+  display: none;
+}
+.artifact-tabs.more-left {
+  mask-image: linear-gradient(to right, transparent, #000 24px);
+}
+.artifact-tabs.more-right {
+  mask-image: linear-gradient(to left, transparent, #000 24px);
+}
+.artifact-tabs.more-left.more-right {
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    #000 24px,
+    #000 calc(100% - 24px),
+    transparent
+  );
+}
+.artifact-tab {
+  flex: 0 1 auto;
+  min-width: 120px;
+  max-width: 240px;
+  display: inline-flex;
+  border-radius: 6px;
+}
+.artifact-tab.active {
+  background: var(--title-hover);
+}
+.artifact-tab.active .artifact-tab-title {
+  color: var(--nav-text);
+}
+.artifact-tab:not(.active):hover {
+  background: var(--title-hover);
+}
+.artifact-tab-title {
+  min-width: 0;
+  width: 100%;
+  height: 28px;
+  gap: 12px;
+  padding: 0 8px;
+  justify-content: flex-start;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+  font: inherit;
+  font-size: 14px;
+}
+.artifact-tab-icon {
+  flex: none;
+  display: inline-flex;
+  color: var(--nav-muted);
+}
+.artifact-tab-title {
+  gap: 8px;
+}
+.artifact-tab-title .artifact-file {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.artifact-tab-title:hover {
+  background: transparent;
+  color: var(--nav-text);
+}
+.topbar-slot > .artifact-bar {
+  gap: 4px;
+}
+/* Ask Ringil's round button over the artifact, in its corner; dragged,
+   it follows the pointer */
+.ask-ringil {
+  position: absolute;
+  z-index: 5;
+  width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--frame-line);
+  border-radius: 50%;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--float-shadow);
+  cursor: pointer;
+  touch-action: none;
+}
+.ask-ringil:hover {
+  background: var(--bg);
+  color: var(--text);
+}
+.ask-ringil.br {
+  right: 20px;
+  bottom: 20px;
+}
+.ask-ringil.bl {
+  left: 20px;
+  bottom: 20px;
+}
+.ask-ringil.tr {
+  right: 20px;
+  top: 20px;
+}
+.ask-ringil.tl {
+  left: 20px;
+  top: 20px;
+}
+.ask-ringil.dragged {
+  right: auto;
+  bottom: auto;
+  cursor: grabbing;
+}
+/* Ask Ringil's bar, at the bottom over the artifact: its name, the change
+   described growing with its text, the chat's arrow (13/12, Antonio) */
+.ask-bar {
+  position: absolute;
+  z-index: 6;
+  left: 50%;
+  bottom: 20px;
+  transform: translateX(-50%);
+  width: min(560px, calc(100% - 40px));
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--frame-line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--float-shadow);
+}
+.ask-bar-name {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--quiet-bg);
+  color: var(--nav-text);
+  font-size: 13px;
+}
+.ask-bar textarea,
+.ask-bar textarea:focus-visible {
   outline: none;
   box-shadow: none;
 }
-/* the field: as tall as its text, the arrow under it; past the panel's
-   height it stops and scrolls */
-.artifact-notes-field {
-  flex: 0 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column; /* alone in the panel: no line under it */
-}
-.artifact-notes textarea {
-  flex: 0 1 auto;
-  min-height: 0;
+.ask-bar textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
   overflow-y: auto;
   resize: none;
   border: 0;
-  padding: 12px 14px 4px;
+  padding: 6px 4px;
   background: transparent;
   color: inherit;
   font: inherit;
   font-size: 14px;
-  line-height: 1.5;
+  line-height: 1.45;
 }
-.artifact-notes-foot {
+.ask-bar .round {
   flex: none;
-  display: flex;
-  justify-content: flex-end;
-  padding: 4px 10px 10px;
-}
-.artifact-notes-archive {
-  flex: 1 1 0;
-  min-height: 0;
-  overflow: auto;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-/* each note sent: its excerpt, the date under it at the right, a thin
-   line between them (13/12, Antonio) */
-/* each note sent: its excerpt in a light grey, a thin line between them;
-   no date, no bin, no hover (13/12, Antonio) */
-.artifact-notes-archive li {
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--soft-line);
-}
-.artifact-notes-archive .artifact-notes-open {
-  display: block;
-  width: 100%;
-  padding: 0 4px 0 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: var(--muted);
-  text-align: left;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.5;
-}
-.artifact-notes-archive .artifact-notes-open:hover {
-  background: transparent;
-}
-/* three lines at the most, then … */
-.artifact-notes-text {
-  display: -webkit-box;
-  -webkit-line-clamp: 3;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-@media (max-width: 760px) {
-  .artifact-notes {
-    width: 100%;
-    position: absolute;
-    inset: 45px 0 0 auto;
-  }
 }
 .page {
   max-width: 1200px;

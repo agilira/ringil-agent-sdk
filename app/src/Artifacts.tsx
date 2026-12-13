@@ -1,11 +1,13 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, openedOrders, useKept } from "./ListTools";
 import { dateOf, seen, seenSaid } from "./opened";
@@ -17,7 +19,9 @@ import {
   FolderOpenIcon,
   ExternalLinkIcon,
   MessageIcon,
-  MessagesIcon,
+  ChevronDownIcon,
+  FolderIcon,
+  ChevronLeftIcon,
   MessagePlusIcon,
   CopyIcon,
   CheckIcon,
@@ -38,7 +42,16 @@ import { MediaViewer } from "./MediaViewer";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioRow } from "./AudioCover";
 import { Ago } from "./Turns";
-import { ArtifactNotes } from "./ArtifactNotes";
+import { AskBar, AskRingilButton } from "./AskRingil";
+import {
+  fileName,
+  linked,
+  named,
+  sameWork,
+  Tab,
+  TabStrip,
+  tabsOf,
+} from "./ArtifactTabs";
 import {
   KindTile,
   artifactTypes,
@@ -49,7 +62,6 @@ import {
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts } from "./types";
 import {
-  BackButton,
   IconPill,
   Markdown,
   Mermaid,
@@ -134,7 +146,7 @@ export function ArtifactCard({
         <button className="artifact-card" onClick={onOpen}>
           <KindTile category={categoryOf(a)} />
           <span className="artifact-card-text">
-            <span className="artifact-card-title">{a.title}</span>
+            <span className="artifact-card-title">{named(a)}</span>
             <span className="artifact-card-kind">{kindLine(a, t)}</span>
           </span>
         </button>
@@ -188,7 +200,7 @@ function ArtifactRename({
 }) {
   return (
     <TitleField
-      value={a.title}
+      value={named(a)}
       className={className}
       max={200}
       onSave={(title) =>
@@ -469,10 +481,12 @@ export function ArtifactPanel({
   onArtifacts,
   onChanged,
   onReference,
+  onLink,
 }: {
   a: Artifact;
   open: boolean;
   count: number;
+  onLink?: (href: string) => void;
   onClose: () => void;
   onForget: () => void;
   onArtifacts: () => void;
@@ -503,6 +517,7 @@ export function ArtifactPanel({
         onForget={onForget}
         onChanged={onChanged}
         onReference={onReference}
+        onLink={onLink}
         lead={
           <BarButton
             label={`${t("artifacts")}: ${count}`}
@@ -594,27 +609,43 @@ export function ArtifactsPage({
   );
   const [shown, setShown] = useState<Artifact | null>(null);
   const [, setError] = useErrorNote();
+  // slot: the app's top bar's place for the shown one's bar
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    setSlot(shown ? document.getElementById("topbar-slot") : null);
+  }, [shown?.id]);
+  // chat: the artifacts of the shown one's chat, its tabs (13/12, Antonio)
+  const [chat, setChat] = useState<Artifact[]>([]);
+  const chatNow = useRef(chat);
+  chatNow.current = chat;
+  // visited: the tabs looked at, kept open under the one shown: back to
+  // one, it is there at once, as it was (13/12: the change jumped)
+  const [visited, setVisited] = useState<string[]>([]);
+  const scope = shown?.scope ?? "";
+  // another chat: its tabs anew, the one shown the first looked at
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
+  useEffect(() => {
+    setVisited(shownNow.current ? [shownNow.current.id] : []);
+    if (!scope) return setChat([]);
+    let live = true;
+    api<Artifacts>(`/v1/conversations/${enc(scope)}/artifacts`)
+      .then((l) => live && setChat(l.artifacts))
+      .catch(() => live && setChat([])); // none read: its own tab alone
+    return () => {
+      live = false;
+    };
+  }, [scope]);
   // startFrom: a new chat with the file attached
   const startFrom = (a: Artifact) =>
     void artifactFile(a)
       .then((f) => onReference(f))
       .catch((e) => setError(message(e)));
-  // the notepad beside the one open, kept open or closed (13/12)
-  const [notes, setNotes] = useKept(
-    "ringil.artifactNotes",
-    ["open", "closed"] as const,
-    "closed",
-  );
-  // sendNotes starts a chat from it with the note, in its project: the
-  // note archived once the file is read, before the chat opens (audit
-  // 13/12: a failure left it marked sent)
-  const sendNotes = async (
-    a: Artifact,
-    text: string,
-    sent: () => Promise<void>,
-  ) => {
+  // asking: Ask Ringil's bar is open (13/12)
+  const [asking, setAsking] = useState(false);
+  // ask starts a chat from it with the change asked, in its project
+  const askAgent = async (a: Artifact, text: string) => {
     const file = await artifactFile(a);
-    await sent();
     onReference(file, { project: a.project, text });
   };
   const [renaming, setRenaming] = useState("");
@@ -623,9 +654,13 @@ export function ArtifactsPage({
   // computer the file goes to the trash (09/12: Delete deletes, as in
   // any program), in a container for good
   async function trash(a: Artifact) {
+    // a work of many files: all of them go, said
+    const n = a.work?.files ?? 1;
+    const said = (one: Key, many: Key) =>
+      n > 1 ? t(many).replace("{n}", String(n)) : t(one);
     const asked = list.open
-      ? ask(t("trashConfirm"), t("moveToTrash"))
-      : ask(t("deleteFileConfirm"));
+      ? ask(said("trashConfirm", "trashWorkConfirm"), t("moveToTrash"))
+      : ask(said("deleteFileConfirm", "deleteWorkConfirm"));
     if (!(await asked)) return;
     try {
       if (!(await erase(`/v1/artifacts/${enc(a.id)}`))) return;
@@ -689,9 +724,11 @@ export function ArtifactsPage({
   // the one the address names: read by its id, on whatever page it is
   useEffect(() => {
     if (path.length > 1) return onPath([], { replace: true });
-    // another one named: never the one before under its address
-    setShown(null);
+    // another one named: never the one before under its address; one of
+    // the tabs shows at once as its chat listed it, read again below
+    setShown(chatNow.current.find((x) => x.id === id) ?? null);
     if (!id) return;
+    setVisited((v) => (v.includes(id) ? v : [...v, id]));
     let live = true;
     api<Artifact>(`/v1/artifacts/${enc(id)}`)
       .then((a) => {
@@ -730,49 +767,90 @@ export function ArtifactsPage({
     document.addEventListener("keydown", back);
     return () => document.removeEventListener("keydown", back);
   }, [shown, onPath]);
+  // an artifact open: edge to edge, its bar on top as the chat's panel,
+  // Ask Ringil a round button over it and, open, a panel beside it as the
+  // chat's (13/12, Antonio)
+  // the work's files, as tabs when more than one
+  const files = shown ? tabsOf(chat, shown) : [];
+  const tabs =
+    files.length > 1
+      ? files.map((x) => (
+          <Tab
+            key={x.id}
+            a={x}
+            active={x.id === shown?.id}
+            onOpen={() => onPath([x.id])}
+          />
+        ))
+      : undefined;
+  // one being read: an empty page, never the list in between
+  if (id && !shown) return <div className="artifact-page" />;
   if (shown)
     return (
-      <>
-        <div className="page-header">
-          <div className="title-head page-title">
-            <BackButton onClick={() => onPath([])} />
-            <h1>{shown.title}</h1>
-          </div>
-        </div>
-        <div className="artifact-page">
-          <ArtifactView
-            key={shown.id + shown.updated}
-            a={shown}
-            open={list.open}
-            onAsk={() => onChat(shown.scope)}
-            onChanged={(x) => {
-              setShown(x);
-              replace(x);
-            }}
-            onReference={startFrom}
-            onForget={() => onPath([], { replace: true })} // the list shown is read again
-            // the way back is the app's ←, its chat in the ⋯ (13/12)
-            onChat={() => onChat(shown.scope)}
-            copyInMenu
-            lead={
-              <BarButton
-                label={t("askRingil")}
-                onClick={() => setNotes(notes === "open" ? "closed" : "open")}
+      <div className="artifact-page">
+        <div className="artifact-main">
+          {visited.map((v) => {
+            const x = v === shown.id ? shown : chat.find((c) => c.id === v);
+            if (!x) return null;
+            const here = v === shown.id;
+            return (
+              <div
+                key={x.id + x.updated}
+                className="artifact-tab-view"
+                hidden={!here}
               >
-                <MessagesIcon size={16} />
-              </BarButton>
-            }
-          />
-          {notes === "open" && (
-            <ArtifactNotes
-              key={shown.id}
-              a={shown}
-              onSend={(text, sent) => sendNotes(shown, text, sent)}
-              onClose={() => setNotes("closed")}
-            />
-          )}
+                <ArtifactView
+                  a={x}
+                  open={list.open}
+                  onAsk={() => onChat(x.scope)}
+                  // the work renamed: its files carry its new title
+                  onChanged={(y) => {
+                    setShown(y);
+                    replace(y);
+                    setChat((l) =>
+                      l.map((c) =>
+                        c.id === y.id
+                          ? y
+                          : sameWork(y, c)
+                            ? { ...c, work: y.work }
+                            : c,
+                      ),
+                    );
+                  }}
+                  onReference={startFrom}
+                  onForget={() => onPath([], { replace: true })} // the list shown is read again
+                  // the way back is the app's ←, its chat in the ⋯ (13/12)
+                  onChat={() => onChat(x.scope)}
+                  copyInMenu
+                  plain
+                  // the bar of the one shown only, in the top bar
+                  barTo={here ? slot : null}
+                  before={
+                    <BarButton label={t("back")} onClick={() => onPath([])}>
+                      <ChevronLeftIcon size={16} />
+                    </BarButton>
+                  }
+                  tabs={tabs}
+                  onLink={(href) => {
+                    const to = linked(chatNow.current, x, href);
+                    if (to) onPath([to.id]);
+                  }}
+                />
+              </div>
+            );
+          })}
+          {/* not on code: there one asks from its lines */}
+          {categoryOf(shown) !== "code" &&
+            (asking ? (
+              <AskBar
+                onSend={(text) => askAgent(shown, text)}
+                onClose={() => setAsking(false)}
+              />
+            ) : (
+              <AskRingilButton onOpen={() => setAsking(true)} />
+            ))}
         </div>
-      </>
+      </div>
     );
   return (
     <>
@@ -816,7 +894,7 @@ export function ArtifactsPage({
             <div key={a.id} className="item-card renaming">
               <KindTile category={categoryOf(a)} />
               <TitleField
-                value={a.title}
+                value={named(a)}
                 max={200}
                 onSave={(title) =>
                   api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
@@ -849,7 +927,7 @@ export function ArtifactsPage({
               >
                 <KindTile category={categoryOf(a)} />
                 <span className="item-card-text">
-                  <strong>{a.title}</strong>
+                  <strong>{named(a)}</strong>
                 </span>
                 <span className="item-card-end">
                   <span id={"artifact-ago-" + a.id} aria-hidden="true">
@@ -935,10 +1013,17 @@ function ArtifactView({
   onChat,
   onAsk,
   copyInMenu,
+  before,
+  plain,
+  barTo,
+  tabs,
+  onLink,
 }: {
   a: Artifact;
   open: boolean;
   onForget: () => void;
+  // onLink: a link in its page, to a file beside it (its href)
+  onLink?: (href: string) => void;
   // onChanged: renamed in the bar, as the server keeps it; none, no
   // rename there
   onChanged?: (a: Artifact) => void;
@@ -955,6 +1040,17 @@ function ArtifactView({
   // copyInMenu: Copy in the ⋯, not in the bar (the page's: a bar kept
   // clean; the chat's panel copies at a click, 13/12 Antonio)
   copyInMenu?: boolean;
+  // before: what the place puts first in the bar (the page's back)
+  before?: ReactNode;
+  // plain: the page's, to look at and ask changes of: no code view, no
+  // kind beside the title, its menu on the title with a chevron as the
+  // chat's (13/12, Antonio)
+  plain?: boolean;
+  // barTo: where the bar goes, out of the view (the app's top bar); null,
+  // not found yet
+  barTo?: HTMLElement | null;
+  // tabs: the work's files, after its title (the page's)
+  tabs?: ReactNode;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
@@ -1000,79 +1096,106 @@ function ArtifactView({
     },
     ...fileItems(`/v1/artifacts/${enc(a.id)}`, content(a), t, setError),
   };
-  return (
-    <div ref={view} className="artifact-view">
-      <div className="artifact-bar">
-        {previewed.has(a.kind) && !missing && (
-          <IconPill
-            label={t("view")}
-            value={code ? "code" : "preview"}
-            options={[
-              {
-                value: "preview",
-                label: t("preview"),
-                icon: <EyeIcon size={16} />,
-              },
-              { value: "code", label: t("code"), icon: <CodeIcon size={16} /> },
-            ]}
-            onChange={(v) => setCode(v === "code")}
-          />
-        )}
-        {/* its title, as its card's (renamed here: 12/12); the file's
-            name in the tooltip, the path being "open in its folder" */}
-        {renaming && onChanged ? (
-          <ArtifactRename
-            a={a}
-            className="artifact-name-field"
-            onChanged={onChanged}
-            onDone={() => {
-              setRenaming(false);
-              // back to the ⋯: the panel's Esc still closes it
-              requestAnimationFrame(() => {
-                if (!focusBack(document.activeElement, null, document.body))
-                  return;
-                view.current
-                  ?.querySelector<HTMLElement>(".artifact-bar-menu summary")
-                  ?.focus();
-              });
-            }}
-            onError={setError}
-          />
-        ) : (
-          <span className="artifact-name" title={fileName(a.path)}>
-            <span className="artifact-file">{a.title}</span>
+  const items = artifactActions({
+    rename: !!onChanged,
+    reference: !!onReference,
+    chat: !!onChat,
+    copy: copyable && !!copyInMenu,
+    open,
+    missing,
+  }).map((x) => bar[x]);
+  // the bar: on top of the view, or where the place puts it
+  const barNode = (
+    <div className="artifact-bar">
+      {before}
+      {previewed.has(a.kind) && !missing && !plain && (
+        <IconPill
+          label={t("view")}
+          value={code ? "code" : "preview"}
+          options={[
+            {
+              value: "preview",
+              label: t("preview"),
+              icon: <EyeIcon size={16} />,
+            },
+            { value: "code", label: t("code"), icon: <CodeIcon size={16} /> },
+          ]}
+          onChange={(v) => setCode(v === "code")}
+        />
+      )}
+      {/* its title, as its card's (renamed here: 12/12); the file's
+        name in the tooltip, the path being "open in its folder" */}
+      {renaming && onChanged ? (
+        <ArtifactRename
+          a={a}
+          className="artifact-name-field"
+          onChanged={onChanged}
+          onDone={() => {
+            setRenaming(false);
+            // back to the ⋯: the panel's Esc still closes it
+            requestAnimationFrame(() => {
+              if (!focusBack(document.activeElement, null, document.body))
+                return;
+              (barTo ?? view.current)
+                ?.querySelector<HTMLElement>(
+                  ".artifact-bar-menu summary, .artifact-title-menu summary",
+                )
+                ?.focus();
+            });
+          }}
+          onError={setError}
+        />
+      ) : plain ? (
+        // the work's title and its menu, as a chat's (13/12, Antonio)
+        <CardMenu
+          label={named(a)}
+          tip={false}
+          className="page-menu artifact-title-menu"
+          icon={
+            <>
+              {/* a work is a folder: its files are the tabs (13/12) */}
+              {a.work && <FolderIcon size={16} />}
+              <span className="artifact-file">{named(a)}</span>
+              <ChevronDownIcon size={12} />
+            </>
+          }
+          items={items}
+        />
+      ) : (
+        <span className="artifact-name" title={fileName(a.path)}>
+          <span className="artifact-file">{named(a)}</span>
+          {!plain && (
             <span className="artifact-what">
               {" "}
               · {t(("cat_" + categoryOf(a)) as Key)}
             </span>
-          </span>
-        )}
-        <span className="bar-tools">
-          {copyable && !copyInMenu && (
-            <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
-              {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
-            </BarButton>
           )}
-          {lead}
-          {/* the rest in a ⋯ (12/12, Antonio: the icons were many) */}
-          {!renaming && (
-            <CardMenu
-              label={t("menu")}
-              className="page-menu artifact-bar-menu"
-              icon={<MoreIcon size={16} />}
-              items={artifactActions({
-                rename: !!onChanged,
-                reference: !!onReference,
-                chat: !!onChat,
-                copy: copyable && !!copyInMenu,
-                open,
-                missing,
-              }).map((x) => bar[x])}
-            />
-          )}
-          {extra}
         </span>
-      </div>
+      )}
+      {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
+      <span className="bar-tools">
+        {copyable && !copyInMenu && (
+          <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
+            {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
+          </BarButton>
+        )}
+        {lead}
+        {/* the rest in a ⋯ (12/12, Antonio: the icons were many) */}
+        {!renaming && !plain && (
+          <CardMenu
+            label={t("menu")}
+            className="page-menu artifact-bar-menu"
+            icon={<MoreIcon size={16} />}
+            items={items}
+          />
+        )}
+        {extra}
+      </span>
+    </div>
+  );
+  return (
+    <div ref={view} className="artifact-view">
+      {barTo === undefined ? barNode : barTo && createPortal(barNode, barTo)}
       <div className="artifact-body">
         {missing ? (
           // a file gone: say so, and take it off the list (nothing else is lost)
@@ -1092,17 +1215,18 @@ function ArtifactView({
           </div>
         ) : (
           <>
-            <Preview a={a} code={code} onText={setText} onAsk={onAsk} />
+            <Preview
+              a={a}
+              code={code}
+              onText={setText}
+              onAsk={onAsk}
+              onLink={onLink}
+            />
           </>
         )}
       </div>
     </div>
   );
-}
-
-// fileName is a path's last part, on any system.
-function fileName(path: string) {
-  return path.split(/[\\/]/).pop() || path;
 }
 
 // asItself are the kinds the browser shows as they are, never read as
@@ -1119,14 +1243,30 @@ export function Preview({
   code,
   onText,
   onAsk,
+  onLink,
 }: {
   a: Artifact;
   code: boolean;
   // onText hands the text read to the view (its Copy)
   onText: (text: string) => void;
   onAsk?: () => void;
+  // onLink: a link clicked in the page, to a file beside it: the page
+  // says it (the server's script in its view), this frame's only
+  onLink?: (href: string) => void;
 }) {
   const { t } = useI18n();
+  const frame = useRef<HTMLIFrameElement>(null);
+  const linkTo = useRef(onLink);
+  linkTo.current = onLink;
+  useEffect(() => {
+    const said = (e: MessageEvent) => {
+      if (e.source !== frame.current?.contentWindow) return;
+      const href = (e.data as { ringilLink?: unknown } | null)?.ringilLink;
+      if (typeof href === "string") linkTo.current?.(href);
+    };
+    window.addEventListener("message", said);
+    return () => window.removeEventListener("message", said);
+  }, []);
   const [text, setText] = useState<string | null>(null);
   const [error, setError] = useState("");
   // a text too long to show is opened or downloaded instead
@@ -1229,6 +1369,7 @@ export function Preview({
     return (
       <iframe
         key={rev}
+        ref={frame}
         className="artifact-frame"
         sandbox="allow-scripts"
         src={content(a) + "?view"}

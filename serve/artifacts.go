@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -46,13 +47,21 @@ type Artifact struct {
 	// Shape is a media's width, height and length, from its file: the
 	// app gives it its place before it loads.
 	artifact.Shape
+	// Work is the work it is a file of (a text's: a page, a document,
+	// code), nil a media's: what the app names, renames and deletes.
+	Work *Work `json:"work,omitempty"`
 }
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
 // gallery's item of each content (keptInGallery).
-func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string) Artifact {
+func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work) Artifact {
 	version := artifact.VersionOf(a)
+	var work *Work
+	if w, ok := works[filepath.Dir(a.Path)]; ok && s.inWork(a) {
+		work = &w
+	}
 	return Artifact{
+		Work:              work,
 		Artifact:          a,
 		ConversationTitle: conv.Title,
 		Project:           conv.Project,
@@ -82,9 +91,9 @@ const (
 
 // pageCSP is a page's when the app shows it: a sandbox of no origin,
 // running its own scripts and styles but reaching nothing, not even this
-// server.
+// server; its scripts beside it come in as data: URLs (13/12).
 const (
-	pageCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
+	pageCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
 	svgCSP  = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 	// emailCSP is an email's page: someone else's HTML, as a mail
 	// reader shows it, its styles and its pictures in it, but no script
@@ -109,9 +118,9 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 			convs[c.ID] = c
 		}
 	}
-	kept := s.keptInGallery(ctx)
+	kept, works := s.keptInGallery(ctx), s.works(ctx)
 	for _, a := range list {
-		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, convs[a.Scope], kept))
+		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, convs[a.Scope], kept, works))
 	}
 	return out, nil
 }
@@ -147,10 +156,10 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
-	list.Artifacts = onePerFile(slices.DeleteFunc(list.Artifacts, func(a Artifact) bool {
+	list.Artifacts = slices.DeleteFunc(onePerWork(onePerFile(list.Artifacts)), func(a Artifact) bool {
 		c := artifact.Category(a.Category)
 		return c.Media() || (only != "" && c != only)
-	}))
+	})
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
 	list.Artifacts = Page(list.Artifacts, offset, limit)
@@ -222,7 +231,7 @@ func sortArtifacts(list []Artifact, by string) {
 		case "opened":
 			n = lastSeen(b.Opened, b.Updated).Compare(lastSeen(a.Opened, a.Updated))
 		case "name":
-			n = collation.Compare(a.Title, b.Title)
+			n = collation.Compare(a.Named(), b.Named())
 		}
 		if n == 0 {
 			n = b.Updated.Compare(a.Updated)
@@ -244,7 +253,7 @@ func (s *Server) oneArtifact(w http.ResponseWriter, r *http.Request) {
 			conv = convs[at]
 		}
 	}
-	respond(w, http.StatusOK, s.listedArtifact(a, conv, s.keptInGallery(r.Context())))
+	respond(w, http.StatusOK, s.listedArtifact(a, conv, s.keptInGallery(r.Context()), s.works(r.Context())))
 }
 
 func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {
@@ -459,60 +468,6 @@ func (s *Server) viewedArtifact(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// artifactNotes are the person's notes on an artifact's file (13/12).
-func (s *Server) artifactNotes(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.anchored(w, r)
-	if !ok {
-		return
-	}
-	n, err := s.cfg.Artifacts.Notes(r.Context(), a.ID)
-	if err != nil {
-		failure(w, artifactStatus(err), err)
-		return
-	}
-	respond(w, http.StatusOK, n)
-}
-
-// sentArtifactNotes archives a note sent to an agent: said once the chat
-// it went to is started (audit 13/12).
-func (s *Server) sentArtifactNotes(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.anchored(w, r)
-	if !ok {
-		return
-	}
-	var in struct {
-		Text string `json:"text"`
-	}
-	if !readJSON(w, r, &in) {
-		return
-	}
-	n, err := s.cfg.Artifacts.NotesSent(r.Context(), a.ID, in.Text)
-	if err != nil {
-		failure(w, artifactStatus(err), err)
-		return
-	}
-	respond(w, http.StatusOK, n)
-}
-
-// forgetSentNote deletes a note of the archive, named by when it was sent.
-func (s *Server) forgetSentNote(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.anchored(w, r)
-	if !ok {
-		return
-	}
-	at, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get("at"))
-	if err != nil {
-		failure(w, http.StatusBadRequest, fail(ErrInput, "at is when the note was sent, as the notes give it"))
-		return
-	}
-	n, err := s.cfg.Artifacts.ForgetSent(r.Context(), a.ID, at)
-	if err != nil {
-		failure(w, artifactStatus(err), err)
-		return
-	}
-	respond(w, http.StatusOK, n)
-}
-
 // forgetArtifact removes an artifact from the list, and its file with
 // Config.Delete: only one still at its very path, a regular file through
 // no link; one gone is only forgotten.
@@ -524,6 +479,10 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	del := s.cfg.Delete
 	if r.URL.Query().Get("forever") == "true" && s.cfg.Erase != nil {
 		del = s.cfg.Erase
+	}
+	if s.inWork(a) {
+		s.forgetWork(w, r, a, del)
+		return
 	}
 	if del != nil && artifact.StateOf(a) != artifact.Missing {
 		if err := del(a.Path); err != nil {
@@ -577,6 +536,10 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 		Title string `json:"title"`
 	}
 	if !readJSON(w, r, &in) {
+		return
+	}
+	if s.inWork(a) {
+		s.renameWork(w, r, a, in.Title)
 		return
 	}
 	renamed, err := s.cfg.Artifacts.Rename(r.Context(), a.ID, in.Title)

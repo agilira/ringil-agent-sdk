@@ -1,4 +1,4 @@
-// artifact_assets.go: a page's pictures, from its own folder
+// artifact_assets.go: a page's pictures, styles and scripts, from its own folder
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
@@ -32,6 +33,7 @@ var mediaTypes = map[string]string{
 	".avif": "image/avif", ".svg": "image/svg+xml", ".ico": "image/x-icon", ".bmp": "image/bmp",
 	".mp4": "video/mp4", ".webm": "video/webm", ".mov": "video/quicktime", ".m4v": "video/mp4",
 	".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg", ".m4a": "audio/mp4", ".aac": "audio/aac", ".flac": "audio/flac",
+	".js": "text/javascript", ".mjs": "text/javascript",
 	".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf",
 }
 
@@ -39,16 +41,31 @@ var mediaTypes = map[string]string{
 // CSS's url(), in quotes or not. Each part keeps its own quote.
 var assetRefs = regexp.MustCompile(`(?i)(\b(?:src|poster)\s*=\s*)(?:(")([^"]*)"|(')([^']*)')|(url\(\s*)(?:(")([^"]*)"|(')([^']*)'|()([^)'"\s]+))(\s*\))`)
 
+// linkedStyles are a page's <link> elements, its stylesheets among them;
+// attr one of an element's attributes, in quotes or not.
+var (
+	linkedStyles = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	attr         = regexp.MustCompile(`(?is)\s(rel|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+)
+
 // withAssets is a page (an HTML artifact's ?view) with the images, videos,
-// sounds and fonts it names from its own folder in it, as data: URLs: the
-// page loads nothing from anywhere (pageCSP), and a page made with its
-// pictures beside it shows them (07/12). Anything else is as it is.
+// sounds, fonts and scripts it names from its own folder in it, as data:
+// URLs, and its stylesheets as <style>: the page loads nothing from
+// anywhere (pageCSP), and a page made with its files beside it shows as
+// it was made (07/12 its pictures; 13/12 its CSS and script, a page of
+// three files showed nothing). Anything else is as it is.
 func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []byte {
 	if a.Kind != artifact.HTML || !q.Has("view") || q.Has("download") {
 		return data
 	}
-	return inlineAssets(data, filepath.Dir(a.Path))
+	return append(inlineAssets(data, filepath.Dir(a.Path)), linkTeller...)
 }
+
+// linkTeller is put at the end of a page shown: a click on a link to a
+// file beside it (no scheme, not from the root, not a place in the page)
+// is told to the app, which opens that file, instead of going nowhere in
+// a frame of no origin (13/12: a site of pages). It tells the link alone.
+const linkTeller = `<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented)return;var h=a.getAttribute("href");if(!h||/^(?:[a-z][a-z0-9+.-]*:|[\\/]|#)/i.test(h.trim()))return;e.preventDefault();parent.postMessage({ringilLink:h},"*")})</script>`
 
 // inlineAssets puts in page the files it names in dir, through a Root: a
 // name that leaves the folder (.., a link) is not read.
@@ -58,16 +75,57 @@ func inlineAssets(page []byte, dir string) []byte {
 		return page
 	}
 	defer func() { _ = root.Close() }()
-	in := inliner{root: root, made: map[string]string{}}
-	return assetRefs.ReplaceAllFunc(page, in.replace)
+	in := &inliner{root: root, made: map[string]string{}}
+	// the page's own references first: a stylesheet's, put in after, are
+	// its own already, from its folder (audit 13/12: read again from the
+	// page's, sub/b.css's p.png became the page's p.png)
+	page = assetRefs.ReplaceAllFunc(page, in.replace)
+	return linkedStyles.ReplaceAllFunc(page, in.style)
 }
 
-// inliner reads a page's files, each once, within maxAssets in all.
+// inliner reads a page's files, each once, within maxAssets in all; base
+// is the folder of the stylesheet being read, what its url() start from.
 type inliner struct {
 	root  *os.Root
 	made  map[string]string // a name's data: URL, "" for one not taken
 	spent int
+	base  string
 }
+
+// style is a stylesheet's <link> as a <style> of its file, its own url()
+// in it from its folder; any other <link> (an icon), or a file not taken,
+// as it was. A "</style" in it cannot close the element early.
+func (in *inliner) style(link []byte) []byte {
+	rel, href := "", ""
+	for _, m := range attr.FindAllSubmatch(link, -1) {
+		v := string(m[2]) + string(m[3]) + string(m[4])
+		if strings.EqualFold(string(m[1]), "rel") {
+			rel = v
+		} else {
+			href = v
+		}
+	}
+	if !slices.Contains(strings.Fields(strings.ToLower(rel)), "stylesheet") {
+		return link
+	}
+	name, ok := localName(href)
+	if !ok || strings.ToLower(path.Ext(name)) != ".css" {
+		return link
+	}
+	css, ok := in.read(name)
+	if !ok || in.spent+len(css) > maxAssets {
+		return link
+	}
+	in.spent += len(css)
+	in.base = path.Dir(name)
+	css = assetRefs.ReplaceAllFunc(css, in.replace)
+	in.base = ""
+	css = closeTag.ReplaceAll(css, []byte(`<\/style`))
+	return append(append([]byte("<style>"), css...), "</style>"...)
+}
+
+// closeTag is what would end a <style> early.
+var closeTag = regexp.MustCompile(`(?i)</style`)
 
 // replace is a reference with its file in it, in the reference's own
 // quote (a ' inside an attribute's " stays a ', an unquoted url() stays
@@ -96,6 +154,9 @@ func (in *inliner) replace(m []byte) []byte {
 // dataURL is ref's file as a data: URL, "" when it is not one of the
 // folder's media files.
 func (in *inliner) dataURL(ref string) string {
+	if in.base != "" && in.base != "." && !strings.HasPrefix(strings.TrimSpace(ref), "/") {
+		ref = in.base + "/" + strings.TrimSpace(ref)
+	}
 	name, ok := localName(ref)
 	if !ok {
 		return ""

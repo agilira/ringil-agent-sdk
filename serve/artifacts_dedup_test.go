@@ -58,8 +58,8 @@ func TestArtifactsSameFileRenamedAndDeleted(t *testing.T) {
 	for _, a := range both {
 		var one Artifact
 		s.json("GET", "/v1/artifacts/"+a.ID, http.StatusOK, &one)
-		if one.Title != "Brief Natale" {
-			t.Errorf("%s: %q", a.Scope, one.Title)
+		if one.Named() != "Brief Natale" {
+			t.Errorf("%s: %q", a.Scope, one.Named())
 		}
 	}
 	if code, _ := s.do("DELETE", "/v1/artifacts/"+both[1].ID, ""); code != http.StatusNoContent {

@@ -238,7 +238,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), Uploads: c.uploads(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, Title: c.titler(ctx)})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -822,6 +822,19 @@ func (c *cli) wantsBrowser(ctx *orpheus.Context, terminal bool) bool {
 
 // uploads is where the files sent from the app are kept: attachments in
 // serve's working directory, where the agents' tools reach them.
+// realWorkdir is the folder the chats work in, by its real path (the
+// artifacts' paths are real); "" unknown.
+func (c *cli) realWorkdir() string {
+	work, err := c.cwd()
+	if err != nil {
+		return ""
+	}
+	if real, err := filepath.EvalSymlinks(work); err == nil {
+		return real
+	}
+	return work
+}
+
 func (c *cli) uploads() string {
 	work, err := c.cwd()
 	if err != nil {

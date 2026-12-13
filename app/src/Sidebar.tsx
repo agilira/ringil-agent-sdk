@@ -152,17 +152,29 @@ const adds: Partial<Record<Screen, Key>> = {
 
 // Mode is the app's: the chat, or the creator's.
 export type Mode = "chat" | "creator";
-// useCloseMenus closes any open conversation menu when clicking outside it.
+// useCloseMenus closes any open conversation menu when clicking outside it:
+// in an artifact's page too, whose clicks are its frame's, never the app's
+// (13/12: the title's menu stayed open)
 export function useCloseMenus() {
   useEffect(() => {
-    const close = (e: MouseEvent) =>
+    const closeAll = (but?: Node) =>
       document
         .querySelectorAll<HTMLDetailsElement>(".conversation-menu[open]")
         .forEach((d) => {
-          if (!d.contains(e.target as Node)) d.open = false;
+          if (!but || !d.contains(but)) d.open = false;
         });
+    const close = (e: MouseEvent) => closeAll(e.target as Node);
+    // the window's focus gone into a frame: a click in it
+    const framed = () =>
+      setTimeout(() => {
+        if (document.activeElement instanceof HTMLIFrameElement) closeAll();
+      });
     document.addEventListener("click", close);
-    return () => document.removeEventListener("click", close);
+    window.addEventListener("blur", framed);
+    return () => {
+      document.removeEventListener("click", close);
+      window.removeEventListener("blur", framed);
+    };
   }, []);
 }
 // latest: the chats the sidebar shows besides the pinned

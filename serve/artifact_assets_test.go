@@ -6,11 +6,14 @@
 package serve
 
 import (
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 // A page shows the pictures, videos and fonts beside it, in its own
@@ -95,5 +98,87 @@ func TestPageAssetsQuotesBoundAndFIFO(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("a FIFO held the page")
+	}
+}
+
+// 13/12: a page of three files (its CSS and its script beside it) shows
+// as made: the stylesheet as a <style>, its url() from its own folder, the
+// script as a data: URL keeping defer; an icon's <link>, a stylesheet out
+// of the folder, stay as they were; a "</style" cannot end it early.
+func TestPageStylesAndScripts(t *testing.T) {
+	top := t.TempDir()
+	dir := filepath.Join(top, "site")
+	for name, data := range map[string]string{
+		"css/main.css": `body{background:url("../img/bg.png")}/*</style>*/`,
+		"img/bg.png":   "PNG",
+		"script.js":    "go()",
+		"favicon.svg":  "<svg/>",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	page := `<link rel="icon" href="favicon.svg"><link href='css/main.css' rel=stylesheet>` +
+		`<link rel="stylesheet" href="../out.css"><script src="script.js" defer></script>`
+	got := string(inlineAssets([]byte(page), dir))
+	for _, want := range []string{
+		`<link rel="icon" href="favicon.svg">`,
+		`<style>body{background:url("data:image/png;base64,UE5H")}/*<\/style>*/</style>`,
+		`<link rel="stylesheet" href="../out.css">`,
+		`<script src="data:text/javascript;base64,Z28oKQ==" defer></script>`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %s in %s", want, got)
+		}
+	}
+	if !strings.Contains(pageCSP, "script-src 'unsafe-inline' data:;") {
+		t.Fatal(pageCSP)
+	}
+}
+
+// 13/12: a page shown tells the app its links to files beside it, the
+// page itself left as it was before that.
+func TestPageTellsLinks(t *testing.T) {
+	dir := t.TempDir()
+	page := filepath.Join(dir, "index.html")
+	if err := os.WriteFile(page, []byte(`<a href="about.html">About</a>`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{}
+	a := artifact.Artifact{Kind: artifact.HTML, Path: page}
+	got := string(s.withAssets(a, []byte(`<a href="about.html">About</a>`), url.Values{"view": {""}}))
+	if !strings.HasPrefix(got, `<a href="about.html">About</a><script>`) || !strings.Contains(got, "ringilLink") {
+		t.Fatal(got)
+	}
+	if raw := string(s.withAssets(a, []byte("x"), url.Values{})); raw != "x" {
+		t.Fatalf("the file as it is, not shown: %q", raw)
+	}
+}
+
+// Audit 13/12: a stylesheet's url() is its own folder's, never read again
+// from the page's; an attribute named like href (data-href) is not href.
+func TestPageStyleRefsTheirOwn(t *testing.T) {
+	dir := t.TempDir()
+	for name, data := range map[string]string{
+		"p.png": "ROOT", "sub/b.css": `i{background:url(p.png)}`, "a.css": "a{}",
+	} {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := string(inlineAssets([]byte(`<link rel="stylesheet" href="sub/b.css"><link rel="stylesheet" href="a.css" data-href="sub/b.css">`), dir))
+	if strings.Contains(got, "Uk9PVA") { // ROOT
+		t.Fatalf("the page's picture for the stylesheet's: %s", got)
+	}
+	if !strings.Contains(got, "<style>i{background:url(p.png)}</style><style>a{}</style>") {
+		t.Fatalf("%s", got)
 	}
 }
