@@ -32,12 +32,16 @@ export type Category =
 
 // ArtifactType is a category the artifacts' list shows alone (its menu's
 // filter, 11/12), in the menu's order: as the server's (artifact.Categories)
+// mediaCategory says an artifact is a picture, a video or a sound: in
+// its chat and the gallery, never in the artifacts' list (12/12), as
+// the server's artifact.Category.Media.
+export const mediaCategory = (a: Parameters<typeof categoryOf>[0]) =>
+  ["media", "video", "audio"].includes(categoryOf(a));
+
+// the media are not there: their chats and the gallery have them (12/12)
 export const artifactTypes = [
   "document",
   "web",
-  "media",
-  "video",
-  "audio",
   "data",
   "code",
   "archive",
@@ -149,12 +153,12 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
     case "text":
     case "pdf":
     case "email":
+    case "mermaid": // a diagram is a document: in the artifacts' list
       return "document";
     case "code":
       return "code";
     case "image":
     case "svg":
-    case "mermaid":
       return "media";
     case "video":
       return "video";

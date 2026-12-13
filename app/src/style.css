@@ -1186,6 +1186,11 @@ span.picker {
 .artifact-file {
   color: var(--text);
 }
+/* the title renamed in the bar, in the name's place */
+.artifact-name-field {
+  flex: 1;
+  min-width: 0;
+}
 .artifact-what {
   color: var(--step);
 }
@@ -1210,6 +1215,21 @@ span.picker {
   color: var(--nav-muted);
 }
 .bar-button:hover {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
+/* the bar's ⋯ looks as its icons (12/12) */
+.artifact-bar .artifact-bar-menu summary {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.artifact-bar .artifact-bar-menu summary:hover,
+.artifact-bar .artifact-bar-menu[open] > summary {
   background: var(--nav-selected);
   color: var(--nav-text);
 }
@@ -2698,8 +2718,51 @@ span.picker {
 .image-viewer-go.after {
   right: 12px;
 }
-.artifact-card + .artifact-card {
+/* the card and its ⋯ (12/12: renamed from the chat), the menu at the
+   right, seen under the pointer or the keyboard, as the list's */
+.artifact-card-row {
+  position: relative;
+  width: 75%;
+  margin: 16px 0 0;
+}
+.artifact-card-row + .artifact-card-row {
   margin-top: 8px;
+}
+.artifact-card-row > .artifact-card {
+  width: 100%;
+  margin: 0;
+  padding-right: calc(16px + 32px);
+}
+.artifact-card-row > .artifact-card-menu {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  opacity: 0;
+}
+.artifact-card-row:hover > .artifact-card-menu,
+.artifact-card-row:focus-within > .artifact-card-menu,
+.artifact-card-menu[open] {
+  opacity: 1;
+}
+.artifact-card-menu summary {
+  min-width: 28px;
+  height: 28px;
+}
+/* no pointer to hover with: always there (audit 12/12) */
+@media (hover: none) {
+  .artifact-card-row > .artifact-card-menu {
+    opacity: 1;
+  }
+}
+.artifact-card.renaming:hover {
+  background: var(--bubble);
+}
+.artifact-card.renaming input {
+  flex: 1;
+  min-width: 0;
 }
 .artifact-card-text {
   display: flex;
@@ -4655,7 +4718,7 @@ button.search-result:focus-visible {
   .shell.mac.collapsed .topbar {
     padding-left: 270px; /* after the Mac's three buttons */
   }
-  .artifact-card {
+  .artifact-card-row {
     width: 100%;
   }
   /* under the box: the choices on a line of their own */

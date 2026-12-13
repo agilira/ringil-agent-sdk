@@ -182,7 +182,7 @@ func TestBashShowsOnce(t *testing.T) {
 	c, work := showingCli(t)
 	got := callShell(t, c, work, func() {
 		writeTexts(t, work, map[string]string{"a.md": "x"})
-		if _, ok := c.keepOne(artifact.WithScope(context.Background(), "conv-1"), filepath.Join(work, "a.md")); !ok {
+		if _, ok := c.keepOne(artifact.WithScope(context.Background(), "conv-1"), filepath.Join(work, "a.md"), ""); !ok {
 			t.Fatal("not kept")
 		}
 	})

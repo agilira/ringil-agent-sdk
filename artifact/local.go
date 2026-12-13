@@ -195,32 +195,61 @@ func (l *Local) Rename(ctx context.Context, id, title string) (Artifact, error) 
 	if title == "" {
 		return Artifact{}, errors.New(ErrInput, "a title is needed")
 	}
-	var renamed Artifact
+	return l.change(ctx, id, func(a *Artifact) bool {
+		a.Title = title
+		return true
+	})
+}
+
+// Edited implements Store.
+func (l *Local) Edited(ctx context.Context, id string, size int64, sha256 string) (Artifact, error) {
+	if !validDigest(sha256) || size < 0 {
+		return Artifact{}, errors.New(ErrInput, "an artifact has its file's size and SHA-256")
+	}
+	return l.change(ctx, id, func(a *Artifact) bool {
+		a.Size, a.SHA256, a.Updated = size, sha256, l.now().UTC()
+		return true
+	})
+}
+
+// RenameFrom gives the artifact id names title, only while its title is
+// from: a title given meanwhile (the person's) stays (audit 13/12).
+func (l *Local) RenameFrom(ctx context.Context, id, from, title string) (Artifact, error) {
+	title = cleanTitle(title)
+	if title == "" {
+		return Artifact{}, errors.New(ErrInput, "a title is needed")
+	}
+	return l.change(ctx, id, func(a *Artifact) bool {
+		if a.Title != from {
+			return false
+		}
+		a.Title = title
+		return true
+	})
+}
+
+// change applies fn to the artifact id names, under the lock, and keeps
+// the index when fn changed it.
+func (l *Local) change(ctx context.Context, id string, fn func(*Artifact) bool) (Artifact, error) {
+	var got Artifact
 	err := l.locked(ctx, func(idx *index) (bool, error) {
 		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
 		if at < 0 {
 			return false, errors.New(ErrNotFound, "no such artifact")
 		}
-		idx.Artifacts[at].Title = title
-		renamed = idx.Artifacts[at]
-		return true, nil
+		changed := fn(&idx.Artifacts[at])
+		got = idx.Artifacts[at]
+		return changed, nil
 	})
-	return renamed, err
+	return got, err
 }
 
 // Opened implements Store.
 func (l *Local) Opened(ctx context.Context, id string) (Artifact, error) {
-	var seen Artifact
-	err := l.locked(ctx, func(idx *index) (bool, error) {
-		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
-		if at < 0 {
-			return false, errors.New(ErrNotFound, "no such artifact")
-		}
-		idx.Artifacts[at].Opened = l.now().UTC()
-		seen = idx.Artifacts[at]
-		return true, nil
+	return l.change(ctx, id, func(a *Artifact) bool {
+		a.Opened = l.now().UTC()
+		return true
 	})
-	return seen, err
 }
 
 // RemoveScope implements Store.

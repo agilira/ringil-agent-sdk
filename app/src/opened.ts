@@ -24,11 +24,20 @@ export function dateOf(
   return f.updated;
 }
 
+// pending are the "looked at" not answered yet.
+const pending = new Set<Promise<unknown>>();
+
 // seen says the file at base (/v1/gallery/{id}, /v1/artifacts/{id}) was
 // looked at now; its failure changes nothing on screen.
 export function seen(base: string) {
-  void api(base + "/viewed", "POST").catch(() => {});
+  const p = api(base + "/viewed", "POST").catch(() => {});
+  pending.add(p);
+  void p.finally(() => pending.delete(p));
 }
+
+// seenSaid settles when every "looked at" asked is answered: a list read
+// again after (audit 13/12: one closed at once read the old order).
+export const seenSaid = () => Promise.all([...pending]).then(() => {});
 
 // seenOnPlay says a media played was looked at: the one inside the place
 // marked data-seen (its base). Media events do not bubble: caught on

@@ -6,6 +6,7 @@
 package artifact
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
@@ -136,4 +137,44 @@ func open(a Artifact) (*os.File, int64, error) {
 		return nil, 0, gone
 	}
 	return f, before.Size(), nil
+}
+
+// Refresh brings the artifacts of the file at path along with it, after
+// an edit by the agent (13/12: an artifact is its file, which the agent
+// goes on improving): their size, digest and when they changed, in every
+// scope that keeps it; title, Created and Opened stay. A path no artifact
+// has, or a file gone, changes nothing.
+func Refresh(ctx context.Context, s Store, path string) error {
+	all, err := s.List(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, a := range all {
+		if a.Path != path {
+			continue
+		}
+		size, sum, err := digest(a)
+		if err != nil || size == a.Size && sum == a.SHA256 {
+			continue // a file gone is the list's to say, not an edit's
+		}
+		if _, err := s.Edited(ctx, a.ID, size, sum); err != nil && !errors.HasCode(err, ErrNotFound) {
+			return err
+		}
+	}
+	return nil
+}
+
+// digest is the size and SHA-256 of a's file, read where it was added.
+func digest(a Artifact) (int64, string, error) {
+	f, _, err := open(a)
+	if err != nil {
+		return 0, "", err
+	}
+	defer closeFile(f)
+	h := sha256.New()
+	n, err := io.Copy(h, f)
+	if err != nil {
+		return 0, "", errors.Wrap(err, ErrIO, "cannot read the file")
+	}
+	return n, hex.EncodeToString(h.Sum(nil)), nil
 }

@@ -138,7 +138,7 @@ func TestShortTitle(t *testing.T) {
 		"Titles of books":            "Titles of books",
 		" \"\" ":                     "",
 	} {
-		if got := shortTitle(in); got != want {
+		if got := ShortTitle(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}
 	}

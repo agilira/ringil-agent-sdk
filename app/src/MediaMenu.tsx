@@ -37,7 +37,8 @@ const menus: Record<string, Key> = {
 export function mediaActions(kind: string, open: boolean): MediaAction[] {
   if (!Object.hasOwn(menus, kind)) return [];
   const here: MediaAction[] = open ? ["open", "folder"] : ["download"];
-  return ["reference", "edit", "save", ...here];
+  // its words first, what is done most with one (12/12)
+  return ["edit", "reference", "save", ...here];
 }
 
 // fileItems are what a media's ⋯ does with its file, the chat's and the

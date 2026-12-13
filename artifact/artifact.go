@@ -103,6 +103,9 @@ type Store interface {
 	// Rename gives one artifact a new title (its file keeps its name),
 	// and returns it renamed.
 	Rename(ctx context.Context, id, title string) (Artifact, error)
+	// Edited says the file of the artifact id names was edited: now of
+	// size bytes, sha256 its digest; the rest of it stays.
+	Edited(ctx context.Context, id string, size int64, sha256 string) (Artifact, error)
 	// Opened says a person looked at the artifact id names now, and
 	// returns it: its Opened, nothing else changed.
 	Opened(ctx context.Context, id string) (Artifact, error)

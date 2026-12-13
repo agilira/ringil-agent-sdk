@@ -78,6 +78,7 @@ func (c *cli) serveOn(ctx *orpheus.Context, parent context.Context, l net.Listen
 	c.server, c.serveCtx = srv, ctx
 	c.serving.Store(&serving{srv: srv, ctx: ctx})
 	c.serveProfiles(c.conf()) // a revision applied while serve was being made
+	c.nameUntitled()          // the artifacts of before, named once
 	defer srv.Close()
 	if c.conf().Serve.A2A {
 		if err := c.exposeA2A(srv, a2aProfile(ctx), l.Addr().String()); err != nil {
@@ -396,7 +397,7 @@ func (c *cli) forRun() *cli {
 		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
-		traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki,
+		traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki, noTitles: c.noTitles,
 		keepLock: c.keepLock, learned: &learnedRules{}, actedIn: c.actedIn, labels: c.labels, spend: c.ledger(), budget: newRunBudget()} // a run's own answers: an "always" lasts in ringil.yaml, revoked by editing it
 }
 

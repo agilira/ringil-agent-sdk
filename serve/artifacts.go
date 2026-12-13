@@ -112,7 +112,8 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 	return out, nil
 }
 
-// allArtifacts is every artifact, of one category (?type=) or all, in
+// allArtifacts is every document an agent made (never a media: its
+// chat shows it, the gallery keeps it), of one category (?type=) or all, in
 // the order asked (?sort=: changed, the default, created, name), a page
 // at a time (?offset=, ?limit=, as the conversations): the count of them
 // in X-Total-Count.
@@ -126,8 +127,8 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 	var only artifact.Category
 	if v := q.Get("type"); v != "" {
 		c, ok := artifact.ParseCategory(v)
-		if !ok {
-			failure(w, http.StatusBadRequest, fail(ErrInput, "type is one of document, web, media, video, audio, data, code, archive, other"))
+		if !ok || c.Media() {
+			failure(w, http.StatusBadRequest, fail(ErrInput, "type is one of document, web, data, code, archive, other"))
 			return
 		}
 		only = c
@@ -142,13 +143,47 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
-	if only != "" {
-		list.Artifacts = slices.DeleteFunc(list.Artifacts, func(a Artifact) bool { return a.Category != string(only) })
-	}
+	list.Artifacts = onePerFile(slices.DeleteFunc(list.Artifacts, func(a Artifact) bool {
+		c := artifact.Category(a.Category)
+		return c.Media() || (only != "" && c != only)
+	}))
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
 	list.Artifacts = Page(list.Artifacts, offset, limit)
 	respond(w, http.StatusOK, list)
+}
+
+// onePerFile is list with one row per file (12/12, Antonio: the same
+// thing never twice in a list): of those anchored by more than one chat,
+// the one written last (the file as it is now), opened when any was and
+// made when the first was. The order is list's.
+func onePerFile(list []Artifact) []Artifact {
+	row := map[string]Artifact{}
+	for _, a := range list {
+		was, ok := row[a.Path]
+		if !ok {
+			row[a.Path] = a
+			continue
+		}
+		latest, other := was, a
+		if a.Updated.After(was.Updated) {
+			latest, other = a, was
+		}
+		if other.Opened.After(latest.Opened) {
+			latest.Opened = other.Opened
+		}
+		if other.Created.Before(latest.Created) {
+			latest.Created = other.Created
+		}
+		row[a.Path] = latest
+	}
+	out := list[:0]
+	for _, a := range list {
+		if r := row[a.Path]; r.ID == a.ID {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // artifactOrder reads ?sort= of the artifacts: "" is "changed".
@@ -445,7 +480,23 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	// the file is one, the other chats' rows of it go with it
+	s.sameFile(r.Context(), a, func(x artifact.Artifact) { _ = s.cfg.Artifacts.Remove(r.Context(), x.ID) })
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// sameFile calls fn with each other artifact anchoring a's file (other
+// chats'): a rename or a delete is the file's, never one row's (12/12).
+func (s *Server) sameFile(ctx context.Context, a artifact.Artifact, fn func(artifact.Artifact)) {
+	arts, err := s.cfg.Artifacts.List(context.WithoutCancel(ctx), "")
+	if err != nil {
+		return
+	}
+	for _, x := range arts {
+		if x.Path == a.Path && x.ID != a.ID {
+			fn(x)
+		}
+	}
 }
 
 // deleteCode is the code of a file's delete that failed: no trash (the
@@ -478,6 +529,11 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	s.sameFile(r.Context(), renamed, func(x artifact.Artifact) {
+		if x.Title != renamed.Title {
+			_, _ = s.cfg.Artifacts.Rename(context.WithoutCancel(r.Context()), x.ID, renamed.Title)
+		}
+	})
 	if renamed.Title != a.Title && gallery.Kept(renamed.Kind) {
 		s.renameAlike(r.Context(), renamed.SHA256, renamed.Title)
 	}

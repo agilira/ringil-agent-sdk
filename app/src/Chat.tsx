@@ -1,5 +1,7 @@
 import type { Media } from "./MediaMenus";
 import { createOf } from "./create";
+import { mediaCategory } from "./category";
+import { renamedWith } from "./artifactActions";
 import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
 import {
@@ -92,7 +94,7 @@ import {
   MadeMedia,
   played,
   inTurn,
-  mediaFile,
+  artifactFile,
 } from "./Artifacts";
 import {
   PlusMenu,
@@ -406,15 +408,13 @@ export function Chat({
     setArts((x) => ({
       ...x,
       artifacts: x.artifacts.map((y) =>
-        y.id === a.id || (a.sha256 && y.sha256 === a.sha256)
-          ? { ...y, title: a.title }
-          : y,
+        renamedWith(a, y) ? { ...y, title: a.title } : y,
       ),
     }));
   }
   function reference(a: Artifact) {
     setViewing("");
-    mediaFile(a)
+    artifactFile(a)
       .then((f) => {
         addFiles([{ kind: "file", file: f }]);
         input.current?.focus();
@@ -1478,6 +1478,8 @@ export function Chat({
                           key={a.id}
                           a={a}
                           onOpen={() => setShown(a.id)}
+                          onChanged={changed}
+                          onReference={reference}
                         />
                       ))}
                   </section>
@@ -1792,8 +1794,12 @@ export function Chat({
             <ArtifactPanel
               a={a}
               open={arts.open}
-              count={arts.artifacts.length}
+              // the documents, as the artifacts' page it opens lists
+              // them: a media is in its turn (12/12)
+              count={arts.artifacts.filter((x) => !mediaCategory(x)).length}
               onArtifacts={onArtifacts}
+              onChanged={changed}
+              onReference={reference}
               onClose={() => {
                 setShown("");
                 input.current?.focus(); // back to the message being written

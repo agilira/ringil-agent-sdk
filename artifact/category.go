@@ -41,7 +41,7 @@ var (
 		"html":     CatWeb,
 		"markdown": CatDocument, "text": CatDocument, "pdf": CatDocument, "email": CatDocument,
 		"code":  CatCode,
-		"image": CatMedia, "svg": CatMedia, "mermaid": CatMedia,
+		"image": CatMedia, "svg": CatMedia, "mermaid": CatDocument,
 		"video": CatVideo,
 		"audio": CatAudio,
 	}
@@ -80,6 +80,13 @@ func CategoryOf(kind, path string) Category {
 		return c
 	}
 	return CatOther
+}
+
+// Media says whether c is a picture's, a video's or a sound's: shown
+// in its chat and kept in the gallery, never in the artifacts' list of
+// documents (11/12).
+func (c Category) Media() bool {
+	return c == CatMedia || c == CatVideo || c == CatAudio
 }
 
 // ParseCategory reads a category from its word.

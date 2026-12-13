@@ -117,7 +117,7 @@ func (s *Server) writeTitle(ls agent.LabelStore, ask TitleAsk) {
 	ctx, cancel := context.WithTimeout(s.ctx, titleTime)
 	defer cancel()
 	written, err := s.cfg.Title(ctx, ask)
-	title := shortTitle(written)
+	title := ShortTitle(written)
 	if err != nil || title == "" {
 		return
 	}
@@ -136,9 +136,9 @@ func (s *Server) writeTitle(ls agent.LabelStore, ask TitleAsk) {
 	})
 }
 
-// shortTitle is a written title as kept: its first line, without the
+// ShortTitle is a written title as kept: its first line, without the
 // quotes, marks and final stop models put around it; "" for none.
-func shortTitle(s string) string {
+func ShortTitle(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	s = trimMarks(s)
 	if rest, ok := strings.CutPrefix(s, "Title:"); ok { // "**Title:** X"

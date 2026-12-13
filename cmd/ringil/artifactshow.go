@@ -28,6 +28,8 @@ func (c *cli) showMade(tools []agent.Tool, dir string) []agent.Tool {
 		switch t.Spec().Name {
 		case "write_file":
 			t = showing{Tool: t, c: c}
+		case "edit_file":
+			t = following{Tool: t, c: c}
 		case "bash":
 			t = bashShowing{Tool: t, c: c, dir: dir, big: new(atomic.Bool)}
 		}
@@ -41,7 +43,15 @@ type showing struct {
 	c *cli
 }
 
+// Spec is write_file's, with the title of what it makes (12/12).
+func (s showing) Spec() agent.ToolSpec {
+	spec := s.Tool.Spec()
+	spec.InputSchema = withTitle(spec.InputSchema)
+	return spec
+}
+
 func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	input, title := withoutTitle(input) // the file tool's own input
 	var in struct {
 		Path string `json:"path"`
 	}
@@ -52,13 +62,57 @@ func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	path := s.c.absPath(in.Path)
 	_, before := os.Lstat(path)
 	out, err := s.Tool.Call(ctx, input)
-	if err != nil || before == nil || path == "" {
-		return out, err // a file there already was shown when made
+	if err != nil || path == "" {
+		return out, err
 	}
-	if a, ok := s.c.keepOne(ctx, path); ok {
+	if before == nil {
+		s.c.followFile(ctx, path) // a file there already was shown when made: its artifact follows
+		return out, nil
+	}
+	if a, ok := s.c.keepOne(ctx, path, title); ok {
 		out.Content += " Shown to the user (" + a.Path + ")."
 	}
 	return out, nil
+}
+
+// following wraps edit_file: the artifact of the file edited follows it
+// (13/12: the agent's own edit read as "the file changed after the agent
+// added it").
+type following struct {
+	agent.Tool
+	c *cli
+}
+
+func (f following) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	out, err := f.Tool.Call(ctx, input)
+	if err != nil {
+		return out, err
+	}
+	var in struct {
+		Path string `json:"path"`
+	}
+	if json.Unmarshal(input, &in) == nil {
+		f.c.followFile(ctx, f.c.absPath(in.Path))
+	}
+	return out, nil
+}
+
+// followFile brings the artifacts of the file at path along with it,
+// after the agent's edit; one never kept changes nothing.
+func (c *cli) followFile(ctx context.Context, path string) {
+	if path == "" {
+		return
+	}
+	store, err := c.artifacts()
+	if err != nil {
+		return
+	}
+	if real, err := filepath.EvalSymlinks(path); err == nil {
+		path = real
+	}
+	if err := artifact.Refresh(context.WithoutCancel(ctx), store, path); err != nil && c.log != nil {
+		c.log.Warn("artifact not brought along", "error", err.Error())
+	}
 }
 
 // absPath is path as the file tools take it: from the work folder when
@@ -92,8 +146,9 @@ func showsIn(scope, worker string, isWorker bool, adds map[string]bool) bool {
 }
 
 // keepOne keeps path as one of the user's artifacts, with the app's
-// conversation the run is for, by the agent or the worker on ctx.
-func (c *cli) keepOne(ctx context.Context, path string) (artifact.Artifact, bool) {
+// conversation the run is for, by the agent or the worker on ctx, under
+// title; "" the service model names it after.
+func (c *cli) keepOne(ctx context.Context, path, title string) (artifact.Artifact, bool) {
 	if !c.mayShow(ctx) {
 		return artifact.Artifact{}, false
 	}
@@ -105,13 +160,14 @@ func (c *cli) keepOne(ctx context.Context, path string) (artifact.Artifact, bool
 	if _, ok := delegate.Current(ctx); ok {
 		by = "worker"
 	}
-	a, err := artifact.Keep(ctx, store, artifact.Access{By: by, Files: c.madeFile}, path, "") // the conversation's, from ctx
+	a, err := artifact.Keep(ctx, store, artifact.Access{By: by, Files: c.madeFile}, path, title) // the conversation's, from ctx
 	if err != nil {
 		if c.log != nil {
 			c.log.Warn("file not kept as an artifact", "error", err.Error())
 		}
 		return artifact.Artifact{}, false
 	}
+	c.nameLater(a)
 	return a, true
 }
 
@@ -119,7 +175,8 @@ func (c *cli) keepOne(ctx context.Context, path string) (artifact.Artifact, bool
 // each in a box that opens it (11/12: the replies linked them as on a
 // web page, "Apri la newsletter", in an app where the box is already
 // there).
-const shownLine = "The files you make are shown to the person under your reply, each in a box that opens it: name a file when it helps, never link it (no markdown link, no path to click, no \"open\" or \"download\" line)."
+const shownLine = "The files you make are shown to the person under your reply, each in a box that opens it: name a file when it helps, never link it (no markdown link, no path to click, no \"open\" or \"download\" line). " +
+	"Give each file you make for them a title as you write it (write_file's title): what it is, in their language, never the file's name."
 
 // shownSystem adds shownLine to an app run's system.
 func (c *cli) shownSystem(system string) string {

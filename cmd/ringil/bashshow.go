@@ -108,7 +108,7 @@ func (c *cli) showNew(ctx context.Context, paths []string) string {
 		if real, err := filepath.EvalSymlinks(path); kept[path] || err == nil && kept[real] {
 			continue // a background command's, or a worker's, shown already
 		}
-		if a, ok := c.keepOne(ctx, path); ok {
+		if a, ok := c.keepOne(ctx, path, ""); ok {
 			b.WriteString("\nShown to the user (")
 			b.WriteString(a.Path)
 			b.WriteString(").")

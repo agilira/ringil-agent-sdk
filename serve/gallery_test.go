@@ -117,16 +117,14 @@ func TestGallerySave(t *testing.T) {
 	s.keptAs(a.ID, it.ID)
 }
 
-// keptAs: the artifact id, listed and alone, says the gallery's item it
-// is kept as ("" none).
+// keptAs: the artifact id says the gallery's item it is kept as (""
+// none); the artifacts' list has no media (12/12), its chat's has.
 func (s *galleryServer) keptAs(id, item string) {
 	s.t.Helper()
-	var arts Artifacts
-	s.json("GET", "/v1/artifacts", http.StatusOK, &arts)
 	var one Artifact
 	s.json("GET", "/v1/artifacts/"+id, http.StatusOK, &one)
-	if arts.Artifacts[0].Gallery != item || one.Gallery != item {
-		s.t.Fatalf("kept as %q and %q, want %q", arts.Artifacts[0].Gallery, one.Gallery, item)
+	if one.Gallery != item {
+		s.t.Fatalf("kept as %q, want %q", one.Gallery, item)
 	}
 }
 

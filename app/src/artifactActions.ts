@@ -1,0 +1,49 @@
+// artifactActions.ts: what an artifact's menus offer, and how a rename
+// finds the rows it changes (12/12)
+import { mediaCategory } from "./category";
+import type { Artifact } from "./types";
+
+// ArtifactAction is a choice of an artifact's ⋯.
+export type ArtifactAction =
+  "rename" | "reference" | "open" | "folder" | "download";
+
+// artifactActions are an artifact's ⋯, in its order: its name first (what
+// is done most from a list), then the chats it starts, then its file:
+// opened by this computer's program, or brought down from a server. A
+// file gone has only its name.
+export function artifactActions(o: {
+  rename: boolean;
+  reference: boolean;
+  open: boolean;
+  missing: boolean;
+}): ArtifactAction[] {
+  const out: ArtifactAction[] = [];
+  if (o.rename) out.push("rename");
+  if (o.missing) return out;
+  if (o.reference) out.push("reference");
+  out.push(
+    ...(o.open ? (["open", "folder"] as const) : (["download"] as const)),
+  );
+  return out;
+}
+
+// renamedWith says y is renamed with a, as the server renames them: the
+// same artifact, the same file in another chat, or a media of the same
+// content (a document only by its file: two of the same bytes are two).
+export function renamedWith(a: Artifact, y: Artifact): boolean {
+  if (y.id === a.id || y.path === a.path) return true;
+  return (
+    mediaCategory(a) && mediaCategory(y) && !!a.sha256 && y.sha256 === a.sha256
+  );
+}
+
+// focusBack says whether the focus goes back to where a rename started
+// once it is done: unless the person went on elsewhere (a click in the
+// composer saved it), so nothing they type is taken.
+export function focusBack(
+  at: Element | null,
+  here: Element | null,
+  body: Element | null,
+): boolean {
+  return !at || at === body || !!here?.contains(at);
+}

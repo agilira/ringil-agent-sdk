@@ -539,7 +539,9 @@ func (s *artifactServer) listedArtifacts(query string) string {
 }
 
 // The list is sorted, filtered by category and paged by the server: the
-// order and the filter hold over every artifact, not a page.
+// order and the filter hold over every artifact, not a page. It holds
+// documents only: the media are the chats' and the gallery's (11/12,
+// still listed 12/12); a diagram is a document.
 func TestArtifactsSortedFilteredPaged(t *testing.T) {
 	s := artifactAPI(t, false)
 	add := func(name, kind, title string) {
@@ -552,22 +554,24 @@ func TestArtifactsSortedFilteredPaged(t *testing.T) {
 	add("a.html", artifact.HTML, "Zeta")
 	add("b.png", "image", "alfa")
 	add("c.md", "markdown", "Èlite")
+	add("d.mp4", "video", "spot")
+	add("e.mp3", "audio", "voce")
+	add("f.mmd", artifact.Mermaid, "flusso")
 	add("a.html", artifact.HTML, "Zeta") // changed again: the latest
 	for query, want := range map[string]string{
-		"":                           "3 Zeta:web,Èlite:document,alfa:media",
-		"sort=created":               "3 Èlite:document,alfa:media,Zeta:web",
-		"sort=name":                  "3 alfa:media,Èlite:document,Zeta:web",
-		"sort=name&limit=2":          "3 alfa:media,Èlite:document",
+		"":                           "3 Zeta:web,flusso:document,Èlite:document",
+		"sort=created":               "3 flusso:document,Èlite:document,Zeta:web",
+		"sort=name":                  "3 Èlite:document,flusso:document,Zeta:web",
+		"sort=name&limit=2":          "3 Èlite:document,flusso:document",
 		"sort=name&offset=2&limit=2": "3 Zeta:web",
-		"type=media":                 "1 alfa:media",
-		"type=video":                 "0 ",
+		"type=document&sort=name":    "2 Èlite:document,flusso:document",
 		"type=web&sort=name":         "1 Zeta:web",
 	} {
 		if got := s.listedArtifacts(query); got != want {
 			t.Errorf("%q: %s, want %s", query, got, want)
 		}
 	}
-	for _, bad := range []string{"sort=type", "type=image", "type=folder", "limit=0", "offset=-1"} {
+	for _, bad := range []string{"sort=type", "type=image", "type=media", "type=video", "type=audio", "type=folder", "limit=0", "offset=-1"} {
 		if code, _ := s.do("GET", "/v1/artifacts?"+bad, ""); code != http.StatusBadRequest {
 			t.Errorf("%s: %d", bad, code)
 		}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import { categoryOf, extension } from "../src/category";
+import { categoryOf, extension, mediaCategory } from "../src/category";
 
 describe("categoryOf", () => {
   it.each([
@@ -16,7 +16,7 @@ describe("categoryOf", () => {
     ["file", "/w/sheet.xlsx", "data"],
     ["image", "/w/photo.PNG", "media"],
     ["svg", "/w/logo.svg", "media"],
-    ["mermaid", "/w/flow.mmd", "media"],
+    ["mermaid", "/w/flow.mmd", "document"],
     ["file", "/w/song.mp3", "audio"],
     ["file", "/w/pack.zip", "archive"],
     ["file", "/w/clip.mov", "video"],
@@ -50,4 +50,15 @@ describe("categoryOf, as the server's", () => {
       expect(categoryOf({ kind, path })).toBe(want);
     },
   );
+});
+
+// 12/12: the artifacts' list holds documents; a media is its chat's.
+describe("mediaCategory", () => {
+  it("is a picture, a video or a sound, never a document or a diagram", () => {
+    expect(mediaCategory({ kind: "image", path: "/w/a.png" })).toBe(true);
+    expect(mediaCategory({ kind: "file", path: "/w/a.mov" })).toBe(true);
+    expect(mediaCategory({ kind: "audio", path: "/w/a.mp3" })).toBe(true);
+    expect(mediaCategory({ kind: "mermaid", path: "/w/a.mmd" })).toBe(false);
+    expect(mediaCategory({ kind: "html", path: "/w/a.html" })).toBe(false);
+  });
 });

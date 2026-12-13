@@ -45,7 +45,7 @@ type listIn struct {
 
 type addIn struct {
 	Path  string `json:"path" desc:"The file you made, as you name files"`
-	Title string `json:"title,omitempty" desc:"What the user sees; default the file's name"`
+	Title string `json:"title,omitempty" desc:"Its title as the user will find it: 2 to 6 words in their language saying what it is (\"Landing page Natale Dolce Forno\"), never the file's name"`
 }
 
 // ToolNames are the names of every tool Tools may return: a host that

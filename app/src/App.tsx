@@ -625,6 +625,7 @@ export function App() {
         onPath={onPath}
         // its project comes with the chat's line, once read
         onChat={(id) => openChat(id)}
+        onReference={(f) => openChat("", "", [f])}
         onSearch={() => search("click", "artifacts")}
         onList={(list) =>
           setArtifactTitles(

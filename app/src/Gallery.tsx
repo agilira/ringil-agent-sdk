@@ -41,7 +41,7 @@ import {
 import { MediaEdit } from "./MediaEdit";
 import type { GalleryItem, GalleryList, Project } from "./types";
 import { MediaProjects } from "./MediaProjects";
-import { dateOf, seen } from "./opened";
+import { dateOf, seen, seenSaid } from "./opened";
 import type { PathSetter } from "./state";
 
 // galleryTypes are the gallery's filter, in its menu's order.
@@ -246,6 +246,17 @@ export function GalleryPage({
   const shown = listed ? (rows ?? noItems) : list.items;
   // the one the address names: among those loaded, else read alone
   const id = path.length === 1 ? path[0] : "";
+  // the whole screen closed: in "last opened" the ones just looked at
+  // come first, read again (12/12, Antonio: the order stayed old)
+  const wasShown = useRef("");
+  useEffect(() => {
+    // the list's rows, else the grid: one read, after the "looked at"
+    if (wasShown.current && !id && order === "opened")
+      void seenSaid().then(() =>
+        listed ? setRowsAgain((n) => n + 1) : load(0),
+      );
+    wasShown.current = id;
+  }, [id]);
   const [alone, setAlone] = useState<GalleryItem | null>(null);
   useEffect(() => {
     if (path.length > 1) return onPath([], { replace: true });
@@ -328,6 +339,12 @@ export function GalleryPage({
         label={t(((it.kind === "svg" ? "image" : it.kind) + "Menu") as Key)}
         className="media-menu"
         items={[
+          // its words first, what is done most with one (12/12)
+          {
+            icon: <PenLineIcon size={16} />,
+            label: t("edit"),
+            onClick: () => setEditing(it),
+          },
           {
             icon: <ImagePlusIcon size={16} />,
             label: t("useAsReference"),
@@ -342,11 +359,6 @@ export function GalleryPage({
                   ),
                 )
                 .catch((e) => setError(message(e))),
-          },
-          {
-            icon: <PenLineIcon size={16} />,
-            label: t("edit"),
-            onClick: () => setEditing(it),
           },
           {
             icon: <FolderPlusIcon size={16} />,
