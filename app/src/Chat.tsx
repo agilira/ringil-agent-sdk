@@ -191,12 +191,16 @@ export function Chat({
   media,
   title,
   initialFiles,
+  initialText,
   onSeeded,
 }: {
   conversation: string;
   // initialFiles: what a new chat starts with, to be sent (a gallery's
   // media used as a reference); onSeeded: taken
   initialFiles?: File[];
+  // initialText: the message sent with them at once (an artifact's
+  // notes, 13/12)
+  initialText?: string;
   onSeeded?: () => void;
   project?: string;
   // projects: App's list, for a new chat's project to show itself
@@ -278,12 +282,23 @@ export function Chat({
   // is let go (audit 12/12: a chat mounted again, back and forward, took
   // them again; twice in a strict render)
   const seeded = useRef(false);
+  // sendSeeded: the seed's message goes as soon as its files are in
+  const sendSeeded = useRef(false);
   useEffect(() => {
     if (seeded.current || !initialFiles?.length) return;
     seeded.current = true;
     addFiles(initialFiles.map((file) => ({ kind: "file", file })));
+    if (initialText?.trim()) {
+      setDraft(initialText);
+      sendSeeded.current = true;
+    }
     onSeeded?.();
   }, []);
+  useEffect(() => {
+    if (!sendSeeded.current || !files.length || !draft.trim()) return;
+    sendSeeded.current = false;
+    void send();
+  }, [files, draft]);
   // a link being typed (the + menu's Link), "" none open
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
   // arts are the conversation's artifacts; shown is the one open beside

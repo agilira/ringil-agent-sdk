@@ -30,7 +30,10 @@ type Artifact struct {
 	// ConversationTitle is the title of the conversation it was made in
 	// (its Scope), "" without one.
 	ConversationTitle string `json:"conversation_title,omitzero"`
-	State             string `json:"state"`
+	// Project is the project of that conversation, "" none: a chat
+	// started from it opens there (13/12).
+	Project string `json:"project,omitzero"`
+	State   string `json:"state"`
 	// Version is the file as it is now (artifact.VersionOf): a view reads
 	// the file again when it changes.
 	Version string `json:"version,omitzero"`
@@ -45,13 +48,14 @@ type Artifact struct {
 	artifact.Shape
 }
 
-// listedArtifact is a as the app lists it; kept is the gallery's item of
-// each content (keptInGallery).
-func (s *Server) listedArtifact(a artifact.Artifact, conversationTitle string, kept map[string]string) Artifact {
+// listedArtifact is a as the app lists it, made in conv; kept is the
+// gallery's item of each content (keptInGallery).
+func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string) Artifact {
 	version := artifact.VersionOf(a)
 	return Artifact{
 		Artifact:          a,
-		ConversationTitle: conversationTitle,
+		ConversationTitle: conv.Title,
+		Project:           conv.Project,
 		State:             artifact.StateOf(a),
 		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
@@ -99,15 +103,15 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 	if err != nil {
 		return out, err
 	}
-	titles := map[string]string{}
-	if convs, err := s.Conversations(ctx); err == nil {
-		for _, c := range convs {
-			titles[c.ID] = c.Title
+	convs := map[string]ConversationInfo{}
+	if all, err := s.Conversations(ctx); err == nil {
+		for _, c := range all {
+			convs[c.ID] = c
 		}
 	}
 	kept := s.keptInGallery(ctx)
 	for _, a := range list {
-		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, titles[a.Scope], kept))
+		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, convs[a.Scope], kept))
 	}
 	return out, nil
 }
@@ -234,16 +238,13 @@ func (s *Server) oneArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	title := ""
+	var conv ConversationInfo
 	if convs, err := s.Conversations(r.Context()); err == nil {
-		for _, c := range convs {
-			if c.ID == a.Scope {
-				title = c.Title
-				break
-			}
+		if at := slices.IndexFunc(convs, func(c ConversationInfo) bool { return c.ID == a.Scope }); at >= 0 {
+			conv = convs[at]
 		}
 	}
-	respond(w, http.StatusOK, s.listedArtifact(a, title, s.keptInGallery(r.Context())))
+	respond(w, http.StatusOK, s.listedArtifact(a, conv, s.keptInGallery(r.Context())))
 }
 
 func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {
@@ -456,6 +457,60 @@ func (s *Server) viewedArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// artifactNotes are the person's notes on an artifact's file (13/12).
+func (s *Server) artifactNotes(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	n, err := s.cfg.Artifacts.Notes(r.Context(), a.ID)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	respond(w, http.StatusOK, n)
+}
+
+// sentArtifactNotes archives a note sent to an agent: said once the chat
+// it went to is started (audit 13/12).
+func (s *Server) sentArtifactNotes(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		Text string `json:"text"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	n, err := s.cfg.Artifacts.NotesSent(r.Context(), a.ID, in.Text)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	respond(w, http.StatusOK, n)
+}
+
+// forgetSentNote deletes a note of the archive, named by when it was sent.
+func (s *Server) forgetSentNote(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	at, err := time.Parse(time.RFC3339Nano, r.URL.Query().Get("at"))
+	if err != nil {
+		failure(w, http.StatusBadRequest, fail(ErrInput, "at is when the note was sent, as the notes give it"))
+		return
+	}
+	n, err := s.cfg.Artifacts.ForgetSent(r.Context(), a.ID, at)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	respond(w, http.StatusOK, n)
 }
 
 // forgetArtifact removes an artifact from the list, and its file with

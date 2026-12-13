@@ -80,6 +80,8 @@ export interface Artifact {
   height?: number;
   duration?: number;
   conversation_title?: string;
+  // project: that conversation's project, a chat started from it opens there
+  project?: string;
   // gallery: the gallery's item of the same content, when kept there
   gallery?: string;
   state?: "present" | "changed" | "missing";

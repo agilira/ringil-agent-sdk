@@ -594,3 +594,21 @@ func TestArtifactByID(t *testing.T) {
 		t.Errorf("another: %d", code)
 	}
 }
+
+// One made in a project's chat says its project: a chat started from it
+// opens there, with the project's wiki (13/12).
+func TestArtifactSaysItsProject(t *testing.T) {
+	s := artifactAPI(t, false)
+	body, _ := json.Marshal(map[string]string{"profile": "default", "conversation": "chat1", "project": "natale", "input": "make a page"})
+	run := s.start(string(body))
+	s.until(run.ID, func(x Snapshot) bool { return x.State != Running && x.State != Waiting })
+	all := s.list("/v1/artifacts")
+	if len(all.Artifacts) != 1 || all.Artifacts[0].Project != "natale" {
+		t.Fatalf("%+v", all)
+	}
+	var one Artifact
+	s.json("GET", "/v1/artifacts/"+all.Artifacts[0].ID, http.StatusOK, &one)
+	if one.Project != "natale" {
+		t.Fatalf("one: %+v", one)
+	}
+}

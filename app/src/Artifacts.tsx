@@ -17,6 +17,7 @@ import {
   FolderOpenIcon,
   ExternalLinkIcon,
   MessageIcon,
+  MessagesIcon,
   MessagePlusIcon,
   CopyIcon,
   CheckIcon,
@@ -37,6 +38,7 @@ import { MediaViewer } from "./MediaViewer";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioRow } from "./AudioCover";
 import { Ago } from "./Turns";
+import { ArtifactNotes } from "./ArtifactNotes";
 import {
   KindTile,
   artifactTypes,
@@ -139,7 +141,7 @@ export function ArtifactCard({
       )}
       {!renaming && (
         <CardMenu
-          label={`${t("artifactMenu")}: ${a.title}`}
+          label={t("menu")}
           className="artifact-card-menu"
           items={[
             {
@@ -501,27 +503,23 @@ export function ArtifactPanel({
         onForget={onForget}
         onChanged={onChanged}
         onReference={onReference}
+        lead={
+          <BarButton
+            label={`${t("artifacts")}: ${count}`}
+            onClick={onArtifacts}
+          >
+            <LayersIcon size={16} />
+            {count > 0 && (
+              <span className="bar-count" aria-hidden="true">
+                {count}
+              </span>
+            )}
+          </BarButton>
+        }
         extra={
-          <>
-            <BarButton
-              label={`${t("artifacts")}: ${count}`}
-              onClick={onArtifacts}
-            >
-              <LayersIcon size={16} />
-              {count > 0 && (
-                <span className="bar-count" aria-hidden="true">
-                  {count}
-                </span>
-              )}
-            </BarButton>
-            <BarButton
-              label={t("close")}
-              onClick={onClose}
-              className="bar-close"
-            >
-              <XIcon size={16} />
-            </BarButton>
-          </>
+          <BarButton label={t("close")} onClick={onClose} className="bar-close">
+            <XIcon size={16} />
+          </BarButton>
         }
       />
     </aside>
@@ -568,9 +566,10 @@ export function ArtifactsPage({
   path: string[];
   onPath: PathSetter;
   onChat: (conversation: string) => void;
-  // onReference starts a new chat with the file attached, as the
+  // onReference starts a new chat with the file attached (in a project,
+  // with a message sent at once: the notes, 13/12), as the
   // gallery's
-  onReference: (file: File) => void;
+  onReference: (file: File, also?: { project?: string; text?: string }) => void;
   // onSearch opens the app's search on the artifacts
   onSearch: () => void;
   onList: (items: Artifact[]) => void;
@@ -598,8 +597,26 @@ export function ArtifactsPage({
   // startFrom: a new chat with the file attached
   const startFrom = (a: Artifact) =>
     void artifactFile(a)
-      .then(onReference)
+      .then((f) => onReference(f))
       .catch((e) => setError(message(e)));
+  // the notepad beside the one open, kept open or closed (13/12)
+  const [notes, setNotes] = useKept(
+    "ringil.artifactNotes",
+    ["open", "closed"] as const,
+    "closed",
+  );
+  // sendNotes starts a chat from it with the note, in its project: the
+  // note archived once the file is read, before the chat opens (audit
+  // 13/12: a failure left it marked sent)
+  const sendNotes = async (
+    a: Artifact,
+    text: string,
+    sent: () => Promise<void>,
+  ) => {
+    const file = await artifactFile(a);
+    await sent();
+    onReference(file, { project: a.project, text });
+  };
   const [renaming, setRenaming] = useState("");
   const [confirmDialog, ask, , erase] = useConfirm();
   // trash deletes an artifact and its file, asked first: on one's own
@@ -734,22 +751,26 @@ export function ArtifactsPage({
             }}
             onReference={startFrom}
             onForget={() => onPath([], { replace: true })} // the list shown is read again
-            extra={
-              <>
-                <BarButton
-                  label={t("openChat")}
-                  onClick={() => onChat(shown.scope)}
-                >
-                  <MessageIcon size={16} />
-                </BarButton>
-                {/* the way back, as the panel's: the breadcrumb alone was
-                    not seen (02/12) */}
-                <BarButton label={t("close")} onClick={() => onPath([])}>
-                  <XIcon size={16} />
-                </BarButton>
-              </>
+            // the way back is the app's ←, its chat in the ⋯ (13/12)
+            onChat={() => onChat(shown.scope)}
+            copyInMenu
+            lead={
+              <BarButton
+                label={t("askRingil")}
+                onClick={() => setNotes(notes === "open" ? "closed" : "open")}
+              >
+                <MessagesIcon size={16} />
+              </BarButton>
             }
           />
+          {notes === "open" && (
+            <ArtifactNotes
+              key={shown.id}
+              a={shown}
+              onSend={(text, sent) => sendNotes(shown, text, sent)}
+              onClose={() => setNotes("closed")}
+            />
+          )}
         </div>
       </>
     );
@@ -837,7 +858,7 @@ export function ArtifactsPage({
                 </span>
               </button>
               <CardMenu
-                label={`${t("artifactMenu")}: ${a.title}`}
+                label={t("menu")}
                 items={[
                   // rename first, what is done most from a list (12/12)
                   {
@@ -855,16 +876,16 @@ export function ArtifactsPage({
                         },
                       ]),
                   {
-                    icon: <ExternalLinkIcon size={16} />,
-                    label: t("open"),
-                    onClick: () => onPath([a.id]),
-                  },
-                  {
                     // the chat it was made in, to go on from it (11/12),
-                    // as the bar of the one open
+                    // after the reference as the ⋯ of the one open
                     icon: <MessageIcon size={16} />,
                     label: t("openChat"),
                     onClick: () => onChat(a.scope),
+                  },
+                  {
+                    icon: <ExternalLinkIcon size={16} />,
+                    label: t("open"),
+                    onClick: () => onPath([a.id]),
                   },
                   // its own folder (the common one, a project's), on this
                   // computer and while the file is there, as the bar's
@@ -900,7 +921,8 @@ export function ArtifactsPage({
 // ArtifactView is an artifact with its bar (reference 08 and 15): at the
 // left preview or code, the file's name and what it is; at the right
 // icons only, its folder and open it (on one's own computer) or download
-// it (in a container), then what the place adds (extra). The file
+// it (in a container), what the place adds before its ⋯ (lead) and
+// after it (extra: the panel's ×). The file
 // under it, edge to edge; its full path in the name's tooltip.
 function ArtifactView({
   a,
@@ -908,8 +930,11 @@ function ArtifactView({
   onForget,
   onChanged,
   onReference,
+  lead,
   extra,
+  onChat,
   onAsk,
+  copyInMenu,
 }: {
   a: Artifact;
   open: boolean;
@@ -920,10 +945,16 @@ function ArtifactView({
   // onReference: used as a reference (a chat's, or a new one); none, not
   // offered there
   onReference?: (a: Artifact) => void;
+  lead?: ReactNode;
   extra?: ReactNode;
+  // the chat it was made in (the page's; the panel is in it)
+  onChat?: () => void;
   // onAsk: lines were handed to the agent (where no composer is on
   // screen, the chat is opened)
   onAsk?: () => void;
+  // copyInMenu: Copy in the ⋯, not in the bar (the page's: a bar kept
+  // clean; the chat's panel copies at a click, 13/12 Antonio)
+  copyInMenu?: boolean;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
@@ -937,6 +968,15 @@ function ArtifactView({
   // file changes under a run
   useEffect(() => seen(`/v1/artifacts/${enc(a.id)}`), [a.id]);
   const missing = a.state === "missing";
+  const copyable = (code || !previewed.has(a.kind)) && text !== null;
+  const copy = () =>
+    navigator.clipboard
+      .writeText(text ?? "")
+      .then(() => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      })
+      .catch((e) => setError(message(e)));
   const bar: Record<ArtifactAction, CardMenuItem> = {
     rename: {
       icon: <PenLineIcon size={16} />,
@@ -947,6 +987,16 @@ function ArtifactView({
       icon: <ImagePlusIcon size={16} />,
       label: t("useAsReference"),
       onClick: () => onReference?.(a),
+    },
+    chat: {
+      icon: <MessageIcon size={16} />,
+      label: t("openChat"),
+      onClick: () => onChat?.(),
+    },
+    copy: {
+      icon: <CopyIcon size={16} />,
+      label: t("copy"),
+      onClick: () => void copy(),
     },
     ...fileItems(`/v1/artifacts/${enc(a.id)}`, content(a), t, setError),
   };
@@ -998,31 +1048,23 @@ function ArtifactView({
           </span>
         )}
         <span className="bar-tools">
-          {(code || !previewed.has(a.kind)) && text !== null && (
-            <BarButton
-              label={t(copied ? "copied" : "copy")}
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(text)
-                  .then(() => {
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                  })
-                  .catch((e) => setError(message(e)))
-              }
-            >
+          {copyable && !copyInMenu && (
+            <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
               {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
             </BarButton>
           )}
+          {lead}
           {/* the rest in a ⋯ (12/12, Antonio: the icons were many) */}
           {!renaming && (
             <CardMenu
-              label={`${t("artifactMenu")}: ${a.title}`}
+              label={t("menu")}
               className="page-menu artifact-bar-menu"
               icon={<MoreIcon size={16} />}
               items={artifactActions({
                 rename: !!onChanged,
                 reference: !!onReference,
+                chat: !!onChat,
+                copy: copyable && !!copyInMenu,
                 open,
                 missing,
               }).map((x) => bar[x])}

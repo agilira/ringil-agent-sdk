@@ -50,6 +50,45 @@ describe("an artifact's menu", () => {
       }),
     ).toEqual(["rename"]);
   });
+  // 13/12, Antonio: "open in chat" in the ⋯ of the page, after the
+  // reference (both go to a chat); a file gone still has its chat
+  it("puts its chat after the reference, a file gone too", () => {
+    const o = { rename: true, reference: true, chat: true, open: true };
+    expect(artifactActions({ ...o, missing: false })).toEqual([
+      "rename",
+      "reference",
+      "chat",
+      "open",
+      "folder",
+    ]);
+    expect(artifactActions({ ...o, missing: true })).toEqual([
+      "rename",
+      "chat",
+    ]);
+  });
+  // 13/12, Antonio: the page's Copy in its ⋯, after the chats; a file
+  // gone has no text to copy
+  it("puts its Copy after the chats, before its file", () => {
+    const o = {
+      rename: true,
+      reference: true,
+      chat: true,
+      copy: true,
+      open: true,
+    };
+    expect(artifactActions({ ...o, missing: false })).toEqual([
+      "rename",
+      "reference",
+      "chat",
+      "copy",
+      "open",
+      "folder",
+    ]);
+    expect(artifactActions({ ...o, missing: true })).toEqual([
+      "rename",
+      "chat",
+    ]);
+  });
   it("leaves out what its place does not do", () => {
     expect(
       artifactActions({
@@ -94,7 +133,8 @@ describe("a rename", () => {
 });
 
 describe("an artifact's card in the chat", () => {
-  it("names its menu by its title, for a screen reader", () => {
+  // 13/12, Antonio: a tooltip says one word, never a sentence
+  it("calls its menu Menu, no more", () => {
     const html = renderToStaticMarkup(
       <ArtifactCard
         a={art({ title: "Newsletter Natale" })}
@@ -104,6 +144,6 @@ describe("an artifact's card in the chat", () => {
       />,
     );
     expect(html).toContain("Newsletter Natale");
-    expect(html).toMatch(/aria-label="[^"]*: Newsletter Natale"/);
+    expect(html).toContain('aria-label="Menu" title="Menu"');
   });
 });

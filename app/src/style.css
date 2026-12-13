@@ -4063,12 +4063,126 @@ button.sent-card:hover {
   flex-direction: column;
   min-height: 0;
 }
-/* On the Artifacts page: the same view in a framed box. */
+/* On the Artifacts page: the same view in a framed box, the notepad
+   beside it when open (13/12). */
 .artifact-page {
+  position: relative;
+  display: flex;
   height: min(72vh, 760px);
   border: 1px solid var(--soft-line);
   border-radius: 12px;
   overflow: hidden;
+}
+.artifact-page > .artifact-view {
+  flex: 1;
+  min-width: 0;
+}
+.artifact-notes {
+  flex: none;
+  width: 300px;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--soft-line);
+  background: var(--bg);
+}
+.artifact-notes-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 45px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--bar-line);
+  font-size: 14px; /* its title as the artifact's beside it, not bold */
+}
+/* its title light, the colour of the icons beside it (13/12, Antonio) */
+.artifact-notes-title {
+  color: var(--nav-muted);
+}
+.artifact-notes-tools {
+  display: flex;
+  gap: 2px;
+}
+/* a field this big shows its caret: no ring (13/12, Antonio) */
+.artifact-notes textarea,
+.artifact-notes textarea:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+/* the field: as tall as its text, the arrow under it; past the panel's
+   height it stops and scrolls */
+.artifact-notes-field {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column; /* alone in the panel: no line under it */
+}
+.artifact-notes textarea {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  resize: none;
+  border: 0;
+  padding: 12px 14px 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.5;
+}
+.artifact-notes-foot {
+  flex: none;
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 10px 10px;
+}
+.artifact-notes-archive {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+/* each note sent: its excerpt, the date under it at the right, a thin
+   line between them (13/12, Antonio) */
+/* each note sent: its excerpt in a light grey, a thin line between them;
+   no date, no bin, no hover (13/12, Antonio) */
+.artifact-notes-archive li {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--soft-line);
+}
+.artifact-notes-archive .artifact-notes-open {
+  display: block;
+  width: 100%;
+  padding: 0 4px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  text-align: left;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.artifact-notes-archive .artifact-notes-open:hover {
+  background: transparent;
+}
+/* three lines at the most, then … */
+.artifact-notes-text {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 760px) {
+  .artifact-notes {
+    width: 100%;
+    position: absolute;
+    inset: 45px 0 0 auto;
+  }
 }
 .page {
   max-width: 1200px;

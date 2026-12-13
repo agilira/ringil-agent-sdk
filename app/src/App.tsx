@@ -579,11 +579,12 @@ export function App() {
     return () => mq.removeEventListener("change", apply);
   }, [theme]);
   // seed: the files a new chat starts with (a gallery's media used as a
-  // reference), taken by that chat alone
-  const [seed, setSeed] = useState<File[]>();
-  function openChat(id = "", project = "", files?: File[]) {
+  // reference), and the message it sends with them at once (an
+  // artifact's notes, 13/12), taken by that chat alone
+  const [seed, setSeed] = useState<{ files: File[]; text?: string }>();
+  function openChat(id = "", project = "", files?: File[], text?: string) {
     setInitialMessage(undefined); // a chat opened follows its runs as they are
-    setSeed(files);
+    setSeed(files ? { files, text } : undefined);
     setChatKey((k) => k + 1);
     setConversation(id);
     setChatProject(project);
@@ -625,7 +626,9 @@ export function App() {
         onPath={onPath}
         // its project comes with the chat's line, once read
         onChat={(id) => openChat(id)}
-        onReference={(f) => openChat("", "", [f])}
+        onReference={(f, also) =>
+          openChat("", also?.project ?? "", [f], also?.text)
+        }
         onSearch={() => search("click", "artifacts")}
         onList={(list) =>
           setArtifactTitles(
@@ -943,7 +946,8 @@ export function App() {
                 <Chat
                   key={chatKey}
                   conversation={conversation}
-                  initialFiles={seed}
+                  initialFiles={seed?.files}
+                  initialText={seed?.text}
                   onSeeded={() => setSeed(undefined)}
                   project={chatProject}
                   projects={projects}
