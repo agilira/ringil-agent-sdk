@@ -99,7 +99,7 @@ func TestArtifactTitleWritten(t *testing.T) {
 // What the service model reads: the file's name and its head, cut, as
 // data it never follows.
 func TestArtifactSeed(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTemp(t)
 	p := filepath.Join(dir, "index.html")
 	if err := os.WriteFile(p, []byte("<h1>Natale</h1>"+strings.Repeat("x", 10000)), 0o600); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestTheServiceModelNamesAnUntitledArtifact(t *testing.T) {
 	h := newHarness(t, "", fake.Reply("\"Landing page Natale\""), fake.Reply("Newsletter di Natale"))
 	h.c.noTitles, h.c.shared = false, true
 	writeConfig(t, h.dir, "models: [openai:m]\nservice_model: openai:svc\n")
-	work := t.TempDir()
+	work := realTemp(t)
 	page, mail := filepath.Join(work, "index.html"), filepath.Join(work, "mail.html")
 	loaded(t, h.c, nil, func(octx *orpheus.Context) error {
 		store, err := h.c.artifacts()
@@ -203,7 +203,7 @@ func TestUntitledNamedAgainAfterAFailure(t *testing.T) {
 	h := newHarness(t, "", fake.Fail(errors.New("offline")))
 	h.c.noTitles, h.c.shared = false, true
 	writeConfig(t, h.dir, "models: [openai:m]\nservice_model: openai:svc\n")
-	work := t.TempDir()
+	work := realTemp(t)
 	loaded(t, h.c, nil, func(octx *orpheus.Context) error {
 		store, err := h.c.artifacts()
 		if err != nil {
@@ -238,4 +238,15 @@ func TestTheServiceTitleNeverReplacesAGivenOne(t *testing.T) {
 	if got, _ := store.Get(t.Context(), a.ID); got.Title != "La mia landing" {
 		t.Fatalf("%q", got.Title)
 	}
+}
+
+// realTemp is a new folder by its real path: an artifact is read only
+// through no link, and macOS's temporary folders are under one (/var).
+func realTemp(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
