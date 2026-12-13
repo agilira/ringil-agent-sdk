@@ -30,6 +30,15 @@ describe("an artifact's menu", () => {
       }),
     ).toEqual(["rename", "reference", "open", "folder"]);
   });
+  it("moves a work after its name, never one gone (13/12)", () => {
+    const o = { rename: true, move: true, reference: true, open: true };
+    expect(artifactActions({ ...o, missing: false }).slice(0, 3)).toEqual([
+      "rename",
+      "move",
+      "reference",
+    ]);
+    expect(artifactActions({ ...o, missing: true })).not.toContain("move");
+  });
   it("brings the file down from a server, never opens it there", () => {
     expect(
       artifactActions({

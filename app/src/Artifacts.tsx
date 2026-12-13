@@ -19,7 +19,6 @@ import {
   FolderOpenIcon,
   ExternalLinkIcon,
   MessageIcon,
-  ChevronDownIcon,
   FolderIcon,
   ChevronLeftIcon,
   MessagePlusIcon,
@@ -60,7 +59,7 @@ import {
   type ArtifactType,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
-import type { Artifact, Artifacts } from "./types";
+import type { Artifact, Artifacts, Project } from "./types";
 import {
   IconPill,
   Markdown,
@@ -577,9 +576,17 @@ export function ArtifactsPage({
   onReference,
   onSearch,
   onList,
+  projects,
+  project = "",
 }: {
   path: string[];
   onPath: PathSetter;
+  // project: the artifacts of one project, in its page (13/12): under a
+  // heading of their own, as its media; one opened is the Artifacts'
+  // page's (onPath)
+  project?: string;
+  // projects: those a work is moved into (13/12)
+  projects: Project[];
   onChat: (conversation: string) => void;
   // onReference starts a new chat with the file attached (in a project,
   // with a message sent at once: the notes, 13/12), as the
@@ -641,6 +648,20 @@ export function ArtifactsPage({
     void artifactFile(a)
       .then((f) => onReference(f))
       .catch((e) => setError(message(e)));
+  // moveTo moves a's work into a project: the work as it is there (a new
+  // id, its place's)
+  const moveTo = (a: Artifact, project: string) =>
+    api<Artifact>(`/v1/artifacts/${enc(a.id)}/move`, "POST", { project });
+  // moved: the one shown moved, its tabs read again at their new place
+  const moved = async (y: Artifact) => {
+    const l = await api<Artifacts>(
+      `/v1/conversations/${enc(y.scope)}/artifacts`,
+    ).catch(() => null);
+    if (l) setChat(l.artifacts);
+    setVisited([y.id]);
+    setShown(y);
+    onPath([y.id], { replace: true });
+  };
   // asking: Ask Ringil's bar is open (13/12)
   const [asking, setAsking] = useState(false);
   // ask starts a chat from it with the change asked, in its project
@@ -690,7 +711,8 @@ export function ArtifactsPage({
     const path =
       `/v1/artifacts?sort=${order}&offset=${(page - 1) * perPage}` +
       `&limit=${perPage}` +
-      (type !== "all" ? `&type=${type}` : "");
+      (type !== "all" ? `&type=${type}` : "") +
+      (project ? `&project=${enc(project)}` : "");
     response(path)
       .then(async (r) => {
         const n = Number(r.headers.get("X-Total-Count") ?? 0);
@@ -715,7 +737,7 @@ export function ArtifactsPage({
   // in "last opened" (12/12, Antonio: the list kept its old order)
   useEffect(() => {
     if (!id) void seenSaid().then(reload);
-  }, [order, type, page, id]);
+  }, [order, type, page, id, project]);
   // the titles the breadcrumb knows: the page's and the one open, which
   // may be on another page
   useEffect(() => {
@@ -818,6 +840,12 @@ export function ArtifactsPage({
                     );
                   }}
                   onReference={startFrom}
+                  projects={projects}
+                  onMove={(p) =>
+                    moveTo(x, p)
+                      .then(moved)
+                      .catch((e) => setError(message(e)))
+                  }
                   onForget={() => onPath([], { replace: true })} // the list shown is read again
                   // the way back is the app's ←, its chat in the ⋯ (13/12)
                   onChat={() => onChat(x.scope)}
@@ -854,8 +882,14 @@ export function ArtifactsPage({
     );
   return (
     <>
-      <div className="page-header">
-        <h1 tabIndex={-1}>{t("artifacts")}</h1>
+      <div
+        className={"page-header" + (project ? " project-media-heading" : "")}
+      >
+        {project ? (
+          <h2 tabIndex={-1}>{t("artifacts")}</h2>
+        ) : (
+          <h1 tabIndex={-1}>{t("artifacts")}</h1>
+        )}
         <ListTools
           searchLabel={t("searchArtifacts")}
           onSearch={onSearch}
@@ -878,7 +912,7 @@ export function ArtifactsPage({
             },
           }}
         >
-          <OpenWorkdir />
+          {!project && <OpenWorkdir />}
         </ListTools>
       </div>
       {loaded && list.artifacts.length === 0 && (
@@ -944,6 +978,11 @@ export function ArtifactsPage({
                     label: t("rename"),
                     onClick: () => setRenaming(a.id),
                   },
+                  ...moveItem(a, projects, t, (p) =>
+                    moveTo(a, p)
+                      .then(reload)
+                      .catch((e) => setError(message(e))),
+                  ),
                   ...(a.state === "missing"
                     ? []
                     : [
@@ -996,6 +1035,26 @@ export function ArtifactsPage({
   );
 }
 
+// moveItem is the ⋯'s Move to a project of a: the projects its work can
+// go into (its moves), searched beside it; none when it moves nowhere.
+export function moveItem(
+  a: Artifact,
+  projects: Project[],
+  t: (k: Key) => string,
+  onPick: (project: string) => void,
+): CardMenuItem[] {
+  const list = projects.filter((p) => a.moves?.includes(p.id));
+  if (!list.length || a.state === "missing") return [];
+  return [
+    {
+      icon: <FolderIcon size={16} />,
+      label: t("moveProject"),
+      onClick: () => {},
+      projects: { list, onPick },
+    },
+  ];
+}
+
 // ArtifactView is an artifact with its bar (reference 08 and 15): at the
 // left preview or code, the file's name and what it is; at the right
 // icons only, its folder and open it (on one's own computer) or download
@@ -1018,9 +1077,14 @@ function ArtifactView({
   barTo,
   tabs,
   onLink,
+  projects,
+  onMove,
 }: {
   a: Artifact;
   open: boolean;
+  // projects, onMove: its work moved into one of its moves (the page's)
+  projects?: Project[];
+  onMove?: (project: string) => void;
   onForget: () => void;
   // onLink: a link in its page, to a file beside it (its href)
   onLink?: (href: string) => void;
@@ -1073,12 +1137,14 @@ function ArtifactView({
         setTimeout(() => setCopied(false), 1500);
       })
       .catch((e) => setError(message(e)));
+  const move = onMove ? moveItem(a, projects ?? [], t, onMove) : [];
   const bar: Record<ArtifactAction, CardMenuItem> = {
     rename: {
       icon: <PenLineIcon size={16} />,
       label: t("rename"),
       onClick: () => setRenaming(true),
     },
+    move: move[0] ?? { label: "", onClick: () => {} },
     reference: {
       icon: <ImagePlusIcon size={16} />,
       label: t("useAsReference"),
@@ -1098,6 +1164,7 @@ function ArtifactView({
   };
   const items = artifactActions({
     rename: !!onChanged,
+    move: move.length > 0,
     reference: !!onReference,
     chat: !!onChat,
     copy: copyable && !!copyInMenu,
@@ -1137,30 +1204,27 @@ function ArtifactView({
               if (!focusBack(document.activeElement, null, document.body))
                 return;
               (barTo ?? view.current)
-                ?.querySelector<HTMLElement>(
-                  ".artifact-bar-menu summary, .artifact-title-menu summary",
-                )
+                ?.querySelector<HTMLElement>(".artifact-bar-menu summary")
                 ?.focus();
             });
           }}
           onError={setError}
         />
       ) : plain ? (
-        // the work's title and its menu, as a chat's (13/12, Antonio)
-        <CardMenu
-          label={named(a)}
-          tip={false}
-          className="page-menu artifact-title-menu"
-          icon={
-            <>
-              {/* a work is a folder: its files are the tabs (13/12) */}
-              {a.work && <FolderIcon size={16} />}
-              <span className="artifact-file">{named(a)}</span>
-              <ChevronDownIcon size={12} />
-            </>
-          }
-          items={items}
-        />
+        // the work's folder and title, still; its menu the ⋯ after it,
+        // apart from the tabs (13/12, Antonio)
+        <>
+          <span className="artifact-title">
+            {a.work && <FolderIcon size={16} />}
+            <span className="artifact-file">{named(a)}</span>
+          </span>
+          <CardMenu
+            label={t("menu")}
+            className="page-menu artifact-bar-menu"
+            icon={<MoreIcon size={16} />}
+            items={items}
+          />
+        </>
       ) : (
         <span className="artifact-name" title={fileName(a.path)}>
           <span className="artifact-file">{named(a)}</span>

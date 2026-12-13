@@ -188,6 +188,11 @@ type Config struct {
 	// person's Downloads, a repository) is an artifact alone, never
 	// renamed or deleted with its neighbours (audit 13/12). Empty, none.
 	Workdir string
+	// ProjectFolders are the projects' folders, absolute and real, by
+	// project (archived ones left out): a work in one is that project's
+	// (13/12), and a work of Workdir itself moves into one of
+	// Workdir/Projects (POST /v1/artifacts/{id}/move). Nil, none.
+	ProjectFolders func(ctx context.Context) (map[string]string, error)
 	// Uploads is the folder, absolute, where the files and folders sent
 	// with a message are kept (POST /v1/uploads): in the working directory,
 	// where the agent's tools reach them. Empty, none are taken.

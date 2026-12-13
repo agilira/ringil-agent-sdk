@@ -117,6 +117,11 @@ type Store interface {
 	Works(ctx context.Context) (map[string]string, error)
 	// RenameWork gives the work in folder dir a title.
 	RenameWork(ctx context.Context, dir, title string) error
+	// MoveWork says the work in folder from is now in folder to (its
+	// files moved there): every artifact in from, or under it, is at its
+	// place under to (its ID, its place's, a new one); the work's title
+	// goes with it.
+	MoveWork(ctx context.Context, from, to string) error
 }
 
 // kinds are the kinds known by extension.

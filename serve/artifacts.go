@@ -6,6 +6,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -50,11 +51,14 @@ type Artifact struct {
 	// Work is the work it is a file of (a text's: a page, a document,
 	// code), nil a media's: what the app names, renames and deletes.
 	Work *Work `json:"work,omitempty"`
+	// Moves are the projects its work can be moved into (a work of the
+	// working folder itself; 13/12): none, it stays where it is.
+	Moves []string `json:"moves,omitempty"`
 }
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
 // gallery's item of each content (keptInGallery).
-func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work) Artifact {
+func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work, folders map[string]string) Artifact {
 	version := artifact.VersionOf(a)
 	var work *Work
 	if w, ok := works[filepath.Dir(a.Path)]; ok && s.inWork(a) {
@@ -64,7 +68,8 @@ func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept
 		Work:              work,
 		Artifact:          a,
 		ConversationTitle: conv.Title,
-		Project:           conv.Project,
+		Project:           cmp.Or(projectAt(a.Path, folders), conv.Project),
+		Moves:             s.moves(a, folders),
 		State:             artifact.StateOf(a),
 		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
@@ -118,15 +123,16 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 			convs[c.ID] = c
 		}
 	}
-	kept, works := s.keptInGallery(ctx), s.works(ctx)
+	kept, works, folders := s.keptInGallery(ctx), s.works(ctx), s.projectFolders(ctx)
 	for _, a := range list {
-		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, convs[a.Scope], kept, works))
+		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, convs[a.Scope], kept, works, folders))
 	}
 	return out, nil
 }
 
 // allArtifacts is every document an agent made (never a media: its
-// chat shows it, the gallery keeps it), of one category (?type=) or all, in
+// chat shows it, the gallery keeps it), of one project (?project=) or
+// every one's, of one category (?type=) or all, in
 // the order asked (?sort=: changed, the default, created, name), a page
 // at a time (?offset=, ?limit=, as the conversations): the count of them
 // in X-Total-Count.
@@ -137,14 +143,10 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusBadRequest, err)
 		return
 	}
-	var only artifact.Category
-	if v := q.Get("type"); v != "" {
-		c, ok := artifact.ParseCategory(v)
-		if !ok || c.Media() {
-			failure(w, http.StatusBadRequest, fail(ErrInput, "type is one of document, web, data, code, archive, other"))
-			return
-		}
-		only = c
+	only, err := artifactCategory(q.Get("type"))
+	if err != nil {
+		failure(w, http.StatusBadRequest, err)
+		return
 	}
 	offset, limit, err := ListPage(q)
 	if err != nil {
@@ -156,14 +158,30 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	project := q.Get("project")
 	list.Artifacts = slices.DeleteFunc(onePerWork(onePerFile(list.Artifacts)), func(a Artifact) bool {
-		c := artifact.Category(a.Category)
-		return c.Media() || (only != "" && c != only)
+		return artifactHidden(a, only, project)
 	})
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
 	list.Artifacts = Page(list.Artifacts, offset, limit)
 	respond(w, http.StatusOK, list)
+}
+
+func artifactCategory(v string) (artifact.Category, error) {
+	if v == "" {
+		return "", nil
+	}
+	c, ok := artifact.ParseCategory(v)
+	if !ok || c.Media() {
+		return "", fail(ErrInput, "type is one of document, web, data, code, archive, other")
+	}
+	return c, nil
+}
+
+func artifactHidden(a Artifact, only artifact.Category, project string) bool {
+	c := artifact.Category(a.Category)
+	return c.Media() || (only != "" && c != only) || (project != "" && a.Project != project)
 }
 
 // onePerFile is list with one row per file (12/12, Antonio: the same
@@ -253,7 +271,7 @@ func (s *Server) oneArtifact(w http.ResponseWriter, r *http.Request) {
 			conv = convs[at]
 		}
 	}
-	respond(w, http.StatusOK, s.listedArtifact(a, conv, s.keptInGallery(r.Context()), s.works(r.Context())))
+	respond(w, http.StatusOK, s.listedArtifact(a, conv, s.keptInGallery(r.Context()), s.works(r.Context()), s.projectFolders(r.Context())))
 }
 
 func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {

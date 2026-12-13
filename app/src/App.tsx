@@ -36,7 +36,7 @@ import {
 } from "./Sidebar";
 import {
   BotIcon,
-  ChevronDownIcon,
+  MoreIcon,
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
@@ -618,11 +618,14 @@ export function App() {
         onGalleryList={(list) =>
           setGalleryTitles(Object.fromEntries(list.map((i) => [i.id, i.title])))
         }
+        onArtifact={(a) => go("artifacts", [a])}
+        onArtifactSearch={() => search("click", "artifacts")}
       />
     ),
     artifacts: () => (
       <ArtifactsPage
         path={sub}
+        projects={projects}
         onPath={onPath}
         // its project comes with the chat's line, once read
         onChat={(id) => openChat(id)}
@@ -856,26 +859,27 @@ export function App() {
                     onError={setError}
                   />
                 ) : (
-                  <ConversationMenu
-                    conversation={open}
-                    projects={projects}
-                    summary={
-                      <>
-                        {pending(open) ? (
-                          <span className="topbar-title">
-                            <TitlePending text={shortTitle(open.title ?? "")} />
-                          </span>
-                        ) : (
-                          <FadingTitle text={open.title || open.id} />
-                        )}
-                        <ChevronDownIcon size={12} />
-                      </>
-                    }
-                    onRename={() => setRenaming(true)}
-                    onDelete={setDeleting}
-                    onChanged={refresh}
-                    onError={setError}
-                  />
+                  // the title still, its menu the ⋯ after it, as an
+                  // artifact's page (13/12, Antonio)
+                  <div className="topbar-chat-title">
+                    {pending(open) ? (
+                      <span className="topbar-title">
+                        <TitlePending text={shortTitle(open.title ?? "")} />
+                      </span>
+                    ) : (
+                      <FadingTitle text={open.title || open.id} />
+                    )}
+                    <ConversationMenu
+                      conversation={open}
+                      projects={projects}
+                      label={t("menu")}
+                      summary={<MoreIcon size={16} />}
+                      onRename={() => setRenaming(true)}
+                      onDelete={setDeleting}
+                      onChanged={refresh}
+                      onError={setError}
+                    />
+                  </div>
                 ))
               ) : screen === "artifacts" && sub.length === 1 ? (
                 // an artifact open: its bar here, in the breadcrumb's

@@ -142,6 +142,11 @@ function interactive(target: EventTarget | null) {
 // the window, and twice it maximises or restores it (as a system frame).
 export function dragFrom(e: React.MouseEvent) {
   if (e.button !== 0 || interactive(e.target)) return;
+  // the drag takes the press, and the click that closed an open menu with
+  // it: closed here (13/12, the title's menu stayed open on the bar)
+  document
+    .querySelectorAll<HTMLDetailsElement>(".conversation-menu[open]")
+    .forEach((d) => (d.open = false));
   if (e.detail === 2) send("wails:drag:doubleclick");
   else send("wails:drag");
 }

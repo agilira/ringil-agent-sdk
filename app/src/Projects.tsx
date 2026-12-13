@@ -1,6 +1,7 @@
 import { useEffect, useState, useRef } from "react";
 import { ProjectList, useDeleteProject } from "./ProjectList";
 import { GalleryPage } from "./Gallery";
+import { ArtifactsPage } from "./Artifacts";
 import { api, ApiError, enc, message } from "./api";
 import type { Conversation, GalleryItem, Project } from "./types";
 import { useI18n } from "./i18n";
@@ -21,7 +22,13 @@ export function Projects({
   projects,
   onGallerySearch,
   onGalleryList,
+  onArtifact,
+  onArtifactSearch,
 }: {
+  // onArtifact opens one of its artifacts in the Artifacts' page (13/12);
+  // onArtifactSearch opens the app's search on them
+  onArtifact: (id: string) => void;
+  onArtifactSearch: () => void;
   path: string[];
   onPath: PathSetter;
   // onNew opens the new project's dialog (the app's)
@@ -169,6 +176,19 @@ export function Projects({
           </div>
         ))}
       </div>
+      {/* its artifacts (13/12): those in its folder, else made in its
+          chats; one opened is the Artifacts' page's */}
+      <ArtifactsPage
+        key={"artifacts-" + id}
+        project={id}
+        projects={projects}
+        path={[]}
+        onPath={(next) => next[0] && onArtifact(next[0])}
+        onChat={(c) => onChat(c, id)}
+        onReference={(f) => onChat("", id, [f])}
+        onSearch={onArtifactSearch}
+        onList={() => {}}
+      />
       {/* its media (12/12): the gallery's, of this project; the address
           [id, media] shows one on the whole screen */}
       <GalleryPage

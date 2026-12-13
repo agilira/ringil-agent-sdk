@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -47,6 +48,13 @@ type artifactServer struct {
 
 func artifactAPI(t *testing.T, opens bool) *artifactServer {
 	t.Helper()
+	return artifactAPIWith(t, opens, nil)
+}
+
+// artifactAPIWith is artifactAPI with set changing its Config, given the
+// working folder.
+func artifactAPIWith(t *testing.T, opens bool, set func(cfg *Config)) *artifactServer {
+	t.Helper()
 	store, err := file.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -73,30 +81,37 @@ func artifactAPI(t *testing.T, opens bool) *artifactServer {
 	s := &artifactServer{arts: arts, dir: dir}
 	cfg := Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model, Tools: tools})}, Store: store, Artifacts: arts, Workdir: dir}
 	if opens {
-		cfg.Open = func(path string, folder bool) error {
-			if folder {
-				path += " (folder)"
-			}
-			s.opened = append(s.opened, path)
-			return nil
-		}
-		cfg.Delete = func(path string) error {
-			if s.deleteFails {
-				return errors.New("the trash is full")
-			}
-			if s.noTrash {
-				return goerrors.New(trash.ErrNoTrash, "this disk has no trash")
-			}
-			s.deleted = append(s.deleted, path)
-			return os.Remove(path)
-		}
-		cfg.Erase = func(path string) error {
-			s.erased = append(s.erased, path)
-			return os.Remove(path)
-		}
+		s.withLocalOps(&cfg)
+	}
+	if set != nil {
+		set(&cfg)
 	}
 	s.api = newAPI(t, cfg)
 	return s
+}
+
+func (s *artifactServer) withLocalOps(cfg *Config) {
+	cfg.Open = func(path string, folder bool) error {
+		if folder {
+			path += " (folder)"
+		}
+		s.opened = append(s.opened, path)
+		return nil
+	}
+	cfg.Delete = func(path string) error {
+		if s.deleteFails {
+			return errors.New("the trash is full")
+		}
+		if s.noTrash {
+			return goerrors.New(trash.ErrNoTrash, "this disk has no trash")
+		}
+		s.deleted = append(s.deleted, path)
+		return os.Remove(path)
+	}
+	cfg.Erase = func(path string) error {
+		s.erased = append(s.erased, path)
+		return os.Remove(path)
+	}
 }
 
 // list is GET path's artifacts.
@@ -131,7 +146,7 @@ func checkListed(t *testing.T, s *artifactServer) {
 	a := all.Artifacts[0]
 	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present, Version: a.Version, Category: "web"}
 	want.Title, want.Kind, want.Scope, want.Path = "Landing", artifact.HTML, "chat1", filepath.Join(s.dir, "page.html")
-	if a != want || a.Version == "" { // in the working folder itself: alone, no work
+	if !reflect.DeepEqual(a, want) || a.Version == "" { // in the working folder itself: alone, no work
 		t.Fatalf("%+v", a)
 	}
 	if mine := s.list("/v1/conversations/chat1/artifacts"); len(mine.Artifacts) != 1 {

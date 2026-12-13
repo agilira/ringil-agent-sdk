@@ -5,15 +5,24 @@ import type { Artifact } from "./types";
 
 // ArtifactAction is a choice of an artifact's ⋯.
 export type ArtifactAction =
-  "rename" | "reference" | "chat" | "copy" | "open" | "folder" | "download";
+  | "rename"
+  | "move"
+  | "reference"
+  | "chat"
+  | "copy"
+  | "open"
+  | "folder"
+  | "download";
 
 // artifactActions are an artifact's ⋯, in its order: its name first (what
-// is done most from a list), then the chats (a new one from it, the one
+// is done most from a list), then where it is (into a project, a work
+// made for none: 13/12), then the chats (a new one from it, the one
 // it was made in), then its text copied (the page's ⋯, 13/12), then its
 // file: opened by this computer's program, or
 // brought down from a server. A file gone has its name and its chat.
 export function artifactActions(o: {
   rename: boolean;
+  move?: boolean;
   reference: boolean;
   chat?: boolean;
   copy?: boolean;
@@ -22,6 +31,7 @@ export function artifactActions(o: {
 }): ArtifactAction[] {
   const out: ArtifactAction[] = [];
   if (o.rename) out.push("rename");
+  if (o.move && !o.missing) out.push("move");
   if (o.reference && !o.missing) out.push("reference");
   if (o.chat) out.push("chat");
   if (o.missing) return out;

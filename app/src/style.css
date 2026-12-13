@@ -920,8 +920,10 @@ summary {
 }
 .menu-list {
   display: grid;
+  /* a long name ends in …, never a sideways scroll (13/12) */
+  grid-template-columns: minmax(0, 1fr);
   max-height: 240px;
-  overflow: auto;
+  overflow: hidden auto;
 }
 .menu-label {
   min-width: 0;
@@ -977,31 +979,22 @@ summary {
   padding-left: 268px; /* after the frame controls, the lens among them */
 }
 /* the title and its chevron, one button: its ground on the page's */
-.topbar > .conversation-menu summary {
-  height: 28px;
-  gap: 12px;
-  padding: 0 8px;
-  color: var(--nav-text);
-  justify-content: flex-start;
-}
-/* the title's text where it was, its ground reaching left of it: on the
-   menu, not on the summary, whose width would then cut the title */
-.topbar > .conversation-menu {
-  margin-left: -8px;
-}
-.topbar > .conversation-menu summary:hover {
-  background: var(--title-hover);
-}
-.topbar > .conversation-menu[open] > summary {
-  background: var(--title-open);
-}
-.topbar > .conversation-menu summary .ico {
-  color: var(--nav-muted);
-}
-.topbar > .conversation-menu,
-.topbar > .conversation-menu summary {
+/* a chat's title, still, and its ⋯ after it: as an artifact's page
+   (13/12, Antonio) */
+.topbar-chat-title {
+  user-select: none; /* as the artifact's: a selection there stayed */
+  -webkit-user-select: none;
   min-width: 0;
-  max-width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+}
+.topbar-chat-title .topbar-title {
+  flex: 0 1 auto;
+}
+.topbar-chat-title .conversation-menu {
+  flex: none;
 }
 .topbar-title {
   overflow: hidden;
@@ -1224,7 +1217,8 @@ span.picker {
   color: var(--nav-text);
 }
 /* the bar's ⋯ looks as its icons (12/12) */
-.artifact-bar .artifact-bar-menu summary {
+.artifact-bar .artifact-bar-menu summary,
+.topbar-chat-title .conversation-menu summary {
   width: 28px;
   min-width: 28px;
   height: 28px;
@@ -1234,7 +1228,9 @@ span.picker {
   color: var(--nav-muted);
 }
 .artifact-bar .artifact-bar-menu summary:hover,
-.artifact-bar .artifact-bar-menu[open] > summary {
+.artifact-bar .artifact-bar-menu[open] > summary,
+.topbar-chat-title .conversation-menu summary:hover,
+.topbar-chat-title .conversation-menu[open] > summary {
   background: var(--nav-selected);
   color: var(--nav-text);
 }
@@ -4115,39 +4111,42 @@ button.sent-card:hover {
   margin-left: -10px; /* its back where the breadcrumb began */
   border-bottom: 0;
 }
-/* the page's title and chevron, one button opening its menu: as the
-   chat's title in the top bar (13/12, Antonio) */
-.artifact-title-menu {
+/* the work's folder and title, a label that does nothing; its menu is
+   the ⋯ after it, the bar's icon button (13/12, Antonio) */
+.artifact-title {
   min-width: 0;
-  margin-left: -2px;
-}
-/* the work's title: over the page menu's grey button, text as the chat's */
-.topbar-slot .artifact-title-menu summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   height: 28px;
-  min-width: 0;
-  max-width: 100%;
-  gap: 12px;
-  padding: 0 8px;
-  border-radius: 6px;
-  background: transparent;
+  padding-left: 8px;
   color: var(--nav-text);
-  justify-content: flex-start;
   font-size: 14px;
+  line-height: 1;
 }
-.artifact-title-menu summary .artifact-file {
+.artifact-title .ico {
+  flex: none;
+  display: block;
+  color: var(--nav-muted);
+}
+.artifact-title .artifact-file {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.artifact-title-menu summary .ico {
+.artifact-title + .artifact-bar-menu {
   flex: none;
-  color: var(--nav-muted);
+  margin-left: 4px;
 }
-.topbar-slot .artifact-title-menu summary:hover {
-  background: var(--title-hover);
+/* nothing in the bar is selected as text (13/12, Antonio: a selection
+   there never went away) */
+.topbar-slot > .artifact-bar {
+  user-select: none;
+  -webkit-user-select: none;
 }
-.topbar-slot .artifact-title-menu[open] > summary {
-  background: var(--title-open);
+.topbar-slot > .artifact-bar input {
+  user-select: text;
+  -webkit-user-select: text; /* the rename's field keeps its own */
 }
 /* the files of a work, after its title, by their names: they narrow,
    then the row scrolls, a fade at a side with more (13/12, Antonio) */

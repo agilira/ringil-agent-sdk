@@ -291,3 +291,45 @@ func TestSeedFiles(t *testing.T) {
 		t.Fatalf("with links %q", got)
 	}
 }
+
+// The serve's project folders are the projects' not archived, real, by
+// project (13/12: a work in one is that project's).
+func TestProjectFoldersForTheServe(t *testing.T) {
+	h := newHarness(t, "")
+	work, _ := filepath.EvalSymlinks(t.TempDir())
+	h.c.cwd = func() (string, error) { return work, nil }
+	writeConfig(t, h.dir, "models: [openai:m]\n")
+	for _, name := range []string{"Winter menu", "Old"} {
+		if code := h.run("project", "new", name); code != 0 {
+			t.Fatalf("exit %d: %s", code, h.out.String())
+		}
+	}
+	archiveProject(t, h.c, "Old")
+	got, err := h.c.projectFolders(context.Background())
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v %v", got, err)
+	}
+	for _, dir := range got {
+		if dir != filepath.Join(work, projectsFolder, "Winter menu") {
+			t.Errorf("folder %q", dir)
+		}
+	}
+}
+
+func archiveProject(t *testing.T, c *cli, name string) {
+	t.Helper()
+	s, err := c.projectStore()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeQuietly(s)
+	list, _ := s.List()
+	for _, p := range list {
+		if p.Name != name {
+			continue
+		}
+		if _, err := s.Update(p.ID, func(p *project.Project) error { p.Archived = true; return nil }); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

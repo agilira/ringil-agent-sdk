@@ -61,13 +61,14 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model
 //	DELETE /v1/conversations/{id}                delete it
-//	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
+//	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one project (?project=: where it is, else its chat's) and of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
 //	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open); the file opened is its last opened
 //	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename its work (the folder of its texts; a media, itself); files keep their names and titles
+//	POST   /v1/artifacts/{id}/move               {"project"} move its work (one of the working folder itself) into that project's folder, one of its "moves": the work as it is there, a new ID
 //	DELETE /v1/artifacts/{id}                    take its work off the list (a media, itself), its files away with it (with Config.Delete; ?forever=true with Config.Erase)
 //	GET    /v1/gallery                           {"open","items"}: the media kept on purpose, the latest saved first (?sort=changed|name|opened: the last opened, else changed), of one type (?type=image|video|audio), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
 //	POST   /v1/gallery                           {"artifact","title"?,"tags"?,"description"?} keep an artifact's media, a copy of its own: 201, or 200 with the item of the same content
@@ -122,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/artifacts/{id}/viewed", s.viewedArtifact)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
 	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
+	mux.HandleFunc("POST /v1/artifacts/{id}/move", s.moveArtifact)
 	mux.HandleFunc("GET /v1/gallery", s.galleryList)
 	mux.HandleFunc("POST /v1/gallery", s.gallerySave)
 	mux.HandleFunc("POST /v1/gallery/batch", s.galleryBatch)

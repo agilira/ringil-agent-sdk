@@ -39,6 +39,9 @@ export type CardMenuItem = {
   // disabled: it says what is so (a media in the gallery), nothing to
   // do; still reached by the keys and read (aria-disabled, audit 11/12)
   disabled?: boolean;
+  // projects: it opens the projects' menu beside it, searched, as a
+  // chat's Move to a project (an artifact's: 13/12); onClick unused
+  projects?: { list: Project[]; onPick: (id: string) => void };
 };
 // groups are a menu's items in their groups: one starts at each item with
 // a heading; those before the first have none.
@@ -68,12 +71,15 @@ export function CardMenu({
   tip?: boolean;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
+  const subButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
+  const [sub, setSub] = useState(false);
   const close = () => {
     if (details.current) details.current.open = false;
   };
   const place = useMenuPlace(details, open, close);
   const menuId = useId();
+  const subId = menuId + "-sub";
   return (
     <details
       ref={details}
@@ -81,13 +87,22 @@ export function CardMenu({
         "conversation-menu " +
         (className ?? (icon ? "page-menu" : "item-card-menu"))
       }
-      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onToggle={(e) => {
+        setOpen(e.currentTarget.open);
+        if (!e.currentTarget.open) setSub(false);
+      }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !e.currentTarget.open) return;
         // the menu's Escape, not the page's, nor the dialog's it is in
         // (the whole screen's image: Escape closed it with the menu)
         e.stopPropagation();
         e.preventDefault();
+        if (sub) {
+          // the projects' menu first, then the menu
+          setSub(false);
+          subButton.current?.focus();
+          return;
+        }
         close();
         e.currentTarget.querySelector("summary")?.focus();
       }}
@@ -104,36 +119,72 @@ export function CardMenu({
           }
         >
           {groups(items).map((g, gi) => {
-            const buttons = g.items.map((it) => (
-              <button
-                key={it.label}
-                type="button"
-                className={it.danger ? "danger" : undefined}
-                aria-disabled={it.disabled}
-                role={it.checked === undefined ? undefined : "menuitemradio"}
-                aria-checked={it.checked}
-                onClick={(e) => {
-                  if (it.disabled) return;
-                  // the focus back on the menu's button, as with Escape:
-                  // the item goes with the menu, and the focus with it out
-                  // of its place (a dialog's keys lost, audit 11/12)
-                  const summary = e.currentTarget
-                    .closest("details")
-                    ?.querySelector("summary");
-                  close();
-                  summary?.focus();
-                  it.onClick();
-                }}
-              >
-                {it.icon}
-                {it.label}
-                {it.checked && (
-                  <span className="menu-check">
-                    <CheckIcon size={16} />
-                  </span>
-                )}
-              </button>
-            ));
+            const buttons = g.items.map((it) =>
+              it.projects ? (
+                <div key={it.label} className="menu-sub">
+                  <button
+                    ref={subButton}
+                    type="button"
+                    aria-expanded={sub}
+                    aria-controls={sub ? subId : undefined}
+                    onClick={() => setSub((m) => !m)}
+                    onKeyDown={(e) => {
+                      if (e.key === "ArrowRight") {
+                        e.preventDefault();
+                        setSub(true);
+                      }
+                    }}
+                  >
+                    {it.icon}
+                    {it.label}
+                    <ChevronRightIcon size={14} />
+                  </button>
+                  {sub && subButton.current && (
+                    <ProjectChoice
+                      id={subId}
+                      anchor={subButton.current.getBoundingClientRect()}
+                      projects={it.projects.list}
+                      onMove={(id) => {
+                        const summary =
+                          details.current?.querySelector("summary");
+                        close();
+                        summary?.focus();
+                        it.projects!.onPick(id);
+                      }}
+                    />
+                  )}
+                </div>
+              ) : (
+                <button
+                  key={it.label}
+                  type="button"
+                  className={it.danger ? "danger" : undefined}
+                  aria-disabled={it.disabled}
+                  role={it.checked === undefined ? undefined : "menuitemradio"}
+                  aria-checked={it.checked}
+                  onClick={(e) => {
+                    if (it.disabled) return;
+                    // the focus back on the menu's button, as with Escape:
+                    // the item goes with the menu, and the focus with it out
+                    // of its place (a dialog's keys lost, audit 11/12)
+                    const summary = e.currentTarget
+                      .closest("details")
+                      ?.querySelector("summary");
+                    close();
+                    summary?.focus();
+                    it.onClick();
+                  }}
+                >
+                  {it.icon}
+                  {it.label}
+                  {it.checked && (
+                    <span className="menu-check">
+                      <CheckIcon size={16} />
+                    </span>
+                  )}
+                </button>
+              ),
+            );
             if (!g.heading) return buttons;
             // a named group (a list's order, its type): said as one
             const head = menuId + "-g" + gi;

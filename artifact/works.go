@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/agilira/go-errors"
 )
@@ -43,6 +44,52 @@ func (l *Local) RenameWork(ctx context.Context, dir, title string) error {
 		idx.Works[dir] = title
 		return true, nil
 	})
+}
+
+// MoveWork implements Store: to is absolute; a folder no artifact is in
+// is none. An artifact's ID is its place's: a moved one has a new one.
+func (l *Local) MoveWork(ctx context.Context, from, to string) error {
+	if !filepath.IsAbs(to) || !filepath.IsAbs(from) {
+		return errors.New(ErrInput, "a work moves between absolute folders")
+	}
+	from, to = filepath.Clean(from), filepath.Clean(to)
+	return l.locked(ctx, func(idx *index) (bool, error) {
+		moved := false
+		for i, a := range idx.Artifacts {
+			if p, ok := under(a.Path, from, to); ok {
+				// its ID is its place's (idOf): a new place, a new ID
+				idx.Artifacts[i].Path, idx.Artifacts[i].ID, moved = p, idOf(a.Scope, p), true
+			}
+		}
+		if !moved {
+			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
+		}
+		idx.Works = moveWorkTitles(idx.Works, from, to)
+		return true, nil
+	})
+}
+
+func moveWorkTitles(works map[string]string, from, to string) map[string]string {
+	if len(works) == 0 {
+		return works
+	}
+	next := make(map[string]string, len(works))
+	for dir, title := range works {
+		if p, ok := under(dir, from, to); ok {
+			dir = p
+		}
+		next[dir] = title
+	}
+	return next
+}
+
+// under is path at its place under to when it is from or in it.
+func under(path, from, to string) (string, bool) {
+	rel, err := filepath.Rel(from, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
+		return "", false
+	}
+	return filepath.Join(to, rel), true
 }
 
 // keepWorks drops the titles of works no artifact is in any longer.

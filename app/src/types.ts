@@ -90,6 +90,9 @@ export interface Artifact {
   // work: the work it is a file of (a text's; 13/12): its title, how
   // many files; what is named, renamed and deleted
   work?: { title: string; files: number };
+  // moves: the projects its work can be moved into (one made for no
+  // project, in the working folder itself; 13/12); none, it stays
+  moves?: string[];
 }
 // GalleryItem is a media kept in the gallery (/v1/gallery): a copy of
 // its own, its words, and its shape as the server read it (0: unknown).

@@ -327,3 +327,28 @@ func (c *cli) appSessionsFile() string {
 	}
 	return filepath.Join(root, "app-sessions.json")
 }
+
+// projectFolders are the folders of the projects not archived, real, by
+// project (serve.Config.ProjectFolders): a work in one is that project's,
+// and a work of the working folder moves into one Ringil keeps (13/12).
+func (c *cli) projectFolders(context.Context) (map[string]string, error) {
+	s, err := c.projectStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeQuietly(s)
+	list, err := s.List()
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, p := range list {
+		if p.Folder == "" || p.Archived {
+			continue
+		}
+		if real, err := filepath.EvalSymlinks(p.Folder); err == nil {
+			out[p.ID] = real
+		}
+	}
+	return out, nil
+}
