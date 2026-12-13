@@ -47,14 +47,17 @@ func TestWorkTitles(t *testing.T) {
 	}
 }
 
-// Works the index cannot read are none, the artifacts kept.
+// Works the index cannot read are none, the artifacts kept; a folder is
+// absolute on the system's own terms (C:\ on Windows).
 func TestWorksUnreadable(t *testing.T) {
-	for _, raw := range []string{`[1]`, `{"rel/dir":"x"}`, `{"/d":""}`, `{"/d":" x "}`} {
+	dir := t.TempDir()
+	key, _ := json.Marshal(dir)
+	for _, raw := range []string{`[1]`, `{"rel/dir":"x"}`, `{` + string(key) + `:""}`, `{` + string(key) + `:" x "}`} {
 		if w := readWorks(json.RawMessage(raw)); len(w) != 0 {
 			t.Errorf("%s: %v", raw, w)
 		}
 	}
-	if w := readWorks(json.RawMessage(`{"/d":"Sito"}`)); w["/d"] != "Sito" {
+	if w := readWorks(json.RawMessage(`{` + string(key) + `:"Sito"}`)); w[dir] != "Sito" {
 		t.Errorf("%v", w)
 	}
 }
