@@ -896,6 +896,21 @@ export function ago(at: Date, now: Date, language: string, justNow: string) {
   return rtf.format(-Math.floor(days / 365), "year");
 }
 
+// shortDate is a file's date as Drive says it (14/12, Antonio): the hour
+// today, the day and month this year, with the year before it.
+export function shortDate(at: Date, now: Date, language: string) {
+  if (at.toDateString() === now.toDateString())
+    return at.toLocaleTimeString(language, {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  return at.toLocaleDateString(language, {
+    day: "numeric",
+    month: "short",
+    year: at.getFullYear() === now.getFullYear() ? undefined : "numeric",
+  });
+}
+
 // minute is one clock for every Ago on the page, read each minute.
 const minute = {
   now: new Date(),
@@ -927,6 +942,21 @@ function useMinute() {
     };
   }, []);
   return now;
+}
+
+// Dated is a file's date, short (shortDate), its whole date and time
+// for screen readers.
+export function Dated({ at }: { at?: string }) {
+  const { language } = useI18n();
+  const now = useMinute();
+  if (!at) return null;
+  const when = new Date(at);
+  if (Number.isNaN(when.getTime())) return null;
+  return (
+    <time dateTime={at} aria-label={when.toLocaleString(language)}>
+      {shortDate(when, now, language)}
+    </time>
+  );
 }
 
 // Ago is when an answer was written, under it: "3 hours ago", the exact

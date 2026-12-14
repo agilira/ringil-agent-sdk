@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, openedOrders, useKept } from "./ListTools";
 import { dateOf, seen, seenSaid } from "./opened";
+import { Glimpse } from "./Glimpse";
 import {
   XIcon,
   EyeIcon,
@@ -39,7 +40,7 @@ import {
 import { MediaViewer } from "./MediaViewer";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioRow } from "./AudioCover";
-import { Ago } from "./Turns";
+import { Dated } from "./Turns";
 import { AskBar, AskRingilButton } from "./AskRingil";
 import {
   fileName,
@@ -982,12 +983,12 @@ export function ArtifactsPage({
         </p>
       )}
       {confirmDialog}
-      <div className="card-list">
+      <div className="artifact-grid">
         {list.artifacts.map((a) =>
           renaming === a.id ? (
             // the title made a field where it shows, as a chat's (05/12)
-            <div key={a.id} className="item-card renaming">
-              <KindTile category={categoryOf(a)} />
+            <div key={a.id} className="artifact-tile renaming">
+              <Glimpse a={a} />
               <TitleField
                 value={named(a)}
                 max={200}
@@ -1002,7 +1003,7 @@ export function ArtifactsPage({
                   requestAnimationFrame(() =>
                     document
                       .querySelector<HTMLElement>(
-                        `[data-artifact="${CSS.escape(a.id)}"] > .item-card`,
+                        `[data-artifact="${CSS.escape(a.id)}"] > .artifact-tile-open`,
                       )
                       ?.focus(),
                   );
@@ -1011,22 +1012,18 @@ export function ArtifactsPage({
               />
             </div>
           ) : (
-            // as the projects' list (09/12): the kind, the title, when it
-            // last changed and its menu at the right
-            <div key={a.id} className="item-card-row" data-artifact={a.id}>
+            // a card as Drive's (14/12, Antonio): the file drawn small,
+            // under it its title and its date, its ⋯ at the top right
+            <div key={a.id} className="artifact-tile" data-artifact={a.id}>
               <button
-                className="item-card"
-                aria-describedby={"artifact-ago-" + a.id}
-                title={kindLine(a, t)}
+                className="artifact-tile-open"
                 onClick={() => onPath([a.id])}
               >
-                <KindTile category={categoryOf(a)} />
-                <span className="item-card-text">
+                <Glimpse a={a} />
+                <span className="artifact-tile-text">
                   <strong>{named(a)}</strong>
-                </span>
-                <span className="item-card-end">
-                  <span id={"artifact-ago-" + a.id} aria-hidden="true">
-                    <Ago at={dateOf(a, order)} />
+                  <span className="artifact-tile-line">
+                    <Dated at={dateOf(a, order)} />
                   </span>
                 </span>
               </button>

@@ -72,3 +72,57 @@ func realTemp(t *testing.T) string {
 	}
 	return dir
 }
+
+// A document's look is read once per version too (14/12); a picture has
+// none, and is never kept.
+func TestLookCache(t *testing.T) {
+	dir := realTemp(t)
+	p := filepath.Join(dir, "a.md")
+	if err := os.WriteFile(p, []byte("# Uno\nriga"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := artifact.Artifact{ID: "a", Path: p, Kind: artifact.Markdown}
+	var c lookCache
+	if got := c.of(a, "v1"); got.Heading != "Uno" {
+		t.Fatalf("%+v", got)
+	}
+	if err := os.WriteFile(p, []byte("# Due"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.of(a, "v1"); got.Heading != "Uno" {
+		t.Fatalf("read again at the same version: %+v", got)
+	}
+	if got := c.of(a, "v2"); got.Heading != "Due" {
+		t.Fatalf("not read again at a new version: %+v", got)
+	}
+	png := filepath.Join(dir, "b.png")
+	writePNG(t, png, 2, 2)
+	c.of(artifact.Artifact{ID: "b", Path: png, Kind: artifact.Image}, "v")
+	if len(c.kept) != 2 {
+		t.Fatalf("kept %d: a picture kept", len(c.kept))
+	}
+}
+
+// A page's look reads the stylesheet beside it, as it is shown (audit
+// 14/12: the Café's CSS was a file of its own, its card white); never one
+// out of its folder.
+func TestLookOfAPageWithItsStyles(t *testing.T) {
+	dir := realTemp(t)
+	sub := filepath.Join(dir, "site")
+	if err := os.Mkdir(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(p, s string) {
+		if err := os.WriteFile(p, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(sub, "index.html"), `<link rel="stylesheet" href="styles.css"><link rel="stylesheet" href="../out.css">`)
+	write(filepath.Join(sub, "styles.css"), `body{background:#0a0a0a;color:#f0e6d2}`)
+	write(filepath.Join(dir, "out.css"), `body{background:#ff0000}`)
+	var c lookCache
+	got := c.of(artifact.Artifact{ID: "p", Path: filepath.Join(sub, "index.html"), Kind: artifact.HTML}, "v")
+	if got.Paper != "#0a0a0a" || got.Ink != "#f0e6d2" {
+		t.Errorf("%+v", got)
+	}
+}

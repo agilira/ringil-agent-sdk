@@ -48,6 +48,10 @@ type Artifact struct {
 	// Shape is a media's width, height and length, from its file: the
 	// app gives it its place before it loads.
 	artifact.Shape
+	// Look is what its card draws of it (a page's colours, a document's
+	// heading and first lines), on the Artifacts page only: read for the
+	// page of the list asked, never for a whole list (14/12).
+	Look *artifact.Look `json:"look,omitempty"`
 	// Work is the work it is a file of (a text's: a page, a document,
 	// code), nil a media's: what the app names, renames and deletes.
 	Work *Work `json:"work,omitempty"`
@@ -165,6 +169,11 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
 	list.Artifacts = Page(list.Artifacts, offset, limit)
+	for i, a := range list.Artifacts {
+		if look := s.looks.of(a.Artifact, a.Version); !look.Empty() {
+			list.Artifacts[i].Look = &look
+		}
+	}
 	respond(w, http.StatusOK, list)
 }
 

@@ -6,6 +6,7 @@ require (
 	github.com/agilira/go-errors v1.1.3
 	github.com/klippa-app/go-pdfium v1.21.6
 	github.com/tetratelabs/wazero v1.12.0
+	golang.org/x/net v0.65.0
 	golang.org/x/sys v0.51.0
 	golang.org/x/text v0.45.0
 	golang.org/x/time v0.16.0

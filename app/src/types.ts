@@ -96,6 +96,8 @@ export interface Artifact {
   // before: the paths it had before its work was moved, the latest last:
   // its chat's history names it by them
   before?: string[];
+  // look: its card's drawing, on the Artifacts page only (14/12)
+  look?: Look;
 }
 // GalleryItem is a media kept in the gallery (/v1/gallery): a copy of
 // its own, its words, and its shape as the server read it (0: unknown).
@@ -371,3 +373,13 @@ export interface Settings {
 // Media is the chat's choice of a model for each kind of generation
 // (Labels.Media): a kind left out is the list's first.
 export type Media = Partial<Record<"image" | "video" | "audio", string>>;
+
+// Look is what an artifact's card draws of its file (artifact.Look,
+// 14/12): a page's colours (#rrggbb) while it loads; a document's
+// heading and first lines, code's.
+export type Look = {
+  paper?: string;
+  ink?: string;
+  heading?: string;
+  lines?: string[];
+};

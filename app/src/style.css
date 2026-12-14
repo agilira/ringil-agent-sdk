@@ -5201,6 +5201,251 @@ select {
   min-width: 28px;
   height: 28px;
 }
+/* The Artifacts page as Drive's (14/12, Antonio): cards in a grid, each
+   its file drawn small on its kind's pastel (Glimpse), under it its title,
+   its kind and its date, its ⋯ at the right. */
+.artifact-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 16px;
+}
+.artifact-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+}
+.artifact-tile:hover {
+  border-color: color-mix(in srgb, var(--text) 22%, transparent);
+}
+.artifact-tile-open {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  width: 100%;
+  height: auto;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+  font-weight: 400;
+}
+.artifact-tile-open:hover {
+  background: none;
+}
+.artifact-tile-open:focus-visible {
+  outline: none;
+}
+.artifact-tile:has(.artifact-tile-open:focus-visible) {
+  outline: 2px solid var(--focus, #3b82f6);
+  outline-offset: 2px;
+}
+.artifact-tile-text {
+  display: grid;
+  justify-items: start;
+  text-align: left;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px 12px;
+}
+.artifact-tile-text strong {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+  font-size: 14px;
+}
+.artifact-tile-line {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 12px;
+}
+/* its ⋯ at the top right, over the drawing, where the pointer is (14/12,
+   Antonio): shown on hover, on the keyboard's focus, open, and always on
+   a touch screen (no hover there); on a round of the surface, seen on
+   any drawing */
+.artifact-tile > .item-card-menu {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.artifact-tile:hover > .item-card-menu,
+.artifact-tile:focus-within > .item-card-menu,
+.artifact-tile > .item-card-menu[open] {
+  opacity: 1;
+}
+@media (hover: none) {
+  .artifact-tile > .item-card-menu {
+    opacity: 1;
+  }
+}
+.artifact-tile > .item-card-menu summary {
+  min-width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--surface);
+  box-shadow: 0 1px 3px #00000026;
+}
+.artifact-tile > .item-card-menu summary:hover,
+.artifact-tile > .item-card-menu[open] > summary {
+  background: var(--hover);
+}
+.artifact-tile.renaming .title-field {
+  margin: 8px 10px 10px;
+}
+
+/* the drawing: a sheet on its kind's pastel, its top margin showing the
+   pastel, its foot cut by the card's text as a page under it */
+/* the pastel softer than a tile's, the sheet lower: laid on it, rising a
+   little under the pointer (14/12, Antonio) */
+.glimpse {
+  display: flex;
+  justify-content: center;
+  align-items: flex-end;
+  height: 140px;
+  padding: 0 18px;
+  background: color-mix(in srgb, var(--tile-bg) 30%, var(--surface));
+  overflow: hidden;
+  transition: background-color 0.2s ease;
+}
+/* under the pointer its pastel comes up, as its sheet rises (14/12) */
+.artifact-tile:hover .glimpse,
+.artifact-tile:focus-within .glimpse {
+  background: color-mix(in srgb, var(--tile-bg) 55%, var(--surface));
+}
+.glimpse-sheet {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+  /* taller than shown, its foot under the card's text: risen, no gap */
+  height: 112px;
+  margin-bottom: -6px;
+  transform: translateY(0);
+  transition: transform 0.2s ease;
+  padding: 12px 12px 0;
+  border-radius: 6px 6px 0 0;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 1px 3px #0000001a;
+  overflow: hidden;
+}
+.glimpse-sheet > .kind-tile {
+  align-self: center;
+  margin: auto 0;
+  transform: scale(1.4);
+}
+.glimpse-heading {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+.glimpse-line {
+  flex: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 8px;
+  line-height: 1.35;
+  opacity: 0.75;
+}
+.glimpse-skeleton {
+  flex: none;
+  height: 5px;
+  width: 85%;
+  border-radius: 3px;
+  background: currentColor;
+  opacity: 0.12;
+}
+.glimpse-skeleton.short {
+  width: 55%;
+}
+.glimpse-code .glimpse-line {
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  white-space: pre;
+  text-overflow: clip;
+  opacity: 0.85;
+}
+/* the page itself over its drawing, laid out at a screen's width and
+   scaled to the sheet's; seen once loaded; never clicked nor scrolled */
+.glimpse-page .glimpse-sheet {
+  position: relative;
+  padding-top: 0;
+  contain: paint;
+}
+.glimpse-frame {
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 900px;
+  border: 0;
+  /* scaled, never zoomed: WebKit zooms the frame, not the page in it */
+  transform-origin: 0 0;
+  pointer-events: none;
+  /* hidden, not only clear, until it is drawn: a frame loading is painted
+     grey by the browser, over its clip */
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+.glimpse-frame.loaded {
+  visibility: visible;
+  opacity: 1;
+}
+.glimpse-loading {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding-top: 14px;
+  animation: glimpse-pulse 1.4s ease-in-out infinite;
+}
+.glimpse-skeleton.wide {
+  width: 65%;
+  height: 8px;
+}
+@keyframes glimpse-pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .glimpse-loading {
+    animation: none;
+  }
+}
+
+.artifact-tile:hover .glimpse-sheet,
+.artifact-tile:focus-within .glimpse-sheet {
+  transform: translateY(-5px);
+}
+@media (prefers-reduced-motion: reduce) {
+  .glimpse,
+  .glimpse-sheet,
+  .artifact-tile > .item-card-menu {
+    transition: none;
+  }
+}
+
 /* renaming: the card holds the title's field in its place */
 .item-card.renaming {
   cursor: default;

@@ -83,6 +83,19 @@ func inlineAssets(page []byte, dir string) []byte {
 	return linkedStyles.ReplaceAllFunc(page, in.style)
 }
 
+// pageStyles is page with the stylesheets it names in dir put in it,
+// nothing else read (its pictures, its scripts): what its look reads its
+// colours from (14/12: a page whose CSS is a file beside it).
+func pageStyles(page []byte, dir string) []byte {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return page
+	}
+	defer func() { _ = root.Close() }()
+	in := &inliner{root: root, made: map[string]string{}, bare: true}
+	return linkedStyles.ReplaceAllFunc(page, in.style)
+}
+
 // inliner reads a page's files, each once, within maxAssets in all; base
 // is the folder of the stylesheet being read, what its url() start from.
 type inliner struct {
@@ -90,6 +103,7 @@ type inliner struct {
 	made  map[string]string // a name's data: URL, "" for one not taken
 	spent int
 	base  string
+	bare  bool // its stylesheets only, none of its media (pageStyles)
 }
 
 // style is a stylesheet's <link> as a <style> of its file, its own url()
@@ -113,7 +127,7 @@ func (in *inliner) style(link []byte) []byte {
 		return link
 	}
 	css, ok := in.read(name)
-	if !ok || in.spent+len(css) > maxAssets {
+	if !ok || in.spent+len(css) > in.bound() {
 		return link
 	}
 	in.spent += len(css)
@@ -124,6 +138,18 @@ func (in *inliner) style(link []byte) []byte {
 	return append(append([]byte("<style>"), css...), "</style>"...)
 }
 
+// bound is what the files may add to a page: a look reads its colours
+// from little (maxBareStyles), a page shown takes its media too.
+func (in *inliner) bound() int {
+	if in.bare {
+		return maxBareStyles
+	}
+	return maxAssets
+}
+
+// maxBareStyles bounds the stylesheets a look reads.
+const maxBareStyles = 1 << 20
+
 // closeTag is what would end a <style> early.
 var closeTag = regexp.MustCompile(`(?i)</style`)
 
@@ -132,6 +158,9 @@ var closeTag = regexp.MustCompile(`(?i)</style`)
 // unquoted: a data: URL holds no quote, bracket or space); the reference
 // as it was when the file is not taken, or would make the page too big.
 func (in *inliner) replace(m []byte) []byte {
+	if in.bare {
+		return m
+	}
 	sub := assetRefs.FindSubmatchIndex(m)
 	part := func(i int) string {
 		if sub[2*i] < 0 {

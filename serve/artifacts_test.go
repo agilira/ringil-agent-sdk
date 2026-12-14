@@ -144,13 +144,14 @@ func checkListed(t *testing.T, s *artifactServer) {
 		t.Fatalf("%+v", all)
 	}
 	a := all.Artifacts[0]
+	// a page with no style has no look: its card is the page itself (14/12)
 	want := Artifact{Artifact: a.Artifact, ConversationTitle: "make a page", State: artifact.Present, Version: a.Version, Category: "web"}
 	want.Title, want.Kind, want.Scope, want.Path = "Landing", artifact.HTML, "chat1", filepath.Join(s.dir, "page.html")
 	if !reflect.DeepEqual(a, want) || a.Version == "" { // in the working folder itself: alone, no work
 		t.Fatalf("%+v", a)
 	}
-	if mine := s.list("/v1/conversations/chat1/artifacts"); len(mine.Artifacts) != 1 {
-		t.Fatalf("of chat1: %+v", mine)
+	if mine := s.list("/v1/conversations/chat1/artifacts"); len(mine.Artifacts) != 1 || mine.Artifacts[0].Look != nil {
+		t.Fatalf("of chat1, with no look (a chat reads no file for it): %+v", mine)
 	}
 	if code, _ := s.do("GET", "/v1/artifacts", "", "Authorization", ""); code != http.StatusUnauthorized {
 		t.Errorf("without the token: %d", code)

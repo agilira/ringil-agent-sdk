@@ -230,6 +230,7 @@ type Server struct {
 	app       *appAuth
 	uploads   chan struct{} // large bodies read at once: MaxRuns
 	shapes    shapeCache    // the media artifacts' (listedArtifact)
+	looks     lookCache     // the documents' (allArtifacts: its page only)
 }
 
 // fail is an error whose message the API's caller sees.
