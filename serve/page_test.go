@@ -1,6 +1,7 @@
 package serve_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/url"
@@ -27,6 +28,18 @@ func TestPage(t *testing.T) {
 	} {
 		if got := fmt.Sprint(serve.Page(list, c.offset, c.limit)); got != c.want {
 			t.Errorf("%d,%d: %s, want %s", c.offset, c.limit, got, c.want)
+		}
+	}
+}
+
+// An empty page is an empty list in JSON, never null: the app reads its
+// length (14/12: an empty gallery answered "items": null and a new
+// project's page failed).
+func TestPageEmptyIsList(t *testing.T) {
+	for _, list := range [][]int{nil, {}, {1}} {
+		b, _ := json.Marshal(serve.Page(list, 5, 2))
+		if string(b) != "[]" {
+			t.Errorf("%v: %s, want []", list, b)
 		}
 	}
 }

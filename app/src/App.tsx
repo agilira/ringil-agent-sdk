@@ -46,7 +46,6 @@ import {
   type Mode,
 } from "./Sidebar";
 import {
-  BotIcon,
   MoreIcon,
   PanelRightIcon,
   FolderIcon,
@@ -60,13 +59,12 @@ import {
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { Chats } from "./Chats";
 import {
+  newItem,
   parseRoute,
   routePath,
   type Page,
   type PathSetter,
   type Screen,
-  agentTitle,
-  newItem,
   sidebarScreens,
 } from "./state";
 import { ArtifactsPage } from "./Artifacts";
@@ -74,7 +72,6 @@ import { GalleryPage } from "./Gallery";
 import { Projects } from "./Projects";
 import { Connections } from "./Connections";
 import { Automations } from "./Automations";
-import { Agents } from "./Agents";
 import { Workflows } from "./Workflows";
 import { Server } from "./Server";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
@@ -270,16 +267,6 @@ export function App() {
       letter: "P",
       code: "KeyP",
       onSelect: () => setNewProject("key"),
-    },
-    {
-      // no shortcut: neither Claude's app nor ChatGPT's has one
-      key: "newAgent",
-      label: t("newAgent"),
-      icon: <BotIcon size={16} />,
-      shift: false,
-      letter: "",
-      code: "",
-      onSelect: () => go("agents", [newItem]),
     },
     {
       key: "search",
@@ -637,12 +624,7 @@ export function App() {
   const pages: Record<Screen, () => ReactNode> = {
     connections: () => <Connections />,
     automations: () => (
-      <Automations
-        path={sub}
-        onPath={onPath}
-        profiles={profiles}
-        onChat={openChat}
-      />
+      <Automations path={sub} onPath={onPath} onChat={openChat} />
     ),
     workflows: () => (
       <Workflows path={sub} onPath={onPath} profiles={profiles} />
@@ -695,14 +677,11 @@ export function App() {
         }
       />
     ),
-    agents: () => <Agents path={sub} onPath={onPath} onRefresh={refresh} />,
     server: () => <Server />,
   };
   // The name of an item in the breadcrumb, by its screen; the id for
   // the screens without names.
   const itemNames: Partial<Record<Screen, (id: string) => string>> = {
-    agents: (id) =>
-      agentTitle(profiles.find((p) => p.name === id) ?? { name: id }),
     // a project, or a media of its gallery shown whole ([id, media])
     projects: (id) =>
       projects.find((p) => p.id === id)?.name ?? galleryTitles[id] ?? id,
@@ -763,8 +742,8 @@ export function App() {
             }
             canBack={place.i > 0}
             canForward={place.i < place.max}
-            agents={screen === "agents"}
-            onAgents={() => go("agents")}
+            history={screen === "chats"}
+            onHistory={() => go("chats")}
             menu={
               <AppMenu
                 actions={actions}

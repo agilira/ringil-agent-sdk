@@ -35,38 +35,14 @@ export function decisionBody(
 export function agentTitle(p: { name: string; title?: string }) {
   return p.name === "default" ? "Ringil" : p.title || p.name;
 }
-// ownAgents are the agents the person made, the ones the Agents page lists
-// and edits: never the main one, Ringil, ours (10/12).
-export function ownAgents<T extends { name: string; main?: boolean }>(
-  all: T[],
-) {
-  return all.filter((p) => !p.main && p.name !== "default");
-}
-// agentID makes the id of a new agent from its title: letters and digits
-// without accents, words joined by -, at most 64; never "default" nor one
-// of taken (in any case).
-export function agentID(title: string, taken: string[]) {
-  const base =
-    title
-      .normalize("NFKD")
-      .replace(/[̀-ͯ]/g, "")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "")
-      .slice(0, 56)
-      .replace(/-+$/, "") || "agent";
-  const used = new Set([...taken, "default"].map((n) => n.toLowerCase()));
-  let id = base;
-  for (let i = 2; used.has(id); i++) id = `${base}-${i}`;
-  return id;
-}
 
 // A route is the page the address names, so that a reload or the
 // browser's back and forward keep it, at every depth: /, /chat/<id>,
 // /settings/<section>, /<screen>/<what is open in it>... A segment that is
 // not an item starts with ~ (~new, ~run): no name of an item holds it.
 // A page is one of the screens, the chat, the settings, or every chat
-// (the sidebar's View all: no entry of its own).
+// (the history: the top bar's clock and the sidebar's View all, no entry
+// of its own).
 export type Page = Screen | "newChat" | "settings" | "chats";
 export interface Route<Tab extends string = string> {
   screen: Page;
@@ -84,14 +60,12 @@ export const screens = [
   "projects",
   "artifacts",
   "gallery",
-  "agents",
   // server: a Ringil server of the person's own, from the sidebar's foot
   "server",
 ] as const;
 export type Screen = (typeof screens)[number];
 // sidebarScreens are the ones the sidebar lists, in its order (07/12):
-// not Workflows, which the agents make and run (its address stays), nor
-// Agents, at the top beside the mode.
+// not Workflows, which the agents make and run (its address stays).
 export const sidebarScreens: readonly Screen[] = [
   "projects",
   "artifacts",
@@ -172,7 +146,6 @@ export function crumbs(
   if (!sub.length) return [];
   const [item, ...rest] = sub;
   const news: Record<string, string> = {
-    agents: "newAgent",
     automations: "newAutomation",
     workflows: "newWorkflow",
     // settings: the section's own choice of one to add

@@ -8,11 +8,15 @@ const text = (screen: string, sub: string[]) =>
     .join(" › ");
 describe("breadcrumb", () => {
   it("is empty in a screen's own list", () => {
-    expect(crumbs("agents", [], label, named)).toEqual([]);
+    expect(crumbs("automations", [], label, named)).toEqual([]);
   });
   it("goes from the list to the item, the last being where one is", () => {
-    expect(text("agents", ["sales"])).toBe("[agents]→list › agents:sales");
-    expect(text("agents", ["~new"])).toBe("[agents]→list › [newAgent]");
+    expect(text("automations", ["daily"])).toBe(
+      "[automations]→list › automations:daily",
+    );
+    expect(text("automations", ["~new"])).toBe(
+      "[automations]→list › [newAutomation]",
+    );
     expect(text("workflows", ["~run", "r1"])).toBe(
       "[workflows]→list › [run] r1",
     );

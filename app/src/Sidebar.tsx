@@ -39,15 +39,15 @@ import {
 import { shortcutText } from "./AppMenu";
 // FrameControls are the ones at the top left, over the sidebar: they stay
 // where they are when the sidebar is closed (the app's menu, the sidebar,
-// the browser's back and forward, the agents).
+// the browser's back and forward, the history).
 export function FrameControls({
   collapsed,
   onToggle,
   canBack,
   canForward,
   menu,
-  agents,
-  onAgents,
+  history,
+  onHistory,
   mode,
   onMode,
 }: {
@@ -58,10 +58,10 @@ export function FrameControls({
   // menu: the hamburger (AppMenu), where the mark was: the mark stays on
   // the home screen (07/12)
   menu: ReactNode;
-  // agents: the Agents screen is open; onAgents opens it (where the lens
-  // was: the search is in the sidebar and the menu, 07/12)
-  agents: boolean;
-  onAgents: () => void;
+  // history: every chat is open; onHistory opens it (14/12: where the
+  // Agents were, ours for the workflows, not the person's)
+  history: boolean;
+  onHistory: () => void;
   // mode: the chat's or the creator's, as Claude's chat and code beside
   // its arrows (the creator's opens the column wide)
   mode: Mode;
@@ -84,7 +84,7 @@ export function FrameControls({
       <button
         className="frame-button"
         aria-label={t("goBack")}
-        title={t("goBack")}
+        title={t("back")}
         disabled={!canBack}
         onClick={() => window.history.back()}
       >
@@ -93,20 +93,20 @@ export function FrameControls({
       <button
         className="frame-button frame-forward"
         aria-label={t("goForward")}
-        title={t("goForward")}
+        title={t("forward")}
         disabled={!canForward}
         onClick={() => window.history.forward()}
       >
         <ChevronRightIcon size={16} />
       </button>
       <button
-        className={"frame-button" + (agents ? " selected" : "")}
-        aria-label={t("agents")}
-        title={t("agents")}
-        aria-current={agents ? "page" : undefined}
-        onClick={onAgents}
+        className={"frame-button" + (history ? " selected" : "")}
+        aria-label={t("chatHistory")}
+        title={t("chatHistory")}
+        aria-current={history ? "page" : undefined}
+        onClick={onHistory}
       >
-        <BotIcon size={16} />
+        <ClockIcon size={16} />
       </button>
       <span className="frame-mode">
         <IconPill
@@ -135,12 +135,11 @@ export function FrameControls({
 // missing does not compile.
 export const screenIcons: Record<Screen, ReactNode> = {
   connections: <PlugIcon size={16} />,
-  automations: <ClockIcon size={16} />,
+  automations: <BotIcon size={16} />,
   workflows: <WorkflowIcon size={16} />,
   projects: <FolderIcon size={16} />,
   artifacts: <LayersIcon size={16} />,
   gallery: <ImageIcon size={16} />,
-  agents: <BotIcon size={16} />,
   server: <ServerIcon size={16} />,
 };
 

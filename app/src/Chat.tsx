@@ -123,7 +123,6 @@ import {
   type Pending,
 } from "./Attach";
 import {
-  AgentPicker,
   ModePicker,
   ModelPicker,
   modeAuto,
@@ -908,18 +907,6 @@ export function Chat({
   const answering = models.includes(preferred) ? preferred : "";
   const chatModel =
     answering || (models.includes(start) ? start : models[0]) || "";
-  // chooseAgent moves the chat to an agent, and to the model it starts
-  // with when it has one: an agent is tied to its model for a reason
-  // (04/12); one without keeps the model chosen, where it has it. Both go
-  // with the next message, as the agent does: nothing is saved for a
-  // choice not sent (audit 04/12).
-  // (One without its own keeps the model shown, the kept one too.)
-  function chooseAgent(next: string) {
-    setProfile(next);
-    const own = profiles.find((p) => p.name === next)?.model;
-    if (own) setModel(own);
-    else if (!model && preferred) setModel(preferred);
-  }
   function chooseModel(next: string) {
     const before = model;
     const agent = profile;
@@ -1878,15 +1865,6 @@ export function Chat({
           <div className="composer-under">
             {!home && <span className="ai-note">{t("aiNote")}</span>}
             <span className="under-choices">
-              {profiles.length > 1 && (
-                // one agent: nothing to choose
-                <AgentPicker
-                  profiles={profiles}
-                  value={profile}
-                  disabled={active}
-                  onChange={chooseAgent}
-                />
-              )}
               <ModelPicker
                 models={models}
                 providers={providerList}

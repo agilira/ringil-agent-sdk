@@ -65,12 +65,12 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   // the steps line, opened, names the file written
   await page.locator(".steps-line").last().click();
   await expect(page.locator(".steps-box").last()).toContainText("welcome.md");
-  // the panel opens by itself when the file is added; its card reopens it
+  // the panel opens by itself when the file is added, under the title the
+  // agent gave it (a one-file work: no file name, 14/12); its card reopens it
   const panel = page.locator("aside.artifacts");
   if (!(await panel.isVisible()))
     await page.locator(".artifact-card").first().click();
-  await expect(panel).toContainText("welcome.md");
-  await expect(panel.getByRole("button", { name: "Open" })).toBeVisible();
+  await expect(panel).toContainText("Welcome");
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   // its lines picked by keyboard (WCAG 2.1.1): Esc lets them go, the
   // panel stays; Enter hands them to the composer
@@ -98,13 +98,12 @@ test("accessible screens, a project and automation", async ({ page }) => {
     await page.getByRole("button", { name: "Menu", exact: true }).click();
     await page.getByRole("menuitem", { name: /^Theme/ }).click();
     await page.getByRole("menuitemradio", { name: theme, exact: true }).click();
-    // the sidebar's screens, and Agents at the top (07/12)
+    // the sidebar's screens
     for (const screen of [
       "Projects",
       "Artifacts",
       "Automations",
       "Plugins",
-      "Agents",
       "Server",
     ]) {
       await page
@@ -116,8 +115,8 @@ test("accessible screens, a project and automation", async ({ page }) => {
       ).toBeVisible();
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
     }
-    // every chat, the sidebar's View all (a few chats here: its address)
-    await page.goto("/chats");
+    // every chat: the clock at the top (14/12)
+    await page.getByRole("button", { name: "History", exact: true }).click();
     await expect(
       page.getByRole("heading", { name: "Sessions", exact: true }),
     ).toBeVisible();

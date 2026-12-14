@@ -866,8 +866,12 @@ func ListPage(q url.Values) (offset, limit int, err error) {
 }
 
 // Page is list's page: limit items from offset (limit 0: all of them
-// from it); an offset past the end is an empty page.
+// from it); an offset past the end is an empty page, never nil (JSON
+// null), whose length the app reads.
 func Page[T any](list []T, offset, limit int) []T {
+	if list == nil {
+		return []T{}
+	}
 	start := min(max(offset, 0), len(list))
 	end := len(list)
 	if limit > 0 {

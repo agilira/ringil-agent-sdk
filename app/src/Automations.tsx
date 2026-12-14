@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, enc, message } from "./api";
-import type { Obj, Profile, Run } from "./types";
+import type { Obj, Run } from "./types";
 import { useI18n, tOr } from "./i18n";
 import {
   Copy,
@@ -11,7 +11,7 @@ import {
   usePolling,
   AddButton,
 } from "./ui";
-import { agentTitle, newItem, type PathSetter } from "./state";
+import { newItem, type PathSetter } from "./state";
 import { notify, useErrorNote } from "./notify";
 import { SelectField } from "./AgentPicker";
 import { TrashIcon } from "./icons";
@@ -52,12 +52,10 @@ function schedule(value: string) {
 export function Automations({
   path,
   onPath,
-  profiles,
   onChat,
 }: {
   path: string[];
   onPath: PathSetter;
-  profiles: Profile[];
   onChat: (id: string) => void;
 }) {
   const { t } = useI18n();
@@ -320,18 +318,6 @@ export function Automations({
               />
             </label>
           )}
-          <div className="select-label">
-            {t("agent")}
-            <SelectField
-              name={t("agent")}
-              value={String(body.profile ?? "default")}
-              options={profiles.map((p) => ({
-                value: p.name,
-                title: agentTitle(p),
-              }))}
-              onChange={(v) => setBody({ ...body, profile: v })}
-            />
-          </div>
           <label>
             {t("prompt")}
             <textarea

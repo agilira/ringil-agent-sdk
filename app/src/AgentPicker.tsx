@@ -8,8 +8,7 @@ import {
   type ReactNode,
 } from "react";
 import { useI18n, type Key } from "./i18n";
-import { agentTitle } from "./state";
-import type { Profile, Provider } from "./types";
+import type { Provider } from "./types";
 import { CheckIcon, ChevronRightIcon, ProviderLogo } from "./icons";
 
 // Choice is one entry of a picker's menu, with an icon before its title.
@@ -339,52 +338,6 @@ export function SelectField({
       menuLabel={name}
       choices={options}
       value={current?.value ?? ""}
-      disabled={disabled}
-      onChange={onChange}
-    />
-  );
-}
-
-// AgentPicker is the chat's agent: its name alone when there is one
-// agent; with more, the list of them.
-export function AgentPicker({
-  profiles,
-  value,
-  disabled,
-  onChange,
-}: {
-  profiles: Profile[];
-  value: string;
-  disabled: boolean;
-  onChange: (name: string) => void;
-}) {
-  const { t } = useI18n();
-  const current = profiles.find((p) => p.name === value) ?? { name: value };
-  // the agent's name alone, as the model's (05/12); its role said to
-  // screen readers
-  const label = agentTitle(current);
-  const name = `${t("agent")}: ${label}`;
-  if (profiles.length < 2)
-    return (
-      <span className="picker agent-picker" title={name}>
-        <span className="sr-only">{t("agent")}: </span>
-        {label}
-      </span>
-    );
-  return (
-    <Picker
-      className="agent-picker"
-      label={label}
-      name={name}
-      menuLabel={t("chooseAgent")}
-      choices={profiles.map((p) => ({
-        value: p.name,
-        title: agentTitle(p),
-        // Ringil's is ours, in the person's language (10/12)
-        description:
-          p.name === "default" ? t("mainAgentDescription") : p.description,
-      }))}
-      value={value}
       disabled={disabled}
       onChange={onChange}
     />
