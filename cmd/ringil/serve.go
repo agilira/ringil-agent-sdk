@@ -80,6 +80,8 @@ func (c *cli) serveOn(ctx *orpheus.Context, parent context.Context, l net.Listen
 	c.serveProfiles(c.conf()) // a revision applied while serve was being made
 	c.nameUntitled()          // the artifacts of before, named once
 	defer srv.Close()
+	c.gptFlow.open()
+	defer c.gptFlow.stop() // a sign-in under way ends with serve, first
 	if c.conf().Serve.A2A {
 		if err := c.exposeA2A(srv, a2aProfile(ctx), l.Addr().String()); err != nil {
 			return err

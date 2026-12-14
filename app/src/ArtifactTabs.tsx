@@ -22,17 +22,16 @@ export const named = (a: Artifact) => a.work?.title ?? a.title;
 export const sameWork = (a: Artifact, y: Artifact) =>
   !!a.work && !!y.work && folder(a.path) === folder(y.path);
 
-// besides are the works before and after the one shown, among cards (a
-// chat's, in its order): one each, the first card of a work standing for
-// it (13/12, Antonio: arrows from one to the next, as the sidebar's).
+// besides are the files before and after the one shown in its work, in
+// its tabs' order, its main one first (14/12, Antonio: the arrows go
+// through the work open; the chat's works are the panel's menu).
 export function besides(
-  cards: Artifact[],
+  chat: Artifact[],
   shown: Artifact,
 ): { prev?: Artifact; next?: Artifact } {
-  const works = worksOf(cards);
-  const at = works.findIndex((x) => x.id === shown.id || sameWork(x, shown));
-  if (at < 0) return {};
-  return { prev: works[at - 1], next: works[at + 1] };
+  const files = tabsOf(chat, shown);
+  const at = files.findIndex((x) => x.id === shown.id);
+  return { prev: files[at - 1], next: files[at + 1] };
 }
 
 // worksOf are a chat's cards, each work once (the first of its files):
@@ -41,6 +40,20 @@ export function besides(
 export function worksOf(cards: Artifact[]): Artifact[] {
   return cards.filter(
     (a, i) => !cards.slice(0, i).some((x) => x.id === a.id || sameWork(x, a)),
+  );
+}
+
+// groupsOf are a turn's cards in their works (14/12, Antonio): a work of
+// many files one group, its main file first, where its first file came;
+// work says it is headed by its title, its files by their names. A
+// work of one file is its card alone, titled.
+export function groupsOf(
+  cards: Artifact[],
+): { work: boolean; files: Artifact[] }[] {
+  return worksOf(cards).map((w) =>
+    (w.work?.files ?? 1) > 1
+      ? { work: true, files: tabsOf(cards, w) }
+      : { work: false, files: [w] },
   );
 }
 

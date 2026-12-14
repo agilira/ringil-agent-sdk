@@ -41,6 +41,7 @@ func newHarness(t *testing.T, input string, steps ...fake.Step) *harness {
 	h := &harness{out: &bytes.Buffer{}, err: &bytes.Buffer{}, script: fake.New(steps...), dir: t.TempDir()}
 	h.c = newCLI(strings.NewReader(input), h.out, h.err)
 	t.Cleanup(func() { _ = h.c.secrets.Close() }) // as main does: Windows keeps an open store's directory
+	t.Cleanup(h.c.gptFlow.stop)                   // a sign-in under way ends before the folder goes, as with serve
 	h.c.getenv = func(k string) string {
 		return map[string]string{"RINGIL_PROVIDER": "openai", "RINGIL_MODEL": "m", "OPENAI_API_KEY": "k"}[k]
 	}

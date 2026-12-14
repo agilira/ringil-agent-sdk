@@ -13,7 +13,7 @@ import {
   DownloadIcon,
   DeviceIcon,
   FolderOpenIcon,
-  ImagePlusIcon,
+  AtSignIcon,
 } from "./icons";
 
 // MediaAction is one thing done with a media made: start a new one from
@@ -101,8 +101,9 @@ export function MediaMenu({
   const [editing, setEditing] = useState(false);
   const item: Record<MediaAction, CardMenuItem> = {
     reference: {
-      icon: <ImagePlusIcon size={16} />,
-      label: t("useAsReference"),
+      // a chat's media: named in its message, a mention (14/12)
+      icon: <AtSignIcon size={16} />,
+      label: t("mention"),
       onClick: () => onReference?.(a),
     },
     edit: {

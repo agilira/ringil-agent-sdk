@@ -212,6 +212,8 @@ type cli struct {
 	// runs before serve has them.
 	serveCtx *orpheus.Context
 	serving  atomic.Pointer[serving]
+	// gptFlow is the ChatGPT sign-in the app started, ended with serve
+	gptFlow signInFlow
 	// wfRuns are the saved workflows serve is running; library, in a
 	// run of serve, the saved workflows its tools use.
 	wfRuns  *wfRuns

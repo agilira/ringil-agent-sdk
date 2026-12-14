@@ -39,13 +39,16 @@ type SignIn struct {
 	Error string `json:"error,omitzero"`
 }
 
-// signInFlow is the sign-in under way: one at a time.
+// signInFlow is serve's sign-in under way: one at a time, ended with
+// serve (stop), and serve's own (14/12: a process-wide one outlived its
+// serve and wrote in its folder after).
 type signInFlow struct {
-	mu  sync.Mutex
-	now SignIn
+	mu     sync.Mutex
+	now    SignIn
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+	closed bool // serve stopping: no sign-in begins (open again: serve's start)
 }
-
-var gptSignIn signInFlow
 
 func (f *signInFlow) get() SignIn {
 	f.mu.Lock()
@@ -69,23 +72,63 @@ func (f *signInFlow) begin() (SignIn, bool) {
 	return f.now, true
 }
 
+// run does work in the background, within signInTime, until stop; false,
+// none begun: serve is stopping (audit 14/12: a sign-in asked as it
+// stopped began after, and nothing ended it).
+func (f *signInFlow) run(work func(ctx context.Context)) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.closed {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), signInTime)
+	f.cancel = cancel
+	f.wg.Add(1) // under the lock: never after stop's Wait began
+	go func() {
+		defer f.wg.Done()
+		defer cancel()
+		work(ctx)
+	}()
+	return true
+}
+
+// stop ends the sign-in under way, if any, waits for it, and lets none
+// begin until open.
+func (f *signInFlow) stop() {
+	f.mu.Lock()
+	f.closed = true
+	cancel := f.cancel
+	f.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+	f.wg.Wait()
+}
+
+// open lets sign-ins begin: serve starting (again, after an import).
+func (f *signInFlow) open() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.closed = false
+}
+
 // signInTime bounds a sign-in: the code lasts 15 minutes.
 const signInTime = 15 * time.Minute
 
 func (c *cli) startSignIn(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if cur, ok := gptSignIn.begin(); !ok {
+		if cur, ok := c.gptFlow.begin(); !ok {
 			writeJSON(w, http.StatusOK, cur)
 			return
 		}
 		s, ok := c.signInSession(w, r, octx)
 		if !ok {
-			gptSignIn.set(func(n *SignIn) { *n = SignIn{} })
+			c.gptFlow.set(func(n *SignIn) { *n = SignIn{} })
 			return
 		}
 		shown := make(chan struct{}, 1)
 		login := chatgpt.Login{Issuer: c.chatgptIssuer, Port: c.chatgptPort, Show: func(p chatgpt.Prompt) error {
-			gptSignIn.set(func(n *SignIn) { n.URL, n.Code = p.URL, p.Code })
+			c.gptFlow.set(func(n *SignIn) { n.URL, n.Code = p.URL, p.Code })
 			select {
 			case shown <- struct{}{}:
 			default:
@@ -96,13 +139,19 @@ func (c *cli) startSignIn(octx *orpheus.Context) http.HandlerFunc {
 		if c.inContainer() {
 			signIn = login.Device
 		}
-		go c.signIn(s, signIn) // #nosec G118 -- the sign-in outlives the request that starts it (the user signs in in another tab); signInTime bounds it
+		// it outlives the request that starts it (the user signs in in
+		// another tab), never serve: signInTime and stop bound it
+		if !c.gptFlow.run(func(ctx context.Context) { c.signIn(ctx, s, signIn) }) {
+			c.gptFlow.set(func(n *SignIn) { *n = SignIn{} })
+			fail(w, http.StatusServiceUnavailable, "SETTINGS_STOPPING", "Ringil is stopping: sign in once it is back")
+			return
+		}
 		select {
 		case <-shown:
 		case <-time.After(20 * time.Second):
 		case <-r.Context().Done():
 		}
-		writeJSON(w, http.StatusOK, gptSignIn.get())
+		writeJSON(w, http.StatusOK, c.gptFlow.get())
 	}
 }
 
@@ -131,14 +180,12 @@ func (c *cli) signInSession(w http.ResponseWriter, r *http.Request, octx *orpheu
 }
 
 // signIn waits for the user to sign in, and keeps the sign-in.
-func (c *cli) signIn(s *chatgpt.Session, signIn func(context.Context) (chatgpt.Tokens, error)) {
-	ctx, cancel := context.WithTimeout(context.Background(), signInTime)
-	defer cancel()
+func (c *cli) signIn(ctx context.Context, s *chatgpt.Session, signIn func(context.Context) (chatgpt.Tokens, error)) {
 	tok, err := signIn(ctx)
 	if err == nil {
 		err = s.Save(ctx, tok)
 	}
-	gptSignIn.set(func(n *SignIn) {
+	c.gptFlow.set(func(n *SignIn) {
 		if err != nil {
 			*n = SignIn{State: "failed", Error: describe(err)}
 			return
@@ -148,7 +195,7 @@ func (c *cli) signIn(s *chatgpt.Session, signIn func(context.Context) (chatgpt.T
 }
 
 func (c *cli) signInState(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, gptSignIn.get())
+	writeJSON(w, http.StatusOK, c.gptFlow.get())
 }
 
 func (c *cli) signOut(octx *orpheus.Context) http.HandlerFunc {
@@ -167,7 +214,7 @@ func (c *cli) signOut(octx *orpheus.Context) http.HandlerFunc {
 			fail(w, http.StatusBadGateway, "SETTINGS_PROVIDER", describe(err))
 			return
 		}
-		gptSignIn.set(func(n *SignIn) { *n = SignIn{} })
+		c.gptFlow.set(func(n *SignIn) { *n = SignIn{} })
 		w.WriteHeader(http.StatusNoContent)
 	}
 }

@@ -559,6 +559,39 @@ summary {
   margin-left: -2px;
 }
 /* the chat's works, one to the next, between the panel's title and its ⋯ (13/12) */
+/* the panel's works, after its title: a bare chevron as the bar's other
+   icons, a ground only under the pointer or open (14/12, Antonio) */
+.work-switch {
+  flex: none;
+  margin-left: -6px; /* 4px after its title, as a chat's ⋯ after its own */
+}
+/* in its menu a work's kind small, the size of a menu's icon: whole,
+   the tiles touched (14/12, Antonio) */
+.work-switch .menu .kind-tile {
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+}
+.work-switch .menu .kind-tile svg {
+  width: 13px;
+  height: 13px;
+}
+.work-switch > summary {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.work-switch > summary:hover,
+.work-switch[open] > summary {
+  background: var(--nav-selected); /* as the arrows' (.frame-button) */
+}
 .bar-steps {
   flex: none;
   display: inline-flex;
@@ -2787,8 +2820,83 @@ span.picker {
   min-width: 28px;
   height: 28px;
 }
+/* a work of many files (14/12, Antonio): its folder and title over its
+   files' cards, its ⋯ beside the title as a chat's; each file's @ where
+   a card's ⋯ is */
+.work-cards {
+  margin: 16px 0 0;
+}
+.work-heading {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 75%;
+  height: 28px;
+  color: var(--nav-muted);
+  font-size: 13px;
+}
+.work-heading > .ico {
+  flex: none;
+}
+.work-heading-title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  font-weight: 500;
+}
+.work-heading-field {
+  flex: 1;
+  min-width: 0;
+}
+.work-heading-menu {
+  flex: none;
+  opacity: 0;
+}
+.work-heading:hover > .work-heading-menu,
+.work-heading:focus-within > .work-heading-menu,
+.work-heading-menu[open] {
+  opacity: 1;
+}
+.work-heading-menu summary {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  min-height: 28px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.work-heading-menu summary:hover,
+.work-heading-menu[open] > summary {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
+.work-cards > .artifact-card-row:first-of-type {
+  margin-top: 6px;
+}
+.artifact-card-at {
+  top: 50% !important;
+  bottom: auto !important;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+}
+.artifact-card-at:hover {
+  background: var(--nav-selected);
+  color: var(--nav-text);
+}
 /* no pointer to hover with: always there (audit 12/12) */
 @media (hover: none) {
+  .work-heading-menu,
   .artifact-card-row > .artifact-card-menu {
     opacity: 1;
   }

@@ -87,6 +87,7 @@ import {
 } from "./Turns";
 import {
   ArtifactCard,
+  WorkCards,
   ArtifactPanel,
   EmptyPanel,
   ImageViewer,
@@ -96,7 +97,15 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
-import { besides, linked, sameWork, worksOf } from "./ArtifactTabs";
+import {
+  besides,
+  groupsOf,
+  linked,
+  sameWork,
+  tabsOf,
+  worksOf,
+} from "./ArtifactTabs";
+import { categoryOf } from "./category";
 import {
   PlusMenu,
   CategoryIcon,
@@ -401,7 +410,45 @@ export function Chat({
     const list = await api<Artifacts>(`/v1/conversations/${enc(id)}/artifacts`);
     if (here.current !== id) return false;
     setArts(list);
-    return true;
+    return list.artifacts;
+  }
+  // deferred is a page made in the run going: its panel opens when the run
+  // ends, on its work's first file (14/12, Antonio: a site's pages showed
+  // unstyled as they came, its last file first)
+  // (a site's CSS or script too, a page first: audit 14/12, the CSS
+  // showed mid-run); chose: the person opened or closed the panel
+  // meanwhile, theirs to keep
+  const deferred = useRef({ id: "", page: false });
+  const chose = useRef(false);
+  // ours: the panel opened by the run itself (a document it made), no
+  // choice of the person's (audit 14/12: it stopped the site opening)
+  const ours = useRef(false);
+  const sideNow = useRef(side);
+  sideNow.current = side;
+  useEffect(() => {
+    if (ours.current) ours.current = false;
+    else if (deferred.current.id) chose.current = true;
+  }, [side]);
+  // wait keeps for the run's end what it made: a page over a CSS or a
+  // script, the first page made over the next
+  function wait(id: string, page: boolean) {
+    const was = deferred.current;
+    if (!was.id || (page && !was.page)) deferred.current = { id, page };
+  }
+  // openWaiting opens the panel on the page the run made, its work's
+  // first file (index.html, else a page): the run is over, its files are
+  // all there; not if the person chose meanwhile
+  async function openWaiting(id: string, signal: AbortSignal) {
+    const wait = deferred.current.id;
+    const theirs = chose.current;
+    deferred.current = { id: "", page: false };
+    chose.current = false;
+    if (!wait || theirs) return;
+    const list = await loadArtifacts(id).catch(() => false as const);
+    const a = list ? list.find((x) => x.id === wait) : undefined;
+    if (!list || !a || signal.aborted) return;
+    setShown(tabsOf(list, a)[0].id);
+    onSide(true);
   }
   // artifactsOf are the artifacts a call added (addedBy)
   function artifactsOf(
@@ -464,6 +511,11 @@ export function Chat({
     stream.current?.abort();
     const controller = new AbortController();
     stream.current = controller;
+    // a run before it that ended without its end (stopped, failed) left
+    // nothing waiting for this one (audit 14/12)
+    deferred.current = { id: "", page: false };
+    chose.current = false;
+    let ended = false; // its end read: what comes after opens at once
     setRun(snapshot);
     setApprovals(snapshot.pending ?? []);
     setProfile(snapshot.profile);
@@ -611,15 +663,22 @@ export function Chat({
           // a media shows itself in the turn (an image, a video, a
           // sound): no panel beside
           const beside = !inTurn(e.artifact.kind);
+          const category = categoryOf(e.artifact);
           loadArtifacts(snapshot.conversation)
             .then((still) => {
-              if (!still || !beside) return;
+              if (!still || !beside || controller.signal.aborted) return;
+              if (!ended && (category === "web" || category === "code")) {
+                wait(id, category === "web");
+                return;
+              }
               setShown(id);
+              if (!sideNow.current) ours.current = true;
               onSide(true);
             })
             .catch((x) => setError(message(x)));
         }
         if (e.kind === "run_end") {
+          ended = true;
           api<Run>(`/v1/runs/${snapshot.id}`)
             .then(async (r) => {
               if (controller.signal.aborted) return;
@@ -638,6 +697,7 @@ export function Chat({
                   setActivity([]);
                   setText("");
                 }
+                await openWaiting(snapshot.conversation, controller.signal);
               }
               onRefresh();
             })
@@ -667,6 +727,8 @@ export function Chat({
     setError("");
     setArts({ open: false, artifacts: [] });
     setShown("");
+    deferred.current = { id: "", page: false };
+    chose.current = false;
     setProfile("default");
     stream.current?.abort();
     const abort = new AbortController();
@@ -1517,21 +1579,40 @@ export function Chat({
                         onChanged={changed}
                       />
                     )}
-                    {made
-                      .filter((a) => a.kind !== "image" && !played.has(a.kind))
-                      .map((a) => (
-                        <ArtifactCard
-                          key={a.id}
-                          a={a}
+                    {groupsOf(
+                      made.filter(
+                        (a) => a.kind !== "image" && !played.has(a.kind),
+                      ),
+                    ).map((g) => {
+                      const show = (a: Artifact) => {
+                        if (deferred.current.id) chose.current = true;
+                        setShown(a.id);
+                        onSide(true);
+                      };
+                      // the run still making it: said, not its kind
+                      const busy = last && active;
+                      return g.work ? (
+                        <WorkCards
+                          key={g.files[0].id}
+                          files={g.files}
+                          busy={busy}
                           open={arts.open}
-                          onOpen={() => {
-                            setShown(a.id);
-                            onSide(true);
-                          }}
+                          onOpen={show}
                           onChanged={changed}
                           onReference={reference}
                         />
-                      ))}
+                      ) : (
+                        <ArtifactCard
+                          key={g.files[0].id}
+                          a={g.files[0]}
+                          busy={busy}
+                          open={arts.open}
+                          onOpen={() => show(g.files[0])}
+                          onChanged={changed}
+                          onReference={reference}
+                        />
+                      );
+                    })}
                   </section>
                 );
               })}
@@ -1839,20 +1920,29 @@ export function Chat({
       )}
       {side &&
         (() => {
-          // the one last opened, else the last made; none, the panel empty
+          // the one last opened, else the last work made, at its main file
+          // (14/12, Antonio: a site opened at its CSS); none, the panel
+          // empty
+          const lastMade = arts.artifacts.find(
+            (x) => x.id === cards.at(-1)?.id,
+          );
           const a =
             arts.artifacts.find((x) => x.id === shown) ??
-            arts.artifacts.find((x) => x.id === cards.at(-1)?.id);
+            (lastMade && tabsOf(arts.artifacts, lastMade)[0]);
           const close = () => {
             onSide(false);
             input.current?.focus(); // back to the message being written
           };
           if (!a) return <EmptyPanel onClose={close} />;
-          const near = besides(cards, a);
+          const near = besides(arts.artifacts, a);
+          // the chat's works, each at its main file: the panel's menu
+          const works = worksOf(cards).map((w) => tabsOf(arts.artifacts, w)[0]);
           return (
             <ArtifactPanel
               a={a}
               open={arts.open}
+              works={works}
+              onWork={(w) => setShown(w.id)}
               onPrev={near.prev && (() => setShown(near.prev!.id))}
               onNext={near.next && (() => setShown(near.next!.id))}
               onChanged={changed}

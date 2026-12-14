@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   besides,
+  groupsOf,
   linked,
   named,
   Tab,
@@ -97,22 +98,21 @@ describe("a page's link", () => {
 
 // 13/12: a work counts as one artifact in the chat's panel, as the list
 
-// 13/12, Antonio: arrows go from one work of the chat to the next, in
-// its order; a work's other files are the same work
-describe("the works beside the one shown", () => {
+// 14/12, Antonio: arrows go through the files of the work shown only,
+// its main one first as its tabs; the chat's works are its menu's
+describe("the files beside the one shown", () => {
   const page = made("page", "/w/site/index.html", "html");
   const css = made("css", "/w/site/style.css", "code");
+  const js = made("js", "/w/site/app.js", "code");
   const doc = made("doc", "/w/notes/a.md", "markdown");
-  const mail = made("mail", "/w/mail/n.html", "html");
-  const cards = [page, css, doc, page, mail];
-  it("are the one before and after, one per work", () => {
-    expect(besides(cards, doc)).toEqual({ prev: page, next: mail });
-    expect(besides(cards, css)).toEqual({ prev: undefined, next: doc });
-    expect(besides(cards, mail)).toEqual({ prev: doc, next: undefined });
+  const chat = [css, page, js, doc];
+  it("are its work's files, in its tabs' order", () => {
+    expect(besides(chat, page)).toEqual({ prev: undefined, next: css });
+    expect(besides(chat, css)).toEqual({ prev: page, next: js });
+    expect(besides(chat, js)).toEqual({ prev: css, next: undefined });
   });
-  it("are none for one alone, or one not among them", () => {
-    expect(besides([doc], doc)).toEqual({ prev: undefined, next: undefined });
-    expect(besides(cards, made("x", "/w/x/y.md", "markdown"))).toEqual({});
+  it("are none for a work of one file", () => {
+    expect(besides(chat, doc)).toEqual({ prev: undefined, next: undefined });
   });
 });
 
@@ -126,5 +126,26 @@ describe("a chat's works", () => {
     const works = worksOf([page, css, page, notes]);
     expect(works.map((a) => a.id)).toEqual(["page", "notes"]);
     expect(worksOf([])).toEqual([]);
+  });
+});
+
+// 14/12, Antonio: a work of many files is a heading over its files' cards,
+// each by its own name; a work of one file is its card alone
+describe("a turn's cards in their works", () => {
+  const many = (a: Artifact) => ({ ...a, work: { title: "Site", files: 2 } });
+  const css = many(made("css", "/w/site/style.css", "code"));
+  const page = many(made("page", "/w/site/index.html", "html"));
+  const doc = made("doc", "/w/notes/a.md", "markdown");
+  it("groups a work's files, its main one first, where it first came", () => {
+    expect(groupsOf([css, doc, page])).toEqual([
+      { work: true, files: [page, css] },
+      { work: false, files: [doc] },
+    ]);
+  });
+  it("keeps a work of one file a card alone", () => {
+    expect(groupsOf([doc])).toEqual([{ work: false, files: [doc] }]);
+  });
+  it("heads a work of many files even with one of them in the turn", () => {
+    expect(groupsOf([css])).toEqual([{ work: true, files: [css] }]);
   });
 });

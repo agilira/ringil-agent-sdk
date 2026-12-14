@@ -20,7 +20,9 @@ import {
   LayoutGridIcon,
   LayoutListIcon,
   MessageIcon,
+  AtSignIcon,
   FolderIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   MessagePlusIcon,
@@ -96,14 +98,118 @@ const previewed = new Set(["markdown", "html", "svg", "mermaid", "email"]);
 
 // ArtifactCard is an artifact in the chat, where the agent made it: it
 // opens the panel beside the chat. An image shows itself (MadeImages).
+// WorkCards are a work of many files in a chat (14/12, Antonio): its
+// folder and title over its files' cards, its ⋯ (its name, its folder)
+// the work's; each file by its own name, an @ to name it in the message.
+export function WorkCards({
+  files,
+  busy = false,
+  open = false,
+  onOpen,
+  onChanged,
+  onReference,
+}: {
+  files: Artifact[];
+  busy?: boolean;
+  open?: boolean;
+  onOpen: (a: Artifact) => void;
+  onChanged: (a: Artifact) => void;
+  onReference: (a: Artifact) => void;
+}) {
+  const { t } = useI18n();
+  const [, setError] = useErrorNote();
+  const [renaming, setRenaming] = useState(false);
+  const head = useRef<HTMLDivElement>(null);
+  const main = files[0];
+  return (
+    <div className="work-cards">
+      <div ref={head} className="work-heading">
+        <FolderIcon size={16} />
+        {renaming ? (
+          <ArtifactRename
+            a={main}
+            className="work-heading-field"
+            onChanged={onChanged}
+            onDone={() => {
+              setRenaming(false);
+              requestAnimationFrame(() => {
+                if (
+                  !focusBack(
+                    document.activeElement,
+                    head.current,
+                    document.body,
+                  )
+                )
+                  return;
+                head.current
+                  ?.querySelector<HTMLElement>(".work-heading-menu summary")
+                  ?.focus();
+              });
+            }}
+            onError={setError}
+          />
+        ) : (
+          <span className="work-heading-title">{named(main)}</span>
+        )}
+        {!renaming && (
+          <CardMenu
+            label={t("menu")}
+            className="work-heading-menu"
+            items={artifactActions({
+              rename: true,
+              reference: false,
+              open,
+              missing: main.state === "missing",
+            }).flatMap((x) => {
+              const item = {
+                rename: {
+                  icon: <PenLineIcon size={16} />,
+                  label: t("rename"),
+                  onClick: () => setRenaming(true),
+                },
+                ...fileItems(
+                  `/v1/artifacts/${enc(main.id)}`,
+                  content(main),
+                  t,
+                  setError,
+                ),
+              }[x as "rename" | "open" | "folder" | "download"];
+              return item ? [item] : [];
+            })}
+          />
+        )}
+      </div>
+      {files.map((a) => (
+        <ArtifactCard
+          key={a.id}
+          a={a}
+          file
+          busy={busy}
+          open={open}
+          onOpen={() => onOpen(a)}
+          onChanged={onChanged}
+          onReference={onReference}
+        />
+      ))}
+    </div>
+  );
+}
+
 export function ArtifactCard({
   a,
+  file = false,
+  busy = false,
   open = false,
   onOpen,
   onChanged,
   onReference,
 }: {
   a: Artifact;
+  // file: one of a work's files, under its heading: by its own name,
+  // only its @ (its name and its folder are the work's)
+  file?: boolean;
+  // busy: the run making it goes on (14/12): it may change still
+  busy?: boolean;
   // open: this computer opens its file (else it is downloaded)
   open?: boolean;
   onOpen: () => void;
@@ -150,12 +256,28 @@ export function ArtifactCard({
         <button className="artifact-card" onClick={onOpen}>
           <KindTile category={categoryOf(a)} />
           <span className="artifact-card-text">
-            <span className="artifact-card-title">{named(a)}</span>
-            <span className="artifact-card-kind">{kindLine(a, t)}</span>
+            <span className="artifact-card-title">
+              {file ? fileName(a.path) : named(a)}
+            </span>
+            <span className="artifact-card-kind">
+              {busy ? t("artifactBusy") : kindLine(a, t)}
+            </span>
           </span>
         </button>
       )}
-      {!renaming && (
+      {file && a.state !== "missing" && (
+        <button
+          type="button"
+          className="artifact-card-menu artifact-card-at"
+          // each file its own name read (audit 14/12: two the same)
+          aria-label={t("mention") + " " + fileName(a.path)}
+          title={t("mention")}
+          onClick={() => onReference(a)}
+        >
+          <AtSignIcon size={16} />
+        </button>
+      )}
+      {!renaming && !file && (
         <CardMenu
           label={t("menu")}
           className="artifact-card-menu"
@@ -174,8 +296,10 @@ export function ArtifactCard({
                 onClick: () => setRenaming(true),
               },
               reference: {
-                icon: <ImagePlusIcon size={16} />,
-                label: t("useAsReference"),
+                // in the chat it is named in: a mention (14/12, Antonio);
+                // a reference starts another chat (the gallery's)
+                icon: <AtSignIcon size={16} />,
+                label: t("mention"),
                 onClick: () => onReference(a),
               },
               ...fileItems(
@@ -491,10 +615,17 @@ export function ArtifactPanel({
   onLink,
   onPrev,
   onNext,
+  works = [],
+  onWork,
 }: {
   a: Artifact;
   open: boolean;
   onLink?: (href: string) => void;
+  // works, onWork: the chat's works, each at its main file, chosen in a
+  // menu by its title when more than one (14/12, Antonio); the arrows go
+  // through the files of the one open
+  works?: Artifact[];
+  onWork?: (w: Artifact) => void;
   // onPrev, onNext: the chat's work before, after it, between its title
   // and its ⋯; none, its arrow is there, off, as the sidebar's (13/12,
   // Antonio)
@@ -530,6 +661,21 @@ export function ArtifactPanel({
         onChanged={onChanged}
         onReference={onReference}
         onLink={onLink}
+        switcher={
+          works.length > 1 && onWork ? (
+            <CardMenu
+              label={t("chatWorks")}
+              className="work-switch"
+              icon={<ChevronDownIcon size={16} />}
+              items={works.map((w) => ({
+                icon: <KindTile category={categoryOf(w)} />,
+                label: named(w),
+                checked: w.id === a.id || sameWork(w, a),
+                onClick: () => onWork(w),
+              }))}
+            />
+          ) : undefined
+        }
         lead={
           <span className="bar-steps">
             <button
@@ -1201,9 +1347,13 @@ function ArtifactView({
   onLink,
   projects,
   onMove,
+  switcher,
 }: {
   a: Artifact;
   open: boolean;
+  // switcher: in place of its kind after its title, the chat's works
+  // to choose from (the panel's)
+  switcher?: ReactNode;
   // projects, onMove: its work moved into one of its moves (the page's)
   projects?: Project[];
   onMove?: (project: string) => void;
@@ -1268,8 +1418,8 @@ function ArtifactView({
     },
     move: move[0] ?? { label: "", onClick: () => {} },
     reference: {
-      icon: <ImagePlusIcon size={16} />,
-      label: t("useAsReference"),
+      icon: <AtSignIcon size={16} />,
+      label: t("mention"), // the panel is a chat's
       onClick: () => onReference?.(a),
     },
     chat: {
@@ -1350,7 +1500,12 @@ function ArtifactView({
       ) : (
         <span className="artifact-name" title={fileName(a.path)}>
           <span className="artifact-file">{named(a)}</span>
-          {!plain && (
+          {/* a work of many files: the one shown after its title (14/12,
+            Antonio: the arrows go through them) */}
+          {!plain && (a.work?.files ?? 1) > 1 && (
+            <span className="artifact-what"> › {fileName(a.path)}</span>
+          )}
+          {!plain && !switcher && (a.work?.files ?? 1) < 2 && (
             <span className="artifact-what">
               {" "}
               · {t(("cat_" + categoryOf(a)) as Key)}
@@ -1358,6 +1513,7 @@ function ArtifactView({
           )}
         </span>
       )}
+      {!renaming && !plain && switcher}
       {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
       <span className="bar-tools">
         {copyable && !copyInMenu && (
