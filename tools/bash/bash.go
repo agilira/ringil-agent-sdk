@@ -106,6 +106,10 @@ type Config struct {
 	// Dir is the working directory: commands start there, and it is the
 	// only host directory a sandboxed command can write.
 	Dir string
+	// Start, when set, is where commands start instead, a directory in
+	// Dir: the work a host has the agent on, moving (files' SetStart);
+	// one outside Dir is not used. The description then names no folder.
+	Start func() string
 	// Sandbox runs sandboxed commands; nil uses sandbox.New. Where there
 	// is none, every command needs the user's yes.
 	Sandbox sandbox.Sandbox
@@ -273,7 +277,11 @@ func (t *tool) description() string {
 	if t.cfg.Description != "" {
 		return t.cfg.Description
 	}
-	d := "Run a bash command line in " + t.cfg.Dir + " and return its output and exit status (stopped after " +
+	where := t.cfg.Dir
+	if t.cfg.Start != nil {
+		where = "your current work" // 14/12, Antonio: no folder told
+	}
+	d := "Run a bash command line in " + where + " and return its output and exit status (stopped after " +
 		t.cfg.Timeout.String() + " unless timeout says otherwise, at most " + t.cfg.MaxTimeout.String() + "; background for what runs longer). " +
 		"Use it for builds, tests, git and other programs; read, write and edit files with the file tools instead of cat, sed or echo. "
 	if t.noBox != nil {

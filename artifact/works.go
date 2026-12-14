@@ -8,6 +8,7 @@ package artifact
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -25,6 +26,21 @@ func (l *Local) Works(ctx context.Context) (map[string]string, error) {
 		return false, nil
 	})
 	return out, err
+}
+
+// StartWork implements Store: the title as an artifact's (cleanTitle).
+func (l *Local) StartWork(ctx context.Context, dir, title string) error {
+	title = cleanTitle(title)
+	if title == "" || !filepath.IsAbs(dir) {
+		return errors.New(ErrInput, "a work needs a title and an absolute folder")
+	}
+	return l.locked(ctx, func(idx *index) (bool, error) {
+		if idx.Works == nil {
+			idx.Works = map[string]string{}
+		}
+		idx.Works[filepath.Clean(dir)] = title
+		return true, nil
+	})
 }
 
 // RenameWork implements Store: the title as an artifact's (cleanTitle); a
@@ -103,10 +119,14 @@ func under(path, from, to string) (string, bool) {
 	return filepath.Join(to, rel), true
 }
 
-// keepWorks drops the titles of works no artifact is in any longer.
+// keepWorks drops the works no artifact is in any longer whose folder is
+// gone too: one started, its files not written yet, stays.
 func (idx *index) keepWorks() {
 	for dir := range idx.Works {
-		if !slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return filepath.Dir(a.Path) == dir }) {
+		if slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return filepath.Dir(a.Path) == dir }) {
+			continue
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			delete(idx.Works, dir)
 		}
 	}

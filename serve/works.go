@@ -11,19 +11,18 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 // Work is a work as the app shows it (13/12, Antonio: the artifact is the
-// folder; its files, its tabs, keep their names): its title, the one
-// given, else its home page's, its only file's, else its folder's name;
-// how many files it has.
+// folder; its files, its tabs, keep their names): its title, given when
+// it was started or renamed; how many files it has; its main page, the
+// one it opens on (mainPage).
 type Work struct {
 	Title string `json:"title"`
 	Files int    `json:"files"`
+	Main  string `json:"main,omitempty"`
 }
 
 // textual: a file an agent writes (a page, a document, code, a drawing in
@@ -32,23 +31,19 @@ func textual(a artifact.Artifact) bool {
 	return a.Kind == artifact.SVG || !artifact.CategoryOf(a.Kind, a.Path).Media()
 }
 
-// inWork: a is a file of a work: a text, in a folder of the working
-// folder that is neither the working folder itself, nor Projects, nor a
-// project's own folder (Projects/<name>), where files of many works sit.
-func (s *Server) inWork(a artifact.Artifact) bool {
-	if s.cfg.Workdir == "" || !textual(a) {
-		return false
-	}
-	rel, err := filepath.Rel(s.cfg.Workdir, filepath.Dir(a.Path))
-	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return false
-	}
-	parts := strings.Split(filepath.ToSlash(rel), "/")
-	return parts[0] != projectsDir || len(parts) > 2
+// inWork: a is a file of a work: a text, in a folder a work was started
+// in (artifact.Store.StartWork); any other folder holds files of their
+// own (14/12, Antonio: a project's folder of reports is not one work).
+func inWork(a artifact.Artifact, works map[string]string) bool {
+	_, ok := works[filepath.Dir(a.Path)]
+	return ok && textual(a)
 }
 
-// projectsDir is where the projects' folders are, in the working folder.
-const projectsDir = "Projects"
+// isWork: a is a file of a work, by the works there are now.
+func (s *Server) isWork(ctx context.Context, a artifact.Artifact) bool {
+	works, err := s.cfg.Artifacts.Works(ctx)
+	return err == nil && inWork(a, works)
+}
 
 // Named is what the app names it by: its work's title, else its own.
 func (a Artifact) Named() string {
@@ -69,33 +64,14 @@ func (s *Server) works(ctx context.Context) map[string]Work {
 	files := map[string][]artifact.Artifact{}
 	for _, a := range all {
 		dir := filepath.Dir(a.Path)
-		if s.inWork(a) && !slices.ContainsFunc(files[dir], func(x artifact.Artifact) bool { return x.Path == a.Path }) {
+		if inWork(a, titles) && !slices.ContainsFunc(files[dir], func(x artifact.Artifact) bool { return x.Path == a.Path }) {
 			files[dir] = append(files[dir], a)
 		}
 	}
 	for dir, in := range files {
-		title := titles[dir]
-		if title == "" {
-			title = workTitle(dir, in)
-		}
-		out[dir] = Work{Title: title, Files: len(in)}
+		out[dir] = Work{Title: titles[dir], Files: len(in), Main: mainPage(in, s.links.of)}
 	}
 	return out
-}
-
-// workTitle is a work's title when none was given: its home page's, its
-// only file's, else its folder's name as words (post-social-natale: Post
-// social natale).
-func workTitle(dir string, files []artifact.Artifact) string {
-	if at := slices.IndexFunc(files, func(a artifact.Artifact) bool { return home(a.Path) }); at >= 0 {
-		return files[at].Title
-	}
-	if len(files) == 1 {
-		return files[0].Title
-	}
-	words := strings.Join(strings.FieldsFunc(filepath.Base(dir), func(r rune) bool { return r == '-' || r == '_' }), " ")
-	first, size := utf8.DecodeRuneInString(words)
-	return string(unicode.ToUpper(first)) + words[size:]
 }
 
 // home: a site's home page, by its name.
@@ -105,7 +81,7 @@ func home(path string) bool {
 }
 
 // onePerWork is list with one row per work (13/12, Antonio: a page and
-// its style were three artifacts): of a folder's files, its home page,
+// its style were three artifacts): of a folder's files, its main page,
 // else the one made first, changed and opened when any of them was; a
 // media stays its own row. The order is list's.
 func onePerWork(list []Artifact) []Artifact {
@@ -146,11 +122,11 @@ func latestWork(cur, a Artifact) Artifact {
 	return cur
 }
 
-// headBefore: a stands for its work before b: a home page, else the file
-// made first.
+// headBefore: a stands for its work before b: its main page, else the
+// file made first.
 func headBefore(a, b Artifact) bool {
-	if home(a.Path) != home(b.Path) {
-		return home(a.Path)
+	if main := a.Work.Main; main != "" && (a.Path == main) != (b.Path == main) {
+		return a.Path == main
 	}
 	return a.Created.Before(b.Created)
 }
@@ -176,7 +152,7 @@ func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, a artifact.A
 		return
 	}
 	gone := map[string]bool{}
-	for _, x := range s.workFiles(all, filepath.Dir(a.Path)) {
+	for _, x := range s.workFiles(r.Context(), all, filepath.Dir(a.Path)) {
 		if del != nil && !gone[x.Path] && artifact.StateOf(x) != artifact.Missing {
 			if err := del(x.Path); err != nil {
 				failure(w, http.StatusConflict, fail(s.deleteCode(err), err.Error()))
@@ -193,6 +169,7 @@ func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, a artifact.A
 }
 
 // workFiles are the rows of the work in dir, every chat's.
-func (s *Server) workFiles(all []artifact.Artifact, dir string) []artifact.Artifact {
-	return slices.DeleteFunc(all, func(x artifact.Artifact) bool { return filepath.Dir(x.Path) != dir || !s.inWork(x) })
+func (s *Server) workFiles(ctx context.Context, all []artifact.Artifact, dir string) []artifact.Artifact {
+	works, _ := s.cfg.Artifacts.Works(ctx)
+	return slices.DeleteFunc(all, func(x artifact.Artifact) bool { return filepath.Dir(x.Path) != dir || !inWork(x, works) })
 }

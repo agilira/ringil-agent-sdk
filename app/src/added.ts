@@ -14,11 +14,25 @@ const showing = new Set(["write_file", "bash"]);
 // its answer names, in the order it names them (a call that failed added
 // none).
 export function addedBy(
-  tool: string,
+  call: { id: string; name: string },
   answer: { content: string; is_error?: boolean } | undefined,
   artifacts: Artifact[],
 ): Artifact[] {
   if (!answer || answer.is_error) return [];
+  // by the call that added them, as the server keeps it (14/12: the agent
+  // is told a file of its work by its name alone, no path to read here)
+  const mine = artifacts.filter((a) => a.call && a.call === call.id);
+  if (mine.length) return mine;
+  return namedBy(
+    call.name,
+    answer.content,
+    artifacts.filter((a) => !a.call),
+  );
+}
+
+// namedBy are the artifacts a call's answer names, for those kept before
+// the server said which call added them (their chats made before 14/12).
+function namedBy(tool: string, content: string, artifacts: Artifact[]) {
   let mark: (path: string) => string;
   if (adding.has(tool)) mark = (p) => `(${p})`;
   else if (showing.has(tool)) mark = (p) => `Shown to the user (${p}).`;
@@ -30,7 +44,7 @@ export function addedBy(
   const at = (a: Artifact) => {
     const had = (a.before ?? []).filter((p) => !now.has(p));
     for (const p of [a.path, ...had]) {
-      const i = answer.content.indexOf(mark(p));
+      const i = content.indexOf(mark(p));
       if (i >= 0) return i;
     }
     return -1;

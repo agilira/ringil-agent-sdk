@@ -401,6 +401,12 @@ func Current(ctx context.Context) (Info, bool) {
 	return i, ok
 }
 
+// WithCurrent is ctx as worker i's runs (Current): a host that calls a
+// worker's tool itself says whose it is.
+func WithCurrent(ctx context.Context, i Info) context.Context {
+	return context.WithValue(ctx, infoKey{}, i)
+}
+
 type watchKey struct{}
 
 // Watch makes watch see the events of every worker run under ctx, marked

@@ -231,6 +231,7 @@ type Server struct {
 	uploads   chan struct{} // large bodies read at once: MaxRuns
 	shapes    shapeCache    // the media artifacts' (listedArtifact)
 	looks     lookCache     // the documents' (allArtifacts: its page only)
+	links     linkCache     // the pages' links, for a work's main page
 }
 
 // fail is an error whose message the API's caller sees.

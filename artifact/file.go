@@ -142,24 +142,41 @@ func open(a Artifact) (*os.File, int64, error) {
 // Refresh brings the artifacts of the file at path along with it, after
 // an edit by the agent (13/12: an artifact is its file, which the agent
 // goes on improving): their size, digest and when they changed, in every
-// scope that keeps it; title, Created and Opened stay. A path no artifact
-// has, or a file gone, changes nothing.
+// scope that keeps it; title, Created and Opened stay; the run's chat
+// is told of its own. A path no artifact has, or a file gone, changes
+// nothing.
 func Refresh(ctx context.Context, s Store, path string) error {
 	all, err := s.List(ctx, "")
 	if err != nil {
 		return err
 	}
 	for _, a := range all {
-		if a.Path != path {
-			continue
+		if a.Path == path {
+			if err := refreshOne(ctx, s, a); err != nil {
+				return err
+			}
 		}
-		size, sum, err := digest(a)
-		if err != nil || size == a.Size && sum == a.SHA256 {
-			continue // a file gone is the list's to say, not an edit's
-		}
-		if _, err := s.Edited(ctx, a.ID, size, sum); err != nil && !errors.HasCode(err, ErrNotFound) {
-			return err
-		}
+	}
+	return nil
+}
+
+// refreshOne brings a along with its file, when it changed; the run's
+// chat, when it is a's, is told (WithPublished): it opens it again,
+// changed (14/12, Antonio).
+func refreshOne(ctx context.Context, s Store, a Artifact) error {
+	size, sum, err := digest(a)
+	if err != nil || size == a.Size && sum == a.SHA256 {
+		return nil //nolint:nilerr // a file gone is the list's to say, not an edit's
+	}
+	edited, err := s.Edited(ctx, a.ID, size, sum)
+	if errors.HasCode(err, ErrNotFound) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if scope, ok := ScopeOf(ctx); ok && edited.Scope == scope {
+		published(ctx, edited)
 	}
 	return nil
 }

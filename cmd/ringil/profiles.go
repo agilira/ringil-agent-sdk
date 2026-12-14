@@ -142,7 +142,7 @@ func (c *cli) restricted() bool {
 
 // ownersOnly are tools a restricted role may not list: they reach what is
 // the user's.
-var ownersOnly = withNames(map[string]bool{newArtifactTool: true}, artifact.ToolNames)
+var ownersOnly = withNames(map[string]bool{startWorkTool: true}, artifact.ToolNames)
 
 // onlyTools keeps the role's tools, when it lists them; a name that is
 // no tool is an error, not a silent gap.

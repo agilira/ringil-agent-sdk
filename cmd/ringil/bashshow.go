@@ -110,7 +110,7 @@ func (c *cli) showNew(ctx context.Context, paths []string) string {
 		}
 		if a, ok := c.keepOne(ctx, path, ""); ok {
 			b.WriteString("\nShown to the user (")
-			b.WriteString(a.Path)
+			b.WriteString(c.shownName(a.Path))
 			b.WriteString(").")
 		}
 	}

@@ -13,11 +13,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"golang.org/x/text/unicode/norm"
 )
 
@@ -29,19 +33,47 @@ import (
 // own (13/12, Antonio): history is a project's, and a work moved into one
 // is kept by the project's repository.
 
-// newArtifactTool is the tool that makes an artifact's folder.
-const newArtifactTool = "new_artifact"
+// startWorkTool is the tool that starts a work.
+const startWorkTool = "start_work"
 
-// workshopPrompt tells the model where its work goes.
-const workshopPrompt = `## Where your work goes
-When the user names no folder and no project, each piece of work you make (a page, a document, an app, a comparison) is an artifact with a folder of its own in the working folder: call new_artifact first and write its files inside the folder it gives. A new request is a new work, with a new folder, even when it looks like one made before: never change an earlier work unless the user asks to change that work. When they do, change it in its own folder (list_artifacts finds it), editing its files in place: never a copy under another name (the open view shows each change; a copy is one more artifact). Never write files loose in the working folder.`
+// workshopPrompt tells the model, in a chat of no project, how its work
+// is kept: a work at a time, its files named alone (14/12, Antonio: it
+// told the person of its folders; the code keeps them, it never hears of
+// them).
+const workshopPrompt = `## Your works
+Each piece of work you make (a page, a site, a document, an app, a comparison) is a work: call start_work before writing its first file, then name its files alone (index.html, style.css, img/logo.svg). Each piece asked is a work of its own, two in one request too (a site and a newsletter: two works). A new request is a new work, even one like an earlier work: never change an earlier work unless the user asks to change that work. The work you are on stays so in the chat's next requests: to change it, name its files alone again; to change another work of this chat, call start_work with its title (each file shown to the user is said with its work's title), then name its files alone. Change files in place: never a copy under another name (the open view shows each change; a copy is one more artifact).`
 
-// workshop is the working folder of one run.
+// projectWorkshopPrompt is how a project's run keeps its works: the
+// project's own places first (14/12, Antonio: a report goes in its
+// folder of reports, no folder of its own).
+const projectWorkshopPrompt = `## Your works in the project
+A piece of several files (a site, an app, a set of posts) starts with start_work, which gives it a folder of its own in the project. A file on its own (a report, a post, a document) goes where the project's block says files of its kind go; if it says nothing, where the project already keeps files of its kind; else in the project's folder itself.`
+
+// workshop is where a run's works go: the working folder of a chat of no
+// project, a project's folder.
 type workshop struct {
 	root string // the working folder, resolved
+	// project: the root is a project's, its files may sit in it; else a
+	// file is always a work's, and relative paths start in the work begun
+	// (start).
+	project bool
+	start   func(dir string) error        // moves where relative paths start
+	at      func() string                 // where they start now
+	started func(dir, title string) error // records the work (artifact.Store.StartWork)
+	// works are the works there are, their titles by their folders
+	// (artifact.Store.Works); chatWorks the chat's, its folders by their
+	// titles.
+	works     func() map[string]string
+	chatWorks func() map[string]string
+	// mu guards begun and title: the work the run is on in a chat of no
+	// project, the one started or written in last; the next starts once
+	// it has a file.
+	mu           sync.Mutex
+	begun, title string
 }
 
-// newWorkshop is the workshop of root.
+// newWorkshop is the workshop of root, the working folder of a chat of
+// no project.
 func newWorkshop(root string) *workshop {
 	return &workshop{root: pathsec.Real(root)}
 }
@@ -79,27 +111,128 @@ func capSlug(s string) string {
 	return s
 }
 
-type newArtifactIn struct {
-	Title string `json:"title" desc:"A short name for the work, as the user would call it: Counter comparison"`
+type startWorkIn struct {
+	Title string `json:"title" desc:"A short name for the work, as the user would call it: Pizzeria site"`
 }
 
-// tool is new_artifact: a new folder, its name made unique.
+// tool is start_work: a new work, its folder's name made unique.
 func (w *workshop) tool() agent.Tool {
-	return agent.NewTool(newArtifactTool,
-		"When the user names no folder and no project: make the folder of a new piece of work (an artifact) in the working folder, before writing its files: they go inside it. Use it once for each new request, even one like an earlier work; only when the user asks to change a work you made, write in its existing folder instead.",
-		// asked for a work, its folder is asked too (Antonio 05/12: "il
-		// permesso è implicito"): it runs without asking, as it only makes
-		// an empty folder of a free name; never in plan mode, where nothing
-		// is made
-		w.make, agent.SelfConfirms())
+	d := "Start a new piece of work, before writing its first file: each piece asked is one, even one like an earlier work. Given the title of a work of this chat, it goes back to that one, to change it. Name its files alone afterwards: they are this work's until you start another."
+	if w.project {
+		d = "Start a new piece of several files (a site, an app, a set of posts) in the project, in a folder of its own: write its files in the folder it gives."
+	}
+	// asked for a work, its folder is asked too (Antonio 05/12: "il
+	// permesso è implicito"): it runs without asking, as it only makes
+	// an empty folder of a free name; never in plan mode, where nothing
+	// is made
+	return agent.NewTool(startWorkTool, d, w.make, agent.SelfConfirms())
 }
 
-func (w *workshop) make(ctx context.Context, in newArtifactIn) (string, error) {
-	name, err := w.mkdir(slugOf(in.Title))
+func (w *workshop) make(_ context.Context, in startWorkIn) (string, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	title := strings.TrimSpace(in.Title)
+	if dir, ok := w.ofChat(title); ok {
+		if w.start(dir) != nil {
+			return "", agent.ToolError(agent.ErrToolInput, "That work cannot be changed now: start a new one.")
+		}
+		w.begun, w.title = dir, title
+		return "Back on «" + title + "»: name its files alone.", nil
+	}
+	if err := w.mayStart(title); err != nil {
+		return "", err
+	}
+	name, err := w.open(title)
 	if err != nil {
 		return "", err
 	}
-	return "Your artifact's folder is " + name + "/ (" + filepath.Join(w.root, name) + "): write its files there, as " + name + "/<file>.", nil
+	if w.project {
+		return "Started «" + title + "»: write its files in " + name + "/.", nil
+	}
+	dir := filepath.Join(w.root, name)
+	if w.start != nil {
+		if err := w.start(dir); err != nil {
+			return "", err
+		}
+	}
+	w.begun, w.title = dir, title
+	return "Started «" + title + "»: name its files alone, such as index.html.", nil
+}
+
+// onto has the run on the work in dir, of title, when it is a work of
+// the root's other than the one it is on: a work changed (its files
+// written) or the chat's last, at a run's start (14/12: the next request
+// in the chat names its files alone too).
+func (w *workshop) onto(dir string) {
+	if w.project || w.start == nil || w.works == nil {
+		return
+	}
+	title, ok := w.works()[dir]
+	if !ok || filepath.Dir(dir) != w.root {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.begun == dir || w.start(dir) != nil {
+		return
+	}
+	w.begun, w.title = dir, title
+}
+
+// ofChat is the folder of the chat's work of title, in a chat of no
+// project: started again, it is resumed (14/12: a later request names a
+// work by its title, never by a folder).
+func (w *workshop) ofChat(title string) (string, bool) {
+	if w.project || w.start == nil || w.chatWorks == nil {
+		return "", false
+	}
+	for t, dir := range w.chatWorks() {
+		// one of the root's still there; a work moved into a project, or
+		// gone, is not resumed (audit 14/12: its title held for good)
+		if strings.EqualFold(t, title) && filepath.Dir(dir) == w.root && !empty(dir) {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
+// mayStart: a work of title may start now: titled, and in a chat of no
+// project the one begun has a file (14/12: two started at once, both
+// works' files went in the second).
+func (w *workshop) mayStart(title string) error {
+	if title == "" {
+		return agent.ToolError(agent.ErrToolInput, "Give the work a title.")
+	}
+	if !w.project && w.begun != "" && empty(w.begun) {
+		return agent.ToolError(agent.ErrToolInput, "Write the files of «"+w.title+"» first: start the next work after.")
+	}
+	return nil
+}
+
+// open makes the work's folder, its name free, and records it: its name.
+func (w *workshop) open(title string) (string, error) {
+	name, err := w.mkdir(slugOf(title))
+	if err != nil {
+		return "", err
+	}
+	if w.started != nil {
+		if err := w.started(filepath.Join(w.root, name), title); err != nil {
+			_ = os.Remove(filepath.Join(w.root, name)) // empty, ours
+			return "", err
+		}
+	}
+	return name, nil
+}
+
+// empty: dir has nothing in it, or is not there.
+func empty(dir string) bool {
+	f, err := os.OpenInRoot(filepath.Dir(dir), filepath.Base(dir))
+	if err != nil {
+		return true
+	}
+	defer func() { _ = f.Close() }()
+	_, err = f.Readdirnames(1)
+	return err != nil
 }
 
 // maxSame bounds the folders of one name: name, name-2, … name-99.
@@ -128,7 +261,7 @@ func (w *workshop) mkdir(base string) (string, error) {
 func (w *workshop) folderOf(path string) (name string, loose bool) {
 	abs := path
 	if !filepath.IsAbs(abs) {
-		abs = filepath.Join(w.root, abs)
+		abs = filepath.Join(w.from(), abs)
 	}
 	dir := pathsec.Real(filepath.Dir(filepath.Clean(abs)))
 	rel, err := filepath.Rel(w.root, dir)
@@ -141,10 +274,17 @@ func (w *workshop) folderOf(path string) (name string, loose bool) {
 	return strings.Split(rel, string(filepath.Separator))[0], false
 }
 
+// from is where relative paths start: the work begun, else the root.
+func (w *workshop) from() string {
+	if w.at != nil {
+		return w.at()
+	}
+	return w.root
+}
+
 // guard wraps write_file and edit_file: a new file loose in the working
-// folder is refused (it goes in an artifact's folder). edit_file may
-// still change a loose file that is already there: the person points at
-// it.
+// folder is refused (it goes in a work). edit_file may still change a
+// loose file that is already there: the person points at it.
 func (w *workshop) guard(t agent.Tool) agent.Tool {
 	return guarded{Tool: t, w: w}
 }
@@ -161,24 +301,138 @@ func (g guarded) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	if json.Unmarshal(input, &in) != nil || in.Path == "" {
 		return g.Tool.Call(ctx, input) // the tool says what is wrong
 	}
-	if _, loose := g.w.folderOf(in.Path); loose && g.Spec().Name == "write_file" {
-		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, "Files are not written loose in the working folder: call "+newArtifactTool+" for this work's folder and write inside it (or, to change a work you made, in its folder).")
+	name, loose := g.w.folderOf(in.Path)
+	if loose && !g.w.project && g.Spec().Name == "write_file" {
+		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, looseRefused)
 	}
-	return g.Tool.Call(ctx, input)
+	out, err := g.Tool.Call(ctx, input)
+	if _, worker := delegate.Current(ctx); err == nil && name != "" && !worker {
+		g.w.onto(filepath.Join(g.w.root, name)) // a work changed: the run is on it (a worker's moves it not: audit 14/12)
+	}
+	return out, err
 }
 
+// looseRefused says a file goes in a work.
+const looseRefused = "Start the work first with " + startWorkTool + ", then name its files alone (or, to change a work you made, write its files where they are)."
+
 // openShop opens the run's workshop under serve, in its working folder
-// (the first granted directory): serve's own, the artifacts' folder; a
-// --workspace is a folder the person named, written as they say, and the
-// terminal works where it was started.
+// (the first granted directory): serve's own, the artifacts' folder, or
+// the project's; a --workspace is a folder the person named, written as
+// they say, and the terminal works where it was started.
 func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 	if c.server == nil || len(dirs) == 0 || c.shop != nil || len(ctx.GetFlagStringSlice("workspace")) > 0 {
 		return
 	}
 	c.shop = newWorkshop(dirs[0])
+	c.shop.project = c.projectWork != nil
+	c.shop.started = func(dir, title string) error {
+		store, err := c.artifacts()
+		if err != nil {
+			return err
+		}
+		return store.StartWork(context.Background(), dir, title)
+	}
+	c.shop.chatWorks = c.chatWorks
+	c.shop.works = c.allWorks
 }
 
-// shopTools is new_artifact, when the run has a workshop.
+// movable: relative paths start in the run's current work (a chat of no
+// project's).
+func (c *cli) movable() bool { return c.shop != nil && !c.shop.project }
+
+// bindShop has the workshop move where the file tools start, in a chat
+// of no project.
+func (c *cli) bindShop(ws files.Workspace) {
+	if !c.movable() {
+		return
+	}
+	c.shop.start, c.shop.at = ws.SetStart, ws.Start
+	if last := c.lastWork(); last != "" {
+		c.shop.onto(last)
+	}
+}
+
+// lastWork is the folder of the work of the root the run's chat changed
+// last, "" for none.
+func (c *cli) lastWork() string {
+	var last artifact.Artifact
+	dir := ""
+	for _, f := range c.chatFiles() {
+		if filepath.Dir(f.work) == c.shop.root && f.Updated.After(last.Updated) {
+			last, dir = f.Artifact, f.work
+		}
+	}
+	return dir
+}
+
+// chatWorks are the folders of the run's chat's works, by their titles:
+// of two of a title, the one changed last.
+func (c *cli) chatWorks() map[string]string {
+	out := map[string]string{}
+	at := map[string]artifact.Artifact{}
+	works := c.allWorks()
+	for _, f := range c.chatFiles() {
+		title := works[f.work]
+		if was, ok := at[title]; !ok || f.Updated.After(was.Updated) {
+			out[title], at[title] = f.work, f.Artifact
+		}
+	}
+	return out
+}
+
+// workFile is an artifact of a work, the work's folder with it.
+type workFile struct {
+	artifact.Artifact
+	work string
+}
+
+// chatFiles are the run's chat's artifacts in works, a file in a folder
+// of one too (img/logo.svg).
+func (c *cli) chatFiles() []workFile {
+	if c.runConversation == "" {
+		return nil
+	}
+	store, err := c.artifacts()
+	if err != nil {
+		return nil
+	}
+	list, err := store.List(context.Background(), c.runConversation)
+	if err != nil {
+		return nil
+	}
+	works := c.allWorks()
+	var out []workFile
+	for _, a := range list {
+		if dir := workOf(a.Path, works); dir != "" {
+			out = append(out, workFile{a, dir})
+		}
+	}
+	return out
+}
+
+// workOf is the folder of the work path is in, "" for none.
+func workOf(path string, works map[string]string) string {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, ok := works[dir]; ok {
+			return dir
+		}
+		if filepath.Dir(dir) == dir {
+			return ""
+		}
+	}
+}
+
+// allWorks are the works there are, their titles by their folders.
+func (c *cli) allWorks() map[string]string {
+	store, err := c.artifacts()
+	if err != nil {
+		return nil
+	}
+	works, _ := store.Works(context.Background())
+	return works
+}
+
+// shopTools is start_work, when the run has a workshop.
 func (c *cli) shopTools() []agent.Tool {
 	if c.shop == nil {
 		return nil
@@ -198,11 +452,14 @@ func (c *cli) shopWrites(tools []agent.Tool) []agent.Tool {
 	return out
 }
 
-// workshopSystem tells the model where its work goes, when it can make
-// artifact folders.
+// workshopSystem tells the model how its works are kept, when it can
+// start them.
 func (c *cli) workshopSystem(system string) string {
-	if c.shop == nil || c.finalTools == nil || !c.finalTools.Has(newArtifactTool) {
+	if c.shop == nil || c.finalTools == nil || !c.finalTools.Has(startWorkTool) {
 		return system
+	}
+	if c.shop.project {
+		return system + "\n\n" + projectWorkshopPrompt
 	}
 	return system + "\n\n" + workshopPrompt
 }

@@ -23,7 +23,7 @@ import (
 // when any of them was; a media stays its own row.
 func TestOnePerWork(t *testing.T) {
 	at := func(m int) time.Time { return time.Date(2026, 12, 13, 10, m, 0, 0, time.UTC) }
-	w := &Work{Title: "Sito", Files: 3}
+	w := &Work{Title: "Sito", Files: 3, Main: "/w/site/index.html"}
 	row := func(id, path string, work *Work, made, changed int) Artifact {
 		return Artifact{Artifact: artifact.Artifact{ID: id, Path: path, Created: at(made), Updated: at(changed)}, Work: work}
 	}
@@ -49,35 +49,26 @@ func TestOnePerWork(t *testing.T) {
 	}
 }
 
-// A work's title, none given: its home page's, its only file's, else its
-// folder's name as words.
-func TestWorkTitle(t *testing.T) {
-	page := artifact.Artifact{Path: "/w/site/index.html", Title: "Café des Amis"}
-	css := artifact.Artifact{Path: "/w/site/style.css", Title: "Stile"}
-	post := artifact.Artifact{Path: "/w/post-social-natale/1.txt", Title: "Primo post"}
-	two := artifact.Artifact{Path: "/w/post-social-natale/2.txt", Title: "Secondo"}
-	for _, c := range []struct {
-		dir   string
-		files []artifact.Artifact
-		want  string
-	}{
-		{"/w/site", []artifact.Artifact{css, page}, "Café des Amis"},
-		{"/w/post-social-natale", []artifact.Artifact{post}, "Primo post"},
-		{"/w/post-social-natale", []artifact.Artifact{post, two}, "Post social natale"},
-		{"/w/über_uns", []artifact.Artifact{post, two}, "Über uns"},
-	} {
-		if got := workTitle(c.dir, c.files); got != c.want {
-			t.Errorf("%s: %q, want %q", c.dir, got, c.want)
-		}
-	}
+// A picture is made, an SVG written.
+func TestTextual(t *testing.T) {
 	if textual(artifact.Artifact{Kind: artifact.Image, Path: "/w/a.png"}) || !textual(artifact.Artifact{Kind: artifact.SVG, Path: "/w/a.svg"}) {
 		t.Fatal("a picture is made, an SVG written")
 	}
 }
 
-// site adds three texts and a picture in a folder (in the working folder
-// at under, else out of it), of chat1.
+// site starts a work, Café, in a folder (in the working folder at under,
+// else out of it) and adds three texts and a picture there, of chat1.
 func (s *artifactServer) site(under string) []artifact.Artifact {
+	s.t.Helper()
+	files := s.loose(under)
+	if err := s.arts.StartWork(context.Background(), filepath.Dir(files[0].Path), "Café"); err != nil {
+		s.t.Fatal(err)
+	}
+	return files
+}
+
+// loose adds site's files in a folder no work was started in.
+func (s *artifactServer) loose(under string) []artifact.Artifact {
 	s.t.Helper()
 	dir := filepath.Join(s.dir, under)
 	if under == "" {
@@ -113,7 +104,7 @@ func TestWorkRenamedAndDeleted(t *testing.T) {
 	if got := s.listedArtifacts(""); got != "1 Café:web" {
 		t.Fatalf("one row: %s", got)
 	}
-	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"work":{"title":"Café des Amis","files":3}`) {
+	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"work":{"title":"Café des Amis","files":3,`) {
 		t.Fatalf("rename: %d %s", code, body)
 	}
 	var css Artifact
@@ -133,14 +124,15 @@ func TestWorkRenamedAndDeleted(t *testing.T) {
 	}
 }
 
-// Audit 13/12: a work is a folder of the working folder; files elsewhere
-// (Downloads, a repository), in the working folder itself, in Projects or
-// in a project's own folder are each alone: never renamed or deleted
-// with their neighbours.
+// Audit 13/12: files in a folder no work was started in are each alone,
+// never renamed or deleted with their neighbours: elsewhere (Downloads, a
+// repository), in the working folder itself, in a project's own folder,
+// in a folder of a project's (14/12, Antonio: its reports), even one of
+// the working folder.
 func TestNoWorkOutOfItsFolder(t *testing.T) {
-	for _, under := range []string{"", "Projects", "Projects/Dolce Forno"} {
+	for _, under := range []string{"", "Projects", "Projects/Dolce Forno", "Projects/Dolce Forno/report", "cafe"} {
 		s := artifactAPI(t, true)
-		files := s.site(under)
+		files := s.loose(under)
 		if got := s.listedArtifacts("sort=name"); got != "3 Café:web,Script:code,Stile:code" {
 			t.Fatalf("%q: each alone: %s", under, got)
 		}

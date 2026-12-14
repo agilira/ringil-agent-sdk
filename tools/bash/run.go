@@ -90,6 +90,22 @@ func (t *tool) visible(d string) bool {
 	return false
 }
 
+// startDir is where a command starts: Start's, when it is in Dir and
+// there, else Dir.
+func (t *tool) startDir() string {
+	if t.cfg.Start == nil {
+		return t.cfg.Dir
+	}
+	d := t.cfg.Start()
+	if d == "" || !within(d, t.cfg.Dir) {
+		return t.cfg.Dir
+	}
+	if info, err := os.Stat(d); err != nil || !info.IsDir() {
+		return t.cfg.Dir
+	}
+	return d
+}
+
 // within reports whether p is dir or inside it.
 func within(p, dir string) bool {
 	rel, err := filepath.Rel(dir, p)
@@ -189,7 +205,7 @@ func (t *tool) spec(ctx context.Context, command string, out *capture) (sandbox.
 	}
 	return sandbox.Spec{
 		Argv:      []string{"/bin/bash", "-c", command},
-		Dir:       filepath.ToSlash(t.cfg.Dir),
+		Dir:       filepath.ToSlash(t.startDir()),
 		Env:       env,
 		Path:      t.path,
 		Home:      t.home,

@@ -81,19 +81,16 @@ export function linked(
   return chat.find((a) => a.path === path);
 }
 
-// tabsOf are the files of the work shown, among its chat's: the home
-// page first (index.html), the other pages, then the rest as the chat
-// lists them; one of no work alone.
+// tabsOf are the files of the work shown, among its chat's: its main
+// page first (the server's: index.html, else the one the others link to),
+// the other pages, then the rest as the chat lists them; one of no work
+// alone.
 export function tabsOf(chat: Artifact[], shown: Artifact): Artifact[] {
   if (!shown.work) return [shown];
   const files = chat.filter((a) => a.id === shown.id || sameWork(shown, a));
   if (!files.some((a) => a.id === shown.id)) files.unshift(shown);
   const rank = (a: Artifact) =>
-    /(^|[\\/])index\.html?$/i.test(a.path)
-      ? 0
-      : categoryOf(a) === "web"
-        ? 1
-        : 2;
+    a.path === shown.work?.main ? 0 : categoryOf(a) === "web" ? 1 : 2;
   return files.sort((x, y) => rank(x) - rank(y));
 }
 

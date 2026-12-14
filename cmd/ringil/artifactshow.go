@@ -70,7 +70,7 @@ func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 		return out, nil
 	}
 	if a, ok := s.c.keepOne(ctx, path, title); ok {
-		out.Content += " Shown to the user (" + a.Path + ")."
+		out.Content += " Shown to the user (" + s.c.shownName(a.Path) + ")."
 	}
 	return out, nil
 }
@@ -121,6 +121,9 @@ func (c *cli) absPath(path string) string {
 	if path == "" || filepath.IsAbs(path) {
 		return path
 	}
+	if c.ws != nil {
+		return filepath.Join(c.ws.Start(), path) // the work begun (14/12)
+	}
 	if c.cwd == nil {
 		return ""
 	}
@@ -129,6 +132,27 @@ func (c *cli) absPath(path string) string {
 		return ""
 	}
 	return filepath.Join(dir, path)
+}
+
+// shownName is how a file shown is named to the agent: in a chat of no
+// project, by its name and its work's title (14/12, Antonio: no folder
+// told); else by its path from where relative paths start, else whole.
+func (c *cli) shownName(path string) string {
+	if c.movable() {
+		works := c.allWorks()
+		if dir := workOf(path, works); dir != "" {
+			// the work's title with it: a later request names the work by
+			// it, never by a folder (14/12)
+			rel, _ := filepath.Rel(dir, path)
+			return filepath.ToSlash(rel) + " in «" + works[dir] + "»"
+		}
+	}
+	if c.ws != nil {
+		if rel, err := filepath.Rel(c.ws.Start(), path); err == nil && filepath.IsLocal(rel) {
+			return filepath.ToSlash(rel)
+		}
+	}
+	return path
 }
 
 // mayShow: a call on ctx may keep what it makes as an artifact: a run

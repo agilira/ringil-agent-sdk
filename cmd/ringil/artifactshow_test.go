@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/agilira/ringil-agent-sdk/delegate"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -28,7 +30,8 @@ func TestAFileMadeIsShown(t *testing.T) {
 	})
 	tool := c.showMade([]agent.Tool{write}, work)[0]
 	call := func() string {
-		out, err := tool.Call(artifact.WithScope(context.Background(), "conv-1"), json.RawMessage(`{"path":"post-1.txt","content":"Buon Natale"}`))
+		ctx := agent.WithToolCallID(artifact.WithScope(context.Background(), "conv-1"), "call-1")
+		out, err := tool.Call(ctx, json.RawMessage(`{"path":"post-1.txt","content":"Buon Natale"}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -44,6 +47,9 @@ func TestAFileMadeIsShown(t *testing.T) {
 	list, err := store.List(context.Background(), "")
 	if err != nil || len(list) != 1 {
 		t.Fatalf("%v %v", list, err)
+	}
+	if list[0].Call != "call-1" {
+		t.Fatalf("the chat shows it under the call that made it (14/12): %q", list[0].Call)
 	}
 	if again := call(); strings.Contains(again, "Shown") {
 		t.Fatalf("a file there already shown again: %q", again)
@@ -218,5 +224,46 @@ func TestTheAppsFilesAreNotLinked(t *testing.T) {
 	}
 	if got := (&cli{}).shownSystem("base"); got != "base" {
 		t.Errorf("the terminal's run told: %q", got)
+	}
+}
+
+// 14/12: in a chat of no project a file shown is said by its name and its
+// work's title, never by a folder.
+func TestShownByItsWork(t *testing.T) {
+	c, work := showingCli(t)
+	dir := filepath.Join(work, "landing")
+	if err := os.Mkdir(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	store, err := c.artifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.StartWork(context.Background(), dir, "Landing Respiro"); err != nil {
+		t.Fatal(err)
+	}
+	c.shop = &workshop{root: work}
+	if got := c.shownName(filepath.Join(dir, "index.html")); got != "index.html in «Landing Respiro»" {
+		t.Fatalf("%q", got)
+	}
+	c.shop.project = true
+	if got := c.shownName(filepath.Join(dir, "index.html")); got != "landing/index.html" {
+		t.Fatalf("a project's: %q", got)
+	}
+}
+
+// audit 14/12: a worker writing in a work moves not the parent's.
+func TestWorkerMovesNotTheParent(t *testing.T) {
+	w := shopIn(t)
+	sito := filepath.Join(w.root, "sito")
+	if err := os.Mkdir(sito, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	moved := false
+	w.start = func(string) error { moved = true; return nil }
+	w.works = func() map[string]string { return map[string]string{sito: "Sito"} }
+	ctx := delegate.WithCurrent(context.Background(), delegate.Info{Worker: "general"})
+	if _, err := w.guard(&fakeWrite{name: "edit_file"}).Call(ctx, json.RawMessage(`{"path":`+strconv.Quote(filepath.Join(sito, "a.md"))+`}`)); err != nil || moved {
+		t.Fatalf("%v, moved %v", err, moved)
 	}
 }

@@ -62,22 +62,25 @@ func placeIn(path, dir string) (string, bool) {
 	return rel, true
 }
 
-// generic: a is a file of a work of the working folder itself
-// (Documents/Ringil/<work>): one made for no project, the only kind moved
-// into one (13/12, Antonio); a project's, a workspace's stay.
-func (s *Server) generic(a artifact.Artifact) bool {
-	if !s.inWork(a) {
+// projectsDir is where the projects' folders are, in the working folder.
+const projectsDir = "Projects"
+
+// generic: a, a file of a work (work), is of one in the working folder
+// itself (Documents/Ringil/<work>): one made for no project, the only
+// kind moved into one (13/12, Antonio); a project's, a workspace's stay.
+func (s *Server) generic(a artifact.Artifact, work bool) bool {
+	if !work || s.cfg.Workdir == "" {
 		return false
 	}
-	rel, _ := placeIn(filepath.Dir(a.Path), s.cfg.Workdir)
-	return filepath.Dir(rel) == "."
+	rel, ok := placeIn(filepath.Dir(a.Path), s.cfg.Workdir)
+	return ok && rel != "." && filepath.Dir(rel) == "."
 }
 
 // moves are the projects a's work can be moved into: those whose folder
 // Ringil keeps among the projects' of the working folder (Projects/<x>);
 // one elsewhere (a repository) is a workspace, not one of them.
-func (s *Server) moves(a artifact.Artifact, folders map[string]ProjectFolder) []string {
-	if !s.generic(a) || workspace(filepath.Dir(a.Path), folders) {
+func (s *Server) moves(a artifact.Artifact, work bool, folders map[string]ProjectFolder) []string {
+	if !s.generic(a, work) || workspace(filepath.Dir(a.Path), folders) {
 		return nil
 	}
 	var out []string
@@ -120,7 +123,7 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folders := s.projectFolders(r.Context())
-	if !slices.Contains(s.moves(a, folders), in.Project) {
+	if !slices.Contains(s.moves(a, s.isWork(r.Context(), a), folders), in.Project) {
 		failure(w, http.StatusConflict, fail(ErrInput, "this artifact cannot be moved into that project"))
 		return
 	}

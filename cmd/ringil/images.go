@@ -142,7 +142,12 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn) (str
 		c.projectWork.mark(p)
 	}
 	// the images saved were paid and are shown: an answer, not an error
-	out := madeLine(model, made, saved, c.keepMade(ctx, saved))
+	kept := c.keepMade(ctx, saved)
+	names := make([]string, len(saved))
+	for i, p := range saved {
+		names[i] = c.shownName(p) // by its name in the work (14/12)
+	}
+	out := madeLine(model, made, names, kept)
 	if err != nil {
 		out += " The others were not saved: " + describe(err)
 	}
@@ -179,7 +184,7 @@ func (c *cli) imageRequest(ctx context.Context, in imageIn) (agent.ImageRequest,
 }
 
 // imagePlace checks where an image goes before it is paid for: an
-// image's name; with a workshop, in a work's folder, never loose in the
+// image's name; in a chat of no project, in a work, never loose in the
 // working folder.
 func (c *cli) imagePlace(path string) error {
 	if !imageExts[strings.ToLower(filepath.Ext(path))] {
@@ -188,8 +193,8 @@ func (c *cli) imagePlace(path string) error {
 	if c.shop == nil {
 		return nil
 	}
-	if _, loose := c.shop.folderOf(path); loose {
-		return agent.ToolError(agent.ErrToolInput, "Images are not saved loose in the working folder: call "+newArtifactTool+" for this work's folder and save inside it.")
+	if _, loose := c.shop.folderOf(path); loose && !c.shop.project {
+		return agent.ToolError(agent.ErrToolInput, looseRefused)
 	}
 	return nil
 }

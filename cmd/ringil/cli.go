@@ -586,11 +586,12 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 		return nil, err
 	}
 	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
-		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx)})
+		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable()})
 	if err != nil {
 		return nil, err
 	}
 	c.readTools, c.ws = ws.ReadTools(), ws
+	c.bindShop(ws)
 	sh, err := c.bashTool(ctx, dirs)
 	if err != nil {
 		return nil, err

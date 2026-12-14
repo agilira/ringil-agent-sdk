@@ -406,9 +406,13 @@ export function Chat({
   // late, is dropped.
   const here = useRef(conversation);
   here.current = conversation;
+  // known are the ids of the artifacts loaded last: one of them in an
+  // artifact event is a file changed, not made
+  const known = useRef(new Set<string>());
   async function loadArtifacts(id: string) {
     const list = await api<Artifacts>(`/v1/conversations/${enc(id)}/artifacts`);
     if (here.current !== id) return false;
+    known.current = new Set(list.artifacts.map((a) => a.id));
     setArts(list);
     return list.artifacts;
   }
@@ -436,7 +440,7 @@ export function Chat({
     if (!was.id || (page && !was.page)) deferred.current = { id, page };
   }
   // openWaiting opens the panel on the page the run made, its work's
-  // first file (index.html, else a page): the run is over, its files are
+  // main page (tabsOf): the run is over, its files are
   // all there; not if the person chose meanwhile
   async function openWaiting(id: string, signal: AbortSignal) {
     const wait = deferred.current.id;
@@ -455,7 +459,7 @@ export function Chat({
     c: Call,
     answer?: { content: string; is_error?: boolean },
   ) {
-    return addedBy(c.name, answer, arts.artifacts);
+    return addedBy(c, answer, arts.artifacts);
   }
   // viewing is the image on the whole screen
   const [viewing, setViewing] = useState("");
@@ -664,10 +668,16 @@ export function Chat({
           // sound): no panel beside
           const beside = !inTurn(e.artifact.kind);
           const category = categoryOf(e.artifact);
+          // a file changed opens when the run ends, whatever it is (audit
+          // 14/12: each edit of a document moved the panel mid-run)
+          const changed = known.current.has(id);
           loadArtifacts(snapshot.conversation)
             .then((still) => {
               if (!still || !beside || controller.signal.aborted) return;
-              if (!ended && (category === "web" || category === "code")) {
+              if (
+                !ended &&
+                (changed || category === "web" || category === "code")
+              ) {
                 wait(id, category === "web");
                 return;
               }

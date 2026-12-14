@@ -12,7 +12,8 @@ import {
 import type { Artifact } from "../src/types";
 
 // made: a file of the chat; a text a work's, as the server says of one
-// in a folder of the working folder
+// in a folder of the working folder, its main page the folder's
+// index.html, as the server says (mainPage)
 const made = (id: string, path: string, kind = "text") =>
   ({
     id,
@@ -22,7 +23,11 @@ const made = (id: string, path: string, kind = "text") =>
     scope: "c1",
     work: ["image", "video", "audio"].includes(kind)
       ? undefined
-      : { title: "w", files: 1 },
+      : {
+          title: "w",
+          files: 1,
+          main: path.replace(/[^\\/]*$/, "index.html"),
+        },
   }) as Artifact;
 
 // 13/12, Antonio: an artifact is a work, the folder an agent writes in:
@@ -43,6 +48,16 @@ describe("a work's tabs", () => {
       "css",
       "notes",
       "icon",
+    ]);
+  });
+  it("lead with the main page the server chose, index.html or not", () => {
+    const at = (a: Artifact) => ({
+      ...a,
+      work: { title: "w", files: 2, main: "/w/site/about.html" },
+    });
+    expect(tabsOf([at(css), at(about)], at(css)).map((a) => a.id)).toEqual([
+      "about",
+      "css",
     ]);
   });
   it("leave a picture alone, and have the one opened, read or not", () => {

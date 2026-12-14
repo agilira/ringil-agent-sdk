@@ -16,7 +16,8 @@ import (
 )
 
 // A work is titled by its folder: kept, in every chat's; a folder no
-// artifact is in has none; the title goes when its last file does.
+// artifact is in has none; the title goes when its last file does and
+// its folder with it.
 func TestWorkTitles(t *testing.T) {
 	ctx := context.Background()
 	l := newStore(t)
@@ -41,11 +42,50 @@ func TestWorkTitles(t *testing.T) {
 	if w, _ := l.Works(ctx); w[dir] != "Café des Amis" {
 		t.Fatalf("%v", w)
 	}
+	goneWithItsFolder(t, l, a)
+}
+
+// goneWithItsFolder removes a's folder and a: its work's title goes.
+func goneWithItsFolder(t *testing.T, l *Local, a Artifact) {
+	t.Helper()
+	ctx := context.Background()
+	if err := os.RemoveAll(filepath.Dir(a.Path)); err != nil {
+		t.Fatal(err)
+	}
 	if err := l.Remove(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
 	if w, _ := l.Works(ctx); len(w) != 0 {
 		t.Fatalf("kept after its last file: %v", w)
+	}
+}
+
+// 14/12, Antonio: a work is one an agent started, not any folder. Started,
+// it is one before its first file, and stays while its folder is there.
+func TestStartWork(t *testing.T) {
+	ctx := context.Background()
+	l := newStore(t)
+	dir := filepath.Join(t.TempDir(), "sito")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range [][2]string{{dir, " "}, {"sito", "Sito"}} {
+		if l.StartWork(ctx, bad[0], bad[1]) == nil {
+			t.Errorf("started %q", bad)
+		}
+	}
+	if err := l.StartWork(ctx, dir, " Sito gelateria "); err != nil {
+		t.Fatal(err)
+	}
+	other, err := l.Add(ctx, made(t, t.TempDir(), "x.md", "x", "c1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Remove(ctx, other.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := l.Works(ctx); w[dir] != "Sito gelateria" {
+		t.Fatalf("a work started, no file yet: %v", w)
 	}
 }
 
@@ -165,5 +205,24 @@ func TestPlacesKeptAreAFew(t *testing.T) {
 	got := keptBefore(full, "x")
 	if len(got) != maxBefore || got[0] != "/w/1" || got[maxBefore-1] != "x" {
 		t.Errorf("bounded, the oldest out: %v", got)
+	}
+}
+
+// audit 14/12: an artifact added again keeps the call that made it, where
+// its chat shows it.
+func TestAddedAgainKeepsItsCall(t *testing.T) {
+	ctx := context.Background()
+	l := newStore(t)
+	top := t.TempDir()
+	first := made(t, top, "index.html", "x", "c1")
+	first.Call = "call-a"
+	if _, err := l.Add(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+	again := first
+	again.Call = "call-b"
+	a, err := l.Add(ctx, again)
+	if err != nil || a.Call != "call-a" {
+		t.Fatalf("%q %v", a.Call, err)
 	}
 }

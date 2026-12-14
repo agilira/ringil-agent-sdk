@@ -123,6 +123,7 @@ func Keep(ctx context.Context, s Store, access Access, path, title string) (Arti
 	a, err := s.Add(ctx, Artifact{
 		Path: f.Path, Title: title, Kind: kind, Language: language, MediaType: f.MediaType,
 		Scope: scope, Size: int64(len(f.Data)), SHA256: hex.EncodeToString(sum[:]), By: access.by(),
+		Call: agent.ToolCallID(ctx),
 	})
 	if err != nil {
 		return Artifact{}, err

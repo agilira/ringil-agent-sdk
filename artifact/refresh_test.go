@@ -36,9 +36,12 @@ func TestRefreshFollowsTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	expect(t, StateOf(one) == Changed, "the edit not seen")
-	if err := Refresh(t.Context(), s, a.Path); err != nil {
+	var told []string // 14/12, Antonio: the chat opens it again, changed
+	ctx := WithPublished(WithScope(t.Context(), "c1"), func(x Artifact) { told = append(told, x.ID) })
+	if err := Refresh(ctx, s, a.Path); err != nil {
 		t.Fatal(err)
 	}
+	expect(t, len(told) == 1 && told[0] == one.ID, "the run's chat told of its own only: %v", told)
 	for _, id := range []string{one.ID, two.ID} {
 		followed(t, s, id, id == one.ID)
 	}

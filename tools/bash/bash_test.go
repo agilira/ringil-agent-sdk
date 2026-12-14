@@ -410,3 +410,29 @@ func TestLinkInsideGrantKeepsItsSecrets(t *testing.T) {
 		}
 	}
 }
+
+// 14/12, Antonio: the agent told the person of its work's folder. With
+// Start a command starts in the host's current work, moving; the
+// description names no folder; a start out of Dir, or not there, is Dir.
+func TestCommandStartsInTheWork(t *testing.T) {
+	box := boxOrSkip(t)
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"sito/a.txt": "sito", "news/a.txt": "news"})
+	real, _ := filepath.EvalSymlinks(dir)
+	start := filepath.Join(real, "sito")
+	tl := newBash(t, Config{Dir: dir, Sandbox: box, Read: []string{}, Start: func() string { return start }})
+	if strings.Contains(tl.Spec().Description, real) {
+		t.Fatalf("the description names the folder: %s", tl.Spec().Description)
+	}
+	for _, c := range []struct{ start, want string }{
+		{filepath.Join(real, "sito"), "sito"},
+		{filepath.Join(real, "news"), "news"},
+		{t.TempDir(), "none"},
+		{filepath.Join(real, "gone"), "none"},
+	} {
+		start = c.start
+		if got := mustCall(t, tl, "(cat a.txt 2>/dev/null || printf none); echo"); got != c.want+"\n" {
+			t.Errorf("from %s: %q", c.start, got)
+		}
+	}
+}

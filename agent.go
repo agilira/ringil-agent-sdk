@@ -323,6 +323,12 @@ func ToolCallID(ctx context.Context) string {
 	return id
 }
 
+// WithToolCallID is ctx as the tool call id runs in (ToolCallID): a host
+// that calls a tool itself, outside a run, says which call it is.
+func WithToolCallID(ctx context.Context, id string) context.Context {
+	return context.WithValue(ctx, callKey{}, id)
+}
+
 // spendKey carries the meter of the tool call going on.
 type spendKey struct{}
 

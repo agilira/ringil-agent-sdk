@@ -65,7 +65,7 @@ type Artifact struct {
 func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work, folders map[string]ProjectFolder) Artifact {
 	version := artifact.VersionOf(a)
 	var work *Work
-	if w, ok := works[filepath.Dir(a.Path)]; ok && s.inWork(a) {
+	if w, ok := works[filepath.Dir(a.Path)]; ok && textual(a) {
 		work = &w
 	}
 	return Artifact{
@@ -73,7 +73,7 @@ func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept
 		Artifact:          a,
 		ConversationTitle: conv.Title,
 		Project:           cmp.Or(projectAt(a.Path, folders), conv.Project),
-		Moves:             s.moves(a, folders),
+		Moves:             s.moves(a, work != nil, folders),
 		State:             artifact.StateOf(a),
 		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
@@ -507,7 +507,7 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("forever") == "true" && s.cfg.Erase != nil {
 		del = s.cfg.Erase
 	}
-	if s.inWork(a) {
+	if s.isWork(r.Context(), a) {
 		s.forgetWork(w, r, a, del)
 		return
 	}
@@ -565,7 +565,7 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if s.inWork(a) {
+	if s.isWork(r.Context(), a) {
 		s.renameWork(w, r, a, in.Title)
 		return
 	}

@@ -85,9 +85,11 @@ func takenNames(parent agent.Registry) map[string]bool {
 	return taken
 }
 
-// personal are the parent's own: its notebooks, task list and memory. A
+// personal are the parent's own: its notebooks, task list and memory, the
+// works it starts (a worker writes in the one the parent is on: audit
+// 14/12, two workers starting their own moved each other's files). A
 // worker gets its own scratchpad and list instead, and no memory.
-var personal = withNames(map[string]bool{notes.DefaultName: true, todo.ToolName: true, "remember": true, "recall": true, "forget": true},
+var personal = withNames(map[string]bool{notes.DefaultName: true, todo.ToolName: true, "remember": true, "recall": true, "forget": true, startWorkTool: true},
 	artifact.ToolNames)
 
 // withNames is set with names added.

@@ -6,6 +6,7 @@
 package artifact
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -97,6 +98,9 @@ func (l *Local) Add(ctx context.Context, a Artifact) (Artifact, error) {
 		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == a.ID })
 		if at >= 0 {
 			a.Created, a.Opened, a.Before = idx.Artifacts[at].Created, idx.Artifacts[at].Opened, idx.Artifacts[at].Before
+			// its chat shows it where it was made (audit 14/12: an
+			// add_artifact after took its card away)
+			a.Call = cmp.Or(idx.Artifacts[at].Call, a.Call)
 			if !titled {
 				a.Title = idx.Artifacts[at].Title
 			}

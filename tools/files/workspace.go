@@ -86,6 +86,10 @@ type Config struct {
 	// ConfirmProtected is asked before every write to a protected path,
 	// whatever else was allowed; nil refuses them.
 	ConfirmProtected func(ctx context.Context, path string) (bool, error)
+	// Movable says relative paths start where the host says (SetStart, a
+	// work of its own), the first grant until then: the tools'
+	// descriptions then name no folder they start in.
+	Movable bool
 }
 
 // ownOf is own, or the program's own places when nil.
@@ -124,6 +128,12 @@ type Workspace interface {
 	// not excluded, not protected, valid file name) without creating
 	// directories or files.
 	CanSave(ctx context.Context, path string) error
+	// SetStart makes dir, a directory there inside a grant written to,
+	// where relative paths and searches start: the work a host has the
+	// agent on. Only with Config.Movable.
+	SetStart(dir string) error
+	// Start is where relative paths start now, resolved.
+	Start() string
 }
 
 // New checks the configuration and resolves the granted directories.
@@ -148,7 +158,7 @@ func New(cfg Config) (Workspace, error) {
 	if err != nil {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
-	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected}
+	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable}
 	if w.dirs, err = grantedDirs(pol, cfg.Dirs); err != nil {
 		return nil, err
 	}
@@ -248,6 +258,10 @@ type workspace struct {
 	dirs []string
 	// readOnly are the grants (in dirs too) never written, resolved.
 	readOnly []string
+	// start is where relative paths start, set by SetStart ("": dirs[0]);
+	// movable, it may be (Config.Movable).
+	start   string
+	movable bool
 	// seen is what the model knows each file holds: read or written last.
 	seen map[string]stamp
 	// locks hold a file during one write.
@@ -260,10 +274,34 @@ func (w *workspace) Dirs() []string {
 	return append([]string(nil), w.dirs...)
 }
 
+// first is where relative paths and searches start: the start set, else
+// the first grant.
 func (w *workspace) first() string {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.start != "" {
+		return w.start
+	}
 	return w.dirs[0]
+}
+
+func (w *workspace) Start() string { return w.first() }
+
+func (w *workspace) SetStart(dir string) error {
+	if !w.movable {
+		return errors.New(ErrConfig, "the start does not move: Config.Movable")
+	}
+	real, err := resolveDir(dir)
+	if err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, ok := w.grantLocked(real); !ok || w.readOnlyAt(real) || w.policy.excluded(real) {
+		return errors.New(ErrConfig, "the start is not in a directory written to: "+dir)
+	}
+	w.start = real
+	return nil
 }
 
 // dirList describes the grants in tool descriptions.
@@ -272,6 +310,12 @@ func (w *workspace) dirList() string {
 	// The first is the working directory: said so, a model that is not
 	// told searches the home first (measured 21/11: a minute lost).
 	list := dirs[0] + " (the working directory: relative paths and searches start here)"
+	if w.movable {
+		// it moves with the host's work: no folder named, a file of the
+		// work is named alone (14/12, Antonio: the agent told the person
+		// of its folders)
+		list = "your current work (relative paths and searches start there: name its files alone, such as index.html)"
+	}
 	if len(dirs) > 1 {
 		list += ", " + strings.Join(dirs[1:], ", ")
 	}
@@ -406,6 +450,10 @@ func (w *workspace) outside() error {
 }
 
 func (w *workspace) outsideLocked() error {
+	if w.movable {
+		// no folder of the work told (audit 14/12)
+		return agent.ToolError(ErrOutside, "That path is outside what you can reach. Relative paths start in your current work.")
+	}
 	return agent.ToolError(ErrOutside, "That path is outside the directories you can access: "+strings.Join(w.dirs, ", ")+
 		". Relative paths are resolved against "+w.dirs[0]+".")
 }

@@ -86,6 +86,10 @@ type Artifact struct {
 	Opened time.Time `json:"opened,omitzero"`
 	// By names who added it: the agent, a worker.
 	By string `json:"by,omitempty"`
+	// Call is the tool call that last added it (agent.ToolCallID), in its
+	// chat: the chat shows it under that call, by this and not by what
+	// the agent was told of it (14/12: a file named alone to the agent).
+	Call string `json:"call,omitempty"`
 	// Before are the paths it had before its work was moved (MoveWork),
 	// the latest last: its chat's history names it by them (13/12).
 	Before []string `json:"before,omitempty"`
@@ -115,9 +119,13 @@ type Store interface {
 	// RemoveScope forgets every artifact of scope (a conversation gone);
 	// their files stay.
 	RemoveScope(ctx context.Context, scope string) error
-	// Works are the titles given to works, by their folder: a work is the
-	// folder an agent writes its files in, one artifact of them (13/12).
+	// Works are the works, their titles by their folders: a work is the
+	// folder an agent started one in (StartWork) and writes its files in,
+	// one artifact of them (13/12); any other folder is none (14/12,
+	// Antonio: a project's folder of reports is not one work).
 	Works(ctx context.Context) (map[string]string, error)
+	// StartWork says dir, an absolute folder, is a new work's, of title.
+	StartWork(ctx context.Context, dir, title string) error
 	// RenameWork gives the work in folder dir a title.
 	RenameWork(ctx context.Context, dir, title string) error
 	// MoveWork says the work in folder from is now in folder to (its
