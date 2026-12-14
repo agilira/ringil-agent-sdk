@@ -10,6 +10,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
 // showMade wraps the write tools: a new file write_file makes is kept as
@@ -138,6 +139,7 @@ func (c *cli) absPath(path string) string {
 // project, by its name and its work's title (14/12, Antonio: no folder
 // told); else by its path from where relative paths start, else whole.
 func (c *cli) shownName(path string) string {
+	path = pathsec.Real(path) // as the works and the start are (CI 14/12: a Windows short name)
 	if c.movable() {
 		works := c.allWorks()
 		if dir := workOf(path, works); dir != "" {

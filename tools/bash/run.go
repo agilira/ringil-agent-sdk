@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
@@ -97,9 +98,16 @@ func (t *tool) startDir() string {
 		return t.cfg.Dir
 	}
 	d := t.cfg.Start()
-	if d == "" || !within(d, t.cfg.Dir) {
+	if d == "" {
 		return t.cfg.Dir
 	}
+	// compared where they really are, said under Dir as the sandbox
+	// mounts it (CI 14/12: macOS's /var is /private/var)
+	rel, err := filepath.Rel(pathsec.Real(t.cfg.Dir), pathsec.Real(d))
+	if err != nil || !filepath.IsLocal(rel) && rel != "." {
+		return t.cfg.Dir
+	}
+	d = filepath.Join(t.cfg.Dir, rel)
 	if info, err := os.Stat(d); err != nil || !info.IsDir() {
 		return t.cfg.Dir
 	}
