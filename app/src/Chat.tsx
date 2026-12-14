@@ -96,7 +96,7 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
-import { besides, linked, sameWork } from "./ArtifactTabs";
+import { besides, linked, sameWork, worksOf } from "./ArtifactTabs";
 import {
   PlusMenu,
   CategoryIcon,
@@ -191,6 +191,7 @@ export function Chat({
   media,
   side,
   onSide,
+  onWorks,
   title,
   initialFiles,
   initialText,
@@ -219,6 +220,9 @@ export function Chat({
   // side: the panel at the right open, its button at the top bar's
   side: boolean;
   onSide: (open: boolean) => void;
+  // onWorks says how many works the chat shows (the panel's badge), of
+  // which chat: a count is never shown on another's
+  onWorks: (conversation: string, n: number) => void;
   // onLimits opens Settings › Budget (the monthly limit's question)
   onLimits: () => void;
   initialMessage?: Message;
@@ -1179,6 +1183,9 @@ export function Chat({
         : [],
     ),
   );
+  // the works the arrows go through, for the panel's badge
+  const works = worksOf(cards).length;
+  useEffect(() => onWorks(conversation, works), [conversation, works, onWorks]);
   // the task list of the last turn, over the box while it has items to do
   const todos = openTodos(view, active);
   // home: nothing said yet, so the greeting and the box stand together in

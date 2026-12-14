@@ -29,12 +29,19 @@ export function besides(
   cards: Artifact[],
   shown: Artifact,
 ): { prev?: Artifact; next?: Artifact } {
-  const works = cards.filter(
-    (a, i) => !cards.slice(0, i).some((x) => x.id === a.id || sameWork(x, a)),
-  );
+  const works = worksOf(cards);
   const at = works.findIndex((x) => x.id === shown.id || sameWork(x, shown));
   if (at < 0) return {};
   return { prev: works[at - 1], next: works[at + 1] };
+}
+
+// worksOf are a chat's cards, each work once (the first of its files):
+// what the panel's arrows go through, and its button's badge counts
+// (audit 14/12: it counted a work's files)
+export function worksOf(cards: Artifact[]): Artifact[] {
+  return cards.filter(
+    (a, i) => !cards.slice(0, i).some((x) => x.id === a.id || sameWork(x, a)),
+  );
 }
 
 // linked is the artifact a page's link names, among its chat's: the

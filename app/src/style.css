@@ -524,6 +524,28 @@ summary {
   background: transparent;
   color: inherit;
 }
+/* the side panel's button: how many works the chat has, in a small
+   dot at its corner (14/12, Antonio), never animated */
+.panel-button {
+  position: relative;
+}
+.panel-badge {
+  position: absolute;
+  top: -3px;
+  right: -5px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .frame-button:hover:not(:disabled),
 .frame-button.selected {
   background: var(--nav-selected);
@@ -2811,46 +2833,57 @@ span.picker {
 }
 .kind-document {
   --tile-bg: #dfeafb;
+  --pastel: #dfeafb;
   --tile-fg: #1f5fae;
 }
 .kind-web {
   --tile-bg: #f0e7d5;
+  --pastel: #f0e7d5;
   --tile-fg: #805301;
 }
 .kind-code {
   --tile-bg: #e8e8e8;
+  --pastel: #e8e8e8;
   --tile-fg: #1f1f1f;
 }
 .kind-data {
   --tile-bg: #dcefe2;
+  --pastel: #dcefe2;
   --tile-fg: #1d6b38;
 }
 .kind-media {
   --tile-bg: #ebe3f7;
+  --pastel: #ebe3f7;
   --tile-fg: #5b3a9b;
 }
 .kind-other {
   --tile-bg: #ece8e3;
+  --pastel: #ece8e3;
   --tile-fg: #5c5248;
 }
 .kind-video {
   --tile-bg: #f9e1e1;
+  --pastel: #f9e1e1;
   --tile-fg: #9b2c2c;
 }
 .kind-audio {
   --tile-bg: #fbe3f0;
+  --pastel: #fbe3f0;
   --tile-fg: #8f2a62;
 }
 .kind-archive {
   --tile-bg: #f5ecd0;
+  --pastel: #f5ecd0;
   --tile-fg: #6e5300;
 }
 .kind-folder {
   --tile-bg: #d9f0ef;
+  --pastel: #d9f0ef;
   --tile-fg: #136763;
 }
 .kind-link {
   --tile-bg: #e3e8fb;
+  --pastel: #e3e8fb;
   --tile-fg: #2f47a8;
 }
 :root[data-theme="dark"] .kind-document,
@@ -4427,8 +4460,11 @@ form.stack,
   max-width: min(420px, 90vw);
 }
 /* the app's search (07/12): a field, its tags, the results by kind */
+/* its height from the start, as it will be: it opened short and grew as
+   the lists came, and with each letter typed (14/12, Antonio) */
 .search-dialog {
   width: min(640px, 92vw);
+  height: min(70vh, 640px);
   max-height: min(70vh, 640px);
   margin: 12vh auto auto;
   padding: 0;
@@ -4443,6 +4479,7 @@ form.stack,
 }
 /* a new project (08/12): the search's box, taller, its menus over it */
 .new-project {
+  height: auto;
   max-height: none;
   overflow: visible;
 }
@@ -5345,6 +5382,21 @@ select {
 .artifact-tile:hover .glimpse,
 .artifact-tile:focus-within .glimpse {
   background: color-mix(in srgb, var(--tile-bg) 55%, var(--surface));
+}
+/* dark: the light's pastels (--pastel), its dark tones were all but gone
+   (14/12, Antonio: the cards' colours as in the light) */
+:root[data-theme="dark"] .glimpse {
+  background: color-mix(in srgb, var(--pastel) 80%, var(--surface));
+}
+:root[data-theme="dark"] .artifact-tile:hover .glimpse,
+:root[data-theme="dark"] .artifact-tile:focus-within .glimpse {
+  background: var(--pastel);
+}
+/* a document is paper, in the dark too, as Drive's and Claude's: its
+   preview like the file (code stays dark, as an editor) */
+:root[data-theme="dark"] .glimpse-document .glimpse-sheet {
+  background: #f7f6f3;
+  color: #2b2b2b;
 }
 .glimpse-sheet {
   display: flex;

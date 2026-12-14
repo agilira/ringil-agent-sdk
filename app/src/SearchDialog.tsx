@@ -127,6 +127,8 @@ export function SearchDialog({
     projects: Project[];
     automations: { name: string; prompt?: string }[];
   }>({ chats: [], artifacts: [], gallery: [], projects: [], automations: [] });
+  // read: the lists are in; until then no "nothing found" (14/12)
+  const [read, setRead] = useState(false);
   const [memories, setMemories] = useState<Memory[]>([]);
   // memoryOff: the memory is off here (--no-memory): no tag, no error
   const [memoryOff, setMemoryOff] = useState(false);
@@ -150,15 +152,16 @@ export function SearchDialog({
       api<{ items: GalleryItem[] }>("/v1/gallery")
         .then((x) => x.items)
         .catch(() => []),
-    ]).then(([chats, artifacts, projects, automations, gallery]) =>
+    ]).then(([chats, artifacts, projects, automations, gallery]) => {
       setLists({
         chats: chats ?? [],
         artifacts: artifacts ?? [],
         gallery: gallery ?? [],
         projects: projects ?? [],
         automations: automations ?? [],
-      }),
-    );
+      });
+      setRead(true);
+    });
     return () => {
       d?.close(); // the browser gives the focus back to the lens, or...
       if (byKey && !opening.current) back?.focus();
@@ -320,7 +323,7 @@ export function SearchDialog({
         />
         {error && <p className="danger">{error}</p>}
         <div className="search-results">
-          {groups.length === 0 && (
+          {read && groups.length === 0 && (
             <p className="muted search-none">{t("searchNothing")}</p>
           )}
           {groups.map((g) => (

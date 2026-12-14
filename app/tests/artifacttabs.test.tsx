@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { besides, linked, named, Tab, tabsOf } from "../src/ArtifactTabs";
+import {
+  besides,
+  linked,
+  named,
+  Tab,
+  tabsOf,
+  worksOf,
+} from "../src/ArtifactTabs";
 import type { Artifact } from "../src/types";
 
 // made: a file of the chat; a text a work's, as the server says of one
@@ -106,5 +113,18 @@ describe("the works beside the one shown", () => {
   it("are none for one alone, or one not among them", () => {
     expect(besides([doc], doc)).toEqual({ prev: undefined, next: undefined });
     expect(besides(cards, made("x", "/w/x/y.md", "markdown"))).toEqual({});
+  });
+});
+
+// the panel's badge counts the works its arrows go through: a work's
+// files once (audit 14/12: it counted each file)
+describe("a chat's works", () => {
+  it("counts a work once, whatever its files", () => {
+    const page = made("page", "/w/site/index.html", "html");
+    const css = made("css", "/w/site/style.css", "code");
+    const notes = made("notes", "/w/notes/notes.md", "markdown");
+    const works = worksOf([page, css, page, notes]);
+    expect(works.map((a) => a.id)).toEqual(["page", "notes"]);
+    expect(worksOf([])).toEqual([]);
   });
 });

@@ -387,6 +387,8 @@
   "workdirPath": "The folder's path",
   "workdirType": "Write the path",
   "sidePanel": "Side panel",
+  "sidePanelWork": "Side panel, 1 work",
+  "sidePanelWorks": "Side panel, {n} works",
   "askAgent": "Ask in the session",
   "citeLines": "lines",
   "citeLine": "line",

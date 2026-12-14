@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { api, enc, message, response, settingsSaved } from "./api";
 import type {
   Conversation,
@@ -233,6 +239,15 @@ export function App() {
   const setSide = (open: boolean) => setSideOf(open ? conversation : undefined);
   // panel: the page has a panel at the right (a chat, once it is one)
   const panel = screen === "newChat" && !!conversation;
+  // works: how many the chat shows, on the panel's button (14/12,
+  // Antonio); a chat's own only (audit 14/12: the one before's showed a
+  // moment on the next)
+  const [worksOf, setWorksOf] = useState({ of: "", n: 0 });
+  const works = worksOf.of === conversation ? worksOf.n : 0;
+  const onWorks = useCallback(
+    (of: string, n: number) => setWorksOf({ of, n }),
+    [],
+  );
   const actions: (MenuAction & {
     shift: boolean;
     letter: string;
@@ -915,12 +930,23 @@ export function App() {
                 {panel && (
                   <button
                     type="button"
-                    className="frame-button"
-                    aria-label={t("sidePanel")}
+                    className="frame-button panel-button"
+                    aria-label={
+                      works === 1
+                        ? t("sidePanelWork")
+                        : works
+                          ? t("sidePanelWorks").replace("{n}", String(works))
+                          : t("sidePanel")
+                    }
                     aria-expanded={side}
                     onClick={() => setSide(!side)}
                   >
                     <PanelRightIcon size={20} />
+                    {works > 0 && (
+                      <span className="panel-badge" aria-hidden="true">
+                        {works > 9 ? "9+" : works}
+                      </span>
+                    )}
                   </button>
                 )}
               </div>
@@ -1021,6 +1047,7 @@ export function App() {
                   media={media}
                   side={side}
                   onSide={setSide}
+                  onWorks={onWorks}
                   onLimits={() => {
                     setBack(screen);
                     setSettingsTab("limits");

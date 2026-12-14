@@ -387,6 +387,8 @@
   "workdirPath": "Percorso della cartella",
   "workdirType": "Scrivi il percorso",
   "sidePanel": "Pannello laterale",
+  "sidePanelWork": "Pannello laterale, 1 lavoro",
+  "sidePanelWorks": "Pannello laterale, {n} lavori",
   "askAgent": "Chiedi nella sessione",
   "citeLines": "righe",
   "citeLine": "riga",
