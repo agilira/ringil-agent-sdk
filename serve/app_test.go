@@ -389,7 +389,7 @@ func TestAppSignedInCalled(t *testing.T) {
 		if "/signin?code="+code != link {
 			t.Fatalf("%q for %q", code, link)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(runWait):
 		t.Fatal("not called")
 	}
 	if resp := a.raw("GET", link); resp.StatusCode != http.StatusForbidden {

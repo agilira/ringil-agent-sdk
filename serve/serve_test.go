@@ -94,10 +94,15 @@ func (a *api) start(body string) Snapshot {
 	return s
 }
 
+// runWait bounds how long until waits: it returns as soon as cond holds,
+// a slow runner (Windows with -race, CI 14/12: 5 s ran out) only waits
+// longer.
+const runWait = 60 * time.Second
+
 // until polls a run until cond holds.
 func (a *api) until(id string, cond func(Snapshot) bool) Snapshot {
 	a.t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(runWait)
 	for time.Now().Before(deadline) {
 		_, out := a.do("GET", "/v1/runs/"+id, "")
 		var s Snapshot
