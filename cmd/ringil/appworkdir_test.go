@@ -28,12 +28,7 @@ func TestWorkdirFromTheApp(t *testing.T) {
 		if got.Dir != work || !got.Open {
 			t.Fatalf("GET: %+v", got)
 		}
-		var opened string
-		h.c.openFolder = func(dir string) error { opened = dir; return nil }
-		must(t, call, "POST", "/v1/settings/workdir/open", "", http.StatusNoContent)
-		if opened != work {
-			t.Fatalf("opened %q, not %q", opened, work)
-		}
+		must(t, call, "POST", "/v1/settings/workdir/open", "", http.StatusNotFound) // 14/12: each work shows its own folder
 		must(t, call, "PUT", "/v1/settings/workdir", `{"dir":"/x"}`, http.StatusMethodNotAllowed)
 	})
 }
@@ -73,8 +68,6 @@ func TestWorkdirInAContainer(t *testing.T) {
 		if got := must(t, call, "GET", "/v1/settings/workdir", "", http.StatusOK); strings.Contains(got, `"open"`) {
 			t.Fatalf("GET: %s", got)
 		}
-		h.c.openFolder = func(string) error { t.Fatal("opened in a container"); return nil }
-		must(t, call, "POST", "/v1/settings/workdir/open", "", http.StatusConflict)
 	})
 }
 

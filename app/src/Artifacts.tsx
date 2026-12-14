@@ -17,6 +17,8 @@ import {
   EyeIcon,
   CodeIcon,
   FolderOpenIcon,
+  LayoutGridIcon,
+  LayoutListIcon,
   MessageIcon,
   FolderIcon,
   ChevronLeftIcon,
@@ -669,6 +671,13 @@ export function ArtifactsPage({
     ["all", ...artifactTypes],
     "all",
   );
+  // a grid of cards with their previews, or a list of their kinds (14/12,
+  // Antonio: as the gallery's, kept)
+  const [view, setView] = useKept<"grid" | "list">(
+    "ringil.artifactsView",
+    ["grid", "list"],
+    "grid",
+  );
   const [shown, setShown] = useState<Artifact | null>(null);
   const [, setError] = useErrorNote();
   // slot: the app's top bar's place for the shown one's bar
@@ -867,6 +876,69 @@ export function ArtifactsPage({
           />
         ))
       : undefined;
+  // doneRenaming: back to the work's card or row, as a chat's rename does
+  function doneRenaming(a: Artifact) {
+    setRenaming("");
+    requestAnimationFrame(() =>
+      document
+        .querySelector<HTMLElement>(
+          `[data-artifact="${CSS.escape(a.id)}"] > button`,
+        )
+        ?.focus(),
+    );
+  }
+  // menuOf is a work's ⋯, the same in the grid and in the list
+  function menuOf(a: Artifact): CardMenuItem[] {
+    return [
+      // rename first, what is done most from a list (12/12)
+      {
+        icon: <PenLineIcon size={16} />,
+        label: t("rename"),
+        onClick: () => setRenaming(a.id),
+      },
+      ...moveItem(a, projects, t, (p) =>
+        moveTo(a, p)
+          .then(reload)
+          .catch((e) => setError(message(e))),
+      ),
+      ...(a.state === "missing"
+        ? []
+        : [
+            {
+              icon: <ImagePlusIcon size={16} />,
+              label: t("useAsReference"),
+              onClick: () => startFrom(a),
+            },
+          ]),
+      {
+        // the chat it was made in, to go on from it (11/12),
+        // after the reference as the ⋯ of the one open
+        icon: <MessageIcon size={16} />,
+        label: t("openChat"),
+        onClick: () => onChat(a.scope),
+      },
+      // its own folder (the common one, a project's), on this
+      // computer and while the file is there, as the bar's
+      ...(list.open && a.state !== "missing"
+        ? [
+            {
+              icon: <FolderOpenIcon size={16} />,
+              label: t("showInFolder"),
+              onClick: () =>
+                api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
+                  folder: true,
+                }).catch((e) => setError(message(e))),
+            },
+          ]
+        : []),
+      {
+        icon: <TrashIcon size={16} />,
+        label: t("delete"),
+        onClick: () => void trash(a),
+        danger: true,
+      },
+    ];
+  }
   // one being read: an empty page, never the list in between
   if (id && !shown) return <div className="artifact-page" />;
   if (shown)
@@ -974,7 +1046,20 @@ export function ArtifactsPage({
             },
           }}
         >
-          {!project && <OpenWorkdir />}
+          {/* the other view: a list, or the grid (kept) */}
+          <button
+            type="button"
+            className="icon-button"
+            aria-label={t(view === "grid" ? "showList" : "showGrid")}
+            title={t(view === "grid" ? "showList" : "showGrid")}
+            onClick={() => setView(view === "grid" ? "list" : "grid")}
+          >
+            {view === "grid" ? (
+              <LayoutListIcon size={18} />
+            ) : (
+              <LayoutGridIcon size={18} />
+            )}
+          </button>
         </ListTools>
       </div>
       {loaded && list.artifacts.length === 0 && (
@@ -983,106 +1068,90 @@ export function ArtifactsPage({
         </p>
       )}
       {confirmDialog}
-      <div className="artifact-grid">
-        {list.artifacts.map((a) =>
-          renaming === a.id ? (
-            // the title made a field where it shows, as a chat's (05/12)
-            <div key={a.id} className="artifact-tile renaming">
-              <Glimpse a={a} />
-              <TitleField
-                value={named(a)}
-                max={200}
-                onSave={(title) =>
-                  api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
-                    title,
-                  }).then((x) => replace(x))
-                }
-                onDone={() => {
-                  setRenaming("");
-                  // back to the card, as a chat's rename does
-                  requestAnimationFrame(() =>
-                    document
-                      .querySelector<HTMLElement>(
-                        `[data-artifact="${CSS.escape(a.id)}"] > .artifact-tile-open`,
-                      )
-                      ?.focus(),
-                  );
-                }}
-                onError={setError}
-              />
-            </div>
-          ) : (
-            // a card as Drive's (14/12, Antonio): the file drawn small,
-            // under it its title and its date, its ⋯ at the top right
-            <div key={a.id} className="artifact-tile" data-artifact={a.id}>
-              <button
-                className="artifact-tile-open"
-                onClick={() => onPath([a.id])}
-              >
+      {view === "list" && (
+        // a row each, as the gallery's and the chats' lists (14/12,
+        // Antonio): its kind, its title, what it is, its date, its ⋯
+        <ul className="gallery-rows">
+          {list.artifacts.map((a) => (
+            <li key={a.id} className="gallery-row" data-artifact={a.id}>
+              <KindTile category={categoryOf(a)} />
+              {renaming === a.id ? (
+                <TitleField
+                  value={named(a)}
+                  max={200}
+                  onSave={(title) =>
+                    api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
+                      title,
+                    }).then((x) => replace(x))
+                  }
+                  onDone={() => doneRenaming(a)}
+                  onError={setError}
+                />
+              ) : (
+                <button
+                  type="button"
+                  className="gallery-row-main"
+                  onClick={() => onPath([a.id])}
+                >
+                  <span className="row-title">{named(a)}</span>
+                </button>
+              )}
+              <span className="gallery-row-kind artifact-row-kind">
+                {t(("cat_" + categoryOf(a)) as Key)}
+              </span>
+              <span className="gallery-row-date">
+                <Dated at={dateOf(a, order)} />
+              </span>
+              <span className="gallery-row-tools">
+                {renaming !== a.id && (
+                  <CardMenu label={t("menu")} items={menuOf(a)} />
+                )}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {view === "grid" && (
+        <div className="artifact-grid">
+          {list.artifacts.map((a) =>
+            renaming === a.id ? (
+              // the title made a field where it shows, as a chat's (05/12)
+              <div key={a.id} className="artifact-tile renaming">
                 <Glimpse a={a} />
-                <span className="artifact-tile-text">
-                  <strong>{named(a)}</strong>
-                  <span className="artifact-tile-line">
-                    <Dated at={dateOf(a, order)} />
+                <TitleField
+                  value={named(a)}
+                  max={200}
+                  onSave={(title) =>
+                    api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
+                      title,
+                    }).then((x) => replace(x))
+                  }
+                  onDone={() => doneRenaming(a)}
+                  onError={setError}
+                />
+              </div>
+            ) : (
+              // a card as Drive's (14/12, Antonio): the file drawn small,
+              // under it its title and its date, its ⋯ at the top right
+              <div key={a.id} className="artifact-tile" data-artifact={a.id}>
+                <button
+                  className="artifact-tile-open"
+                  onClick={() => onPath([a.id])}
+                >
+                  <Glimpse a={a} />
+                  <span className="artifact-tile-text">
+                    <strong>{named(a)}</strong>
+                    <span className="artifact-tile-line">
+                      <Dated at={dateOf(a, order)} />
+                    </span>
                   </span>
-                </span>
-              </button>
-              <CardMenu
-                label={t("menu")}
-                items={[
-                  // rename first, what is done most from a list (12/12)
-                  {
-                    icon: <PenLineIcon size={16} />,
-                    label: t("rename"),
-                    onClick: () => setRenaming(a.id),
-                  },
-                  ...moveItem(a, projects, t, (p) =>
-                    moveTo(a, p)
-                      .then(reload)
-                      .catch((e) => setError(message(e))),
-                  ),
-                  ...(a.state === "missing"
-                    ? []
-                    : [
-                        {
-                          icon: <ImagePlusIcon size={16} />,
-                          label: t("useAsReference"),
-                          onClick: () => startFrom(a),
-                        },
-                      ]),
-                  {
-                    // the chat it was made in, to go on from it (11/12),
-                    // after the reference as the ⋯ of the one open
-                    icon: <MessageIcon size={16} />,
-                    label: t("openChat"),
-                    onClick: () => onChat(a.scope),
-                  },
-                  // its own folder (the common one, a project's), on this
-                  // computer and while the file is there, as the bar's
-                  ...(list.open && a.state !== "missing"
-                    ? [
-                        {
-                          icon: <FolderOpenIcon size={16} />,
-                          label: t("showInFolder"),
-                          onClick: () =>
-                            api(`/v1/artifacts/${enc(a.id)}/open`, "POST", {
-                              folder: true,
-                            }).catch((e) => setError(message(e))),
-                        },
-                      ]
-                    : []),
-                  {
-                    icon: <TrashIcon size={16} />,
-                    label: t("delete"),
-                    onClick: () => void trash(a),
-                    danger: true,
-                  },
-                ]}
-              />
-            </div>
-          ),
-        )}
-      </div>
+                </button>
+                <CardMenu label={t("menu")} items={menuOf(a)} />
+              </div>
+            ),
+          )}
+        </div>
+      )}
       <Pages page={page} last={pageCount(total)} onPage={setPage} />
     </>
   );
@@ -1772,36 +1841,4 @@ function fenced(text: string, language = "") {
   );
   const fence = "`".repeat(longest + 1);
   return `${fence}${language.replace(/[^a-z0-9_-]/gi, "")}\n${text}\n${fence}`;
-}
-
-// OpenWorkdir opens the folder the works are in (Documents/Ringil) in the
-// computer's file manager; on a server's container there is none to open
-// here (09/12: the folder is fixed, the app opens it, not moves it).
-function OpenWorkdir() {
-  const { t } = useI18n();
-  const [, setError] = useErrorNote();
-  const [can, setCan] = useState(false);
-  useEffect(() => {
-    api<{ open?: boolean }>("/v1/settings/workdir")
-      .then((w) => setCan(!!w.open))
-      .catch(() => setCan(false));
-  }, []);
-  if (!can) return null;
-  // a grey icon as the list's others (11/12): opening the folder is not
-  // the page's main action, it has none
-  return (
-    <button
-      type="button"
-      className="icon-button"
-      aria-label={t("openFolder")}
-      title={t("openFolder")}
-      onClick={() =>
-        api("/v1/settings/workdir/open", "POST").catch((e) =>
-          setError(message(e)),
-        )
-      }
-    >
-      <FolderOpenIcon size={18} />
-    </button>
-  );
 }

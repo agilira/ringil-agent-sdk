@@ -185,8 +185,6 @@ type cli struct {
 	// pickFolder shows the system's folder dialog (serve, for the app);
 	// canPick says whether the system has one. Tests replace them.
 	pickFolder func(ctx context.Context, start, title string) (string, error)
-	// openFolder opens a folder in the computer's file manager.
-	openFolder func(dir string) error
 	canPick    func() bool
 	// serveStarter starts serve in the background for ringil (the app);
 	// nil, startServe. Tests replace it.
@@ -363,7 +361,6 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,
 		pickFolder:  pickFolder,
-		openFolder:  openFolder,
 		canPick:     canPick,
 		traces:      &tracing{},
 		traceWarned: &atomic.Bool{},

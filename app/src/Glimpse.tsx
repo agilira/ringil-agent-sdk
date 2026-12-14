@@ -58,6 +58,11 @@ export function Glimpse({ a }: { a: Artifact }) {
 // width, run with no script (a sandbox of nothing: no animation, nothing
 // executed), loaded once its card is near the screen; a skeleton on its
 // paper while it loads.
+// settle is how long a page loaded is given to draw; fade its coming in
+// (the CSS's .glimpse-frame).
+const settle = 120;
+const fade = 400;
+
 function PageGlimpse({ a }: { a: Artifact }) {
   const look = a.look;
   const c = pageColours(look);
@@ -65,6 +70,24 @@ function PageGlimpse({ a }: { a: Artifact }) {
   const [scale, setScale] = useState(0);
   const [near, setNear] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [gone, setGone] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    // on again when mounted again (StrictMode mounts twice: audit 14/12)
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  // shown a moment after it loads, once drawn (it did not come in pieces
+  // then: 14/12, Antonio), its skeleton away when it is in
+  function shown() {
+    setTimeout(() => {
+      if (!live.current) return;
+      setLoaded(true);
+      setTimeout(() => live.current && setGone(true), fade);
+    }, settle);
+  }
   useEffect(() => {
     const el = sheet.current;
     if (!el) return;
@@ -95,9 +118,10 @@ function PageGlimpse({ a }: { a: Artifact }) {
         className="glimpse-sheet"
         style={{ background: c.paper, color: c.ink }}
       >
-        {/* while it loads: bars on its paper, in its ink, pulsing */}
-        {!loaded && (
-          <span className="glimpse-loading">
+        {/* while it loads: bars on its paper, in its ink, pulsing; they
+            fade as the page comes */}
+        {!gone && (
+          <span className={"glimpse-loading" + (loaded ? " gone" : "")}>
             <span className="glimpse-skeleton wide" />
             <span className="glimpse-skeleton" />
             <span className="glimpse-skeleton short" />
@@ -114,7 +138,7 @@ function PageGlimpse({ a }: { a: Artifact }) {
             tabIndex={-1}
             title=""
             style={{ width: pageWidth, transform: `scale(${scale})` }}
-            onLoad={() => setLoaded(true)}
+            onLoad={shown}
           />
         )}
       </span>

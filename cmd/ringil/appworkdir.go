@@ -10,16 +10,12 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"runtime"
-
-	"github.com/agilira/go-errors"
 )
 
 // The working folder is fixed (09/12): Ringil in the user's Documents,
-// where an install and every update find it. The app opens it; it does
-// not move it.
+// where an install and every update find it. The app does not move it;
+// each work shows its own folder (14/12).
 
 // workdirIO is the working folder's API body.
 type workdirIO struct {
@@ -27,15 +23,14 @@ type workdirIO struct {
 	Dir string `json:"dir"`
 	// Pick: the system has a folder dialog serve can show.
 	Pick bool `json:"pick,omitzero"`
-	// Open: the app can open the folder on this computer (not in a
-	// container, where it is the container's).
+	// Open: the folder is on this computer (not in a container, where it
+	// is the container's): a project's deleted with it is gone for good.
 	Open bool `json:"open,omitzero"`
 }
 
 // The working folder's API, mounted with the settings:
 //
 //	GET  /v1/settings/workdir        {"dir","pick"?,"open"?}
-//	POST /v1/settings/workdir/open   the folder in the computer's file manager
 //	POST /v1/settings/workdir/pick   {"for":"scratchpads"} the folder dialog: {"dir"} ("" closed)
 func (c *cli) mountWorkdir(srv interface {
 	Mount(pattern string, h http.Handler)
@@ -43,7 +38,6 @@ func (c *cli) mountWorkdir(srv interface {
 	srv.Mount("GET /v1/settings/workdir", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, c.workdirNow())
 	}))
-	srv.Mount("POST /v1/settings/workdir/open", http.HandlerFunc(c.openWorkdir))
 	srv.Mount("POST /v1/settings/workdir/pick", http.HandlerFunc(c.pickWorkdir))
 }
 
@@ -51,44 +45,6 @@ func (c *cli) mountWorkdir(srv interface {
 func (c *cli) workdirNow() workdirIO {
 	dir, _ := c.cwd()
 	return workdirIO{Dir: dir, Pick: c.canPick(), Open: !c.inContainer()}
-}
-
-// openWorkdir shows the working folder in the computer's file manager.
-func (c *cli) openWorkdir(w http.ResponseWriter, _ *http.Request) {
-	if c.inContainer() {
-		fail(w, http.StatusConflict, "SETTINGS_FIXED", "in a container the folder is the container's: open it where it is mounted")
-		return
-	}
-	dir, err := c.cwd()
-	if err == nil {
-		err = c.openFolder(dir)
-	}
-	if err != nil {
-		fail(w, http.StatusConflict, "SETTINGS_NO_DIALOG", describe(err))
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
-}
-
-// openFolder opens dir in the computer's file manager.
-func openFolder(dir string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", dir) // #nosec G204 -- the system's opener on serve's own working folder, no shell
-	case "windows":
-		cmd = exec.Command("explorer", dir) // #nosec G204 -- as above
-	default:
-		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-			return errors.New(ErrUsage, "no graphical session to open it in")
-		}
-		cmd = exec.Command("xdg-open", dir) // #nosec G204 -- as above
-	}
-	if err := cmd.Start(); err != nil {
-		return errors.Wrap(err, ErrUsage, "it could not be opened")
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
 }
 
 // pickWorkdir shows the system's folder dialog, one at a time, for the

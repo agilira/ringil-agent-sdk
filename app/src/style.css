@@ -951,6 +951,12 @@ summary {
   height: 28px;
   padding: 2px 6px;
 }
+/* a title being renamed: its edge alone, a field this small with a halo
+   too was heavy (14/12, Antonio) */
+.title-edit:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 .main {
   min-width: 0;
   min-height: 0;
@@ -1808,6 +1814,20 @@ span.picker {
 }
 .gallery-row-kind {
   width: 72px;
+}
+/* the artifacts as a list (14/12): their kind's tile as big as a row's
+   picture, its name a little wider; a title being renamed fills the row */
+.gallery-row > .kind-tile {
+  width: 44px;
+  height: 44px;
+  border-radius: 6px;
+}
+.artifact-row-kind {
+  width: 96px;
+}
+.gallery-row > .title-edit {
+  flex: 1;
+  min-width: 0;
 }
 .gallery-row-size {
   width: 104px;
@@ -5406,11 +5426,17 @@ select {
      grey by the browser, over its clip */
   visibility: hidden;
   opacity: 0;
-  transition: opacity 0.2s;
+  /* in softly over its skeleton, which goes as it comes (14/12) */
+  transition: opacity 0.4s ease;
 }
 .glimpse-frame.loaded {
   visibility: visible;
   opacity: 1;
+}
+.glimpse-loading.gone {
+  opacity: 0;
+  animation: none;
+  transition: opacity 0.4s ease;
 }
 .glimpse-loading {
   display: flex;
@@ -5429,8 +5455,11 @@ select {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .glimpse-loading {
+  .glimpse-loading,
+  .glimpse-loading.gone,
+  .glimpse-frame {
     animation: none;
+    transition: none;
   }
 }
 

@@ -398,6 +398,15 @@ export const LayoutListIcon = (p: P) => (
     <path d="M8 18h13" />
   </Svg>
 );
+// LayoutGridIcon is a page of cards all alike (lucide layout-grid).
+export const LayoutGridIcon = (p: P) => (
+  <Svg {...p}>
+    <rect width="7" height="7" x="3" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="3" rx="1" />
+    <rect width="7" height="7" x="14" y="14" rx="1" />
+    <rect width="7" height="7" x="3" y="14" rx="1" />
+  </Svg>
+);
 export const LayoutMasonryIcon = (p: P) => (
   <Svg {...p}>
     <rect width="7" height="9" x="3" y="3" rx="1" />
