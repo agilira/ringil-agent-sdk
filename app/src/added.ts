@@ -19,10 +19,21 @@ export function addedBy(
   artifacts: Artifact[],
 ): Artifact[] {
   if (!answer || answer.is_error) return [];
-  let mark: (a: Artifact) => string;
-  if (adding.has(tool)) mark = (a) => `(${a.path})`;
-  else if (showing.has(tool)) mark = (a) => `Shown to the user (${a.path}).`;
+  let mark: (path: string) => string;
+  if (adding.has(tool)) mark = (p) => `(${p})`;
+  else if (showing.has(tool)) mark = (p) => `Shown to the user (${p}).`;
   else return [];
-  const at = (a: Artifact) => answer.content.indexOf(mark(a));
+  // by its path, or one it had: a work moved since keeps its card where
+  // it was made (13/12, Antonio); a place had that is another's now is
+  // that one's (audit 14/12: a work made again where one moved from)
+  const now = new Set(artifacts.map((a) => a.path));
+  const at = (a: Artifact) => {
+    const had = (a.before ?? []).filter((p) => !now.has(p));
+    for (const p of [a.path, ...had]) {
+      const i = answer.content.indexOf(mark(p));
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
   return artifacts.filter((a) => at(a) >= 0).sort((a, b) => at(a) - at(b));
 }

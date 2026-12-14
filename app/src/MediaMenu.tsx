@@ -11,7 +11,7 @@ import {
   PenLineIcon,
   BookmarkIcon,
   DownloadIcon,
-  ExternalLinkIcon,
+  DeviceIcon,
   FolderOpenIcon,
   ImagePlusIcon,
 } from "./icons";
@@ -54,7 +54,7 @@ export function fileItems(
     api(base + "/open", "POST", { folder }).catch((e) => setError(message(e)));
   return {
     open: {
-      icon: <ExternalLinkIcon size={16} />,
+      icon: <DeviceIcon size={16} />,
       label: t("open"),
       onClick: () => void reveal(false),
     },

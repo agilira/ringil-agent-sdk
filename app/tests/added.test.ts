@@ -34,4 +34,16 @@ describe("artifacts a call added", () => {
     expect(addedBy("read_file", answer, all)).toEqual([]);
     expect(addedBy("write_file", answer, all)).toHaveLength(1);
   });
+  it("are not found by a path that is another's now (audit 14/12)", () => {
+    const moved = { ...art("/w/P/x/a.html"), before: ["/w/x/a.html"] };
+    const again = art("/w/x/a.html");
+    const answer = { content: 'Added "a" (/w/x/a.html)' };
+    expect(addedBy("add_artifact", answer, [moved, again])).toEqual([again]);
+  });
+  it("are found by a path they had, moved since (13/12)", () => {
+    const moved = { ...art("/w/P/x/a.html"), before: ["/w/x/a.html"] };
+    const answer = { content: 'Added "a" (/w/x/a.html)' };
+    expect(addedBy("add_artifact", answer, [moved])).toEqual([moved]);
+    expect(addedBy("add_artifact", answer, [art("/w/P/x/a.html")])).toEqual([]);
+  });
 });

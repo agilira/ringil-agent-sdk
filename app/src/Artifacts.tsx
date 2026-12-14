@@ -13,14 +13,13 @@ import { ListTools, openedOrders, useKept } from "./ListTools";
 import { dateOf, seen, seenSaid } from "./opened";
 import {
   XIcon,
-  LayersIcon,
   EyeIcon,
   CodeIcon,
   FolderOpenIcon,
-  ExternalLinkIcon,
   MessageIcon,
   FolderIcon,
   ChevronLeftIcon,
+  ChevronRightIcon,
   MessagePlusIcon,
   CopyIcon,
   CheckIcon,
@@ -96,11 +95,14 @@ const previewed = new Set(["markdown", "html", "svg", "mermaid", "email"]);
 // opens the panel beside the chat. An image shows itself (MadeImages).
 export function ArtifactCard({
   a,
+  open = false,
   onOpen,
   onChanged,
   onReference,
 }: {
   a: Artifact;
+  // open: this computer opens its file (else it is downloaded)
+  open?: boolean;
   onOpen: () => void;
   // onChanged: renamed, as the server keeps it
   onChanged: (a: Artifact) => void;
@@ -154,28 +156,34 @@ export function ArtifactCard({
         <CardMenu
           label={t("menu")}
           className="artifact-card-menu"
-          items={[
-            {
-              icon: <PenLineIcon size={16} />,
-              label: t("rename"),
-              onClick: () => setRenaming(true),
-            },
-            // a file gone is no reference (audit 12/12)
-            ...(a.state === "missing"
-              ? []
-              : [
-                  {
-                    icon: <ImagePlusIcon size={16} />,
-                    label: t("useAsReference"),
-                    onClick: () => onReference(a),
-                  },
-                ]),
-            {
-              icon: <ExternalLinkIcon size={16} />,
-              label: t("open"),
-              onClick: onOpen,
-            },
-          ]}
+          // the panel's own, as its ⋯ (13/12): the card opens the panel,
+          // the menu its file (a file gone, no reference: audit 12/12)
+          items={artifactActions({
+            rename: true,
+            reference: true,
+            open,
+            missing: a.state === "missing",
+          }).flatMap((x) => {
+            const item = {
+              rename: {
+                icon: <PenLineIcon size={16} />,
+                label: t("rename"),
+                onClick: () => setRenaming(true),
+              },
+              reference: {
+                icon: <ImagePlusIcon size={16} />,
+                label: t("useAsReference"),
+                onClick: () => onReference(a),
+              },
+              ...fileItems(
+                `/v1/artifacts/${enc(a.id)}`,
+                content(a),
+                t,
+                setError,
+              ),
+            }[x as "rename" | "reference" | "open" | "folder" | "download"];
+            return item ? [item] : [];
+          })}
         />
       )}
     </div>
@@ -469,26 +477,28 @@ export async function artifactFile(a: Artifact): Promise<File> {
 
 // ArtifactPanel is an artifact beside the chat, half of it (reference
 // 08): its bar on top, the file under it edge to edge. Esc or × closes
-// it; the bar's last but one goes to the Artifacts page, with how many
-// the conversation has.
+// it.
 export function ArtifactPanel({
   a,
   open,
-  count,
   onClose,
   onForget,
-  onArtifacts,
   onChanged,
   onReference,
   onLink,
+  onPrev,
+  onNext,
 }: {
   a: Artifact;
   open: boolean;
-  count: number;
   onLink?: (href: string) => void;
+  // onPrev, onNext: the chat's work before, after it, between its title
+  // and its ⋯; none, its arrow is there, off, as the sidebar's (13/12,
+  // Antonio)
+  onPrev?: () => void;
+  onNext?: () => void;
   onClose: () => void;
   onForget: () => void;
-  onArtifacts: () => void;
   onChanged: (a: Artifact) => void;
   onReference: (a: Artifact) => void;
 }) {
@@ -518,17 +528,26 @@ export function ArtifactPanel({
         onReference={onReference}
         onLink={onLink}
         lead={
-          <BarButton
-            label={`${t("artifacts")}: ${count}`}
-            onClick={onArtifacts}
-          >
-            <LayersIcon size={16} />
-            {count > 0 && (
-              <span className="bar-count" aria-hidden="true">
-                {count}
-              </span>
-            )}
-          </BarButton>
+          <span className="bar-steps">
+            <button
+              type="button"
+              className="frame-button"
+              aria-label={t("previousMedia")}
+              disabled={!onPrev}
+              onClick={onPrev}
+            >
+              <ChevronLeftIcon size={16} />
+            </button>
+            <button
+              type="button"
+              className="frame-button frame-forward"
+              aria-label={t("nextMedia")}
+              disabled={!onNext}
+              onClick={onNext}
+            >
+              <ChevronRightIcon size={16} />
+            </button>
+          </span>
         }
         extra={
           <BarButton label={t("close")} onClick={onClose} className="bar-close">
@@ -536,6 +555,41 @@ export function ArtifactPanel({
           </BarButton>
         }
       />
+    </aside>
+  );
+}
+
+// EmptyPanel is the panel beside a chat with no artifact yet: what it
+// shows then is Antonio's to say (13/12); its bar closes it.
+export function EmptyPanel({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n();
+  // the focus in it, as the artifact's panel: Esc closes it (audit 14/12)
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    panel.current?.querySelector<HTMLElement>(".bar-close")?.focus();
+  }, []);
+  return (
+    <aside
+      ref={panel}
+      className="artifacts"
+      aria-label={t("sidePanel")}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") onClose();
+      }}
+    >
+      <div className="artifact-view">
+        <div className="artifact-bar">
+          <span className="bar-tools">
+            <BarButton
+              label={t("close")}
+              onClick={onClose}
+              className="bar-close"
+            >
+              <XIcon size={16} />
+            </BarButton>
+          </span>
+        </div>
+      </div>
     </aside>
   );
 }
@@ -623,6 +677,9 @@ export function ArtifactsPage({
   }, [shown?.id]);
   // chat: the artifacts of the shown one's chat, its tabs (13/12, Antonio)
   const [chat, setChat] = useState<Artifact[]>([]);
+  // opens: this computer opens the files, as the chat's list says (one
+  // opened from its address, the list never read: 13/12, it said Download)
+  const [opens, setOpens] = useState(false);
   const chatNow = useRef(chat);
   chatNow.current = chat;
   // visited: the tabs looked at, kept open under the one shown: back to
@@ -637,7 +694,11 @@ export function ArtifactsPage({
     if (!scope) return setChat([]);
     let live = true;
     api<Artifacts>(`/v1/conversations/${enc(scope)}/artifacts`)
-      .then((l) => live && setChat(l.artifacts))
+      .then((l) => {
+        if (!live) return;
+        setChat(l.artifacts);
+        setOpens(l.open);
+      })
       .catch(() => live && setChat([])); // none read: its own tab alone
     return () => {
       live = false;
@@ -770,7 +831,7 @@ export function ArtifactsPage({
   }, [id, path.length]);
   // Esc goes back to the list, as it closes the panel: only from the page
   // itself, never while something else is open (a dialog, a menu, the
-  // bell, the sidebar: Esc is theirs; audit 02/12) or a field has it
+  // sidebar: Esc is theirs; audit 02/12) or a field has it
   useEffect(() => {
     if (!shown) return;
     const back = (e: KeyboardEvent) => {
@@ -823,7 +884,7 @@ export function ArtifactsPage({
               >
                 <ArtifactView
                   a={x}
-                  open={list.open}
+                  open={list.open || opens}
                   onAsk={() => onChat(x.scope)}
                   // the work renamed: its files carry its new title
                   onChanged={(y) => {
@@ -998,11 +1059,6 @@ export function ArtifactsPage({
                     icon: <MessageIcon size={16} />,
                     label: t("openChat"),
                     onClick: () => onChat(a.scope),
-                  },
-                  {
-                    icon: <ExternalLinkIcon size={16} />,
-                    label: t("open"),
-                    onClick: () => onPath([a.id]),
                   },
                   // its own folder (the common one, a project's), on this
                   // computer and while the file is there, as the bar's

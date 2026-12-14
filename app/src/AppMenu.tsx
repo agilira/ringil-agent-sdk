@@ -16,11 +16,13 @@ export type MenuAction = {
 // mac: the shortcuts are said as the Mac says them (⌘), else Ctrl.
 const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 
-// shortcutText is a shortcut as the system shows it: "⇧⌘O", "Ctrl+Shift+O".
-export function shortcutText(key: string, shift: boolean) {
-  return mac
-    ? (shift ? "⇧" : "") + "⌘" + key
-    : "Ctrl+" + (shift ? "Shift+" : "") + key;
+// shortcutText is a shortcut as the system shows it: "⇧⌘O", "Ctrl+Shift+O";
+// a sign after a space, never a "+" before it ("Ctrl ." is not "add":
+// 14/12, Antonio).
+export function shortcutText(key: string, shift: boolean, onMac = mac) {
+  if (onMac) return (shift ? "⇧" : "") + "⌘" + key;
+  const mods = "Ctrl" + (shift ? "+Shift" : "");
+  return /^[A-Za-z0-9]$/.test(key) ? mods + "+" + key : mods + " " + key;
 }
 
 // AppMenu is the hamburger at the top left (07/12): the app's actions,

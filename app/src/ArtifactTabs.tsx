@@ -22,11 +22,19 @@ export const named = (a: Artifact) => a.work?.title ?? a.title;
 export const sameWork = (a: Artifact, y: Artifact) =>
   !!a.work && !!y.work && folder(a.path) === folder(y.path);
 
-// rows are how many artifacts list counts, as the artifacts' page lists
-// them: a work one, any other one each.
-export function rows(list: Artifact[]): number {
-  const works = new Set(list.filter((a) => a.work).map((a) => folder(a.path)));
-  return works.size + list.filter((a) => !a.work).length;
+// besides are the works before and after the one shown, among cards (a
+// chat's, in its order): one each, the first card of a work standing for
+// it (13/12, Antonio: arrows from one to the next, as the sidebar's).
+export function besides(
+  cards: Artifact[],
+  shown: Artifact,
+): { prev?: Artifact; next?: Artifact } {
+  const works = cards.filter(
+    (a, i) => !cards.slice(0, i).some((x) => x.id === a.id || sameWork(x, a)),
+  );
+  const at = works.findIndex((x) => x.id === shown.id || sameWork(x, shown));
+  if (at < 0) return {};
+  return { prev: works[at - 1], next: works[at + 1] };
 }
 
 // linked is the artifact a page's link names, among its chat's: the

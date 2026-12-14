@@ -1,5 +1,5 @@
 // restarted is the window's event when the server is back after a
-// restart (from the settings, the bell, an import): who shows what it
+// restart (from the settings, an import): who shows what it
 // knew reads it again.
 export const restarted = "ringil:restarted";
 export async function waitForServer(errorMessage: string) {

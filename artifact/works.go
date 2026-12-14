@@ -57,7 +57,9 @@ func (l *Local) MoveWork(ctx context.Context, from, to string) error {
 		moved := false
 		for i, a := range idx.Artifacts {
 			if p, ok := under(a.Path, from, to); ok {
-				// its ID is its place's (idOf): a new place, a new ID
+				// its ID is its place's (idOf): a new place, a new ID; the
+				// place it had is kept, its chat says it by that
+				idx.Artifacts[i].Before = keptBefore(a.Before, a.Path)
 				idx.Artifacts[i].Path, idx.Artifacts[i].ID, moved = p, idOf(a.Scope, p), true
 			}
 		}
@@ -81,6 +83,15 @@ func moveWorkTitles(works map[string]string, from, to string) map[string]string 
 		next[dir] = title
 	}
 	return next
+}
+
+// keptBefore is before with path last, the oldest dropped past maxBefore.
+func keptBefore(before []string, path string) []string {
+	out := append(slices.Clone(before), path)
+	if over := len(out) - maxBefore; over > 0 {
+		out = out[over:]
+	}
+	return out
 }
 
 // under is path at its place under to when it is from or in it.

@@ -99,6 +99,13 @@ export const PanelIcon = (p: P) => (
     <path d="M9 5v14" />
   </Svg>
 );
+// PanelRightIcon is the panel at the right's, the sidebar's turned
+export const PanelRightIcon = (p: P) => (
+  <Svg {...p}>
+    <rect width="19" height="14" x="2.5" y="5" rx="2.5" />
+    <path d="M15 5v14" />
+  </Svg>
+);
 export const SearchIcon = (p: P) => (
   <Svg {...p}>
     <path d="m21 21-4.34-4.34" />
@@ -497,6 +504,16 @@ export const FolderOpenIcon = (p: P) => (
     <path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2" />
   </Svg>
 );
+// DeviceIcon is "on this device" (14/12, Antonio): a file opened by the
+// computer's own app, out of Ringil
+export const DeviceIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M18 8V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h8" />
+    <path d="M10 19v-3.96 3.15" />
+    <path d="M7 19h5" />
+    <rect width="6" height="10" x="16" y="12" rx="2" />
+  </Svg>
+);
 export const ExternalLinkIcon = (p: P) => (
   <Svg {...p}>
     <path d="M15 3h6v6" />
@@ -545,12 +562,6 @@ export const MessagePlusIcon = (p: P) => (
     <path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z" />
     <path d="M8 12h8" />
     <path d="M12 8v8" />
-  </Svg>
-);
-export const BellIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M10.268 21a2 2 0 0 0 3.464 0" />
-    <path d="M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" />
   </Svg>
 );
 export const SunIcon = (p: P) => (

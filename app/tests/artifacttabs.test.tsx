@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { linked, named, rows, Tab, tabsOf } from "../src/ArtifactTabs";
+import { besides, linked, named, Tab, tabsOf } from "../src/ArtifactTabs";
 import type { Artifact } from "../src/types";
 
 // made: a file of the chat; a text a work's, as the server says of one
@@ -89,15 +89,22 @@ describe("a page's link", () => {
 });
 
 // 13/12: a work counts as one artifact in the chat's panel, as the list
-describe("the artifacts counted", () => {
-  it("make a work one, a picture one", () => {
-    const list = [
-      made("a", "/w/site/index.html", "html"),
-      made("b", "/w/site/style.css", "code"),
-      made("d", "/w/site/notes.md", "markdown"),
-      made("e", "/w/tools/run.py", "code"),
-      made("f", "/w/site/foto.png", "image"),
-    ];
-    expect(rows(list)).toBe(3);
+
+// 13/12, Antonio: arrows go from one work of the chat to the next, in
+// its order; a work's other files are the same work
+describe("the works beside the one shown", () => {
+  const page = made("page", "/w/site/index.html", "html");
+  const css = made("css", "/w/site/style.css", "code");
+  const doc = made("doc", "/w/notes/a.md", "markdown");
+  const mail = made("mail", "/w/mail/n.html", "html");
+  const cards = [page, css, doc, page, mail];
+  it("are the one before and after, one per work", () => {
+    expect(besides(cards, doc)).toEqual({ prev: page, next: mail });
+    expect(besides(cards, css)).toEqual({ prev: undefined, next: doc });
+    expect(besides(cards, mail)).toEqual({ prev: doc, next: undefined });
+  });
+  it("are none for one alone, or one not among them", () => {
+    expect(besides([doc], doc)).toEqual({ prev: undefined, next: undefined });
+    expect(besides(cards, made("x", "/w/x/y.md", "markdown"))).toEqual({});
   });
 });

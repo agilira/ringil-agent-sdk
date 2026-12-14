@@ -4,8 +4,7 @@ import { AlertIcon, CircleCheckIcon, InfoIcon, XIcon } from "./icons";
 
 // notify.tsx: what the person should know for a moment, at the corner of
 // the window and gone by itself: a note (a run cancelled), a success
-// (saved) or an error. Errors stay in the bell too, until dismissed
-// there: never a banner over the chat (02/12). The one way the app tells
+// (saved) or an error: never a banner over the chat (02/12). The one way the app tells
 // how an action went (04/12): a page keeps inline only what stays true
 // (Notice, ui.tsx).
 
@@ -17,15 +16,13 @@ export type Toast = {
 
 const life = { info: 4000, success: 3000, error: 8000 };
 const maxShown = 3;
-const maxKept = 20;
 
 let shown: Toast[] = [];
-let kept: Toast[] = [];
 let next = 1;
 // each shown toast's timer, and who holds it: the keyboard's focus, on
 // its close button. Never the pointer: a toast shows at the corner of the
 // send and stop buttons, under the pointer that just pressed them, and
-// stayed for good (02/12). An error stays in the bell anyway.
+// stayed for good (02/12).
 const timers = new Map<number, ReturnType<typeof setTimeout>>();
 const holders = new Map<number, Set<Holder>>();
 export type Holder = "focus";
@@ -52,8 +49,6 @@ export function notify(kind: Toast["kind"], text: string) {
   const all = [...shown.filter((x) => x.text !== text), toast];
   shown = all.slice(-maxShown);
   for (const x of all.slice(0, -maxShown)) forgetTimer(x.id); // pushed out
-  if (kind === "error")
-    kept = [toast, ...kept.filter((x) => x.text !== text)].slice(0, maxKept);
   emit();
   start(toast.id);
 }
@@ -111,17 +106,6 @@ export function release(id: number, by: Holder) {
   start(id);
 }
 
-// forget takes an error out of the bell.
-export function forget(id: number) {
-  kept = kept.filter((x) => x.id !== id);
-  emit();
-}
-
-export function useKept() {
-  const get = () => kept;
-  return useSyncExternalStore(subscribe, get, get);
-}
-
 export function useShown() {
   const get = () => shown;
   return useSyncExternalStore(subscribe, get, get);
@@ -176,6 +160,5 @@ export function resetNotifications() {
   timers.clear();
   holders.clear();
   shown = [];
-  kept = [];
   emit();
 }

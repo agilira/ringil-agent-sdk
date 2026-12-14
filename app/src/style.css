@@ -536,6 +536,13 @@ summary {
 .frame-forward {
   margin-left: -2px;
 }
+/* the chat's works, one to the next, between the panel's title and its ⋯ (13/12) */
+.bar-steps {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--nav-muted);
+}
 .sidebar {
   background: var(--sidebar);
   border-right: 1px solid var(--frame-line);
@@ -1233,20 +1240,6 @@ span.picker {
 .topbar-chat-title .conversation-menu[open] > summary {
   background: var(--nav-selected);
   color: var(--nav-text);
-}
-.bar-count {
-  position: absolute;
-  top: -3px;
-  right: -4px;
-  min-width: 14px;
-  height: 14px;
-  padding: 0 3px;
-  border-radius: 7px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 14px;
 }
 .artifact-body {
   flex: 1;
@@ -5396,8 +5389,7 @@ select {
   flex: 1;
   min-width: 240px;
 }
-/* The bell at the top right with what the person should know, and the
-   theme as three icons in a pill at the foot of the sidebar. */
+/* The theme as three icons in a pill at the foot of the sidebar. */
 /* the desktop app's window: its title only text, its buttons at the
    right of the top strip, as a system frame's (07/12) */
 .topbar > .topbar-title {
@@ -5445,41 +5437,6 @@ select {
 .shell.mac.collapsed .topbar {
   padding-left: 348px;
 }
-/* the top bar's choices at its right (07/12): an icon and the logo of
-   the model in use, the menu under it */
-.media-menus {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-.bar-picker > button {
-  height: 28px;
-  min-height: 28px;
-  padding: 0 6px;
-  border: 0;
-  border-radius: 6px;
-  background: none;
-  color: var(--nav-text);
-}
-.bar-picker > button:hover {
-  background: var(--nav-selected);
-}
-.bar-picker-gone .bar-picker-label {
-  color: var(--danger);
-}
-.bar-picker-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-.bar-picker .picker-text {
-  flex: 1; /* the names beside their icons, the check at the end */
-}
-.topbar .bar-picker .picker-menu {
-  top: calc(100% + 6px);
-  bottom: auto;
-  width: 260px;
-}
 .topbar-tools {
   margin-left: auto;
   display: flex;
@@ -5516,58 +5473,6 @@ select {
   color: var(--text);
   box-shadow: 0 1px 2px #0000001f;
 }
-.bell {
-  position: relative;
-}
-.bell-dot {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--accent);
-  box-shadow: 0 0 0 2px var(--bg);
-}
-.bell-menu {
-  position: absolute;
-  z-index: 10;
-  top: calc(100% + 6px);
-  right: 0;
-  width: min(340px, 90vw);
-  /* within the window: the page does not scroll to reach its end */
-  max-height: calc(100dvh - 60px);
-  overflow: auto;
-  padding: 6px;
-  border: 1px solid var(--menu-line);
-  border-radius: 12px;
-  background: var(--surface);
-  box-shadow: 0 8px 24px #0000001a;
-  font-size: 14px;
-}
-.bell-item {
-  display: grid;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-}
-.bell-item + .bell-item {
-  border-top: 1px solid var(--soft-line);
-}
-.bell-item p,
-.bell-empty {
-  margin: 0;
-  line-height: 20px;
-  color: var(--text);
-}
-.bell-empty {
-  padding: 8px 10px;
-  color: var(--nav-muted);
-}
-.bell-item button {
-  justify-self: start;
-}
-
 /* Providers: the list in its order (the rule), rows like the Artifacts
    page's cards, a handle to drag them; each row's capabilities as icons. */
 .providers-bar {
@@ -5964,8 +5869,7 @@ button.cap:disabled {
 /* Notifications and notices: one look for everything the app tells
    (04/12). A card on the surface with a hairline and an icon whose colour
    says the kind; the words stay in the text's colour. Toasts come in at
-   the top right, under the bell that keeps the errors, where the eye
-   looks (04/12), and go by themselves (notify.tsx); a notice sits in the
+   the top right, where the eye looks (04/12), and go by themselves (notify.tsx); a notice sits in the
    page for what stays true (ui.tsx Notice). */
 .toasts {
   position: fixed;
@@ -6047,15 +5951,6 @@ button.cap:disabled {
     animation: none;
   }
 }
-.bell-error {
-  grid-template-columns: 1fr auto;
-  align-items: start;
-}
-.bell-error p {
-  border-left: 3px solid var(--danger);
-  padding-left: 8px;
-}
-
 /* a model's name typed by hand, and its + */
 .add-model {
   display: flex;

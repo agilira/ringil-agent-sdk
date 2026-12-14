@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, enc, message, response, settingsSaved } from "./api";
-import type { Conversation, Profile, Project, Message, Run } from "./types";
+import type {
+  Conversation,
+  Media,
+  Profile,
+  Project,
+  Message,
+  Run,
+} from "./types";
 import { I18n, translate, type Language, type Key } from "./i18n";
 import { Chat } from "./Chat";
 import { Settings, settingsTabs, type SettingsTab } from "./Settings";
@@ -8,8 +15,6 @@ import { Setup } from "./Setup";
 import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
 import { seenOnPlay } from "./opened";
-import { Bell } from "./TopTools";
-import { MediaMenus, type Media, type MediaKind } from "./MediaMenus";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
 import { SearchDialog, type Found, type Kind } from "./SearchDialog";
 import { NewProjectDialog } from "./NewProjectDialog";
@@ -37,6 +42,7 @@ import {
 import {
   BotIcon,
   MoreIcon,
+  PanelRightIcon,
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
@@ -220,6 +226,13 @@ export function App() {
   // keys as Claude's and ChatGPT's apps where they have one.
   // code: the key's place, whatever the keyboard's layout (a Cyrillic or
   // Greek one has no "o")
+  // side: the chat's panel at the right open, for that chat only: another
+  // opens closed, never a frame with this one's (audit 14/12)
+  const [sideOf, setSideOf] = useState<string | undefined>(undefined);
+  const side = !!conversation && sideOf === conversation;
+  const setSide = (open: boolean) => setSideOf(open ? conversation : undefined);
+  // panel: the page has a panel at the right (a chat, once it is one)
+  const panel = screen === "newChat" && !!conversation;
   const actions: (MenuAction & {
     shift: boolean;
     letter: string;
@@ -271,6 +284,21 @@ export function App() {
       code: "Comma",
       onSelect: openSettings,
     },
+    // the panel at the right, opened and closed as its button does, from
+    // anywhere (14/12: Esc is the field's while one writes)
+    ...(panel
+      ? [
+          {
+            key: "sidePanel",
+            label: t("sidePanel"),
+            icon: <PanelRightIcon size={16} />,
+            shift: false,
+            letter: ".",
+            code: "Period",
+            onSelect: () => setSide(!side),
+          },
+        ]
+      : []),
   ].map((a) => ({
     ...a,
     shortcut: a.letter ? shortcutText(a.letter, a.shift) : undefined,
@@ -341,7 +369,7 @@ export function App() {
   const [signedout, setSignedout] = useState<"" | "expired" | "out">("");
   const [setup, setSetup] = useState<boolean | null>(null);
   keysOn.current = !signedout && setup === false;
-  // errors are notifications: they go by themselves and stay in the bell
+  // errors are notifications: they go by themselves
   const setError = (text: string) => notify("error", text);
   const [deleting, setDeleting] = useState("");
   // renaming: the chat's title is a field in the bar above it
@@ -680,23 +708,6 @@ export function App() {
     if (conversation && !open) return; // its line not read yet: as it was
     setMedia(JSON.parse(openMedia) as Media);
   }, [conversation, open, openMedia]);
-  // choose keeps a choice with the chat going on; a new chat's goes with
-  // its first message
-  function choose(change: { media?: Media }, undo: () => void) {
-    if (!conversation) return;
-    api(`/v1/conversations/${enc(conversation)}`, "PATCH", change)
-      .then(refresh)
-      .catch((e) => {
-        undo();
-        setError(message(e));
-      });
-  }
-  function chooseMedia(kind: MediaKind, ref: string) {
-    const before = media;
-    setMedia({ ...media, [kind]: ref });
-    choose({ media: { [kind]: ref } }, () => setMedia(before));
-  }
-
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -897,12 +908,21 @@ export function App() {
                   }
                 />
               )}
-              {/* at the right: what the person should know */}
+              {/* at the right: the page's panel, on the pages with one
+                  (13/12, Antonio: the bell and the media menus left); a
+                  chat's once it is one, never the home's (14/12) */}
               <div className="topbar-tools">
-                {screen === "newChat" && (
-                  <MediaMenus media={media} onMedia={chooseMedia} />
+                {panel && (
+                  <button
+                    type="button"
+                    className="frame-button"
+                    aria-label={t("sidePanel")}
+                    aria-expanded={side}
+                    onClick={() => setSide(!side)}
+                  >
+                    <PanelRightIcon size={20} />
+                  </button>
                 )}
-                <Bell />
               </div>
               {windowButtons && (
                 <div className="window-buttons">
@@ -999,7 +1019,8 @@ export function App() {
                   }}
                   onRefresh={refresh}
                   media={media}
-                  onArtifacts={() => go("artifacts")}
+                  side={side}
+                  onSide={setSide}
                   onLimits={() => {
                     setBack(screen);
                     setSettingsTab("limits");

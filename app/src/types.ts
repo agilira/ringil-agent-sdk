@@ -93,6 +93,9 @@ export interface Artifact {
   // moves: the projects its work can be moved into (one made for no
   // project, in the working folder itself; 13/12); none, it stays
   moves?: string[];
+  // before: the paths it had before its work was moved, the latest last:
+  // its chat's history names it by them
+  before?: string[];
 }
 // GalleryItem is a media kept in the gallery (/v1/gallery): a copy of
 // its own, its words, and its shape as the server read it (0: unknown).
@@ -364,3 +367,7 @@ export interface Settings {
   skills?: { name: string; description?: string }[];
   restart?: string;
 }
+
+// Media is the chat's choice of a model for each kind of generation
+// (Labels.Media): a kind left out is the list's first.
+export type Media = Partial<Record<"image" | "video" | "audio", string>>;

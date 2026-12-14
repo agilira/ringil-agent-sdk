@@ -86,6 +86,9 @@ type Artifact struct {
 	Opened time.Time `json:"opened,omitzero"`
 	// By names who added it: the agent, a worker.
 	By string `json:"by,omitempty"`
+	// Before are the paths it had before its work was moved (MoveWork),
+	// the latest last: its chat's history names it by them (13/12).
+	Before []string `json:"before,omitempty"`
 }
 
 // Store keeps the artifacts.

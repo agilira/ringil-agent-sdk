@@ -8,8 +8,10 @@ package artifact
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -123,5 +125,45 @@ func assertWorkMovedRows(t *testing.T, l *Local, to string, oldIDs []string, oth
 		if _, err := l.Get(ctx, id); err == nil {
 			t.Errorf("%s kept its ID at a new place", id)
 		}
+	}
+}
+
+// A work moved keeps the places its files had, the latest last: its
+// chat's history names them by those (13/12, Antonio: the cards went
+// from the chat); added again at the new place, they stay.
+func TestMovedKeepsItsPlaces(t *testing.T) {
+	ctx := context.Background()
+	l := newStore(t)
+	top := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(top, "cafe"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	page, _ := l.Add(ctx, made(t, top, "cafe/index.html", "p", "c1"))
+	mid, last := filepath.Join(top, "a"), filepath.Join(top, "b")
+	for _, m := range [][2]string{{filepath.Dir(page.Path), mid}, {mid, last}} {
+		if err := l.MoveWork(ctx, m[0], m[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list, _ := l.List(ctx, "c1")
+	want := []string{page.Path, filepath.Join(mid, "index.html")}
+	if len(list) != 1 || !slices.Equal(list[0].Before, want) {
+		t.Fatalf("%+v", list)
+	}
+	again, err := l.Add(ctx, Artifact{Path: list[0].Path, Kind: page.Kind, Scope: "c1", Size: 1, SHA256: page.SHA256})
+	if err != nil || !slices.Equal(again.Before, want) {
+		t.Fatalf("added again: %v %v", again.Before, err)
+	}
+}
+
+// The places kept are a few, the oldest dropped first.
+func TestPlacesKeptAreAFew(t *testing.T) {
+	full := make([]string, maxBefore)
+	for i := range full {
+		full[i] = fmt.Sprint("/w/", i)
+	}
+	got := keptBefore(full, "x")
+	if len(got) != maxBefore || got[0] != "/w/1" || got[maxBefore-1] != "x" {
+		t.Errorf("bounded, the oldest out: %v", got)
 	}
 }

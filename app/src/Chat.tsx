@@ -1,6 +1,4 @@
-import type { Media } from "./MediaMenus";
 import { createOf } from "./create";
-import { mediaCategory } from "./category";
 import { renamedWith } from "./artifactActions";
 import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
@@ -40,6 +38,7 @@ import type {
   RunEvent,
   Sent,
   Settings,
+  Media,
 } from "./types";
 import { useI18n } from "./i18n";
 import {
@@ -89,6 +88,7 @@ import {
 import {
   ArtifactCard,
   ArtifactPanel,
+  EmptyPanel,
   ImageViewer,
   MadeImages,
   MadeMedia,
@@ -96,7 +96,7 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
-import { linked, rows, sameWork } from "./ArtifactTabs";
+import { besides, linked, sameWork } from "./ArtifactTabs";
 import {
   PlusMenu,
   CategoryIcon,
@@ -140,8 +140,8 @@ type Activity =
       memories?: Memory[];
     }
   | { note: string };
-// setError tells an error as a notification, which goes by itself and
-// stays in the bell; "" (clearing) has nothing left to clear.
+// setError tells an error as a notification, which goes by itself; ""
+// (clearing) has nothing left to clear.
 const setError = (text: string) => notify("error", text);
 
 // imageAsked is the shape and the count of the images a generate_image
@@ -182,7 +182,6 @@ export function Chat({
   onCreated,
   onRefresh,
   onLimits,
-  onArtifacts,
   initialMessage,
   initialRun,
   profileOf,
@@ -190,6 +189,8 @@ export function Chat({
   modelOf,
   thinkingOf,
   media,
+  side,
+  onSide,
   title,
   initialFiles,
   initialText,
@@ -212,13 +213,14 @@ export function Chat({
   nativeUpload?: boolean;
   onCreated: (id: string, message: Message, run: Run) => void;
   onRefresh: () => void;
-  // media: the chat's choices at the top bar's right, sent with each
-  // message as its model is (a new chat keeps them)
+  // media: the chat's choices of a model to make each kind with, sent
+  // with each message as its model is (a new chat keeps them)
   media: Media;
+  // side: the panel at the right open, its button at the top bar's
+  side: boolean;
+  onSide: (open: boolean) => void;
   // onLimits opens Settings › Budget (the monthly limit's question)
   onLimits: () => void;
-  // onArtifacts opens the Artifacts page.
-  onArtifacts: () => void;
   initialMessage?: Message;
   // initialRun is the first run of a conversation just made: followed at
   // once, even when it has already ended (a key missing fails at once).
@@ -302,8 +304,9 @@ export function Chat({
   }, [files, draft]);
   // a link being typed (the + menu's Link), "" none open
   const [linkDraft, setLinkDraft] = useState<string | null>(null);
-  // arts are the conversation's artifacts; shown is the one open beside
-  // the chat.
+  // arts are the conversation's artifacts; shown is the one last opened
+  // beside the chat, the panel open or not (its button at the top bar's
+  // right opens it again on it: 13/12, Antonio).
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
   const [shown, setShown] = useState("");
   const stream = useRef<AbortController | null>(null);
@@ -605,7 +608,11 @@ export function Chat({
           // sound): no panel beside
           const beside = !inTurn(e.artifact.kind);
           loadArtifacts(snapshot.conversation)
-            .then((still) => still && beside && setShown(id))
+            .then((still) => {
+              if (!still || !beside) return;
+              setShown(id);
+              onSide(true);
+            })
             .catch((x) => setError(message(x)));
         }
         if (e.kind === "run_end") {
@@ -1161,6 +1168,17 @@ export function Chat({
       ),
     ).values(),
   ];
+  // cards are the documents made in the chat, in its order (a worker's
+  // are its own): the panel's arrows go from one work to the next
+  const cards = view.flatMap((turn) =>
+    turn.steps.flatMap((st) =>
+      st.kind === "call" && !st.worker
+        ? artifactsOf(st.call, st.result).filter(
+            (a) => a.kind !== "image" && !played.has(a.kind),
+          )
+        : [],
+    ),
+  );
   // the task list of the last turn, over the box while it has items to do
   const todos = openTodos(view, active);
   // home: nothing said yet, so the greeting and the box stand together in
@@ -1498,7 +1516,11 @@ export function Chat({
                         <ArtifactCard
                           key={a.id}
                           a={a}
-                          onOpen={() => setShown(a.id)}
+                          open={arts.open}
+                          onOpen={() => {
+                            setShown(a.id);
+                            onSide(true);
+                          }}
                           onChanged={changed}
                           onReference={reference}
                         />
@@ -1808,38 +1830,42 @@ export function Chat({
           onClose={closeViewer}
         />
       )}
-      {(() => {
-        const a = arts.artifacts.find((x) => x.id === shown);
-        return (
-          a && (
+      {side &&
+        (() => {
+          // the one last opened, else the last made; none, the panel empty
+          const a =
+            arts.artifacts.find((x) => x.id === shown) ??
+            arts.artifacts.find((x) => x.id === cards.at(-1)?.id);
+          const close = () => {
+            onSide(false);
+            input.current?.focus(); // back to the message being written
+          };
+          if (!a) return <EmptyPanel onClose={close} />;
+          const near = besides(cards, a);
+          return (
             <ArtifactPanel
               a={a}
               open={arts.open}
-              // the documents, as the artifacts' page it opens lists
-              // them: a media is in its turn (12/12)
-              count={rows(arts.artifacts.filter((x) => !mediaCategory(x)))}
-              onArtifacts={onArtifacts}
+              onPrev={near.prev && (() => setShown(near.prev!.id))}
+              onNext={near.next && (() => setShown(near.next!.id))}
               onChanged={changed}
               onReference={reference}
               onLink={(href) => {
                 const to = linked(arts.artifacts, a, href);
                 if (to) setShown(to.id);
               }}
-              onClose={() => {
-                setShown("");
-                input.current?.focus(); // back to the message being written
-              }}
+              onClose={close}
               onForget={() => {
                 setShown("");
+                close(); // gone: the panel closes, as before (audit 14/12)
                 if (conversation)
                   loadArtifacts(conversation).catch((e) =>
                     setError(message(e)),
                   );
               }}
             />
-          )
-        );
-      })()}
+          );
+        })()}
     </div>
   );
 }

@@ -96,7 +96,7 @@ func (l *Local) Add(ctx context.Context, a Artifact) (Artifact, error) {
 	err := l.locked(ctx, func(idx *index) (bool, error) {
 		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == a.ID })
 		if at >= 0 {
-			a.Created, a.Opened = idx.Artifacts[at].Created, idx.Artifacts[at].Opened
+			a.Created, a.Opened, a.Before = idx.Artifacts[at].Created, idx.Artifacts[at].Opened, idx.Artifacts[at].Before
 			if !titled {
 				a.Title = idx.Artifacts[at].Title
 			}
@@ -125,9 +125,15 @@ func check(a Artifact) error {
 		return errors.New(ErrInput, "an artifact's path is a clean absolute path")
 	case !validDigest(a.SHA256) || a.Size < 0:
 		return errors.New(ErrInput, "an artifact has its file's size and SHA-256")
+	case len(a.Before) > maxBefore || slices.ContainsFunc(a.Before, func(p string) bool { return !cleanPath(p) }):
+		return errors.New(ErrInput, "an artifact's paths before are clean absolute paths, a few")
 	}
 	return nil
 }
+
+// maxBefore bounds the paths kept of an artifact moved again and again:
+// the oldest go first.
+const maxBefore = 16
 
 // cleanPath is an absolute, clean path of text, bounded.
 func cleanPath(p string) bool {

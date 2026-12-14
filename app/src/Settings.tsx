@@ -70,7 +70,7 @@ export function Settings({
   const [instructions, setInstructions] = useState("");
   const [restarting, setRestarting] = useState(false);
   const [restarts, setRestarts] = useState(0);
-  // a restart from anywhere (the bell too), or a setting saved: read again
+  // a restart from anywhere, or a setting saved: read again
   useEffect(() => {
     const again = () => {
       setRestarts((n) => n + 1);
