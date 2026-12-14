@@ -14,6 +14,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
@@ -231,6 +232,7 @@ func TestTheAppsFilesAreNotLinked(t *testing.T) {
 // work's title, never by a folder.
 func TestShownByItsWork(t *testing.T) {
 	c, work := showingCli(t)
+	work = pathsec.Real(work) // works are recorded where they really are (workshop's root)
 	dir := filepath.Join(work, "landing")
 	if err := os.Mkdir(dir, 0o750); err != nil {
 		t.Fatal(err)
