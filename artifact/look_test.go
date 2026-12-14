@@ -139,7 +139,7 @@ func TestLookColoursAsTheBrowser(t *testing.T) {
 
 // A page's own stylesheets, put in by the host (LookOf's styled).
 func TestLookOfAStyledPage(t *testing.T) {
-	dir := t.TempDir()
+	dir := realTemp(t) // the store reads no file through a link (macOS's temp)
 	p := filepath.Join(dir, "index.html")
 	if err := os.WriteFile(p, []byte(`<link rel="stylesheet" href="styles.css"><h1>Café</h1>`), 0o600); err != nil {
 		t.Fatal(err)
