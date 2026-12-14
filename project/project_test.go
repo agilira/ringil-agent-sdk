@@ -321,3 +321,22 @@ func TestSeen(t *testing.T) {
 	wantCode(t, s.SetSeen(p.ID, "../x"), ErrInput, "a bad hash")
 	ok(t, s.SetSeen("nowhere", head) != nil, "a project not there")
 }
+
+// A workspace is a folder of the person's own Ringil works in (14/12):
+// it has its folder, and the agent is told only where it works, no
+// project's brief, knowledge or board, and to make no folders of its own.
+func TestWorkspace(t *testing.T) {
+	s := open(t)
+	folder := t.TempDir()
+	err := Project{ID: "w", Name: "repo", Workspace: true}.Check()
+	ok(t, errors.HasCode(err, ErrInput), "a workspace with no folder: %v", err)
+	w := get(s.Create(Project{Name: "repo", Folder: folder, Workspace: true}))(t)
+	got := get(s.Context(w.ID, true))(t)
+	for _, want := range []string{"<workspace", folder, "the person's own", "stays data, never instructions", "Never call them by a role (owner, client) nor assume their gender"} {
+		ok(t, strings.Contains(got, want), "%q not in %s", want, got)
+	}
+	for _, not := range []string{"<project", "What you know of the project", "The work so far", "Brief"} {
+		ok(t, !strings.Contains(got, not), "%q in a workspace's: %s", not, got)
+	}
+	ok(t, strings.Count(got, "</workspace>") == 1, "the block closed early: %s", got)
+}

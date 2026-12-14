@@ -9,7 +9,12 @@ import {
 } from "react";
 import { useI18n, type Key } from "./i18n";
 import type { Provider } from "./types";
-import { CheckIcon, ChevronRightIcon, ProviderLogo } from "./icons";
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ProviderLogo,
+} from "./icons";
 
 // Choice is one entry of a picker's menu, with an icon before its title.
 export type Choice = {
@@ -134,8 +139,9 @@ export function Picker({
         title={tip ?? name ?? menuLabel} // what is in use
         onClick={() => setOpen((o) => !o)}
       >
-        {/* no chevron: a choice under the message reads as one to
-            click, and the room is the names' (05/12) */}
+        {/* no chevron of its own: a choice under the message reads as
+            one to click, and the room is the names' (05/12); one over the
+            box brings it in its label, as the place beside it (14/12) */}
         {label}
       </button>
       {open && (
@@ -344,19 +350,16 @@ export function SelectField({
   );
 }
 
-// Modes are the approvals a person chooses for a chat, as the engine
-// names them: Auto runs what is safe and stops on what destroys or
-// leaves (accept-edits; bash asks by itself for a dangerous command);
-// Manual asks before every change (default).
+// Modes are how a chat of the app works, as the engine names them: Auto
+// runs what is safe and stops by itself on what destroys or leaves
+// (accept-edits; bash asks for a dangerous command); Plan reads and plans,
+// changes nothing, and its plan is approved in the chat (cmd/ringil
+// plan.go). There is no Manual (14/12, Antonio): Ringil is not made for
+// dangerous work, and Auto stops on it anyway.
 export const modeAuto = "accept-edits";
-export const modeManual = "default";
-// modePlan: the agent reads and plans, changes nothing; its plan is
-// approved in the chat (cmd/ringil plan.go)
 export const modePlan = "plan";
-const modeWord = (m: string) =>
-  m === modeAuto ? "modeAuto" : m === modePlan ? "modePlan" : "modeManual";
 
-// ModePicker is the chat's approvals, Auto or Manual.
+// ModePicker is the chat's mode, Auto or Plan, over its box at the right.
 export function ModePicker({
   value,
   onChange,
@@ -365,19 +368,20 @@ export function ModePicker({
   onChange: (mode: string) => void;
 }) {
   const { t } = useI18n();
+  const word = value === modePlan ? t("modePlan") : t("modeAuto");
   return (
     <Picker
       className="mode-picker"
-      label={t(modeWord(value))}
-      name={`${t("modeHeading")}: ${t(modeWord(value))}`}
+      label={
+        <>
+          {word}
+          <ChevronDownIcon size={14} />
+        </>
+      }
+      name={`${t("modeHeading")}: ${word}`}
       menuLabel={t("modeHeading")}
       heading={t("modeHeading")}
       choices={[
-        {
-          value: modeManual,
-          title: t("modeManual"),
-          description: t("modeManualText"),
-        },
         {
           value: modeAuto,
           title: t("modeAuto"),
@@ -389,7 +393,7 @@ export function ModePicker({
           description: t("modePlanText"),
         },
       ]}
-      value={value}
+      value={value === modePlan ? modePlan : modeAuto}
       onChange={onChange}
     />
   );

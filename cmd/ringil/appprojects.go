@@ -85,10 +85,15 @@ func (c *cli) enterProject() {
 	if err != nil {
 		return
 	}
+	// a workspace's run never opens Ringil's works, its folder there or
+	// not (audit 14/12: a folder gone left start_work in the chats' one)
+	c.inWorkspace = p.Workspace
 	if p.Folder != "" && c.usableFolder(p.Folder) {
 		folder := p.Folder
 		c.cwd = func() (string, error) { return folder, nil }
-		c.openProjectWork(folder)
+		if !p.Workspace { // the person's own folder: no history of Ringil's in it (14/12)
+			c.openProjectWork(folder)
+		}
 	}
 	work, _ := c.cwd()
 	for _, l := range p.Links {
@@ -156,7 +161,7 @@ func (c *cli) projectWiki() (string, bool) {
 	}
 	defer closeQuietly(s)
 	p, err := s.Get(c.project)
-	if err != nil || p.Folder == "" || !c.usableFolder(p.Folder) {
+	if err != nil || p.Folder == "" || p.Workspace || !c.usableFolder(p.Folder) {
 		return "", false
 	}
 	dir, err := project.WikiFolder(p.Folder)
@@ -242,13 +247,18 @@ func (c *cli) cmdProjects(*orpheus.Context) error {
 	if err != nil {
 		return err
 	}
-	if len(list) == 0 {
-		return c.line("No projects. Make one with: ringil project new \"Q1 plan\" --brief \"what it is for\" (or from the app, or /project in a chat)")
-	}
+	shown := false
 	for _, p := range list {
+		if p.Workspace {
+			continue // the app's, a folder chats work in, no project (14/12)
+		}
+		shown = true
 		if err := c.line(projectLine(p)); err != nil {
 			return err
 		}
+	}
+	if !shown {
+		return c.line("No projects. Make one with: ringil project new \"Q1 plan\" --brief \"what it is for\" (or from the app, or /project in a chat)")
 	}
 	return nil
 }

@@ -60,18 +60,16 @@ export const screens = [
   "projects",
   "artifacts",
   "gallery",
-  // server: a Ringil server of the person's own, from the sidebar's foot
-  "server",
 ] as const;
 export type Screen = (typeof screens)[number];
 // sidebarScreens are the ones the sidebar lists, in its order (07/12):
-// not Workflows, which the agents make and run (its address stays).
+// not Workflows, which the agents make and run (its address stays), nor
+// the Plugins, at its foot (14/12).
 export const sidebarScreens: readonly Screen[] = [
   "projects",
   "artifacts",
   "gallery",
   "automations",
-  "connections",
 ];
 const isScreen = (s: string): s is Screen =>
   (screens as readonly string[]).includes(s);

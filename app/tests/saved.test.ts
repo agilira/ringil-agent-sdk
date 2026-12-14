@@ -14,11 +14,10 @@ describe("savesSetting", () => {
       false,
     );
     expect(savesSetting("POST", "/v1/projects")).toBe(false);
-    // audit 04/12: a key kept, a sign-out, the chat's mode
+    // audit 04/12: a key kept, a sign-out
     expect(savesSetting("PUT", "/v1/settings/secrets/X")).toBe(false);
     expect(savesSetting("POST", "/v1/settings/providers/chatgpt/signout")).toBe(
       false,
     );
-    expect(savesSetting("PUT", "/v1/settings/chat_mode")).toBe(false);
   });
 });

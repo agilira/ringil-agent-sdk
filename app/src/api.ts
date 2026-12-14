@@ -31,8 +31,7 @@ export const settingsChanged = "ringil:settings";
 // (its detail the method: a DELETE is "removed"): the app says it once,
 // in one place (App), for every switch and form (04/12). Not for a key
 // kept (its form says whether it works), a key tried (verify), a folder
-// chosen in a dialog (pick), a sign-in or sign-out, or the chat's own
-// approval mode beside the composer (audit 04/12).
+// chosen in a dialog (pick), a sign-in or sign-out (audit 04/12).
 export const settingsSaved = "ringil:saved";
 export function savesSetting(method: string, path: string) {
   const p = path.split("?")[0];
@@ -40,7 +39,6 @@ export function savesSetting(method: string, path: string) {
     method !== "GET" &&
     p.startsWith("/v1/settings") &&
     !p.startsWith("/v1/settings/secrets/") &&
-    p !== "/v1/settings/chat_mode" &&
     !/\/(pick|open|verify|signin|signout)$/.test(p)
   );
 }

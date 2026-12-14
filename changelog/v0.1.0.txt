@@ -242,6 +242,13 @@ FEATURES
     project new) or on the agent's proposal with start_project, which
     always asks, showing the project; the conversation then belongs to
     it (PATCH /v1/conversations/{id} "project" moves one by hand).
+  - A workspace is a folder of the person's own a chat works in (POST
+    /v1/projects {"workspace":true,"folder"}, listed apart with
+    ?workspace=true): the same folder opens the same workspace; never a
+    folder of Ringil's or of a project; no wiki, history, linked folders
+    or works of Ringil's; its folder is never moved nor deleted. The app's
+    new chat chooses where it works over its box (from scratch, the
+    recent places, a project, a folder) and keeps it once started.
   - serve for the app: sessions kept across restarts (Config.Sessions,
     a private file of hashes: the latest 64 by use, sign-outs written as
     such, a floor for those let go; read and written under a lock by the
@@ -283,16 +290,16 @@ FEATURES
     Policy's Ask, Server.Confirm a tool's own yes or no; Approval.Rule,
     Session, Explain say which answers apply. agent.RuleFor learns no
     rule from a path holding a pattern.
-  - serve: a conversation's approvals are the person's choice, Auto or
-    Manual in the app: agent.Labels.Mode (accept-edits or default; never
-    bypass, from the API or a label edited by hand), set with a new
-    conversation's first message (POST /v1/runs "mode") or later (PATCH
-    /v1/conversations/{id} "mode"), listed with it. ringil reads it at
-    every call, so a change takes the next one; triggers and the chats of
-    channels ignore it, and a host in plan or bypass keeps its own
-    (GET /v1/settings/chat_mode says so: "fixed"). A new chat starts with
-    the last mode chosen, kept in ringil.yaml (permissions.chat_mode),
-    Auto the first time.
+  - serve: a conversation's mode is the person's choice, Auto or Plan in
+    the app (no Manual: Auto stops by itself on what destroys or leaves):
+    agent.Labels.Mode (accept-edits, plan, or default asked by name
+    through the API; never bypass, from the API or a label edited by
+    hand), set with a new conversation's first message (POST /v1/runs
+    "mode") or later (PATCH /v1/conversations/{id} "mode"), listed with
+    it. A conversation with none runs Auto. ringil reads it at every call,
+    so a change takes the next one; triggers and the chats of channels
+    ignore it, and a host in plan or bypass keeps its own (GET
+    /v1/settings/chat_mode says so: "fixed").
   - serve: the app's page and routes are sent with Cache-Control:
     no-cache, so an update is seen at the next load (a browser kept the old
     page by its own guess); files the build named by their content

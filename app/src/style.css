@@ -63,6 +63,13 @@
   /* the composer's tools and choices: darker than a note's grey, they are
      to be found (05/12); 9:1 on white */
   --composer-tool: #474747;
+  /* the form's choices in words (place, mode, model): softer at rest, full
+     when pointed at, no ground (14/12, Antonio) */
+  --composer-choice: #6b6b6b;
+  --composer-choice-hover: #1f1f1f;
+  /* the +: its ground, and a touch darker pointed at (14/12) */
+  --plus-ground: #e8e8e8;
+  --plus-hover: #e0e0e0;
   /* a menu's button: darker than its row when pointed at, darker still
      while its menu is open (05/12); the title's, on the page */
   --menu-hover: #d2d2d2;
@@ -140,6 +147,10 @@
   --pill-track: #2a2a2a;
   --pill-on: #454545;
   --composer-tool: #cfcfcf;
+  --composer-choice: #b4b4b4;
+  --composer-choice-hover: #f2f2f2;
+  --plus-ground: #4a4a4a;
+  --plus-hover: #404040;
   --menu-hover: #4e4e4e;
   --menu-open: #5a5a5a;
   --title-hover: #2a2a2a;
@@ -722,14 +733,15 @@ summary {
   background: transparent;
 }
 /* a long title fades out, as Claude's and ChatGPT's do: three dots would
-   read as the menu's button beside it. The title fills its row, so a
-   short one ends before the fade. */
+   read as the menu's button beside it. A short fade, half a letter (14/12:
+   28 px took three or four, 16 and 8 still too much). The title fills its row,
+   so a short one ends before the fade. */
 .row-title {
   flex: 1;
   overflow: hidden;
   white-space: nowrap;
   min-width: 0;
-  mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(to right, #000 calc(100% - 6px), transparent);
 }
 /* a new chat's title being written: a bar of a title's width, on the
    line the title will take (TitlePending) */
@@ -1141,6 +1153,19 @@ span.picker {
 .picker > button:hover:not(:disabled) {
   color: var(--text);
 }
+/* on the form (over and under the box): words alone, softer at rest,
+   full when pointed at, no ground (14/12, Antonio); the + is no word, its
+   own look untouched */
+.composer-wrap .picker:not(.attach-picker) > button,
+.composer-wrap .picker:not(.attach-picker) > button:hover,
+.composer-wrap .picker:not(.attach-picker) > button:active,
+.composer-wrap .picker:not(.attach-picker) > button[aria-expanded="true"] {
+  background: transparent;
+  color: var(--composer-choice);
+}
+.composer-wrap .picker:not(.attach-picker) > button:hover:not(:disabled) {
+  color: var(--composer-choice-hover);
+}
 .picker-menu {
   position: absolute;
   right: 0;
@@ -1199,6 +1224,11 @@ span.picker {
 }
 .mode-picker .picker-menu {
   width: 290px;
+}
+/* over the box, beside the place: its menu opens from its left */
+.work-row .mode-picker .picker-menu {
+  left: 0;
+  right: auto;
 }
 .picker-menu button[role="menuitemradio"] {
   align-items: flex-start;
@@ -3080,26 +3110,10 @@ span.picker {
 .chat.home .composer-wrap {
   max-width: 724px; /* the box 660 px */
 }
-.welcome {
-  max-width: 750px;
-  margin: 0 auto 24px;
-  text-align: center;
-}
 .sigil {
   color: var(--text);
   line-height: 0;
   display: inline-flex;
-}
-.welcome h1 {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 14px;
-  margin: 0;
-  font-size: 36px;
-  font-weight: 400;
-  letter-spacing: -0.01em;
-  color: var(--text);
 }
 .suggestions {
   display: flex;
@@ -4113,7 +4127,9 @@ button.sent-card:hover {
   outline: none;
   box-shadow: none;
 }
-.composer:focus-within {
+/* shown from the keyboard only (watchKeys): a click into the box shows
+   no frame, as Claude desktop and Cursor (14/12, Antonio) */
+:root[data-keys] .composer:focus-within {
   border-color: var(--composer-focus);
 }
 .composer textarea {
@@ -4141,6 +4157,19 @@ button.sent-card:hover {
   background: transparent;
   color: var(--composer-tool);
 }
+/* the +: its ground always on, square, in line with the text; a touch
+   darker only when pointed at, closed; pressed or open (the × that
+   closes) the same ground, still (14/12, Antonio) */
+.composer .plus-button,
+.composer .plus-button:active,
+.composer .plus-button.open {
+  background: var(--plus-ground);
+  color: var(--nav-text);
+}
+.composer .plus-button:hover:not(.open):not(:active) {
+  background: var(--plus-hover);
+}
+
 /* the + turns into × while its menu is open (07/12) */
 .plus-button .ico {
   transition: transform 0.15s ease;
@@ -5173,9 +5202,6 @@ button.search-result:focus-visible {
   }
   .chat-scroll {
     padding: 0 0.8rem;
-  }
-  .welcome {
-    margin: 3rem auto;
   }
   .suggestions {
     display: grid;
@@ -7036,4 +7062,143 @@ button.cap:disabled {
 }
 .project-card .pin svg {
   fill: currentColor;
+}
+
+/* Over the box, one line (14/12, Antonio): where the chat works (the
+   PlacePicker on the home, then its label), Auto or Plan beside it; the
+   box's left edge, the look of the model under it, no frame. As far from
+   the box on the home as in a chat. */
+.work-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 20px;
+  margin-bottom: 6px;
+}
+.work-row .mode-picker > button {
+  gap: 4px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+}
+.place-picker {
+  display: flex; /* inline, it sat on the text's baseline: 1px low */
+  min-width: 0;
+}
+.picker.place-picker > .place-button {
+  gap: 6px;
+  height: 20px;
+  min-height: 20px;
+  padding: 0;
+}
+/* the home's box has no dock over it: the row right on it */
+.chat.home .composer-wrap {
+  padding-top: 4px;
+}
+/* the star, Ringil's mark: always as the words pointed at, 18 px on the
+   words' line (14/12, Antonio) */
+.place-logo {
+  display: inline-flex;
+  flex: none;
+  color: var(--composer-choice-hover);
+}
+.place-name {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat.home .place-picker .picker-menu {
+  left: 0;
+  right: auto;
+  width: 280px;
+}
+.place-picker .picker-menu button {
+  align-items: center;
+}
+/* the keys' item: the pointer's grey, no ring (Antonio); the place's
+   menu and the mode's beside it alike */
+.work-row .picker-menu button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.place-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.place-row .picker-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* the places' own icons, grey (a project's its colour); the check blue */
+.picker-menu .place-row .ico,
+.place-search .ico {
+  margin-top: 0;
+  color: var(--nav-muted);
+}
+/* a light line between groups, as far from the words over it as from
+   those under it (Antonio): the row over it has its own padding, the
+   heading under it a margin to match */
+.picker-line {
+  flex: none;
+  height: 1px;
+  margin: 2px 8px 4px;
+  background: var(--soft-line);
+}
+.place-picker .picker-line + .picker-heading {
+  margin-top: 5px;
+}
+.picker-menu.place-side {
+  width: 260px;
+  max-height: 360px;
+}
+.place-search {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 4px;
+  padding: 2px 8px 6px;
+  border-bottom: 1px solid var(--menu-line);
+}
+.place-search input,
+.place-search input:hover,
+.place-search input:focus-visible {
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 14px;
+  color: var(--text);
+  outline: none;
+  box-shadow: none;
+}
+.place-none {
+  margin: 8px 10px;
+}
+/* a chat going on: its place over its box, still, as the picker's look */
+.place-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 20px; /* as the mode beside it */
+  color: var(--composer-choice);
+  font-size: 0.9rem;
+}
+.place-label .ico {
+  flex: none;
+}
+/* the Projects row is a row as the others, under its heading: not the
+   model's More, set apart by a line */
+.place-picker .picker-menu .picker-more {
+  margin-top: 0;
+  border-top: 0;
+  border-radius: 6px;
+  padding-top: 0.5rem;
+}
+/* its arrow grey as the icons: the check alone blue */
+.place-picker .picker-menu .picker-more > .ico {
+  color: var(--nav-muted);
 }

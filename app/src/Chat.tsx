@@ -40,9 +40,9 @@ import type {
   Settings,
   Media,
 } from "./types";
+import { PlacePicker, placeIcon } from "./PlacePicker";
 import { useI18n } from "./i18n";
 import {
-  Logo,
   LinkIcon,
   FileIcon,
   FolderIcon,
@@ -51,7 +51,6 @@ import {
   ArrowDownIcon,
   StopIcon,
   CodeIcon,
-  ProjectIcon,
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
 import {
@@ -126,8 +125,6 @@ import {
   ModePicker,
   ModelPicker,
   modeAuto,
-  modeManual,
-  modePlan,
   modelRef,
   writesText,
 } from "./AgentPicker";
@@ -177,14 +174,15 @@ function imageAsked(input: unknown): { aspect?: string; count: number } {
 const lastSaid: {
   models?: string[];
   providers?: Provider[];
-  mode?: { mode: string; host?: string; fixed?: string };
+  mode?: { fixed?: string };
 } = {};
 
 export function Chat({
   conversation,
   project,
   projects = [],
-  onProjectOff,
+  recent = [],
+  onPlace,
   profiles,
   nativeUpload = false,
   onCreated,
@@ -214,10 +212,13 @@ export function Chat({
   initialText?: string;
   onSeeded?: () => void;
   project?: string;
-  // projects: App's list, for a new chat's project to show itself
+  // projects: App's places, the projects and the workspaces (14/12), for
+  // a new chat's to show itself; recent: the latest used, for its picker
   projects?: Project[];
-  // onProjectOff takes a new chat out of its project
-  onProjectOff?: () => void;
+  recent?: Project[];
+  // onPlace moves a new chat to a place ("": from scratch); made: a
+  // workspace just opened, for App's list
+  onPlace?: (id: string, made?: Project) => void;
   profiles: Profile[];
   nativeUpload?: boolean;
   onCreated: (id: string, message: Message, run: Run) => void;
@@ -650,7 +651,7 @@ export function Chat({
             api<Conversation>(`/v1/conversations/${enc(snapshot.conversation)}`)
               .then((c) => {
                 if (controller.signal.aborted) return;
-                if (c) setMode(c.mode || lastSaid.mode?.host || hostMode);
+                if (c) setMode(c.mode || modeAuto);
                 onRefresh();
               })
               .catch((x) => {
@@ -776,50 +777,34 @@ export function Chat({
   useEffect(() => {
     if (conversation && profileOf) setProfile(profileOf);
   }, [conversation, profileOf]);
-  // The approvals: a conversation's own (none kept: the host's, Manual);
-  // a new one starts with the last chosen, kept by the server in
-  // ringil.yaml (Auto the first time), so a restart or an update keeps it.
-  const [hostMode, setHostMode] = useState(lastSaid.mode?.host || modeManual);
+  // The mode: a conversation's own (none kept: Auto); a new chat starts
+  // in Auto, Plan its own choice (14/12: no Manual, nothing kept for the
+  // next chat).
   const [mode, setMode] = useState(() =>
     conversation && modeOf !== undefined && !initialRun
-      ? modeOf || lastSaid.mode?.host || modeManual
-      : (lastSaid.mode?.mode ?? modeAuto),
+      ? modeOf || modeAuto
+      : modeAuto,
   );
   // fixed: the host runs every chat in plan or bypass; there is no choice
   const [fixed, setFixed] = useState(lastSaid.mode?.fixed ?? "");
-  const chosen = useRef(false); // a choice made before the server answers wins
-  // Whether there is a choice (the host's plan or bypass leaves none), and
-  // a new chat's starting mode. The chat is made again for each
-  // conversation opened (App's key), so once is enough.
+  // Whether there is a choice (the host's plan or bypass leaves none). The
+  // chat is made again for each conversation opened (App's key), so once
+  // is enough.
   useEffect(() => {
-    api<{ mode: string; host?: string; fixed?: string }>(
-      "/v1/settings/chat_mode",
-    )
+    api<{ fixed?: string }>("/v1/settings/chat_mode")
       .then((m) => {
         lastSaid.mode = m;
         setFixed(m.fixed ?? "");
-        if (m.host) setHostMode(m.host);
-        if (!conversation && !chosen.current) setMode(m.mode);
       })
       .catch((e) => setError(message(e)));
   }, []);
   useEffect(() => {
     if (conversation && modeOf !== undefined && !initialRun)
-      setMode(modeOf || hostMode);
-  }, [conversation, modeOf, hostMode]);
+      setMode(modeOf || modeAuto);
+  }, [conversation, modeOf]);
   function chooseMode(next: string) {
     const before = mode;
-    chosen.current = true;
     setMode(next);
-    // the next new chat starts with it (Auto or Manual; Plan is this
-    // chat's only); a server without ringil.yaml keeps it for this chat
-    if (next !== modePlan) {
-      if (lastSaid.mode) lastSaid.mode = { ...lastSaid.mode, mode: next };
-      api("/v1/settings/chat_mode", "PUT", { mode: next }).catch((e) => {
-        if (!(e instanceof ApiError && e.code === "SETTINGS_NO_FILE"))
-          setError(message(e));
-      });
-    }
     // a conversation going on takes it at once (a run, from its next
     // call); a new one with its first message
     if (conversation)
@@ -1257,11 +1242,26 @@ export function Chat({
     !activity.length &&
     !text &&
     !approvals.length;
-  // inProject: the project a new chat will work in (started from its
-  // page), shown in the box as a chip; a chat going on keeps its own.
-  const inProject = conversation
-    ? undefined
-    : projects.find((p) => p.id === project);
+  // place: where the chat works, a project or a workspace
+  const place = projects.find((p) => p.id === project);
+  // openWorkspace asks the system for a folder and works there: the
+  // workspace of that folder, made the first time (14/12)
+  async function openWorkspace() {
+    try {
+      const got = await api<{ dir: string }>("/v1/projects/pick", "POST", {
+        for: "workspace",
+      });
+      if (!got.dir) return;
+      const made = await api<Project>("/v1/projects", "POST", {
+        workspace: true,
+        folder: got.dir,
+      });
+      onPlace?.(made.id, made);
+      input.current?.focus();
+    } catch (e) {
+      setError(message(e));
+    }
+  }
   // The composer's controls, placed by the home and the chat (reference 01
   // and 18). Icons, no words: the names are for screen readers.
   const plusButton = (
@@ -1370,14 +1370,7 @@ export function Chat({
             </button>
           )}
           {home ? (
-            <div className="welcome">
-              <h1>
-                <span className="sigil" aria-hidden="true">
-                  <Logo size={32} />
-                </span>
-                {t("welcome")}
-              </h1>
-            </div>
+            <h1 className="sr-only">{t("newChat")}</h1>
           ) : (
             <div className="messages" ref={followList}>
               {view.map((turn, i) => {
@@ -1627,6 +1620,37 @@ export function Chat({
           )}
         </div>
         <div className="composer-wrap">
+          {/* Over the box, one line: where the chat works (on the home a
+              choice, then still: it stays there), and beside it how, Auto
+              or Plan, changed at any time (14/12, Antonio). */}
+          {((home && onPlace) || place || !fixed) && (
+            <div className="work-row">
+              {home
+                ? onPlace && (
+                    <PlacePicker
+                      value={project ?? ""}
+                      recent={recent}
+                      places={projects}
+                      onChange={(id) => {
+                        onPlace(id);
+                        input.current?.focus();
+                      }}
+                      onFolder={
+                        canPick && nativeUpload
+                          ? () => void openWorkspace()
+                          : undefined
+                      }
+                    />
+                  )
+                : place && (
+                    <div className="place-label">
+                      {placeIcon(place, 16)}
+                      <span className="place-name">{place.name}</span>
+                    </div>
+                  )}
+              {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
+            </div>
+          )}
           {(todos || workers.length > 0) && (
             <div className="composer-dock">
               {workers.length > 0 && (
@@ -1759,33 +1783,8 @@ export function Chat({
                 </button>
               </div>
             )}
-            {(files.length > 0 ||
-              cites.length > 0 ||
-              !!work ||
-              !!inProject) && (
+            {(files.length > 0 || cites.length > 0 || !!work) && (
               <div className="attachments">
-                {inProject && (
-                  <span className="chip">
-                    <ProjectIcon
-                      name={inProject.icon}
-                      color={inProject.color}
-                      size={14}
-                    />
-                    <span className="chip-name">{inProject.name}</span>
-                    {onProjectOff && (
-                      <button
-                        type="button"
-                        aria-label={`${t("remove")} ${inProject.name}`}
-                        onClick={() => {
-                          onProjectOff();
-                          input.current?.focus();
-                        }}
-                      >
-                        <XIcon size={14} />
-                      </button>
-                    )}
-                  </span>
-                )}
                 {createOf(work) && (
                   <span className="chip create-chip">
                     {createOf(work)!.icon(14)}
@@ -1860,8 +1859,7 @@ export function Chat({
             </div>
           </form>
           {/* Under the box: in a chat, that answers may be wrong, at the
-              left (not on the home: 07/12); the agent's choices at the
-              right. */}
+              left (not on the home: 07/12); the model at the right. */}
           <div className="composer-under">
             {!home && <span className="ai-note">{t("aiNote")}</span>}
             <span className="under-choices">
@@ -1874,7 +1872,6 @@ export function Chat({
                 onChange={chooseModel}
                 onThinking={chooseThinking}
               />
-              {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
             </span>
           </div>
         </div>

@@ -318,9 +318,10 @@ const looseRefused = "Start the work first with " + startWorkTool + ", then name
 // openShop opens the run's workshop under serve, in its working folder
 // (the first granted directory): serve's own, the artifacts' folder, or
 // the project's; a --workspace is a folder the person named, written as
-// they say, and the terminal works where it was started.
+// they say, as a workspace chosen in the app (14/12), and the terminal
+// works where it was started.
 func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
-	if c.server == nil || len(dirs) == 0 || c.shop != nil || len(ctx.GetFlagStringSlice("workspace")) > 0 {
+	if c.server == nil || len(dirs) == 0 || c.shop != nil || c.inWorkspace || len(ctx.GetFlagStringSlice("workspace")) > 0 {
 		return
 	}
 	c.shop = newWorkshop(dirs[0])

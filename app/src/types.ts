@@ -239,6 +239,9 @@ export interface Project {
   archived?: boolean;
   // pinned: at the top of the list
   pinned?: boolean;
+  // workspace: a folder of the person's own the chats work in, no
+  // project's brief, wiki or board (14/12)
+  workspace?: boolean;
   // folder: where its files are and its sessions work; links: folders it
   // reads where they are
   folder?: string;

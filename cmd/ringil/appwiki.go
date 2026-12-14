@@ -175,13 +175,16 @@ func (c *cli) seedWiki(p project.Project) bool {
 func (c *cli) mayWriteWiki(p project.Project) bool {
 	served := c.wikis != nil && c.serveCtx != nil && c.workflowLife != nil
 	missing := !project.HasWiki(p.Folder) || c.wikis.of(p.ID) == wikiFailed
-	return served && !c.noWiki && p.Folder != "" && missing
+	return served && !c.noWiki && p.Folder != "" && !p.Workspace && missing
 }
 
 // wikiState is p's wiki's state for its page: writing, failed, or none;
 // a folder with no wiki (Ringil stopped while writing it, a project of
 // before) is said failed, to be written.
 func (c *cli) wikiState(p project.Project) string {
+	if p.Workspace {
+		return "" // a workspace has none (14/12)
+	}
 	if st := c.wikis.of(p.ID); st != "" || p.Folder == "" || c.noWiki {
 		return st
 	}
@@ -431,6 +434,8 @@ func (c *cli) startWiki(w http.ResponseWriter, r *http.Request) {
 			projectFail(w, err)
 		case p.Folder == "":
 			fail(w, http.StatusConflict, "PROJECT", "a project with no folder has no wiki")
+		case p.Workspace:
+			fail(w, http.StatusConflict, "PROJECT", "a workspace has no wiki")
 		case project.HasWiki(p.Folder) && c.wikis.of(p.ID) != wikiFailed:
 			fail(w, http.StatusConflict, "PROJECT", "the project has a wiki")
 		case !c.seedWiki(p):

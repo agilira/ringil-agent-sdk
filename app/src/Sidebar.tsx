@@ -34,7 +34,6 @@ import {
   SearchIcon,
   PlusIcon,
   SquarePenIcon,
-  ServerIcon,
 } from "./icons";
 import { shortcutText } from "./AppMenu";
 // FrameControls are the ones at the top left, over the sidebar: they stay
@@ -140,7 +139,6 @@ export const screenIcons: Record<Screen, ReactNode> = {
   projects: <FolderIcon size={16} />,
   artifacts: <LayersIcon size={16} />,
   gallery: <ImageIcon size={16} />,
-  server: <ServerIcon size={16} />,
 };
 
 // adds: the screens whose row has a + for a new one, and its words.
@@ -406,16 +404,18 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
-        {/* a Ringil server of the person's own: an option, never needed
-            (08/12); a dot only when one is connected */}
+        {/* the Plugins, beside the settings (14/12: where the server was;
+            Ringil is the server) */}
         <button
-          className={"frame-button" + (screen === "server" ? " selected" : "")}
-          aria-label={t("server")}
-          title={t("server")}
-          aria-current={screen === "server" ? "page" : undefined}
-          onClick={() => onGo("server")}
+          className={
+            "frame-button" + (screen === "connections" ? " selected" : "")
+          }
+          aria-label={t("connections")}
+          title={t("connections")}
+          aria-current={screen === "connections" ? "page" : undefined}
+          onClick={() => onGo("connections")}
         >
-          <ServerIcon size={16} />
+          <PlugIcon size={16} />
         </button>
       </footer>
     </aside>

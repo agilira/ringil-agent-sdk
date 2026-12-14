@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -648,5 +649,110 @@ func TestEveryRunDeliversFinishedWork(t *testing.T) {
 func TestTheUserIsTalkedToAsTheyTalk(t *testing.T) {
 	if !strings.Contains(basePrompt, "Talk with the user as they talk with you") || !strings.Contains(basePrompt, "is that text's only") {
 		t.Error("the form of a text for others not kept from the chat")
+	}
+}
+
+// A workspace is a folder of the person's own the chat works in (14/12):
+// opened twice it is the same one, listed apart from the projects; a run
+// on it works in the folder, told so, with no history, wiki or start_work
+// of Ringil's; deleting it leaves the folder.
+func TestWorkspaces(t *testing.T) {
+	steps := []fake.Step{fake.Call("write_file", `{"path":"notes.md","content":"hi"}`), fake.Reply("done"), fake.Reply("gone")}
+	appAPI(t, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
+		folder := filepath.Join(t.TempDir(), "My repo")
+		mustMkdir(t, folder)
+		body := `{"workspace":true,"folder":` + strconv.Quote(folder) + `}`
+		w := newProject(t, call, body)
+		if !w.Workspace || w.Name != "My repo" || w.Folder != folder || w.Made {
+			t.Fatalf("%+v", w)
+		}
+		if out := must(t, call, "POST", "/v1/projects", body, http.StatusOK); !strings.Contains(out, `"id":"`+w.ID+`"`) {
+			t.Fatalf("the same folder opened another workspace: %s", out)
+		}
+		checkWorkspaceGuards(t, h, call, w.ID, folder)
+		checkWorkspaceListing(t, call, w.ID)
+		checkWorkspaceRun(t, h, srv, call, w.ID, folder)
+		wantFate(t, call, w.ID, "kept")
+		h.c.trash = func(string) error { t.Fatal("the trash was called"); return nil }
+		must(t, call, "DELETE", "/v1/projects/"+w.ID, "", http.StatusNoContent)
+		if _, err := os.Stat(filepath.Join(folder, "notes.md")); err != nil {
+			t.Fatalf("a workspace's folder went with it: %v", err)
+		}
+	})
+}
+
+func mustMkdir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkWorkspaceGuards(t *testing.T, h *harness, call appCall, id, folder string) {
+	t.Helper()
+	must(t, call, "POST", "/v1/projects", `{"workspace":true,"folder":`+strconv.Quote(filepath.Join(folder, "none"))+`}`, http.StatusBadRequest)
+	must(t, call, "POST", "/v1/projects", `{"workspace":true}`, http.StatusBadRequest)
+	// never Ringil's own folders: the chats', one in it, one holding it
+	chats, err := h.c.cwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inside := filepath.Join(chats, "Projects", "Menu")
+	mustMkdir(t, inside)
+	for _, d := range []string{chats, inside, filepath.Dir(chats)} {
+		must(t, call, "POST", "/v1/projects", `{"workspace":true,"folder":`+strconv.Quote(d)+`}`, http.StatusBadRequest)
+	}
+	// a workspace is its folder: never moved to another, nor given links or sources
+	must(t, call, "PATCH", "/v1/projects/"+id, `{"folder":`+strconv.Quote(t.TempDir())+`}`, http.StatusBadRequest)
+	must(t, call, "PATCH", "/v1/projects/"+id, `{"name":"Repo"}`, http.StatusOK)
+	must(t, call, "PATCH", "/v1/projects/"+id, `{"links":[`+strconv.Quote(t.TempDir())+`]}`, http.StatusBadRequest)
+	must(t, call, "PATCH", "/v1/projects/"+id, `{"sources":["a.md"]}`, http.StatusBadRequest)
+	// a project's folder, or one around it, is the project's
+	theirs := filepath.Join(t.TempDir(), "Theirs")
+	mustMkdir(t, theirs)
+	pb, _ := json.Marshal(map[string]string{"name": "Theirs", "folder": theirs})
+	p := newProject(t, call, string(pb))
+	for _, d := range []string{theirs, filepath.Dir(theirs)} {
+		must(t, call, "POST", "/v1/projects", `{"workspace":true,"folder":`+strconv.Quote(d)+`}`, http.StatusConflict)
+	}
+	must(t, call, "DELETE", "/v1/projects/"+p.ID, "", http.StatusNoContent)
+}
+
+func checkWorkspaceListing(t *testing.T, call appCall, id string) {
+	t.Helper()
+	if out := must(t, call, "GET", "/v1/projects", "", http.StatusOK); out != "[]\n" {
+		t.Fatalf("a workspace among the projects: %s", out)
+	}
+	if out := must(t, call, "GET", "/v1/projects?workspace=true", "", http.StatusOK); !strings.Contains(out, id) {
+		t.Fatalf("the workspace not listed: %s", out)
+	}
+	must(t, call, "POST", "/v1/projects/"+id+"/wiki", "", http.StatusConflict)
+}
+
+func checkWorkspaceRun(t *testing.T, h *harness, srv *serve.Server, call appCall, id, folder string) {
+	t.Helper()
+	runOn(t, srv, serve.Request{Profile: "default", Conversation: "w-1", Project: id, Input: agent.UserText("write it")})
+	if _, err := os.Stat(filepath.Join(folder, "notes.md")); err != nil {
+		t.Fatalf("not written in the workspace: %v %v", err, toolResults(h))
+	}
+	for _, gone := range []string{".git", ".ringil"} {
+		if _, err := os.Stat(filepath.Join(folder, gone)); !os.IsNotExist(err) {
+			t.Fatalf("%s made in the person's folder: %v", gone, err)
+		}
+	}
+	first := h.script.Requests()[0]
+	if got := contextOf(first); !strings.Contains(got, "<workspace>") || strings.Contains(got, "<project") || hasTool(first, "start_work") {
+		t.Fatalf("the run was not told its workspace, or may start works: %s", got)
+	}
+	// its folder gone: still no works of Ringil's to start
+	gone := filepath.Join(t.TempDir(), "Gone")
+	mustMkdir(t, gone)
+	g := newProject(t, call, `{"workspace":true,"folder":`+strconv.Quote(gone)+`}`)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	runOn(t, srv, serve.Request{Profile: "default", Conversation: "w-2", Project: g.ID, Input: agent.UserText("hi")})
+	if reqs := h.script.Requests(); hasTool(reqs[len(reqs)-1], "start_work") {
+		t.Fatal("a workspace with its folder gone may start works in the chats' folder")
 	}
 }

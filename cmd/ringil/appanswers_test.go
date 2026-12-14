@@ -55,7 +55,9 @@ func answer(t *testing.T, call appCall, run, id, body string) {
 func startIn(t *testing.T, call appCall, conversation string) string {
 	t.Helper()
 	var sn serve.Snapshot
-	_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"`+conversation+`","input":"note it"}`, http.StatusCreated)), &sn)
+	// Manual, as an API client may ask: a chat of the app with no mode is
+	// Auto (14/12), and these tests are of the approvals asked
+	_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"`+conversation+`","mode":"default","input":"note it"}`, http.StatusCreated)), &sn)
 	return sn.ID
 }
 
@@ -178,23 +180,20 @@ func TestHandWrittenBypassLabelIgnored(t *testing.T) {
 	})
 }
 
-// A new chat's approvals are kept in ringil.yaml, so they outlive a
-// restart and an update: Auto until the person chooses Manual.
-func TestChatModeKeptInConfig(t *testing.T) {
-	appAPIFlags(t, nil, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
-		if got := must(t, call, "GET", "/v1/settings/chat_mode", "", http.StatusOK); !strings.Contains(got, `"accept-edits"`) {
-			t.Fatalf("not Auto by default: %s", got)
+// A chat of the app is Auto, or Plan while it plans (14/12): one with no
+// mode of its own runs Auto; there is no Manual to choose for the next
+// chat, nor a setting to keep it in.
+func TestAChatOfTheAppIsAuto(t *testing.T) {
+	write := fake.Call("write_file", `{"path":"notes/a.txt","content":"x"}`)
+	appAPIFlags(t, nil, "models: [openai:m]\n", []fake.Step{write, fake.Reply("ok")}, func(_ *harness, _ *serve.Server, call appCall) {
+		if got := must(t, call, "GET", "/v1/settings/chat_mode", "", http.StatusOK); got != "{}\n" {
+			t.Fatalf("a choice reported where there is none: %s", got)
 		}
-		must(t, call, "PUT", "/v1/settings/chat_mode", `{"mode":"default"}`, http.StatusNoContent)
-		data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
-		if !strings.Contains(string(data), "chat_mode: default") {
-			t.Fatalf("not kept in ringil.yaml:\n%s", data)
-		}
-		if got := must(t, call, "GET", "/v1/settings/chat_mode", "", http.StatusOK); !strings.Contains(got, `"default"`) {
-			t.Fatalf("not in force: %s", got)
-		}
-		for _, bad := range []string{`{"mode":"bypass"}`, `{"mode":"plan"}`, `{"mode":""}`} {
-			must(t, call, "PUT", "/v1/settings/chat_mode", bad, http.StatusBadRequest)
+		must(t, call, "PUT", "/v1/settings/chat_mode", `{"mode":"default"}`, http.StatusMethodNotAllowed)
+		var sn serve.Snapshot
+		_ = json.Unmarshal([]byte(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"c1","input":"note it"}`, http.StatusCreated)), &sn)
+		if end := settled(t, call, sn.ID); end.State == serve.Waiting {
+			t.Fatalf("a chat with no mode asked for an edit: %+v", end)
 		}
 	})
 }
@@ -255,9 +254,9 @@ func TestRunModeOnlyForNewConversation(t *testing.T) {
 		if err := h.c.labels.Label(t.Context(), "old", func(l *agent.Labels) { l.Mode = agent.ModeAcceptEdits }); err != nil {
 			t.Fatal(err)
 		}
-		settled(t, call, startIn(t, call, "old"))
-		if l, _ := h.c.labels.Labels(t.Context(), "old"); l.Mode != "" {
-			t.Fatalf("a new conversation took an old mode: %+v", l)
+		settled(t, call, startIn(t, call, "old")) // Manual asked
+		if l, _ := h.c.labels.Labels(t.Context(), "old"); l.Mode != agent.ModeDefault {
+			t.Fatalf("a new conversation took an old mode, not the one asked: %+v", l)
 		}
 	})
 }

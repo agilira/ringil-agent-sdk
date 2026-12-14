@@ -76,14 +76,6 @@ export const FolderMinusIcon = (p: P) => (
     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
   </Svg>
 );
-export const ServerIcon = (p: P) => (
-  <Svg {...p}>
-    <rect width="20" height="8" x="2" y="2" rx="2" ry="2" />
-    <rect width="20" height="8" x="2" y="14" rx="2" ry="2" />
-    <line x1="6" x2="6.01" y1="6" y2="6" />
-    <line x1="6" x2="6.01" y1="18" y2="18" />
-  </Svg>
-);
 export const BotIcon = (p: P) => (
   <Svg {...p}>
     <path d="M12 8V4H8" />
@@ -596,6 +588,14 @@ export const SunIcon = (p: P) => (
 export const MoonIcon = (p: P) => (
   <Svg {...p}>
     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z" />
+  </Svg>
+);
+// LaptopIcon is a workspace's: a folder of the person's own computer
+// (lucide's laptop-minimal), apart from a project's folder (14/12).
+export const LaptopIcon = (p: P) => (
+  <Svg {...p}>
+    <rect width="18" height="12" x="3" y="4" rx="2" ry="2" />
+    <line x1="2" x2="22" y1="20" y2="20" />
   </Svg>
 );
 export const MonitorIcon = (p: P) => (

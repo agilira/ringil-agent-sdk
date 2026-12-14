@@ -2,6 +2,7 @@ import {
   useCallback,
   useEffect,
   useRef,
+  useMemo,
   useState,
   type ReactNode,
 } from "react";
@@ -58,6 +59,7 @@ import {
 } from "./icons";
 import { ConversationMenu, TitleEdit } from "./ConversationMenu";
 import { Chats } from "./Chats";
+import { recentPlaces } from "./PlacePicker";
 import {
   newItem,
   parseRoute,
@@ -73,7 +75,6 @@ import { Projects } from "./Projects";
 import { Connections } from "./Connections";
 import { Automations } from "./Automations";
 import { Workflows } from "./Workflows";
-import { Server } from "./Server";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
@@ -355,6 +356,8 @@ export function App() {
     (shown?.id === conversation ? shown : undefined);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
+  // workspaces: folders of the person's own the chats work in (14/12)
+  const [workspaces, setWorkspaces] = useState<Project[]>([]);
   // settingsNames are an open settings section's names, for its breadcrumb.
   const [settingsNames, setSettingsNames] = useState<Record<string, string>>(
     {},
@@ -387,8 +390,9 @@ export function App() {
       ),
       api<Profile[]>("/v1/profiles"),
       api<Project[]>("/v1/projects"),
+      api<Project[]>("/v1/projects?workspace=true"),
     ])
-      .then(([pinned, others, p, j]) => {
+      .then(([pinned, others, p, j, w]) => {
         setError("");
         setConversations([...(pinned ?? []), ...others.list]);
         setMore(others.total > others.list.length);
@@ -400,6 +404,7 @@ export function App() {
           ),
         );
         setProjects(j ?? []);
+        setWorkspaces(w ?? []);
       })
       .catch((e) => setError(message(e)));
   }
@@ -677,7 +682,6 @@ export function App() {
         }
       />
     ),
-    server: () => <Server />,
   };
   // The name of an item in the breadcrumb, by its screen; the id for
   // the screens without names.
@@ -688,6 +692,11 @@ export function App() {
     artifacts: (id) => artifactTitles[id] ?? id,
     gallery: (id) => galleryTitles[id] ?? id,
   };
+  // places: where a chat works, the projects and the workspaces (14/12)
+  const places = useMemo(
+    () => [...projects, ...workspaces],
+    [projects, workspaces],
+  );
   // open is the conversation shown in the chat, if any: its title and menu
   // go in the bar at the top.
   const open = screen === "newChat" ? current : undefined;
@@ -749,7 +758,7 @@ export function App() {
                 actions={actions}
                 screens={
                   folded
-                    ? [...sidebarScreens, "server" as const].map((k) => ({
+                    ? [...sidebarScreens, "connections" as const].map((k) => ({
                         key: k,
                         label: t(k),
                         icon: screenIcons[k],
@@ -990,8 +999,16 @@ export function App() {
                   initialText={seed?.text}
                   onSeeded={() => setSeed(undefined)}
                   project={chatProject}
-                  projects={projects}
-                  onProjectOff={() => setChatProject("")}
+                  projects={places}
+                  recent={recentPlaces(conversations, places, 3)}
+                  onPlace={(id, made) => {
+                    if (made)
+                      setWorkspaces((w) => [
+                        made,
+                        ...w.filter((x) => x.id !== made.id),
+                      ]);
+                    setChatProject(id);
+                  }}
                   profiles={profiles}
                   nativeUpload={nativeUpload}
                   initialMessage={

@@ -31,67 +31,32 @@ type permissionsConfig struct {
 	Allow []string `argus:"allow"`
 	Ask   []string `argus:"ask"`
 	Deny  []string `argus:"deny"`
-	// ChatMode is the approvals a new chat of the app starts with, the
-	// last the person chose: accept-edits (Auto, when empty) or default
-	// (Manual). Each conversation keeps its own (agent.Labels.Mode).
-	ChatMode string `argus:"chat_mode"`
 }
 
 var modes = map[string]agent.Mode{"": agent.ModeDefault, "default": agent.ModeDefault, "accept-edits": agent.ModeAcceptEdits,
 	"plan": agent.ModePlan, "bypass": agent.ModeBypass}
 
-// chatModes are those a chat may start with: Auto or Manual.
-var chatModes = map[string]bool{"": true, string(agent.ModeAcceptEdits): true, string(agent.ModeDefault): true}
-
-// chatMode is the approvals a new chat starts with: Auto unless the
-// person last chose Manual.
-func (c *cli) chatMode() agent.Mode {
-	if m := c.conf().Permissions.ChatMode; m != "" {
-		return agent.Mode(m)
-	}
-	return agent.ModeAcceptEdits
-}
-
-// chatModeIO is the chat mode's API answer. Host is the host's own mode
-// (default or accept-edits, for conversations with no label of their
-// own); Fixed is set when the person cannot choose (plan or bypass, from
-// ringil.yaml or --no-approvals).
+// chatModeIO is the chat mode's API answer: Fixed is set when the person
+// cannot choose (plan or bypass, from ringil.yaml or --no-approvals).
+// Else a chat of the app is Auto, or Plan while it plans (14/12: Manual
+// is no choice of the app's; Auto stops by itself on what destroys or
+// leaves).
 type chatModeIO struct {
-	Mode  agent.Mode `json:"mode"`
-	Host  agent.Mode `json:"host,omitzero"`
 	Fixed agent.Mode `json:"fixed,omitzero"`
 }
 
 // The chat mode's API, mounted with the settings:
 //
-//	GET /v1/settings/chat_mode   {"mode","host"?,"fixed"?} a new chat's approvals: accept-edits (Auto) or default (Manual); a chat may also plan (its own label, never a new chat's); fixed: the host's plan or bypass, which the chats cannot change
-//	PUT /v1/settings/chat_mode   {"mode"} keep it in ringil.yaml (permissions.chat_mode)
+//	GET /v1/settings/chat_mode   {"fixed"?}: the host's plan or bypass, which the chats cannot change
 func (c *cli) mountChatMode(octx *orpheus.Context, srv interface {
 	Mount(pattern string, h http.Handler)
 }) {
 	srv.Mount("GET /v1/settings/chat_mode", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		host := c.hostMode(octx)
-		out := chatModeIO{Mode: c.chatMode()}
-		if c.personChooses(host) {
-			out.Host = host
-		} else {
+		var out chatModeIO
+		if host := c.hostMode(octx); !c.personChooses(host) {
 			out.Fixed = host
 		}
 		writeJSON(w, http.StatusOK, out)
-	}))
-	srv.Mount("PUT /v1/settings/chat_mode", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		var in struct {
-			Mode agent.Mode `json:"mode"`
-		}
-		if !decodeJSON(w, r, &in) {
-			return
-		}
-		if in.Mode == "" || !chatModes[string(in.Mode)] {
-			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "mode is accept-edits or default")
-			return
-		}
-		c.change(w, func(f *config) *refusal { f.Permissions.ChatMode = string(in.Mode); return nil },
-			func(ed *edit) { ed.set("permissions.chat_mode", string(in.Mode)) })
 	}))
 }
 
@@ -108,9 +73,6 @@ func (c *cli) hostMode(ctx *orpheus.Context) agent.Mode {
 func (p permissionsConfig) check() error {
 	if _, ok := modes[p.Mode]; !ok {
 		return errors.New(ErrUsage, "permissions.mode is default, accept-edits, plan or bypass")
-	}
-	if !chatModes[p.ChatMode] {
-		return errors.New(ErrUsage, "permissions.chat_mode is accept-edits or default")
 	}
 	_, err := p.rules()
 	return err
@@ -205,12 +167,28 @@ func (c *cli) conversationLabels(ctx context.Context, who string) ([]agent.Rule,
 			out = append(out, r)
 		}
 	}
-	if !agent.LabelMode(l.Mode) || ownedByChannel(conv) {
-		// never bypass from a label; a channel's chat is its members' and
-		// the public's: only its owner, there, approves
-		return out, ""
+	return out, conversationMode(conv, l.Mode)
+}
+
+// conversationMode resolves the approval mode stored in conv's labels: a
+// channel's chat always asks its owner, bypass is never honoured from a
+// label, and a chat with no mode of its own runs Auto (unless an API
+// client asks Manual by name).
+func conversationMode(conv string, mode agent.Mode) agent.Mode {
+	if ownedByChannel(conv) {
+		// a channel's chat is its members' and the public's: only its
+		// owner, there, approves
+		return ""
 	}
-	return out, l.Mode
+	switch {
+	case !agent.LabelMode(mode):
+		return "" // never bypass from a label: the host's mode holds
+	case mode == "":
+		// a chat with no mode of its own is Auto, as the app's are unless
+		// they plan; an API client asks Manual by name (14/12)
+		return agent.ModeAcceptEdits
+	}
+	return mode
 }
 
 // ownedByChannel: conv is a chat of a channel's (Telegram, Slack).

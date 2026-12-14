@@ -124,12 +124,13 @@ func (c *cli) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&in)
 	title, ok := map[string]string{
-		"folder": "Ringil: the project's folder",
-		"link":   "Ringil: a folder the project reads",
-		"upload": "Ringil: a folder to copy",
+		"folder":    "Ringil: the project's folder",
+		"link":      "Ringil: a folder the project reads",
+		"upload":    "Ringil: a folder to copy",
+		"workspace": "Ringil: a folder to work in",
 	}[in.For]
 	if !ok {
-		fail(w, http.StatusBadRequest, "PROJECT", `"for" is "folder", "link" or "upload"`)
+		fail(w, http.StatusBadRequest, "PROJECT", `"for" is "folder", "link", "upload" or "workspace"`)
 		return
 	}
 	if !c.canPick() {
@@ -477,6 +478,9 @@ const (
 func (c *cli) folderFate(s *project.Store, p project.Project) (string, error) {
 	if p.Folder == "" || !isDir(p.Folder) {
 		return folderNone, nil
+	}
+	if p.Workspace {
+		return folderKept, nil // the person's own: it stays (14/12)
 	}
 	dir, err := filepath.Abs(p.Folder)
 	if err != nil {

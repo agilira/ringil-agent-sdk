@@ -103,6 +103,11 @@ type Project struct {
 	Created  time.Time `json:"created"`
 	Updated  time.Time `json:"updated"`
 	Archived bool      `json:"archived,omitempty"`
+	// Workspace: a folder of the person's own Ringil works in (a
+	// repository, a folder of theirs), chosen from the chat (14/12): no
+	// brief, wiki, board or history of Ringil's; listed apart from the
+	// projects, and its folder never goes with it.
+	Workspace bool `json:"workspace,omitempty"`
 	// Pinned keeps it at the top of its list (11/12); never archived
 	// too: one makes the other go.
 	Pinned bool `json:"pinned,omitempty"`
@@ -127,6 +132,8 @@ func (p Project) Check() error {
 		return errors.New(ErrInput, "a project's brief is at most 16 KiB of text")
 	case p.Folder != "" && !filepath.IsAbs(p.Folder):
 		return errors.New(ErrInput, "a project's folder is an absolute path")
+	case p.Workspace && p.Folder == "":
+		return errors.New(ErrInput, "a workspace is a folder: choose it")
 	}
 	return cmp.Or(checkLooks(p.Icon, p.Color), checkLinks(p.Folder, p.Links), checkSources(p.Folder, p.Sources))
 }

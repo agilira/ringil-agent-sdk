@@ -102,11 +102,11 @@ func (c *cli) cannotPresent(ctx context.Context, plan string) string {
 }
 
 // leavePlan moves the conversation back to the mode it acted in before
-// planning (Auto or Manual), else the one chats start with: its next call
+// planning (Auto, or Manual set through the API), else Auto: its next call
 // is decided by it, never by a wider mode chosen in another chat.
 func (c *cli) leavePlan(ctx context.Context) (string, error) {
 	conv := serve.ConversationOf(ctx)
-	mode := c.actedIn.before(conv, c.chatMode())
+	mode := c.actedIn.before(conv, agent.ModeAcceptEdits)
 	if err := c.server.ChangeConversation(ctx, conv, serve.ConversationChange{Mode: &mode}); err != nil {
 		return "", err
 	}

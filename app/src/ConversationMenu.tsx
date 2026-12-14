@@ -328,11 +328,14 @@ export function ConversationMenu({
           </button>
           {c.project ? (
             // in a project, the way out of it: then it is a chat as any,
-            // to move where the person wants (05/12)
-            <button onClick={() => patch({ project: "" })}>
-              <FolderIcon size={16} />
-              {t("removeFromProject")}
-            </button>
+            // to move where the person wants (05/12); a workspace's works
+            // in its folder, it stays (14/12)
+            projects.some((p) => p.id === c.project) && (
+              <button onClick={() => patch({ project: "" })}>
+                <FolderIcon size={16} />
+                {t("removeFromProject")}
+              </button>
+            )
           ) : (
             <div className="menu-sub">
               <button

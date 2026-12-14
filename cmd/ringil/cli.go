@@ -222,6 +222,10 @@ type cli struct {
 	// id; projects the store its tools use.
 	project  string
 	projects *project.Store
+	// inWorkspace: the run's project is a workspace, its folder there
+	// (project.Project.Workspace): files go where the person's folder
+	// keeps them, no works of Ringil's (14/12).
+	inWorkspace bool
 	// workflowLife is serve's: the workflows it runs in the background
 	// end with it.
 	workflowLife context.Context

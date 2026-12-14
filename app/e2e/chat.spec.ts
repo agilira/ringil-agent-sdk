@@ -3,10 +3,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { join } from "node:path";
-test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
+test("real chat streaming, tools and artifact, in Auto", async ({ page }) => {
   await signin(page);
-  await page.getByRole("button", { name: /^Approval mode:/ }).click();
-  await page.getByRole("menuitemradio", { name: /^Manual/ }).click();
+  // a chat of the app is Auto (14/12: no Manual): the file is written
+  // without asking; an approval, if the model reaches for one, is answered
+  await expect(
+    page.getByRole("button", { name: "Approval mode: Auto" }),
+  ).toBeVisible();
   const prompt =
     "Use write_file to create welcome.md in the current working directory containing a short greeting in Markdown. Then call add_artifact with path welcome.md and title Welcome. Call the actual tools; do not just show code.";
   const yes = page.getByRole("button", { name: "Yes", exact: true });
@@ -18,12 +21,15 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
     await expect
       .poll(
         async () =>
-          (await yes.first().isVisible()) ||
+          (await page
+            .getByRole("button", { name: "Stop", exact: true })
+            .isVisible()) ||
+          (await page.locator(".steps-line").count()) > 0 ||
           (await page.locator(".error").count()) > 0,
         { timeout: 180000 },
       )
       .toBeTruthy();
-    if (await yes.first().isVisible()) break;
+    if ((await page.locator(".error").count()) === 0) break;
     const error = await page.locator(".error").allTextContents();
     if (
       attempt === 2 ||
@@ -37,12 +43,6 @@ test("real chat streaming, tools, approvals and artifact", async ({ page }) => {
   // each click waits for its answer to reach the server: a card still on
   // screen while its answer is on the way is disabled, and a second click
   // on it would wait for a button that never comes back
-  await Promise.all([
-    page.waitForResponse(
-      (r) => r.url().includes("/approvals/") && r.request().method() === "POST",
-    ),
-    yes.first().click(),
-  ]);
   const deadline = Date.now() + 180000;
   while (
     Date.now() < deadline &&
@@ -99,13 +99,7 @@ test("accessible screens, a project and automation", async ({ page }) => {
     await page.getByRole("menuitem", { name: /^Theme/ }).click();
     await page.getByRole("menuitemradio", { name: theme, exact: true }).click();
     // the sidebar's screens
-    for (const screen of [
-      "Projects",
-      "Artifacts",
-      "Automations",
-      "Plugins",
-      "Server",
-    ]) {
+    for (const screen of ["Projects", "Artifacts", "Automations", "Plugins"]) {
       await page
         .getByRole("button", { name: screen, exact: true })
         .first()
@@ -202,7 +196,7 @@ async function signin(page: import("@playwright/test").Page) {
   // ended says how to get back in, and no home shows before it
   await page.addInitScript(() => {
     new MutationObserver(() => {
-      if (document.body?.textContent?.includes("What shall we work on?"))
+      if (document.querySelector(".place-picker"))
         (window as unknown as { sawHome: boolean }).sawHome = true;
     }).observe(document, { childList: true, subtree: true });
   });
@@ -230,8 +224,9 @@ async function signin(page: import("@playwright/test").Page) {
   )?.[0];
   if (!signin) throw new Error("Could not create sign-in link");
   await page.goto(signin);
+  // the home: where the new chat works, over its box (14/12)
   await expect(
-    page.getByRole("heading", { name: "What shall we work on?" }),
+    page.getByRole("button", { name: "Where to work: Project or folder" }),
   ).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 }

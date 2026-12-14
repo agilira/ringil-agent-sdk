@@ -8,6 +8,7 @@ package main
 import (
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 
 	"github.com/agilira/go-errors"
@@ -64,9 +65,11 @@ func projectFail(w http.ResponseWriter, err error) {
 // the others, in the order asked (?sort=), a page at a time (?offset=,
 // ?limit=, as the conversations): the count of them in X-Total-Count,
 // the archived ones' in X-Archived-Count (the app's switch to them).
+// The workspaces are a list of their own (?workspace=true, 14/12).
 func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	archived := q.Get("archived") == "true"
+	workspaces := q.Get("workspace") == "true"
 	by, good := project.ParseOrder(q.Get("sort"))
 	if !good {
 		fail(w, http.StatusBadRequest, "PROJECT", "sort is changed, created or name")
@@ -85,6 +88,9 @@ func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		out, gone := []project.Project{}, 0
 		for _, p := range list {
+			if p.Workspace != workspaces {
+				continue
+			}
 			if p.Archived {
 				gone++
 			}
@@ -112,6 +118,10 @@ type projectIn struct {
 	// Git, at creation: make the folder chosen a git repository when it
 	// is not one (the folder Ringil makes always is).
 	Git bool `json:"git,omitempty"`
+	// Workspace, at creation: Folder, there already, is one to work in
+	// (project.Project.Workspace): the workspace of that folder if there
+	// is one, else a new one named as the folder when no name is given.
+	Workspace bool `json:"workspace,omitempty"`
 }
 
 // applyFolders applies what the project reads: its linked folders, and
@@ -166,6 +176,10 @@ func (in projectIn) place(p *project.Project) {
 func (c *cli) createProject(w http.ResponseWriter, r *http.Request) {
 	var in projectIn
 	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.Workspace {
+		c.openWorkspace(w, in)
 		return
 	}
 	if err := c.checkPlaces(&in, true); err != nil {
@@ -271,7 +285,14 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 	}
 	c.withProjects(w, func(s *project.Store) {
 		var was string
-		p, err := s.Update(r.PathValue("id"), func(p *project.Project) error { was = p.Folder; in.apply(p); return nil })
+		p, err := s.Update(r.PathValue("id"), func(p *project.Project) error {
+			if err := checkWorkspacePatch(*p, in); err != nil {
+				return err
+			}
+			was = p.Folder
+			in.apply(p)
+			return nil
+		})
 		if err != nil {
 			projectFail(w, err)
 			return
@@ -324,4 +345,113 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 func keepFolder(r *http.Request) bool {
 	k := r.URL.Query().Get("keep")
 	return k != "" && k != "false"
+}
+
+// checkWorkspacePatch rejects changes a workspace does not allow: its
+// folder is fixed and it has neither linked folders nor wiki sources.
+func checkWorkspacePatch(p project.Project, in projectIn) error {
+	if !p.Workspace {
+		return nil
+	}
+	if in.Folder != nil && *in.Folder != p.Folder {
+		return errors.New(project.ErrInput, "a workspace is its folder: open another one for another folder")
+	}
+	if in.Links != nil || in.Sources != nil {
+		// its context names its folder only, and it has no wiki
+		// to start from files (audit 14/12)
+		return errors.New(project.ErrInput, "a workspace is its folder alone: no linked folders, no wiki sources")
+	}
+	return nil
+}
+
+// openWorkspace answers POST /v1/projects with "workspace": the workspace
+// of the folder, there already, back from the archive if it was there
+// (200); else a new one (201), named as the folder unless named. Never a
+// folder made, a repository started, a wiki written: the folder is the
+// person's own (14/12).
+func (c *cli) openWorkspace(w http.ResponseWriter, in projectIn) {
+	dir, ok := c.checkWorkspaceDir(w, in)
+	if !ok {
+		return
+	}
+	c.withProjects(w, func(s *project.Store) {
+		list, err := s.List()
+		if err != nil {
+			projectFail(w, err)
+			return
+		}
+		existing, conflict := findWorkspace(list, dir)
+		if conflict != "" {
+			fail(w, http.StatusConflict, "PROJECT", "this folder is the project "+strconv.Quote(conflict)+"'s: open the project")
+			return
+		}
+		saveWorkspace(w, s, existing, dir, in)
+	})
+}
+
+// checkWorkspaceDir validates in.Folder as a workspace directory outside
+// Ringil's own chats folder.
+func (c *cli) checkWorkspaceDir(w http.ResponseWriter, in projectIn) (string, bool) {
+	if in.Folder == nil || *in.Folder == "" {
+		fail(w, http.StatusBadRequest, "PROJECT", "a workspace is a folder: choose it")
+		return "", false
+	}
+	dir, err := c.checkPlace("the workspace's folder", *in.Folder, false)
+	if err != nil {
+		projectFail(w, err)
+		return "", false
+	}
+	// a folder of the person's own: never Ringil's chats' folder, one in
+	// it (a project's, a work) or one holding it (audit 14/12: every work
+	// there became the workspace's)
+	if chats, err := c.cwd(); err == nil && foldersOverlap(dir, chats) {
+		fail(w, http.StatusBadRequest, "PROJECT", "a workspace is a folder of your own, not Ringil's: "+dir)
+		return "", false
+	}
+	return dir, true
+}
+
+// findWorkspace looks for an existing workspace at dir, or a project
+// whose folder overlaps dir.
+func findWorkspace(list []project.Project, dir string) (existing *project.Project, conflict string) {
+	for _, p := range list {
+		// a project's own folder, or one holding it or in it: its wiki
+		// and history are there; it is opened as the project (audit 14/12)
+		if !p.Workspace && p.Folder != "" && foldersOverlap(dir, p.Folder) {
+			return nil, p.Name
+		}
+	}
+	want := absReal(dir)
+	for i := range list {
+		if list[i].Workspace && absReal(list[i].Folder) == want {
+			return &list[i], ""
+		}
+	}
+	return nil, ""
+}
+
+// saveWorkspace unarchives an existing workspace or creates a new one.
+func saveWorkspace(w http.ResponseWriter, s *project.Store, existing *project.Project, dir string, in projectIn) {
+	if existing != nil {
+		back, err := s.Update(existing.ID, func(p *project.Project) error {
+			p.Archived = false
+			return nil
+		})
+		if err != nil {
+			projectFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, back)
+		return
+	}
+	name := filepath.Base(dir)
+	if in.Name != nil && *in.Name != "" {
+		name = *in.Name
+	}
+	made, err := s.Create(project.Project{Name: name, Folder: dir, Workspace: true})
+	if err != nil {
+		projectFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, made)
 }
