@@ -651,5 +651,9 @@
   "keptExists": "«{title}» è rimasto dov'era: nella cartella ce n'è già uno con quel nome.",
   "keptBusy": "«{title}» è rimasto dov'era: un'altra chat ci sta lavorando.",
   "keptNoFolder": "«{title}» è rimasto dov'era: il progetto non ha una cartella.",
-  "keptFailed": "«{title}» non si è potuto spostare ed è rimasto dov'era."
+  "keptFailed": "«{title}» non si è potuto spostare ed è rimasto dov'era.",
+  "mentionsChat": "In questa chat",
+  "mentionsFolder": "Cartella",
+  "mentionsMenu": "Menziona",
+  "mentionsNone": "Nessun risultato"
 }

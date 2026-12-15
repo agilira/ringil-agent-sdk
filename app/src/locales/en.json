@@ -651,5 +651,9 @@
   "keptExists": "“{title}” stayed where it was: the folder already has one of that name.",
   "keptBusy": "“{title}” stayed where it was: another chat is working on it.",
   "keptNoFolder": "“{title}” stayed where it was: the project has no folder.",
-  "keptFailed": "“{title}” could not be moved and stayed where it was."
+  "keptFailed": "“{title}” could not be moved and stayed where it was.",
+  "mentionsChat": "In this chat",
+  "mentionsFolder": "Folder",
+  "mentionsMenu": "Mention",
+  "mentionsNone": "Nothing found"
 }

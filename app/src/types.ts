@@ -1,3 +1,4 @@
+import type { Mention } from "./mentions";
 export type Obj = Record<string, unknown>;
 export interface Profile {
   // name is the id requests choose the agent by; title the name people read.
@@ -206,6 +207,8 @@ export interface Message {
   attachments?: Sent[];
   // work: what a user's message asked to make (the +'s Create)
   work?: string;
+  // mentions: what a user's message named with @ (15/12)
+  mentions?: Mention[];
   // at: when it was recorded (ISO time); none for a message of before
   at?: string;
   // who wrote an assistant message: the model, where it runs, the

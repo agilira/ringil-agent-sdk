@@ -26,6 +26,7 @@ func (c *cli) mountProjects(srv *serve.Server) {
 		"POST /v1/projects/pick":                c.pickProjectFolder,
 		"POST /v1/projects/folder":              c.checkProjectFolder,
 		"PUT /v1/projects/{id}/files/{path...}": c.putProjectFile,
+		"GET /v1/projects/{id}/files":           c.findProjectFiles,
 		"GET /v1/projects/{id}":                 c.getProject,
 		"PATCH /v1/projects/{id}":               c.patchProject,
 		"DELETE /v1/projects/{id}":              c.deleteProject,

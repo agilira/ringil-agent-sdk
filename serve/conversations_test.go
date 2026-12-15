@@ -754,6 +754,52 @@ func TestConversationMediaAndWork(t *testing.T) {
 	}
 }
 
+// A message's mentions (the chat's @, 15/12) are kept with it and given
+// back as they were sent, the message sent again keeps them; bad ones
+// are refused.
+func TestConversationMentions(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := Profile{Name: "default", New: func(ctx context.Context) (Instance, error) {
+		a, err := agent.New(agent.Config{Provider: fake.New(fake.Reply("ok"))})
+		return Instance{Agent: a}, err
+	}}
+	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
+	a.runBody(`{"profile":"default","conversation":"c1","input":"none here"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","input":"look at @Logo è and @src/a.go","mentions":[{"text":"@Logo è","kind":"gallery","name":"Logo è.png"},{"text":"@src/a.go","kind":"file","name":"src/a.go"}]}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","again":2}`, http.StatusCreated)
+	var history struct{ Messages []HistoryMessage }
+	a.json("GET", "/v1/conversations/c1/messages", http.StatusOK, &history)
+	var got []string
+	for _, m := range history.Messages {
+		if m.Role != agent.RoleUser {
+			continue
+		}
+		if m.Text != "look at @Logo è and @src/a.go" && m.Text != "none here" {
+			t.Fatalf("the text changed: %q", m.Text)
+		}
+		b, _ := json.Marshal(m.Mentions)
+		got = append(got, string(b))
+	}
+	m := `[{"text":"@Logo è","kind":"gallery","name":"Logo è.png"},{"text":"@src/a.go","kind":"file","name":"src/a.go"}]`
+	want := "null|" + m + "|" + m
+	if strings.Join(got, "|") != want {
+		t.Fatalf("got %s", strings.Join(got, "|"))
+	}
+	for _, bad := range []string{
+		`[{"text":"@Logo","kind":"gallery"}]`,                                      // not in the text
+		`[{"text":"Logo","kind":"gallery"}]`,                                       // no @
+		`[{"text":"@x","kind":"chat"}]`,                                            // no such kind
+		`[{"text":"@x\u001b","kind":"file"}]`,                                      // a control
+		`[{"text":"@x","kind":"file","name":"` + strings.Repeat("a", 1025) + `"}]`, // too long
+	} {
+		a.runBody(`{"profile":"default","conversation":"c2","input":"@x here","mentions":`+bad+`}`, http.StatusBadRequest)
+	}
+	a.runBody(`{"profile":"default","conversation":"c1","again":4,"mentions":[{"text":"@x","kind":"file"}]}`, http.StatusBadRequest)
+}
+
 // historyWorks: the user's messages of conversation, in its history, say
 // they asked to make want (comma-separated, "" for nothing).
 func historyWorks(t *testing.T, a *api, conversation, want string) {

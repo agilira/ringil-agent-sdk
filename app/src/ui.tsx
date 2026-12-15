@@ -20,6 +20,8 @@ import gfm from "remark-gfm";
 import highlight from "rehype-highlight";
 import codeLines from "./codelines";
 import { useI18n } from "./i18n";
+import { MentionPill } from "./MentionPill";
+import { piecesOf, type Mention } from "./mentions";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -240,6 +242,37 @@ function sourceRefs(sources?: string) {
   };
 }
 
+// mentionHref is a mention's place in a message's Markdown: a link of
+// its own, drawn as its pill (15/12).
+const mentionHref = "#ringil-mention-";
+
+// mentionRefs: each mention in the text is a link to its pill (never in
+// code, nor in a link).
+function mentionRefs(mentions?: Mention[]) {
+  return (tree: MdNode) => {
+    if (mentions?.length) mentionLinks(tree, mentions);
+  };
+}
+
+function mentionLinks(node: MdNode, mentions: Mention[]) {
+  if (!node.children) return;
+  node.children = node.children.flatMap((c): MdNode[] => {
+    if (c.type === "text")
+      return piecesOf(c.value ?? "", mentions).map((p) =>
+        p.mention
+          ? {
+              type: "link",
+              url: mentionHref + mentions.indexOf(p.mention),
+              children: [{ type: "text", value: p.text }],
+            }
+          : { type: "text", value: p.text },
+      );
+    if (c.type !== "link" && c.type !== "linkReference")
+      mentionLinks(c, mentions);
+    return [c];
+  });
+}
+
 // Site is a source's address and the parts of its name ("blog",
 // "langchain"), read once.
 type Site = { url: string; labels: string[] };
@@ -398,8 +431,11 @@ export const Markdown = memo(function Markdown({
   plain,
   lines,
   sources,
+  mentions,
 }: {
   text: string;
+  // mentions: what a person's message named with @, drawn as pills
+  mentions?: Mention[];
   // sources: the addresses web searches found, one a line: a link to one
   // is a source, a chip as Claude shows it (03/12)
   sources?: string;
@@ -422,7 +458,7 @@ export const Markdown = memo(function Markdown({
       <ReactMarkdown
         // GitHub's Markdown, as the models write it: tables, strikethrough,
         // task lists, bare links
-        remarkPlugins={[gfm, [sourceRefs, sources]]}
+        remarkPlugins={[gfm, [sourceRefs, sources], [mentionRefs, mentions]]}
         // the sanitizer prefixes ids itself: once (the links reach them
         // by click, below)
         remarkRehypeOptions={{
@@ -473,8 +509,19 @@ export const Markdown = memo(function Markdown({
             return <Media kind="image" src={src} alt={alt ?? ""} />;
           },
           // a link out opens a tab; one in the page (a footnote) stays
-          a: ({ children, node: _, ...p }) =>
-            p.href?.startsWith("#") ? (
+          a: ({ children, node: _, ...p }) => {
+            const named = p.href?.startsWith(mentionHref)
+              ? mentions?.[Number(p.href.slice(mentionHref.length))]
+              : undefined;
+            if (named)
+              return (
+                <MentionPill
+                  text={named.text}
+                  kind={named.kind}
+                  name={named.name}
+                />
+              );
+            return p.href?.startsWith("#") ? (
               <a
                 {...p}
                 // its target's id carries the sanitizer's prefix (no id of
@@ -497,7 +544,8 @@ export const Markdown = memo(function Markdown({
               <OutLink p={p} chip={source(p.href, children, known)}>
                 {children}
               </OutLink>
-            ),
+            );
+          },
           pre: ({ children }) => (
             <div className="code-block">
               <div className="code-head">

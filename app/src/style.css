@@ -4272,7 +4272,7 @@ button.sent-card:hover {
   align-items: flex-end;
   gap: 8px;
 }
-.composer-row textarea {
+.composer-row .composer-text {
   flex: 1;
 }
 /* the box, on the home and in a chat alike (07/12): the text takes the
@@ -4281,7 +4281,7 @@ button.sent-card:hover {
 .composer-row {
   flex-wrap: wrap;
 }
-.composer-row textarea {
+.composer-row .composer-text {
   order: -1;
   flex-basis: 100%;
 }
@@ -4334,8 +4334,8 @@ button.sent-card:hover {
   min-width: 0;
 }
 /* The focus is the whole box's (its border), not a ring inside it. */
-.composer textarea:focus,
-.composer textarea:focus-visible {
+.composer .composer-input:focus,
+.composer .composer-input:focus-visible {
   outline: none;
   box-shadow: none;
 }
@@ -4344,18 +4344,165 @@ button.sent-card:hover {
 :root[data-keys] .composer:focus-within {
   border-color: var(--composer-focus);
 }
-.composer textarea {
-  border: 0;
-  resize: none;
+/* the text, an editor (15/12): as the field it was, taller as it is
+   written, up to 220 px, then scrolled */
+.composer-text {
+  position: relative;
+  min-width: 0;
+}
+.composer-input {
   min-height: 40px;
   max-height: 220px;
-  background: transparent;
+  overflow-y: auto;
   padding: 6px;
   font-size: 16px;
   line-height: 20px;
+  color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  outline: none;
 }
-.chat.home .composer textarea {
+.composer-line {
+  margin: 0;
+  /* the box's own line, as its placeholder's: not a paragraph's (15/12:
+     the words typed sat 3 px under the placeholder) */
+  line-height: 20px;
+}
+.chat.home .composer-input {
   min-height: 54px;
+}
+.composer-placeholder {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  font-size: 16px;
+  line-height: 20px;
+  color: var(--nav-muted);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* a mention (15/12): one grey pill in the text, its icon or picture and
+   its name, cut with an ellipsis when long */
+.mention-node {
+  display: inline;
+}
+.mention-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: min(260px, 100%);
+  padding: 0 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, currentColor 9%, transparent);
+  line-height: 20px;
+  white-space: nowrap;
+  user-select: all;
+}
+.mention-pill svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--nav-muted);
+}
+.mention-thumb {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+}
+.mention-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* the @'s menu, over the box at its left, as the pickers' menus */
+.mention-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: min(380px, 90vw);
+  max-height: 50vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 6px;
+  border: 1px solid var(--menu-line);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 8px 24px #0000001a;
+}
+.mention-menu.below {
+  top: calc(100% + 6px);
+  bottom: auto;
+}
+.mention-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 14px;
+  cursor: default;
+}
+.mention-choice.on {
+  background: var(--hover);
+}
+.mention-choice.stale {
+  opacity: 0.5;
+}
+.mention-choice svg {
+  flex: none;
+  color: var(--nav-muted);
+}
+.mention-title {
+  flex: none;
+  max-width: 70%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mention-detail {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--nav-muted);
+  font-size: 13px;
+}
+.mention-none {
+  margin: 0;
+  padding: 6px 8px;
+  color: var(--nav-muted);
+  font-size: 14px;
+}
+.mention-busy {
+  display: flex;
+  gap: 4px;
+  margin: 0;
+  padding: 12px 8px;
+}
+.mention-busy span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--nav-muted);
+  animation: glimpse-pulse 1s ease-in-out infinite;
+}
+.mention-busy span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.mention-busy span:nth-child(3) {
+  animation-delay: 0.3s;
 }
 /* The composer's icons (reference 01/02): plain grey 16 px icons, and
    one round 32 px button in the accent, for send and stop. */
@@ -5316,6 +5463,33 @@ button.search-result:focus-visible {
 }
 .search-none {
   padding: 8px 10px;
+}
+/* the results' skeleton while the lists are read: rows as a result's,
+   an icon and a line, pulsing */
+.search-loading {
+  animation: glimpse-pulse 1.4s ease-in-out infinite;
+}
+.search-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  height: 32px;
+  box-sizing: border-box;
+}
+.search-skeleton-icon,
+.search-skeleton-line {
+  border-radius: 4px;
+  background: var(--nav-text);
+  opacity: 0.1;
+}
+.search-skeleton-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.search-skeleton-line {
+  height: 10px;
 }
 .stack > .search-memories {
   display: flex;

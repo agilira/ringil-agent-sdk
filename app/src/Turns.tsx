@@ -11,6 +11,7 @@ import type {
 import { SentCard } from "./Attach";
 import { useI18n, type Key } from "./i18n";
 import { Markdown, siteOf } from "./ui";
+import type { Mention } from "./mentions";
 import { splitStable, useSmoothText } from "./smooth";
 import { latestTodos, listWrite, progress, TodoList, todosOf } from "./Todos";
 import {
@@ -764,9 +765,12 @@ export function UserBubble({
   text,
   who,
   files,
+  mentions,
   onAgain,
 }: {
   text: string;
+  // mentions: what it named with @, pills in its text (15/12)
+  mentions?: Mention[];
   // who says it, for screen readers (the eye sees the bubble)
   who: string;
   // files: the images (and documents) sent with it, above the bubble
@@ -782,7 +786,7 @@ export function UserBubble({
       {(text || !files) && (
         <div className="bubble">
           <p className="sr-only">{who}</p>
-          <Markdown text={text} />
+          <Markdown text={text} mentions={mentions} />
         </div>
       )}
       {(text || onAgain) && (

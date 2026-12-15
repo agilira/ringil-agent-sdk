@@ -177,6 +177,7 @@ func (c *cli) projectWiki() (string, bool) {
 //	GET    /v1/projects/{id}/removal            what a delete does to its folder: none, goes, shared, kept
 //	DELETE /v1/projects/{id}                    remove it, and its folder (?keep=true: the folder stays)
 //	POST   /v1/projects/{id}/wiki               write its wiki again, when it failed
+//	GET    /v1/projects/{id}/files?q=&limit=   the files of its folder whose path has the words of q (the chat's @), 20 by default
 //	GET    /v1/sidebar                          the app's sidebar: the projects, the workspaces and the chats in neither, the pinned first, then the last worked on or opened (a place a new session started in: "opened":true), those taken off ("hidden") left out until worked on again (?offset=&limit=, X-Total-Count)
 //
 // A chat on a project is POST /v1/runs with "project"; its conversations

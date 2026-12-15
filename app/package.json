@@ -10,6 +10,10 @@
     "e2e": "playwright test"
   },
   "dependencies": {
+    "@lexical/history": "^0.54.0",
+    "@lexical/plain-text": "^0.54.0",
+    "@lexical/react": "^0.54.0",
+    "lexical": "^0.54.0",
     "mermaid": "^12.4.0",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",

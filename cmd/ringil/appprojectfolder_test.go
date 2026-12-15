@@ -145,6 +145,37 @@ func TestProjectFiles(t *testing.T) {
 	})
 }
 
+// A project's files are found by name, for the chat's @ (15/12): slash
+// paths in its folder, limited; a project with no folder, or none, says
+// so.
+func TestProjectFindFiles(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		p := newProject(t, call, `{"name":"Shop"}`)
+		for _, rel := range []string{"menu.pdf", "docs/menu natale.pdf", ".env", "node_modules/menu.js"} {
+			must(t, call, "PUT", "/v1/projects/"+p.ID+"/files/"+rel, "x", http.StatusCreated)
+		}
+		var got []string
+		decode := func(out string) []string {
+			got = nil
+			if err := json.Unmarshal([]byte(out), &got); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			return got
+		}
+		if f := decode(must(t, call, "GET", "/v1/projects/"+p.ID+"/files?q=Menu", "", http.StatusOK)); strings.Join(f, ",") != "menu.pdf,docs/menu natale.pdf" {
+			t.Fatalf("got %v", f)
+		}
+		if f := decode(must(t, call, "GET", "/v1/projects/"+p.ID+"/files?q=menu&limit=1", "", http.StatusOK)); len(f) != 1 {
+			t.Fatalf("got %v", f)
+		}
+		if f := decode(must(t, call, "GET", "/v1/projects/"+p.ID+"/files?q=nothing", "", http.StatusOK)); f == nil || len(f) != 0 {
+			t.Fatalf("not an empty list: %v", f)
+		}
+		must(t, call, "GET", "/v1/projects/"+p.ID+"/files?limit=-1", "", http.StatusBadRequest)
+		must(t, call, "GET", "/v1/projects/none/files", "", http.StatusNotFound)
+	})
+}
+
 // A run on a project works in its folder and reads its linked folders;
 // one not there is left out.
 func TestRunEntersProjectFolder(t *testing.T) {

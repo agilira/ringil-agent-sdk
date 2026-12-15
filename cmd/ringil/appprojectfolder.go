@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	stderrors "errors"
 	"io"
@@ -24,6 +25,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/project"
+	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"github.com/agilira/ringil-agent-sdk/trash"
 )
@@ -364,6 +366,31 @@ func (c *cli) putProjectFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, struct {
 		Path string `json:"path"`
 	}{name})
+}
+
+// foundFiles is how many files a search of a project's folder answers
+// when no limit is asked.
+const foundFiles = 20
+
+// findProjectFiles answers GET /v1/projects/{id}/files?q=&limit=: the
+// files of the project's folder whose path has the words of q, as the
+// chat's @ looks for them (15/12), by their slash path there.
+func (c *cli) findProjectFiles(w http.ResponseWriter, r *http.Request) {
+	_, limit, err := serve.ListPage(r.URL.Query())
+	if err != nil {
+		fail(w, http.StatusBadRequest, "PROJECT", describe(err))
+		return
+	}
+	folder := c.projectFolderFor(w, r.PathValue("id"))
+	if folder == "" {
+		return
+	}
+	found, err := project.FindFiles(folder, r.URL.Query().Get("q"), cmp.Or(limit, foundFiles))
+	if err != nil {
+		fail(w, http.StatusConflict, "PROJECT", describe(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, found)
 }
 
 // projectFolderFor is the folder of the project id, to write files in;

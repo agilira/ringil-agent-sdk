@@ -21,7 +21,7 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { api, ApiError, enc, message } from "./api";
+import { api, ApiError, enc, message, response } from "./api";
 import { streamRun } from "./stream";
 import { approvalsAfter, decisionBody, agentTitle } from "./state";
 import type {
@@ -30,6 +30,7 @@ import type {
   Artifacts,
   Call,
   Conversation,
+  GalleryItem,
   Message,
   Profile,
   Project,
@@ -40,12 +41,7 @@ import type {
   Settings,
   Media,
 } from "./types";
-import {
-  PlacePicker,
-  placeIcon,
-  pickWorkspace,
-  useFolderDialog,
-} from "./PlacePicker";
+import { PlacePicker, pickWorkspace, useFolderDialog } from "./PlacePicker";
 import { useI18n } from "./i18n";
 import { GalleryChooser } from "./GalleryChooser";
 import {
@@ -59,6 +55,7 @@ import {
   ArrowDownIcon,
   StopIcon,
   CodeIcon,
+  LogoIcon,
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
 import {
@@ -138,6 +135,37 @@ import {
   writesText,
 } from "./AgentPicker";
 import { modeKeys } from "./AppMenu";
+import {
+  Composer,
+  type ComposerHandle,
+  type Found,
+  type Picked,
+} from "./Composer";
+import {
+  artifactChoices,
+  filterChoices,
+  folderChoices,
+  galleryFileName,
+  sentMentions,
+  uploadsOf,
+  type MentionChoice,
+} from "./mentions";
+import { thumb } from "./Gallery";
+
+// mentionRows: the choices of each group of the @ menu.
+const mentionRows = 6;
+
+// galleryChoice is a gallery's item as an @ choice: by its title, a
+// picture with its thumbnail; its id for its file, sent with the message.
+function galleryChoice(it: GalleryItem): MentionChoice {
+  return {
+    kind: "gallery",
+    title: it.title || it.name,
+    name: galleryFileName(it),
+    ref: it.id,
+    thumb: it.kind === "image" ? thumb(it) : undefined,
+  };
+}
 // Activity is the run going on, as it streams: the tools' calls, and what
 // the agent said before each (a step, not the answer).
 type Activity =
@@ -273,6 +301,8 @@ export function Chat({
   // at an even pace)
   const [text, setText] = useState("");
   const [draft, setDraft] = useState("");
+  // mentions: what the message being written names with @ (15/12)
+  const [mentions, setMentions] = useState<Picked[]>([]);
   // cites are the lines of files picked in a code view, sent with the
   // message
   const [cites, setCites] = useState<Cite[]>([]);
@@ -288,10 +318,10 @@ export function Chat({
     previews.current.push(u);
     return u;
   }
-  // a new session in a place, from its + in the sidebar (16/12): ready to
-  // be written in
+  // a chat opened, the app started, a new session: ready to be written
+  // in, its caret blinking (15/12, Antonio)
   useEffect(() => {
-    if (!conversation && project) input.current?.focus();
+    input.current?.focus();
   }, []);
   useEffect(
     () =>
@@ -327,7 +357,7 @@ export function Chat({
     seeded.current = true;
     addFiles(initialFiles.map((file) => ({ kind: "file", file })));
     if (initialText?.trim()) {
-      setDraft(initialText);
+      input.current?.setText(initialText);
       sendSeeded.current = true;
     }
     onSeeded?.();
@@ -357,7 +387,7 @@ export function Chat({
   );
   // the files already on the server for the message being written
   const kept = useRef<Kept>(newKept());
-  const input = useRef<HTMLTextAreaElement>(null);
+  const input = useRef<ComposerHandle>(null);
   const mounted = useRef(true);
   const scroller = useRef<HTMLDivElement>(null);
   // below: the chat is scrolled up from its end; a round button goes back.
@@ -988,14 +1018,6 @@ export function Chat({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => {
-    if (input.current) {
-      input.current.style.height = "auto";
-      input.current.style.height =
-        Math.min(input.current.scrollHeight, 220) + "px";
-    }
-    // again when the home becomes a chat: the box changes its height
-  }, [draft, messages.length === 0 && !active && !sending]);
   // addFiles takes what is to be sent: any file (an image or a PDF goes
   // to the model as itself, the others are kept where the agent works), a
   // folder, a link; twenty at most
@@ -1020,6 +1042,65 @@ export function Chat({
     }
     setFiles((f) => [...f, ...incoming]);
   }
+  // searchMentions are the @ menu's choices for q (15/12, Antonio): the
+  // files sent in this chat and its artifacts, the gallery's items, the
+  // files of the project's folder; a group that fails is left out.
+  async function searchMentions(
+    q: string,
+    signal: AbortSignal,
+  ): Promise<Found> {
+    const here = filterChoices(
+      [...uploadsOf(messages), ...artifactChoices(arts.artifacts)],
+      q,
+      mentionRows,
+    );
+    const [gallery, folder] = await Promise.all([
+      api<{ items: GalleryItem[] }>(
+        `/v1/gallery?q=${enc(q.trim())}&limit=${mentionRows}`,
+        "GET",
+        undefined,
+        signal,
+      )
+        .then((x) => (x.items ?? []).map(galleryChoice))
+        .catch((): MentionChoice[] => []),
+      project
+        ? api<string[]>(
+            `/v1/projects/${enc(project)}/files?q=${enc(q.trim())}&limit=${mentionRows}`,
+            "GET",
+            undefined,
+            signal,
+          )
+            .then((x) => folderChoices(x ?? []))
+            .catch((): MentionChoice[] => [])
+        : Promise.resolve([]),
+    ]);
+    return [
+      { group: "chat" as const, choices: here },
+      { group: "gallery" as const, choices: gallery },
+      { group: "folder" as const, choices: folder },
+    ].filter((g) => g.choices.length > 0);
+  }
+  // mentioned are the files the message's gallery mentions send: each
+  // item once, under its title (15/12)
+  async function mentioned(named: Picked[]): Promise<Pending[]> {
+    const items = [
+      ...new Set(
+        named.filter((m) => m.kind === "gallery" && m.ref).map((m) => m.ref!),
+      ),
+    ];
+    return Promise.all(
+      items.map(async (id) => {
+        const it = await api<GalleryItem>(`/v1/gallery/${enc(id)}`);
+        const blob = await (
+          await response(`/v1/gallery/${enc(id)}/content`)
+        ).blob();
+        const file = new File([blob], galleryFileName(it), {
+          type: it.media_type || blob.type,
+        });
+        return { kind: "file" as const, file };
+      }),
+    );
+  }
   async function send(event?: FormEvent) {
     stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
@@ -1028,15 +1109,24 @@ export function Chat({
     setSending(true);
     setError("");
     try {
+      // what the message names with @: said with it; a gallery's items
+      // go as files, with those added (15/12)
+      const named = sentMentions(mentions).map(({ text, kind, name }) => ({
+        text,
+        kind,
+        ...(name ? { name } : {}),
+      }));
+      const all = [...files, ...(await mentioned(mentions))];
+      if (all.length > 20) throw new Error(t("attachmentLimit"));
       // images and PDFs go in the run's body: 64 MiB in base64
-      const inlined = files.reduce(
+      const inlined = all.reduce(
         (n, p) => n + (p.kind === "file" && inline(p.file) ? p.file.size : 0),
         0,
       );
       if (inlined > 45 << 20) throw new Error(t("inlineTooBig"));
-      const sent = await upload(files, kept.current);
+      const sent = await upload(all, kept.current);
       const attachments = await Promise.all(
-        files
+        all
           .flatMap((p) => (p.kind === "file" && inline(p.file) ? [p.file] : []))
           .map(async (f) => ({
             mime: f.type,
@@ -1079,15 +1169,17 @@ export function Chat({
         ...(attachments.length ? { attachments } : {}),
         ...(sent.files.length ? { files: sent.files } : {}),
         ...(sent.links.length ? { links: sent.links } : {}),
+        ...(named.length ? { mentions: named } : {}),
       });
       const userMessage: Message = {
         role: "user",
         text: value,
         work: work || undefined,
+        mentions: named.length ? named : undefined,
         // in the order the server keeps them: images and PDFs, then the
         // files and folders, then the links
         attachments: [
-          ...files.flatMap((p): Sent[] =>
+          ...all.flatMap((p): Sent[] =>
             p.kind === "file" && inline(p.file)
               ? [
                   {
@@ -1104,7 +1196,7 @@ export function Chat({
                 ]
               : [],
           ),
-          ...files.flatMap((p): Sent[] =>
+          ...all.flatMap((p): Sent[] =>
             p.kind === "file" && !inline(p.file)
               ? [
                   {
@@ -1125,13 +1217,13 @@ export function Chat({
                   ]
                 : [],
           ),
-          ...files.flatMap((p): Sent[] =>
+          ...all.flatMap((p): Sent[] =>
             p.kind === "link" ? [{ type: "link", url: p.url }] : [],
           ),
         ],
       };
       setMessages((m) => [...m, userMessage]);
-      setDraft("");
+      input.current?.setText("");
       setWork(""); // the Create was that message's
       setFiles([]);
       kept.current = newKept();
@@ -1175,6 +1267,7 @@ export function Chat({
           role: "user",
           text: user.text,
           work: user.work,
+          mentions: user.mentions,
           attachments: user.attachments?.map((f, i) =>
             f.type === "image" && !f.url ? { ...f, url: from + i } : f,
           ),
@@ -1548,6 +1641,7 @@ export function Chat({
                     {turn.user && !turn.user.notice && (
                       <UserBubble
                         text={turn.user.text ?? ""}
+                        mentions={turn.user.mentions}
                         who={t("you")}
                         onAgain={
                           last &&
@@ -1734,7 +1828,11 @@ export function Chat({
             <div className="work-row">
               {place && !home ? (
                 <div className="place-label">
-                  {placeIcon(place, 16)}
+                  {/* Ringil's star, as on a new chat's picker: the name
+                      says the place (15/12, Antonio) */}
+                  <span className="place-logo">
+                    <LogoIcon size={18} />
+                  </span>
                   <span className="place-name">{place.name}</span>
                 </div>
               ) : (
@@ -1921,40 +2019,25 @@ export function Chat({
             <div className="composer-row">
               {plusButton}
               {createButton}
-              <textarea
-                ref={input}
-                aria-label={t("input")}
-                placeholder={t(home ? "input" : "reply")}
-                rows={1}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-                onKeyDown={(e) => {
+              <div className="composer-text">
+                <Composer
+                  ref={input}
+                  label={t("input")}
+                  placeholder={t(home ? "input" : "reply")}
+                  onChange={(text, named) => {
+                    setDraft(text);
+                    setMentions(named);
+                  }}
+                  onEnter={() => void send()}
                   // Shift+Tab turns Plan and Auto, as in other apps; Tab
-                  // still goes on to the next control. By its code:
-                  // WebKitGTK gives Shift+Tab no key ("Unidentified")
-                  if (
-                    e.code === "Tab" &&
-                    e.shiftKey &&
-                    !e.ctrlKey &&
-                    !e.altKey &&
-                    !e.metaKey &&
-                    !e.nativeEvent.isComposing &&
-                    !fixed
-                  ) {
-                    e.preventDefault();
-                    chooseMode(otherMode(mode));
-                    return;
+                  // still goes on to the next control
+                  onShiftTab={
+                    fixed ? undefined : () => chooseMode(otherMode(mode))
                   }
-                  if (
-                    e.key === "Enter" &&
-                    !e.shiftKey &&
-                    !e.nativeEvent.isComposing
-                  ) {
-                    e.preventDefault();
-                    void send();
-                  }
-                }}
-              />
+                  search={searchMentions}
+                  menuParent={composer.current}
+                />
+              </div>
               {/* the model beside the arrow, in the box (16/12, Antonio) */}
               <span className="composer-model">
                 <ModelPicker
@@ -1984,7 +2067,7 @@ export function Chat({
               <button
                 key={k}
                 onClick={() => {
-                  setDraft(t(k));
+                  input.current?.setText(t(k));
                   input.current?.focus();
                 }}
               >

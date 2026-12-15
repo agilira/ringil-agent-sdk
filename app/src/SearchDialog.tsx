@@ -323,53 +323,71 @@ export function SearchDialog({
         />
         {error && <p className="danger">{error}</p>}
         <div className="search-results">
+          {/* until the lists are in, their rows' skeleton (15/12,
+              Antonio): nothing found, or found only in part, is not said */}
+          {!read && (
+            <div className="search-loading" aria-busy="true">
+              {[70, 45, 60, 35, 55].map((w) => (
+                <span className="search-skeleton" key={w}>
+                  <span className="search-skeleton-icon" />
+                  <span
+                    className="search-skeleton-line"
+                    style={{ width: `${w}%` }}
+                  />
+                </span>
+              ))}
+            </div>
+          )}
           {read && groups.length === 0 && (
             <p className="muted search-none">{t("searchNothing")}</p>
           )}
-          {groups.map((g) => (
-            <section key={g.kind} aria-label={t(tagLabel[g.kind])}>
-              {tag === "all" && (
-                <p className="picker-heading" aria-hidden="true">
-                  {t(tagLabel[g.kind])}
-                </p>
-              )}
-              {g.items.map((f) =>
-                f.kind === "memory" ? (
-                  <div className="search-row" key={f.id}>
-                    <span className="search-memory">
-                      {kindIcon.memory}
-                      <span className="search-text">{f.title}</span>
-                    </span>
+          {read &&
+            groups.map((g) => (
+              <section key={g.kind} aria-label={t(tagLabel[g.kind])}>
+                {tag === "all" && (
+                  <p className="picker-heading" aria-hidden="true">
+                    {t(tagLabel[g.kind])}
+                  </p>
+                )}
+                {g.items.map((f) =>
+                  f.kind === "memory" ? (
+                    <div className="search-row" key={f.id}>
+                      <span className="search-memory">
+                        {kindIcon.memory}
+                        <span className="search-text">{f.title}</span>
+                      </span>
+                      <button
+                        type="button"
+                        className="quiet search-result"
+                        aria-label={`${t("forget")}: ${f.title}`}
+                        title={t("forget")}
+                        onClick={() => forget(f.id)}
+                      >
+                        <TrashIcon size={16} />
+                      </button>
+                    </div>
+                  ) : (
                     <button
+                      key={f.kind + f.id}
                       type="button"
-                      className="quiet search-result"
-                      aria-label={`${t("forget")}: ${f.title}`}
-                      title={t("forget")}
-                      onClick={() => forget(f.id)}
+                      className="search-result"
+                      onClick={() => {
+                        opening.current = true; // the new screen takes the focus
+                        onOpen(f);
+                      }}
                     >
-                      <TrashIcon size={16} />
+                      {f.icon ?? kindIcon[f.kind]}
+                      <span className="search-text">
+                        {f.title}
+                        {f.detail && (
+                          <span className="muted"> · {f.detail}</span>
+                        )}
+                      </span>
                     </button>
-                  </div>
-                ) : (
-                  <button
-                    key={f.kind + f.id}
-                    type="button"
-                    className="search-result"
-                    onClick={() => {
-                      opening.current = true; // the new screen takes the focus
-                      onOpen(f);
-                    }}
-                  >
-                    {f.icon ?? kindIcon[f.kind]}
-                    <span className="search-text">
-                      {f.title}
-                      {f.detail && <span className="muted"> · {f.detail}</span>}
-                    </span>
-                  </button>
-                ),
-              )}
-            </section>
-          ))}
+                  ),
+                )}
+              </section>
+            ))}
         </div>
       </div>
     </dialog>

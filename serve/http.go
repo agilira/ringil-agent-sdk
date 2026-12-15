@@ -410,6 +410,8 @@ type startIn struct {
 	Attachments  []attachmentIn    `json:"attachments,omitempty"`
 	Files        []sentIn          `json:"files,omitempty"` // uploaded first
 	Links        []string          `json:"links,omitempty"`
+	// Mentions are what the input names with @ (Mention).
+	Mentions []Mention `json:"mentions,omitempty"`
 	// Again is the index of the conversation's last message, to send it
 	// once more (LastInput) in place of an input of its own.
 	Again *int `json:"again,omitempty"`
@@ -511,7 +513,7 @@ func (s *Server) runInput(ctx context.Context, in startIn) (msg agent.Message, d
 		return s.input(in)
 	}
 	switch {
-	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links) > 0 || in.Work != "":
+	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links)+len(in.Mentions) > 0 || in.Work != "":
 		return agent.Message{}, nil, fail(ErrInput, "again sends the last message as it was (what it asked to make too): no input with it")
 	case *in.Again < 0:
 		return agent.Message{}, nil, fail(ErrInput, "again is the index of the last message, from 0")
@@ -527,6 +529,9 @@ func (s *Server) input(in startIn) (agent.Message, func(), error) {
 	if err == nil {
 		err = checkAttachments(msg)
 	}
+	if err == nil {
+		err = checkMentions(in.Input, in.Mentions)
+	}
 	if err != nil {
 		return msg, nil, err
 	}
@@ -536,7 +541,7 @@ func (s *Server) input(in startIn) (agent.Message, func(), error) {
 	}
 	kept, drop, err := s.keptImages(in.Attachments)
 	msg.Parts = append(append(msg.Parts, kept...), sent...)
-	return msg, drop, err
+	return withMentions(msg, in.Mentions), drop, err
 }
 
 func (s *Server) get(w http.ResponseWriter, r *http.Request) {

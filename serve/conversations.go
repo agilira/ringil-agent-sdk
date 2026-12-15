@@ -177,6 +177,8 @@ type HistoryMessage struct {
 	Attachments []Attachment   `json:"attachments,omitzero"`
 	// Work is what a user's message asked to make (Request.Work).
 	Work string `json:"work,omitzero"`
+	// Mentions are what a user's message named with @ (Mention).
+	Mentions []Mention `json:"mentions,omitzero"`
 	// At is when it was recorded (agent.Message.At): zero for a message
 	// of before.
 	At time.Time `json:"at,omitzero"`
@@ -357,7 +359,7 @@ func page(total, from, limit int) (int, int) {
 }
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
-	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), At: m.At,
+	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), Mentions: mentionsOf(m.Parts), At: m.At,
 		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m)), Summarized: m.Summarized}
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
