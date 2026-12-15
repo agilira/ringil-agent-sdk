@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type CSSProperties,
   type KeyboardEvent,
   type ReactNode,
@@ -319,7 +320,9 @@ export function ConversationMenu({
       }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !e.currentTarget.open) return;
-        e.stopPropagation(); // the menu's Escape, not the page's
+        // the menu's Escape, not the page's, nor the dialog's it is in
+        e.stopPropagation();
+        e.preventDefault();
         close();
         e.currentTarget.querySelector("summary")?.focus();
       }}
@@ -572,12 +575,15 @@ export function TitleEdit({
 }
 
 // TitleField is a title made a field where it shows, the app's one
-// rename (a conversation, an artifact): Enter or leaving it saves, Esc
-// gives up; emptied or the same, nothing is saved.
+// rename (a conversation, an artifact, a gallery's item): Enter or
+// leaving it saves, Esc gives up; emptied or the same, nothing is saved.
+// wraps: a title shown on more lines keeps them as a field (the
+// gallery's side, 15/12): as tall as its text, nothing under it moves.
 export function TitleField({
   value: initial,
   className,
   max = maxTitle,
+  wraps = false,
   onSave,
   onDone,
   onError,
@@ -586,6 +592,7 @@ export function TitleField({
   className?: string;
   // max: the title's bytes at most
   max?: number;
+  wraps?: boolean;
   onSave: (title: string) => Promise<unknown>;
   // onDone: changed says whether the title was saved
   onDone: (changed: boolean) => void;
@@ -593,12 +600,20 @@ export function TitleField({
 }) {
   const { t } = useI18n();
   const [value, setValue] = useState(initial);
-  const field = useRef<HTMLInputElement>(null);
+  const field = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
   const done = useRef(false); // Enter, then the blur it causes: once
   useEffect(() => {
     field.current?.focus();
     field.current?.select();
   }, []);
+  // wrapping: as tall as its text, at each letter
+  useLayoutEffect(() => {
+    const el = field.current;
+    if (!wraps || !el) return;
+    el.style.height = "0";
+    // its text and its edge (scrollHeight is the text and padding alone)
+    el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [wraps, value]);
   function finish(save: boolean) {
     if (done.current) return;
     done.current = true;
@@ -611,25 +626,25 @@ export function TitleField({
         onDone(false);
       });
   }
-  return (
-    <input
-      ref={field}
-      className={"title-edit " + (className ?? "")}
-      aria-label={t("rename")}
-      value={value}
-      onChange={(e) => setValue(fitBytes(e.target.value, max))}
-      onBlur={() => finish(true)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") {
-          e.preventDefault();
-          finish(true);
-        }
-        if (e.key === "Escape") {
-          e.preventDefault();
-          e.stopPropagation();
-          finish(false);
-        }
-      }}
-    />
-  );
+  const props = {
+    ref: field,
+    className: "title-edit " + (className ?? ""),
+    "aria-label": t("rename"),
+    value,
+    onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+      setValue(fitBytes(e.target.value.replace(/\s*\n\s*/g, " "), max)),
+    onBlur: () => finish(true),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(true);
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        finish(false);
+      }
+    },
+  };
+  return wraps ? <textarea rows={1} {...props} /> : <input {...props} />;
 }

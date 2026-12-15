@@ -738,8 +738,9 @@ function WaitText({ wait }: { wait: Wait }) {
 }
 
 // Thinking is the line shown as soon as a message is sent, before the
-// agent has said or done anything (reference 03).
-export function Thinking({ wait }: { wait?: Wait }) {
+// agent has said or done anything (reference 03); label says what else
+// is being waited for (a picture converting, 15/12).
+export function Thinking({ wait, label }: { wait?: Wait; label?: string }) {
   const { t } = useI18n();
   return (
     <div className="steps" role="status">
@@ -750,7 +751,7 @@ export function Thinking({ wait }: { wait?: Wait }) {
           <i />
         </span>
         <span className="steps-label">
-          {wait ? <WaitText wait={wait} /> : t("thinkingNow")}
+          {wait ? <WaitText wait={wait} /> : (label ?? t("thinkingNow"))}
         </span>
       </span>
     </div>

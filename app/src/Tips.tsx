@@ -15,7 +15,16 @@ export const tipDelay = 500;
 // warm: a tip gone less than this ago, the next comes at once
 const warm = 400;
 
-type Shown = { text: string; keys?: string; at: DOMRect; side?: Side };
+// in: where it is drawn, the open dialog its control is in (a modal
+// dialog is drawn over the page: a tip under it was never seen, audit
+// 15/12), else the page
+type Shown = {
+  text: string;
+  keys?: string;
+  at: DOMRect;
+  side?: Side;
+  in: Element;
+};
 type Place = { left: number; top: number };
 // Side is where a tip goes (data-tip-side): under its control, above it
 // (the chat's mode, over the box written in), at its right (a chat's
@@ -101,6 +110,7 @@ export function Tips() {
           el.closest<HTMLElement>("[data-tip-at]") ?? el
         ).getBoundingClientRect(),
         side: el.dataset.tipSide as Side | undefined,
+        in: el.closest("dialog[open]") ?? document.body,
       });
     };
     const arm = (el: HTMLElement, now: boolean) => {
@@ -172,6 +182,6 @@ export function Tips() {
       {tip.text}
       {tip.keys && <span className="tip-keys">{tip.keys}</span>}
     </div>,
-    document.body,
+    tip.in,
   );
 }

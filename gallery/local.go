@@ -41,6 +41,9 @@ type Local struct {
 	kept indexcache.Cache[*index]
 	// thumbs makes the small copies (thumb.go)
 	thumbs thumbWork
+	// sized makes the sized copies (sized.go), apart: a large one takes
+	// seconds, and the grid's small copies never wait for it
+	sized thumbWork
 }
 
 const (
@@ -72,7 +75,7 @@ func NewLocal(dir string) (*Local, error) {
 			return nil, errors.Wrap(err, ErrIO, "cannot clean the gallery directory")
 		}
 	}
-	l := &Local{dir: dir, now: time.Now, thumbs: newThumbWork()}
+	l := &Local{dir: dir, now: time.Now, thumbs: newThumbWork(), sized: newThumbWork()}
 	if err := l.sweepThumbs(); err != nil {
 		return nil, errors.Wrap(err, ErrIO, "cannot clean the gallery directory")
 	}
@@ -466,9 +469,9 @@ func removeFiles(root *os.Root, it Item) error {
 	if err := root.Remove(fileOf(it)); err != nil && !os.IsNotExist(err) {
 		return errors.Wrap(err, ErrIO, "cannot delete the file")
 	}
-	for _, kind := range thumbKinds {
-		if err := root.Remove(thumbOf(it, kind)); err != nil && !os.IsNotExist(err) {
-			return errors.Wrap(err, ErrIO, "cannot delete the small copy")
+	for _, name := range copiesOf(it) {
+		if err := root.Remove(name); err != nil && !os.IsNotExist(err) {
+			return errors.Wrap(err, ErrIO, "cannot delete a copy")
 		}
 	}
 	return nil

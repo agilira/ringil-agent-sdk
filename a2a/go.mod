@@ -10,6 +10,8 @@ require (
 
 require (
 	github.com/agilira/go-timecache v1.0.4 // indirect
+	github.com/ebitengine/purego v0.10.1 // indirect
+	github.com/gen2brain/webp v0.6.4 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/net v0.65.0 // indirect

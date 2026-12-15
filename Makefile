@@ -5,6 +5,10 @@
 .DEFAULT_GOAL := help
 
 # Variables
+# nodynamic: WebP (the gallery's copies, 15/12) by the library's own Go,
+# never a system's libwebp loaded at start: the same on every computer.
+# A target with tags of its own names it too.
+export GOFLAGS := -tags=nodynamic
 TOOLS_DIR := $(HOME)/go/bin
 # The library and its heavier parts are separate modules; every check runs on each.
 MODULES := . ./mcp ./otel ./a2a ./channel/slack ./gitrepo ./memory/sqlite ./provider/anthropic ./secrets/keyring ./secrets/store
@@ -99,22 +103,22 @@ fuzz: ## Run every fuzz target (FUZZTIME, default 30s each)
 
 live: ## Run live tests against the endpoint in .env (real calls, may cost)
 	@test -f .env || (echo "$(RED).env missing$(NC)" && exit 1)
-	@set -a && . ./.env && set +a && go test -tags live -run '^TestLive' -count=1 -v ./... && cd mcp && go test -tags live -run '^TestLive' -count=1 -v ./... && cd ../a2a && go test -tags live -run '^TestLive' -count=1 -v ./... && cd ../memory/sqlite && go test -tags live -run '^TestLive' -count=1 -v ./...
+	@set -a && . ./.env && set +a && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd mcp && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd ../a2a && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd ../memory/sqlite && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./...
 
 live-anthropic: ## Run the Claude provider's live tests (ANTHROPIC_API_KEY in .env; claude-haiku-5-5 unless RINGIL_ANTHROPIC_MODEL)
 	@test -f .env || (echo "$(RED).env missing$(NC)" && exit 1)
-	@set -a && . ./.env && set +a && cd provider/anthropic && go test -tags live -run '^TestLive' -count=1 -v ./...
+	@set -a && . ./.env && set +a && cd provider/anthropic && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./...
 
 NIM_MODEL ?= nvidia/nemotron-3.5-bolt-e4b
 NIM_EMBED ?= nvidia/nemotron-3-embed-1b
 live-nim: ## Run live tests on NVIDIA NIM's free models (NVIDIA_API_KEY in .env)
-	@set -a && . ./.env && set +a && export RINGIL_BASE_URL=https://integrate.api.nvidia.com/v1 RINGIL_MODEL=$(NIM_MODEL) RINGIL_API_KEY="$$NVIDIA_API_KEY" RINGIL_EMBED_MODEL=$(NIM_EMBED) RINGIL_EMBED_INPUT_TYPE=1 && go test -tags live -run '^TestLive' -count=1 -v ./... && cd mcp && go test -tags live -run '^TestLive' -count=1 -v ./... && cd ../a2a && go test -tags live -run '^TestLive' -count=1 -v ./... && cd ../memory/sqlite && go test -tags live -run '^TestLive' -count=1 -v ./...
+	@set -a && . ./.env && set +a && export RINGIL_BASE_URL=https://integrate.api.nvidia.com/v1 RINGIL_MODEL=$(NIM_MODEL) RINGIL_API_KEY="$$NVIDIA_API_KEY" RINGIL_EMBED_MODEL=$(NIM_EMBED) RINGIL_EMBED_INPUT_TYPE=1 && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd mcp && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd ../a2a && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd ../memory/sqlite && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./...
 
 OLLAMA_URL ?= http://127.0.0.1:11434/v1
 OLLAMA_MODEL ?= qwen2.5:3b
 OLLAMA_EMBED ?= mxbai-embed-large
 live-local: ## Run live tests on a local Ollama (no cost, no rate limits); keys from .env for Composio
-	@set -a && . ./.env && set +a && export RINGIL_BASE_URL=$(OLLAMA_URL) RINGIL_MODEL=$(OLLAMA_MODEL) RINGIL_API_KEY= RINGIL_EMBED_MODEL=$(OLLAMA_EMBED) && go test -tags live -run '^TestLive' -count=1 -v -timeout 40m ./... && cd mcp && go test -tags live -run '^TestLive' -count=1 -v ./... && cd ../a2a && go test -tags live -run '^TestLive' -count=1 -v ./... && cd ../memory/sqlite && go test -tags live -run '^TestLive' -count=1 -v ./...
+	@set -a && . ./.env && set +a && export RINGIL_BASE_URL=$(OLLAMA_URL) RINGIL_MODEL=$(OLLAMA_MODEL) RINGIL_API_KEY= RINGIL_EMBED_MODEL=$(OLLAMA_EMBED) && go test -tags live,nodynamic -run '^TestLive' -count=1 -v -timeout 40m ./... && cd mcp && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd ../a2a && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./... && cd ../memory/sqlite && go test -tags live,nodynamic -run '^TestLive' -count=1 -v ./...
 
 check: fmt vet lint security test ## Run all checks (format, vet, lint, security, test)
 	@echo "$(GREEN)All checks passed!$(NC)"
@@ -173,4 +177,4 @@ status: ## Show status of installed tools
 desktop: ## Build the desktop app (Wails, GTK4/WebKitGTK 6 on Linux) into ./ringil-desktop: the app built and inside the binary
 	cd app && node scripts/notices.mjs && npm run build
 	rm -rf cmd/ringil/appdist && cp -r app/dist cmd/ringil/appdist
-	cd cmd/ringil && go build -tags desktop -o ../../ringil-desktop .
+	cd cmd/ringil && go build -tags desktop,nodynamic -o ../../ringil-desktop .

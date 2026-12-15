@@ -39,6 +39,9 @@
      the black line was heavy) */
   --focus: #0c56e9;
   --focus-halo: #8cb0ff;
+  /* a gallery's tiles chosen: a light blue; the one looked at, full */
+  --pick: #8cb0ff;
+  --pick-on: #2c67c5;
   --danger: #b42318;
   --delete-bg: #ffebeb;
   --delete-bg-hover: #ffdcdc;
@@ -130,6 +133,9 @@
   --accent-text: #ffffff;
   --focus: #6fa0ff;
   --focus-halo: #1f4fa8;
+  /* on the dark: the chosen dim, the one looked at bright */
+  --pick: #2a4a7f;
+  --pick-on: #5b8ee6;
   --danger: #ff8a80;
   --delete-bg: #3a1620;
   --delete-bg-hover: #4a1b28;
@@ -963,7 +969,7 @@ summary {
     transition: none;
   }
 }
-/* View all and Show more: a quiet row */
+/* Show more: a quiet row */
 .view-all {
   border: 0;
   background: transparent;
@@ -1242,11 +1248,18 @@ summary {
   height: 28px;
   padding: 2px 6px;
 }
-/* a title being renamed: its edge alone, a field this small with a halo
-   too was heavy (14/12, Antonio) */
+/* a title being renamed: no edge, no halo (15/12, Antonio): its words
+   chosen and the caret say it is written; from the keys, its edge in
+   the focus's blue, for who needs it */
+.title-edit,
+.title-edit:hover:not(:focus-visible),
 .title-edit:focus-visible {
+  border-color: transparent;
   outline: none;
   box-shadow: none;
+}
+:root[data-keys] .title-edit:focus-visible {
+  border-color: var(--focus);
 }
 .main {
   min-width: 0;
@@ -7513,6 +7526,17 @@ button.cap:disabled {
   font-weight: 600;
   white-space: nowrap;
 }
+/* select many: its word, then the app's checkbox by the search (the
+   header is to the right); grey as the side's words, full when on */
+.gc-many {
+  flex: none;
+  color: var(--nav-muted);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.gc-many:has(:checked) {
+  color: var(--text);
+}
 .gc-search {
   display: flex;
   align-items: center;
@@ -7649,9 +7673,16 @@ button.cap:disabled {
   pointer-events: none;
   transition: box-shadow 0.15s ease;
 }
+/* chosen: a light blue; the one chosen looked at, at the side: the full
+   blue (15/12, Antonio) */
 .gc-pick[aria-pressed="true"]::after {
   box-shadow:
-    inset 0 0 0 3px var(--accent),
+    inset 0 0 0 3px var(--pick),
+    inset 0 0 0 5px var(--surface);
+}
+.gc-pick.gc-looked[aria-pressed="true"]::after {
+  box-shadow:
+    inset 0 0 0 3px var(--pick-on),
     inset 0 0 0 5px var(--surface);
 }
 .gc-pick.gc-looked:not([aria-pressed="true"])::after {
@@ -7732,6 +7763,40 @@ button.cap:disabled {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+/* the title, renamed where it shows (15/12, Antonio): at rest its text;
+   under the pointer a soft grey, as a field to write in; clicked, the
+   app's field in the same box, the same letters: nothing moves. The box
+   reaches 7px out, so the text stays where the name under it is */
+.gc-title,
+.gc-title-edit {
+  display: block;
+  width: calc(100% + 14px);
+  margin: 0 -7px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font: inherit;
+  line-height: 22px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gc-title {
+  min-height: 0;
+  background: none;
+  color: inherit;
+  cursor: text;
+}
+.gc-title:hover {
+  background: var(--quiet-bg);
+}
+.gc-title-edit {
+  max-width: none;
+  height: auto;
+  overflow: hidden;
+  resize: none;
+  background: var(--bg);
+}
 .gc-details-name {
   margin: 0 0 12px;
   color: var(--nav-muted);
@@ -7759,6 +7824,39 @@ button.cap:disabled {
   margin: 0;
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+/* a picture's size, and WebP, under what it is (15/12, Antonio): the
+   app's select and its checkbox, side by side, labelled as in Settings */
+.gc-shape {
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.gc-shape-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.gc-shape-row > :first-child {
+  flex: 1;
+  min-width: 0;
+}
+/* the weight at the shape chosen, or converting as a chat thinking */
+.gc-weight {
+  display: flex;
+  align-items: center;
+  min-height: 26px;
+  margin-top: 8px;
+  color: var(--nav-muted);
+  font-size: 13px;
+}
+.gc-weight-failed {
+  color: var(--danger);
+}
+.gc-weight .steps {
+  margin: 0;
+}
+.gc-weight .steps-line {
+  font-size: 13px;
 }
 .gc-tags {
   display: flex;

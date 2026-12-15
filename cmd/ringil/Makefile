@@ -19,7 +19,7 @@ help: ## Show this help message
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z_-]+:.*##/ { printf "  $(GREEN)%-15s$(NC) %s\n", $$1, $$2 }' $(MAKEFILE_LIST)
 
 build: ## Build the ringil binary
-	go build -o ringil .
+	go build -tags nodynamic -o ringil .
 
 test: ## Run tests
 	@echo "$(YELLOW)Running tests...$(NC)"

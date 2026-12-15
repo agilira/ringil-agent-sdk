@@ -41,8 +41,7 @@ export function agentTitle(p: { name: string; title?: string }) {
 // /settings/<section>, /<screen>/<what is open in it>... A segment that is
 // not an item starts with ~ (~new, ~run): no name of an item holds it.
 // A page is one of the screens, the chat, the settings, or every chat
-// (the history: the top bar's clock and the sidebar's View all, no entry
-// of its own).
+// (the history: the top bar's clock, no entry of its own).
 export type Page = Screen | "newChat" | "settings" | "chats";
 export interface Route<Tab extends string = string> {
   screen: Page;

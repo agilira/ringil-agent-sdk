@@ -51,6 +51,15 @@ import type { PathSetter } from "./state";
 const galleryTypes = ["saved", "image", "video", "audio"] as const;
 type GalleryType = (typeof galleryTypes)[number];
 
+// emptyOf says a gallery shown as type has nothing yet, in its own words
+// (15/12, Antonio: "Nothing of this type" read as a machine's).
+export const emptyOf = (type: "all" | GalleryType): Key =>
+  type === "all"
+    ? "noGallery"
+    : type === "saved"
+      ? "noSaved"
+      : `noGallery_${type}`;
+
 // shownOf is a list's filter, in the server's words.
 const shownOf = (type: "all" | GalleryType) =>
   type === "saved" ? "&saved=1" : type !== "all" ? `&type=${type}` : "";
@@ -678,15 +687,7 @@ export function GalleryPage({
       {confirmDialog}
       {empty && !uploading && (
         <p className="muted">
-          {t(
-            project && type === "all"
-              ? "noProjectMedia"
-              : type === "all"
-                ? "noGallery"
-                : type === "saved"
-                  ? "noSaved"
-                  : "noGalleryOfType",
-          )}
+          {t(project && type === "all" ? "noProjectMedia" : emptyOf(type))}
         </p>
       )}
       {listed ? (

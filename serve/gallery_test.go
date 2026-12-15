@@ -693,3 +693,55 @@ func TestGalleryBatchSaved(t *testing.T) {
 		t.Errorf("after the batch: %s", titles(items))
 	}
 }
+
+// A picture at a size, in a format (15/12, Antonio: for a site, not its
+// 4K): its long side that long, its type said; downloaded, named so; a
+// size not known is refused.
+func TestGallerySized(t *testing.T) {
+	s := galleryAPI(t)
+	_, it := s.save(`{"artifact":"` + s.made("post.png", pngBytes(t, 3200, 1800), "image/png").ID + `"}`)
+	path := "/v1/gallery/" + it.ID + "/content"
+	resp := s.raw("GET", path+"?size=medium&webp", "Authorization", "Bearer "+token)
+	c, format, err := image.DecodeConfig(strings.NewReader(body(resp)))
+	if err != nil || format != "webp" || c.Width != 1600 || c.Height != 900 || resp.Header.Get("Content-Type") != "image/webp" {
+		t.Fatalf("%s %+v %v %s", format, c, err, resp.Header.Get("Content-Type"))
+	}
+	resp = s.raw("GET", path+"?size=small&download", "Authorization", "Bearer "+token)
+	if got := resp.Header.Get("Content-Disposition"); got != `attachment; filename="post-800.png"` {
+		t.Errorf("downloaded as %q", got)
+	}
+	if got := resp.Header.Get("Cache-Control"); got != "private, no-cache" {
+		t.Errorf("a sized copy kept as %q", got)
+	}
+	if code, _ := s.do("GET", path+"?size=huge", ""); code != http.StatusBadRequest {
+		t.Errorf("a size not known: %d", code)
+	}
+}
+
+// A picture asked at its own size, in its own format, keeps its own name
+// (a .jpeg stays one); a GIF asked smaller is its own file, named so.
+func TestGallerySizedName(t *testing.T) {
+	it := gallery.Item{Name: "post.jpeg", MediaType: "image/jpeg", Width: 1200, Height: 800}
+	for _, c := range []struct{ size, kind, want string }{
+		{"original", "image/jpeg", "post.jpeg"},
+		{"large", "image/jpeg", "post.jpeg"},
+		{"small", "image/jpeg", "post-800.jpg"},
+		{"original", "image/webp", "post.webp"},
+		{"small", "image/gif", "post.jpeg"},
+	} {
+		if got := sizedName(it, c.size, c.kind); got != c.want {
+			t.Errorf("%s %s: %s", c.size, c.kind, got)
+		}
+	}
+}
+
+// A sized copy's weight is asked first (the app says it as it is
+// chosen, 15/12): its length, the copy made.
+func TestGallerySizedWeight(t *testing.T) {
+	s := galleryAPI(t)
+	_, it := s.save(`{"artifact":"` + s.made("post.png", pngBytes(t, 3200, 1800), "image/png").ID + `"}`)
+	head := s.raw("HEAD", "/v1/gallery/"+it.ID+"/content?size=small&webp", "Authorization", "Bearer "+token)
+	if n := head.ContentLength; n <= 0 || head.StatusCode != http.StatusOK || head.Header.Get("Content-Type") != "image/webp" {
+		t.Errorf("HEAD: %d %d %s", head.StatusCode, n, head.Header.Get("Content-Type"))
+	}
+}

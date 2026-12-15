@@ -108,7 +108,7 @@ func (w *thumbWork) made(ctx context.Context, id string, do func() error) error 
 	case w.slot <- struct{}{}:
 	case <-ctx.Done():
 		job.dropped = true
-		return errors.Wrap(ctx.Err(), ErrIO, "the small copy is no longer asked")
+		return errors.Wrap(ctx.Err(), ErrIO, "the copy is no longer asked")
 	}
 	defer func() { <-w.slot }()
 	job.err = do()
@@ -124,7 +124,7 @@ func waitFor(ctx context.Context, job *thumbJob) error {
 		}
 		return job.err
 	case <-ctx.Done():
-		return errors.Wrap(ctx.Err(), ErrIO, "the small copy is no longer asked")
+		return errors.Wrap(ctx.Err(), ErrIO, "the copy is no longer asked")
 	}
 }
 
@@ -333,17 +333,27 @@ func (l *Local) sweepThumbs() error {
 func keptThumbs(idx *index) map[string]bool {
 	kept := map[string]bool{}
 	for _, it := range idx.Items {
-		for _, kind := range thumbKinds {
-			kept[filepath.Base(thumbOf(it, kind))] = true
+		for _, name := range copiesOf(it) {
+			kept[filepath.Base(name)] = true
 		}
 	}
 	return kept
 }
 
+// copiesOf are the names, within the directory, the item's copies may
+// have: its small copy, its sizes in each format (sized.go).
+func copiesOf(it Item) []string {
+	var out []string
+	for _, kind := range thumbKinds {
+		out = append(out, thumbOf(it, kind))
+	}
+	return append(out, sizedNames(it)...)
+}
+
 // makeThumb makes the item's small copy. It is shrunk before it is
 // turned upright: the turn then moves its few pixels, not the picture's.
 func makeThumb(root *os.Root, it Item) error {
-	src, o, err := readPicture(root, it)
+	src, o, err := readPicture(root, it, func(wide, _ int) bool { return wide > ThumbWidth })
 	if err != nil {
 		return err
 	}
@@ -373,8 +383,9 @@ func smallShape(w, h, o int) (int, int) {
 
 // readPicture decodes the item's picture as it is stored, and says its
 // EXIF orientation (a JPEG's; 0 for none): how it is turned upright, as
-// the browser shows it (the copy no longer has its EXIF).
-func readPicture(root *os.Root, it Item) (*image.NRGBA, int, error) {
+// the browser shows it (the copy no longer has its EXIF). worth says, of
+// its width upright and its long side, whether a copy is worth making.
+func readPicture(root *os.Root, it Item, worth func(wide, long int) bool) (*image.NRGBA, int, error) {
 	f, err := atomicfile.OpenRegular(root, fileOf(it))
 	if err != nil {
 		return nil, 0, errors.Wrap(err, ErrNotFound, "the gallery's file is no longer there")
@@ -392,7 +403,7 @@ func readPicture(root *os.Root, it Item) (*image.NRGBA, int, error) {
 	if o >= 5 {
 		wide = c.Height
 	}
-	if int64(c.Width)*int64(c.Height) > maxThumbPixels || wide <= ThumbWidth {
+	if int64(c.Width)*int64(c.Height) > maxThumbPixels || !worth(wide, max(c.Width, c.Height)) {
 		return nil, 0, refuse("no small copy of this picture")
 	}
 	m, _, err := image.Decode(f)

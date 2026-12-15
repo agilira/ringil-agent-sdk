@@ -143,6 +143,10 @@ type Store interface {
 	// The caller closes it. ctx ended, a copy not made yet is waited for
 	// no more.
 	Thumb(ctx context.Context, it Item) (*os.File, string, bool, error)
+	// Sized opens the item's picture at a size (Sizes; sized.go), in its
+	// own format or as a WebP, and says its media type; false where the
+	// item's own file is the one. The caller closes it.
+	Sized(ctx context.Context, it Item, size string, webp bool) (*os.File, string, bool, error)
 	// SetPoster keeps a JPEG frame of the video id names as its small
 	// copy (its Thumb), and returns the item. One kept stays.
 	SetPoster(ctx context.Context, id string, jpeg []byte) (Item, error)

@@ -119,7 +119,12 @@ export function Picker({
       End: items.length - 1,
     }[e.key];
     if (e.key === "Escape" || e.key === "Tab") {
-      if (e.key === "Escape") e.stopPropagation();
+      if (e.key === "Escape") {
+        // the menu's Escape, not the page's, nor the dialog's it is in
+        // (the gallery's window closed with the menu, audit 15/12)
+        e.stopPropagation();
+        e.preventDefault();
+      }
       shut();
     } else if (to !== undefined) {
       e.preventDefault();

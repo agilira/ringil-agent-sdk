@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import type { Conversation, Project } from "./types";
 import { ConversationMenu, TitleEdit, useMenuPlace } from "./ConversationMenu";
 import { useI18n, type Key } from "./i18n";
@@ -273,6 +279,10 @@ export function Sidebar({
   // shut: the list folded under its title, kept
   const [shut, setShut] = useState(() => keptList(shutKey).length > 0);
   const side = useSideList(pages, [conversations, projects, workspaces]);
+  const listFocus = useMoreFocus<HTMLElement>(
+    side.items.length,
+    ":scope > .place, :scope > .conversation-row",
+  );
   // the open chat's place opens, its row in sight there (16/12)
   const here =
     place || conversations.find((c) => c.id === conversation)?.project;
@@ -281,7 +291,7 @@ export function Sidebar({
   }, [here]);
   // placeChats: each opened place's last chats, read when it opens and
   // when the app's list changes
-  const placeChats = usePlaceChats(
+  const [placeChats, placeMore] = usePlaceChats(
     opened.filter((id) => side.items.some((it) => it.place?.id === id)),
     conversations,
   );
@@ -434,7 +444,11 @@ export function Sidebar({
             />
           ))}
         </nav>
-        <section className="recents side-list" aria-label={t("workspaces")}>
+        <section
+          ref={listFocus.box}
+          className="recents side-list"
+          aria-label={t("workspaces")}
+        >
           <div className="side-head">
             <button
               className="side-title"
@@ -474,7 +488,7 @@ export function Sidebar({
                   onToggle={() => togglePlace(it.place!.id)}
                   chats={placeChats[it.place.id]}
                   row={(c) => chatRow(c)}
-                  onAll={() => onGo("projects", [it.place!.id])}
+                  onMore={() => placeMore(it.place!.id)}
                   onNew={() => onOpenChat("", it.place!.id)}
                   onPin={() =>
                     api(`/v1/projects/${enc(it.place!.id)}`, "PATCH", {
@@ -490,7 +504,13 @@ export function Sidebar({
               ),
             )}
           {!shut && side.items.length < side.total && (
-            <button className="view-all" onClick={() => setPages(pages + 1)}>
+            <button
+              className="view-all"
+              onClick={() => {
+                listFocus.asked();
+                setPages(pages + 1);
+              }}
+            >
               {t("showMore")}
             </button>
           )}
@@ -594,7 +614,8 @@ function NavItem({
 const openedKey = "ringil.openPlaces";
 // shutKey keeps the list folded under its title (16/12).
 const shutKey = "ringil.sideShut";
-// placeChatsShown: the chats a place shows, its last; more on its page.
+// placeChatsShown: the chats a place shows first, its last; Show more
+// adds sideShown, in the sidebar (16/12, Antonio: never another page).
 export const placeChatsShown = 5;
 // sideShown: the lines the sidebar shows, and Show more adds (16/12,
 // Antonio: ten).
@@ -669,30 +690,62 @@ function openMenu(e: React.MouseEvent<HTMLElement>) {
 }
 
 // usePlaceChats reads each opened place's last chats (and whether it has
-// more), again when the app's list changes (a chat moved, renamed, made).
-function usePlaceChats(opened: string[], version: unknown) {
+// more), again when the app's list changes (a chat moved, renamed, made);
+// more(id) shows more of a place's, as the list's Show more.
+function usePlaceChats(
+  opened: string[],
+  version: unknown,
+): [
+  Record<string, { list: Conversation[]; more: boolean }>,
+  (id: string) => void,
+] {
   const [chats, setChats] = useState<
     Record<string, { list: Conversation[]; more: boolean }>
   >({});
+  // shown: how many of a place's chats show, once more were asked
+  const shown = useRef<Record<string, number>>({});
+  const read = (id: string, signal?: AbortSignal) =>
+    response(
+      `/v1/conversations?project=${enc(id)}&limit=${shown.current[id] ?? placeChatsShown}`,
+      { signal },
+    )
+      .then(async (r) => {
+        const list = ((await r.json()) ?? []) as Conversation[];
+        const total = Number(r.headers.get("X-Total-Count") ?? 0);
+        setChats((c) => ({ ...c, [id]: { list, more: total > list.length } }));
+      })
+      .catch(() => {});
+  // more reads that place again, alone, with sideShown more
+  const more = (id: string) => {
+    shown.current[id] = (shown.current[id] ?? placeChatsShown) + sideShown;
+    void read(id);
+  };
   useEffect(() => {
     const stop = new AbortController();
-    for (const id of opened)
-      response(
-        `/v1/conversations?project=${enc(id)}&limit=${placeChatsShown}`,
-        { signal: stop.signal },
-      )
-        .then(async (r) => {
-          const list = ((await r.json()) ?? []) as Conversation[];
-          const total = Number(r.headers.get("X-Total-Count") ?? 0);
-          setChats((c) => ({
-            ...c,
-            [id]: { list, more: total > list.length },
-          }));
-        })
-        .catch(() => {});
+    for (const id of opened) void read(id, stop.signal);
     return () => stop.abort();
   }, [opened.join(","), version]);
-  return chats;
+  return [chats, more];
+}
+
+// useMoreFocus keeps the keyboard's place through a Show more: the button
+// gone (all shown), the focus goes to the first line it brought, never
+// lost to the page (audit 16/12). lines finds a list's lines in it.
+function useMoreFocus<T extends HTMLElement>(count: number, lines: string) {
+  const box = useRef<T>(null);
+  const before = useRef(-1);
+  useLayoutEffect(() => {
+    const at = before.current;
+    if (at < 0 || count <= at) return;
+    before.current = -1;
+    if (document.activeElement && document.activeElement !== document.body)
+      return;
+    box.current
+      ?.querySelectorAll<HTMLElement>(lines)
+      [at]?.querySelector<HTMLElement>("button, a")
+      ?.focus();
+  }, [count]);
+  return { box, asked: () => (before.current = count) };
 }
 
 // PlaceRow is a project or a workspace in the sidebar: its icon and name;
@@ -706,7 +759,7 @@ function PlaceRow({
   onToggle,
   chats,
   row,
-  onAll,
+  onMore,
   onNew,
   onPin,
   onHide,
@@ -716,12 +769,16 @@ function PlaceRow({
   onToggle: () => void;
   chats?: { list: Conversation[]; more: boolean };
   row: (c: Conversation) => ReactNode;
-  onAll: () => void;
+  onMore: () => void;
   onNew: () => void;
   onPin: () => void;
   onHide: () => void;
 }) {
   const { t } = useI18n();
+  const focus = useMoreFocus<HTMLDivElement>(
+    chats?.list.length ?? 0,
+    ":scope > .conversation-row",
+  );
   return (
     <div className="place">
       <div
@@ -755,11 +812,17 @@ function PlaceRow({
         <PlaceMenu place={place} onPin={onPin} onHide={onHide} />
       </div>
       {open && chats && (
-        <div className="place-chats">
+        <div className="place-chats" ref={focus.box}>
           {chats.list.map(row)}
-          {chats.more && !place.workspace && (
-            <button className="view-all" onClick={onAll}>
-              {t("viewAll")}
+          {chats.more && (
+            <button
+              className="view-all"
+              onClick={() => {
+                focus.asked();
+                onMore();
+              }}
+            >
+              {t("showMore")}
             </button>
           )}
         </div>

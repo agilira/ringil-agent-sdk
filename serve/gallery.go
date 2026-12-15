@@ -6,6 +6,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	stderrors "errors"
 	"io"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -277,12 +279,9 @@ func (s *Server) galleryContent(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = f.Close() }()
 	h := w.Header()
-	if thumb != "" {
-		it.MediaType = thumb // the small copy's own type
-	}
+	it = servedAs(h, it, thumb, r.URL.Query())
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
-	h.Set("Cache-Control", "private, max-age=31536000, immutable")
 	switch {
 	case r.URL.Query().Has("download") || (it.Kind != artifact.SVG && !artifact.Inline(it.MediaType)):
 		h.Set("Content-Type", "application/octet-stream")
@@ -296,11 +295,32 @@ func (s *Server) galleryContent(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
+// servedAs is the item as it is answered: a copy's type (thumb), a sized
+// copy's name; how long the browser keeps it.
+func servedAs(h http.Header, it gallery.Item, thumb string, q url.Values) gallery.Item {
+	h.Set("Cache-Control", "private, max-age=31536000, immutable")
+	if thumb != "" {
+		it.MediaType = thumb // the copy's own type
+	}
+	if q.Has("size") || q.Has("webp") {
+		// a sized copy's address does not name the way it is made: asked
+		// again each time (it is kept, made once)
+		h.Set("Cache-Control", "private, no-cache")
+		it.Name = sizedName(it, q.Get("size"), it.MediaType)
+	}
+	return it
+}
+
 // galleryFile is the file answered: with ?thumb=ThumbVersion the
 // picture's small copy for the grid (its media type said), where it has
-// one; else the item's (another version's address too: never a copy
-// made another way kept under it).
+// one; with ?size= (gallery.Sizes) or ?webp the picture at that size
+// (its own where not said), as a WebP with ?webp; else the item's
+// (another version's address too: never a copy made another way kept
+// under it).
 func (s *Server) galleryFile(ctx context.Context, it gallery.Item, q url.Values) (*os.File, string, error) {
+	if q.Has("size") || q.Has("webp") {
+		return s.gallerySized(ctx, it, q)
+	}
 	if q.Get("thumb") == gallery.ThumbVersion && !q.Has("download") {
 		f, kind, ok, err := s.cfg.Gallery.Thumb(ctx, it)
 		switch {
@@ -317,6 +337,34 @@ func (s *Server) galleryFile(ctx context.Context, it gallery.Item, q url.Values)
 	}
 	f, err := s.cfg.Gallery.Open(it)
 	return f, "", err
+}
+
+// gallerySized is the item's picture at ?size=, as a WebP with ?webp, or
+// its own file where that is the one.
+func (s *Server) gallerySized(ctx context.Context, it gallery.Item, q url.Values) (*os.File, string, error) {
+	f, kind, ok, err := s.cfg.Gallery.Sized(ctx, it, cmp.Or(q.Get("size"), "original"), q.Has("webp"))
+	if err != nil || ok {
+		return f, kind, err
+	}
+	f, err = s.cfg.Gallery.Open(it)
+	return f, "", err
+}
+
+// sizedName is the name of the item at size in kind, downloaded: its
+// own, its long side after it and the kind's extension (post-1600.webp);
+// its own name where it is its own size and kind (post.jpeg stays so).
+func sizedName(it gallery.Item, size, kind string) string {
+	ext := gallery.Ext(kind)
+	side := gallery.Sizes[size]
+	smaller := side > 0 && side < max(it.Width, it.Height)
+	if ext == "" || (!smaller && kind == it.MediaType) {
+		return it.Name
+	}
+	base := strings.TrimSuffix(it.Name, filepath.Ext(it.Name))
+	if smaller {
+		base += "-" + strconv.Itoa(side)
+	}
+	return base + ext
 }
 
 // galleryOpen opens the copy with the computer's program, or its folder

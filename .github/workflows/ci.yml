@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# WebP by the library's own Go, as the Makefile builds it: never a
+# system's libwebp (15/12)
+env:
+  GOFLAGS: -tags=nodynamic
+
 # A new push to the same branch or pull request cancels the run before it:
 # only the last commit's result counts, and old runs fill the queue (10/12).
 concurrency:
@@ -110,7 +115,7 @@ jobs:
       working-directory: secrets/keyring
       # The live tests use the runner's own keychain or credential
       # manager, with a service of their own; Linux runners have none.
-      run: go mod verify && go vet ./... && go test -race -timeout 5m ./... && go test -tags live -run Live -timeout 5m ./...
+      run: go mod verify && go vet ./... && go test -race -timeout 5m ./... && go test -tags live,nodynamic -run Live -timeout 5m ./...
     - name: Secrets (store)
       working-directory: secrets/store
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
@@ -124,7 +129,7 @@ jobs:
       run: |
         docker run -d --name vault --cap-add=IPC_LOCK -p 127.0.0.1:8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=ci-root hashicorp/vault:1.19
         for i in $(seq 30); do curl -sf http://127.0.0.1:8200/v1/sys/health >/dev/null && break; sleep 1; done
-        VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=ci-root go test -tags live -run LiveVault -v ./secrets/vault/
+        VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=ci-root go test -tags live,nodynamic -run LiveVault -v ./secrets/vault/
 
   lint:
     name: Lint and security
