@@ -33,7 +33,7 @@ import (
 // server (memory_store); with an embedding model it also finds memories by
 // meaning (Mem0 always does, with its own). The database is closed when the run ends.
 func (c *cli) memory(ctx *orpheus.Context) (agent.Memory, error) {
-	if c.flagBool(ctx, "no-memory") {
+	if c.memoryOff(ctx) {
 		return nil, nil
 	}
 	root, err := c.memoryRoot()
@@ -106,6 +106,15 @@ func (c *cli) mem0Memory(ctx *orpheus.Context, store memoryStore) (agent.Memory,
 	}
 	return mem0.New(ctx.Context(), mem0.Config{URL: store.URL, User: name, Raw: store.Raw,
 		Headers: headerFunc(store.Headers, res), AllowHTTP: c.flagBool(ctx, "allow-http")})
+}
+
+// memoryOff: no memory here: --no-memory, or turned off in the settings
+// (no_memory), which the settings' own list of memories passes by.
+func (c *cli) memoryOff(ctx *orpheus.Context) bool {
+	if c.managing {
+		return ctx.GetGlobalFlagBool("no-memory")
+	}
+	return c.flagBool(ctx, "no-memory")
 }
 
 // memoryDir is where the role remembers: the user's memory, or a chat's

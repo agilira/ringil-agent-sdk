@@ -239,6 +239,13 @@ const verbs: Record<string, Verb> = {
     object: ["content"],
     bare: true,
   },
+  // what another assistant remembered, brought over (16/12)
+  import_memory: {
+    verb: "stepImportedMemory",
+    summary: "stepImported",
+    noun: "memory_saved",
+    bare: true,
+  },
   recall: {
     verb: "stepSearchedMemory",
     summary: "stepSearched",

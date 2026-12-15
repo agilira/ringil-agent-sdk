@@ -235,6 +235,9 @@ type cli struct {
 	inboxRoot, inbox string
 	// runConversation, in a run of serve, is the one it continues.
 	runConversation string
+	// managing: the memory is opened for the settings' list, which the
+	// settings' off (no_memory) does not hide
+	managing bool
 	// noMemory: the person turned this run's chat's memory off
 	// (serve.MemoryOf): none recalled, none kept.
 	noMemory bool
@@ -582,7 +585,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 		return nil, err
 	}
 	c.openShop(ctx, dirs)
-	if reg, err = reg.With(append(c.extraTools(mem, cat), c.installTools(ctx, cat)...)...); err != nil {
+	if reg, err = reg.With(append(c.extraTools(mem, cat), c.memoryImport(ctx, mem, c.installTools(ctx, cat))...)...); err != nil {
 		return nil, err
 	}
 	remote, err := c.remoteTools(ctx)
@@ -814,7 +817,7 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 		extra = append(extra, c.notes.Tool())
 	}
 	if mem != nil {
-		var opts []memory.Option
+		opts := []memory.Option{memory.WithImport()} // import_memory beside it (memoryImport)
 		if c.memoryNotesOn {
 			opts = append(opts, memory.WithNotes("/"+memoryScope+"/"))
 		}

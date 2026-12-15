@@ -33,9 +33,11 @@ import (
 //	PUT    /v1/settings/channels              the same fields; the tokens go to /v1/settings/secrets (RINGIL_TELEGRAM_TOKEN, SLACK_BOT_TOKEN, SLACK_APP_TOKEN)
 //	GET    /v1/settings/memory                where the memory is kept
 //	PUT    /v1/settings/memory                {"kind":"sqlite"|"chroma"|"mem0","url"?,...}: the next runs use it
+//	PUT    /v1/settings/memory/on             {"on"} every chat recalls and keeps, or none (its memories stay)
 //	GET    /v1/memories?q=&limit=             the user's memories: the latest, or those about q
 //	POST   /v1/memories                       {"content"} remember one
 //	DELETE /v1/memories/{id}                  forget one
+//	POST   /v1/memories/import                {"text"} what another assistant remembers: its new facts kept
 //	GET    /v1/settings/composio              whether Composio is set up
 //	PUT    /v1/settings/composio              {"key"} check the consumer key, keep it, add the server
 //	DELETE /v1/settings/composio              remove the server and the key
@@ -51,10 +53,12 @@ func (c *cli) mountMore(octx *orpheus.Context, srv *serve.Server) {
 		"PUT /v1/settings/channels":                c.putChannels,
 		"GET /v1/settings/memory":                  c.getMemorySettings,
 		"PUT /v1/settings/memory":                  c.putMemorySettings,
+		"PUT /v1/settings/memory/on":               c.putMemoryOn,
 		"GET /v1/memories":                         c.listMemories(octx),
 		"GET /v1/icons":                            c.searchIcons(octx),
 		"POST /v1/memories":                        c.addMemory(octx),
 		"DELETE /v1/memories/{id}":                 c.forgetMemory(octx),
+		"POST /v1/memories/import":                 c.importMemories(octx),
 		"GET /v1/settings/composio":                c.getComposio(octx),
 		"PUT /v1/settings/composio":                c.putComposio(octx),
 		"DELETE /v1/settings/composio":             c.deleteComposio(octx),
@@ -267,6 +271,29 @@ func (c *cli) putMemorySettings(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// putMemoryOn turns the memory on or off for every chat (no_memory):
+// the next runs neither recall nor keep; what it holds stays, seen and
+// forgotten from the settings (16/12).
+func (c *cli) putMemoryOn(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		On *bool `json:"on"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if in.On == nil {
+		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "on is true or false")
+		return
+	}
+	off := !*in.On
+	c.change(w, func(next *config) *refusal {
+		next.NoMemory = off
+		return nil
+	}, func(ed *edit) {
+		ed.set("no_memory", trueOrNone(off))
+	})
+}
+
 // headerName is an HTTP header's name (RFC 9110's token).
 var headerName = regexp.MustCompile("^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,128}$")
 
@@ -287,6 +314,7 @@ func isReference(v string) bool {
 func (c *cli) withMemory(w http.ResponseWriter, octx *orpheus.Context, fn func(agent.Memory)) {
 	r := c.forRun()
 	r.settings = c.settings.pinned()
+	r.managing = true // turned off for the chats, still the person's to see
 	defer r.shutdown()
 	mem, err := r.memory(octx)
 	switch {

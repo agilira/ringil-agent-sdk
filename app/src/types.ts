@@ -390,6 +390,8 @@ export interface Settings {
   mcp_servers?: ({ name: string } & Obj)[];
   skills?: { name: string; description?: string }[];
   restart?: string;
+  // memory_off: no chat recalls or keeps (Your Ringil's switch)
+  memory_off?: boolean;
 }
 
 // Media is the chat's choice of a model for each kind of generation

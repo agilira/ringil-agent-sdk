@@ -5539,6 +5539,62 @@ button.search-result:focus-visible {
   align-items: center;
   gap: 8px;
 }
+/* Your Ringil: the instructions' name a section's title, as the
+   memory's and the archive's; a title beside its switch, in line */
+.ringil-instructions .field-label {
+  font-size: 1rem;
+}
+.section-head > .section-title {
+  margin: 0;
+}
+/* Import memory: the prompt to copy, then the answer pasted */
+.import-memory {
+  height: fit-content;
+  max-height: 86vh;
+  margin-top: 10vh;
+}
+/* the window holds the keys at the opening, no ring around it */
+.import-memory:focus {
+  outline: none;
+}
+.import-memory .search-box {
+  gap: 12px;
+  padding: 16px;
+}
+.import-memory-title {
+  margin: 0;
+  font-size: 1rem;
+}
+.import-memory-step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.import-memory .import-memory-prompt {
+  height: 12em;
+  max-height: none;
+  resize: none;
+  color: var(--nav-muted);
+}
+.import-memory .import-memory-pasted {
+  min-height: 160px;
+  max-height: 40vh;
+  resize: vertical;
+}
+.import-memory-done {
+  margin: 0;
+}
+.section-head .head-end {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+/* Your Ringil's archive: its two ways, side by side */
+.archive-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .search-memories input {
   flex: 1;
 }
@@ -6357,9 +6413,8 @@ select {
   border: 0;
   border-radius: 6px;
   background: none;
-  color: var(--nav-muted);
-}
-.icon-pill button:hover {
+  /* a switch: the one chosen has the ground; the other reads as well,
+     never greyed, the same pointed at (16/12, Antonio) */
   color: var(--nav-text);
 }
 .icon-pill button[aria-pressed="true"],
@@ -6987,12 +7042,13 @@ button.cap:disabled {
   border: 0;
   border-radius: 8px;
   background: transparent;
-  color: var(--muted);
+  /* as the icon pills: the other choices read well, the same pointed at
+     (16/12) */
+  color: var(--text);
   font-size: 14px;
 }
 .choice-group button:hover {
   background: transparent;
-  color: var(--text);
 }
 .choice-group button[aria-checked="true"] {
   background: var(--surface);

@@ -38,7 +38,10 @@ type forgetIn struct {
 // Option changes the tools.
 type Option func(*options)
 
-type options struct{ notes string }
+type options struct {
+	notes    string
+	importer bool
+}
 
 // WithNotes tells the model that the details of what it remembers go in
 // files under dir (a notes scope, "/memory/"): a memory stays one short
@@ -50,13 +53,23 @@ func WithNotes(dir string) Option { return func(o *options) { o.notes = dir } }
 const rememberDesc = "Keep a fact for future conversations. Store facts the user would expect you to know next time, on your own when you learn them; one fact per call. " +
 	"When a fact changes, update it (its id) instead of adding one that contradicts it."
 
+// WithImport tells the model that what another assistant remembers,
+// pasted by the user, goes to import_memory (ImportTool), not to
+// remember a fact at a time (16/12: a model saved a pasted export line by
+// line).
+func WithImport() Option { return func(o *options) { o.importer = true } }
+
 // rememberText is remember's description: with notes, how the details
-// are kept.
+// are kept; with the import, where a pasted memory goes.
 func rememberText(o options) string {
-	if o.notes == "" {
-		return rememberDesc
+	desc := rememberDesc
+	if o.importer {
+		desc += " When the user pastes what another assistant remembers about them, use " + ImportToolName + " instead."
 	}
-	return rememberDesc + " Keep each memory one short line. When a subject needs details (a client, a project, a person), write them in a Markdown file under " + o.notes +
+	if o.notes == "" {
+		return desc
+	}
+	return desc + " Keep each memory one short line. When a subject needs details (a client, a project, a person), write them in a Markdown file under " + o.notes +
 		" with the notes tool and keep one memory for the subject: it is what recall finds, so it names the subject and the words someone would ask about (people, places, topics) and points to the file, e.g. " +
 		"\"Ferretti Srl, client: Marco Bellini, Giulia Neri, maintenance contract, plants; details in " + o.notes + "ferretti-srl.md\". " +
 		"When you move facts into a file, update the subject's memory with them and forget the memories the file now holds. Read a file when its subject comes up."

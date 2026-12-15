@@ -9,6 +9,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -62,6 +63,60 @@ func TestAppMemory(t *testing.T) {
 		must(t, call, "DELETE", "/v1/memories/"+rec.ID, "", http.StatusNoContent)
 		if out := must(t, call, "GET", "/v1/memories", "", http.StatusOK); out != "[]\n" {
 			t.Fatalf("after forgetting: %s", out)
+		}
+	})
+}
+
+// The memory is turned off for every chat and back, at once: runs then
+// neither recall nor keep, while its memories are still listed and
+// forgotten from the settings; the CLI flag is not overridden.
+func TestAppMemoryOff(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		must(t, call, "POST", "/v1/memories", `{"content":"Antonio likes gold"}`, http.StatusCreated)
+		must(t, call, "PUT", "/v1/settings/memory/on", `{"on":false}`, http.StatusNoContent)
+		fileHas(t, filepath.Join(h.dir, "ringil", "ringil.yaml"), "no_memory: true")
+		waitFor(t, func() bool { return h.c.conf().NoMemory })
+		if out := must(t, call, "GET", "/v1/settings", "", http.StatusOK); !strings.Contains(out, `"memory_off":true`) {
+			t.Fatalf("off not said: %s", out)
+		}
+		if out := must(t, call, "GET", "/v1/memories?q=gold", "", http.StatusOK); !strings.Contains(out, "likes gold") {
+			t.Fatalf("off, its memories not listed: %s", out)
+		}
+		must(t, call, "PUT", "/v1/settings/memory/on", `{}`, http.StatusBadRequest)
+		must(t, call, "PUT", "/v1/settings/memory/on", `{"on":true}`, http.StatusNoContent)
+		waitFor(t, func() bool { return !h.c.conf().NoMemory })
+		if out := must(t, call, "GET", "/v1/settings", "", http.StatusOK); strings.Contains(out, "memory_off") {
+			t.Fatalf("on, still off: %s", out)
+		}
+		if b, err := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml")); err != nil || strings.Contains(string(b), "no_memory") {
+			t.Fatal("on, no_memory left in the file")
+		}
+	})
+}
+
+// What another assistant remembers is pasted: its facts are kept, what
+// is kept already is not again; an empty paste is refused.
+func TestAppMemoryImport(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", []fake.Step{fake.Reply("Lives in Turin\nHas a cat named Miso"), fake.Reply("- Lives in Turin")}, func(h *harness, _ *serve.Server, call appCall) {
+		var got importedOut
+		if err := json.Unmarshal([]byte(must(t, call, "POST", "/v1/memories/import", `{"text":"ChatGPT: the user lives in Turin, has a cat"}`, http.StatusOK)), &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Saved) != 2 || got.Known != 0 {
+			t.Fatalf("%+v", got)
+		}
+		if out := must(t, call, "POST", "/v1/memories/import", `{"text":"again"}`, http.StatusOK); out != `{"saved":[],"known":1}`+"\n" {
+			t.Fatalf("again: %s", out)
+		}
+		if out := must(t, call, "POST", "/v1/memories/import", `{"text":"  "}`, http.StatusBadRequest); !strings.Contains(out, "MEMORY_IMPORT_EMPTY") || !strings.Contains(out, "Paste what") {
+			t.Fatalf("empty: %s", out)
+		}
+		// past the text's limit, its own words, not the body's (audit 16/12)
+		if out := must(t, call, "POST", "/v1/memories/import", `{"text":"`+strings.Repeat("x", 70000)+`"}`, http.StatusBadRequest); !strings.Contains(out, "MEMORY_IMPORT_TOO_LONG") {
+			t.Fatalf("too long: %s", out)
+		}
+		if out := must(t, call, "GET", "/v1/memories?q=Miso", "", http.StatusOK); !strings.Contains(out, "cat named Miso") {
+			t.Fatalf("%s", out)
 		}
 	})
 }

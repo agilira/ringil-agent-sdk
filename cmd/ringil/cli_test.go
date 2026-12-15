@@ -622,7 +622,7 @@ func TestNoMemoryFlag(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	for _, spec := range h.script.Requests()[0].Tools {
-		if spec.Name == "remember" || spec.Name == "notes" && strings.Contains(spec.Description, "/memory") {
+		if spec.Name == "remember" || spec.Name == "import_memory" || spec.Name == "notes" && strings.Contains(spec.Description, "/memory") {
 			t.Fatal("memory tools or files offered with --no-memory")
 		}
 	}
@@ -953,4 +953,19 @@ func TestMemoryPromptOnlyWithItsTools(t *testing.T) {
 	if strings.Contains(req.System, "## Memory") {
 		t.Fatal("told to remember without remember")
 	}
+}
+
+// With the memory, a chat's agent can bring over what another assistant
+// remembers, pasted in the chat.
+func TestImportMemoryOffered(t *testing.T) {
+	h := newHarness(t, "", fake.Reply("ok"))
+	if code := h.run("run", "x"); code != exitOK {
+		t.Fatalf("exit %d", code)
+	}
+	for _, spec := range h.script.Requests()[0].Tools {
+		if spec.Name == "import_memory" {
+			return
+		}
+	}
+	t.Fatal("import_memory not offered")
 }

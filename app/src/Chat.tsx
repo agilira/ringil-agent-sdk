@@ -162,6 +162,7 @@ import {
 } from "./mentions";
 import { thumb } from "./Gallery";
 import { waitForServer } from "./restart";
+import { ImportMemory } from "./ImportMemory";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -224,6 +225,7 @@ const lastSaid: {
   models?: string[];
   providers?: Provider[];
   mode?: { fixed?: string };
+  memoryOff?: boolean;
 } = {};
 
 export function Chat({
@@ -900,12 +902,20 @@ export function Chat({
   );
   const liveSearches = useRef(0);
   const [autoModels, setAutoModels] = useState<string[]>(lastSaid.models ?? []);
+  // allMemoryOff: turned off for every chat (Your Ringil): no chat's own
+  // switch to show
+  const [allMemoryOff, setAllMemoryOff] = useState(!!lastSaid.memoryOff);
+  // importing: /import-memory's window is open
+  const [importing, setImporting] = useState(false);
   const [providerList, setProviderList] = useState<Provider[]>(
     lastSaid.providers ?? [],
   );
   useEffect(() => {
     api<Settings>("/v1/settings")
-      .then((s) => setAutoModels((lastSaid.models = s.models ?? [])))
+      .then((s) => {
+        setAutoModels((lastSaid.models = s.models ?? []));
+        setAllMemoryOff((lastSaid.memoryOff = !!s.memory_off));
+      })
       .catch(() => {}); // no list: no picker, the list's first answers
     api<{ providers: Provider[] }>("/v1/settings/providers")
       .then((p) => setProviderList((lastSaid.providers = p.providers ?? [])))
@@ -1132,6 +1142,19 @@ export function Chat({
         icon: <RefreshIcon size={16} />,
         run: restartServer,
       },
+      // what another assistant remembers, brought here (16/12): its window
+      ...(allMemoryOff
+        ? []
+        : [
+            {
+              kind: "command" as const,
+              title: "import-memory",
+              name: "import-memory",
+              detail: t("importMemory"),
+              icon: <MemoryIcon size={16} />,
+              run: () => setImporting(true),
+            },
+          ]),
       ...(onNew
         ? [
             {
@@ -1603,14 +1626,18 @@ export function Chat({
         ],
         ["fromGallery", <ImageIcon size={16} />, () => setChoosing(true)],
       ]}
-      toggles={[
-        {
-          key: "memory",
-          icon: <MemoryIcon size={16} />,
-          on: !memoryOff,
-          onChange: chooseMemory,
-        },
-      ]}
+      toggles={
+        allMemoryOff
+          ? []
+          : [
+              {
+                key: "memory",
+                icon: <MemoryIcon size={16} />,
+                on: !memoryOff,
+                onChange: chooseMemory,
+              },
+            ]
+      }
     />
   );
   // the Create beside the + (16/12): what the message asks to make, its
@@ -2069,6 +2096,7 @@ export function Chat({
               dropped(data).then(addFiles, (err) => setError(message(err)));
             }}
           >
+            {importing && <ImportMemory onClose={() => setImporting(false)} />}
             {choosing && (
               <GalleryChooser
                 room={20 - files.length}

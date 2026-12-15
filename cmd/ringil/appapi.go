@@ -67,6 +67,8 @@ type Settings struct {
 	// Restart names what was changed that only a start of serve takes
 	// (POST /v1/restart); empty, nothing.
 	Restart string `json:"restart,omitzero"`
+	// MemoryOff: no chat recalls or keeps (PUT /v1/settings/memory/on).
+	MemoryOff bool `json:"memory_off,omitzero"`
 }
 
 // MCPInfo is an MCP server of ringil.yaml.
@@ -81,7 +83,8 @@ func (c *cli) getSettings(octx *orpheus.Context) http.HandlerFunc {
 		f := c.conf()
 		mods := c.caps.get(c)
 		out := Settings{Models: nonNil(f.textModels(mods)),
-			SecretsStore: f.Secrets.Store, Profiles: names(f.Profiles), MCPServers: []MCPInfo{}, Skills: []skills.Info{}}
+			SecretsStore: f.Secrets.Store, Profiles: names(f.Profiles), MCPServers: []MCPInfo{}, Skills: []skills.Info{},
+			MemoryOff: c.flagBool(octx, "no-memory")}
 		for _, name := range sortedKeys(f.MCPServers) {
 			e := f.MCPServers[name]
 			out.MCPServers = append(out.MCPServers, MCPInfo{Name: name, Command: append([]string{e.Command}, e.Args...), URL: e.URL})

@@ -424,7 +424,7 @@ func (c *cli) workflowsWith(worker string) []string {
 	return out
 }
 
-var memoryTools = map[string]bool{"remember": true, "recall": true, "forget": true}
+var memoryTools = map[string]bool{"remember": true, "recall": true, "forget": true, memory.ImportToolName: true}
 
 func hasProfileTool(reg agent.Registry, name string, withMemory bool) bool {
 	if reg == nil {
@@ -560,7 +560,7 @@ func profileTools(reg agent.Registry) []ToolOut {
 			out = append(out, ToolOut{Name: s.Name, Description: firstLine(s.Description)})
 		}
 	}
-	for _, t := range memory.Tools(nil) { // their words, no memory reached
+	for _, t := range append(memory.Tools(nil), memory.ImportTool(nil, nil, nil)) { // their words, no memory reached
 		s := t.Spec()
 		out = append(out, ToolOut{Name: s.Name, Description: firstLine(s.Description), Memory: true})
 	}
