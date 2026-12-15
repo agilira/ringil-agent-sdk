@@ -183,6 +183,23 @@ func TestLabelsMode(t *testing.T) {
 	}
 }
 
+// A session's memory is off or none (16/12): off is a label.
+func TestLabelsMemory(t *testing.T) {
+	for _, m := range []string{"", MemoryOff} {
+		if (Labels{Memory: m}).Check() != nil {
+			t.Errorf("refused %q", m)
+		}
+	}
+	for _, m := range []string{"on", "Off", "chat"} {
+		if (Labels{Memory: m}).Check() == nil {
+			t.Errorf("accepted %q", m)
+		}
+	}
+	if (Labels{Memory: MemoryOff}).IsZero() {
+		t.Fatal("a memory off is a label")
+	}
+}
+
 // A session's model is provider:model in bounds, printable, or none.
 func TestLabelsModel(t *testing.T) {
 	for _, m := range []string{"", "anthropic:claude-opus-5-5", "ollama:qwen3:8b", "openrouter:anthropic/claude-x", "azure:my deploy", "a:" + strings.Repeat("é", 256)} {

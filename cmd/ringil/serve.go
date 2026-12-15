@@ -374,6 +374,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 		r.runConversation, r.project = serve.ConversationOf(run), serve.ProjectOf(run)
 		r.chosenModel, r.chosenThinking = serve.ModelOf(run), serve.ThinkingOf(run)
 		r.chosenMedia, r.chosenWork = serve.MediaOf(run), serve.WorkOf(run)
+		r.noMemory = serve.MemoryOf(run) == agent.MemoryOff
 		if err := r.checkRunProject(); err != nil {
 			return serve.Instance{}, err
 		}

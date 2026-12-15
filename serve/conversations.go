@@ -53,8 +53,11 @@ type ConversationInfo struct {
 	Thinking string `json:"thinking,omitzero"`
 	// Media are the models the person chose for its generations, by kind
 	// (Labels.Media): a kind left out the host's choice.
-	Media   map[string]string `json:"media,omitzero"`
-	Updated time.Time         `json:"updated"`
+	Media map[string]string `json:"media,omitzero"`
+	// Memory is "off" where the person turned its memory off
+	// (Labels.Memory): "" remembers as the host does.
+	Memory  string    `json:"memory,omitzero"`
+	Updated time.Time `json:"updated"`
 	// Created is when it was made, as far as the store knows.
 	Created time.Time `json:"created"`
 	Size    int64     `json:"size"`
@@ -94,7 +97,7 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Memory: i.Memory, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
@@ -102,6 +105,7 @@ func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
 		c.Mode = cmp.Or(c.Mode, j.mode)
 		c.Model = cmp.Or(c.Model, j.model)
 		c.Thinking = cmp.Or(c.Thinking, j.thinking)
+		c.Memory = cmp.Or(c.Memory, j.memory)
 		if c.Media == nil {
 			c.Media = j.media
 		}
@@ -116,7 +120,7 @@ func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	for _, j := range s.runs {
 		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
 			seen[strings.ToLower(j.conversation)] = true
-			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Updated: j.started, Created: j.started, Running: true})
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Memory: j.memory, Updated: j.started, Created: j.started, Running: true})
 		}
 	}
 	return out
@@ -394,10 +398,13 @@ type ConversationChange struct {
 	// a kind with "" goes back to the host's choice, a kind left out stays;
 	// a run going keeps its own.
 	Media map[string]string `json:"media,omitempty"`
+	// Memory turns its memory off ("off") or back as the host has it
+	// (""), Labels.Memory; a run going keeps its own.
+	Memory *string `json:"memory,omitempty"`
 }
 
 // ChangeConversation changes a conversation's title, pin, project, mode,
-// model, thinking or media.
+// model, thinking, media or memory.
 func (s *Server) ChangeConversation(ctx context.Context, id string, c ConversationChange) error {
 	return s.changeConversationIf(ctx, id, c, s.exists)
 }
@@ -435,7 +442,7 @@ func (s *Server) changeConversationIf(ctx context.Context, id string, c Conversa
 func (c ConversationChange) check() error {
 	switch {
 	case c.empty():
-		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking or media")
+		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking, media or memory")
 	case c.badChoice() != "":
 		return fail(ErrInput, c.badChoice())
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
@@ -444,8 +451,8 @@ func (c ConversationChange) check() error {
 	return nil
 }
 
-// badChoice says what is wrong with c's mode, model or thinking, "" for
-// nothing.
+// badChoice says what is wrong with c's mode, model, thinking, media or
+// memory, "" for nothing.
 func (c ConversationChange) badChoice() string {
 	switch {
 	case c.Mode != nil && !agent.LabelMode(*c.Mode):
@@ -454,6 +461,8 @@ func (c ConversationChange) badChoice() string {
 		return "bad model: provider:model or none"
 	case c.Thinking != nil && !agent.LabelThinking(*c.Thinking):
 		return "bad thinking: auto, low, medium, high, extra, max or none"
+	case c.Memory != nil && !agent.LabelMemory(*c.Memory):
+		return "bad memory: off or none"
 	}
 	return c.badWork()
 }
@@ -470,7 +479,7 @@ func (c ConversationChange) badWork() string {
 // empty: c changes nothing.
 func (c ConversationChange) empty() bool {
 	return c.Title == nil && c.Pinned == nil && c.Archived == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil &&
-		len(c.Media) == 0
+		len(c.Media) == 0 && c.Memory == nil
 }
 
 // withoutCleared is media without the kinds set back to the host's choice
@@ -523,6 +532,9 @@ func (c ConversationChange) apply(l *agent.Labels) {
 	}
 	if c.Thinking != nil {
 		l.Thinking = *c.Thinking
+	}
+	if c.Memory != nil {
+		l.Memory = *c.Memory
 	}
 	applyMedia(l, c.Media)
 }
@@ -628,6 +640,7 @@ func runLabels(l *agent.Labels, fresh bool, title string, j *job) {
 		// labels a conversation of the same id left are not its; its mode
 		// is the one asked with its first message, else the host's
 		l.Allowed, l.Mode, l.Model, l.Thinking = nil, j.mode, j.askedModel, j.askedThinking
+		l.Memory = j.askedMemory
 		l.Media = maps.Clone(j.askedMedia)
 	}
 }
@@ -685,6 +698,17 @@ func (s *Server) conversationProject(ctx context.Context, conversation string) (
 	}
 	l, err := ls.Labels(ctx, conversation)
 	return l.Project, err
+}
+
+// memoryOf is whether a run remembers: off asked, else its
+// conversation's (as the host does for a store without labels).
+func (s *Server) memoryOf(ctx context.Context, conversation, asked string) (string, error) {
+	ls, ok := s.cfg.Store.(agent.LabelStore)
+	if asked != "" || conversation == "" || !ok {
+		return asked, nil
+	}
+	l, err := ls.Labels(ctx, conversation)
+	return l.Memory, err
 }
 
 // thinkingOf is a run's thinking level: the one asked, else its

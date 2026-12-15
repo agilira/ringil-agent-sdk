@@ -405,6 +405,7 @@ type startIn struct {
 	Model        string            `json:"model,omitempty"`
 	Thinking     string            `json:"thinking,omitempty"`
 	Media        map[string]string `json:"media,omitempty"`
+	Memory       string            `json:"memory,omitempty"`
 	Work         string            `json:"work,omitempty"`
 	Attachments  []attachmentIn    `json:"attachments,omitempty"`
 	Files        []sentIn          `json:"files,omitempty"` // uploaded first
@@ -492,7 +493,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Work: in.Work, Input: msg})
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Input: msg})
 	if err != nil {
 		drop() // the images kept for a run that never started
 		failure(w, status(err), err)

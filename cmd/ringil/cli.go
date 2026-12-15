@@ -235,6 +235,9 @@ type cli struct {
 	inboxRoot, inbox string
 	// runConversation, in a run of serve, is the one it continues.
 	runConversation string
+	// noMemory: the person turned this run's chat's memory off
+	// (serve.MemoryOf): none recalled, none kept.
+	noMemory bool
 	// chosenModel, in a run of serve, is the model the person chose for
 	// its chat (serve.ModelOf, provider:model): it answers first, the
 	// others of the list stay as reserve. "" is Automatic.

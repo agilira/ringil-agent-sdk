@@ -562,6 +562,28 @@ func TestLabelsModelOutlivesTheStore(t *testing.T) {
 	}
 }
 
+// A chat's memory off is on disk, read again by a store opened on the
+// folder; one written by hand that is not off is not taken, nor costs the
+// rest.
+func TestLabelsMemoryOutlivesTheStore(t *testing.T) {
+	ts, dir := titled(t)
+	label(t, ts, func(l *agent.Labels) { l.Memory = agent.MemoryOff })
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := again.List(context.Background())
+	if len(list) != 1 || list[0].Memory != agent.MemoryOff {
+		t.Fatalf("the memory off did not outlive the store: %+v", list)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "a.labels"), []byte(`{"title":"x","memory":"sometimes"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if l, _ := again.(agent.LabelStore).Labels(context.Background(), "a"); l.Memory != "" || l.Title != "x" {
+		t.Fatalf("a bad memory written by hand was taken, or cost the rest: %+v", l)
+	}
+}
+
 // A conversation's mode is on disk: a store opened again on the folder
 // (a restart, an update of the program) reads it; one written by hand as
 // bypass is not taken.

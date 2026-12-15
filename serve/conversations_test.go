@@ -645,6 +645,44 @@ func TestConversationThinking(t *testing.T) {
 	}
 }
 
+// A chat's memory turned off is kept with it (16/12): asked with its first
+// message or later, its next runs have none (MemoryOf), the list says it,
+// "" gives it back; anything else is refused.
+func TestConversationMemory(t *testing.T) {
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen []string
+	p := Profile{Name: "default", New: func(ctx context.Context) (Instance, error) {
+		seen = append(seen, MemoryOf(ctx))
+		a, err := agent.New(agent.Config{Provider: fake.New(fake.Reply("ok"))})
+		return Instance{Agent: a}, err
+	}}
+	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
+	a.runBody(`{"profile":"default","conversation":"c1","memory":"off","input":"hi"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","input":"again"}`, http.StatusCreated)
+	if got := first(t, a.conversations(), "c1", false); got.Memory != agent.MemoryOff {
+		t.Fatalf("listed %+v", got)
+	}
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"memory":""}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	a.runBody(`{"profile":"default","conversation":"c1","input":"remember"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c2","input":"another"}`, http.StatusCreated)
+	if code, out := a.do("PATCH", "/v1/conversations/c2", `{"memory":"off"}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	a.runBody(`{"profile":"default","conversation":"c2","input":"forget"}`, http.StatusCreated)
+	if strings.Join(seen, ",") != "off,off,,,off" {
+		t.Fatalf("MemoryOf %q", seen)
+	}
+	a.runBody(`{"profile":"default","conversation":"c3","memory":"on","input":"x"}`, http.StatusBadRequest)
+	if code, _ := a.do("PATCH", "/v1/conversations/c1", `{"memory":"later"}`); code != http.StatusBadRequest {
+		t.Fatalf("a memory that is not one changed: %d", code)
+	}
+}
+
 // The models of a new conversation's generations are kept with it, as its
 // model: the next runs get them (MediaOf), an empty map too, PATCH sets
 // one kind ("" gives it back to the host) and leaves the others, the list

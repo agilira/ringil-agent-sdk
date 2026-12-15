@@ -70,8 +70,8 @@ type SessionInfo struct {
 	// Updated when it does not.
 	Created time.Time
 	Size    int64
-	// Title, Pinned, Archived, Profile, Project, Mode, Model, Thinking and
-	// Media are the session's Labels, set by the host (LabelStore): zero
+	// Title, Pinned, Archived, Profile, Project, Mode, Model, Thinking,
+	// Media and Memory are the session's Labels, set by the host (LabelStore): zero
 	// when none were.
 	Title string
 	// Titled: the title was written (Labels.Titled), not the first
@@ -85,6 +85,7 @@ type SessionInfo struct {
 	Model    string
 	Thinking string
 	Media    map[string]string
+	Memory   string
 }
 
 // Labels are what a host keeps of a session beside its history, for a
@@ -129,7 +130,17 @@ type Labels struct {
 	// out lets the host choose. The host never makes it with another in
 	// the chosen one's place: their prices differ.
 	Media map[string]string `json:"media,omitempty"`
+	// Memory is whether the session's runs remember (the person's
+	// choice): "" as the host does, MemoryOff with no memory at all, none
+	// recalled nor kept.
+	Memory string `json:"memory,omitempty"`
 }
+
+// MemoryOff is a session's Memory without memory.
+const MemoryOff = "off"
+
+// LabelMemory: m may be a session's Memory ("" the host's way).
+func LabelMemory(m string) bool { return m == "" || m == MemoryOff }
 
 // MediaKinds are the kinds of generation a session chooses a model for.
 var MediaKinds = []string{"image", "video", "audio"}
@@ -182,7 +193,7 @@ func (l Labels) IsZero() bool {
 
 // noChoices: the person chose nothing for the session's runs.
 func (l Labels) noChoices() bool {
-	return l.Mode == "" && l.Model == "" && l.Thinking == "" && len(l.Media) == 0
+	return l.Mode == "" && l.Model == "" && l.Thinking == "" && len(l.Media) == 0 && l.Memory == ""
 }
 
 // Check validates labels as a store keeps them.
@@ -204,6 +215,9 @@ func (l Labels) Check() error {
 	}
 	if !LabelMedia(l.Media) {
 		return inputError("a session's media are image, video or audio, each provider:model")
+	}
+	if !LabelMemory(l.Memory) {
+		return inputError("a session's memory is off or none")
 	}
 	return checkAllowed(l.Allowed)
 }

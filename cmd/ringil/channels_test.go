@@ -65,6 +65,9 @@ func TestMemoryDir(t *testing.T) {
 		"chat":          {&cli{role: &profile{Memory: "chat"}, runConversation: "telegram-5_3"}, filepath.Join(user, "chats", "telegram-5"), true},
 		"chat, none":    {&cli{role: &profile{Memory: "chat"}}, "", false},
 		"chat, invalid": {&cli{role: &profile{Memory: "chat"}, runConversation: "../x"}, "", false},
+		// the person turned it off for the chat: none, whatever the role
+		"chat off":       {&cli{noMemory: true, runConversation: "c-1"}, "", false},
+		"chat off, role": {&cli{noMemory: true, role: &profile{Memory: "chat"}, runConversation: "telegram-5_3"}, "", false},
 	} {
 		got, ok := c.cli.memoryDir(user)
 		if got != c.want || ok != c.ok {

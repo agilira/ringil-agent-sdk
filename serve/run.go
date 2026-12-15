@@ -116,6 +116,16 @@ func ModelOf(ctx context.Context) string {
 	return ""
 }
 
+// MemoryOf is "off" where the person turned a run's memory off
+// (Request.Memory, or its conversation's Labels.Memory), from the context
+// its profile's New gets; "" remembers as the host does.
+func MemoryOf(ctx context.Context) string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		return j.memory
+	}
+	return ""
+}
+
 // ThinkingOf is how much the person chose a run's text models think
 // (Request.Thinking, or its conversation's Labels.Thinking), from the
 // context its profile's New gets; "" lets the host choose.
@@ -175,6 +185,7 @@ type job struct {
 	model                     string            // the model chosen, provider:model; "" the host's
 	askedModel                string            // the model the request asked, kept by a new conversation
 	thinking, askedThinking   string            // the same for the thinking level
+	memory, askedMemory       string            // the same for the memory ("off" or "")
 	media, askedMedia         map[string]string // the same for the generations' models
 	work                      string            // what the run's message asks to make
 	title                     string            // first message's title while opening

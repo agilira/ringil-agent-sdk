@@ -428,6 +428,9 @@ type Request struct {
 	// MediaOf); nil the conversation's choice, else the host's. Kept as
 	// Model is.
 	Media map[string]string
+	// Memory is "off" for a run without memory (MemoryOf); "" the
+	// conversation's choice, else the host's. Kept as Model is.
+	Memory string
 	// Work is what the run's message asks to make (agent.WorkKinds,
 	// WorkOf); "" anything. It goes with the message, kept in the history
 	// (HistoryMessage.Work: the model finds it there, written, not
@@ -472,19 +475,10 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	}
 	j := newJob(rand.Text()[:20], p.Name, conversation, s)
 	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, firstTitle(input)
-	j.askedModel = r.Model
-	if j.thinking, err = s.thinkingOf(context.Background(), conversation, r.Thinking); err != nil {
+	j.askedModel, j.work = r.Model, work
+	if err := s.runChoices(j, conversation, r); err != nil {
 		return Snapshot{}, err
 	}
-	j.askedThinking = r.Thinking
-	asked := maps.Clone(r.Media) // the request's: the caller may change its map
-	if len(asked) == 0 {
-		asked = nil
-	}
-	if j.media, err = s.mediaOf(context.Background(), conversation, asked); err != nil {
-		return Snapshot{}, err
-	}
-	j.askedMedia, j.work = asked, work
 	// The run's context exists before Start returns: a Cancel right away
 	// reaches it.
 	ctx, cancel := context.WithCancel(context.WithValue(s.ctx, jobKey{}, j))
@@ -494,6 +488,28 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 	s.wg.Add(1)
 	go s.execute(ctx, cancel, j, p, input.Clone())
 	return j.snapshot(), nil
+}
+
+// runChoices gives j the thinking, memory and media of its run: asked in r,
+// else its conversation's, kept as asked for a new one.
+func (s *Server) runChoices(j *job, conversation string, r Request) error {
+	ctx := context.Background()
+	var err error
+	if j.thinking, err = s.thinkingOf(ctx, conversation, r.Thinking); err != nil {
+		return err
+	}
+	if j.memory, err = s.memoryOf(ctx, conversation, r.Memory); err != nil {
+		return err
+	}
+	asked := maps.Clone(r.Media) // the request's: the caller may change its map
+	if len(asked) == 0 {
+		asked = nil
+	}
+	if j.media, err = s.mediaOf(ctx, conversation, asked); err != nil {
+		return err
+	}
+	j.askedThinking, j.askedMemory, j.askedMedia = r.Thinking, r.Memory, asked
+	return nil
 }
 
 // checkRequest: r's input, its mode and its conversation can be taken.
@@ -506,16 +522,29 @@ func (s *Server) checkRequest(r Request) error {
 		return fail(ErrInput, "bad mode: default, accept-edits, plan or none")
 	case r.Mode != "" && r.Conversation == "":
 		return fail(ErrInput, "a mode is kept with a conversation: give one")
-	case !agent.LabelModel(r.Model):
-		return fail(ErrInput, "bad model: provider:model or none")
-	case !agent.LabelThinking(r.Thinking):
-		return fail(ErrInput, "bad thinking: auto, low, medium, high, extra, max or none")
-	case !agent.LabelMedia(r.Media):
-		return fail(ErrInput, "bad media: image, video or audio, each provider:model")
-	case !agent.LabelWork(r.Work):
-		return fail(ErrInput, "bad work: image, video, animation, music, illustration, document, dashboard or none")
+	}
+	if bad := badChoices(r); bad != "" {
+		return fail(ErrInput, bad)
 	}
 	return s.checkConversation(r.Conversation)
+}
+
+// badChoices says what is wrong with r's model, thinking, media, memory
+// or work, "" for nothing.
+func badChoices(r Request) string {
+	switch {
+	case !agent.LabelModel(r.Model):
+		return "bad model: provider:model or none"
+	case !agent.LabelThinking(r.Thinking):
+		return "bad thinking: auto, low, medium, high, extra, max or none"
+	case !agent.LabelMedia(r.Media):
+		return "bad media: image, video or audio, each provider:model"
+	case !agent.LabelMemory(r.Memory):
+		return "bad memory: off or none"
+	case !agent.LabelWork(r.Work):
+		return "bad work: image, video, animation, music, illustration, document, dashboard or none"
+	}
+	return ""
 }
 
 // checkConversation: a conversation named can be kept here.

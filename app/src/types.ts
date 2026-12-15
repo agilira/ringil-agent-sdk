@@ -36,6 +36,9 @@ export interface Conversation {
   // thinking is the level chosen for it ("auto" each model's own); none,
   // its agent's
   thinking?: string;
+  // memory: "off" where its memory was turned off (16/12); none, as the
+  // host remembers
+  memory?: string;
   // media are the models chosen for its generations, by kind; a kind left
   // out, the list's first
   media?: Partial<Record<"image" | "video" | "audio", string>>;

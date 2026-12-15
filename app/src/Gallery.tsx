@@ -53,7 +53,7 @@ const noItems: GalleryItem[] = [];
 // perPage is how many come with each step of the scroll.
 const perPage = 60;
 
-const content = (it: GalleryItem) => `/v1/gallery/${enc(it.id)}/content`;
+export const content = (it: GalleryItem) => `/v1/gallery/${enc(it.id)}/content`;
 
 // soundRatio is a sound's tile: square, as a record's cover (12/12).
 const soundRatio = 1;
@@ -737,7 +737,8 @@ const reducedMotion = () =>
 // thumbVersion is the server's gallery.ThumbVersion: changed with it.
 const thumbVersion = "1";
 // thumb is an item's small copy: a picture's, a video's kept frame.
-const thumb = (it: GalleryItem) => content(it) + "?thumb=" + thumbVersion;
+export const thumb = (it: GalleryItem) =>
+  content(it) + "?thumb=" + thumbVersion;
 
 // Masonry lays the items out, each in its shape, in the columns the width
 // holds: placed by the app, so the page's order is the list's (the
@@ -820,7 +821,7 @@ function Masonry({
 // grid (12/12). Under the pointer a video plays in its tile, silent, as
 // a preview (12/12, Antonio: the film's glass in the middle was ugly):
 // loaded only then, never for one in reduced motion.
-function Tile({
+export function Tile({
   it,
   hovered,
   onKept,

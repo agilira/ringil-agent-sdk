@@ -111,6 +111,9 @@ func (c *cli) mem0Memory(ctx *orpheus.Context, store memoryStore) (agent.Memory,
 // memoryDir is where the role remembers: the user's memory, or a chat's
 // own (the chat of the run's conversation); not ok for none.
 func (c *cli) memoryDir(user string) (string, bool) {
+	if c.noMemory {
+		return "", false // the person turned it off for this chat (16/12)
+	}
 	if c.role == nil || c.role.Memory == "" {
 		return user, true
 	}

@@ -1078,6 +1078,7 @@ export function App() {
                   }
                   modelOf={open ? (open.model ?? "") : undefined}
                   thinkingOf={open ? (open.thinking ?? "") : undefined}
+                  memoryOf={open ? (open.memory ?? "") : undefined}
                   title={
                     pending(current)
                       ? shortTitle(current?.title ?? "")

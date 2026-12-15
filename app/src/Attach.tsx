@@ -464,12 +464,21 @@ export function fromPicker(list: File[]): Pending[] {
 // offers what the message may ask to make (for that message only).
 export function PlusMenu({
   adds,
+  toggles = [],
   onCreate,
   label = "plusMenu",
   disabled = false,
 }: {
   // adds: what the menu adds, each its words, icon and action
   adds: [Key, ReactNode, () => void][];
+  // toggles: an on/off of the message's chat, each its words, icon and
+  // switch; the menu stays open on it (its memory, 16/12)
+  toggles?: {
+    key: Key;
+    icon: ReactNode;
+    on: boolean;
+    onChange: (on: boolean) => void;
+  }[];
   // onCreate: the menu offers what the message may ask to make
   onCreate?: (kind: string) => void;
   label?: Key;
@@ -523,8 +532,9 @@ export function PlusMenu({
       onKeyDown={(e) => {
         if (!open) return;
         const all = Array.from(
-          box.current?.querySelectorAll<HTMLButtonElement>("[role=menuitem]") ??
-            [],
+          box.current?.querySelectorAll<HTMLButtonElement>(
+            "[role=menuitem], [role=menuitemcheckbox]",
+          ) ?? [],
         );
         const at = all.indexOf(document.activeElement as HTMLButtonElement);
         const to = {
@@ -565,6 +575,24 @@ export function PlusMenu({
           aria-label={t(label)}
         >
           {adds.map(([key, icon, act]) => item(key, t(key), icon, act))}
+          {toggles.length > 0 && <hr className="app-menu-line" />}
+          {toggles.map((x) => (
+            <button
+              key={x.key}
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={x.on}
+              onClick={() => x.onChange(!x.on)}
+            >
+              <span className="attach-item">
+                {x.icon}
+                {t(x.key)}
+              </span>
+              <span className="switch menu-switch" aria-hidden="true">
+                <span className="switch-knob" />
+              </span>
+            </button>
+          ))}
           {onCreate && (
             <>
               <hr className="app-menu-line" />

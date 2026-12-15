@@ -42,8 +42,10 @@ import type {
 } from "./types";
 import { PlacePicker, placeIcon } from "./PlacePicker";
 import { useI18n } from "./i18n";
+import { GalleryChooser } from "./GalleryChooser";
 import {
-  LinkIcon,
+  MemoryIcon,
+  ImageIcon,
   FileIcon,
   FolderIcon,
   XIcon,
@@ -114,7 +116,6 @@ import {
   fromPicker,
   useNativeDrop,
   inline,
-  link,
   pendingCategory,
   pendingName,
   upload,
@@ -196,6 +197,7 @@ export function Chat({
   modeOf,
   modelOf,
   thinkingOf,
+  memoryOf,
   media,
   side,
   onSide,
@@ -251,6 +253,8 @@ export function Chat({
   modelOf?: string;
   // thinkingOf is the thinking level chosen for it ("" its agent's)
   thinkingOf?: string;
+  // memoryOf is "off" where its memory was turned off ("" on)
+  memoryOf?: string;
   // title is the conversation's, from App's list.
   title?: string;
 }) {
@@ -320,8 +324,6 @@ export function Chat({
     sendSeeded.current = false;
     void send();
   }, [files, draft]);
-  // a link being typed (the + menu's Link), "" none open
-  const [linkDraft, setLinkDraft] = useState<string | null>(null);
   // arts are the conversation's artifacts; shown is the one last opened
   // beside the chat, the panel open or not (its button at the top bar's
   // right opens it again on it: 13/12, Antonio).
@@ -869,6 +871,32 @@ export function Chat({
     if (conversation && thinkingOf !== undefined && !initialRun)
       setThinking(thinkingOf);
   }, [conversation, thinkingOf]);
+  // choosing: the gallery's chooser is open (the +'s From the gallery)
+  const [choosing, setChoosing] = useState(false);
+  // Its memory, on unless turned off for it (16/12, the +): a new chat's
+  // goes with its first message, one going on's is changed at once.
+  const [memoryOff, setMemoryOff] = useState(
+    () => !!conversation && memoryOf === "off",
+  );
+  useEffect(() => {
+    if (conversation && memoryOf !== undefined)
+      setMemoryOff(memoryOf === "off");
+  }, [conversation, memoryOf]);
+  // memorySaving: the switch's changes, sent one after the other: the
+  // last clicked is the one kept (audit 16/12: a slow first answer won)
+  const memorySaving = useRef(Promise.resolve());
+  function chooseMemory(on: boolean) {
+    setMemoryOff(!on);
+    if (!conversation) return;
+    const at = `/v1/conversations/${enc(conversation)}`;
+    memorySaving.current = memorySaving.current
+      .then(() => api(at, "PATCH", { memory: on ? "" : "off" }))
+      .then(onRefresh)
+      .catch((e) => {
+        setMemoryOff(on);
+        setError(message(e));
+      });
+  }
   // the agent's own level; a new chat starts from the level last chosen
   // for its agent (keptThinking), as from its model
   const agentThinking =
@@ -1026,6 +1054,8 @@ export function Chat({
         // the approvals are a new conversation's: one going on keeps its
         // own (changed with PATCH), so a stale page cannot put one back
         ...(!conversation ? { mode } : {}),
+        // its memory off, kept with it as its mode
+        ...(!conversation && memoryOff ? { memory: "off" } : {}),
         // the model chosen, at each run: a new conversation keeps it, and
         // one whose first run failed before keeping it still answers with
         // it (a conversation going on changes it with PATCH)
@@ -1098,7 +1128,6 @@ export function Chat({
       setWork(""); // the Create was that message's
       setFiles([]);
       kept.current = newKept();
-      setLinkDraft(null);
       setCites([]);
       setText("");
       setActivity([]);
@@ -1313,20 +1342,30 @@ export function Chat({
   const plusButton = (
     <PlusMenu
       adds={[
+        // (16/12, Antonio: no link, one pasted in the message is read
+        // as well)
         [
-          "attachFiles",
+          "uploadFiles",
           <FileIcon size={16} />,
           () => fileInput.current?.click(),
         ],
         [
-          "attachFolder",
+          "uploadFolder",
           <FolderIcon size={16} />,
           () =>
             canPick && nativeUpload
               ? void pickFolder()
               : folderInput.current?.click(),
         ],
-        ["attachLink", <LinkIcon size={16} />, () => setLinkDraft("")],
+        ["fromGallery", <ImageIcon size={16} />, () => setChoosing(true)],
+      ]}
+      toggles={[
+        {
+          key: "memory",
+          icon: <MemoryIcon size={16} />,
+          on: !memoryOff,
+          onChange: chooseMemory,
+        },
       ]}
       onCreate={(kind) => {
         setWork(kind);
@@ -1744,6 +1783,22 @@ export function Chat({
               dropped(data).then(addFiles, (err) => setError(message(err)));
             }}
           >
+            {choosing && (
+              <GalleryChooser
+                room={20 - files.length}
+                onChosen={(chosen) => {
+                  setChoosing(false);
+                  addFiles(chosen.map((file) => ({ kind: "file", file })));
+                  // after the dialog gives the focus back: its + menu is
+                  // gone, the message is next
+                  requestAnimationFrame(() => input.current?.focus());
+                }}
+                onClose={() => {
+                  setChoosing(false);
+                  requestAnimationFrame(() => input.current?.focus());
+                }}
+              />
+            )}
             <input
               ref={fileInput}
               type="file"
@@ -1781,57 +1836,6 @@ export function Chat({
                   {name}: {t("imagesNotRead")}
                 </p>
               )}
-            {linkDraft !== null && (
-              <div className="link-field">
-                <LinkIcon size={16} />
-                <input
-                  autoFocus
-                  type="url"
-                  value={linkDraft}
-                  placeholder="https://"
-                  aria-label={t("attachLink")}
-                  aria-invalid={!!linkDraft.trim() && !link(linkDraft)}
-                  onChange={(e) => setLinkDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Escape") {
-                      e.stopPropagation();
-                      setLinkDraft(null);
-                      input.current?.focus();
-                    } else if (e.key === "Enter") {
-                      e.preventDefault();
-                      const url = link(linkDraft);
-                      if (!url) return;
-                      addFiles([{ kind: "link", url }]);
-                      setLinkDraft(null);
-                      input.current?.focus();
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="quiet"
-                  disabled={!link(linkDraft)}
-                  onClick={() => {
-                    addFiles([{ kind: "link", url: link(linkDraft) }]);
-                    setLinkDraft(null);
-                    input.current?.focus();
-                  }}
-                >
-                  {t("addLink")}
-                </button>
-                <button
-                  type="button"
-                  className="quiet"
-                  aria-label={t("cancel")}
-                  onClick={() => {
-                    setLinkDraft(null);
-                    input.current?.focus();
-                  }}
-                >
-                  <XIcon size={14} />
-                </button>
-              </div>
-            )}
             {(files.length > 0 || cites.length > 0 || !!work) && (
               <div className="attachments">
                 {createOf(work) && (
