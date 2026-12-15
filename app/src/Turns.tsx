@@ -56,6 +56,11 @@ export type Turn = {
   cost?: number;
   // at: when its answer was recorded
   at?: string;
+  // compaction: a /compact's turn, the summary it wrote ("" while it is
+  // written): a line, no bubble, no answer (15/12); focus, what it was
+  // asked to keep
+  compaction?: string;
+  focus?: string;
 };
 
 // By is who answered a turn.
@@ -71,6 +76,21 @@ export function turns(messages: Message[]): Turn[] {
     messages.filter((m) => m.result).map((m) => [m.result!.call_id, m.result!]),
   );
   for (const m of messages) {
+    if (m.compaction === "asked") {
+      turn = {
+        steps: [],
+        calls: [],
+        compaction: "",
+        focus: (m.text ?? "").replace(/^\/compact\s*/, "") || undefined,
+      };
+      out.push(turn);
+      continue;
+    }
+    if (m.compaction === "summary") {
+      if (turn) turn.compaction = m.text ?? "";
+      else out.push({ steps: [], calls: [], compaction: m.text ?? "" });
+      continue;
+    }
     if (m.role === "user") {
       turn = { user: m, steps: [], calls: [] };
       if (m.recalled?.length)

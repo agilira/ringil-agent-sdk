@@ -438,6 +438,10 @@ type Request struct {
 	// guessed), never with the conversation.
 	Work  string
 	Input agent.Message
+	// Compact, set, makes the run a compaction of the conversation
+	// (agent.Compacter), keeping in particular what it says; Input is
+	// then not sent.
+	Compact *string
 }
 
 // StartFrom is StartMessage with all a run can be told: labelled with
@@ -475,8 +479,12 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	j := newJob(rand.Text()[:20], p.Name, conversation, s)
-	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, firstTitle(input)
-	j.askedModel, j.work = r.Model, work
+	title := firstTitle(input)
+	if r.Compact != nil {
+		title = ""
+	}
+	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, title
+	j.askedModel, j.work, j.compact = r.Model, work, r.Compact
 	if err := s.runChoices(j, conversation, r); err != nil {
 		return Snapshot{}, err
 	}
@@ -515,7 +523,14 @@ func (s *Server) runChoices(j *job, conversation string, r Request) error {
 
 // checkRequest: r's input, its mode and its conversation can be taken.
 func (s *Server) checkRequest(r Request) error {
-	if err := checkInput(r.Input); err != nil {
+	if r.Compact != nil {
+		switch {
+		case r.Conversation == "":
+			return fail(ErrInput, "compact sums up a conversation: give one")
+		case len(*r.Compact) > maxCompactFocus:
+			return fail(ErrInput, "what compact keeps is at most 2000 bytes")
+		}
+	} else if err := checkInput(r.Input); err != nil {
 		return err
 	}
 	switch {
@@ -704,6 +719,10 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		return err
 	}
 	defer closeConv()
+	if j.compact != nil {
+		j.setHistory(conv.Messages(), agent.CompactNotice(*j.compact))
+		return compactTurn(ctx, j, inst.Agent, conv, *j.compact)
+	}
 	from, untitled := s.untitled(ctx, j.conversation, conv.Messages(), input)
 	if err := s.labelRun(ctx, j.conversation, j, conv, input); err != nil {
 		return err
@@ -713,6 +732,22 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 	}
 	j.setHistory(conv.Messages(), input)
 	return turns(ctx, j, inst, conv, input)
+}
+
+// compactTurn sums up conv (a run asked to compact it): its cost the
+// run's, as a summary's.
+func compactTurn(ctx context.Context, j *job, a agent.Agent, conv agent.Conversation, focus string) error {
+	c, ok := a.(agent.Compacter)
+	if !ok {
+		return fail(ErrConfig, "this profile's agent cannot compact a conversation")
+	}
+	out, err := c.Compact(ctx, conv, focus)
+	if err != nil {
+		return err
+	}
+	j.add(agent.Event{Kind: agent.EventCompacted, Text: strconv.Itoa(out.Messages) + " earlier messages summarized", Usage: out.Usage, Model: out.Model, Provider: out.Provider})
+	j.add(agent.Event{Kind: agent.EventDone, Result: &agent.Result{Usage: out.Usage}})
+	return nil
 }
 
 // turns runs the agent on input, then on each report of its workers.

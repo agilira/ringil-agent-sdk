@@ -54,24 +54,25 @@ const minSummaryRoom = 1024
 // cost's account (10/12: a service model's summary was booked to nobody).
 type summaryBy struct{ model, provider, hash string }
 
-// summary returns a delimited summary of msgs, extending the longest
-// summary already made for a prefix of msgs instead of starting over.
-func (c *compactor) summary(ctx context.Context, msgs []Message, budget int) (string, Usage, summaryBy, error) {
+// summary returns a delimited summary of v's first cut messages,
+// extending the longest summary already made for a prefix of them, else
+// the person's /compact in v (its pin), instead of starting over. The
+// numbers it gives are the conversation's (v's offset counted).
+func (c *compactor) summary(ctx context.Context, v *sized, cut, budget int) (string, Usage, summaryBy, error) {
+	msgs := v.msgs[:cut]
 	hashes := prefixHashes(msgs)
 	prev := c.lookup(hashes)
 	if prev.n == len(msgs) {
 		return prev.text, Usage{}, summaryBy{}, nil
 	}
-	writer := c.provider
-	if c.cfg.Summarizer != nil { // not cmp.Or: == on a provider whose type is not comparable panics
-		writer = c.cfg.Summarizer
-		// its own window, when it says one: the chat's may be larger
-		// (audit 10/12: 270k tokens to a 128k model, refused at every call)
-		if w := writer.Info().ContextWindow; w > 0 {
-			budget = min(budget, int(float64(w)*defaultThreshold))
-		}
+	read := msgs[prev.n:]
+	if prev.n == 0 && v.pin.body != "" {
+		// audit 15/12: read inside the first message, the summary was cut
+		// with it, and the message after it lost
+		prev.body, read = v.pin.body, v.withoutPin(msgs)
 	}
-	req := c.summaryRequest(prev, msgs[prev.n:], budget)
+	writer := c.writer(&budget)
+	req := c.summaryRequest(prev, read, budget)
 	if req == nil {
 		return "", Usage{}, summaryBy{}, errors.New(ErrCompaction, "no room in the window for the conversation to summarize")
 	}
@@ -85,7 +86,7 @@ func (c *compactor) summary(ctx context.Context, msgs []Message, budget int) (st
 	if body == "" {
 		return "", resp.Usage, by, errors.New(ErrCompaction, "the model returned an empty summary")
 	}
-	text := wrapSummary(body, len(msgs), hashes[len(msgs)], c.hint(" ", " shows the originals when the summary is not enough."))
+	text := wrapSummary(body, v.offset+len(msgs), hashes[len(msgs)], c.hint(" ", " shows the originals when the summary is not enough."))
 	c.store(cachedSummary{n: len(msgs), hash: hashes[len(msgs)], text: text, body: body})
 	return text, resp.Usage, by, nil
 }
@@ -142,6 +143,20 @@ func prefixHashes(msgs []Message) []string {
 	return out
 }
 
+// writer is the provider that writes summaries, with budget bounded to
+// its own window.
+func (c *compactor) writer(budget *int) Provider {
+	if c.cfg.Summarizer == nil { // not cmp.Or: == on a provider whose type is not comparable panics
+		return c.provider
+	}
+	// its own window, when it says one: the chat's may be larger (audit
+	// 10/12: 270k tokens to a 128k model, refused at every call)
+	if w := c.cfg.Summarizer.Info().ContextWindow; w > 0 {
+		*budget = min(*budget, int(float64(w)*defaultThreshold))
+	}
+	return c.cfg.Summarizer
+}
+
 // summaryRequest asks for prev extended with msgs. The conversation goes in
 // as a plain transcript inside one user message: no tool calls the
 // provider would need definitions for, and no way for its text to pose as
@@ -149,7 +164,7 @@ func prefixHashes(msgs []Message) []string {
 // the budget.
 func (c *compactor) summaryRequest(prev cachedSummary, msgs []Message, budget int) *Request {
 	var head strings.Builder
-	if prev.n > 0 {
+	if prev.body != "" {
 		head.WriteString("Summary so far:\n")
 		head.WriteString(prev.body)
 		head.WriteString("\n\n")

@@ -4,6 +4,7 @@ import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
 import {
   NoticeLine,
+  CompactLine,
   noTasks,
   shownTasks,
   stopFailed,
@@ -61,6 +62,7 @@ import {
   PlayIcon,
   SquarePenIcon,
   RefreshIcon,
+  ShrinkIcon,
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
 import {
@@ -732,7 +734,7 @@ export function Chat({
         // stopped by the person: they know, nothing to tell
         // a worker's failure is the agent's to tell, in its words
         if (e.kind === "failed" && e.error?.code !== "CANCELLED" && !e.parent)
-          setError(e.error?.message ?? t("error"));
+          setError(runError(e.error));
         if (e.kind === "artifact" && e.artifact && snapshot.conversation) {
           const id = e.artifact.id;
           // a media shows itself in the turn (an image, a video, a
@@ -764,7 +766,8 @@ export function Chat({
             .then(async (r) => {
               if (controller.signal.aborted) return;
               setRun(r);
-              if (r.error && r.state !== "cancelled") setError(r.error.message);
+              if (r.error && r.state !== "cancelled")
+                setError(runError(r.error));
               if (snapshot.conversation) {
                 const loaded = await load(snapshot.conversation).catch(
                   (err) => {
@@ -1105,6 +1108,22 @@ export function Chat({
               run: () => chooseMode(otherMode(mode)),
             },
           ]),
+      // a conversation going on, no run: summed up (the pill, then what to
+      // keep in particular, 15/12)
+      ...(conversation &&
+      !active &&
+      messages.length &&
+      messages.at(-1)?.compaction !== "summary"
+        ? [
+            {
+              kind: "command" as const,
+              title: "compact",
+              name: "compact",
+              detail: t("compactDetail"),
+              icon: <ShrinkIcon size={16} />,
+            },
+          ]
+        : []),
       {
         kind: "command" as const,
         title: "restart",
@@ -1205,6 +1224,13 @@ export function Chat({
     setSending(true);
     setError("");
     try {
+      const compact = mentions.find(
+        (m) => m.kind === "command" && m.name === "compact",
+      );
+      if (compact && conversation) {
+        await sendCompact(value.replace(compact.text, "").trim());
+        return;
+      }
       // what the message names with @: said with it; a gallery's items
       // go as files, with those added (15/12)
       const named = sentMentions(mentions).map(({ text, kind, name }) => ({
@@ -1337,6 +1363,35 @@ export function Chat({
     } finally {
       setSending(false);
     }
+  }
+  // runError is a run's failure as the person reads it: in their
+  // language when the app knows it (audit 15/12)
+  function runError(err?: { code?: string; message?: string }) {
+    if (err?.code === "NOTHING_TO_COMPACT") return t("nothingToCompact");
+    return err?.message ?? t("error");
+  }
+  // sendCompact sums up the conversation (/compact, 15/12), keeping in
+  // particular focus: a run of its own, followed as one; its line shows
+  // while the summary is written
+  async function sendCompact(focus: string) {
+    const r = await api<Run>("/v1/runs", "POST", {
+      profile,
+      conversation,
+      compact: focus,
+    });
+    setMessages((m) => [
+      ...m,
+      {
+        role: "user",
+        notice: true,
+        compaction: "asked",
+        text: "/compact" + (focus ? " " + focus : ""),
+      },
+    ]);
+    input.current?.setText("");
+    setText("");
+    setActivity([]);
+    attach(r);
   }
   // again sends the last message once more, as the server keeps it (its
   // attachments too): after a stop, or a run that failed
@@ -1731,6 +1786,12 @@ export function Chat({
                         : `t${i}`;
                 return (
                   <section key={key} className="turn">
+                    {turn.compaction !== undefined && (
+                      <CompactLine
+                        summary={turn.compaction}
+                        focus={turn.focus}
+                      />
+                    )}
                     {turn.user?.notice && (
                       <NoticeLine text={turn.user.text ?? ""} />
                     )}
@@ -1778,32 +1839,35 @@ export function Chat({
                         }
                       />
                     )}
-                    {live && !waiting && !turn.steps.length && !turn.answer && (
-                      <Thinking wait={wait} />
-                    )}
-                    {segments(turn.steps).map((sg, j, all) => {
-                      const end = j === all.length - 1;
-                      return sg.kind === "note" ? (
-                        <div key={`n${j}`} className="answer answer-note">
-                          <Markdown text={sg.text} sources={sources} />
-                        </div>
-                      ) : (
-                        <StepsLine
-                          key={`s${sg.steps[0].kind === "call" ? sg.steps[0].call.id : j}`}
-                          steps={sg.steps}
-                          listID={listWrite(turn.steps)?.call.id}
-                          running={
-                            end &&
-                            last &&
-                            active &&
-                            !text &&
-                            (!waiting || stepGoing)
-                          }
-                          paused={end && waiting}
-                          wait={end ? wait : undefined}
-                        />
-                      );
-                    })}
+                    {live &&
+                      turn.compaction === undefined &&
+                      !waiting &&
+                      !turn.steps.length &&
+                      !turn.answer && <Thinking wait={wait} />}
+                    {turn.compaction === undefined &&
+                      segments(turn.steps).map((sg, j, all) => {
+                        const end = j === all.length - 1;
+                        return sg.kind === "note" ? (
+                          <div key={`n${j}`} className="answer answer-note">
+                            <Markdown text={sg.text} sources={sources} />
+                          </div>
+                        ) : (
+                          <StepsLine
+                            key={`s${sg.steps[0].kind === "call" ? sg.steps[0].call.id : j}`}
+                            steps={sg.steps}
+                            listID={listWrite(turn.steps)?.call.id}
+                            running={
+                              end &&
+                              last &&
+                              active &&
+                              !text &&
+                              (!waiting || stepGoing)
+                            }
+                            paused={end && waiting}
+                            wait={end ? wait : undefined}
+                          />
+                        );
+                      })}
                     {live &&
                       !waiting &&
                       !text &&
@@ -2119,7 +2183,9 @@ export function Chat({
                 <Composer
                   ref={input}
                   label={t("input")}
-                  placeholder={t(home ? "input" : "reply")}
+                  // the home's teaches what the box does (16/12, Antonio); its
+                  // name stays "write to your agent"
+                  placeholder={t(home ? "inputHint" : "reply")}
                   onChange={(text, named) => {
                     setDraft(text);
                     setMentions(named);

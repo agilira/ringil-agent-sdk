@@ -188,6 +188,7 @@ type job struct {
 	memory, askedMemory       string            // the same for the memory ("off" or "")
 	media, askedMedia         map[string]string // the same for the generations' models
 	work                      string            // what the run's message asks to make
+	compact                   *string           // a compaction's focus; nil, a run of its input
 	title                     string            // first message's title while opening
 	srv                       *Server
 

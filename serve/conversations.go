@@ -200,6 +200,9 @@ type HistoryMessage struct {
 	Recalled []wireMemory `json:"recalled,omitzero"`
 	// Summarized: the older turns were summarized before this answer.
 	Summarized bool `json:"summarized,omitzero"`
+	// Compaction marks a compaction asked for (/compact): "asked", the
+	// notice that asked it; "summary", the summary written.
+	Compaction string `json:"compaction,omitzero"`
 }
 
 // HistoryResult is a tool's result in the history.
@@ -358,9 +361,21 @@ func page(total, from, limit int) (int, int) {
 	return from, min(from+limit, total)
 }
 
+// compactionOf is m's part in a compaction: "asked", "summary" or "".
+func compactionOf(m agent.Message) string {
+	switch {
+	case agent.CompactAsked(m):
+		return "asked"
+	case agent.CompactionOf(m) != "":
+		return "summary"
+	}
+	return ""
+}
+
 func historyMessage(i int, m agent.Message) HistoryMessage {
 	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), Mentions: mentionsOf(m.Parts), At: m.At,
 		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m)), Summarized: m.Summarized}
+	h.Compaction = compactionOf(m)
 	for _, c := range m.Calls {
 		h.Calls = append(h.Calls, wireCall{ID: c.ID, Name: c.Name, Input: c.Input})
 	}

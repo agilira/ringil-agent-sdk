@@ -415,6 +415,9 @@ type startIn struct {
 	// Again is the index of the conversation's last message, to send it
 	// once more (LastInput) in place of an input of its own.
 	Again *int `json:"again,omitempty"`
+	// Compact asks the run to sum up the conversation (/compact, 15/12),
+	// keeping in particular what it says, in place of an input.
+	Compact *string `json:"compact,omitempty"`
 }
 
 // attachmentIn is an image or a PDF sent with the input; its type is its
@@ -495,7 +498,8 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Input: msg})
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Input: msg,
+		Compact: in.Compact})
 	if err != nil {
 		drop() // the images kept for a run that never started
 		failure(w, status(err), err)
@@ -509,6 +513,9 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 // message when it asks for that again; drop removes what keeping the
 // input wrote, for a run that does not start.
 func (s *Server) runInput(ctx context.Context, in startIn) (msg agent.Message, drop func(), err error) {
+	if in.Compact != nil {
+		return compactInput(in)
+	}
 	if in.Again == nil {
 		return s.input(in)
 	}
@@ -521,6 +528,23 @@ func (s *Server) runInput(ctx context.Context, in startIn) (msg agent.Message, d
 	msg, err = s.LastInput(ctx, in.Conversation, *in.Again)
 	return msg, func() {}, err
 }
+
+// compactInput is a compaction's stand-in for an input: it has none of
+// its own, and a conversation to sum up.
+func compactInput(in startIn) (agent.Message, func(), error) {
+	switch {
+	case in.Conversation == "":
+		return agent.Message{}, nil, fail(ErrInput, "compact sums up a conversation: give one")
+	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links)+len(in.Mentions) > 0 || in.Work != "" || in.Again != nil:
+		return agent.Message{}, nil, fail(ErrInput, "compact takes no input of its own")
+	case len(*in.Compact) > maxCompactFocus:
+		return agent.Message{}, nil, fail(ErrInput, "what compact keeps is at most 2000 bytes")
+	}
+	return agent.Message{}, func() {}, nil
+}
+
+// maxCompactFocus bounds what a compaction is asked to keep.
+const maxCompactFocus = 2000
 
 // input is a run's input as a user message: its text and attachments,
 // then what was sent (files, folders, links).

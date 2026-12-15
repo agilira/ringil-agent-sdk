@@ -231,12 +231,13 @@ type compacted struct {
 
 // view returns the messages to send within budget tokens.
 func (c *compactor) view(ctx context.Context, req *Request, budget int) compacted {
-	if budget == unlimited {
+	if at, _ := lastCompaction(req.Messages); budget == unlimited && at < 0 {
 		return compacted{msgs: req.Messages}
 	}
 	v := newSized(req, c)
-	if v.fits(budget) {
-		return compacted{msgs: req.Messages}
+	v.pinCompaction() // the person's /compact, whatever the room
+	if budget == unlimited || v.fits(budget) {
+		return compacted{msgs: v.msgs}
 	}
 	stubbed := v.stub(batched(v.msgs, c.cfg.keep()))
 	if !v.fits(budget) {
@@ -365,9 +366,9 @@ func (c *compactor) shorten(ctx context.Context, v *sized, budget int) compacted
 	if cut == 0 {
 		return compacted{}
 	}
-	note, usage, how, by := c.countNote(cut), Usage{}, "left out", summaryBy{}
+	note, usage, how, by := joinPinned(v.pin.text, c.countNote(v.offset+cut)), Usage{}, "left out", summaryBy{}
 	if !c.cfg.NoSummary {
-		summary, used, writer, err := c.summary(ctx, v.msgs[:cut], budget)
+		summary, used, writer, err := c.summary(ctx, v, cut, budget)
 		usage, by = used, writer
 		if err == nil {
 			note, how = summary, "summarized"
@@ -414,6 +415,15 @@ func (c *compactor) reserve(budget int) int {
 	return int(float64(c.cfg.summaryMax(budget)+100) * bytesPerToken)
 }
 
+// joinPinned is note after the pinned summary it leaves out with the
+// rest: the person's /compact never lost for a plain note.
+func joinPinned(pinned, note string) string {
+	if pinned == "" {
+		return note
+	}
+	return pinned + "\n\n" + note
+}
+
 func (c *compactor) countNote(n int) string {
 	return "[" + plural(n, "earlier message") + " of this conversation omitted to fit the context (messages 1-" + strconv.Itoa(n) + c.hint("; ", " shows them") + ").]"
 }
@@ -436,6 +446,28 @@ type sized struct {
 	total   int
 	offset  int          // messages dropped from the front: msgs[i] is message offset+i+1
 	stubbed map[int]bool // positions already stubbed in this view
+	pin     pin          // the person's /compact in force, if any
+}
+
+// pin is a /compact's summary in a view: its words, as wrapped there,
+// and the parts it put before the first message kept (lead), which a
+// later summary does not read as that message's.
+type pin struct {
+	body, text string
+	lead       int
+}
+
+// withoutPin is msgs as a summary reads them: the first without the
+// parts the pin put there.
+func (v *sized) withoutPin(msgs []Message) []Message {
+	if v.pin.lead == 0 || len(msgs) == 0 {
+		return msgs
+	}
+	out := append([]Message(nil), msgs...)
+	first := out[0].Clone()
+	first.Parts = first.Parts[min(v.pin.lead, len(first.Parts)):]
+	out[0] = first
+	return out
 }
 
 func newSized(req *Request, c *compactor) *sized {

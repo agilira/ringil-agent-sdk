@@ -232,6 +232,47 @@ export function noticeOf(text: string):
   return undefined;
 }
 
+// CompactLine is a /compact in the chat (15/12): a line that says the
+// conversation was summed up, the summary under it on a click; while it is
+// written, a line that says so.
+export function CompactLine({
+  summary,
+  focus,
+}: {
+  summary: string;
+  focus?: string;
+}) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  if (!summary)
+    return (
+      <div className="steps-line notice-line" role="status">
+        {t("compacting")}
+      </div>
+    );
+  return (
+    <div className="steps notice-steps">
+      <button
+        type="button"
+        className="steps-line"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <span className="steps-label">
+          {t("compacted")}
+          {focus && <span className="compact-focus"> · {focus}</span>}
+        </span>
+        <ChevronRightIcon size={12} />
+      </button>
+      {open && (
+        <div className="notice-body">
+          <Markdown text={summary} />
+        </div>
+      )}
+    </div>
+  );
+}
+
 // NoticeLine is a notice in the chat: not a bubble of the person's, a
 // line that says what came, the report under it on a click.
 export function NoticeLine({ text }: { text: string }) {

@@ -93,8 +93,8 @@ func (s *Server) untitled(ctx context.Context, conversation string, history []ag
 // (each asked for a title).
 func firstWords(history []agent.Message, input agent.Message) (first, from agent.Message, asked int) {
 	for _, m := range history {
-		if m.Role != agent.RoleUser {
-			continue
+		if m.Role != agent.RoleUser || m.Notice() {
+			continue // a notice (a /compact, a report) is not the person's words
 		}
 		if asked == 0 {
 			first = m

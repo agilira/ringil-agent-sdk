@@ -224,6 +224,9 @@ export interface Message {
   recalled?: Recalled[];
   // summarized: the older turns were summarized before this answer
   summarized?: boolean;
+  // compaction: a /compact's (15/12): "asked", the notice that asked it;
+  // "summary", the summary written
+  compaction?: "asked" | "summary";
 }
 // Search is a web search the model ran by itself: what it searched and
 // the pages found.

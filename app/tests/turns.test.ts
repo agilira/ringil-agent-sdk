@@ -344,3 +344,48 @@ describe("memory", () => {
     ).toEqual({ verb: "Usato", object: "notes" });
   });
 });
+
+describe("a /compact in the chat", () => {
+  it("is a line of its own, its summary, no bubble nor answer", () => {
+    const got = turns([
+      { role: "user", text: "ciao", index: 0 },
+      { role: "assistant", text: "ciao!", index: 1 },
+      {
+        role: "user",
+        notice: true,
+        compaction: "asked",
+        text: "/compact",
+        index: 2,
+      },
+      { role: "assistant", compaction: "summary", text: "RIASSUNTO", index: 3 },
+      { role: "user", text: "dopo", index: 4 },
+    ]);
+    expect(got).toHaveLength(3);
+    expect(got[1].user).toBeUndefined();
+    expect(got[1].answer).toBeUndefined();
+    expect(got[1].compaction).toBe("RIASSUNTO");
+    expect(got[1].focus).toBeUndefined();
+    expect(got[2].user?.text).toBe("dopo");
+  });
+  it("is written while the summary is not there yet", () => {
+    const got = turns([
+      {
+        role: "user",
+        notice: true,
+        compaction: "asked",
+        text: "/compact la parola",
+      },
+    ]);
+    expect(got[0].compaction).toBe("");
+    expect(got[0].focus).toBe("la parola");
+  });
+  it("keeps a summary when a page starts on it", () => {
+    const got = turns([
+      { role: "assistant", compaction: "summary", text: "RIASSUNTO", index: 3 },
+      { role: "user", text: "dopo", index: 4 },
+    ]);
+    expect(got).toHaveLength(2);
+    expect(got[0].compaction).toBe("RIASSUNTO");
+    expect(got[1].user?.text).toBe("dopo");
+  });
+});
