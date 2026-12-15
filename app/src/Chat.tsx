@@ -62,6 +62,7 @@ import {
   preferredModel,
 } from "./keptmodel";
 import { notify } from "./notify";
+import { keptSaid, movedTo, moveChat } from "./chatmove";
 import { Markdown, Notice } from "./ui";
 import {
   turns,
@@ -180,6 +181,7 @@ const lastSaid: {
 export function Chat({
   conversation,
   project,
+  placed = true,
   projects = [],
   recent = [],
   onPlace,
@@ -212,6 +214,9 @@ export function Chat({
   initialText?: string;
   onSeeded?: () => void;
   project?: string;
+  // placed: the chat's place is known (its line read); none, a chat not
+  // read yet, whose project may still come
+  placed?: boolean;
   // projects: App's places, the projects and the workspaces (14/12), for
   // a new chat's to show itself; recent: the latest used, for its picker
   projects?: Project[];
@@ -409,10 +414,25 @@ export function Chat({
   // known are the ids of the artifacts loaded last: one of them in an
   // artifact event is a file changed, not made
   const known = useRef(new Set<string>());
+  // artsNow, shownNow: the list and the file shown as they are, for a
+  // load to find the file shown again once its work moved (16/12: its ID
+  // is its place's, a new one)
+  const artsNow = useRef(arts);
+  artsNow.current = arts;
+  const shownNow = useRef(shown);
+  shownNow.current = shown;
   async function loadArtifacts(id: string) {
     const list = await api<Artifacts>(`/v1/conversations/${enc(id)}/artifacts`);
     if (here.current !== id) return false;
     known.current = new Set(list.artifacts.map((a) => a.id));
+    const was = shownNow.current;
+    if (was && !list.artifacts.some((a) => a.id === was)) {
+      const to = movedTo(
+        list.artifacts,
+        artsNow.current.artifacts.find((a) => a.id === was),
+      );
+      if (to) setShown(to);
+    }
     setArts(list);
     return list.artifacts;
   }
@@ -1256,12 +1276,38 @@ export function Chat({
         workspace: true,
         folder: got.dir,
       });
-      onPlace?.(made.id, made);
-      input.current?.focus();
+      await chosen(made.id, made);
     } catch (e) {
       setError(message(e));
     }
   }
+  // chosen: a place picked over the box. A new chat starts there; one
+  // going on moves there with its works (16/12, Antonio), those that
+  // stayed said; its files are read again at the project's change
+  async function chosen(id: string, made?: Project) {
+    if (conversation) {
+      const r = await moveChat(conversation, id);
+      const said = keptSaid(r.kept, t);
+      if (said) notify("info", said);
+      onRefresh();
+    }
+    onPlace?.(id, made);
+    input.current?.focus();
+  }
+  // the chat moved (here or from its menu): its files are read again,
+  // at their new places
+  // at their new places; its place first known (the line read) is no
+  // move
+  const lastProject = useRef(project);
+  const wasPlaced = useRef(placed);
+  useEffect(() => {
+    const known = wasPlaced.current;
+    wasPlaced.current = placed;
+    if (lastProject.current === project) return;
+    lastProject.current = project;
+    if (known && placed && conversation)
+      loadArtifacts(conversation).catch(() => {});
+  }, [project, placed, conversation]); // eslint-disable-line react-hooks/exhaustive-deps
   // The composer's controls, placed by the home and the chat (reference 01
   // and 18). Icons, no words: the names are for screen readers.
   const plusButton = (
@@ -1623,31 +1669,34 @@ export function Chat({
           {/* Over the box, one line: where the chat works (on the home a
               choice, then still: it stays there), and beside it how, Auto
               or Plan, changed at any time (14/12, Antonio). */}
-          {((home && onPlace) || place || !fixed) && (
+          {(onPlace || place || !fixed) && (
             <div className="work-row">
-              {home
-                ? onPlace && (
-                    <PlacePicker
-                      value={project ?? ""}
-                      recent={recent}
-                      places={projects}
-                      onChange={(id) => {
-                        onPlace(id);
-                        input.current?.focus();
-                      }}
-                      onFolder={
-                        canPick && nativeUpload
-                          ? () => void openWorkspace()
-                          : undefined
-                      }
-                    />
-                  )
-                : place && (
-                    <div className="place-label">
-                      {placeIcon(place, 16)}
-                      <span className="place-name">{place.name}</span>
-                    </div>
-                  )}
+              {place && !home ? (
+                <div className="place-label">
+                  {placeIcon(place, 16)}
+                  <span className="place-name">{place.name}</span>
+                </div>
+              ) : (
+                // a new chat chooses where it starts; one going on, in
+                // none, where it moves (16/12, Antonio)
+                onPlace &&
+                (home || (conversation && placed && !active)) && (
+                  <PlacePicker
+                    value={home ? (project ?? "") : ""}
+                    scratch={home}
+                    recent={recent}
+                    places={projects}
+                    onChange={(id) =>
+                      void chosen(id).catch((e) => setError(message(e)))
+                    }
+                    onFolder={
+                      canPick && nativeUpload
+                        ? () => void openWorkspace()
+                        : undefined
+                    }
+                  />
+                )
+              )}
               {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
             </div>
           )}

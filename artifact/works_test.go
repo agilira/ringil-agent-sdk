@@ -125,17 +125,19 @@ func TestWorkMoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	to := filepath.Join(top, "Projects", "p", "cafe")
-	if err := l.MoveWork(ctx, from, "rel/dir"); err == nil {
+	if _, err := l.MoveWork(ctx, from, "rel/dir"); err == nil {
 		t.Error("moved to a relative folder")
 	}
-	if err := l.MoveWork(ctx, from, to); err != nil {
+	ids, err := l.MoveWork(ctx, from, to)
+	if err != nil {
 		t.Fatal(err)
 	}
 	assertWorkMovedRows(t, l, to, []string{page.ID, again.ID, pic.ID}, other)
+	assertNewIDs(t, l, ids, []string{page.ID, again.ID, pic.ID})
 	if w, _ := l.Works(ctx); w[to] != "Café" || w[from] != "" {
 		t.Errorf("title not moved: %v", w)
 	}
-	if err := l.MoveWork(ctx, filepath.Join(top, "none"), to); err == nil {
+	if _, err := l.MoveWork(ctx, filepath.Join(top, "none"), to); err == nil {
 		t.Error("moved a folder of no artifact")
 	}
 }
@@ -168,6 +170,20 @@ func assertWorkMovedRows(t *testing.T, l *Local, to string, oldIDs []string, oth
 	}
 }
 
+// assertNewIDs: MoveWork says, for each file moved, its ID before and the
+// one it has now (16/12: the gallery's items follow them), nothing else.
+func assertNewIDs(t *testing.T, l *Local, ids map[string]string, old []string) {
+	t.Helper()
+	if len(ids) != len(old) {
+		t.Fatalf("ids %v, want those of %v", ids, old)
+	}
+	for _, id := range old {
+		if _, err := l.Get(context.Background(), ids[id]); err != nil || ids[id] == id {
+			t.Errorf("%s: now %q: %v", id, ids[id], err)
+		}
+	}
+}
+
 // A work moved keeps the places its files had, the latest last: its
 // chat's history names them by those (13/12, Antonio: the cards went
 // from the chat); added again at the new place, they stay.
@@ -181,7 +197,7 @@ func TestMovedKeepsItsPlaces(t *testing.T) {
 	page, _ := l.Add(ctx, made(t, top, "cafe/index.html", "p", "c1"))
 	mid, last := filepath.Join(top, "a"), filepath.Join(top, "b")
 	for _, m := range [][2]string{{filepath.Dir(page.Path), mid}, {mid, last}} {
-		if err := l.MoveWork(ctx, m[0], m[1]); err != nil {
+		if _, err := l.MoveWork(ctx, m[0], m[1]); err != nil {
 			t.Fatal(err)
 		}
 	}

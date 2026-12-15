@@ -800,6 +800,8 @@ export function ArtifactsPage({
   onList: (items: Artifact[]) => void;
 }) {
   const { t } = useI18n();
+  // headingRef: the list's own heading, where the keys go on from
+  const headingRef = useRef<HTMLHeadingElement>(null);
   // list: the page shown (the server's pages, sorted and filtered there:
   // 11/12); total: how many there are of the type shown
   const [list, setList] = useState<Artifacts>({ open: false, artifacts: [] });
@@ -907,10 +909,9 @@ export function ArtifactsPage({
       return;
     }
     reload();
-    // the focus to the page's heading, the card gone
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLElement>(".page-header h1")?.focus(),
-    );
+    // the focus to the list's own heading, the card gone (a project's
+    // page: its Artifacts, not the project's title; audit 14/12)
+    requestAnimationFrame(() => headingRef.current?.focus());
   }
   // replace puts an artifact changed (renamed) in the page at once, then
   // reads the page again: by name it may move
@@ -1166,9 +1167,13 @@ export function ArtifactsPage({
         className={"page-header" + (project ? " project-media-heading" : "")}
       >
         {project ? (
-          <h2 tabIndex={-1}>{t("artifacts")}</h2>
+          <h2 ref={headingRef} tabIndex={-1}>
+            {t("artifacts")}
+          </h2>
         ) : (
-          <h1 tabIndex={-1}>{t("artifacts")}</h1>
+          <h1 ref={headingRef} tabIndex={-1}>
+            {t("artifacts")}
+          </h1>
         )}
         <ListTools
           searchLabel={t("searchArtifacts")}

@@ -196,6 +196,26 @@ func TestRemoveMany(t *testing.T) {
 	}
 }
 
+// Its artifact's work moved, an item follows it to the artifact's new ID
+// (16/12: the gallery's link to the file on the computer); the others,
+// and when it changed, stay as they were.
+func TestRepoint(t *testing.T) {
+	l, ctx := newGallery(t), context.Background()
+	a, _, _ := l.Save(ctx, made(t, "a.png", pngOf(t, 1, 1), artifact.Image, "image/png"), Meta{})
+	b, _, _ := l.Save(ctx, made(t, "b.png", pngOf(t, 2, 2), artifact.Image, "image/png"), Meta{})
+	if err := l.Repoint(ctx, map[string]string{a.From: "new-a", "art-gone": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	gotA, _ := l.Get(ctx, a.ID)
+	gotB, _ := l.Get(ctx, b.ID)
+	if gotA.From != "new-a" || !gotA.Updated.Equal(a.Updated) || gotB.From != b.From {
+		t.Fatalf("a %+v\nb %+v", gotA, gotB)
+	}
+	if err := l.Repoint(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // Written about: the title, the tags, the description, each kept as it
 // was when not given; the latest saved first.
 func TestUpdateAndList(t *testing.T) {

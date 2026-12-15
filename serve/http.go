@@ -61,6 +61,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model
 //	DELETE /v1/conversations/{id}                delete it
+//	POST   /v1/conversations/{id}/move           {"project"} move a chat not working into a project or a workspace, its works made in the working folder with it: {"project","moved":[{"title","folder"}],"kept":[{"title","folder","reason"}],"ids":{old:new}}; reason exists, busy, no_folder or failed
 //	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one project (?project=: where it is, else its chat's) and of one category (?type=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
 //	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
@@ -115,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/conversations/batch", s.batchConversations)
 	mux.HandleFunc("PATCH /v1/conversations/{id}", s.changeConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
+	mux.HandleFunc("POST /v1/conversations/{id}/move", s.moveConversation)
 	mux.HandleFunc("GET /v1/artifacts", s.allArtifacts)
 	mux.HandleFunc("GET /v1/conversations/{id}/artifacts", s.conversationArtifacts)
 	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)

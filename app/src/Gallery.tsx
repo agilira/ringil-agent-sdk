@@ -17,7 +17,7 @@ import {
 } from "./ListTools";
 import { GalleryRows } from "./GalleryRows";
 import { Pages, pageCount, perPage as rowsPerPage } from "./ui";
-import { CardMenu } from "./ConversationMenu";
+import { CardMenu, toggled } from "./ConversationMenu";
 import { fileItems } from "./MediaMenu";
 import { MediaViewer } from "./MediaViewer";
 import { AudioCover } from "./AudioCover";
@@ -40,7 +40,6 @@ import {
 } from "./icons";
 import { MediaEdit } from "./MediaEdit";
 import type { GalleryItem, GalleryList, Project } from "./types";
-import { MediaProjects } from "./MediaProjects";
 import { dateOf, seen, seenSaid } from "./opened";
 import type { PathSetter } from "./state";
 
@@ -237,11 +236,11 @@ export function GalleryPage({
     return () => seen.disconnect();
   }, [more, steps, listed]);
   // heading: the page's own (a project's gallery its Media), where the
-  // keyboard goes on from once a tile or the selection's bar is gone
-  const heading = () =>
-    document.querySelector<HTMLElement>(
-      project ? ".project-media-heading h2" : ".page-header h1",
-    );
+  // keyboard goes on from once a tile or the selection's bar is gone; its
+  // own, never looked up (audit 14/12: a project's page found its
+  // Artifacts' first)
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const heading = () => headingRef.current;
   // shown: what the page shows, the list's page or the grid's
   const shown = listed ? (rows ?? noItems) : list.items;
   // the one the address names: among those loaded, else read alone
@@ -292,20 +291,29 @@ export function GalleryPage({
     }));
     setRows((x) => x && x.map((i) => (i.id === kept.id ? kept : i)));
   };
-  // linking: the item whose projects are chosen (its ⋯)
-  const [linking, setLinking] = useState<GalleryItem | null>(null);
   // link saves an item's projects; out of this project's gallery, it
   // leaves it (12/12: still in the gallery and its other projects)
+  // linkedNow: each media's projects as last saved, read by the next
+  // click (audit 14/12: a click right after a save's answer, before the
+  // page drew it, toggled the old list and lost the link just made)
+  // Once drawn, the page's own are the truth again (a change from
+  // elsewhere, the selection's bar, never toggled from an old save).
+  const linkedNow = useRef(new Map<string, string[]>());
+  useEffect(() => linkedNow.current.clear(), [list.items, rows, alone]);
   async function link(it: GalleryItem, to: string[]) {
     const kept = await api<GalleryItem>(`/v1/gallery/${enc(it.id)}`, "PATCH", {
       projects: to,
     });
+    linkedNow.current.set(it.id, kept.projects ?? []);
     if (project && !to.includes(project)) {
       if (id === it.id) onPath([], { replace: true });
       setList((x) => ({ ...x, items: x.items.filter((i) => i.id !== it.id) }));
       setTotal((n) => n - 1);
       read.current = Math.max(0, read.current - 1);
       setRowsAgain((n) => n + 1);
+      // the focus to the heading, the tile gone with its menu, as a
+      // delete's (audit 14/12: left on the page, the keys lost their place)
+      requestAnimationFrame(() => heading()?.focus());
       return;
     }
     replace(kept);
@@ -360,10 +368,22 @@ export function GalleryPage({
                 )
                 .catch((e) => setError(message(e))),
           },
+          // the projects it is in, ticked beside the menu: a click links
+          // or unlinks one at once (14/12, Antonio: the chats' menu, no
+          // window of its own)
           {
             icon: <FolderPlusIcon size={16} />,
             label: t("addToProject"),
-            onClick: () => setLinking(it),
+            onClick: () => {},
+            projects: {
+              list: projects,
+              linked: it.projects ?? [],
+              onPick: (p) =>
+                link(
+                  it,
+                  toggled(linkedNow.current.get(it.id) ?? it.projects ?? [], p),
+                ).catch((e) => setError(message(e))),
+            },
           },
           ...(project
             ? [
@@ -501,9 +521,13 @@ export function GalleryPage({
         className={"page-header" + (project ? " project-media-heading" : "")}
       >
         {project ? (
-          <h2 tabIndex={-1}>{t("projectMedia")}</h2>
+          <h2 ref={headingRef} tabIndex={-1}>
+            {t("projectMedia")}
+          </h2>
         ) : (
-          <h1 tabIndex={-1}>{t("gallery")}</h1>
+          <h1 ref={headingRef} tabIndex={-1}>
+            {t("gallery")}
+          </h1>
         )}
         {!choosing && (
           <ListTools
@@ -664,15 +688,6 @@ export function GalleryPage({
             )
           }
           onClose={() => setEditing(null)}
-        />
-      )}
-      {linking && (
-        <MediaProjects
-          title={linking.title}
-          linked={linking.projects ?? []}
-          projects={projects}
-          onSave={(to) => link(linking, to)}
-          onClose={() => setLinking(null)}
         />
       )}
       {id && viewed.some((i) => i.id === id) && (

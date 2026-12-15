@@ -131,8 +131,9 @@ type Store interface {
 	// MoveWork says the work in folder from is now in folder to (its
 	// files moved there): every artifact in from, or under it, is at its
 	// place under to (its ID, its place's, a new one); the work's title
-	// goes with it.
-	MoveWork(ctx context.Context, from, to string) error
+	// goes with it. It returns each moved artifact's new ID by its old
+	// one (a gallery's item saved from it follows it).
+	MoveWork(ctx context.Context, from, to string) (map[string]string, error)
 }
 
 // kinds are the kinds known by extension.

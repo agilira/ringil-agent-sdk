@@ -564,12 +564,17 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
   // Keep the open chat's project in sync with the server's line
-  // (opened from the address, moved to a project, or removed from one).
-  useEffect(() => {
-    if (!conversation || !current) return;
-    const next = current.project ?? "";
-    if (next !== chatProject) setChatProject(next);
-  }, [current, conversation, chatProject]);
+  // (opened from the address, moved to a project, or removed from one):
+  // as the line changes, in the same render, so the chat never sees its
+  // place as none before its project comes (audit 16/12: the place
+  // picker over a chat in a project, its files read twice)
+  const line = current ? `${current.id}\n${current.project ?? ""}` : "";
+  const [lineSeen, setLineSeen] = useState(line);
+  if (line !== lineSeen) {
+    setLineSeen(line);
+    if (current && (current.project ?? "") !== chatProject)
+      setChatProject(current.project ?? "");
+  }
   // The open chat when it is older than the sidebar's: read on its own,
   // again after each refresh (a rename, a move). Not there yet (a new
   // chat before its first answer): none.
@@ -999,6 +1004,7 @@ export function App() {
                   initialText={seed?.text}
                   onSeeded={() => setSeed(undefined)}
                   project={chatProject}
+                  placed={!conversation || current !== undefined}
                   projects={places}
                   recent={recentPlaces(conversations, places, 3)}
                   onPlace={(id, made) => {

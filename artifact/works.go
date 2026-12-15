@@ -64,27 +64,32 @@ func (l *Local) RenameWork(ctx context.Context, dir, title string) error {
 
 // MoveWork implements Store: to is absolute; a folder no artifact is in
 // is none. An artifact's ID is its place's: a moved one has a new one.
-func (l *Local) MoveWork(ctx context.Context, from, to string) error {
+func (l *Local) MoveWork(ctx context.Context, from, to string) (map[string]string, error) {
 	if !filepath.IsAbs(to) || !filepath.IsAbs(from) {
-		return errors.New(ErrInput, "a work moves between absolute folders")
+		return nil, errors.New(ErrInput, "a work moves between absolute folders")
 	}
 	from, to = filepath.Clean(from), filepath.Clean(to)
-	return l.locked(ctx, func(idx *index) (bool, error) {
-		moved := false
+	ids := map[string]string{}
+	err := l.locked(ctx, func(idx *index) (bool, error) {
 		for i, a := range idx.Artifacts {
 			if p, ok := under(a.Path, from, to); ok {
 				// its ID is its place's (idOf): a new place, a new ID; the
 				// place it had is kept, its chat says it by that
 				idx.Artifacts[i].Before = keptBefore(a.Before, a.Path)
-				idx.Artifacts[i].Path, idx.Artifacts[i].ID, moved = p, idOf(a.Scope, p), true
+				idx.Artifacts[i].Path, idx.Artifacts[i].ID = p, idOf(a.Scope, p)
+				ids[a.ID] = idx.Artifacts[i].ID
 			}
 		}
-		if !moved {
+		if len(ids) == 0 {
 			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
 		}
 		idx.Works = moveWorkTitles(idx.Works, from, to)
 		return true, nil
 	})
+	if err != nil {
+		return nil, err
+	}
+	return ids, nil
 }
 
 func moveWorkTitles(works map[string]string, from, to string) map[string]string {

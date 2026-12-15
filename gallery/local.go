@@ -435,6 +435,23 @@ func (l *Local) Unlink(ctx context.Context, ids []string, project string) ([]str
 	return out, err
 }
 
+// Repoint implements Store: under one lock, the index written only when
+// an item follows.
+func (l *Local) Repoint(ctx context.Context, ids map[string]string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return l.withIndex(ctx, func(idx *index) (bool, error) {
+		changed := false
+		for i, it := range idx.Items {
+			if to, ok := ids[it.From]; ok && it.From != "" {
+				idx.Items[i].From, changed = to, true
+			}
+		}
+		return changed, nil
+	})
+}
+
 // removeFiles deletes an item's copy and its small copies.
 func removeFiles(root *os.Root, it Item) error {
 	if err := root.Remove(fileOf(it)); err != nil && !os.IsNotExist(err) {

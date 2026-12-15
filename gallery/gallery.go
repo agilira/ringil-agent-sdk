@@ -117,6 +117,10 @@ type Store interface {
 	// returns those it took out (one not in it is not): they stay in the
 	// gallery and their other projects.
 	Unlink(ctx context.Context, ids []string, project string) ([]string, error)
+	// Repoint takes the items saved from an artifact to its new ID (its
+	// work moved: an artifact's ID is its place's), by the old one; the
+	// others stay, and none is said changed.
+	Repoint(ctx context.Context, ids map[string]string) error
 	// Opened says a person looked at the item id names now (shown,
 	// played, opened, downloaded), and returns it.
 	Opened(ctx context.Context, id string) (Item, error)

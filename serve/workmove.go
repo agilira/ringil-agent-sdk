@@ -133,22 +133,39 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	to := freeFolder(filepath.Join(folders[in.Project].Dir, filepath.Base(from)))
-	if err := os.Rename(from, to); err != nil {
-		failure(w, http.StatusConflict, fail(ErrInput, "the folder could not be moved: "+err.Error()))
+	if _, code, err := s.relocate(context.WithoutCancel(r.Context()), from, to); err != nil {
+		failure(w, code, err)
 		return
 	}
-	if err := s.cfg.Artifacts.MoveWork(context.WithoutCancel(r.Context()), from, to); err != nil {
+	s.movedArtifact(w, r, a, filepath.Join(to, filepath.Base(a.Path)))
+}
+
+// relocate moves the work in folder from to folder to, not taken: its
+// files, its rows (each file's new ID by its old, returned), the
+// gallery's items saved from them (16/12: they follow the file) and its
+// own history away in a repository. Failing, it says the answer's code.
+func (s *Server) relocate(ctx context.Context, from, to string) (map[string]string, int, error) {
+	// from is a work's folder of the artifacts' rows, to a project's
+	// folder of the host's: never a path a request gave
+	if err := os.Rename(from, to); err != nil { // #nosec G703 -- folders of the server's own stores
+		return nil, http.StatusConflict, fail(ErrInput, "the folder could not be moved: "+err.Error())
+	}
+	ids, err := s.cfg.Artifacts.MoveWork(ctx, from, to)
+	if err != nil {
 		// as it was: the rows still say from; that failing too, where
 		// the files are now is said
-		if back := os.Rename(to, from); back != nil {
-			failure(w, http.StatusConflict, fail(ErrInput, "the artifact was moved to "+to+" but could not be listed there: "+err.Error()))
-			return
+		if back := os.Rename(to, from); back != nil { // #nosec G703 -- the same two folders, back
+			return nil, http.StatusConflict, fail(ErrInput, "the artifact was moved to "+to+" but could not be listed there: "+err.Error())
 		}
-		failure(w, artifactStatus(err), err)
-		return
+		return nil, artifactStatus(err), err
+	}
+	if s.cfg.Gallery != nil {
+		// the work is moved all the same: an item not followed keeps its
+		// copy, only its way back to the file is lost
+		_ = s.cfg.Gallery.Repoint(ctx, ids)
 	}
 	s.ownHistoryAway(to)
-	s.movedArtifact(w, r, a, filepath.Join(to, filepath.Base(a.Path)))
+	return ids, http.StatusOK, nil
 }
 
 // ownHistoryAway takes a work's own .git, moved into a project kept in

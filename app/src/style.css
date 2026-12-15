@@ -971,6 +971,12 @@ summary {
 .menu button.danger:focus-visible {
   background: var(--delete-bg);
 }
+/* the keys' item: its grey says it, no ring (14/12, Antonio: as the
+   place's menu over the box) */
+.menu button:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
 /* an item that says what is so (In gallery): read, not pressed */
 .menu button[aria-disabled="true"] {
   cursor: default;
@@ -994,9 +1000,6 @@ summary {
   width: 240px;
   gap: 2px;
   z-index: 20;
-}
-.submenu input {
-  margin: 2px 2px 4px;
 }
 .menu-list {
   display: grid;
@@ -1750,37 +1753,6 @@ span.picker {
 /* a project's media (12/12): its own heading under the chats */
 .project-media-heading {
   margin-top: 32px;
-}
-/* the projects a media is in: a box for each, searched */
-.media-projects-list {
-  display: grid;
-  gap: 2px;
-  max-height: 320px;
-  margin: 0;
-  padding: 4px 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.media-projects-list label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  cursor: pointer;
-}
-.media-projects-list label:hover {
-  background: var(--quiet-bg);
-}
-.media-projects-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.media-projects-note {
-  margin: 12px 10px;
 }
 /* a media's colours in its edit window, as a project's */
 .media-edit .media-colors {
@@ -3260,7 +3232,7 @@ button.sent-card:hover {
   white-space: nowrap;
 }
 .attach-note {
-  margin: 0 0 6px;
+  margin: 0 6px 6px;
   font-size: 13px;
 }
 .bubble {
@@ -4098,9 +4070,13 @@ button.sent-card:hover {
 .composer-row > :last-child {
   margin-left: auto;
 }
+/* 10px on every side (15/12, Antonio: the bottom's 8 and the left's 16
+   made it crooked): the + and send mirror each other in the corners, the
+   chips and the link's field in line with them; the text 6px further in
+   (its field's own), where it was */
 .composer {
   border-radius: 16px;
-  padding: 10px 10px 8px 16px;
+  padding: 10px;
 }
 .composer-under {
   display: flex;
@@ -4138,7 +4114,7 @@ button.sent-card:hover {
   min-height: 40px;
   max-height: 220px;
   background: transparent;
-  padding: 6px 0;
+  padding: 6px;
   font-size: 16px;
   line-height: 20px;
 }
@@ -4207,6 +4183,19 @@ button.sent-card:hover {
   border-radius: 50%;
   background: var(--accent);
   color: var(--accent-text);
+}
+/* in the box, send and stop square as the + beside them (15/12, Antonio);
+   2px smaller, its centre on the +'s line: at 32 the blue looked bigger
+   than the grey + (the same size measured) */
+.composer .round {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  /* the left's is the row's (auto: send at the right) */
+  margin-top: 1px;
+  margin-right: 1px;
+  margin-bottom: 1px;
+  border-radius: 7px;
 }
 .round:hover:not(:disabled) {
   background: var(--accent-hover);
@@ -7068,12 +7057,19 @@ button.cap:disabled {
    PlacePicker on the home, then its label), Auto or Plan beside it; the
    box's left edge, the look of the model under it, no frame. As far from
    the box on the home as in a chat. */
+/* the row starts where the +'s ground does (15/12, Antonio): 10px in,
+   and 1px more inside its buttons' clear border; the chat's place, no
+   button, takes that 1px itself */
 .work-row {
   display: flex;
   align-items: center;
   gap: 16px;
   height: 20px;
   margin-bottom: 6px;
+  padding-left: 10px;
+}
+.work-row .place-label {
+  padding-left: 1px;
 }
 .work-row .mode-picker > button {
   gap: 4px;
@@ -7108,6 +7104,14 @@ button.cap:disabled {
   text-overflow: ellipsis;
 }
 .chat.home .place-picker .picker-menu {
+  left: 0;
+  right: auto;
+  width: 280px;
+}
+/* in a chat, in none (16/12): from its left too, upward as the mode's
+   beside it (it opened to the left, under the sidebar); its projects'
+   list placed by itself */
+.work-row .place-picker > .picker-menu:not(.picker-side) {
   left: 0;
   right: auto;
   width: 280px;

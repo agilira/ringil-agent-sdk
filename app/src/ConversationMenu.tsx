@@ -5,11 +5,14 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent,
   type ReactNode,
 } from "react";
 import { api, enc, message } from "./api";
 import type { Conversation, Project } from "./types";
 import { useI18n } from "./i18n";
+import { keptSaid, moveChat } from "./chatmove";
+import { notify } from "./notify";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -19,6 +22,7 @@ import {
   MoreIcon,
   PenLineIcon,
   PinIcon,
+  SearchIcon,
   TrashIcon,
 } from "./icons";
 
@@ -40,8 +44,14 @@ export type CardMenuItem = {
   // do; still reached by the keys and read (aria-disabled, audit 11/12)
   disabled?: boolean;
   // projects: it opens the projects' menu beside it, searched, as a
-  // chat's Move to a project (an artifact's: 13/12); onClick unused
-  projects?: { list: Project[]; onPick: (id: string) => void };
+  // chat's Move to a project (an artifact's: 13/12); onClick unused.
+  // With linked, the projects it is in among many (a media's, 14/12): each
+  // ticked, a click links or unlinks it at once and the menu stays open.
+  projects?: {
+    list: Project[];
+    onPick: (id: string) => void | Promise<void>;
+    linked?: string[];
+  };
 };
 // groups are a menu's items in their groups: one starts at each item with
 // a heading; those before the first have none.
@@ -142,9 +152,16 @@ export function CardMenu({
                   {sub && subButton.current && (
                     <ProjectChoice
                       id={subId}
+                      label={it.label}
                       anchor={subButton.current.getBoundingClientRect()}
                       projects={it.projects.list}
+                      linked={it.projects.linked}
+                      onBack={() => {
+                        setSub(false);
+                        subButton.current?.focus();
+                      }}
                       onMove={(id) => {
+                        if (it.projects!.linked) return it.projects!.onPick(id);
                         const summary =
                           details.current?.querySelector("summary");
                         close();
@@ -290,6 +307,18 @@ export function ConversationMenu({
       .then(onChanged)
       .catch((e) => onError(message(e)));
   }
+  // move: the chat into a project, its works with it (16/12); those that
+  // stayed are said
+  function move(project: string) {
+    close();
+    moveChat(c.id, project)
+      .then((r) => {
+        onChanged();
+        const said = keptSaid(r.kept, t);
+        if (said) notify("info", said);
+      })
+      .catch((e) => onError(message(e)));
+  }
   return (
     <details
       ref={details}
@@ -359,7 +388,11 @@ export function ConversationMenu({
                   id={subId}
                   anchor={moveButton.current.getBoundingClientRect()}
                   projects={projects}
-                  onMove={(project) => patch({ project })}
+                  onMove={(project) => move(project)}
+                  onBack={() => {
+                    setMoving(false);
+                    moveButton.current?.focus();
+                  }}
                 />
               )}
             </div>
@@ -395,23 +428,62 @@ export function ConversationMenu({
 }
 
 // ProjectChoice is the projects to move a conversation that is in none
-// to, beside the menu: searched as typed.
+// to, beside the menu: searched as typed. With linked, those a media is
+// in, ticked, each click one linked or unlinked (a click at a time: the
+// next waits for the last's answer).
 function ProjectChoice({
   id,
+  label,
   anchor,
   projects,
+  linked,
   onMove,
+  onBack,
 }: {
   // anchor: the item it opens from; the menu is placed by the window, so
   // a list that scrolls (the sidebar's) does not cut it
   anchor: DOMRect;
   id: string;
+  label?: string;
   projects: Project[];
-  onMove: (project: string) => void;
+  linked?: string[];
+  onMove: (project: string) => void | Promise<void>;
+  // onBack: back to its item (ArrowLeft out of the search)
+  onBack: () => void;
 }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
-  const live = projects.filter((p) => !p.archived);
+  const busy = useRef(false);
+  const pick = (project: string) => {
+    if (busy.current) return;
+    busy.current = true;
+    void Promise.resolve(onMove(project)).finally(() => {
+      busy.current = false;
+    });
+  };
+  // the keys as the place's menu over the box (audit 14/12: only Tab
+  // went through it): the arrows from the search through the projects and
+  // round, Enter in the search the first found, ArrowLeft back to its item
+  function keys(e: KeyboardEvent) {
+    const items = Array.from(
+      box.current?.querySelectorAll<HTMLElement>("input, .menu-list button") ??
+        [],
+    );
+    const at = items.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
+    const inSearch = e.target instanceof HTMLInputElement;
+    if (to !== undefined) {
+      e.preventDefault();
+      items[(to + items.length) % items.length]?.focus();
+    } else if (e.key === "ArrowLeft" && !inSearch) {
+      e.preventDefault();
+      onBack();
+    } else if (e.key === "Enter" && inSearch && found.length) {
+      e.preventDefault();
+      pick(found[0].id);
+    }
+  }
+  const live = choosable(projects, linked);
   const q = query.trim().toLowerCase();
   const found = live.filter((p) => p.name.toLowerCase().includes(q));
   // top: beside its item, raised when it would pass the window's bottom
@@ -427,7 +499,8 @@ function ProjectChoice({
       id={id}
       className="menu submenu"
       role="group"
-      aria-label={t("moveProject")}
+      aria-label={label ?? t("moveProject")}
+      onKeyDown={keys}
       style={{
         top,
         ...(anchor.right + 4 + submenuWidth > window.innerWidth - 8
@@ -439,29 +512,63 @@ function ProjectChoice({
         <p className="menu-note">{t("noProjectsYet")}</p>
       ) : (
         <>
-          <input
-            autoFocus
-            type="search"
-            aria-label={t("searchProjects")}
-            placeholder={t("searchProjects")}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
+          <label className="place-search">
+            <SearchIcon size={14} />
+            <input
+              autoFocus
+              type="search"
+              aria-label={t("searchProjects")}
+              placeholder={t("searchProjects")}
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </label>
           {found.length === 0 && (
             <p className="menu-note">{t("noProjectFound")}</p>
           )}
           <div className="menu-list">
-            {found.map((p) => (
-              <button key={p.id} onClick={() => onMove(p.id)}>
-                <FolderIcon size={16} />
-                <span className="menu-label">{p.name}</span>
-              </button>
-            ))}
+            {found.map((p) => {
+              const on = linked?.includes(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role={linked ? "menuitemcheckbox" : undefined}
+                  aria-checked={linked ? on : undefined}
+                  onClick={() => pick(p.id)}
+                >
+                  <FolderIcon size={16} />
+                  <span className="menu-label">{p.name}</span>
+                  {on && (
+                    <span className="menu-check">
+                      <CheckIcon size={16} />
+                    </span>
+                  )}
+                </button>
+              );
+            })}
           </div>
         </>
       )}
     </div>
   );
+}
+
+// choosable are the projects the menu offers: those not archived, and an
+// archived one the media is in (linked), to take it out.
+export function choosable(projects: Project[], linked?: string[]) {
+  return projects.filter(
+    (p) => !p.archived || (linked?.includes(p.id) ?? false),
+  );
+}
+
+// toggled are the projects linked after a click on project: out if it was
+// in, else in last; the others as they were (those the app does not list
+// too: an archived one is never lost, audit 12/12).
+export function toggled(linked: string[], project: string) {
+  return linked.includes(project)
+    ? linked.filter((p) => p !== project)
+    : [...linked, project];
 }
 
 const submenuWidth = 240;

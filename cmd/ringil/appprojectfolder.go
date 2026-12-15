@@ -119,7 +119,8 @@ func (c *cli) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		For string `json:"for"`
 		// Start is where the dialog opens: the folder already chosen (or
-		// its nearest one there); none, the chats' folder
+		// its nearest one there); none, the chats' folder for a project's
+		// own, the person's home for one of theirs (pickStart)
 		Start string `json:"start"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&in)
@@ -142,7 +143,7 @@ func (c *cli) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer c.picking.Unlock()
-	start, _ := c.cwd()
+	start := c.pickStart(in.For)
 	if filepath.IsAbs(in.Start) && gatePath("", in.Start) == nil {
 		if d := existingDir(filepath.Clean(in.Start)); d != "" {
 			start = d
@@ -158,6 +159,22 @@ func (c *cli) pickProjectFolder(w http.ResponseWriter, r *http.Request) {
 		out.Git, out.Found = isGitRepo(dir), seedFiles(dir)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// pickStart is where the folder dialog for kind opens with none chosen:
+// a project's own folder from Ringil's (its Projects are there); a folder
+// of the person's own (a workspace, one to attach, one a project reads)
+// from their home, where theirs are (16/12, Antonio: from Ringil's
+// folder, none of theirs was in reach). No home known, Ringil's.
+func (c *cli) pickStart(kind string) string {
+	work, _ := c.cwd()
+	if kind == "folder" {
+		return work
+	}
+	if home, err := c.home(); err == nil && home != "" {
+		return home
+	}
+	return work
 }
 
 // exists: something (a folder, a file, a link) is at p.

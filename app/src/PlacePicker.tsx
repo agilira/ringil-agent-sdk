@@ -42,13 +42,15 @@ export function placeIcon(p: Place | undefined, size: number) {
 // PlacePicker chooses where a new chat works, over its box (14/12): From
 // scratch first, the latest places used, the projects in a list at the
 // side with a search, and a folder of one's own to work in. It opens
-// downwards; arrows move, Esc or a click elsewhere closes it.
+// downwards; arrows move, Esc or a click elsewhere closes it. A chat
+// going on, in none, moves there with it (16/12): no From scratch.
 export function PlacePicker({
   value,
   recent,
   places,
   onChange,
   onFolder,
+  scratch = true,
 }: {
   // value: the place's id, "" for from scratch
   value: string;
@@ -60,6 +62,8 @@ export function PlacePicker({
   // onFolder asks the system for a folder to work in; none where there
   // is no dialog for it (a browser)
   onFolder?: () => void;
+  // scratch: From scratch offered (a new chat's), first
+  scratch?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -76,7 +80,8 @@ export function PlacePicker({
     }
     (
       box.current?.querySelector<HTMLButtonElement>('[aria-checked="true"]') ??
-      box.current?.querySelector<HTMLButtonElement>("[role=menuitemradio]")
+      // the first item: with no From scratch nor recents, the projects'
+      box.current?.querySelector<HTMLButtonElement>(".picker-menu > button")
     )?.focus();
     const close = (e: MouseEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false);
@@ -169,10 +174,14 @@ export function PlacePicker({
       </button>
       {open && (
         <div className="picker-menu" role="menu" aria-label={t("placeMenu")}>
-          {row(undefined)}
           {/* a light line between the groups: from scratch, the recents,
               the workspaces (14/12, Antonio) */}
-          <div className="picker-line" role="separator" />
+          {scratch && (
+            <>
+              {row(undefined)}
+              <div className="picker-line" role="separator" />
+            </>
+          )}
           {recent.length > 0 && (
             <p className="picker-heading" aria-hidden="true">
               {t("recents")}

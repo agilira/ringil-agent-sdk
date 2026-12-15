@@ -223,6 +223,27 @@ func TestProjectPickStartsAtChosen(t *testing.T) {
 	})
 }
 
+// A folder of the person's own (a workspace, one to attach, one a
+// project reads) is looked for from their home, never from Ringil's
+// folder, where none of theirs is (16/12, Antonio); a project's own
+// folder, from Ringil's.
+func TestPersonsFolderPickStartsAtHome(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		work, _ := h.c.cwd()
+		home := t.TempDir()
+		h.c.home = func() (string, error) { return home, nil }
+		var start string
+		h.c.canPick = func() bool { return true }
+		h.c.pickFolder = func(_ context.Context, s, _ string) (string, error) { start = s; return "", nil }
+		for kind, want := range map[string]string{"workspace": home, "upload": home, "link": home, "folder": work} {
+			must(t, call, "POST", "/v1/projects/pick", `{"for":"`+kind+`"}`, http.StatusOK)
+			if start != want {
+				t.Errorf("%s: dialog at %q, want %q", kind, start, want)
+			}
+		}
+	})
+}
+
 // A project made in the terminal, or by an agent, has its own folder as
 // one made in the app: Projects/<name>, a repository of the project's.
 func TestProjectNewHasItsFolder(t *testing.T) {
