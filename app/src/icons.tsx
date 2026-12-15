@@ -269,12 +269,19 @@ export const WandIcon = (p: P) => (
   <Svg {...p}>
     <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
     <path d="m14 7 3 3" />
-    <path d="M5 6v4" />
-    <path d="M19 14v4" />
-    <path d="M10 2v2" />
-    <path d="M7 8H3" />
-    <path d="M21 16h-4" />
-    <path d="M11 3H9" />
+    {/* its stars, apart: the Create's button makes them shine */}
+    <g className="wand-star">
+      <path d="M5 6v4" />
+      <path d="M7 8H3" />
+    </g>
+    <g className="wand-star">
+      <path d="M19 14v4" />
+      <path d="M21 16h-4" />
+    </g>
+    <g className="wand-star">
+      <path d="M10 2v2" />
+      <path d="M11 3H9" />
+    </g>
   </Svg>
 );
 export const PenLineIcon = (p: P) => (
@@ -289,6 +296,21 @@ export const SquarePenIcon = (p: P) => (
   <Svg {...p}>
     <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
     <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z" />
+  </Svg>
+);
+// BookOpenIcon: a skill, what the agent reads and follows (lucide
+// book-open); BookPlusIcon: one to make (lucide book-plus) (15/12)
+export const BookOpenIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 7v14" />
+    <path d="M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z" />
+  </Svg>
+);
+export const BookPlusIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 7v6" />
+    <path d="M15 10H9" />
+    <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20" />
   </Svg>
 );
 export const XIcon = (p: P) => (

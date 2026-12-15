@@ -1065,6 +1065,7 @@ export function App() {
                   initialFiles={seed?.files}
                   initialText={seed?.text}
                   onSeeded={() => setSeed(undefined)}
+                  onNew={() => openChat("", chatProject)}
                   project={chatProject}
                   placed={!conversation || current !== undefined}
                   projects={places}

@@ -1,8 +1,8 @@
 // MentionPill.tsx: a mention as it shows (15/12): a grey pill, its
-// kind's icon or a picture's thumbnail, its title; in the chat's box and
-// in the message sent.
+// kind's icon or a picture's thumbnail, its title (a skill's: its name);
+// in the chat's box and in the message sent.
 import { CategoryIcon, categoryOf } from "./category";
-import { LayersIcon } from "./icons";
+import { BookOpenIcon, BookPlusIcon, LayersIcon } from "./icons";
 import type { MentionKind } from "./mentions";
 
 // MentionIcon is a mention's icon: a picture's own thumbnail when it
@@ -19,6 +19,8 @@ export function MentionIcon({
 }) {
   if (thumb) return <img className="mention-thumb" src={thumb} alt="" />;
   if (kind === "artifact") return <LayersIcon size={16} />;
+  if (kind === "skill") return <BookOpenIcon size={16} />;
+  if (kind === "command") return <BookPlusIcon size={16} />;
   return <CategoryIcon category={categoryOf({ kind: "", path: name ?? "" })} />;
 }
 
@@ -37,7 +39,7 @@ export function MentionPill({
   return (
     <span className="mention-pill" data-kind={kind}>
       <MentionIcon kind={kind} name={name} thumb={thumb} />
-      <span className="mention-name">{text.replace(/^@/, "")}</span>
+      <span className="mention-name">{text.replace(/^[@/]/, "")}</span>
     </span>
   );
 }

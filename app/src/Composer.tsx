@@ -1,8 +1,9 @@
 // Composer.tsx: the chat's box, an editor of plain text whose @ names a
-// thing (15/12, Antonio: mentions, with an editor library, Lexical). A
-// mention is one piece of the text, a grey pill: Backspace takes it
-// whole. Enter sends, Shift+Enter goes to a new line, Shift+Tab turns
-// the mode; what is pasted is text.
+// thing (15/12, Antonio: mentions, with an editor library, Lexical) and
+// whose / calls a command or a skill (15/12). A mention is one piece of
+// the text, a grey pill: Backspace takes it whole. Enter sends,
+// Shift+Enter goes to a new line, Shift+Tab turns the mode; what is
+// pasted is text.
 import {
   forwardRef,
   useEffect,
@@ -32,12 +33,14 @@ import {
   $createTextNode,
   $getRoot,
   $isElementNode,
+  BLUR_COMMAND,
   COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   DecoratorNode,
   HISTORY_PUSH_TAG,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
+  KEY_ESCAPE_COMMAND,
   type EditorState,
   type LexicalNode,
   type NodeKey,
@@ -49,6 +52,7 @@ import { useI18n, type Key } from "./i18n";
 import { MentionIcon, MentionPill } from "./MentionPill";
 import {
   mentionTitle,
+  signOf,
   type Mention,
   type MentionChoice,
   type MentionGroup,
@@ -73,7 +77,7 @@ type SerializedMention = Spread<
 >;
 
 // MentionNode is a mention in the editor: one piece, inline, its text
-// "@" and its title.
+// its sign (@, or / for a skill or a command) and its title.
 class MentionNode extends DecoratorNode<JSX.Element> {
   __title: string;
   __kind: MentionKind;
@@ -135,11 +139,11 @@ class MentionNode extends DecoratorNode<JSX.Element> {
     return true;
   }
   getTextContent() {
-    return "@" + this.__title;
+    return signOf(this.__kind) + this.__title;
   }
   picked(): Picked {
     return {
-      text: "@" + this.__title,
+      text: this.getTextContent(),
       kind: this.__kind,
       name: this.__name || undefined,
       ref: this.__ref || undefined,
@@ -148,7 +152,7 @@ class MentionNode extends DecoratorNode<JSX.Element> {
   decorate() {
     return (
       <MentionPill
-        text={"@" + this.__title}
+        text={this.getTextContent()}
         kind={this.__kind}
         name={this.__name}
         thumb={this.__thumb || undefined}
@@ -183,7 +187,7 @@ function $titleFor(title: string, kind: MentionKind, name: string) {
   const self = kind + "\u0000" + name;
   for (let n = 1; ; n++) {
     const t = n === 1 ? title : `${title} (${n})`;
-    const owner = taken.get("@" + t);
+    const owner = taken.get(signOf(kind) + t);
     if (owner === undefined || owner === self) return t;
   }
 }
@@ -214,16 +218,24 @@ const groupLabel: Record<MentionGroup, Key> = {
   chat: "mentionsChat",
   gallery: "gallery",
   folder: "mentionsFolder",
+  commands: "commands",
+  skills: "skills",
 };
+
+// Sign is what opens the menu: @ names a thing, / calls a command.
+export type Sign = "@" | "/";
 
 // What ends a query after @: the punctuation of a sentence, not that of
 // a file's name (a dot, a slash, a dash, an underscore).
 const queryPunctuation =
   "\\,\\+\\*\\?\\$\\@\\|#{}\\(\\)\\^\\[\\]\\\\!%'\"~=<>:;";
+// What ends a query after /: the same and a dot or a slash, never a dash
+// or an underscore (a skill's name, create-skill: audit 15/12).
+const slashPunctuation = queryPunctuation + "\\.\\/";
 
 // Composer is the box. search answers the choices for what follows the
-// @ (aborted when the query changes); menuParent is where the menu goes,
-// over the box.
+// @ or the / (aborted when the query changes); menuParent is where the
+// menu goes, over the box.
 export const Composer = forwardRef<
   ComposerHandle,
   {
@@ -232,11 +244,11 @@ export const Composer = forwardRef<
     onChange: (text: string, mentions: Picked[]) => void;
     onEnter: () => void;
     onShiftTab?: () => void;
-    search: (q: string, signal: AbortSignal) => Promise<Found>;
+    search: (sign: Sign, q: string, signal: AbortSignal) => Promise<Found>;
     menuParent: HTMLElement | null;
   }
 >(function Composer(props, ref) {
-  // menuShown: the @ menu is on screen; Enter is then its own, never a
+  // menuShown: the menu is on screen; Enter is then its own, never a
   // send, even with nothing to pick in it yet
   const menuShown = useRef(false);
   return (
@@ -363,20 +375,22 @@ function Keys({
   return null;
 }
 
-// Menu is the @'s menu: the choices for what is written after it, a
-// moment after the typing stops, by group; arrows, Enter, Tab or a click
-// take one, Esc closes it.
+// Menu is the @'s and the /'s menu: the choices for what is written
+// after it, a moment after the typing stops, by group; arrows, Enter, Tab
+// or a click take one, Esc closes it. The / opens it at a line's start
+// or after a space, never in a path (src/app).
 function Menu({
   search,
   parent,
   shown,
 }: {
-  search: (q: string, signal: AbortSignal) => Promise<Found>;
+  search: (sign: Sign, q: string, signal: AbortSignal) => Promise<Found>;
   parent: HTMLElement | null;
   shown: React.RefObject<boolean>;
 }) {
   const { t } = useI18n();
   const [editor] = useLexicalComposerContext();
+  // query: the sign and the words after it, the menu open; null, closed
   const [query, setQuery] = useState<string | null>(null);
   // found: the last search's choices, for the query it was (shown greyed
   // while the next one is asked, never picked: audit 15/12)
@@ -385,21 +399,57 @@ function Menu({
     groups: [],
   });
   const [busy, setBusy] = useState(false);
-  const trigger = useBasicTypeaheadTriggerMatch("@", {
+  const at = useBasicTypeaheadTriggerMatch("@", {
     minLength: 0,
     maxLength: 60,
     allowWhitespace: true,
     punctuation: queryPunctuation,
   });
+  const slash = useBasicTypeaheadTriggerMatch("/", {
+    minLength: 0,
+    maxLength: 40,
+    punctuation: slashPunctuation,
+  });
+  // sign: the one the last match was of (the query Lexical gives is the
+  // words alone)
+  const sign = useRef<Sign>("@");
+  const trigger = (text: string, ed: typeof editor) => {
+    // the / first: written after an @ not picked, it is the latest
+    // (audit 15/12: the @'s words, spaces and all, took it)
+    const m = slash(text, ed) ?? at(text, ed);
+    if (m) sign.current = m.replaceableString.startsWith("/") ? "/" : "@";
+    return m;
+  };
   const look = useRef(search);
   look.current = search;
+  // a click outside the box closes the menu, as Esc (15/12, Antonio): a
+  // click in it never blurs the box (its onMouseDown)
+  const open = useRef(false);
+  open.current = query !== null;
+  useEffect(
+    () =>
+      editor.registerCommand(
+        BLUR_COMMAND,
+        () => {
+          if (open.current)
+            editor.dispatchCommand(
+              KEY_ESCAPE_COMMAND,
+              new KeyboardEvent("keydown", { key: "Escape" }),
+            );
+          return false;
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
+    [editor],
+  );
   useEffect(() => {
     if (query === null) return;
     const stop = new AbortController();
     setBusy(true);
+    const [s, q] = [query.slice(0, 1) as Sign, query.slice(1)];
     const timer = setTimeout(() => {
       look
-        .current(query, stop.signal)
+        .current(s, q, stop.signal)
         .then((f) => {
           if (stop.signal.aborted) return;
           setFound({ q: query, groups: f });
@@ -422,6 +472,18 @@ function Menu({
   const fresh = !busy && found.q === query;
   const options = fresh ? rows : [];
   function pick(o: Choice, node: TextNode | null, close: () => void) {
+    const run = o.choice.run;
+    if (run) {
+      // a command of the app: done, its words gone from the text
+      editor.update(() => {
+        const rest = $createTextNode("");
+        if (node) node.replace(rest);
+        rest.select();
+        close();
+      });
+      run();
+      return;
+    }
     // a step of its own: Ctrl+Z takes the pick back to the words typed
     // after the @, not those typed before (15/12)
     editor.update(
@@ -447,7 +509,7 @@ function Menu({
     <LexicalTypeaheadMenuPlugin<Choice>
       options={options}
       triggerFn={trigger}
-      onQueryChange={setQuery}
+      onQueryChange={(q) => setQuery(q === null ? null : sign.current + q)}
       onSelectOption={pick}
       onClose={() => {
         shown.current = false;
@@ -459,15 +521,20 @@ function Menu({
         anchor,
         { selectedIndex, selectOptionAndCleanUp, setHighlightedIndex },
       ) => {
-        // a sentence written after an @, nothing found for it: no menu
+        // nothing found for a / (a path: "save in /tmp", audit 15/12) or
+        // for a sentence written after an @: no menu, Enter sends
         shown.current =
           !!parent &&
           query !== null &&
-          !(fresh && !options.length && /\s/.test(query));
+          !(
+            fresh &&
+            !options.length &&
+            (query!.startsWith("/") || /\s/.test(query!))
+          );
         if (!shown.current) return null;
         return createPortal(
           <MenuList
-            label={t("mentionsMenu")}
+            label={t(query!.startsWith("/") ? "commands" : "mentionsMenu")}
             busy={!fresh}
             empty={t("mentionsNone")}
             options={rows}
@@ -587,7 +654,7 @@ function MenuList({
         onMouseEnter={() => pickable && onPoint(i)}
         onClick={() => pickable && onPick(o)}
       >
-        <MentionIcon kind={c.kind} name={c.name} thumb={c.thumb} />
+        {c.icon ?? <MentionIcon kind={c.kind} name={c.name} thumb={c.thumb} />}
         <span className="mention-title">{c.title}</span>
         {c.detail && <span className="mention-detail">{c.detail}</span>}
       </div>,

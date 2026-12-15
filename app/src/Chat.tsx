@@ -56,6 +56,11 @@ import {
   StopIcon,
   CodeIcon,
   LogoIcon,
+  BookPlusIcon,
+  LayoutListIcon,
+  PlayIcon,
+  SquarePenIcon,
+  RefreshIcon,
 } from "./icons";
 import { onCite, withCites, citeLabel, type Cite } from "./cites";
 import {
@@ -130,6 +135,7 @@ import {
   ModePicker,
   ModelPicker,
   modeAuto,
+  modePlan,
   otherMode,
   modelRef,
   writesText,
@@ -140,6 +146,7 @@ import {
   type ComposerHandle,
   type Found,
   type Picked,
+  type Sign,
 } from "./Composer";
 import {
   artifactChoices,
@@ -147,10 +154,12 @@ import {
   folderChoices,
   galleryFileName,
   sentMentions,
+  skillChoices,
   uploadsOf,
   type MentionChoice,
 } from "./mentions";
 import { thumb } from "./Gallery";
+import { waitForServer } from "./restart";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -242,6 +251,7 @@ export function Chat({
   initialFiles,
   initialText,
   onSeeded,
+  onNew,
 }: {
   conversation: string;
   // initialFiles: what a new chat starts with, to be sent (a gallery's
@@ -251,6 +261,8 @@ export function Chat({
   // notes, 13/12)
   initialText?: string;
   onSeeded?: () => void;
+  // onNew opens a new chat, in this chat's place (the / menu's /new)
+  onNew?: () => void;
   project?: string;
   // placed: the chat's place is known (its line read); none, a chat not
   // read yet, whose project may still come
@@ -1045,10 +1057,94 @@ export function Chat({
   // searchMentions are the @ menu's choices for q (15/12, Antonio): the
   // files sent in this chat and its artifacts, the gallery's items, the
   // files of the project's folder; a group that fails is left out.
+  // searchMentions answers the box's menu: the things @ names, the
+  // commands, Creates and skills / calls
   async function searchMentions(
+    sign: Sign,
     q: string,
     signal: AbortSignal,
   ): Promise<Found> {
+    return sign === "/" ? searchCommands(q, signal) : searchThings(q, signal);
+  }
+  // restartServer starts the server again, the chat kept (its talk is
+  // stored): what was installed (a skill, an MCP server) then works
+  // (15/12, Antonio); a run going, the server says to wait for its end
+  async function restartServer() {
+    notify("info", t("restarting"));
+    try {
+      await api("/v1/restart", "POST");
+      await waitForServer(t("serverTimeout"));
+      notify("success", t("restartDone"));
+    } catch (e) {
+      setError(message(e));
+    }
+  }
+  // searchCommands: what / calls (15/12, Antonio): the app's commands
+  // (plan or auto, a new chat, a restart), done at once; the skills,
+  // /create-skill first, which go with the message. The Creates are the
+  // wand's alone, beside the box (15/12, Antonio: not twice)
+  async function searchCommands(
+    q: string,
+    signal: AbortSignal,
+  ): Promise<Found> {
+    const toPlan = mode !== modePlan;
+    const commands: MentionChoice[] = [
+      ...(fixed
+        ? []
+        : [
+            {
+              kind: "command" as const,
+              title: toPlan ? "plan" : "auto",
+              name: toPlan ? "plan" : "auto",
+              detail: t(toPlan ? "modePlan" : "modeAuto"),
+              icon: toPlan ? (
+                <LayoutListIcon size={16} />
+              ) : (
+                <PlayIcon size={16} />
+              ),
+              run: () => chooseMode(otherMode(mode)),
+            },
+          ]),
+      {
+        kind: "command" as const,
+        title: "restart",
+        name: "restart",
+        detail: t("restart"),
+        icon: <RefreshIcon size={16} />,
+        run: restartServer,
+      },
+      ...(onNew
+        ? [
+            {
+              kind: "command" as const,
+              title: "new",
+              name: "new",
+              detail: t("newChat"),
+              icon: <SquarePenIcon size={16} />,
+              run: onNew,
+            },
+          ]
+        : []),
+    ];
+    const listed = await api<Settings>("/v1/settings", "GET", undefined, signal)
+      .then((x) => skillChoices(x.skills ?? []))
+      .catch((): MentionChoice[] => []);
+    const skills: MentionChoice[] = [
+      {
+        kind: "command",
+        title: "create-skill",
+        name: "create-skill",
+        detail: t("createSkill"),
+        icon: <BookPlusIcon size={16} />,
+      },
+      ...listed,
+    ];
+    return [
+      { group: "commands" as const, choices: filterChoices(commands, q, 9) },
+      { group: "skills" as const, choices: filterChoices(skills, q, 9) },
+    ].filter((g) => g.choices.length > 0);
+  }
+  async function searchThings(q: string, signal: AbortSignal): Promise<Found> {
     const here = filterChoices(
       [...uploadsOf(messages), ...artifactChoices(arts.artifacts)],
       q,

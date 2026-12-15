@@ -1,11 +1,19 @@
 // mentions.ts: what a message names with @ (15/12, Antonio), apart from
 // the editor that writes it: its kinds, the choices offered as one
 // types, the names kept, the text of a sent message cut at them.
+import type { ReactNode } from "react";
 import type { Artifact, GalleryItem, Message } from "./types";
 
-// MentionKind is what a message can name: a file sent in the chat, an
-// artifact of it, a gallery's item, a file of the project's folder.
-export type MentionKind = "upload" | "artifact" | "gallery" | "file";
+// MentionKind is what a message can name: with @, a file sent in the
+// chat, an artifact of it, a gallery's item, a file of the project's
+// folder; with / (15/12, the / menu), a skill or a command (create-skill).
+export type MentionKind =
+  "upload" | "artifact" | "gallery" | "file" | "skill" | "command";
+
+// signOf is what a mention of kind is written with: / for a skill or a
+// command, @ for a thing.
+export const signOf = (kind: MentionKind) =>
+  kind === "skill" || kind === "command" ? "/" : "@";
 
 // Mention is one as the server keeps it with the message: its words in
 // the text (@ and the title), its kind, the name it goes by (the file
@@ -16,9 +24,11 @@ export interface Mention {
   name?: string;
 }
 
-// MentionChoice is one the @ menu offers: what is shown (title, a detail
-// grey beside it, a picture's thumbnail) and what it names (ref: the
-// gallery's id, for the file sent).
+// MentionChoice is one the @ or / menu offers: what is shown (title, a
+// detail grey beside it, a picture's thumbnail, an icon of its own) and
+// what it names (ref: the gallery's id, for the file sent). One that
+// runs (a command of the app: plan, a new chat, a Create) is done when
+// picked and leaves nothing in the text.
 export interface MentionChoice {
   kind: MentionKind;
   title: string;
@@ -26,10 +36,27 @@ export interface MentionChoice {
   detail?: string;
   thumb?: string;
   ref?: string;
+  icon?: ReactNode;
+  run?: () => void;
 }
 
-// MentionGroup is a heading of the menu and its choices.
-export type MentionGroup = "chat" | "gallery" | "folder";
+// MentionGroup is a heading of the menu and its choices: the @'s, the
+// /'s.
+export type MentionGroup =
+  "chat" | "gallery" | "folder" | "commands" | "skills";
+
+// skillChoices are skills as the / menu offers them, by name, their
+// description beside it.
+export function skillChoices(
+  skills: { name: string; description?: string }[],
+): MentionChoice[] {
+  return skills.map((s) => ({
+    kind: "skill",
+    title: s.name,
+    name: s.name,
+    detail: s.description?.replace(/\s+/g, " ").trim() || undefined,
+  }));
+}
 
 // fold is text as it is compared: case and accents aside.
 function fold(s: string) {

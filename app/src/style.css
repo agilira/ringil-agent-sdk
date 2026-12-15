@@ -74,6 +74,10 @@
   /* the +: its ground, and a touch darker pointed at (14/12) */
   --plus-ground: #e8e8e8;
   --plus-hover: #e0e0e0;
+  /* the Create's wand: a pale gold, Ringil a creative suite (15/12) */
+  --wand-ground: #efe0bd;
+  --wand-hover: #e8d6ab;
+  --wand-ink: #8a6a22;
   /* a menu's button: darker than its row when pointed at, darker still
      while its menu is open (05/12); the title's, on the page */
   --menu-hover: #d2d2d2;
@@ -159,6 +163,9 @@
   --composer-choice-hover: #f2f2f2;
   --plus-ground: #4a4a4a;
   --plus-hover: #404040;
+  --wand-ground: #453c2c;
+  --wand-hover: #3e3627;
+  --wand-ink: #d8bd80;
   --menu-hover: #4e4e4e;
   --menu-open: #5a5a5a;
   --title-hover: #2a2a2a;
@@ -4529,12 +4536,46 @@ button.sent-card:hover {
   background: var(--plus-hover);
 }
 
-/* the Create beside the + (16/12): a quiet wand, its ground only when
-   pointed at or open; the accent's colour while a Create is chosen */
-.composer .create-button.open,
-.composer .create-button:active {
-  background: var(--plus-ground);
-  color: var(--nav-text);
+/* the Create beside the + (16/12): the wand on a pale gold, a touch
+   darker pointed at, its stars shining once (15/12, Antonio: a touch of
+   colour, never loud); the Create's own colour while one is chosen */
+.composer .create-button,
+.composer .create-button:active,
+.composer .create-button.open {
+  background: var(--wand-ground);
+  color: var(--wand-ink);
+  transition: background-color 0.15s ease;
+}
+/* over the pickers' "full when pointed at" */
+.composer .create-button:hover:not(:disabled) {
+  color: var(--wand-ink);
+}
+.composer .create-button:hover:not(.open):not(:active) {
+  background: var(--wand-hover);
+}
+.create-button .wand-star {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.composer .create-button:hover .wand-star {
+  animation: wand-shine 0.45s ease-out;
+}
+.composer .create-button:hover .wand-star:nth-of-type(2) {
+  animation-delay: 0.08s;
+}
+.composer .create-button:hover .wand-star:nth-of-type(3) {
+  animation-delay: 0.16s;
+}
+@keyframes wand-shine {
+  45% {
+    transform: scale(1.45) rotate(20deg);
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer .create-button:hover .wand-star {
+    animation: none;
+  }
 }
 /* the + turns into × while its menu is open (07/12) */
 .plus-button .ico {

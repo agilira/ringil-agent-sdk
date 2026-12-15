@@ -7,7 +7,9 @@ package serve
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -26,9 +28,25 @@ type Mention struct {
 	Name string `json:"name,omitempty"`
 }
 
-// mentionKinds are what a message can name: a file sent in the chat, an
-// artifact, a gallery's item, a file of the project's folder.
+// mentionKinds are what a message can name with @: a file sent in the
+// chat, an artifact, a gallery's item, a file of the project's folder.
 var mentionKinds = []string{"upload", "artifact", "gallery", "file"}
+
+// What a message calls with / (15/12, the chat's / menu): a skill, by its
+// name, or one of commands, each a task the model is told to do.
+const (
+	kindSkill   = "skill"
+	kindCommand = "command"
+)
+
+// commands are the commands a message can call, with what the model is
+// told for each.
+var commands = map[string]string{
+	"create-skill": "/create-skill: the user asks you to write a new skill from what they say, with create_skill; ask what you need to know first.",
+}
+
+// skillName is the Agent Skills rule for a skill's name.
+var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 // Bounds of a message's mentions.
 const (
@@ -43,6 +61,10 @@ const mentionedSource = "mentioned"
 // mentionsSaid opens what a mentioned part says; the mentions follow, in
 // JSON.
 const mentionsSaid = "The user's message names these with @ (each @ in it, what kind of thing it is, the attached file or the project's file it is), as JSON: "
+
+// calledSource is the part that says what the message's skills and
+// commands ask of the model.
+const calledSource = "called"
 
 // checkMentions says what is wrong with mentions of a message of text,
 // nil for nothing: each is in the text, starts with @, is of a kind
@@ -62,14 +84,44 @@ func checkMentions(text string, mentions []Mention) error {
 // badMention says what is wrong with m, "" for nothing.
 func badMention(text string, m Mention) string {
 	switch {
-	case !strings.HasPrefix(m.Text, "@") || len(m.Text) > maxMentionText || !plainLine(m.Text):
-		return "its text is @ and a line of at most 256 bytes"
+	case !strings.HasPrefix(m.Text, signOf(m.Kind)) || len(m.Text) > maxMentionText || !plainLine(m.Text):
+		return "its text is " + signOf(m.Kind) + " and a line of at most 256 bytes"
 	case !strings.Contains(text, m.Text):
 		return "its text is not in the message"
+	case signOf(m.Kind) == "/":
+		return badCall(m)
+	}
+	return badThing(m)
+}
+
+// badThing says what is wrong with a thing's mention, "" for nothing.
+func badThing(m Mention) string {
+	switch {
 	case !slices.Contains(mentionKinds, m.Kind):
-		return "its kind is " + strings.Join(mentionKinds, ", ")
+		return "its kind is " + strings.Join(mentionKinds, ", ") + ", skill or command"
 	case len(m.Name) > maxMentionName || !plainLine(m.Name):
 		return "its name is a line of at most 1024 bytes"
+	}
+	return ""
+}
+
+// signOf is what a mention of kind is written with: / for a skill or a
+// command, @ for a thing.
+func signOf(kind string) string {
+	if kind == kindSkill || kindCommand == kind {
+		return "/"
+	}
+	return "@"
+}
+
+// badCall says what is wrong with a skill's or a command's call, "" for
+// nothing.
+func badCall(m Mention) string {
+	if m.Kind == kindSkill && (len(m.Name) > 64 || !skillName.MatchString(m.Name)) {
+		return "a skill's name is lowercase words joined by -, at most 64 bytes"
+	}
+	if _, ok := commands[m.Name]; m.Kind == kindCommand && !ok {
+		return "no such command"
 	}
 	return ""
 }
@@ -90,7 +142,25 @@ func withMentions(input agent.Message, mentions []Mention) agent.Message {
 		return input
 	}
 	input.Parts = append(slices.Clone(input.Parts), agent.Part{Type: agent.PartContext, Source: mentionedSource, Text: mentionsSaid + string(b)})
+	if asked := calls(mentions); asked != "" {
+		input.Parts = append(input.Parts, agent.Part{Type: agent.PartContext, Source: calledSource, Text: asked})
+	}
 	return input
+}
+
+// calls is what mentions' skills and commands ask of the model, "" for
+// none.
+func calls(mentions []Mention) string {
+	var lines []string
+	for _, m := range mentions {
+		switch m.Kind {
+		case kindSkill:
+			lines = append(lines, m.Text+": the user asks you to use the skill "+strconv.Quote(m.Name)+": load it with load_skill and follow it.")
+		case kindCommand:
+			lines = append(lines, commands[m.Name])
+		}
+	}
+	return strings.Join(slices.Compact(lines), "\n")
 }
 
 // mentionsOf are a message's mentions, nil for none (or a part that does

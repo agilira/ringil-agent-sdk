@@ -7,6 +7,8 @@ import {
   mentionTitle,
   piecesOf,
   sentMentions,
+  signOf,
+  skillChoices,
   uploadsOf,
   type Mention,
 } from "../src/mentions";
@@ -120,5 +122,33 @@ describe("a message cut at its mentions", () => {
   });
   it("sends each mention once", () => {
     expect(sentMentions([logo, logo, logoRed])).toEqual([logo, logoRed]);
+  });
+});
+
+describe("the / menu", () => {
+  it("writes skills and commands with /, things with @", () => {
+    expect(signOf("skill")).toBe("/");
+    expect(signOf("command")).toBe("/");
+    expect(signOf("gallery")).toBe("@");
+    expect(signOf("file")).toBe("@");
+  });
+  it("offers skills by name, their description on one line", () => {
+    expect(
+      skillChoices([
+        {
+          name: "brand-voice",
+          description: "  Write\n in the brand's  voice ",
+        },
+        { name: "bare" },
+      ]),
+    ).toEqual([
+      {
+        kind: "skill",
+        title: "brand-voice",
+        name: "brand-voice",
+        detail: "Write in the brand's voice",
+      },
+      { kind: "skill", title: "bare", name: "bare", detail: undefined },
+    ]);
   });
 });
