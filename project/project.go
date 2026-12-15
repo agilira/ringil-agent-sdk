@@ -111,6 +111,9 @@ type Project struct {
 	// Pinned keeps it at the top of its list (11/12); never archived
 	// too: one makes the other go.
 	Pinned bool `json:"pinned,omitempty"`
+	// Hidden is when the person took it off the app's sidebar: back there
+	// once a chat of it is worked on after (16/12); zero, never taken off.
+	Hidden time.Time `json:"hidden,omitzero"`
 	// Changed is when anything in it last changed: the project itself, a
 	// card, a page of its wiki. List fills it; it is never kept.
 	Changed time.Time `json:"changed,omitzero"`
@@ -420,8 +423,8 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 		}
 		next.ID, next.Created, next.Changed = p.ID, p.Created, time.Time{}
 		next.Updated = s.now()
-		if pinnedOnly(p, next) {
-			next.Updated = p.Updated // pinned is where it shows, not a change of it
+		if placedOnly(p, next) {
+			next.Updated = p.Updated // pinned or hidden is where it shows, not a change of it
 		}
 		if p.Archived && next.Archived {
 			return errors.New(ErrInput, "project "+id+" is archived: unarchive it first")
@@ -438,9 +441,10 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 	return out, err
 }
 
-// pinnedOnly: next is p but for its pin.
-func pinnedOnly(p, next Project) bool {
-	next.Pinned, next.Updated, next.Changed = p.Pinned, p.Updated, p.Changed
+// placedOnly: next is p but for where it shows, its pin or its time off
+// the sidebar.
+func placedOnly(p, next Project) bool {
+	next.Pinned, next.Hidden, next.Updated, next.Changed = p.Pinned, p.Hidden, p.Updated, p.Changed
 	return reflect.DeepEqual(p, next)
 }
 

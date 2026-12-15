@@ -584,6 +584,27 @@ func TestLabelsMemoryOutlivesTheStore(t *testing.T) {
 	}
 }
 
+// When a conversation was taken off the sidebar is on disk, and the
+// label written leaves its history's time as it was: it comes back on
+// the sidebar when it is worked on again, not when it is hidden (16/12).
+func TestLabelsHiddenOutlivesTheStore(t *testing.T) {
+	ts, dir := titled(t)
+	before, _ := ts.List(context.Background())
+	when := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	label(t, ts, func(l *agent.Labels) { l.Hidden = when })
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := again.List(context.Background())
+	if len(list) != 1 || !list[0].Hidden.Equal(when) {
+		t.Fatalf("the time it was hidden did not outlive the store: %+v", list)
+	}
+	if !list[0].Updated.Equal(before[0].Updated) {
+		t.Fatalf("hiding it changed when it was worked on: %v, was %v", list[0].Updated, before[0].Updated)
+	}
+}
+
 // A conversation's mode is on disk: a store opened again on the folder
 // (a restart, an update of the program) reads it; one written by hand as
 // bypass is not taken.

@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Conversation, Project } from "./types";
-import { ConversationMenu, TitleEdit } from "./ConversationMenu";
+import { ConversationMenu, TitleEdit, useMenuPlace } from "./ConversationMenu";
 import { useI18n, type Key } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { sidebarScreens, type Page, type Screen } from "./state";
@@ -8,6 +8,13 @@ import { IconPill } from "./ui";
 import { altKeys } from "./keys";
 import { mac } from "./desktop";
 import { excerpt, shortTitle } from "./titles";
+import { api, enc, message, response } from "./api";
+import {
+  PlacePicker,
+  pickWorkspace,
+  recentPlaces,
+  useFolderDialog,
+} from "./PlacePicker";
 import {
   GlobeIcon,
   MessageIcon,
@@ -16,6 +23,8 @@ import {
   ClockIcon,
   WorkflowIcon,
   FolderIcon,
+  FileTextIcon,
+  FolderOpenIcon,
   BotIcon,
   ImageIcon,
   LayersIcon,
@@ -30,11 +39,12 @@ import {
   ChannelsIcon,
   ComposioIcon,
   ArchiveIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  ChevronDownIcon,
   SearchIcon,
   PlusIcon,
+  EyeOffIcon,
   SquarePenIcon,
 } from "./icons";
 import { shortcutText } from "./AppMenu";
@@ -182,11 +192,12 @@ export function useCloseMenus() {
     };
   }, []);
 }
-// latest: the chats the sidebar shows besides the pinned
+// latest: the chats the app keeps at hand besides the pinned (the open
+// one's line, the titles)
 export const latest = 12;
 
-// Sidebar is the app's own (a new chat, the screens, the recent
-// conversations with their menu, Settings at the foot) or, in Settings, its
+// Sidebar is the app's own (a new chat, the screens, one list of the
+// places and the chats in none, Settings at the foot) or, in Settings, its
 // sections with Back. It is not there at all when closed.
 export function Sidebar({
   screen,
@@ -198,12 +209,14 @@ export function Sidebar({
   conversations,
   naming,
   conversation,
+  place,
   onOpenChat,
   onSearch,
   onAdd,
-  more,
-  onAll,
   projects,
+  workspaces,
+  onPlace,
+  nativeUpload = false,
   onDelete,
   onChanged,
   onError,
@@ -219,6 +232,9 @@ export function Sidebar({
   // now): a quiet place of a title, not the message
   naming?: string;
   conversation: string;
+  // place is the open conversation's project or workspace (even when
+  // older than the latest conversations loaded)
+  place?: string;
   onOpenChat: (id?: string, project?: string) => void;
   // onSearch opens the app's search: by the keyboard (Enter or Space on
   // the entry) the focus comes back to it on close, as from Ctrl+K
@@ -227,19 +243,53 @@ export function Sidebar({
   // the person is on, or the screen's form)
   // (byKey: from the keyboard, Enter or Space on the +)
   onAdd: (screen: Screen, byKey: boolean) => void;
-  // more: chats beyond these, that onAll opens
-  more: boolean;
-  onAll: () => void;
-  // projects: where a conversation can move
+  // projects and workspaces: when they change, the list is read again
   projects: Project[];
+  workspaces: Project[];
+  // onPlace starts a new chat in a place picked from the title's folder+,
+  // a workspace just made with it (16/12)
+  onPlace: (id: string, made?: Project) => void;
+  // nativeUpload: the desktop window, whose folder dialog the menu offers
+  nativeUpload?: boolean;
   onDelete: (id: string) => void;
   onChanged: () => void;
   onError: (why: string) => void;
 }) {
   const { t } = useI18n();
+  const canPick = useFolderDialog();
+  const places = [...projects, ...workspaces];
   // renaming: the conversation whose title is a field in its row
   const [renaming, setRenaming] = useState("");
-  const [recents, setRecents] = useState(true);
+  // opened: the places whose chats show, kept; the open chat's is opened
+  const [opened, setOpened] = useState<string[]>(() => keptList(openedKey));
+  const togglePlace = (id: string) =>
+    setOpened((o) => {
+      const next = o.includes(id) ? o.filter((x) => x !== id) : [...o, id];
+      keepList(openedKey, next);
+      return next;
+    });
+  // pages: how many of sideShown the list shows (Show more, 16/12)
+  const [pages, setPages] = useState(1);
+  // shut: the list folded under its title, kept
+  const [shut, setShut] = useState(() => keptList(shutKey).length > 0);
+  const side = useSideList(pages, [conversations, projects, workspaces]);
+  // the open chat's place opens, its row in sight there (16/12)
+  const here =
+    place || conversations.find((c) => c.id === conversation)?.project;
+  useEffect(() => {
+    if (here && !opened.includes(here)) togglePlace(here);
+  }, [here]);
+  // placeChats: each opened place's last chats, read when it opens and
+  // when the app's list changes
+  const placeChats = usePlaceChats(
+    opened.filter((id) => side.items.some((it) => it.place?.id === id)),
+    conversations,
+  );
+  // hide takes a line off the sidebar, until it is worked on again
+  const hide = (path: string) =>
+    api(path, "PATCH", { hidden: true })
+      .then(onChanged)
+      .catch((e) => onError(message(e)));
   // scrolled: the list has gone under the controls at the top, and a line
   // says so (white on white, it would not show); at rest, none (07/12)
   const [scrolled, setScrolled] = useState(false);
@@ -282,6 +332,71 @@ export function Sidebar({
       </aside>
     );
   const inChat = (id: string) => conversation === id && screen === "newChat";
+  // chatRow is a chat's row, under its place or (loose) on the list
+  const chatRow = (c: Conversation, loose = false) => (
+    <div
+      key={c.id}
+      data-conversation={c.id}
+      data-tip-at
+      className={"conversation-row " + (inChat(c.id) ? "selected" : "")}
+      onContextMenu={openMenu}
+    >
+      {renaming === c.id ? (
+        <TitleEdit
+          conversation={c}
+          onDone={(changed) => {
+            setRenaming("");
+            if (changed) onChanged();
+            // back to the row, as the menu's choices do
+            requestAnimationFrame(() =>
+              document
+                .querySelector<HTMLElement>(
+                  `[data-conversation="${CSS.escape(c.id)}"] > button`,
+                )
+                ?.focus(),
+            );
+          }}
+          onError={onError}
+        />
+      ) : (
+        <button
+          // the title whole, only when the row cuts it (16/12)
+          data-tip={
+            naming === c.id ? shortTitle(c.title ?? "") : c.title || c.id
+          }
+          data-tip-cut
+          data-tip-side="right"
+          aria-current={inChat(c.id) ? "page" : undefined}
+          onClick={() => onOpenChat(c.id, c.project)}
+        >
+          {loose && <MessageIcon size={16} />}
+          <RowTitle conversation={c} naming={naming === c.id} />
+          {c.pinned && (
+            <span className="pin">
+              <PinIcon size={14} />
+            </span>
+          )}
+        </button>
+      )}
+      {(c.has_work || c.has_media) && (
+        <span className="made" aria-hidden="true">
+          {c.has_work ? <FileTextIcon size={14} /> : <ImageIcon size={14} />}
+        </span>
+      )}
+      <ConversationMenu
+        conversation={c}
+        label={t("conversationMenu")}
+        summary={<MoreIcon size={16} />}
+        onRename={() => setRenaming(c.id)}
+        onHide={
+          loose ? () => hide(`/v1/conversations/${enc(c.id)}`) : undefined
+        }
+        onDelete={onDelete}
+        onChanged={onChanged}
+        onError={onError}
+      />
+    </div>
+  );
   return (
     <aside className={"sidebar" + (scrolled ? " scrolled" : "")}>
       {/* one scroll for the screens and the chats: never a scrollbar at
@@ -319,97 +434,67 @@ export function Sidebar({
             />
           ))}
         </nav>
-        <div className="recents">
-          {conversations.length > 0 && (
-            <h2>
-              <button
-                className="recents-toggle"
-                aria-expanded={recents}
-                onClick={() => setRecents((r) => !r)}
-              >
-                {t("recents")}
-                <ChevronDownIcon size={12} />
-              </button>
-            </h2>
-          )}
-          {recents &&
-            conversations.map((c) => (
-              <div
-                key={c.id}
-                data-conversation={c.id}
-                data-tip-at
-                className={
-                  "conversation-row " + (inChat(c.id) ? "selected" : "")
-                }
-              >
-                {renaming === c.id ? (
-                  <TitleEdit
-                    conversation={c}
-                    onDone={(changed) => {
-                      setRenaming("");
-                      if (changed) onChanged();
-                      // back to the row, as the menu's choices do
-                      requestAnimationFrame(() =>
-                        document
-                          .querySelector<HTMLElement>(
-                            `[data-conversation="${CSS.escape(c.id)}"] > button`,
-                          )
-                          ?.focus(),
-                      );
-                    }}
-                    onError={onError}
-                  />
-                ) : (
-                  <button
-                    // the title whole, only when the row cuts it (16/12)
-                    data-tip={
-                      naming === c.id
-                        ? shortTitle(c.title ?? "")
-                        : c.title || c.id
-                    }
-                    data-tip-cut
-                    data-tip-side="right"
-                    aria-current={inChat(c.id) ? "page" : undefined}
-                    onClick={() => onOpenChat(c.id, c.project)}
-                  >
-                    <span className="row-title" data-cut>
-                      {naming === c.id ? (
-                        <span className="title-excerpt">
-                          {excerpt(c.title ?? "")}
-                        </span>
-                      ) : (
-                        c.title || c.id
-                      )}
-                    </span>
-                    {c.pinned && (
-                      <span className="pin">
-                        <PinIcon size={14} />
-                      </span>
-                    )}
-                  </button>
-                )}
-                <ConversationMenu
-                  conversation={c}
-                  projects={projects}
-                  label={t("conversationMenu")}
-                  summary={<MoreIcon size={16} />}
-                  onRename={() => setRenaming(c.id)}
-                  onDelete={onDelete}
-                  onChanged={onChanged}
-                  onError={onError}
-                />
-              </div>
-            ))}
-          {recents && more && (
+        <section className="recents side-list" aria-label={t("workspaces")}>
+          <div className="side-head">
             <button
-              className={"view-all " + (screen === "chats" ? "selected" : "")}
-              aria-current={screen === "chats" ? "page" : undefined}
-              onClick={onAll}
+              className="side-title"
+              aria-expanded={!shut}
+              onClick={() => {
+                setShut(!shut);
+                keepList(shutKey, shut ? [] : ["shut"]);
+              }}
             >
-              {t("viewAll")}
+              {t("workspaces")}
+              <ChevronDownIcon size={14} />
+            </button>
+            <PlacePicker
+              compact
+              value=""
+              scratch={false}
+              recent={recentPlaces(conversations, places, 3)}
+              places={places}
+              onChange={(id) => onPlace(id)}
+              onFolder={
+                canPick && nativeUpload
+                  ? () =>
+                      void pickWorkspace()
+                        .then((made) => made && onPlace(made.id, made))
+                        .catch((e) => onError(message(e)))
+                  : undefined
+              }
+            />
+          </div>
+          {!shut &&
+            side.items.map((it) =>
+              it.place ? (
+                <PlaceRow
+                  key={it.place.id}
+                  place={it.place}
+                  open={opened.includes(it.place.id)}
+                  onToggle={() => togglePlace(it.place!.id)}
+                  chats={placeChats[it.place.id]}
+                  row={(c) => chatRow(c)}
+                  onAll={() => onGo("projects", [it.place!.id])}
+                  onNew={() => onOpenChat("", it.place!.id)}
+                  onPin={() =>
+                    api(`/v1/projects/${enc(it.place!.id)}`, "PATCH", {
+                      pinned: !it.place!.pinned,
+                    })
+                      .then(onChanged)
+                      .catch((e) => onError(message(e)))
+                  }
+                  onHide={() => hide(`/v1/projects/${enc(it.place!.id)}`)}
+                />
+              ) : (
+                it.chat && chatRow(it.chat, true)
+              ),
+            )}
+          {!shut && side.items.length < side.total && (
+            <button className="view-all" onClick={() => setPages(pages + 1)}>
+              {t("showMore")}
             </button>
           )}
-        </div>
+        </section>
       </div>
       <footer>
         <NavItem
@@ -502,5 +587,254 @@ function NavItem({
         </span>
       )}
     </button>
+  );
+}
+
+// openedKey keeps the places whose chats show.
+const openedKey = "ringil.openPlaces";
+// shutKey keeps the list folded under its title (16/12).
+const shutKey = "ringil.sideShut";
+// placeChatsShown: the chats a place shows, its last; more on its page.
+export const placeChatsShown = 5;
+// sideShown: the lines the sidebar shows, and Show more adds (16/12,
+// Antonio: ten).
+export const sideShown = 10;
+
+// keptList is a list kept under key, none where there is none.
+function keptList(key: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(key) ?? "[]");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+function keepList(key: string, list: string[]) {
+  try {
+    localStorage.setItem(key, JSON.stringify(list));
+  } catch {
+    // no storage: kept for this view only
+  }
+}
+
+// SideItem is a line of the sidebar's list, as the server gives it: a
+// project or a workspace, or a chat in neither.
+export type SideItem = { place?: Project; chat?: Conversation };
+
+// useSideList reads the sidebar's list (GET /v1/sidebar: the pinned, then
+// the last worked on), pages of sideShown, again when version changes.
+function useSideList(pages: number, version: unknown[]) {
+  const [side, setSide] = useState<{ items: SideItem[]; total: number }>({
+    items: [],
+    total: 0,
+  });
+  useEffect(() => {
+    const stop = new AbortController();
+    // a page at a time, as the server pages them (its limit is 200)
+    const page = (n: number) =>
+      response(`/v1/sidebar?offset=${n * sideShown}&limit=${sideShown}`, {
+        signal: stop.signal,
+      }).then(async (r) => ({
+        items: ((await r.json()) ?? []) as SideItem[],
+        total: Number(r.headers.get("X-Total-Count") ?? 0),
+      }));
+    Promise.all(Array.from({ length: pages }, (_, n) => page(n)))
+      .then((all) =>
+        setSide({
+          items: all.flatMap((p) => p.items),
+          total: all[all.length - 1].total,
+        }),
+      )
+      .catch(() => {}); // aborted, or the server away: the list as it was
+    return () => stop.abort();
+  }, [pages, ...version]);
+  return side;
+}
+
+// openMenu opens a row's menu where it was right-clicked: its own, as the
+// ⋯ does (16/12, Antonio).
+function openMenu(e: React.MouseEvent<HTMLElement>) {
+  const menu = e.currentTarget.querySelector<HTMLDetailsElement>(
+    ":scope > .conversation-menu",
+  );
+  if (!menu) return;
+  e.preventDefault();
+  menu.open = true;
+  // the focus in it, once drawn: its Escape, its arrows (audit 16/12)
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() =>
+      menu.querySelector<HTMLElement>(".menu button")?.focus(),
+    ),
+  );
+}
+
+// usePlaceChats reads each opened place's last chats (and whether it has
+// more), again when the app's list changes (a chat moved, renamed, made).
+function usePlaceChats(opened: string[], version: unknown) {
+  const [chats, setChats] = useState<
+    Record<string, { list: Conversation[]; more: boolean }>
+  >({});
+  useEffect(() => {
+    const stop = new AbortController();
+    for (const id of opened)
+      response(
+        `/v1/conversations?project=${enc(id)}&limit=${placeChatsShown}`,
+        { signal: stop.signal },
+      )
+        .then(async (r) => {
+          const list = ((await r.json()) ?? []) as Conversation[];
+          const total = Number(r.headers.get("X-Total-Count") ?? 0);
+          setChats((c) => ({
+            ...c,
+            [id]: { list, more: total > list.length },
+          }));
+        })
+        .catch(() => {});
+    return () => stop.abort();
+  }, [opened.join(","), version]);
+  return chats;
+}
+
+// PlaceRow is a project or a workspace in the sidebar: its icon and name;
+// under the pointer, as Cursor's, the icon turns the chevron that opens its
+// last chats, and a + at the right starts a new session in it (16/12,
+// Antonio). Open, its folder opens and its + stays; the chevron shows
+// only under the pointer or the keyboard's focus.
+function PlaceRow({
+  place,
+  open,
+  onToggle,
+  chats,
+  row,
+  onAll,
+  onNew,
+  onPin,
+  onHide,
+}: {
+  place: Project;
+  open: boolean;
+  onToggle: () => void;
+  chats?: { list: Conversation[]; more: boolean };
+  row: (c: Conversation) => ReactNode;
+  onAll: () => void;
+  onNew: () => void;
+  onPin: () => void;
+  onHide: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="place">
+      <div
+        className={"place-head" + (open ? " open" : "")}
+        onContextMenu={openMenu}
+      >
+        <button
+          className="nav-item side-place"
+          aria-expanded={open}
+          onClick={onToggle}
+        >
+          <span className="place-icon">
+            {open ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
+            <ChevronRightIcon size={16} />
+          </span>
+          <span className="row-title">{place.name}</span>
+          {place.pinned && (
+            <span className="pin">
+              <PinIcon size={14} />
+            </span>
+          )}
+        </button>
+        <button
+          className="place-new"
+          aria-label={t("newChat")}
+          data-tip={t("newChat")}
+          onClick={onNew}
+        >
+          <PlusIcon size={16} />
+        </button>
+        <PlaceMenu place={place} onPin={onPin} onHide={onHide} />
+      </div>
+      {open && chats && (
+        <div className="place-chats">
+          {chats.list.map(row)}
+          {chats.more && !place.workspace && (
+            <button className="view-all" onClick={onAll}>
+              {t("viewAll")}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// PlaceMenu is a place's menu, opened by a right click on its row (16/12,
+// Antonio): pin it, or take it off the sidebar until worked on again. Its
+// summary, unseen, is where it opens from: the row's right.
+function PlaceMenu({
+  place,
+  onPin,
+  onHide,
+}: {
+  place: Project;
+  onPin: () => void;
+  onHide: () => void;
+}) {
+  const { t } = useI18n();
+  const details = useRef<HTMLDetailsElement>(null);
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    if (details.current) details.current.open = false;
+  };
+  const at = useMenuPlace(details, open, close);
+  const choose = (fn: () => void) => () => {
+    close();
+    fn();
+  };
+  return (
+    <details
+      ref={details}
+      className="conversation-menu place-menu"
+      onToggle={(e) => setOpen(e.currentTarget.open)}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || !e.currentTarget.open) return;
+        e.stopPropagation();
+        close();
+      }}
+    >
+      <summary tabIndex={-1} aria-label={t("moreOptions")} />
+      {open && (
+        <div className="menu placed" style={at}>
+          <button onClick={choose(onPin)}>
+            <PinIcon size={16} />
+            {t(place.pinned ? "unpin" : "pin")}
+          </button>
+          <button onClick={choose(onHide)}>
+            <EyeOffIcon size={16} />
+            {t("removeFromSidebar")}
+          </button>
+        </div>
+      )}
+    </details>
+  );
+}
+
+// RowTitle is a chat's title in its row: while it is being written (11/12),
+// its message's first ten words, quiet, not the message.
+export function RowTitle({
+  conversation: c,
+  naming,
+}: {
+  conversation: Conversation;
+  naming: boolean;
+}) {
+  return (
+    <span className="row-title" data-cut>
+      {naming ? (
+        <span className="title-excerpt">{excerpt(c.title ?? "")}</span>
+      ) : (
+        c.title || c.id
+      )}
+    </span>
   );
 }

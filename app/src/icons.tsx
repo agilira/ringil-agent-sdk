@@ -61,6 +61,15 @@ export const FolderIcon = (p: P) => (
     <path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z" />
   </Svg>
 );
+// FolderAddIcon is a new place's, the sidebar's: a folder, its + at the
+// bottom right (16/12, Antonio; lucide's strokes).
+export const FolderAddIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v4" />
+    <path d="M18 14v6" />
+    <path d="M15 17h6" />
+  </Svg>
+);
 // FolderPlusIcon and FolderMinusIcon: into a project, out of it (lucide
 // folder-plus, folder-minus).
 export const FolderPlusIcon = (p: P) => (
@@ -534,6 +543,15 @@ export const EyeIcon = (p: P) => (
   <Svg {...p}>
     <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
     <circle cx="12" cy="12" r="3" />
+  </Svg>
+);
+// EyeOffIcon: taken out of sight (a line off the sidebar, 16/12)
+export const EyeOffIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+    <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+    <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+    <path d="m2 2 20 20" />
   </Svg>
 );
 export const FolderOpenIcon = (p: P) => (

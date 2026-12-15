@@ -18,8 +18,11 @@ import {
   SearchIcon,
   SquarePenIcon,
   ChevronDownIcon,
+  FolderAddIcon,
   LogoIcon,
 } from "./icons";
+import { api } from "./api";
+import type { Project } from "./types";
 
 // Place is where a new chat works: a project, or a workspace (a folder of
 // the person's own, 14/12).
@@ -51,6 +54,7 @@ export function PlacePicker({
   onChange,
   onFolder,
   scratch = true,
+  compact = false,
 }: {
   // value: the place's id, "" for from scratch
   value: string;
@@ -64,6 +68,9 @@ export function PlacePicker({
   onFolder?: () => void;
   // scratch: From scratch offered (a new chat's), first
   scratch?: boolean;
+  // compact: a folder+ for the button, the sidebar's (16/12): its menu
+  // placed over the page, out of the sidebar's scroll
+  compact?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -72,6 +79,38 @@ export function PlacePicker({
   const button = useRef<HTMLButtonElement>(null);
   const sideId = useId();
   const chosen = places.find((p) => p.id === value);
+  // at: the compact menu's place, under its button, inside the window
+  // (above it where there is no room under), closed if the page scrolls
+  const [at, setAt] = useState<CSSProperties>();
+  const menu = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const b = button.current?.getBoundingClientRect();
+    const m = menu.current;
+    if (!open || !compact || !b || !m) return;
+    const edge = 8;
+    const under = b.bottom + 4;
+    const top =
+      under + m.offsetHeight <= innerHeight - edge
+        ? under
+        : Math.max(edge, b.top - 4 - m.offsetHeight);
+    setAt({
+      position: "fixed",
+      top,
+      left: Math.max(edge, Math.min(b.left, innerWidth - edge - m.offsetWidth)),
+      bottom: "auto",
+      right: "auto",
+    });
+    const close = (e: Event) => {
+      if (!box.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const resized = () => setOpen(false);
+    addEventListener("scroll", close, true);
+    addEventListener("resize", resized);
+    return () => {
+      removeEventListener("scroll", close, true);
+      removeEventListener("resize", resized);
+    };
+  }, [open, compact]);
   const projects = places.filter((p) => !p.workspace);
   useEffect(() => {
     if (!open) {
@@ -148,32 +187,54 @@ export function PlacePicker({
       ref={box}
       onKeyDown={open ? move : undefined}
     >
-      <button
-        ref={button}
-        type="button"
-        className="quiet place-button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`${t("placeMenu")}: ${chosen?.name ?? t("projectOrFolder")}`}
-        onClick={() => setOpen((o) => !o)}
-      >
-        {/* Ringil's star, the place's name, the arrow down; none chosen:
+      {compact ? (
+        <button
+          ref={button}
+          type="button"
+          className="side-add"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={t("projectOrFolder")}
+          data-tip={t("projectOrFolder")}
+          data-tip-side="above"
+          onClick={() => setOpen((o) => !o)}
+        >
+          <FolderAddIcon size={14} />
+        </button>
+      ) : (
+        <button
+          ref={button}
+          type="button"
+          className="quiet place-button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`${t("placeMenu")}: ${chosen?.name ?? t("projectOrFolder")}`}
+          onClick={() => setOpen((o) => !o)}
+        >
+          {/* Ringil's star, the place's name, the arrow down; none chosen:
             what there is to choose (14/12, Antonio) */}
-        {chosen ? (
-          placeIcon(chosen, 16)
-        ) : (
-          // Ringil's mark: always lit, a touch larger (14/12, Antonio)
-          <span className="place-logo">
-            <LogoIcon size={18} />
+          {chosen ? (
+            placeIcon(chosen, 16)
+          ) : (
+            // Ringil's mark: always lit, a touch larger (14/12, Antonio)
+            <span className="place-logo">
+              <LogoIcon size={18} />
+            </span>
+          )}
+          <span className="place-name">
+            {chosen?.name ?? t("projectOrFolder")}
           </span>
-        )}
-        <span className="place-name">
-          {chosen?.name ?? t("projectOrFolder")}
-        </span>
-        <ChevronDownIcon size={14} />
-      </button>
+          <ChevronDownIcon size={14} />
+        </button>
+      )}
       {open && (
-        <div className="picker-menu" role="menu" aria-label={t("placeMenu")}>
+        <div
+          className="picker-menu"
+          role="menu"
+          aria-label={t("placeMenu")}
+          ref={menu}
+          style={compact ? (at ?? { visibility: "hidden" }) : undefined}
+        >
           {/* a light line between the groups: from scratch, the recents,
               the workspaces (14/12, Antonio) */}
           {scratch && (
@@ -361,6 +422,31 @@ function ProjectSearch({
       )}
     </div>
   );
+}
+
+// pickWorkspace asks the system for a folder and gives its workspace, made
+// the first time (14/12); none where the person chose none.
+export async function pickWorkspace(): Promise<Project | undefined> {
+  const got = await api<{ dir: string }>("/v1/projects/pick", "POST", {
+    for: "workspace",
+  });
+  if (!got.dir) return undefined;
+  return api<Project>("/v1/projects", "POST", {
+    workspace: true,
+    folder: got.dir,
+  });
+}
+
+// useFolderDialog: the system's folder dialog is there (the desktop
+// window on Linux gives the page none of its own, 08/12).
+export function useFolderDialog() {
+  const [can, setCan] = useState(false);
+  useEffect(() => {
+    api<{ pick?: boolean }>("/v1/settings/workdir")
+      .then((w) => setCan(!!w.pick))
+      .catch(() => {}); // the page's own dialog, then
+  }, []);
+  return can;
 }
 
 // recentPlaces are the latest places the chats worked in, newest first,

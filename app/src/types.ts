@@ -45,6 +45,10 @@ export interface Conversation {
   updated: string;
   created?: string;
   running?: boolean;
+  // has_work, has_media: it made a work (a page, a document), a picture, a
+  // video, a sound: the sidebar's icon at rest (16/12)
+  has_work?: boolean;
+  has_media?: boolean;
 }
 export interface Call {
   id: string;

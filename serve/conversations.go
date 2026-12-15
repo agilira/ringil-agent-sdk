@@ -56,8 +56,15 @@ type ConversationInfo struct {
 	Media map[string]string `json:"media,omitzero"`
 	// Memory is "off" where the person turned its memory off
 	// (Labels.Memory): "" remembers as the host does.
-	Memory  string    `json:"memory,omitzero"`
-	Updated time.Time `json:"updated"`
+	Memory string `json:"memory,omitzero"`
+	// Hidden is when the person took it off the app's sidebar
+	// (Labels.Hidden): back there once worked on after.
+	Hidden time.Time `json:"hidden,omitzero"`
+	// HasWork and HasMedia: it made a work (a page, a document) and a
+	// picture, a video, a sound; the app's sidebar shows which (16/12).
+	HasWork  bool      `json:"has_work,omitzero"`
+	HasMedia bool      `json:"has_media,omitzero"`
+	Updated  time.Time `json:"updated"`
 	// Created is when it was made, as far as the store knows.
 	Created time.Time `json:"created"`
 	Size    int64     `json:"size"`
@@ -84,6 +91,7 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 		out = append(out, pendingInfo(i, s.runningJob(i.ID)))
 	}
 	out = append(out, s.unlistedRunning(seen)...)
+	s.markMade(ctx, out)
 	slices.SortStableFunc(out, func(a, b ConversationInfo) int {
 		switch {
 		case a.Pinned == b.Pinned:
@@ -96,8 +104,30 @@ func (s *Server) Conversations(ctx context.Context) ([]ConversationInfo, error) 
 	return out, nil
 }
 
+// markMade marks each chat by what it made: a work, a medium.
+func (s *Server) markMade(ctx context.Context, list []ConversationInfo) {
+	if s.cfg.Artifacts == nil {
+		return
+	}
+	all, err := s.cfg.Artifacts.List(ctx, "")
+	if err != nil {
+		return
+	}
+	work, media := map[string]bool{}, map[string]bool{}
+	for _, a := range all {
+		if textual(a) {
+			work[a.Scope] = true
+		} else {
+			media[a.Scope] = true
+		}
+	}
+	for i := range list {
+		list[i].HasWork, list[i].HasMedia = work[list[i].ID], media[list[i].ID]
+	}
+}
+
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Memory: i.Memory, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Memory: i.Memory, Hidden: i.Hidden, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
@@ -401,6 +431,11 @@ type ConversationChange struct {
 	// Memory turns its memory off ("off") or back as the host has it
 	// (""), Labels.Memory; a run going keeps its own.
 	Memory *string `json:"memory,omitempty"`
+	// Hidden takes it off the app's sidebar (true), until worked on
+	// again, or puts it back (false); off it, it is pinned no more.
+	Hidden *bool `json:"hidden,omitempty"`
+	// at is when the change is made: the time a chat hidden keeps.
+	at time.Time
 }
 
 // ChangeConversation changes a conversation's title, pin, project, mode,
@@ -418,6 +453,7 @@ func (s *Server) changeConversationIf(ctx context.Context, id string, c Conversa
 	if err := c.check(); err != nil {
 		return err
 	}
+	c.at = s.now()
 	if c.Project != nil {
 		if err := s.checkProject(ctx, *c.Project); err != nil {
 			return err
@@ -442,7 +478,7 @@ func (s *Server) changeConversationIf(ctx context.Context, id string, c Conversa
 func (c ConversationChange) check() error {
 	switch {
 	case c.empty():
-		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking, media or memory")
+		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking, media, memory or hidden")
 	case c.badChoice() != "":
 		return fail(ErrInput, c.badChoice())
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
@@ -478,8 +514,12 @@ func (c ConversationChange) badWork() string {
 
 // empty: c changes nothing.
 func (c ConversationChange) empty() bool {
-	return c.Title == nil && c.Pinned == nil && c.Archived == nil && c.Project == nil && c.Mode == nil && c.Model == nil && c.Thinking == nil &&
-		len(c.Media) == 0 && c.Memory == nil
+	return c.Title == nil && c.Pinned == nil && c.Archived == nil && c.Project == nil && c.Hidden == nil && c.noChoices()
+}
+
+// noChoices: c changes none of the person's choices for the runs.
+func (c ConversationChange) noChoices() bool {
+	return c.Mode == nil && c.Model == nil && c.Thinking == nil && len(c.Media) == 0 && c.Memory == nil
 }
 
 // withoutCleared is media without the kinds set back to the host's choice
@@ -497,21 +537,34 @@ func withoutCleared(media map[string]string) map[string]string {
 	return out
 }
 
-// place: pinned, a conversation is back in the list; archived, it
-// leaves the top of it too: never both (one archived and pinned would
-// come back pinned).
+// place: pinned, a conversation is back in the list, and on the
+// sidebar; archived, it leaves the top of it too: never both (one
+// archived and pinned would come back pinned).
 func (c ConversationChange) place(l *agent.Labels) {
 	if c.Pinned != nil {
 		l.Pinned = *c.Pinned
 		if l.Pinned {
-			l.Archived = false
+			l.Archived, l.Hidden = false, time.Time{}
 		}
 	}
+	c.hide(l)
 	if c.Archived != nil {
 		l.Archived = *c.Archived
 		if l.Archived {
 			l.Pinned = false
 		}
+	}
+}
+
+// hide takes the conversation off the sidebar, at c's time, unpinned;
+// or puts it back.
+func (c ConversationChange) hide(l *agent.Labels) {
+	switch {
+	case c.Hidden == nil:
+	case *c.Hidden:
+		l.Hidden, l.Pinned = c.at, false
+	default:
+		l.Hidden = time.Time{}
 	}
 }
 

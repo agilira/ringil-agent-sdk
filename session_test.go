@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/agilira/go-errors"
 )
@@ -197,6 +198,13 @@ func TestLabelsMemory(t *testing.T) {
 	}
 	if (Labels{Memory: MemoryOff}).IsZero() {
 		t.Fatal("a memory off is a label")
+	}
+}
+
+// A session taken off a sidebar is a label: when it was.
+func TestLabelsHidden(t *testing.T) {
+	if (Labels{Hidden: time.Unix(1, 0)}).IsZero() {
+		t.Fatal("a session taken off the sidebar is a label")
 	}
 }
 

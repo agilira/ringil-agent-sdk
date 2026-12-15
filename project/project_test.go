@@ -88,6 +88,17 @@ func TestPinIsNoChange(t *testing.T) {
 	ok(t, briefed.Pinned && briefed.Updated.After(p.Updated), "%+v", briefed)
 }
 
+// Taken off the sidebar is where a project shows too (16/12): kept, and
+// no change of it.
+func TestHiddenIsNoChange(t *testing.T) {
+	s := open(t)
+	p := get(s.Create(Project{Name: "Q4 launch"}))(t)
+	at := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	hidden := get(s.Update(p.ID, func(x *Project) error { x.Hidden = at; return nil }))(t)
+	ok(t, hidden.Hidden.Equal(at) && hidden.Updated.Equal(p.Updated), "%+v", hidden)
+	ok(t, get(s.Get(p.ID))(t).Hidden.Equal(at), "not kept")
+}
+
 // A project of before, with its board's columns in its file, still opens.
 func TestAProjectOfBeforeOpens(t *testing.T) {
 	s := open(t)

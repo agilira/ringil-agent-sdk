@@ -710,27 +710,6 @@ summary {
   align-content: start;
   gap: 2px;
 }
-.recents h2 {
-  margin: 0 0 4px;
-  font: inherit;
-}
-.recents-toggle {
-  border: 0;
-  background: transparent;
-  min-height: 20px;
-  padding: 0 10px;
-  gap: 4px;
-  font-size: 13px;
-  font-weight: 400;
-  color: var(--nav-muted);
-}
-.recents-toggle:hover {
-  background: transparent;
-  color: var(--nav-text);
-}
-.recents-toggle[aria-expanded="false"] .ico {
-  transform: rotate(-90deg);
-}
 .conversation-row {
   display: flex;
   align-items: center;
@@ -817,7 +796,171 @@ summary {
     animation: none;
   }
 }
-/* View all, under the latest: a quiet row, as Recents' title */
+/* the places (16/12): a project or a workspace, a row of the sidebar's */
+.side-place {
+  width: 100%;
+}
+/* the list's title, folding it, and its folder+ at the right: a place
+   to start in, from anywhere (16/12) */
+.side-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-right: 4px;
+}
+.side-add {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  min-height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--nav-muted);
+  cursor: pointer;
+}
+/* no grey box under the pointer (16/12, Antonio): darker only */
+.side-add:hover,
+.side-add[aria-expanded="true"] {
+  background: none;
+  color: var(--nav-text);
+}
+.side-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  justify-self: start;
+}
+.side-title:hover {
+  color: var(--text);
+  background: none;
+}
+.side-title .ico {
+  opacity: 0;
+  transition: transform 0.15s ease;
+}
+.side-title:hover .ico,
+.side-title:focus-visible .ico {
+  opacity: 1;
+}
+.side-title[aria-expanded="false"] .ico {
+  transform: rotate(-90deg);
+}
+.side-place .row-title {
+  text-align: left;
+}
+/* the icon's place: the place's folder, closed or open; the chevron
+   over it under the pointer and by the keyboard's focus only, not left
+   by a click (16/12) */
+.place-icon {
+  display: inline-grid;
+  flex: none;
+}
+.place-icon > * {
+  grid-area: 1 / 1;
+}
+.place-icon > .ico:last-child {
+  visibility: hidden;
+  transition: transform 0.15s ease;
+}
+.place-head:hover .place-icon > :first-child,
+.place-head:has(:focus-visible) .place-icon > :first-child {
+  visibility: hidden;
+}
+.place-head:hover .place-icon > .ico:last-child,
+.place-head:has(:focus-visible) .place-icon > .ico:last-child {
+  visibility: visible;
+}
+.place-head.open .place-icon > .ico:last-child {
+  transform: rotate(90deg);
+}
+.side-place .pin {
+  display: inline-flex;
+  color: var(--nav-muted);
+}
+/* the row and its +: the + at the right, on the row's own ground */
+.place-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+}
+.place-head:hover {
+  background: var(--nav-hover);
+}
+.place-head .side-place:hover {
+  background: transparent;
+}
+.place-head .side-place {
+  padding-right: 34px;
+}
+.place-new {
+  position: absolute;
+  right: 4px;
+  width: 26px;
+  height: 26px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-text);
+  visibility: hidden;
+}
+.place-new:hover {
+  background: var(--nav-selected);
+}
+.place-head:hover .place-new,
+.place-head:has(:focus-visible) .place-new,
+.place-head.open .place-new {
+  visibility: visible;
+}
+/* its chats, under it, a step in: in line with its name */
+.place-chats {
+  display: grid;
+  gap: 2px;
+  padding-left: 16px;
+}
+/* a place's menu opens from its row's right, by a right click: its
+   summary is there, unseen */
+.place-menu {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  /* never over the +: only its menu takes the pointer (audit 16/12) */
+  pointer-events: none;
+}
+.place-menu > .menu {
+  pointer-events: auto;
+}
+.place-menu > summary {
+  min-width: 0;
+  width: 1px;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+}
+/* a chat in no place, among the places: its icon before its title */
+.side-list > .conversation-row > button > .ico {
+  flex: none;
+  margin-right: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .place-icon > .ico:last-child {
+    transition: none;
+  }
+}
+/* View all and Show more: a quiet row */
 .view-all {
   border: 0;
   background: transparent;
@@ -893,6 +1036,21 @@ summary {
 .conversation-row .conversation-menu {
   opacity: 0;
   padding-right: 4px;
+}
+/* what the chat made, a work or a picture, at rest where its ⋯ comes
+   under the pointer (16/12) */
+.conversation-row > .made {
+  position: absolute;
+  right: 9px;
+  display: inline-flex;
+  color: var(--nav-muted);
+  pointer-events: none;
+}
+.conversation-row:hover > .made,
+.conversation-row.selected > .made,
+.conversation-row:has(.conversation-menu[open]) > .made,
+.conversation-row:has(.conversation-menu:focus-within) > .made {
+  visibility: hidden;
 }
 .conversation-row:hover .conversation-menu,
 .conversation-row.selected .conversation-menu,

@@ -40,7 +40,12 @@ import type {
   Settings,
   Media,
 } from "./types";
-import { PlacePicker, placeIcon } from "./PlacePicker";
+import {
+  PlacePicker,
+  placeIcon,
+  pickWorkspace,
+  useFolderDialog,
+} from "./PlacePicker";
 import { useI18n } from "./i18n";
 import { GalleryChooser } from "./GalleryChooser";
 import {
@@ -281,6 +286,11 @@ export function Chat({
     previews.current.push(u);
     return u;
   }
+  // a new session in a place, from its + in the sidebar (16/12): ready to
+  // be written in
+  useEffect(() => {
+    if (!conversation && project) input.current?.focus();
+  }, []);
   useEffect(
     () =>
       onCite((c) => {
@@ -337,14 +347,8 @@ export function Chat({
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLFormElement>(null);
-  // canPick: the system's folder dialog, for a folder to send (the
-  // desktop window on Linux gives the page none of its own, 08/12)
-  const [canPick, setCanPick] = useState(false);
-  useEffect(() => {
-    api<{ pick?: boolean }>("/v1/settings/workdir")
-      .then((w) => setCanPick(!!w.pick))
-      .catch(() => {}); // the page's own dialog, then
-  }, []);
+  // canPick: the system's folder dialog, for a folder to send
+  const canPick = useFolderDialog();
   // the window's drop (desktop, Linux): the paths of what was dropped
   useNativeDrop(composer, (paths) =>
     fromPaths(paths).then(addFiles, (e) => setError(message(e))),
@@ -1298,15 +1302,8 @@ export function Chat({
   // workspace of that folder, made the first time (14/12)
   async function openWorkspace() {
     try {
-      const got = await api<{ dir: string }>("/v1/projects/pick", "POST", {
-        for: "workspace",
-      });
-      if (!got.dir) return;
-      const made = await api<Project>("/v1/projects", "POST", {
-        workspace: true,
-        folder: got.dir,
-      });
-      await chosen(made.id, made);
+      const made = await pickWorkspace();
+      if (made) await chosen(made.id, made);
     } catch (e) {
       setError(message(e));
     }

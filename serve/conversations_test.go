@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -680,6 +681,31 @@ func TestConversationMemory(t *testing.T) {
 	a.runBody(`{"profile":"default","conversation":"c3","memory":"on","input":"x"}`, http.StatusBadRequest)
 	if code, _ := a.do("PATCH", "/v1/conversations/c1", `{"memory":"later"}`); code != http.StatusBadRequest {
 		t.Fatalf("a memory that is not one changed: %d", code)
+	}
+}
+
+// A chat taken off the sidebar (16/12) says when, in the list; pinned
+// again it is back, and taking it off unpins it: never both.
+func TestConversationHidden(t *testing.T) {
+	a := storedAPI(t, fake.Reply("a"))
+	at := time.Date(2026, 12, 16, 9, 0, 0, 0, time.UTC)
+	a.srv.now = func() time.Time { return at }
+	a.ran("c1", "hi")
+	a.pin("c1", true)
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"hidden":true}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	if got := first(t, a.conversations(), "c1", false); !got.Hidden.Equal(at) || got.Pinned {
+		t.Fatalf("hidden: %+v", got)
+	}
+	a.pin("c1", true)
+	if got := first(t, a.conversations(), "c1", true); !got.Hidden.IsZero() {
+		t.Fatalf("pinned again: %+v", got)
+	}
+	a.do("PATCH", "/v1/conversations/c1", `{"hidden":true}`)
+	a.do("PATCH", "/v1/conversations/c1", `{"hidden":false}`)
+	if got := first(t, a.conversations(), "c1", false); !got.Hidden.IsZero() {
+		t.Fatalf("shown again: %+v", got)
 	}
 }
 

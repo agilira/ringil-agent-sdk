@@ -373,11 +373,9 @@ export function App() {
     run: Run;
   }>();
   const [chatProject, setChatProject] = useState("");
-  // conversations are the sidebar's: the pinned, then the latest others
-  // (never the whole list: thousands would slow every load); more, when
-  // there are others under View all
+  // conversations: the pinned, then the latest others (never the whole
+  // list: thousands would slow every load), the open chat's line among them
   const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [more, setMore] = useState(false);
   // shown is the open chat's line when it is not among them
   const [shown, setShown] = useState<Conversation>();
   const current =
@@ -424,7 +422,6 @@ export function App() {
       .then(([pinned, others, p, j, w]) => {
         setError("");
         setConversations([...(pinned ?? []), ...others.list]);
-        setMore(others.total > others.list.length);
         // The main agent first, then the others as the server lists them.
         setProfiles(
           [...(p ?? [])].sort(
@@ -864,6 +861,7 @@ export function App() {
               conversations={conversations}
               naming={conversations.find(pending)?.id}
               conversation={conversation}
+              place={conversation ? current?.project || chatProject : ""}
               onOpenChat={openChat}
               onSearch={(byKey) => search(byKey ? "key" : "click")}
               onAdd={(s, byKey) =>
@@ -871,9 +869,17 @@ export function App() {
                   ? setNewProject(byKey ? "key" : "click")
                   : go(s, [newItem])
               }
-              more={more}
-              onAll={() => go("chats")}
               projects={projects}
+              workspaces={workspaces}
+              onPlace={(id, made) => {
+                if (made)
+                  setWorkspaces((w) => [
+                    made,
+                    ...w.filter((x) => x.id !== made.id),
+                  ]);
+                openChat("", id);
+              }}
+              nativeUpload={nativeUpload}
               onDelete={setDeleting}
               onChanged={refresh}
               onError={setError}
@@ -924,7 +930,6 @@ export function App() {
                     )}
                     <ConversationMenu
                       conversation={open}
-                      projects={projects}
                       label={t("moreOptions")}
                       tip
                       summary={<MoreIcon size={16} />}
@@ -1119,7 +1124,6 @@ export function App() {
                   {screen === "chats" ? (
                     <Chats
                       version={conversations}
-                      projects={projects}
                       onOpen={(c) => {
                         // its line already read: no wait for it in the chat
                         setShown(c);

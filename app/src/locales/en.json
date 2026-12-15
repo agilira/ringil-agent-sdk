@@ -295,6 +295,8 @@
   "pages": "Pages",
   "previousPage": "Previous page",
   "nextPage": "Next page",
+  "showMore": "Show more",
+  "removeFromSidebar": "Remove from sidebar",
   "recents": "Recents",
   "conversationMenu": "Session menu",
   "modeHeading": "Approval mode",

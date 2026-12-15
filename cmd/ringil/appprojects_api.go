@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -30,6 +31,7 @@ func (c *cli) mountProjects(srv *serve.Server) {
 		"DELETE /v1/projects/{id}":              c.deleteProject,
 		"GET /v1/projects/{id}/removal":         c.projectRemoval,
 		"POST /v1/projects/{id}/wiki":           c.startWiki,
+		"GET /v1/sidebar":                       c.listSidebar(srv),
 	}
 	for pattern, h := range routes {
 		srv.Mount(pattern, h)
@@ -115,6 +117,11 @@ type projectIn struct {
 	Color    *string   `json:"color,omitempty"`
 	Archived *bool     `json:"archived,omitempty"`
 	Pinned   *bool     `json:"pinned,omitempty"`
+	// Hidden takes it off the app's sidebar (true), until a chat of it is
+	// worked on, or puts it back (false); off it, it is pinned no more.
+	Hidden *bool `json:"hidden,omitempty"`
+	// at is when the change is made: the time a place hidden keeps.
+	at time.Time
 	// Git, at creation: make the folder chosen a git repository when it
 	// is not one (the folder Ringil makes always is).
 	Git bool `json:"git,omitempty"`
@@ -162,14 +169,27 @@ func (in projectIn) place(p *project.Project) {
 	if in.Pinned != nil {
 		p.Pinned = *in.Pinned
 		if p.Pinned {
-			p.Archived = false
+			p.Archived, p.Hidden = false, time.Time{}
 		}
 	}
+	in.hide(p)
 	if in.Archived != nil {
 		p.Archived = *in.Archived
 		if p.Archived {
 			p.Pinned = false
 		}
+	}
+}
+
+// hide takes the place off the sidebar, at in's time, unpinned; or puts
+// it back.
+func (in projectIn) hide(p *project.Project) {
+	switch {
+	case in.Hidden == nil:
+	case *in.Hidden:
+		p.Hidden, p.Pinned = in.at, false
+	default:
+		p.Hidden = time.Time{}
 	}
 }
 
@@ -279,6 +299,7 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
+	in.at = time.Now()
 	if err := c.checkPlaces(&in, false); err != nil {
 		projectFail(w, err)
 		return

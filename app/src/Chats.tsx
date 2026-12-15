@@ -19,7 +19,7 @@ import {
   useKept,
   type SelectAction,
 } from "./ListTools";
-import type { Conversation, Project } from "./types";
+import type { Conversation } from "./types";
 
 // Chats is every chat, beyond the sidebar's latest: read a page at a time
 // (the server's pages, sorted there), each with its date and its menu;
@@ -30,7 +30,6 @@ import type { Conversation, Project } from "./types";
 // again.
 export function Chats({
   version,
-  projects,
   onOpen,
   onNew,
   onSearch,
@@ -40,7 +39,6 @@ export function Chats({
   onError,
 }: {
   version: unknown;
-  projects: Project[];
   onOpen: (c: Conversation) => void;
   onNew: () => void;
   onSearch: () => void;
@@ -335,7 +333,6 @@ export function Chats({
             {!choosing && (
               <ConversationMenu
                 conversation={c}
-                projects={projects}
                 label={t("conversationMenu")}
                 summary={<MoreIcon size={16} />}
                 onRename={() => setRenaming(c.id)}

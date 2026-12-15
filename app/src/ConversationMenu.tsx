@@ -11,14 +11,13 @@ import {
 import { api, enc, message } from "./api";
 import type { Conversation, Project } from "./types";
 import { useI18n } from "./i18n";
-import { keptSaid, moveChat } from "./chatmove";
-import { notify } from "./notify";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
   CheckIcon,
   ChevronRightIcon,
   FolderIcon,
+  EyeOffIcon,
   MoreIcon,
   PenLineIcon,
   PinIcon,
@@ -268,21 +267,20 @@ export function useMenuPlace(
 
 // ConversationMenu is a conversation's menu, the same in the sidebar's row
 // and in the bar above the chat (05/12): Rename (the title becomes a field
-// where it is), Move to a project (a menu beside it, searched), Pin, and
-// Delete in red; an icon before each word.
+// where it is), Pin, Archive, and Delete in red; an icon before each word.
+// Where a chat works is chosen over its box (16/12: no Move here).
 export function ConversationMenu({
   conversation: c,
-  projects,
   summary,
   label,
   tip = false,
   onRename,
+  onHide,
   onDelete,
   onChanged,
   onError,
 }: {
   conversation: Conversation;
-  projects: Project[];
   summary: ReactNode;
   // label names a summary without words (an icon); one with words is
   // named by them.
@@ -291,16 +289,16 @@ export function ConversationMenu({
   // elsewhere: a chat's ⋯ is its menu, plain to all
   tip?: boolean;
   onRename: () => void;
+  // onHide takes it off the sidebar until worked on again (16/12): the
+  // sidebar's chats in no place only
+  onHide?: () => void;
   onDelete: (id: string) => void;
   onChanged: () => void;
   onError: (why: string) => void;
 }) {
   const { t } = useI18n();
   const details = useRef<HTMLDetailsElement>(null);
-  const moveButton = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
-  const [moving, setMoving] = useState(false);
-  const subId = useId();
   const place = useMenuPlace(details, open, close);
   function close() {
     if (details.current) details.current.open = false;
@@ -311,36 +309,16 @@ export function ConversationMenu({
       .then(onChanged)
       .catch((e) => onError(message(e)));
   }
-  // move: the chat into a project, its works with it (16/12); those that
-  // stayed are said
-  function move(project: string) {
-    close();
-    moveChat(c.id, project)
-      .then((r) => {
-        onChanged();
-        const said = keptSaid(r.kept, t);
-        if (said) notify("info", said);
-      })
-      .catch((e) => onError(message(e)));
-  }
   return (
     <details
       ref={details}
       className="conversation-menu"
       onToggle={(e) => {
-        const now = e.currentTarget.open;
-        setOpen(now);
-        if (!now) setMoving(false);
+        setOpen(e.currentTarget.open);
       }}
       onKeyDown={(e) => {
         if (e.key !== "Escape" || !e.currentTarget.open) return;
         e.stopPropagation(); // the menu's Escape, not the page's
-        if (moving) {
-          // the projects' menu first, then the menu
-          setMoving(false);
-          moveButton.current?.focus();
-          return;
-        }
         close();
         e.currentTarget.querySelector("summary")?.focus();
       }}
@@ -359,48 +337,6 @@ export function ConversationMenu({
             <PenLineIcon size={16} />
             {t("rename")}
           </button>
-          {c.project ? (
-            // in a project, the way out of it: then it is a chat as any,
-            // to move where the person wants (05/12); a workspace's works
-            // in its folder, it stays (14/12)
-            projects.some((p) => p.id === c.project) && (
-              <button onClick={() => patch({ project: "" })}>
-                <FolderIcon size={16} />
-                {t("removeFromProject")}
-              </button>
-            )
-          ) : (
-            <div className="menu-sub">
-              <button
-                ref={moveButton}
-                aria-expanded={moving}
-                aria-controls={moving ? subId : undefined}
-                onClick={() => setMoving((m) => !m)}
-                onKeyDown={(e) => {
-                  if (e.key === "ArrowRight") {
-                    e.preventDefault();
-                    setMoving(true);
-                  }
-                }}
-              >
-                <FolderIcon size={16} />
-                {t("moveProject")}
-                <ChevronRightIcon size={14} />
-              </button>
-              {moving && moveButton.current && (
-                <ProjectChoice
-                  id={subId}
-                  anchor={moveButton.current.getBoundingClientRect()}
-                  projects={projects}
-                  onMove={(project) => move(project)}
-                  onBack={() => {
-                    setMoving(false);
-                    moveButton.current?.focus();
-                  }}
-                />
-              )}
-            </div>
-          )}
           {!c.archived && (
             <button onClick={() => patch({ pinned: !c.pinned })}>
               <PinIcon size={16} />
@@ -415,6 +351,17 @@ export function ConversationMenu({
             )}
             {t(c.archived ? "restore" : "archive")}
           </button>
+          {onHide && (
+            <button
+              onClick={() => {
+                close();
+                onHide();
+              }}
+            >
+              <EyeOffIcon size={16} />
+              {t("removeFromSidebar")}
+            </button>
+          )}
           <button
             className="danger"
             onClick={() => {
