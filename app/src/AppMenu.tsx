@@ -19,6 +19,11 @@ const mac = /Mac|iPhone|iPad/.test(navigator.platform);
 // shortcutText is a shortcut as the system shows it: "⇧⌘O", "Ctrl+Shift+O";
 // a sign after a space, never a "+" before it ("Ctrl ." is not "add":
 // 14/12, Antonio).
+// modeKeys is the shortcut that turns the chat's mode, from its box.
+export function modeKeys(onMac = mac) {
+  return onMac ? "⇧⇥" : "Shift+Tab";
+}
+
 export function shortcutText(key: string, shift: boolean, onMac = mac) {
   if (onMac) return (shift ? "⇧" : "") + "⌘" + key;
   const mods = "Ctrl" + (shift ? "+Shift" : "");

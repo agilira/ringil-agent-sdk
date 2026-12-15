@@ -211,16 +211,13 @@ export function PlacePicker({
           aria-label={`${t("placeMenu")}: ${chosen?.name ?? t("projectOrFolder")}`}
           onClick={() => setOpen((o) => !o)}
         >
-          {/* Ringil's star, the place's name, the arrow down; none chosen:
-            what there is to choose (14/12, Antonio) */}
-          {chosen ? (
-            placeIcon(chosen, 16)
-          ) : (
-            // Ringil's mark: always lit, a touch larger (14/12, Antonio)
-            <span className="place-logo">
-              <LogoIcon size={18} />
-            </span>
-          )}
+          {/* Ringil's star, the place's name (none chosen: what there is
+            to choose, 14/12), the arrow down. The star stays whatever is
+            chosen: the name says the place, the star is Ringil's (15/12,
+            Antonio: one icon there, its brand) */}
+          <span className="place-logo">
+            <LogoIcon size={18} />
+          </span>
           <span className="place-name">
             {chosen?.name ?? t("projectOrFolder")}
           </span>

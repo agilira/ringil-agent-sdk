@@ -45,6 +45,7 @@ export function Picker({
   name,
   tip,
   tipSide,
+  tipKeys,
   menuLabel,
   heading,
   choices,
@@ -64,6 +65,8 @@ export function Picker({
   // none (the chat's model: its name is on it)
   tip?: string | false;
   tipSide?: "above" | "right";
+  // tipKeys is its shortcut, beside the tip (the chat's mode: Shift+Tab)
+  tipKeys?: string;
   menuLabel: string;
   heading?: string;
   choices: Choice[];
@@ -148,6 +151,7 @@ export function Picker({
         title={tip === undefined ? (name ?? menuLabel) : undefined} // what is in use
         data-tip={tip || undefined}
         data-tip-side={tipSide}
+        data-tip-keys={tipKeys}
         onClick={() => setOpen((o) => !o)}
       >
         {/* no chevron of its own: a choice under the message reads as
@@ -370,12 +374,20 @@ export function SelectField({
 export const modeAuto = "accept-edits";
 export const modePlan = "plan";
 
+// otherMode is the mode Shift+Tab turns to: Plan from Auto, Auto from Plan.
+export function otherMode(mode: string) {
+  return mode === modePlan ? modeAuto : modePlan;
+}
+
 // ModePicker is the chat's mode, Auto or Plan, over its box at the right.
 export function ModePicker({
   value,
+  keys,
   onChange,
 }: {
   value: string;
+  // keys is the shortcut that turns it (Shift+Tab), beside its tip
+  keys?: string;
   onChange: (mode: string) => void;
 }) {
   const { t } = useI18n();
@@ -392,6 +404,7 @@ export function ModePicker({
       name={`${t("modeHeading")}: ${word}`}
       tip={t(value === modePlan ? "modePlanText" : "modeAutoText")}
       tipSide="above"
+      tipKeys={keys}
       menuLabel={t("modeHeading")}
       heading={t("modeHeading")}
       choices={[

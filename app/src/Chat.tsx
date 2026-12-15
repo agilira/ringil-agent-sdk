@@ -133,9 +133,11 @@ import {
   ModePicker,
   ModelPicker,
   modeAuto,
+  otherMode,
   modelRef,
   writesText,
 } from "./AgentPicker";
+import { modeKeys } from "./AppMenu";
 // Activity is the run going on, as it streams: the tools' calls, and what
 // the agent said before each (a step, not the answer).
 type Activity =
@@ -1756,7 +1758,13 @@ export function Chat({
                   />
                 )
               )}
-              {!fixed && <ModePicker value={mode} onChange={chooseMode} />}
+              {!fixed && (
+                <ModePicker
+                  value={mode}
+                  keys={modeKeys()}
+                  onChange={chooseMode}
+                />
+              )}
             </div>
           )}
           {(todos || workers.length > 0) && (
@@ -1921,6 +1929,22 @@ export function Chat({
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
+                  // Shift+Tab turns Plan and Auto, as in other apps; Tab
+                  // still goes on to the next control. By its code:
+                  // WebKitGTK gives Shift+Tab no key ("Unidentified")
+                  if (
+                    e.code === "Tab" &&
+                    e.shiftKey &&
+                    !e.ctrlKey &&
+                    !e.altKey &&
+                    !e.metaKey &&
+                    !e.nativeEvent.isComposing &&
+                    !fixed
+                  ) {
+                    e.preventDefault();
+                    chooseMode(otherMode(mode));
+                    return;
+                  }
                   if (
                     e.key === "Enter" &&
                     !e.shiftKey &&
