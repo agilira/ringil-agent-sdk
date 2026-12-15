@@ -353,3 +353,30 @@ func TestUnwrittenIndexKeepsNoCopy(t *testing.T) {
 		t.Fatalf("copies left %v", entries)
 	}
 }
+
+// Bookmarked, an item says when (Saved), and nothing else of it changes,
+// not its Updated; unbookmarked, it says none (15/12: every media made
+// is in the gallery, the bookmark brings the chosen ones up).
+func TestSavedBookmark(t *testing.T) {
+	l, ctx := newGallery(t), context.Background()
+	it, _, _ := l.Save(ctx, made(t, "a.png", pngOf(t, 1, 1), artifact.Image, "image/png"), Meta{})
+	yes, no := true, false
+	on, err := l.Update(ctx, it.ID, Meta{Saved: &yes})
+	if err != nil || on.Saved.IsZero() || !on.Updated.Equal(it.Updated) || on.Title != it.Title {
+		t.Fatalf("saved: %+v %v", on, err)
+	}
+	off, err := l.Update(ctx, it.ID, Meta{Saved: &no})
+	if err != nil || !off.Saved.IsZero() || !off.Updated.Equal(it.Updated) {
+		t.Fatalf("unsaved: %+v %v", off, err)
+	}
+}
+
+// Bookmarked with words written, it is a change: its Updated moves.
+func TestSavedWithWords(t *testing.T) {
+	l, ctx := newGallery(t), context.Background()
+	it, _, _ := l.Save(ctx, made(t, "a.png", pngOf(t, 1, 1), artifact.Image, "image/png"), Meta{})
+	yes, title := true, "B"
+	if both, _ := l.Update(ctx, it.ID, Meta{Title: &title, Saved: &yes}); both.Saved.IsZero() || both.Updated.Equal(it.Updated) {
+		t.Errorf("with words: %+v", both)
+	}
+}

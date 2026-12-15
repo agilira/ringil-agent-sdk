@@ -343,7 +343,16 @@ func (l *Local) Update(ctx context.Context, id string, m Meta) (Item, error) {
 		if err := apply(&it, m); err != nil {
 			return false, err
 		}
-		it.Updated = l.now().UTC()
+		now := l.now().UTC()
+		if m.Saved != nil {
+			it.Saved = time.Time{}
+			if *m.Saved {
+				it.Saved = now
+			}
+		}
+		if m != (Meta{Saved: m.Saved}) {
+			it.Updated = now
+		}
 		idx.Items[at], updated = it, it
 		return true, nil
 	})

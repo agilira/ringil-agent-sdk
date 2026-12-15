@@ -97,6 +97,8 @@ func TestHiddenIsNoChange(t *testing.T) {
 	hidden := get(s.Update(p.ID, func(x *Project) error { x.Hidden = at; return nil }))(t)
 	ok(t, hidden.Hidden.Equal(at) && hidden.Updated.Equal(p.Updated), "%+v", hidden)
 	ok(t, get(s.Get(p.ID))(t).Hidden.Equal(at), "not kept")
+	opened := get(s.Update(p.ID, func(x *Project) error { x.Opened = at; return nil }))(t)
+	ok(t, opened.Opened.Equal(at) && opened.Updated.Equal(p.Updated), "opened: %+v", opened)
 }
 
 // A project of before, with its board's columns in its file, still opens.

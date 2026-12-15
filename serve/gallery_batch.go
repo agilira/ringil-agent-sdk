@@ -16,7 +16,8 @@ import (
 )
 
 // GalleryBatch is one change to several items: those named (IDs), or all
-// those a list shows (All: its type, its words, its project). Delete
+// those a list shows (All: its type, its words, its project, the
+// bookmarked only). Delete
 // deletes them for good (the gallery holds and deletes, 12/12); unlink
 // takes them out of Project only: a project's page never deletes (12/12,
 // Antonio: the gallery is the person's vault).
@@ -29,6 +30,7 @@ type GalleryBatch struct {
 		Type    string `json:"type,omitempty"`
 		Q       string `json:"q,omitempty"`
 		Project string `json:"project,omitempty"`
+		Saved   bool   `json:"saved,omitempty"`
 	} `json:"all,omitempty"`
 }
 
@@ -101,20 +103,27 @@ func (s *Server) galleryChosen(ctx context.Context, b GalleryBatch) ([]string, e
 	if err != nil {
 		return nil, err
 	}
+	f := galleryFilter{kinds: kinds, words: b.All.Q, project: b.All.Project, saved: b.All.Saved}
 	var ids []string
 	for _, it := range items {
-		if listShows(it, kinds, b.All.Q, b.All.Project) {
+		if f.shows(it) {
 			ids = append(ids, it.ID)
 		}
 	}
 	return ids, nil
 }
 
-// listShows says whether a list of kinds (nil: any), words and project
-// ("" any) shows it.
-func listShows(it gallery.Item, kinds []string, words, project string) bool {
-	return (kinds == nil || slices.Contains(kinds, it.Kind)) && gallery.Matches(it, words) &&
-		(project == "" || gallery.InProject(it, project))
+// galleryFilter is what a list of the gallery shows: of kinds (nil:
+// any), with words, of a project, the bookmarked only.
+type galleryFilter struct {
+	kinds          []string
+	words, project string
+	saved          bool
+}
+
+func (f galleryFilter) shows(it gallery.Item) bool {
+	return (f.kinds == nil || slices.Contains(f.kinds, it.Kind)) && gallery.Matches(it, f.words) &&
+		(f.project == "" || gallery.InProject(it, f.project)) && (!f.saved || !it.Saved.IsZero())
 }
 
 // galleryFailed is an item not deleted, in the API's words: none there,

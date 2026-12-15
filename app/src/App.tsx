@@ -648,7 +648,15 @@ export function App() {
   // reference), and the message it sends with them at once (an
   // artifact's notes, 13/12), taken by that chat alone
   const [seed, setSeed] = useState<{ files: File[]; text?: string }>();
+  // opened: a new session starts in a place, which goes up in the
+  // sidebar (16/12, Antonio: chosen, it goes up)
+  function opened(project: string) {
+    api(`/v1/projects/${enc(project)}`, "PATCH", { opened: true })
+      .then(refresh)
+      .catch(() => {}); // the order only
+  }
   function openChat(id = "", project = "", files?: File[], text?: string) {
+    if (!id && project) opened(project);
     setInitialMessage(undefined); // a chat opened follows its runs as they are
     setSeed(files ? { files, text } : undefined);
     setChatKey((k) => k + 1);
@@ -1067,6 +1075,7 @@ export function App() {
                         made,
                         ...w.filter((x) => x.id !== made.id),
                       ]);
+                    if (id) opened(id);
                     setChatProject(id);
                   }}
                   profiles={profiles}

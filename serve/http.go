@@ -71,13 +71,13 @@ var writeTimeout = 30 * time.Second
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename its work (the folder of its texts; a media, itself); files keep their names and titles
 //	POST   /v1/artifacts/{id}/move               {"project"} move its work (one of the working folder itself) into that project's folder, one of its "moves": the work as it is there, a new ID
 //	DELETE /v1/artifacts/{id}                    take its work off the list (a media, itself), its files away with it (with Config.Delete; ?forever=true with Config.Erase)
-//	GET    /v1/gallery                           {"open","items"}: the media kept on purpose, the latest saved first (?sort=changed|name|opened: the last opened, else changed), of one type (?type=image|video|audio), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
-//	POST   /v1/gallery                           {"artifact","title"?,"tags"?,"description"?} keep an artifact's media, a copy of its own: 201, or 200 with the item of the same content
+//	GET    /v1/gallery                           {"open","items"}: the media made (each kept as it is made) and those sent to it, the bookmarked first ("saved"), then the latest kept first (?sort=changed|name|opened: the last opened, else changed), of one type (?type=image|video|audio), of a project (?project=), the bookmarked only (?saved=1), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
+//	POST   /v1/gallery                           {"artifact","title"?,"tags"?,"description"?} keep an artifact's media, a copy of its own (a media made is kept as it is made: this is for one that was not): 201, or 200 with the item of the same content
 //	GET    /v1/gallery/{id}                      one item
 //	GET    /v1/gallery/{id}/content              its copy as itself (an SVG in a sandbox), in ranges, kept by the browser; ?download a download
 //	POST   /v1/gallery/{id}/open                 {"folder"?} open the copy with the computer's program, or its folder (with Config.Open); the copy opened is its last opened
 //	POST   /v1/gallery/{id}/viewed               a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
-//	PATCH  /v1/gallery/{id}                      {"title"?,"tags"?,"description"?,"projects"?,"color"?} write about it, link it to projects (each there), mark it with a colour
+//	PATCH  /v1/gallery/{id}                      {"title"?,"tags"?,"description"?,"projects"?,"color"?,"saved"?} write about it, link it to projects (each there), mark it with a colour, bookmark it (saved: not a change, its "updated" stays)
 //	DELETE /v1/gallery/{id}                      delete it and its copy; the artifact it came from stays
 //	PUT    /v1/gallery/{id}/poster               a video's frame (image/jpeg), drawn by the app: its picture in the grid, as ?thumb
 //	POST   /v1/gallery/upload?name=&project=    a file of the computer (application/octet-stream), its type from its name: 201 with the item, or 200 with the one of the same content; linked to project if given

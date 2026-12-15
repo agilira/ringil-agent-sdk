@@ -89,8 +89,10 @@ export interface Artifact {
   conversation_title?: string;
   // project: that conversation's project, a chat started from it opens there
   project?: string;
-  // gallery: the gallery's item of the same content, when kept there
+  // gallery: the gallery's item of the same content (a media made is kept
+  // as it is made); gallery_saved: that item is saved, bookmarked (15/12)
   gallery?: string;
+  gallery_saved?: boolean;
   state?: "present" | "changed" | "missing";
   // version: the file as it is now; a view reads it again when it changes
   version?: string;
@@ -134,6 +136,8 @@ export interface GalleryItem {
   updated: string;
   // opened: when a person last looked at it (12/12), none never
   opened?: string;
+  // saved: when the person saved it, bookmarked (15/12), none not
+  saved?: string;
 }
 export interface GalleryList {
   open: boolean;

@@ -120,7 +120,11 @@ type projectIn struct {
 	// Hidden takes it off the app's sidebar (true), until a chat of it is
 	// worked on, or puts it back (false); off it, it is pinned no more.
 	Hidden *bool `json:"hidden,omitempty"`
-	// at is when the change is made: the time a place hidden keeps.
+	// Opened (true): a new session starts in it now, the sidebar puts it
+	// up (16/12); no change of it.
+	Opened bool `json:"opened,omitempty"`
+	// at is when the change is made: the time a place hidden or opened
+	// keeps.
 	at time.Time
 	// Git, at creation: make the folder chosen a git repository when it
 	// is not one (the folder Ringil makes always is).
@@ -173,6 +177,9 @@ func (in projectIn) place(p *project.Project) {
 		}
 	}
 	in.hide(p)
+	if in.Opened {
+		p.Opened = in.at
+	}
 	if in.Archived != nil {
 		p.Archived = *in.Archived
 		if p.Archived {

@@ -1,4 +1,4 @@
-// gallery_test.go: the media kept on purpose, as the app sees them
+// gallery_test.go: a person's media, as the app sees them
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -639,5 +640,56 @@ func TestGallerySortedByChange(t *testing.T) {
 		if items, _ := s.listed("/v1/gallery" + q); titles(items) != want {
 			t.Errorf("%q: %s", q, titles(items))
 		}
+	}
+}
+
+// threeSaved is a gallery of a.png, b.png, c.png kept in that order,
+// a.png bookmarked.
+func threeSaved(t *testing.T) (*galleryServer, gallery.Item) {
+	t.Helper()
+	s := galleryAPI(t)
+	var first gallery.Item
+	for i, name := range []string{"a.png", "b.png", "c.png"} {
+		_, it := s.save(`{"artifact":"` + s.made(name, pngBytes(t, i+1, 1), "image/png").ID + `","title":"` + name + `"}`)
+		if i == 0 {
+			first = it
+		}
+	}
+	if code, out := s.do("PATCH", "/v1/gallery/"+first.ID, `{"saved":true}`); code != http.StatusOK || !strings.Contains(out, `"saved":"`) {
+		t.Fatalf("%d %s", code, out)
+	}
+	return s, first
+}
+
+// Bookmarked (PATCH saved), an item comes first in every order; ?saved=1
+// lists only the bookmarked; unbookmarked, it goes back in its place
+// (15/12, Antonio).
+func TestGallerySavedFirst(t *testing.T) {
+	s, first := threeSaved(t)
+	for q, want := range map[string]string{"": "a.png,c.png,b.png", "?sort=name": "a.png,b.png,c.png", "?sort=changed": "a.png,c.png,b.png", "?saved=1": "a.png", "?saved=1&sort=name": "a.png"} {
+		if items, total := s.listed("/v1/gallery" + q); titles(items) != want || total != strconv.Itoa(len(items)) {
+			t.Errorf("%q: %s (%s)", q, titles(items), total)
+		}
+	}
+	var made Artifact
+	s.json("GET", "/v1/artifacts/"+first.From, http.StatusOK, &made)
+	if made.Gallery != first.ID || !made.GallerySaved {
+		t.Errorf("its artifact: %q %v", made.Gallery, made.GallerySaved)
+	}
+	s.do("PATCH", "/v1/gallery/"+first.ID, `{"saved":false}`)
+	if items, _ := s.listed("/v1/gallery"); titles(items) != "c.png,b.png,a.png" {
+		t.Errorf("unsaved: %s", titles(items))
+	}
+	s.refused("?saved=yes")
+}
+
+// All of the bookmarked list deleted at once: the bookmarked only.
+func TestGalleryBatchSaved(t *testing.T) {
+	s, _ := threeSaved(t)
+	if code, out := s.do("POST", "/v1/gallery/batch", `{"action":"delete","all":{"saved":true}}`); code != http.StatusOK || !strings.Contains(out, `"done":1`) {
+		t.Fatalf("batch: %d %s", code, out)
+	}
+	if items, _ := s.listed("/v1/gallery"); titles(items) != "c.png,b.png" {
+		t.Errorf("after the batch: %s", titles(items))
 	}
 }

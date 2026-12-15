@@ -707,6 +707,9 @@ summary {
   flex: none;
   padding: 24px 8px 8px;
   display: grid;
+  /* one column, the sidebar's width: a long title is cut, never widens
+     it (folded or not, the folder+ stays put, 16/12) */
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 2px;
 }
@@ -5572,11 +5575,6 @@ select {
 /* The description: an (i) with a tooltip where there is a mouse; on touch
    it is in the agent's page. Screen readers read it from the card. */
 /* at a card's right: how long ago, then its (i) */
-.item-card-end {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.5rem;
-}
 /* a card with its menu (an artifact's, 09/12): the menu beside the card's
    button, not in it (a button holds no other), at the card's right where
    the projects' (i) is; the card keeps room for it */
@@ -7275,12 +7273,32 @@ button.cap:disabled {
 .project-card .muted {
   font-size: 13px;
 }
-/* the pin full and dark, to be seen at a glance (11/12) */
-.project-card .pin {
-  display: inline-flex;
-  color: var(--text);
+/* the pin full and dark, to be seen at a glance (11/12), beside the ⋯:
+   a click unpins (15/12) */
+.item-card-row.pinned > .item-card {
+  padding-right: calc(1rem + 64px);
 }
-.project-card .pin svg {
+.card-pin {
+  position: absolute;
+  top: 50%;
+  right: calc(0.75rem + 32px);
+  margin-top: -14px;
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+.card-pin:hover {
+  background: var(--hover);
+}
+.card-pin svg {
   fill: currentColor;
 }
 

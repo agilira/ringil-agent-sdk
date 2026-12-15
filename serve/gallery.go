@@ -40,8 +40,9 @@ var galleryTypes = map[string][]string{
 }
 
 // galleryList is the gallery, of one type (?type=image|video|audio) or
-// all, with words (?q=, in its title, tags, description or name), the
-// latest saved first, the latest written about, or by name (?sort=
+// all, the bookmarked only (?saved=1), with words (?q=, in its title,
+// tags, description or name), the bookmarked first and then the
+// latest kept first, the latest written about, or by name (?sort=
 // created|changed|name, as the app's other lists), a page at a time
 // (?offset=&limit=, X-Total-Count): the app scrolls it without end.
 func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
@@ -59,9 +60,10 @@ func (s *Server) galleryList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items = slices.DeleteFunc(items, func(it gallery.Item) bool {
-		return !listShows(it, q.kinds, q.words, q.project)
+		return !q.shows(it)
 	})
 	sortGallery(items, q.by)
+	savedFirst(items)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(items)))
 	respond(w, http.StatusOK, GalleryList{Open: s.cfg.Open != nil, Items: Page(items, q.offset, q.limit)})
 }
@@ -82,16 +84,29 @@ func sortGallery(items []gallery.Item, by string) {
 	}
 }
 
+// savedFirst puts the bookmarked items first, each part in the order it
+// has (15/12, Antonio: the bookmark is the gallery's pin).
+func savedFirst(items []gallery.Item) {
+	slices.SortStableFunc(items, func(a, b gallery.Item) int {
+		switch {
+		case a.Saved.IsZero() == b.Saved.IsZero():
+			return 0
+		case a.Saved.IsZero():
+			return 1
+		}
+		return -1
+	})
+}
+
 // galleryQuery is what a page of the gallery asks.
 type galleryQuery struct {
-	kinds         []string
-	words, by     string
-	project       string
+	galleryFilter
+	by            string
 	offset, limit int
 }
 
 func readGalleryQuery(v url.Values) (galleryQuery, error) {
-	q := galleryQuery{words: v.Get("q"), by: v.Get("sort"), project: v.Get("project")}
+	q := galleryQuery{galleryFilter: galleryFilter{words: v.Get("q"), project: v.Get("project")}, by: v.Get("sort")}
 	var ok bool
 	if q.kinds, ok = galleryTypes[v.Get("type")]; !ok && v.Get("type") != "" {
 		return q, fail(ErrInput, "type is image, video or audio")
@@ -100,6 +115,13 @@ func readGalleryQuery(v url.Values) (galleryQuery, error) {
 	case "", "created", "changed", "name", "opened":
 	default:
 		return q, fail(ErrInput, "sort is opened, created, changed or name")
+	}
+	switch v.Get("saved") {
+	case "", "0":
+	case "1":
+		q.saved = true
+	default:
+		return q, fail(ErrInput, "saved is 1 or 0")
 	}
 	var err error
 	q.offset, q.limit, err = ListPage(v)
@@ -360,10 +382,11 @@ func (s *Server) keepsGallery(w http.ResponseWriter) bool {
 }
 
 // keptInGallery is the gallery's item of each content, by its SHA-256:
-// an artifact listed says it is kept (the app's menu: saved, not to save
-// again). Empty without a gallery, or when it cannot be read.
-func (s *Server) keptInGallery(ctx context.Context) map[string]string {
-	kept := map[string]string{}
+// an artifact listed says it is kept, and whether bookmarked (the app's
+// menu: Bookmark or Remove bookmark). Empty without a gallery, or when
+// it cannot be read.
+func (s *Server) keptInGallery(ctx context.Context) map[string]gallery.Item {
+	kept := map[string]gallery.Item{}
 	if s.cfg.Gallery == nil {
 		return kept
 	}
@@ -372,7 +395,7 @@ func (s *Server) keptInGallery(ctx context.Context) map[string]string {
 		return kept
 	}
 	for _, it := range items {
-		kept[it.SHA256] = it.ID
+		kept[it.SHA256] = it
 	}
 	return kept
 }

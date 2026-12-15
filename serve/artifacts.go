@@ -42,9 +42,11 @@ type Artifact struct {
 	// Category is what it holds, as the app shows and filters it
 	// (artifact.CategoryOf): document, web, media...
 	Category string `json:"category"`
-	// Gallery is the gallery's item of the same content, "" none: kept
-	// already, the app does not offer to keep it again.
-	Gallery string `json:"gallery,omitzero"`
+	// Gallery is the gallery's item of the same content, "" none (a
+	// media made is kept as it is made); GallerySaved: that item is
+	// bookmarked, the media's menu says so (15/12).
+	Gallery      string `json:"gallery,omitzero"`
+	GallerySaved bool   `json:"gallery_saved,omitzero"`
 	// Shape is a media's width, height and length, from its file: the
 	// app gives it its place before it loads.
 	artifact.Shape
@@ -62,7 +64,7 @@ type Artifact struct {
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
 // gallery's item of each content (keptInGallery).
-func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]string, works map[string]Work, folders map[string]ProjectFolder) Artifact {
+func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]gallery.Item, works map[string]Work, folders map[string]ProjectFolder) Artifact {
 	version := artifact.VersionOf(a)
 	var work *Work
 	if w, ok := works[filepath.Dir(a.Path)]; ok && textual(a) {
@@ -77,7 +79,8 @@ func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept
 		State:             artifact.StateOf(a),
 		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
-		Gallery:           kept[a.SHA256],
+		Gallery:           kept[a.SHA256].ID,
+		GallerySaved:      !kept[a.SHA256].Saved.IsZero(),
 		Shape:             s.shapes.of(a, version),
 	}
 }

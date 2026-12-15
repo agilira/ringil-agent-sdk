@@ -27,6 +27,8 @@ import { place } from "./masonry";
 import { useConfirm } from "./ui";
 import { useErrorNote } from "./notify";
 import {
+  BookmarkCheckIcon,
+  BookmarkIcon,
   ImagePlusIcon,
   PlayIcon,
   PlusIcon,
@@ -43,9 +45,15 @@ import type { GalleryItem, GalleryList, Project } from "./types";
 import { dateOf, seen, seenSaid } from "./opened";
 import type { PathSetter } from "./state";
 
-// galleryTypes are the gallery's filter, in its menu's order.
-const galleryTypes = ["image", "video", "audio"] as const;
+// galleryTypes are the gallery's filter, in its menu's order: the saved
+// first (15/12, Antonio: every media made is here, the saved are those
+// chosen), then each type.
+const galleryTypes = ["saved", "image", "video", "audio"] as const;
 type GalleryType = (typeof galleryTypes)[number];
+
+// shownOf is a list's filter, in the server's words.
+const shownOf = (type: "all" | GalleryType) =>
+  type === "saved" ? "&saved=1" : type !== "all" ? `&type=${type}` : "";
 
 // noItems is a list not read yet: one, never a new one each render.
 const noItems: GalleryItem[] = [];
@@ -72,8 +80,9 @@ export function ratio(it: GalleryItem) {
 export const viewable = (items: GalleryItem[]) =>
   items.filter((i) => i.kind !== "audio");
 
-// GalleryPage is the media a person kept (11/12): a masonry, each in its
-// shape, the latest saved first, a step more as the scroll reaches the
+// GalleryPage is the media a person made and sent (11/12; 15/12, every
+// media made): a masonry, each in its shape, the saved first, then the
+// latest kept, a step more as the scroll reaches the
 // end; sorted, filtered by type and searched as the other lists. A click
 // shows it on the whole screen, as the chat's; the address names the one
 // shown: path [id].
@@ -151,7 +160,7 @@ export function GalleryPage({
     loading.current = true;
     const q =
       `/v1/gallery?sort=${order}&offset=${from}&limit=${perPage}` +
-      (type !== "all" ? `&type=${type}` : "") +
+      shownOf(type) +
       inProject;
     response(q)
       .then(async (r) => {
@@ -199,7 +208,7 @@ export function GalleryPage({
     const q =
       `/v1/gallery?sort=${order}&offset=${(page - 1) * rowsPerPage}` +
       `&limit=${rowsPerPage}` +
-      (type !== "all" ? `&type=${type}` : "") +
+      shownOf(type) +
       inProject;
     response(q, { signal: stop.signal })
       .then(async (r) => {
@@ -319,6 +328,27 @@ export function GalleryPage({
     replace(kept);
     if (alone?.id === kept.id) setAlone(kept);
   }
+  // bookmark saves it or unsaves it: its place changes (the saved come
+  // first), so the list is read again from its start
+  async function bookmark(it: GalleryItem) {
+    try {
+      const kept = await api<GalleryItem>(
+        `/v1/gallery/${enc(it.id)}`,
+        "PATCH",
+        { saved: !it.saved },
+      );
+      replace(kept);
+      if (alone?.id === kept.id) setAlone(kept);
+      load(0);
+      setRowsAgain((n) => n + 1);
+      // out of the bookmarked list, its tile goes with its menu: the
+      // focus to the heading, as a delete's (audit 15/12)
+      if (type === "saved" && !kept.saved)
+        requestAnimationFrame(() => heading()?.focus());
+    } catch (e) {
+      setError(message(e));
+    }
+  }
   async function remove(it: GalleryItem) {
     if (!(await ask(t("galleryDeleteConfirm"), t("delete")))) return;
     try {
@@ -346,12 +376,23 @@ export function GalleryPage({
       <CardMenu
         label={t(((it.kind === "svg" ? "image" : it.kind) + "Menu") as Key)}
         className="media-menu"
+        tip={false} // a media's ⋯ says itself (15/12, Antonio)
         items={[
           // its words first, what is done most with one (12/12)
           {
             icon: <PenLineIcon size={16} />,
             label: t("edit"),
             onClick: () => setEditing(it),
+          },
+          // saved: brought up, among the saved (15/12, Antonio)
+          {
+            icon: it.saved ? (
+              <BookmarkCheckIcon size={16} />
+            ) : (
+              <BookmarkIcon size={16} />
+            ),
+            label: t(it.saved ? "unbookmark" : "bookmark"),
+            onClick: () => void bookmark(it),
           },
           {
             icon: <ImagePlusIcon size={16} />,
@@ -449,7 +490,14 @@ export function GalleryPage({
       ? { action: "unlink", project }
       : { action: "delete" };
     const body = all
-      ? { ...action, all: { type: type === "all" ? "" : type, project } }
+      ? {
+          ...action,
+          all: {
+            type: type === "all" || type === "saved" ? "" : type,
+            saved: type === "saved",
+            project,
+          },
+        }
       : { ...action, ids: [...chosen] };
     try {
       const done = await api<{ ids: string[]; failed: { id: string }[] }>(
@@ -540,7 +588,13 @@ export function GalleryPage({
               heading: t("showType"),
               items: (["all", ...galleryTypes] as const).map((v) => ({
                 value: v,
-                label: t(v === "all" ? "showAll" : (("gallery_" + v) as Key)),
+                label: t(
+                  v === "all"
+                    ? "showAll"
+                    : v === "saved"
+                      ? "savedOnly"
+                      : (("gallery_" + v) as Key),
+                ),
               })),
               value: type,
               onChange: (v) => setType(v as "all" | GalleryType),
@@ -560,7 +614,7 @@ export function GalleryPage({
               type="button"
               className="icon-button"
               aria-label={t(view === "grid" ? "showList" : "showGrid")}
-              title={t(view === "grid" ? "showList" : "showGrid")}
+              data-tip={t(view === "grid" ? "showList" : "showGrid")}
               onClick={() => setView(view === "grid" ? "list" : "grid")}
             >
               {view === "grid" ? (
@@ -629,7 +683,9 @@ export function GalleryPage({
               ? "noProjectMedia"
               : type === "all"
                 ? "noGallery"
-                : "noGalleryOfType",
+                : type === "saved"
+                  ? "noSaved"
+                  : "noGalleryOfType",
           )}
         </p>
       )}
@@ -796,7 +852,6 @@ function Masonry({
                 type="button"
                 className="masonry-view"
                 aria-label={it.title}
-                title={it.title}
                 onClick={() => {
                   setHovered(""); // never playing behind the viewer
                   onView(it.id);

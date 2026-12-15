@@ -1,10 +1,12 @@
-// gallery.go: the media a person chose to keep
+// gallery.go: a person's media, the made and the sent
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-// Package gallery keeps the media a person saved on purpose (11/12): an
-// image, a video, a sound an agent made, kept to find and use again. An
+// Package gallery keeps a person's media (11/12): every image, video and
+// sound an agent made (a host keeps each as it is made, 15/12) and those
+// the person sent to it, to find and use again; the person saves those
+// they choose (Item.Saved), a bookmark that brings them first. An
 // artifact is an anchor to a file where the agent wrote it, which goes
 // with its chat; an item of the gallery is a copy of its own, in the
 // gallery's private directory, so it outlives the chat and the folder it
@@ -73,6 +75,9 @@ type Item struct {
 	// Opened is when a person last looked at it (Store.Opened), zero
 	// never (12/12).
 	Opened time.Time `json:"opened,omitzero"`
+	// Saved is when the person bookmarked it, zero not (15/12, Antonio:
+	// every media made is in the gallery; the bookmarked come first).
+	Saved time.Time `json:"saved,omitzero"`
 }
 
 // Meta is what a person writes of an item; nil keeps what it has.
@@ -83,6 +88,9 @@ type Meta struct {
 	Projects    *[]string `json:"projects"`
 	// Color: one of Colors, "" (or "default") none.
 	Color *string `json:"color"`
+	// Saved bookmarks it (true) or not (false): a choice of the person's,
+	// not a change of the item (its Updated stays).
+	Saved *bool `json:"saved"`
 }
 
 // Colors are those an item can have: a project icon's, by name.

@@ -114,6 +114,10 @@ type Project struct {
 	// Hidden is when the person took it off the app's sidebar: back there
 	// once a chat of it is worked on after (16/12); zero, never taken off.
 	Hidden time.Time `json:"hidden,omitzero"`
+	// Opened is when the person last chose it to work in, a new session
+	// started there: the app's sidebar puts it up (16/12, Antonio), back
+	// there if taken off; zero, never.
+	Opened time.Time `json:"opened,omitzero"`
 	// Changed is when anything in it last changed: the project itself, a
 	// card, a page of its wiki. List fills it; it is never kept.
 	Changed time.Time `json:"changed,omitzero"`
@@ -441,10 +445,10 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 	return out, err
 }
 
-// placedOnly: next is p but for where it shows, its pin or its time off
-// the sidebar.
+// placedOnly: next is p but for where it shows, its pin, its time off
+// the sidebar or the time it was last opened.
 func placedOnly(p, next Project) bool {
-	next.Pinned, next.Hidden, next.Updated, next.Changed = p.Pinned, p.Hidden, p.Updated, p.Changed
+	next.Pinned, next.Hidden, next.Opened, next.Updated, next.Changed = p.Pinned, p.Hidden, p.Opened, p.Updated, p.Changed
 	return reflect.DeepEqual(p, next)
 }
 

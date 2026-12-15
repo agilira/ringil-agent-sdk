@@ -97,7 +97,7 @@ export function ListTools({
         type="button"
         className="icon-button"
         aria-label={searchLabel}
-        title={searchLabel}
+        data-tip={searchLabel}
         onClick={onSearch}
       >
         <SearchIcon size={18} />
@@ -112,7 +112,7 @@ export function ListTools({
           type="button"
           className="icon-button"
           aria-label={t("select")}
-          title={t("select")}
+          data-tip={t("select")}
           onClick={onSelect}
         >
           <SelectIcon size={18} />
@@ -179,7 +179,7 @@ export function SelectionBar({
           ref={box}
           type="checkbox"
           aria-label={t("selectPage")}
-          title={t("selectPage")}
+          data-tip={t("selectPage")}
           checked={whole}
           onChange={(e) => onPage(e.currentTarget.checked)}
         />
@@ -193,7 +193,7 @@ export function SelectionBar({
               type="button"
               className={"icon-button" + (a.danger ? " danger-icon" : "")}
               aria-label={a.label}
-              title={a.label}
+              data-tip={a.label}
               disabled={count === 0 || busy}
               onClick={a.onClick}
             >
@@ -204,7 +204,7 @@ export function SelectionBar({
             type="button"
             className="icon-button"
             aria-label={t("endSelection")}
-            title={t("endSelection")}
+            data-tip={t("endSelection")}
             onClick={onDone}
           >
             <XIcon size={18} />

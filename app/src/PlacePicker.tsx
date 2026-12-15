@@ -194,8 +194,8 @@ export function PlacePicker({
           className="side-add"
           aria-haspopup="menu"
           aria-expanded={open}
-          aria-label={t("projectOrFolder")}
-          data-tip={t("projectOrFolder")}
+          aria-label={t("openWorkspace")}
+          data-tip={t("openWorkspace")}
           data-tip-side="above"
           onClick={() => setOpen((o) => !o)}
         >

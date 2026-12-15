@@ -13,6 +13,7 @@ import (
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -86,3 +87,31 @@ func TestAppSidebar(t *testing.T) {
 
 // tick lets the clock move on: the times the list is sorted by differ.
 func tick() { time.Sleep(15 * time.Millisecond) }
+
+// A place opened (a new session started in it, 16/12, Antonio: chosen,
+// it goes up) is first among the unpinned, taken off or not; opening is
+// no change of it (its updated stays).
+func TestAppSidebarOpened(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		a := newProject(t, call, `{"name":"Alfa"}`)
+		tick()
+		newProject(t, call, `{"name":"Beta"}`)
+		tick()
+		body, _ := json.Marshal(map[string]any{"workspace": true, "folder": t.TempDir(), "name": "Work"})
+		newProject(t, call, string(body))
+		tick()
+		must(t, call, "PATCH", "/v1/projects/"+a.ID, `{"hidden":true}`, http.StatusOK)
+		if got := sideNames(t, call, ""); got != "Work,Beta" {
+			t.Fatalf("the list: %s", got)
+		}
+		tick()
+		var opened project.Project
+		out := must(t, call, "PATCH", "/v1/projects/"+a.ID, `{"opened":true}`, http.StatusOK)
+		if err := json.Unmarshal([]byte(out), &opened); err != nil || opened.Opened.IsZero() || !opened.Updated.Equal(a.Updated) {
+			t.Fatalf("opened: %s %v", out, err)
+		}
+		if got := sideNames(t, call, ""); got != "Alfa,Work,Beta" {
+			t.Fatalf("opened: %s", got)
+		}
+	})
+}

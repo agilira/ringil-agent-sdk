@@ -155,6 +155,7 @@ export function WorkCards({
           <CardMenu
             label={t("menu")}
             className="work-heading-menu"
+            tip={false}
             items={artifactActions({
               rename: true,
               reference: false,
@@ -281,6 +282,7 @@ export function ArtifactCard({
         <CardMenu
           label={t("menu")}
           className="artifact-card-menu"
+          tip={false}
           // the panel's own, as its ⋯ (13/12): the card opens the panel,
           // the menu its file (a file gone, no reference: audit 12/12)
           items={artifactActions({
@@ -369,7 +371,7 @@ export function MadeImages({
   open: boolean;
   onView: (id: string) => void;
   onReference: (a: Artifact) => void;
-  onSaved: (a: Artifact, item: string) => void;
+  onSaved: (a: Artifact, item: string, saved: boolean) => void;
   onChanged: (a: Artifact) => void;
 }) {
   const { t } = useI18n();
@@ -454,7 +456,7 @@ export function MadeMedia({
   items: Artifact[];
   open: boolean;
   onReference: (a: Artifact) => void;
-  onSaved: (a: Artifact, item: string) => void;
+  onSaved: (a: Artifact, item: string, saved: boolean) => void;
   onChanged: (a: Artifact) => void;
 }) {
   const tools = (a: Artifact) => (
@@ -556,7 +558,7 @@ export function ImageViewer({
   onAt: (id: string) => void;
   onClose: () => void;
   onReference: (a: Artifact) => void;
-  onSaved: (a: Artifact, item: string) => void;
+  onSaved: (a: Artifact, item: string, saved: boolean) => void;
   onChanged: (a: Artifact) => void;
 }) {
   return (
@@ -1202,7 +1204,7 @@ export function ArtifactsPage({
             type="button"
             className="icon-button"
             aria-label={t(view === "grid" ? "showList" : "showGrid")}
-            title={t(view === "grid" ? "showList" : "showGrid")}
+            data-tip={t(view === "grid" ? "showList" : "showGrid")}
             onClick={() => setView(view === "grid" ? "list" : "grid")}
           >
             {view === "grid" ? (
@@ -1255,7 +1257,7 @@ export function ArtifactsPage({
               </span>
               <span className="gallery-row-tools">
                 {renaming !== a.id && (
-                  <CardMenu label={t("menu")} items={menuOf(a)} />
+                  <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
                 )}
               </span>
             </li>
@@ -1297,7 +1299,7 @@ export function ArtifactsPage({
                     </span>
                   </span>
                 </button>
-                <CardMenu label={t("menu")} items={menuOf(a)} />
+                <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
               </div>
             ),
           )}
@@ -1498,6 +1500,7 @@ function ArtifactView({
           <CardMenu
             label={t("menu")}
             className="page-menu artifact-bar-menu"
+            tip={false}
             icon={<MoreIcon size={16} />}
             items={items}
           />
@@ -1532,6 +1535,7 @@ function ArtifactView({
           <CardMenu
             label={t("menu")}
             className="page-menu artifact-bar-menu"
+            tip={false}
             icon={<MoreIcon size={16} />}
             items={items}
           />

@@ -153,6 +153,7 @@ describe("an artifact's card in the chat", () => {
       />,
     );
     expect(html).toContain("Newsletter Natale");
-    expect(html).toContain('aria-label="Menu" title="Menu"');
+    expect(html).toContain('aria-label="Menu"');
+    expect(html).not.toContain('data-tip="Menu"');
   });
 });

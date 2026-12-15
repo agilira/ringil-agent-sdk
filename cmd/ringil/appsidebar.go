@@ -90,8 +90,10 @@ func lastWorked(chats []serve.ConversationInfo) map[string]time.Time {
 // worked on since.
 func placeItem(p *project.Project, last map[string]time.Time) (SideItem, bool) {
 	active := p.Created
-	if t := last[p.ID]; t.After(active) {
-		active = t
+	for _, t := range []time.Time{last[p.ID], p.Opened} {
+		if t.After(active) {
+			active = t
+		}
 	}
 	it := SideItem{Place: p, Active: active, pinned: p.Pinned, name: p.Name}
 	return it, !p.Archived && shown(p.Pinned, p.Hidden, active)

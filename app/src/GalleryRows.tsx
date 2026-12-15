@@ -148,7 +148,6 @@ function RowSound({ it, src }: { it: GalleryItem; src: string }) {
       type="button"
       className="gallery-row-main"
       aria-label={`${label}: ${it.title}`}
-      title={label}
       onClick={play.toggle}
     >
       <span className="gallery-row-play" aria-hidden="true">

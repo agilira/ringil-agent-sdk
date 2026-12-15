@@ -36,7 +36,6 @@ export function AudioCover({
         type="button"
         className="audio-cover-toggle"
         aria-label={`${t(play.on ? "pauseSound" : "playSound")}: ${title}`}
-        title={t(play.on ? "pauseSound" : "playSound")}
         onClick={play.toggle}
       />
       <Disc
@@ -101,7 +100,6 @@ export function AudioRow({
             type="button"
             className="audio-row-play"
             aria-label={`${t(play.on ? "pauseSound" : "playSound")}: ${title}`}
-            title={t(play.on ? "pauseSound" : "playSound")}
             onClick={play.toggle}
           >
             <Glyph kind={play.on ? "pause" : "play"} />

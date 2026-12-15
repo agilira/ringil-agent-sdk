@@ -2,7 +2,7 @@ import { api, artifactContent, enc, message } from "./api";
 import { seen } from "./opened";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact } from "./types";
-import { notify, useErrorNote } from "./notify";
+import { useErrorNote } from "./notify";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
 import { MediaEdit } from "./MediaEdit";
 import { useState } from "react";
@@ -76,6 +76,17 @@ export function fileItems(
   };
 }
 
+// bookmark saves a's item in the gallery, or unsaves it; an a the gallery
+// has not (it could not keep it when made) is kept first. It gives the
+// item's id.
+async function bookmark(a: Artifact, saved: boolean): Promise<string> {
+  const id =
+    a.gallery ??
+    (await api<{ id: string }>("/v1/gallery", "POST", { artifact: a.id })).id;
+  await api(`/v1/gallery/${enc(id)}`, "PATCH", { saved });
+  return id;
+}
+
 // MediaMenu is a media's ⋯ (11/12), one for every media wherever it is
 // shown (the chat, the whole screen): all one does with it in one place,
 // so what comes next (the media gallery) has its place. Where it sits is
@@ -92,9 +103,9 @@ export function MediaMenu({
   onReference?: (a: Artifact) => void;
   // onChanged: renamed, as the server keeps it
   onChanged?: (a: Artifact) => void;
-  // onSaved: kept in the gallery, as item (the chat says it of every
-  // artifact of the same content)
-  onSaved: (a: Artifact, item: string) => void;
+  // onSaved: saved in the gallery or not, as item (the chat says it of
+  // every artifact of the same content)
+  onSaved: (a: Artifact, item: string, saved: boolean) => void;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
@@ -111,27 +122,21 @@ export function MediaMenu({
       label: t("edit"),
       onClick: () => setEditing(true),
     },
-    // kept already: said, not offered again. The chat keeps, the gallery
-    // holds and deletes (12/12): never a delete of the vault from a chat,
-    // nor a way into the gallery with no way back
-    save: a.gallery
-      ? {
-          icon: <BookmarkCheckIcon size={16} />,
-          label: t("inGallery"),
-          onClick: () => {},
-          disabled: true,
-        }
-      : {
-          icon: <BookmarkIcon size={16} />,
-          label: t("saveToGallery"),
-          onClick: () =>
-            void api<{ id: string }>("/v1/gallery", "POST", { artifact: a.id })
-              .then((it) => {
-                onSaved(a, it.id);
-                notify("success", t("inGallery"));
-              })
-              .catch((e) => setError(message(e))),
-        },
+    // every media made is in the gallery (15/12, Antonio): the ⋯ saves
+    // it there, the bookmark that brings it up, and unsaves it. One the
+    // gallery could not keep when made is kept now, then saved
+    save: {
+      icon: a.gallery_saved ? (
+        <BookmarkCheckIcon size={16} />
+      ) : (
+        <BookmarkIcon size={16} />
+      ),
+      label: t(a.gallery_saved ? "unbookmark" : "bookmark"),
+      onClick: () =>
+        void bookmark(a, !a.gallery_saved)
+          .then((id) => onSaved(a, id, !a.gallery_saved))
+          .catch((e) => setError(message(e))),
+    },
     ...fileItems(
       `/v1/artifacts/${enc(a.id)}`,
       artifactContent(a.id),
@@ -149,6 +154,7 @@ export function MediaMenu({
         label={t(menus[a.kind])}
         items={actions.map((x) => item[x])}
         className="media-menu"
+        tip={false} // a media's ⋯ says itself (15/12, Antonio)
       />
       {editing && (
         // a chat's media: its name alone (its tags are the gallery's)

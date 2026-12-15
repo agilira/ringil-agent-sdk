@@ -173,11 +173,11 @@ func (c *cli) projectWiki() (string, bool) {
 //	GET    /v1/projects                         the projects, the latest changed first (?archived=true the archived; ?sort=created|name; ?offset=&limit=)
 //	POST   /v1/projects                         {"name","brief"?,"folder"?,"links"?,"sources"?,"git"?} make one: 201 with it
 //	GET    /v1/projects/{id}                    one, with its cards and its wiki's state
-//	PATCH  /v1/projects/{id}                    {"name"?,"brief"?,"folder"?,"links"?,"icon"?,"color"?,"archived"?,"pinned"?,"hidden"?}
+//	PATCH  /v1/projects/{id}                    {"name"?,"brief"?,"folder"?,"links"?,"icon"?,"color"?,"archived"?,"pinned"?,"hidden"?,"opened"?}
 //	GET    /v1/projects/{id}/removal            what a delete does to its folder: none, goes, shared, kept
 //	DELETE /v1/projects/{id}                    remove it, and its folder (?keep=true: the folder stays)
 //	POST   /v1/projects/{id}/wiki               write its wiki again, when it failed
-//	GET    /v1/sidebar                          the app's sidebar: the projects, the workspaces and the chats in neither, the pinned first, then the last worked on, those taken off ("hidden") left out until worked on again (?offset=&limit=, X-Total-Count)
+//	GET    /v1/sidebar                          the app's sidebar: the projects, the workspaces and the chats in neither, the pinned first, then the last worked on or opened (a place a new session started in: "opened":true), those taken off ("hidden") left out until worked on again (?offset=&limit=, X-Total-Count)
 //
 // A chat on a project is POST /v1/runs with "project"; its conversations
 // are GET /v1/conversations?project=<id>. Its cards and its wiki are files

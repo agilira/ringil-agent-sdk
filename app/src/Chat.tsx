@@ -493,13 +493,13 @@ export function Chat({
   const closeViewer = useCallback(() => setViewing(""), []);
   // reference puts an image made in the message being written: the agent
   // starts the next one from it
-  // saved: kept in the gallery; every artifact of the same content is
-  // (the server keeps one item of each content)
-  function saved(a: Artifact, item: string) {
+  // saved: its gallery's item bookmarked or not; every artifact of the
+  // same content is (the server keeps one item of each content)
+  function saved(a: Artifact, item: string, on: boolean) {
     setArts((x) => ({
       ...x,
       artifacts: x.artifacts.map((y) =>
-        y.sha256 === a.sha256 ? { ...y, gallery: item } : y,
+        y.sha256 === a.sha256 ? { ...y, gallery: item, gallery_saved: on } : y,
       ),
     }));
   }

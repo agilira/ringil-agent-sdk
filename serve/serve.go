@@ -164,8 +164,9 @@ type Config struct {
 	// under /v1/artifacts. A store of its own: every scope in it is a
 	// conversation's.
 	Artifacts artifact.Store
-	// Gallery keeps the media a person saved on purpose, copies of their
-	// own (/v1/gallery); nil, the server keeps none.
+	// Gallery keeps a person's media, copies of their own (/v1/gallery):
+	// every media a run makes, kept as it is made, and those sent to it;
+	// nil, the server keeps none.
 	Gallery gallery.Store
 	// Open opens an artifact's file with the computer's own program, or
 	// its folder: set it on one's own computer (the app then opens files
@@ -682,8 +683,11 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 			err = fail(ErrConfig, "the profile's agent panicked")
 		}
 	}()
-	ctx = artifact.WithPublished(artifact.WithScope(ctx, j.conversation), j.artifact) // no conversation, no artifacts
-	ctx = delegate.Watch(ctx, j.addWorker)                                            // the app shows who works on what
+	ctx = artifact.WithPublished(artifact.WithScope(ctx, j.conversation), func(a artifact.Artifact) {
+		j.artifact(a)
+		s.keepMadeLater(ctx, a) // in the gallery, as it is made (15/12)
+	}) // no conversation, no artifacts
+	ctx = delegate.Watch(ctx, j.addWorker) // the app shows who works on what
 	inst, err := p.New(ctx)
 	defer release(inst) // whatever New made, even with an error
 	if err != nil {

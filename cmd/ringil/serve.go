@@ -203,7 +203,10 @@ func (c *cli) startBackground(ctx *orpheus.Context, run context.Context, srv *se
 			return nil, err
 		}
 	}
-	return func() { stopTriggers(); stopChannels() }, nil
+	// the media made before the gallery kept them all, into it, once
+	// (15/12): beside serve, which answers meanwhile
+	stopKeeping := c.keepMadeOnce(run, srv.KeepMade)
+	return func() { stopTriggers(); stopChannels(); stopKeeping() }, nil
 }
 
 // newServer builds the server: its token, the shared remote tools, the

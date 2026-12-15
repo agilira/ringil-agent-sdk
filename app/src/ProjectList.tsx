@@ -149,9 +149,11 @@ export function ProjectList({
       {confirmDialog}
       <div className="card-list">
         {items.map((p) => (
-          <div key={p.id} className="item-card-row">
-            {/* the name, how long ago under it, the pair centred (11/12):
-                at the right the pin of one pinned, where the date was */}
+          <div
+            key={p.id}
+            className={"item-card-row" + (p.pinned ? " pinned" : "")}
+          >
+            {/* the name, how long ago under it, the pair centred (11/12) */}
             <button
               className="item-card project-card"
               aria-describedby={"project-ago-" + p.id}
@@ -179,17 +181,29 @@ export function ProjectList({
                   />
                 </span>
               </span>
-              <span className="item-card-end">
-                {p.pinned && (
-                  <span className="pin" title={t("pinned")}>
-                    <PinIcon size={16} />
-                    <span className="sr-only">{t("pinned")}</span>
-                  </span>
-                )}
-              </span>
             </button>
+            {/* the pin of one pinned, beside its menu: a click unpins it
+                (15/12, Antonio: a pin that shows is a toggle) */}
+            {p.pinned && (
+              <button
+                type="button"
+                className="card-pin"
+                aria-label={t("unpin")}
+                data-tip={t("unpin")}
+                onClick={(e) => {
+                  // the pin goes: the focus to its card, not lost
+                  e.currentTarget.parentElement
+                    ?.querySelector<HTMLElement>(".item-card")
+                    ?.focus();
+                  pin(p);
+                }}
+              >
+                <PinIcon size={16} />
+              </button>
+            )}
             <CardMenu
               label={t("projectMenu")}
+              tip={false}
               items={[
                 {
                   icon: <ExternalLinkIcon size={16} />,
