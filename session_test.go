@@ -234,7 +234,7 @@ func TestLabelsMediaAndWork(t *testing.T) {
 			t.Errorf("%+v is no label", l)
 		}
 	}
-	for w, ok := range map[string]bool{"": true, "animation": true, "music": true, "novel": false, "chat": false} {
+	for w, ok := range map[string]bool{"": true, "animation": true, "website": true, "presentation": true, "spreadsheet": true, "email": true, "music": false, "video": false, "novel": false, "chat": false} {
 		if LabelWork(w) != ok {
 			t.Errorf("%q: %v", w, !ok)
 		}

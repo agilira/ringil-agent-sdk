@@ -499,7 +499,7 @@ export function ModelPicker({
   return (
     <Picker
       className="model-picker"
-      label={label}
+      label={<span className="picker-label">{label}</span>}
       tip={false}
       name={`${t("model")}: ${label}`}
       menuLabel={t("model")}

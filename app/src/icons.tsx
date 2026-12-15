@@ -254,6 +254,20 @@ export const PlusIcon = (p: P) => (
   </Svg>
 );
 // PenLineIcon: a pen writing a line, for working notes (lucide pen-line)
+// WandIcon: what a message asks to make, the composer's Create (lucide
+// wand-sparkles)
+export const WandIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72" />
+    <path d="m14 7 3 3" />
+    <path d="M5 6v4" />
+    <path d="M19 14v4" />
+    <path d="M10 2v2" />
+    <path d="M7 8H3" />
+    <path d="M21 16h-4" />
+    <path d="M11 3H9" />
+  </Svg>
+);
 export const PenLineIcon = (p: P) => (
   <Svg {...p}>
     <path d="M13 21h8" />
@@ -474,6 +488,21 @@ export const CodeIcon = (p: P) => (
     <path d="m18 16 4-4-4-4" />
     <path d="m6 8-4 4 4 4" />
     <path d="m14.5 4-5 16" />
+  </Svg>
+);
+// MailIcon: an email or a newsletter, the composer's Create (lucide mail)
+export const MailIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m22 7-8.991 5.727a2 2 0 0 1-2.009 0L2 7" />
+    <rect x="2" y="4" width="20" height="16" rx="2" />
+  </Svg>
+);
+// PresentationIcon: slides, the composer's Create (lucide presentation)
+export const PresentationIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M2 3h20" />
+    <path d="M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3" />
+    <path d="m7 21 5-5 5 5" />
   </Svg>
 );
 export const SheetIcon = (p: P) => (

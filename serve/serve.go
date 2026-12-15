@@ -542,7 +542,7 @@ func badChoices(r Request) string {
 	case !agent.LabelMemory(r.Memory):
 		return "bad memory: off or none"
 	case !agent.LabelWork(r.Work):
-		return "bad work: image, video, animation, music, illustration, document, dashboard or none"
+		return "bad work: " + strings.Join(agent.WorkKinds, ", ") + " or none"
 	}
 	return ""
 }

@@ -701,7 +701,7 @@ func TestConversationMediaAndWork(t *testing.T) {
 		return Instance{Agent: a}, err
 	}}
 	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
-	a.runBody(`{"profile":"default","conversation":"c1","media":{"image":"google:nano","video":"google:veo"},"work":"video","input":"hi"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","media":{"image":"google:nano","video":"google:veo"},"work":"website","input":"hi"}`, http.StatusCreated)
 	a.runBody(`{"profile":"default","conversation":"c1","media":{},"input":"again"}`, http.StatusCreated)
 	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"media":{"video":"minimax:h3","image":""}}`); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, out)
@@ -710,12 +710,12 @@ func TestConversationMediaAndWork(t *testing.T) {
 	if got := first(t, a.conversations(), "c1", false); !reflect.DeepEqual(got.Media, map[string]string{"video": "minimax:h3"}) {
 		t.Fatalf("listed %+v", got)
 	}
-	historyWorks(t, a, "c1", "video,,animation")
+	historyWorks(t, a, "c1", "website,,animation")
 	a.runBody(`{"profile":"default","conversation":"c1","again":4,"input":""}`, http.StatusCreated) // the last message once more, as kept
-	historyWorks(t, a, "c1", "video,,animation,animation")
-	a.runBody(`{"profile":"default","conversation":"c1","again":6,"work":"video"}`, http.StatusBadRequest) // as it was, or nothing
+	historyWorks(t, a, "c1", "website,,animation,animation")
+	a.runBody(`{"profile":"default","conversation":"c1","again":6,"work":"website"}`, http.StatusBadRequest) // as it was, or nothing
 	a.runBody(`{"profile":"default","conversation":"c2","input":"a new chat"}`, http.StatusCreated)
-	for _, body := range []string{`{"profile":"default","media":{"music":"x:y"},"input":"x"}`, `{"profile":"default","media":{"image":"Bad"},"input":"x"}`, `{"profile":"default","work":"novel","input":"x"}`} {
+	for _, body := range []string{`{"profile":"default","media":{"music":"x:y"},"input":"x"}`, `{"profile":"default","media":{"image":"Bad"},"input":"x"}`, `{"profile":"default","work":"novel","input":"x"}`, `{"profile":"default","work":"video","input":"x"}`} {
 		a.runBody(body, http.StatusBadRequest)
 	}
 	for _, body := range []string{`{"media":{"music":""}}`, `{"media":{"image":"x\u001b"}}`} {
@@ -723,7 +723,7 @@ func TestConversationMediaAndWork(t *testing.T) {
 			t.Fatalf("%s changed: %d", body, code)
 		}
 	}
-	if strings.Join(seen, ",") != "google:nano|google:veo|video,google:nano|google:veo|,|minimax:h3|animation,|minimax:h3|animation,||" {
+	if strings.Join(seen, ",") != "google:nano|google:veo|website,google:nano|google:veo|,|minimax:h3|animation,|minimax:h3|animation,||" {
 		t.Fatalf("MediaOf, WorkOf %q", seen)
 	}
 }

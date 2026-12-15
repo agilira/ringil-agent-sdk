@@ -145,10 +145,12 @@ func LabelMemory(m string) bool { return m == "" || m == MemoryOff }
 // MediaKinds are the kinds of generation a session chooses a model for.
 var MediaKinds = []string{"image", "video", "audio"}
 
-// WorkKinds are what a message may ask to make: an image generated, a
-// video generated, an animation made in HTML, music generated, an
-// illustration drawn in code, a document, a dashboard.
-var WorkKinds = []string{"image", "video", "animation", "music", "illustration", "document", "dashboard"}
+// WorkKinds are what a message may ask to make, in the order the app
+// offers them: a document, a presentation, a spreadsheet, an illustration
+// drawn in code, motion graphics made in HTML, a website, an email or a
+// newsletter, a dashboard (16/12: an image, a video or music is asked in
+// words).
+var WorkKinds = []string{"document", "presentation", "spreadsheet", "illustration", "animation", "website", "email", "dashboard"}
 
 // LabelMedia: m may be a session's Media (kinds of MediaKinds, each a
 // provider:model).

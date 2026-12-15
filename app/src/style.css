@@ -4102,8 +4102,8 @@ button.sent-card:hover {
   flex: 1;
 }
 /* the box, on the home and in a chat alike (07/12): the text takes the
-   whole first line, the + and the arrow the line under it, with room
-   between them for what a Create chosen offers (a format, a length) */
+   whole first line, the + the line under it at the left, the model and
+   the arrow at the right */
 .composer-row {
   flex-wrap: wrap;
 }
@@ -4113,6 +4113,29 @@ button.sent-card:hover {
 }
 .composer-row > :last-child {
   margin-left: auto;
+}
+/* the model, right before the arrow: it takes the room between the +
+   and the arrow, never more, a long name ending in an ellipsis (audit
+   16/12: it broke the line, the arrow alone at the left) */
+.composer-model {
+  display: flex;
+  flex: 1 1 0;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.composer-model + :last-child {
+  margin-left: 0;
+}
+.composer-model .picker,
+.composer-model .picker > button {
+  min-width: 0;
+  max-width: 100%;
+}
+.picker-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 10px on every side (15/12, Antonio: the bottom's 8 and the left's 16
    made it crooked): the + and send mirror each other in the corners, the
@@ -4125,21 +4148,16 @@ button.sent-card:hover {
 .composer-under {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   min-height: 36px;
   padding: 2px 2px 0;
 }
-/* that answers may be wrong, in a chat: small, grey, at the left */
+/* that answers may be wrong, in a chat: small, grey, centred */
 .ai-note {
   font-size: 12px;
   color: var(--nav-muted);
   min-width: 0;
-}
-.under-choices {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  margin-left: auto;
 }
 /* The focus is the whole box's (its border), not a ring inside it. */
 .composer textarea:focus,
@@ -4190,6 +4208,13 @@ button.sent-card:hover {
   background: var(--plus-hover);
 }
 
+/* the Create beside the + (16/12): a quiet wand, its ground only when
+   pointed at or open; the accent's colour while a Create is chosen */
+.composer .create-button.open,
+.composer .create-button:active {
+  background: var(--plus-ground);
+  color: var(--nav-text);
+}
 /* the + turns into × while its menu is open (07/12) */
 .plus-button .ico {
   transition: transform 0.15s ease;
@@ -4204,10 +4229,12 @@ button.sent-card:hover {
 }
 /* what the message asks to make: a chip in the field and on the message
    sent, the accent's colour */
-.create-chip {
-  color: var(--accent);
+/* a Create's icon takes its colour (create.tsx), in a menu and a chip */
+.create-icon {
+  display: inline-flex;
 }
-.create-chip .ico {
+.create-icon .ico,
+.attach-menu .attach-item .create-icon .ico {
   color: inherit;
 }
 .create-chip.sent {
@@ -5204,10 +5231,6 @@ button.search-result:focus-visible {
   }
   .artifact-card-row {
     width: 100%;
-  }
-  /* under the box: the choices on a line of their own */
-  .composer-under {
-    flex-wrap: wrap;
   }
   .backdrop {
     display: block;

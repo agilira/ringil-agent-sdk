@@ -19,7 +19,6 @@ import {
   type Category,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
-import { creates } from "./create";
 import { PlusIcon } from "./icons";
 import type { Sent } from "./types";
 
@@ -460,15 +459,20 @@ export function fromPicker(list: File[]): Pending[] {
 }
 
 // PlusMenu is the + at the left of the field (07/12): it turns into × while
-// open. Its menu adds files, a folder or a link to the message, then
-// offers what the message may ask to make (for that message only).
+// open. Its menu adds files, a folder or media of the gallery to the
+// message, and turns the chat's memory on or off. The same button, with
+// its wand, is the Create beside it (16/12): what the message asks to
+// make.
 export function PlusMenu({
   adds,
   toggles = [],
-  onCreate,
   label = "plusMenu",
   disabled = false,
+  icon,
 }: {
+  // icon: the button's, a + by default (one that turns into × open); the
+  // Create's its wand (16/12)
+  icon?: ReactNode;
   // adds: what the menu adds, each its words, icon and action
   adds: [Key, ReactNode, () => void][];
   // toggles: an on/off of the message's chat, each its words, icon and
@@ -479,8 +483,6 @@ export function PlusMenu({
     on: boolean;
     onChange: (on: boolean) => void;
   }[];
-  // onCreate: the menu offers what the message may ask to make
-  onCreate?: (kind: string) => void;
   label?: Key;
   disabled?: boolean;
 }) {
@@ -558,7 +560,11 @@ export function PlusMenu({
       <button
         ref={button}
         type="button"
-        className={"composer-icon plus-button" + (open ? " open" : "")}
+        className={
+          "composer-icon " +
+          (icon ? "create-button" : "plus-button") +
+          (open ? " open" : "")
+        }
         aria-label={t(open ? "close" : label)}
         data-tip={open ? undefined : t(label)}
         aria-haspopup="menu"
@@ -566,7 +572,7 @@ export function PlusMenu({
         disabled={disabled}
         onClick={() => !disabled && setOpen((o) => !o)}
       >
-        <PlusIcon size={18} />
+        {icon ?? <PlusIcon size={18} />}
       </button>
       {open && (
         <div
@@ -593,17 +599,6 @@ export function PlusMenu({
               </span>
             </button>
           ))}
-          {onCreate && (
-            <>
-              <hr className="app-menu-line" />
-              <p className="picker-heading" aria-hidden="true">
-                {t("create")}
-              </p>
-              {creates.map((c) =>
-                item(c.kind, t(c.label), c.icon(16), () => onCreate(c.kind)),
-              )}
-            </>
-          )}
         </div>
       )}
     </div>

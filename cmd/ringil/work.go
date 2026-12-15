@@ -10,13 +10,14 @@ package main
 // knows at once and picks its tools: "make me a video" is a generated
 // video or an animation in HTML, never a guess (07/12).
 var works = map[string]string{
-	"image":        "The user is working on an image: a generated one, made with " + generateImageTool + " (the image model chosen for this chat).",
 	"illustration": "The user is working on an illustration: a drawing made in code (SVG, or HTML and CSS), never a generated image.",
-	"video":        "The user is working on a video: a generated one, made with the video model chosen for this chat. When no tool here makes videos, say so; never make an animation in its place without asking.",
-	"animation":    "The user is working on an animation: made in HTML (CSS and JavaScript), and rendered to MP4 when they ask for a video file; never a generated video.",
-	"music":        "The user is working on music: generated with the music model chosen for this chat. When no tool here makes music, say so; never write a score or a page in its place without asking.",
+	"animation":    "The user is working on motion graphics: an animation made in HTML (CSS and JavaScript), and rendered to MP4 when they ask for a video file; never a generated video.",
 	"document":     "The user is working on a document: written, structured and ready to share.",
 	"dashboard":    "The user is working on a dashboard: figures for people to check, laid out to be read at a glance.",
+	"presentation": "The user is working on a presentation: slides, one idea each, made as a page of HTML and CSS unless they ask for a file (PPTX or PDF).",
+	"spreadsheet":  "The user is working on a spreadsheet: data in rows and columns, with formulas where they help, as a file (XLSX or CSV) unless they ask otherwise.",
+	"email":        "The user is working on an email or a newsletter: HTML made for mail programs (tables for the layout, inline styles, no scripts, images with alt text, about 600 pixels wide), with a plain text version.",
+	"website":      "The user is working on a website: plain HTML and CSS (and only the JavaScript it needs), no build tools or frameworks unless they ask; accessible, fast, and responsive.",
 }
 
 // workSystem adds to system what the run's message asks to make, when it

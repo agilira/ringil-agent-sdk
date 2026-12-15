@@ -1,4 +1,4 @@
-import { createOf } from "./create";
+import { CreateIcon, createOf, creates } from "./create";
 import { renamedWith } from "./artifactActions";
 import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
@@ -44,6 +44,7 @@ import { PlacePicker, placeIcon } from "./PlacePicker";
 import { useI18n } from "./i18n";
 import { GalleryChooser } from "./GalleryChooser";
 import {
+  WandIcon,
   MemoryIcon,
   ImageIcon,
   FileIcon,
@@ -1367,10 +1368,30 @@ export function Chat({
           onChange: chooseMemory,
         },
       ]}
-      onCreate={(kind) => {
-        setWork(kind);
-        input.current?.focus();
-      }}
+    />
+  );
+  // the Create beside the + (16/12): what the message asks to make, its
+  // chip in the field, the wand in its colour while one is chosen
+  const createButton = (
+    <PlusMenu
+      label="create"
+      icon={
+        createOf(work) ? (
+          <CreateIcon c={createOf(work)!}>
+            <WandIcon size={18} />
+          </CreateIcon>
+        ) : (
+          <WandIcon size={18} />
+        )
+      }
+      adds={creates.map((c) => [
+        c.label,
+        <CreateIcon c={c}>{c.icon(16)}</CreateIcon>,
+        () => {
+          setWork(c.kind);
+          input.current?.focus();
+        },
+      ])}
     />
   );
   const written = !!draft.trim() || files.length > 0 || cites.length > 0;
@@ -1544,7 +1565,9 @@ export function Chat({
                             <>
                               {createOf(turn.user.work) && (
                                 <span className="chip create-chip sent">
-                                  {createOf(turn.user.work)!.icon(14)}
+                                  <CreateIcon c={createOf(turn.user.work)!}>
+                                    {createOf(turn.user.work)!.icon(14)}
+                                  </CreateIcon>
                                   <span className="chip-name">
                                     {t(createOf(turn.user.work)!.label)}
                                   </span>
@@ -1840,7 +1863,9 @@ export function Chat({
               <div className="attachments">
                 {createOf(work) && (
                   <span className="chip create-chip">
-                    {createOf(work)!.icon(14)}
+                    <CreateIcon c={createOf(work)!}>
+                      {createOf(work)!.icon(14)}
+                    </CreateIcon>
                     <span className="chip-name">
                       {t(createOf(work)!.label)}
                     </span>
@@ -1890,6 +1915,7 @@ export function Chat({
             )}
             <div className="composer-row">
               {plusButton}
+              {createButton}
               <textarea
                 ref={input}
                 aria-label={t("input")}
@@ -1908,25 +1934,28 @@ export function Chat({
                   }
                 }}
               />
+              {/* the model beside the arrow, in the box (16/12, Antonio) */}
+              <span className="composer-model">
+                <ModelPicker
+                  models={models}
+                  providers={providerList}
+                  value={chatModel}
+                  thinking={thinkingNow}
+                  agentThinking={agentThinking}
+                  onChange={chooseModel}
+                  onThinking={chooseThinking}
+                />
+              </span>
               {sendSlot}
             </div>
           </form>
-          {/* Under the box: in a chat, that answers may be wrong, at the
-              left (not on the home: 07/12); the model at the right. */}
-          <div className="composer-under">
-            {!home && <span className="ai-note">{t("aiNote")}</span>}
-            <span className="under-choices">
-              <ModelPicker
-                models={models}
-                providers={providerList}
-                value={chatModel}
-                thinking={thinkingNow}
-                agentThinking={agentThinking}
-                onChange={chooseModel}
-                onThinking={chooseThinking}
-              />
-            </span>
-          </div>
+          {/* Under the box, in a chat: that answers may be wrong, centred
+              (not on the home: 07/12) */}
+          {!home && (
+            <div className="composer-under">
+              <span className="ai-note">{t("aiNote")}</span>
+            </div>
+          )}
         </div>
         {home && (
           <div className="suggestions">
