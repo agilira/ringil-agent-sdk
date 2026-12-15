@@ -55,6 +55,7 @@ export interface Route<Tab extends string = string> {
 // that a screen added here has its entry and its address.
 export const screens = [
   "connections",
+  "extensions",
   "automations",
   "workflows",
   "projects",
@@ -64,7 +65,7 @@ export const screens = [
 export type Screen = (typeof screens)[number];
 // sidebarScreens are the ones the sidebar lists, in its order (07/12):
 // not Workflows, which the agents make and run (its address stays), nor
-// the Plugins, at its foot (14/12).
+// the Extensions, at its foot, nor the Plugins, in the top bar (16/12).
 export const sidebarScreens: readonly Screen[] = [
   "projects",
   "artifacts",

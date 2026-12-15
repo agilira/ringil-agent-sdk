@@ -44,6 +44,7 @@ export function Picker({
   label,
   name,
   tip,
+  tipSide,
   menuLabel,
   heading,
   choices,
@@ -58,8 +59,11 @@ export function Picker({
   // not say what is chosen
   name?: string;
   // tip is the tooltip, when the label already says the kind (the media
-  // menus: only the model); else the name
-  tip?: string;
+  // menus: only the model); else the name. In the app's own tooltip
+  // (Tips) where given: the chat's mode its meaning (16/12); false,
+  // none (the chat's model: its name is on it)
+  tip?: string | false;
+  tipSide?: "above" | "right";
   menuLabel: string;
   heading?: string;
   choices: Choice[];
@@ -136,7 +140,9 @@ export function Picker({
         aria-expanded={open}
         aria-label={name}
         disabled={disabled}
-        title={tip ?? name ?? menuLabel} // what is in use
+        title={tip === undefined ? (name ?? menuLabel) : undefined} // what is in use
+        data-tip={tip || undefined}
+        data-tip-side={tipSide}
         onClick={() => setOpen((o) => !o)}
       >
         {/* no chevron of its own: a choice under the message reads as
@@ -379,6 +385,8 @@ export function ModePicker({
         </>
       }
       name={`${t("modeHeading")}: ${word}`}
+      tip={t(value === modePlan ? "modePlanText" : "modeAutoText")}
+      tipSide="above"
       menuLabel={t("modeHeading")}
       heading={t("modeHeading")}
       choices={[
@@ -492,6 +500,7 @@ export function ModelPicker({
     <Picker
       className="model-picker"
       label={label}
+      tip={false}
       name={`${t("model")}: ${label}`}
       menuLabel={t("model")}
       heading={t("model")}

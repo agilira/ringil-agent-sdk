@@ -5,6 +5,8 @@ import { useI18n, type Key } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { sidebarScreens, type Page, type Screen } from "./state";
 import { IconPill } from "./ui";
+import { altKeys } from "./keys";
+import { mac } from "./desktop";
 import { excerpt, shortTitle } from "./titles";
 import {
   GlobeIcon,
@@ -74,7 +76,8 @@ export function FrameControls({
       <button
         className="frame-button frame-toggle"
         aria-label={t(collapsed ? "expand" : "collapse")}
-        title={t(collapsed ? "expand" : "collapse")}
+        data-tip={t(collapsed ? "expand" : "collapse")}
+        data-tip-keys={altKeys("sidebar", mac)}
         aria-expanded={!collapsed}
         onClick={onToggle}
       >
@@ -83,7 +86,8 @@ export function FrameControls({
       <button
         className="frame-button"
         aria-label={t("goBack")}
-        title={t("back")}
+        data-tip={t("back")}
+        data-tip-keys={altKeys("back", mac)}
         disabled={!canBack}
         onClick={() => window.history.back()}
       >
@@ -92,7 +96,8 @@ export function FrameControls({
       <button
         className="frame-button frame-forward"
         aria-label={t("goForward")}
-        title={t("forward")}
+        data-tip={t("forward")}
+        data-tip-keys={altKeys("forward", mac)}
         disabled={!canForward}
         onClick={() => window.history.forward()}
       >
@@ -101,7 +106,7 @@ export function FrameControls({
       <button
         className={"frame-button" + (history ? " selected" : "")}
         aria-label={t("chatHistory")}
-        title={t("chatHistory")}
+        data-tip={t("chatHistory")}
         aria-current={history ? "page" : undefined}
         onClick={onHistory}
       >
@@ -115,11 +120,13 @@ export function FrameControls({
             {
               value: "chat",
               label: t("modeChat"),
+              keys: altKeys("chat", mac),
               icon: <MessageIcon size={14} />,
             },
             {
               value: "creator",
               label: t("modeCreator"),
+              keys: altKeys("creator", mac),
               icon: <PaletteIcon size={14} />,
             },
           ]}
@@ -134,6 +141,7 @@ export function FrameControls({
 // missing does not compile.
 export const screenIcons: Record<Screen, ReactNode> = {
   connections: <PlugIcon size={16} />,
+  extensions: <ComposioIcon size={16} />,
   automations: <BotIcon size={16} />,
   workflows: <WorkflowIcon size={16} />,
   projects: <FolderIcon size={16} />,
@@ -284,12 +292,13 @@ export function Sidebar({
             label={t("newChat")}
             icon={<SquarePenIcon size={16} />}
             current={screen === "newChat" && !conversation}
+            keys={shortcutText("N", false)}
             onClick={() => onOpenChat()}
           />
           <NavItem
             label={t("search")}
             icon={<SearchIcon size={16} />}
-            title={t("search") + " (" + shortcutText("K", false) + ")"}
+            keys={shortcutText("K", false)}
             current={false}
             onClick={(e) => onSearch(e.detail === 0)}
           />
@@ -303,6 +312,7 @@ export function Sidebar({
               add={
                 adds[s] && {
                   label: t(adds[s]),
+                  keys: s === "projects" ? shortcutText("P", true) : undefined,
                   onClick: (e) => onAdd(s, e.detail === 0),
                 }
               }
@@ -327,6 +337,7 @@ export function Sidebar({
               <div
                 key={c.id}
                 data-conversation={c.id}
+                data-tip-at
                 className={
                   "conversation-row " + (inChat(c.id) ? "selected" : "")
                 }
@@ -350,15 +361,18 @@ export function Sidebar({
                   />
                 ) : (
                   <button
-                    title={
+                    // the title whole, only when the row cuts it (16/12)
+                    data-tip={
                       naming === c.id
                         ? shortTitle(c.title ?? "")
                         : c.title || c.id
                     }
+                    data-tip-cut
+                    data-tip-side="right"
                     aria-current={inChat(c.id) ? "page" : undefined}
                     onClick={() => onOpenChat(c.id, c.project)}
                   >
-                    <span className="row-title">
+                    <span className="row-title" data-cut>
                       {naming === c.id ? (
                         <span className="title-excerpt">
                           {excerpt(c.title ?? "")}
@@ -404,18 +418,19 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
-        {/* the Plugins, beside the settings (14/12: where the server was;
-            Ringil is the server) */}
+        {/* the Extensions, beside the settings (16/12: what, installed,
+            changes Ringil: voice, Pexels, Hugo...; the Plugins, the
+            services' connectors, in the top bar) */}
         <button
           className={
-            "frame-button" + (screen === "connections" ? " selected" : "")
+            "frame-button" + (screen === "extensions" ? " selected" : "")
           }
-          aria-label={t("connections")}
-          title={t("connections")}
-          aria-current={screen === "connections" ? "page" : undefined}
-          onClick={() => onGo("connections")}
+          aria-label={t("extensions")}
+          data-tip={t("extensions")}
+          aria-current={screen === "extensions" ? "page" : undefined}
+          onClick={() => onGo("extensions")}
         >
-          <PlugIcon size={16} />
+          <ComposioIcon size={16} />
         </button>
       </footer>
     </aside>
@@ -426,20 +441,24 @@ export function Sidebar({
 function NavItem({
   label,
   icon,
-  title,
+  keys,
   current,
   onClick,
   add,
 }: {
   label: string;
   icon: ReactNode;
-  // title: the tooltip, when it says more than the label (a shortcut)
-  title?: string;
+  // keys: its shortcut, at the row's right under the pointer (16/12)
+  keys?: string;
   current: boolean;
   onClick: (e: React.MouseEvent) => void;
   // add: a + at the row's right to make a new one, shown as the chats'
   // menu is (on hover, on focus)
-  add?: { label: string; onClick: (e: React.MouseEvent) => void };
+  add?: {
+    label: string;
+    keys?: string; // its shortcut, in its tooltip
+    onClick: (e: React.MouseEvent) => void;
+  };
 }) {
   if (add)
     return (
@@ -447,7 +466,7 @@ function NavItem({
         <NavItem
           label={label}
           icon={icon}
-          title={title}
+          keys={keys}
           current={current}
           onClick={onClick}
         />
@@ -455,7 +474,10 @@ function NavItem({
           type="button"
           className="row-add"
           aria-label={add.label}
-          title={add.label}
+          data-tip={add.label}
+          data-tip-keys={add.keys}
+          // above: the sidebar is read downward, it covers what was read
+          data-tip-side="above"
           onClick={add.onClick}
         >
           <PlusIcon size={16} />
@@ -464,13 +486,21 @@ function NavItem({
     );
   return (
     <button
-      title={title}
       className={"nav-item " + (current ? "selected" : "")}
       aria-current={current ? "page" : undefined}
+      aria-keyshortcuts={keys
+        ?.replace("Ctrl", "Control")
+        .replace("⇧", "Shift+")
+        .replace("⌘", "Meta+")}
       onClick={onClick}
     >
       {icon}
       <span>{label}</span>
+      {keys && (
+        <span className="nav-keys" aria-hidden="true">
+          {keys}
+        </span>
+      )}
     </button>
   );
 }

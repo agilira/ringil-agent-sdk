@@ -275,6 +275,7 @@ export function ConversationMenu({
   projects,
   summary,
   label,
+  tip = false,
   onRename,
   onDelete,
   onChanged,
@@ -286,6 +287,9 @@ export function ConversationMenu({
   // label names a summary without words (an icon); one with words is
   // named by them.
   label?: string;
+  // tip: the label in the app's tooltip (the top bar's, 16/12); none
+  // elsewhere: a chat's ⋯ is its menu, plain to all
+  tip?: boolean;
   onRename: () => void;
   onDelete: (id: string) => void;
   onChanged: () => void;
@@ -341,7 +345,7 @@ export function ConversationMenu({
         e.currentTarget.querySelector("summary")?.focus();
       }}
     >
-      <summary aria-label={label} title={label}>
+      <summary aria-label={label} data-tip={tip ? label : undefined}>
         {summary}
       </summary>
       {open && (

@@ -550,7 +550,7 @@ export function PlusMenu({
         type="button"
         className={"composer-icon plus-button" + (open ? " open" : "")}
         aria-label={t(open ? "close" : label)}
-        title={t(open ? "close" : label)}
+        data-tip={open ? undefined : t(label)}
         aria-haspopup="menu"
         aria-expanded={open}
         disabled={disabled}

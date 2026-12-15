@@ -116,7 +116,6 @@ export function AppMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-label={t("menu")}
-        title={t("menu")}
         onClick={() => setOpen((o) => !o)}
       >
         <LogoIcon size={18} />

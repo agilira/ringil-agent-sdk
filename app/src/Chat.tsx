@@ -1354,7 +1354,7 @@ export function Chat({
       type="button"
       className="round"
       aria-label={t("stop")}
-      title={t("stop")}
+      data-tip={t("stop")}
       onClick={() =>
         api(`/v1/runs/${run!.id}/cancel`, "POST").catch((e) =>
           setError(message(e)),
@@ -1368,7 +1368,7 @@ export function Chat({
       className="round"
       type="submit"
       aria-label={t(sending ? "sending" : "send")}
-      title={t(sending ? "sending" : "send")}
+      data-tip={t("send")}
       disabled={sending || !written}
     >
       <ArrowUpIcon size={16} />

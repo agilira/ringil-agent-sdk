@@ -368,7 +368,8 @@ export function IconPill({
 }: {
   label: string;
   value: string;
-  options: { value: string; label: string; icon: ReactNode }[];
+  // keys: its shortcut, in its tooltip
+  options: { value: string; label: string; icon: ReactNode; keys?: string }[];
   onChange: (value: string) => void;
 }) {
   return (
@@ -379,7 +380,8 @@ export function IconPill({
           type="button"
           aria-pressed={value === x.value}
           aria-label={x.label}
-          title={x.label}
+          data-tip={x.label}
+          data-tip-keys={x.keys}
           onClick={() => onChange(x.value)}
         >
           {x.icon}

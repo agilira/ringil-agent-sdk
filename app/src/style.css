@@ -57,6 +57,7 @@
   --nav-text: #191919;
   --nav-muted: #656565;
   --nav-selected: #e0e0e0;
+  --nav-hover: #ededed; /* a chat row under the pointer */
   /* a pill: its grey track, the choice on raised and lighter */
   --pill-track: #e4e4e4;
   --pill-on: #ffffff;
@@ -144,6 +145,7 @@
   --nav-text: #eaeaea;
   --nav-muted: #9d9d9d;
   --nav-selected: #404040;
+  --nav-hover: #2f2f2f;
   --pill-track: #2a2a2a;
   --pill-on: #454545;
   --composer-tool: #cfcfcf;
@@ -669,10 +671,34 @@ summary {
 .nav-item .ico {
   color: var(--nav-text);
 }
-.nav-item:hover,
-.conversation-row:hover,
 .selected {
   background: var(--nav-selected);
+}
+/* under the pointer, lighter than the one open (16/12, Antonio) */
+.nav-item:hover:not(.selected) {
+  background: var(--nav-hover);
+}
+/* the one open keeps its grey under the pointer (16/12, Antonio): the
+   buttons' own hover would light it */
+.nav-item.selected:hover {
+  background: var(--nav-selected);
+}
+/* a screen's shortcut, at its right, small and light, under the pointer
+   or the keyboard's focus */
+.nav-keys {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--nav-muted);
+  visibility: hidden;
+}
+.nav-item:hover .nav-keys,
+.nav-item:focus-visible .nav-keys {
+  visibility: visible;
+}
+/* a chat under the pointer, lighter than the one open (16/12, Antonio:
+   the same grey read as open) */
+.conversation-row:hover:not(.selected) {
+  background: var(--nav-hover);
 }
 .nav-item:active {
   background: var(--nav-selected);
@@ -929,6 +955,34 @@ summary {
   padding: 8px 12px;
   border: 1px solid var(--soft-line);
   border-radius: 8px;
+}
+/* the app's one tooltip (Tips.tsx): a dark chip, a word or two */
+.tip {
+  position: fixed;
+  z-index: 1000;
+  max-width: 240px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--strong);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 18px;
+  /* a meaning (the chat's mode) goes on more lines */
+  white-space: normal;
+  pointer-events: none;
+}
+/* a title at its row's right: on one line, as the row */
+.tip.tip-line {
+  max-width: 420px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* its shortcut, after the name, as a menu's */
+.tip-keys {
+  white-space: nowrap;
+  margin-left: 8px;
+  opacity: 0.7; /* 4.5:1 and more in both themes (audit 16/12) */
 }
 .menu {
   position: absolute;
@@ -6864,9 +6918,15 @@ button.cap:disabled {
   height: 32px;
   border-radius: 8px;
 }
-.nav-row:hover,
 .nav-row.selected {
   background: var(--nav-selected);
+}
+.nav-row:hover:not(.selected) {
+  background: var(--nav-hover);
+}
+/* the row lights, not its item in it */
+.nav-row > .nav-item:hover {
+  background: transparent;
 }
 .nav-row > .nav-item {
   flex: 1;

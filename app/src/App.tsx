@@ -23,6 +23,7 @@ import { SignedOut } from "./SignedOut";
 import { Breadcrumb } from "./Breadcrumb";
 import { seenOnPlay } from "./opened";
 import { AppMenu, shortcutText, type MenuAction } from "./AppMenu";
+import { altAction, type AltAction } from "./keys";
 import { SearchDialog, type Found, type Kind } from "./SearchDialog";
 import { NewProjectDialog } from "./NewProjectDialog";
 import {
@@ -49,6 +50,7 @@ import {
 import {
   MoreIcon,
   PanelRightIcon,
+  PlugIcon,
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
@@ -72,7 +74,7 @@ import {
 import { ArtifactsPage } from "./Artifacts";
 import { GalleryPage } from "./Gallery";
 import { Projects } from "./Projects";
-import { Connections } from "./Connections";
+import { Connections, Extensions } from "./Connections";
 import { Automations } from "./Automations";
 import { Workflows } from "./Workflows";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
@@ -255,9 +257,11 @@ export function App() {
       key: "newChat",
       label: t("newChat"),
       icon: <SquarePenIcon size={16} />,
-      shift: true,
-      letter: "O",
-      code: "KeyO",
+      // Ctrl+N (16/12, Antonio): the app is a window of its own, never
+      // a browser's tab; a new window, when it comes, Ctrl+Shift+N
+      shift: false,
+      letter: "N",
+      code: "KeyN",
       onSelect: () => openChat(),
     },
     {
@@ -336,6 +340,31 @@ export function App() {
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
+  }, []);
+  // the window's own keys (16/12): Alt+B the sidebar, Alt+arrows back
+  // and forward within the app, Alt+1 and Alt+2 Ringil and Creator (on
+  // the Mac ⌘[ and ⌘] to go: keys.ts)
+  const altDo = useRef<(a: AltAction) => void>(() => {});
+  altDo.current = (a) => {
+    if (a === "sidebar")
+      if (narrow) setPhoneOpen((o) => !o);
+      else setCollapsed((c) => !c);
+    else if (a === "back") {
+      if (place.i > 0) window.history.back();
+    } else if (a === "forward") {
+      if (place.i < place.max) window.history.forward();
+    } else changeMode(a);
+  };
+  useEffect(() => {
+    const onAlt = (e: KeyboardEvent) => {
+      if (e.repeat || e.isComposing || !keysOn.current) return;
+      const a = altAction(e, mac);
+      if (!a) return;
+      e.preventDefault();
+      if (!document.querySelector("dialog[open]")) altDo.current(a);
+    };
+    document.addEventListener("keydown", onAlt);
+    return () => document.removeEventListener("keydown", onAlt);
   }, []);
   const [chatKey, setChatKey] = useState(0);
   const [initialMessage, setInitialMessage] = useState<{
@@ -633,6 +662,7 @@ export function App() {
   // Each screen's page: one in screens without its page does not compile.
   const pages: Record<Screen, () => ReactNode> = {
     connections: () => <Connections />,
+    extensions: () => <Extensions />,
     automations: () => (
       <Automations path={sub} onPath={onPath} onChat={openChat} />
     ),
@@ -763,7 +793,11 @@ export function App() {
                 actions={actions}
                 screens={
                   folded
-                    ? [...sidebarScreens, "connections" as const].map((k) => ({
+                    ? [
+                        ...sidebarScreens,
+                        "extensions" as const,
+                        "connections" as const,
+                      ].map((k) => ({
                         key: k,
                         label: t(k),
                         icon: screenIcons[k],
@@ -891,7 +925,8 @@ export function App() {
                     <ConversationMenu
                       conversation={open}
                       projects={projects}
-                      label={t("menu")}
+                      label={t("moreOptions")}
+                      tip
                       summary={<MoreIcon size={16} />}
                       onRename={() => setRenaming(true)}
                       onDelete={setDeleting}
@@ -920,6 +955,21 @@ export function App() {
                   (13/12, Antonio: the bell and the media menus left); a
                   chat's once it is one, never the home's (14/12) */}
               <div className="topbar-tools">
+                {/* the Plugins, the services' connectors, on every page,
+                    the farthest from the window's buttons (16/12) */}
+                <button
+                  type="button"
+                  className={
+                    "frame-button" +
+                    (screen === "connections" ? " selected" : "")
+                  }
+                  aria-label={t("connections")}
+                  data-tip={t("connections")}
+                  aria-current={screen === "connections" ? "page" : undefined}
+                  onClick={() => go("connections")}
+                >
+                  <PlugIcon size={18} />
+                </button>
                 {panel && (
                   <button
                     type="button"
@@ -932,6 +982,8 @@ export function App() {
                           : t("sidePanel")
                     }
                     aria-expanded={side}
+                    data-tip={t(side ? "closeSidePanel" : "openSidePanel")}
+                    data-tip-keys={shortcutText(".", false)}
                     onClick={() => setSide(!side)}
                   >
                     <PanelRightIcon size={20} />
@@ -948,7 +1000,6 @@ export function App() {
                   <button
                     type="button"
                     aria-label={t("minimiseWindow")}
-                    title={t("minimiseWindow")}
                     onClick={windowAction.minimise}
                   >
                     <MinimiseIcon size={16} />
@@ -956,7 +1007,6 @@ export function App() {
                   <button
                     type="button"
                     aria-label={t("maximiseWindow")}
-                    title={t("maximiseWindow")}
                     onClick={windowAction.maximise}
                   >
                     <MaximiseIcon size={14} />
@@ -965,7 +1015,6 @@ export function App() {
                     type="button"
                     className="window-close"
                     aria-label={t("closeWindow")}
-                    title={t("closeWindow")}
                     onClick={windowAction.close}
                   >
                     <XIcon size={16} />
