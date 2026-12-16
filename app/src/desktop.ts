@@ -45,10 +45,29 @@ export const preview =
 // desktop: the app draws the window's title bar.
 export const desktop = post !== undefined || preview;
 
-// mac: the Mac's own three buttons stay, at the top left; elsewhere the
-// app draws minimise, maximise and close at the top right.
+// mac: the system is the Mac (its keys).
 export const mac =
   typeof navigator !== "undefined" && /Mac/.test(navigator.platform);
+
+// devLook: the developer mode of the app's menu (16/12, Antonio): the
+// Mac's window seen from any system, its three buttons drawn where the
+// Mac puts them, to see the spaces as they are there; the keys stay the
+// system's. Kept in this browser (localStorage "ringil.devLook").
+export const devLook =
+  !mac &&
+  typeof localStorage !== "undefined" &&
+  localStorage.getItem("ringil.devLook") === "mac";
+
+// setDevLook changes it: the page starts again, as the frame is read once
+export function setDevLook(look: string) {
+  if (look === "mac") localStorage.setItem("ringil.devLook", "mac");
+  else localStorage.removeItem("ringil.devLook");
+  location.reload();
+}
+
+// macFrame: the Mac's window: its own three buttons stay, at the top left;
+// elsewhere the app draws minimise, maximise and close at the top right.
+export const macFrame = mac || devLook;
 
 function send(message: string) {
   post?.(message);

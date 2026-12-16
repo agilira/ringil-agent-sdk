@@ -1,4 +1,6 @@
 import { CreateIcon, createOf, creates } from "./create";
+import { Divider } from "./Divider";
+import { kept as keptWidth } from "./divider";
 import { renamedWith } from "./artifactActions";
 import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
@@ -16,6 +18,7 @@ import {
 import { ApprovalCard, budgetTool, planTool } from "./ApprovalCard";
 import { approvalQuestion } from "./ApprovalDetails";
 import {
+  type CSSProperties,
   useCallback,
   useEffect,
   useRef,
@@ -228,6 +231,15 @@ const lastSaid: {
   memoryOff?: boolean;
 } = {};
 
+// The panel beside the chat: half the room at first (reference 08), never
+// under what its bar needs, never over the golden share (16/12, Antonio:
+// the Canvas's 61.8%, past it everything breaks), and the chat never
+// under what its column needs.
+const panelShare = 0.5;
+const panelMost = 0.618;
+const panelMin = 320;
+const chatMin = 360;
+
 export function Chat({
   conversation,
   project,
@@ -319,6 +331,20 @@ export function Chat({
   title?: string;
 }) {
   const { t } = useI18n();
+  // The panel's share of the chat's room, as its divider leaves it
+  // (16/12, Antonio): a share, so that a wider window keeps the
+  // proportion; kept for every chat, as the sidebar's width is.
+  const layout = useRef<HTMLDivElement>(null);
+  const [panelF, setPanelF] = useState(() =>
+    keptWidth(localStorage.getItem("ringil.panelW"), panelShare, 0, panelMost),
+  );
+  const sizePanel = (w: number, box: number, done: boolean) => {
+    const f = box > 0 ? w / box : panelF;
+    layout.current?.style.setProperty("--panel-w", f * 100 + "%");
+    if (!done) return;
+    setPanelF(f);
+    localStorage.setItem("ringil.panelW", f.toFixed(4));
+  };
   const [messages, setMessages] = useState<Message[]>([]);
   const [from, setFrom] = useState(0);
   // text is the answer being written, as it has come (its answer shows it
@@ -1719,7 +1745,11 @@ export function Chat({
     </button>
   );
   return (
-    <div className="chat-layout">
+    <div
+      className="chat-layout"
+      ref={layout}
+      style={{ "--panel-w": panelF * 100 + "%" } as CSSProperties}
+    >
       <section className={"chat" + (home ? " home" : "")}>
         <p className="sr-only" role="status">
           {announce}
@@ -2298,6 +2328,19 @@ export function Chat({
           onSaved={saved}
           onChanged={changed}
           onClose={closeViewer}
+        />
+      )}
+      {side && (
+        <Divider
+          label={t("resizeSidePanel")}
+          side="end"
+          // the panel, right after it
+          column={() => layout.current?.querySelector(".divider-panel + *")}
+          className="divider-panel"
+          within={() => layout.current}
+          bounds={(box) => [panelMin, Math.min(box * panelMost, box - chatMin)]}
+          fallback={(box) => box * panelShare}
+          onSize={sizePanel}
         />
       )}
       {side &&

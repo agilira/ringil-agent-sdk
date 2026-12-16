@@ -4,6 +4,7 @@ import {
   useRef,
   useMemo,
   useState,
+  type CSSProperties,
   type ReactNode,
 } from "react";
 import { api, enc, message, response, settingsSaved } from "./api";
@@ -29,6 +30,9 @@ import { NewProjectDialog } from "./NewProjectDialog";
 import {
   desktop,
   mac,
+  macFrame,
+  devLook,
+  setDevLook,
   preview,
   dragFrom,
   followNotes,
@@ -82,12 +86,21 @@ import { Connections, Extensions } from "./Connections";
 import { Automations } from "./Automations";
 import { Workflows } from "./Workflows";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
+import { Divider } from "./Divider";
+import { kept } from "./divider";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
-// (the frame controls' and the top bar's height).
-const titleBarHeight = 45;
+// (the frame controls' and the top bar's height, --bar-h and its line;
+// taller on the Mac, style.css).
+const titleBarHeight = macFrame ? 53 : 45;
 // FONTS: the fonts the app offers (Settings › General), "" its own
 const FONTS = ["", "system", "atkinson", "opendyslexic"];
+
+// The sidebar moves only a little from its own width (16/12, Antonio: the
+// controls over it barely move, and 20 px more can be what a long name
+// needs): what its divider left is kept as the difference from it.
+const sidebarLess = 24;
+const sidebarMore = 20;
 
 export function App() {
   useCloseMenus();
@@ -155,6 +168,41 @@ export function App() {
     return () => mq.removeEventListener("change", on);
   }, []);
   const folded = narrow ? !phoneOpen : collapsed;
+  // The sidebar's width: its own (wider on the Mac, for the system's
+  // buttons) and what its divider added or took, kept as the folding is.
+  const shell = useRef<HTMLDivElement>(null);
+  const [sidebarDelta, setSidebarDelta] = useState(() =>
+    kept(
+      localStorage.getItem("ringil.sidebarDelta"),
+      0,
+      -sidebarLess,
+      sidebarMore,
+    ),
+  );
+  // its own width: the one shown less what the divider added, as the
+  // page applies it (while it moves the page is ahead of the state, and a
+  // narrow window applies none)
+  const sidebarOwn = () => {
+    const el = shell.current;
+    if (!el) return 0;
+    const w = el.querySelector(".sidebar")?.getBoundingClientRect().width;
+    const d = parseFloat(
+      getComputedStyle(el).getPropertyValue("--sidebar-delta"),
+    );
+    return (w ?? 0) - (Number.isFinite(d) ? d : 0);
+  };
+  const sizeSidebar = (w: number, _box: number, done: boolean) => {
+    // closed under a drag: back to the width kept, nothing to measure
+    if (!shell.current?.querySelector(".sidebar")) {
+      shell.current?.style.setProperty("--sidebar-delta", sidebarDelta + "px");
+      return;
+    }
+    const d = Math.round(w - sidebarOwn());
+    shell.current?.style.setProperty("--sidebar-delta", d + "px");
+    if (!done) return;
+    setSidebarDelta(d);
+    localStorage.setItem("ringil.sidebarDelta", String(d));
+  };
   // Escape closes it, and the focus goes back to what opened it.
   useEffect(() => {
     if (!narrow || !phoneOpen) return;
@@ -325,7 +373,7 @@ export function App() {
   }, []);
   // the frameless window's borders resize it
   useEffect(() => (ownFrame ? resizable() : undefined), [ownFrame]);
-  const windowButtons = ownFrame && !mac;
+  const windowButtons = ownFrame && !macFrame;
   const nativeUpload = ownFrame && !preview;
   // keysOn: the app is there (signed in and set up), so its shortcuts act
   const keysOn = useRef(false);
@@ -819,11 +867,13 @@ export function App() {
         />
       ) : (
         <div
+          ref={shell}
+          style={{ "--sidebar-delta": sidebarDelta + "px" } as CSSProperties}
           className={
             "shell " +
             (folded ? "collapsed" : "") +
             (ownFrame ? " desktop" : "") +
-            (ownFrame && mac ? " mac" : "")
+            (ownFrame && macFrame ? " mac" : "")
           }
           // in the desktop app the top strip is the window's title bar:
           // pressed on its empty part it moves the window
@@ -835,6 +885,14 @@ export function App() {
               : undefined
           }
         >
+          {ownFrame && devLook && (
+            // the Mac's three buttons, drawn where the Mac puts them
+            <div className="dev-lights" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </div>
+          )}
           <a className="skip" href="#main">
             {t("skipToContent")}
           </a>
@@ -868,6 +926,22 @@ export function App() {
                     ),
                     onChange: setTheme,
                   },
+                  // the developer mode: the Mac's window from here (16/12),
+                  // not on the Mac itself
+                  ...(mac
+                    ? []
+                    : [
+                        {
+                          name: t("developerMode"),
+                          shown: devLook ? "Mac" : t("off"),
+                          value: devLook ? "mac" : "",
+                          choices: [
+                            { value: "", title: t("off") },
+                            { value: "mac", title: "Mac" },
+                          ],
+                          onChange: setDevLook,
+                        },
+                      ]),
                 ]}
               />
             }
@@ -940,6 +1014,23 @@ export function App() {
               onDelete={setDeleting}
               onChanged={refresh}
               onError={setError}
+            />
+          )}
+          {!folded && !narrow && !(ownFrame && macFrame) && (
+            // not on the Mac: its sidebar is fixed (16/12, Antonio), wider
+            // for the system's buttons
+            <Divider
+              label={t("resizeSidebar")}
+              side="start"
+              column={() => shell.current?.querySelector(".sidebar")}
+              className="divider-sidebar"
+              within={() => shell.current}
+              bounds={() => [
+                sidebarOwn() - sidebarLess,
+                sidebarOwn() + sidebarMore,
+              ]}
+              fallback={sidebarOwn}
+              onSize={sizeSidebar}
             />
           )}
           <main className="main" id="main" tabIndex={-1}>

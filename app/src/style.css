@@ -467,8 +467,12 @@ summary {
 .shell {
   height: 100dvh;
   display: grid;
-  /* the sidebar's width: the column, and the frame controls over it */
-  --sidebar-w: 280px;
+  /* the sidebar's width: the column, and the frame controls over it;
+     its divider moves it a little (App.tsx) */
+  --sidebar-w: calc(280px + var(--sidebar-delta, 0px));
+  /* the bar at the top: the frame controls', the page's, the sidebar's
+     start; taller on the Mac, centred on its buttons (below) */
+  --bar-h: 44px;
   grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
   position: relative;
   /* the page never scrolls, only its parts: what is placed on the shell
@@ -485,15 +489,16 @@ summary {
   z-index: 6;
   top: 0;
   left: 12px;
-  height: 44px;
+  height: var(--bar-h);
   display: flex;
   align-items: center;
   gap: 4px;
   color: var(--frame-text);
 }
-/* the mode's pill: at the sidebar's right edge, as Claude's; after the
-   arrows when the sidebar is closed (the bar's title moves past it) */
-.shell:not(.collapsed) .frame-controls {
+/* the mode's pill: at the sidebar's right edge, open or closed: it
+   switches between the two suites, it never goes nor moves (16/12,
+   Antonio); closed, the bar's title starts past it */
+.shell .frame-controls {
   width: calc(var(--sidebar-w) - 24px);
 }
 /* the hamburger's menu (07/12): under it, at its left, the app's
@@ -630,7 +635,7 @@ summary {
 .sidebar {
   background: var(--sidebar);
   border-right: 1px solid var(--frame-line);
-  padding-top: 44px;
+  padding-top: var(--bar-h);
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1302,7 +1307,7 @@ summary {
 }
 .topbar {
   flex: none;
-  height: 45px;
+  height: calc(var(--bar-h) + 1px);
   display: flex;
   align-items: center;
   /* its title and icons on the bar's middle, as the sidebar's controls
@@ -1321,7 +1326,8 @@ summary {
   padding-right: 8px;
 }
 .collapsed .topbar {
-  padding-left: 236px; /* after the frame controls */
+  /* after the pill, which ends 12 inside the sidebar's edge */
+  padding-left: calc(var(--sidebar-w) + 12px);
 }
 /* the title and its chevron, one button: its ground on the page's */
 /* a chat's title, still, and its ⋯ after it: as an artifact's page
@@ -1385,6 +1391,8 @@ summary {
   height: 100%;
   display: flex;
   min-width: 0;
+  /* the room the panel's rules measure (the divider's, below) */
+  container: chat / inline-size;
 }
 .chat {
   flex: 1;
@@ -4696,10 +4704,12 @@ button.sent-card:hover {
   flex-wrap: wrap;
   gap: 0.4rem;
 }
-/* The panel beside the chat: half the main area (reference 08). */
+/* The panel beside the chat: half the main area (reference 08), or the
+   share its divider left; the chat keeps its least (Chat.tsx). */
 .artifacts {
-  width: 50%;
+  width: var(--panel-w, 50%);
   min-width: 320px;
+  max-width: min(61.8%, calc(100% - 360px));
   border-left: 1px solid var(--frame-line);
   background: var(--bg);
   display: flex;
@@ -5655,19 +5665,34 @@ button.search-result:focus-visible {
 .diagram {
   width: 100%;
 }
+/* With less room than the chat's least (360) and the panel's (320), the
+   panel goes over the chat (audit 16/12: at 901 the chat was 301 wide);
+   nothing between them to move then. The room is the chat's own, not the
+   window's: the sidebar is wider on the Mac, and may be closed. */
+@container chat (max-width: 679px) {
+  .divider-panel {
+    display: none;
+  }
+  .artifacts {
+    position: absolute;
+    inset: 0 0 0 auto;
+    width: min(90vw, 500px);
+    max-width: none;
+    z-index: 8;
+    box-shadow: var(--shadow);
+  }
+}
 @media (max-width: 900px) {
   .page {
     padding: 24px 1.5rem 1.5rem;
   }
   .shell {
     --sidebar-w: 256px;
+    /* narrow: the sidebar its own, over what its divider left */
+    --sidebar-delta: 0px !important;
   }
-  .artifacts {
-    position: absolute;
-    inset: 0 0 0 auto;
-    width: min(90vw, 500px);
-    z-index: 8;
-    box-shadow: var(--shadow);
+  .divider-sidebar {
+    display: none;
   }
   .chat-scroll {
     padding: 1rem 1rem 0;
@@ -6406,17 +6431,39 @@ select {
   color: #fff;
 }
 /* on the Mac the system's three buttons sit at the top left */
+/* 304 (16/12, Antonio: 328 made the list much wider than elsewhere), and
+   fixed: no divider on the Mac (App.tsx) */
 .shell.mac {
-  --sidebar-w: min(328px, 85vw);
+  --sidebar-w: min(304px, 85vw);
+  /* the system's buttons are centred 26 from the top (measured 16/12):
+     the bar is as tall as puts its middle there (16/12, Antonio) */
+  --bar-h: 52px;
+}
+/* On the Mac, from the system's buttons (the last ends at 79, measured
+   16/12) to the pill (its edge at 230, its right 12 inside the sidebar's):
+   the mark, the toggle and the two arrows as one, the same space between
+   each, drawing to drawing (16/12, Antonio). The room is tight: the
+   buttons keep their 28 px (they shrank, and every margin moved the
+   others), the spaces are set one by one, from their drawings' widths
+   (mark 18, toggle 18, the arrows 39 together): 19 each. */
+.shell.mac .frame-controls {
+  left: 92.875px;
+  gap: 0;
 }
 .shell.mac .frame-controls {
-  left: 80px;
+  width: calc(var(--sidebar-w) - 104.875px);
 }
-.shell.mac:not(.collapsed) .frame-controls {
-  width: calc(var(--sidebar-w) - 92px);
+.shell.mac .frame-controls > * {
+  flex-shrink: 0;
 }
-.shell.mac.collapsed .topbar {
-  padding-left: 316px;
+.shell.mac .frame-toggle {
+  margin-left: 8.875px;
+}
+.shell.mac .frame-toggle + .frame-button {
+  margin-left: 4.625px;
+}
+.shell.mac .frame-controls .frame-forward {
+  margin-left: 2px;
 }
 .topbar-tools {
   margin-left: auto;
@@ -8314,4 +8361,82 @@ button.cap:disabled {
 /* what a /compact was asked to keep, beside its line (15/12) */
 .compact-focus {
   color: var(--nav-muted);
+}
+
+/* The divider (Divider.tsx, 16/12): between the chat and its panel, over its line.
+   It takes the pointer a few pixels either side of the line; held or
+   focused, the line shows it. */
+.divider {
+  position: relative;
+  flex: none;
+  width: 0;
+  z-index: 4;
+  outline: none;
+}
+.divider::before {
+  content: "";
+  position: absolute;
+  inset: 0 -4px;
+  cursor: col-resize;
+}
+.divider::after {
+  content: "";
+  position: absolute;
+  inset: 0 -1px;
+  background: transparent;
+  pointer-events: none;
+  transition: background-color 0.15s;
+}
+.divider:hover::after {
+  background: var(--focus);
+  transition-delay: 0.2s;
+}
+.divider:focus-visible::after,
+.resizing .divider::after {
+  background: var(--focus);
+  transition-delay: 0s;
+}
+/* the sidebar's: on its right line, under the bar's controls */
+.divider-sidebar {
+  position: absolute;
+  top: var(--bar-h);
+  bottom: 0;
+  left: calc(var(--sidebar-w) - 1px);
+}
+/* while one moves: its cursor all over, nothing selected, and the pages
+   in frames never take the pointer */
+.resizing,
+.resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+.resizing iframe {
+  pointer-events: none;
+}
+
+/* the developer mode's Mac (App.tsx, 16/12): its three buttons where the
+   Mac draws them in Ringil's window (title bar hidden inset), measured on
+   the CI's Mac the 16/12: 14 px, 9 apart, the first at 19 from the left
+   and the top, their colours read off its picture; only to see the
+   spaces, they do nothing */
+.dev-lights {
+  position: absolute;
+  z-index: 7;
+  top: 19px;
+  left: 19px;
+  display: flex;
+  gap: 9px;
+  pointer-events: none;
+}
+.dev-lights span {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #ff5c5f;
+}
+.dev-lights span:nth-child(2) {
+  background: #fac800;
+}
+.dev-lights span:nth-child(3) {
+  background: #34c759;
 }
