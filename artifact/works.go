@@ -16,6 +16,27 @@ import (
 	"github.com/agilira/go-errors"
 )
 
+// WorkOf is the folder of the work path is in, "" for none: the work's
+// own folder or one above it, a file in a folder of the work's
+// (css/style.css) its file too (16/12: a page's style and script in
+// folders of their own were each an artifact).
+func WorkOf[V any](path string, works map[string]V) string {
+	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
+		if _, ok := works[dir]; ok {
+			return dir
+		}
+		if filepath.Dir(dir) == dir {
+			return ""
+		}
+	}
+}
+
+// inside: path is in dir, at any depth.
+func inside(path, dir string) bool {
+	_, ok := under(path, dir, dir)
+	return ok && path != dir
+}
+
 // Works implements Store.
 func (l *Local) Works(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
@@ -51,7 +72,7 @@ func (l *Local) RenameWork(ctx context.Context, dir, title string) error {
 		return errors.New(ErrInput, "a title is needed").WithUserMessage("A title is needed.")
 	}
 	return l.locked(ctx, func(idx *index) (bool, error) {
-		if !slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return filepath.Dir(a.Path) == dir }) {
+		if !slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return inside(a.Path, dir) }) {
 			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
 		}
 		if idx.Works == nil {
@@ -128,7 +149,7 @@ func under(path, from, to string) (string, bool) {
 // gone too: one started, its files not written yet, stays.
 func (idx *index) keepWorks() {
 	for dir := range idx.Works {
-		if slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return filepath.Dir(a.Path) == dir }) {
+		if slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return inside(a.Path, dir) }) {
 			continue
 		}
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {

@@ -10,7 +10,6 @@ import (
 	"context"
 	"net/http"
 	"net/url"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -67,7 +66,8 @@ type Artifact struct {
 func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]gallery.Item, works map[string]Work, folders map[string]ProjectFolder) Artifact {
 	version := artifact.VersionOf(a)
 	var work *Work
-	if w, ok := works[filepath.Dir(a.Path)]; ok && textual(a) {
+	if dir := workDir(a, works); dir != "" {
+		w := works[dir]
 		work = &w
 	}
 	return Artifact{
@@ -75,7 +75,7 @@ func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept
 		Artifact:          a,
 		ConversationTitle: conv.Title,
 		Project:           cmp.Or(projectAt(a.Path, folders), conv.Project),
-		Moves:             s.moves(a, work != nil, folders),
+		Moves:             s.moves(workFolder(work), folders),
 		State:             artifact.StateOf(a),
 		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
@@ -173,7 +173,7 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
 	list.Artifacts = Page(list.Artifacts, offset, limit)
 	for i, a := range list.Artifacts {
-		if look := s.looks.of(a.Artifact, a.Version); !look.Empty() {
+		if look := s.looks.of(a.Artifact, a.Version, workFolder(a.Work)); !look.Empty() {
 			list.Artifacts[i].Look = &look
 		}
 	}
@@ -653,4 +653,12 @@ func artifactStatus(err error) int {
 		return http.StatusBadRequest
 	}
 	return status(err)
+}
+
+// workFolder is the folder of the work w, "" for none.
+func workFolder(w *Work) string {
+	if w == nil {
+		return ""
+	}
+	return w.Dir
 }

@@ -1129,6 +1129,17 @@ summary {
   flex: 1;
   min-width: 0;
 }
+/* the account's cloud (16/12, Antonio): its mark's colour, the cloud's
+   the bar's (icons.tsx CloudIcon) */
+.sync-mark.synced {
+  stroke: var(--ok);
+}
+.sync-mark.syncing {
+  stroke: var(--nav-muted);
+}
+.sync-mark.failed {
+  stroke: var(--danger);
+}
 /* a system prompt seen as it reads: its box, the field's size (05/12) */
 .instructions-preview {
   box-sizing: border-box;
@@ -1308,7 +1319,7 @@ summary {
   padding-right: 8px;
 }
 .collapsed .topbar {
-  padding-left: 268px; /* after the frame controls, the lens among them */
+  padding-left: 236px; /* after the frame controls */
 }
 /* the title and its chevron, one button: its ground on the page's */
 /* a chat's title, still, and its ⋯ after it: as an artifact's page
@@ -5677,11 +5688,11 @@ button.search-result:focus-visible {
   /* the pill is not there, closed: the title starts after the arrows */
   .topbar,
   .collapsed .topbar {
-    padding-left: 190px;
+    padding-left: 158px;
   }
   .shell.mac .topbar,
   .shell.mac.collapsed .topbar {
-    padding-left: 270px; /* after the Mac's three buttons */
+    padding-left: 238px; /* after the Mac's three buttons */
   }
   .artifact-card-row {
     width: 100%;
@@ -6394,7 +6405,7 @@ select {
   width: calc(var(--sidebar-w) - 92px);
 }
 .shell.mac.collapsed .topbar {
-  padding-left: 348px;
+  padding-left: 316px;
 }
 .topbar-tools {
   margin-left: auto;
@@ -7629,6 +7640,10 @@ button.cap:disabled {
   height: 20px;
   min-height: 20px;
   padding: 0;
+}
+/* still while the chat works: no ground under the pointer */
+.picker.place-picker > .place-button:disabled:hover {
+  background: transparent;
 }
 /* the home's box has no dock over it: the row right on it */
 .chat.home .composer-wrap {

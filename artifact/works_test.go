@@ -242,3 +242,69 @@ func TestAddedAgainKeepsItsCall(t *testing.T) {
 		t.Fatalf("%q %v", a.Call, err)
 	}
 }
+
+// audit 14/12, 16/12: a file in a folder of a work is the work's, at any
+// depth; a folder beside it of a like name is not.
+func TestWorkOf(t *testing.T) {
+	works := map[string]string{filepath.FromSlash("/w/sito"): "Sito"}
+	for path, want := range map[string]string{
+		"/w/sito/index.html":            "/w/sito",
+		"/w/sito/img/logo.svg":          "/w/sito",
+		"/w/sito/assets/css/normal.css": "/w/sito",
+		"/w/altro/index.html":           "",
+		"/w/sito-2/index.html":          "",
+		"/w/index.html":                 "",
+	} {
+		if got := WorkOf(filepath.FromSlash(path), works); got != filepath.FromSlash(want) {
+			t.Errorf("WorkOf(%s) = %q", path, got)
+		}
+	}
+}
+
+// 16/12: a work whose files are all in folders of it (css/, js/) is one:
+// renamed, and kept while they are.
+func TestAWorkOfFoldersOnly(t *testing.T) {
+	ctx := context.Background()
+	l := newStore(t)
+	top, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(top, "sito")
+	if err := os.MkdirAll(filepath.Join(dir, "css"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.StartWork(ctx, dir, "Sito"); err != nil {
+		t.Fatal(err)
+	}
+	a, err := l.Add(ctx, made(t, top, "sito/css/style.css", "x", "c1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := l.RenameWork(ctx, dir, "Sito nuovo"); err != nil {
+		t.Fatalf("renamed: %v", err)
+	}
+	keptWhileListed(t, l, a, dir)
+}
+
+// keptWhileListed: the work in dir, its folder gone, keeps its title
+// while a, a file in a folder of it, is listed; a removed, it goes.
+func keptWhileListed(t *testing.T, l *Local, a Artifact, dir string) {
+	t.Helper()
+	ctx := context.Background()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.RenameWork(ctx, dir, "Sito"); err != nil {
+		t.Fatalf("kept while its file is listed: %v", err)
+	}
+	if w, _ := l.Works(ctx); w[dir] != "Sito" {
+		t.Fatalf("%v", w)
+	}
+	if err := l.Remove(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := l.Works(ctx); len(w) != 0 {
+		t.Fatalf("kept after its last file: %v", w)
+	}
+}

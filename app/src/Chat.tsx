@@ -2013,7 +2013,7 @@ export function Chat({
               or Plan, changed at any time (14/12, Antonio). */}
           {(onPlace || place || !fixed) && (
             <div className="work-row">
-              {place && !home ? (
+              {place && conversation ? (
                 <div className="place-label">
                   {/* Ringil's star, as on a new chat's picker: the name
                       says the place (15/12, Antonio) */}
@@ -2023,13 +2023,18 @@ export function Chat({
                   <span className="place-name">{place.name}</span>
                 </div>
               ) : (
-                // a new chat chooses where it starts; one going on, in
-                // none, where it moves (16/12, Antonio)
+                // a new chat chooses where it starts, its message being
+                // written too; one going on, in none, where it moves
+                // (16/12, Antonio: it went as the first letter was typed)
                 onPlace &&
-                (home || (conversation && placed && !active)) && (
+                (!conversation || placed) && (
                   <PlacePicker
-                    value={home ? (project ?? "") : ""}
-                    scratch={home}
+                    value={conversation ? "" : (project ?? "")}
+                    // a chat working is not moved (the server's busy), a
+                    // new one sent goes where it was: the picker stays,
+                    // still, till it is done
+                    disabled={active || sending}
+                    scratch={!conversation}
                     recent={recent}
                     places={projects}
                     onChange={(id) =>

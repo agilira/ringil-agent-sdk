@@ -51,6 +51,7 @@ import {
   linked,
   named,
   sameWork,
+  workName,
   Tab,
   TabStrip,
   tabsOf,
@@ -258,7 +259,7 @@ export function ArtifactCard({
           <KindTile category={categoryOf(a)} />
           <span className="artifact-card-text">
             <span className="artifact-card-title">
-              {file ? fileName(a.path) : named(a)}
+              {file ? workName(a) : named(a)}
             </span>
             <span className="artifact-card-kind">
               {busy ? t("artifactBusy") : kindLine(a, t)}
@@ -1511,7 +1512,7 @@ function ArtifactView({
           {/* a work of many files: the one shown after its title (14/12,
             Antonio: the arrows go through them) */}
           {!plain && (a.work?.files ?? 1) > 1 && (
-            <span className="artifact-what"> › {fileName(a.path)}</span>
+            <span className="artifact-what"> › {workName(a)}</span>
           )}
           {!plain && !switcher && (a.work?.files ?? 1) < 2 && (
             <span className="artifact-what">

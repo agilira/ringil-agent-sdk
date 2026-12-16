@@ -23,11 +23,11 @@ import (
 // when any of them was; a media stays its own row.
 func TestOnePerWork(t *testing.T) {
 	at := func(m int) time.Time { return time.Date(2026, 12, 13, 10, m, 0, 0, time.UTC) }
-	w := &Work{Title: "Sito", Files: 3, Main: "/w/site/index.html"}
+	w := &Work{Dir: "/w/site", Title: "Sito", Files: 3, Main: "/w/site/index.html"}
 	row := func(id, path string, work *Work, made, changed int) Artifact {
 		return Artifact{Artifact: artifact.Artifact{ID: id, Path: path, Created: at(made), Updated: at(changed)}, Work: work}
 	}
-	posts := &Work{Title: "Post", Files: 2}
+	posts := &Work{Dir: "/w/posts", Title: "Post", Files: 2}
 	list := []Artifact{
 		row("css", "/w/site/style.css", w, 1, 9),
 		row("about", "/w/site/about.html", w, 0, 5),
@@ -69,6 +69,12 @@ func (s *artifactServer) site(under string) []artifact.Artifact {
 
 // loose adds site's files in a folder no work was started in.
 func (s *artifactServer) loose(under string) []artifact.Artifact {
+	return s.files(under, "index.html", "style.css", "script.js")
+}
+
+// files adds a page, a style, a script (by their names: in folders of
+// their own too) and a picture in a folder no work was started in.
+func (s *artifactServer) files(under, page, style, script string) []artifact.Artifact {
 	s.t.Helper()
 	dir := filepath.Join(s.dir, under)
 	if under == "" {
@@ -79,10 +85,13 @@ func (s *artifactServer) loose(under string) []artifact.Artifact {
 	}
 	var out []artifact.Artifact
 	for _, f := range []struct{ name, kind, title string }{
-		{"index.html", artifact.HTML, "Café"}, {"style.css", artifact.Code, "Stile"},
-		{"script.js", artifact.Code, "Script"}, {"foto.png", artifact.Image, "Foto"},
+		{page, artifact.HTML, "Café"}, {style, artifact.Code, "Stile"},
+		{script, artifact.Code, "Script"}, {"foto.png", artifact.Image, "Foto"},
 	} {
-		p := filepath.Join(dir, f.name)
+		p := filepath.Join(dir, filepath.FromSlash(f.name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			s.t.Fatal(err)
+		}
 		if err := os.WriteFile(p, []byte(f.name), 0o600); err != nil {
 			s.t.Fatal(err)
 		}
@@ -104,7 +113,7 @@ func TestWorkRenamedAndDeleted(t *testing.T) {
 	if got := s.listedArtifacts(""); got != "1 Café:web" {
 		t.Fatalf("one row: %s", got)
 	}
-	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"work":{"title":"Café des Amis","files":3,`) {
+	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"title":"Café des Amis","files":3,`) {
 		t.Fatalf("rename: %d %s", code, body)
 	}
 	var css Artifact
@@ -145,5 +154,43 @@ func TestNoWorkOutOfItsFolder(t *testing.T) {
 	s.site("Projects/Dolce Forno/landing")
 	if got := s.listedArtifacts(""); got != "1 Café:web" {
 		t.Fatalf("a project's work is one: %s", got)
+	}
+}
+
+// boilerplate starts a work, Café, in the working folder at under, its
+// style and script in folders of their own (css/, js/), of chat1.
+func (s *artifactServer) boilerplate(under string) []artifact.Artifact {
+	s.t.Helper()
+	files := s.files(under, "index.html", "css/style.css", "js/main.js")
+	if err := s.arts.StartWork(context.Background(), filepath.Dir(files[0].Path), "Café"); err != nil {
+		s.t.Fatal(err)
+	}
+	return files
+}
+
+// 16/12, Antonio: an HTML5 boilerplate (css/normalize.css, css/style.css,
+// js/main.js) was four artifacts. A file in a folder of a work is the
+// work's: one row, its folder said; renamed and deleted from any file,
+// even one in a folder of it.
+func TestAWorkOfFolders(t *testing.T) {
+	s := artifactAPI(t, true)
+	files := s.boilerplate("cafe")
+	if got := s.listedArtifacts(""); got != "1 Café:web" {
+		t.Fatalf("one row: %s", got)
+	}
+	var css Artifact
+	s.json("GET", "/v1/artifacts/"+files[1].ID, http.StatusOK, &css)
+	if css.Work == nil || css.Work.Dir != filepath.Dir(files[0].Path) || css.Work.Files != 3 {
+		t.Fatalf("the style is the work's: %+v", css.Work)
+	}
+	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"title":"Café des Amis","files":3`) {
+		t.Fatalf("renamed from its style: %d %s", code, body)
+	}
+	s.json("DELETE", "/v1/artifacts/"+files[2].ID, http.StatusNoContent, nil)
+	for i, a := range files {
+		_, err := os.Stat(a.Path)
+		if gone := os.IsNotExist(err); gone != (i < 3) {
+			t.Errorf("%s: gone %v", a.Path, gone)
+		}
 	}
 }

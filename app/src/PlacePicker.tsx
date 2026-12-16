@@ -55,6 +55,7 @@ export function PlacePicker({
   onFolder,
   scratch = true,
   compact = false,
+  disabled = false,
 }: {
   // value: the place's id, "" for from scratch
   value: string;
@@ -71,9 +72,16 @@ export function PlacePicker({
   // compact: a folder+ for the button, the sidebar's (16/12): its menu
   // placed over the page, out of the sidebar's scroll
   compact?: boolean;
+  // disabled: there, still, while it cannot change (a chat working is
+  // not moved): never gone and back, the line jumping (16/12, Antonio)
+  disabled?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
+  // disabled while open: closed, never back by itself (audit 16/12)
+  useEffect(() => {
+    if (disabled) setOpen(false);
+  }, [disabled]);
   const [side, setSide] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
@@ -209,6 +217,7 @@ export function PlacePicker({
           aria-haspopup="menu"
           aria-expanded={open}
           aria-label={`${t("placeMenu")}: ${chosen?.name ?? t("projectOrFolder")}`}
+          disabled={disabled}
           onClick={() => setOpen((o) => !o)}
         >
           {/* Ringil's star, the place's name (none chosen: what there is
@@ -224,7 +233,7 @@ export function PlacePicker({
           <ChevronDownIcon size={14} />
         </button>
       )}
-      {open && (
+      {open && !disabled && (
         <div
           className="picker-menu"
           role="menu"
@@ -290,7 +299,7 @@ export function PlacePicker({
           )}
         </div>
       )}
-      {open && side && (
+      {open && !disabled && side && (
         <ProjectSearch
           id={sideId}
           projects={projects}

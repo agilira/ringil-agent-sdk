@@ -6,6 +6,8 @@
 package serve
 
 import (
+	"cmp"
+	"context"
 	"encoding/base64"
 	"io"
 	"net/url"
@@ -58,7 +60,19 @@ func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []by
 	if a.Kind != artifact.HTML || !q.Has("view") || q.Has("download") {
 		return data
 	}
-	return append(inlineAssets(data, filepath.Dir(a.Path)), linkTeller...)
+	// a page of a work reads the work's files, a page in a folder of it
+	// too (blog/index.html's ../css/style.css; 16/12)
+	root := cmp.Or(s.workOf(context.Background(), a), filepath.Dir(a.Path))
+	return append(inlineAssets(data, root, pageFolder(root, a.Path)), linkTeller...)
+}
+
+// pageFolder is the folder of the page at path, in root, "." for root.
+func pageFolder(root, path string) string {
+	rel, err := filepath.Rel(root, filepath.Dir(path))
+	if err != nil || !filepath.IsLocal(rel) {
+		return "."
+	}
+	return filepath.ToSlash(rel)
 }
 
 // linkTeller is put at the end of a page shown: a click on a link to a
@@ -67,15 +81,16 @@ func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []by
 // a frame of no origin (13/12: a site of pages). It tells the link alone.
 const linkTeller = `<script>addEventListener("click",function(e){var a=e.target.closest&&e.target.closest("a[href]");if(!a||e.defaultPrevented)return;var h=a.getAttribute("href");if(!h||/^(?:[a-z][a-z0-9+.-]*:|[\\/]|#)/i.test(h.trim()))return;e.preventDefault();parent.postMessage({ringilLink:h},"*")})</script>`
 
-// inlineAssets puts in page the files it names in dir, through a Root: a
-// name that leaves the folder (.., a link) is not read.
-func inlineAssets(page []byte, dir string) []byte {
+// inlineAssets puts in page, in the folder at (a name in dir: "." for
+// dir itself), the files it names in dir, through a Root: a name that
+// leaves dir (.., a link) is not read.
+func inlineAssets(page []byte, dir, at string) []byte {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return page
 	}
 	defer func() { _ = root.Close() }()
-	in := &inliner{root: root, made: map[string]string{}}
+	in := &inliner{root: root, made: map[string]string{}, page: at, base: at}
 	// the page's own references first: a stylesheet's, put in after, are
 	// its own already, from its folder (audit 13/12: read again from the
 	// page's, sub/b.css's p.png became the page's p.png)
@@ -83,16 +98,17 @@ func inlineAssets(page []byte, dir string) []byte {
 	return linkedStyles.ReplaceAllFunc(page, in.style)
 }
 
-// pageStyles is page with the stylesheets it names in dir put in it,
-// nothing else read (its pictures, its scripts): what its look reads its
-// colours from (14/12: a page whose CSS is a file beside it).
-func pageStyles(page []byte, dir string) []byte {
+// pageStyles is page, in the folder at of dir, with the stylesheets it
+// names in dir put in it, nothing else read (its pictures, its
+// scripts): what its look reads its colours from (14/12: a page whose
+// CSS is a file beside it; 16/12: in a folder of its work).
+func pageStyles(page []byte, dir, at string) []byte {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return page
 	}
 	defer func() { _ = root.Close() }()
-	in := &inliner{root: root, made: map[string]string{}, bare: true}
+	in := &inliner{root: root, made: map[string]string{}, page: at, base: at, bare: true}
 	return linkedStyles.ReplaceAllFunc(page, in.style)
 }
 
@@ -103,7 +119,8 @@ type inliner struct {
 	made  map[string]string // a name's data: URL, "" for one not taken
 	spent int
 	base  string
-	bare  bool // its stylesheets only, none of its media (pageStyles)
+	page  string // the page's folder in the root, its references' start
+	bare  bool   // its stylesheets only, none of its media (pageStyles)
 }
 
 // style is a stylesheet's <link> as a <style> of its file, its own url()
@@ -122,7 +139,7 @@ func (in *inliner) style(link []byte) []byte {
 	if !slices.Contains(strings.Fields(strings.ToLower(rel)), "stylesheet") {
 		return link
 	}
-	name, ok := localName(href)
+	name, ok := localName(from(in.page, href))
 	if !ok || strings.ToLower(path.Ext(name)) != ".css" {
 		return link
 	}
@@ -133,7 +150,7 @@ func (in *inliner) style(link []byte) []byte {
 	in.spent += len(css)
 	in.base = path.Dir(name)
 	css = assetRefs.ReplaceAllFunc(css, in.replace)
-	in.base = ""
+	in.base = in.page
 	css = closeTag.ReplaceAll(css, []byte(`<\/style`))
 	return append(append([]byte("<style>"), css...), "</style>"...)
 }
@@ -183,10 +200,7 @@ func (in *inliner) replace(m []byte) []byte {
 // dataURL is ref's file as a data: URL, "" when it is not one of the
 // folder's media files.
 func (in *inliner) dataURL(ref string) string {
-	if in.base != "" && in.base != "." && !strings.HasPrefix(strings.TrimSpace(ref), "/") {
-		ref = in.base + "/" + strings.TrimSpace(ref)
-	}
-	name, ok := localName(ref)
+	name, ok := localName(from(in.base, ref))
 	if !ok {
 		return ""
 	}
@@ -204,6 +218,16 @@ func (in *inliner) dataURL(ref string) string {
 	}
 	in.made[name] = "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data)
 	return in.made[name]
+}
+
+// from is ref from the folder base of the root ("" or "." the root): a
+// reference from the root itself, or of a scheme, as it was.
+func from(base, ref string) string {
+	ref = strings.TrimSpace(ref)
+	if base == "" || base == "." || strings.HasPrefix(ref, "/") || strings.Contains(ref, ":") {
+		return ref
+	}
+	return base + "/" + ref
 }
 
 // read is name's bytes, a regular file within the bound: looked at before

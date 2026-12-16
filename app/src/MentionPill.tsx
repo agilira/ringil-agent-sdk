@@ -2,7 +2,7 @@
 // kind's icon or a picture's thumbnail, its title (a skill's: its name);
 // in the chat's box and in the message sent.
 import { CategoryIcon, categoryOf } from "./category";
-import { BookOpenIcon, BookPlusIcon, LayersIcon } from "./icons";
+import { BookOpenIcon, BookPlusIcon, DraftingCompassIcon } from "./icons";
 import type { MentionKind } from "./mentions";
 
 // MentionIcon is a mention's icon: a picture's own thumbnail when it
@@ -18,7 +18,7 @@ export function MentionIcon({
   thumb?: string;
 }) {
   if (thumb) return <img className="mention-thumb" src={thumb} alt="" />;
-  if (kind === "artifact") return <LayersIcon size={16} />;
+  if (kind === "artifact") return <DraftingCompassIcon size={16} />;
   if (kind === "skill") return <BookOpenIcon size={16} />;
   if (kind === "command") return <BookPlusIcon size={16} />;
   return <CategoryIcon category={categoryOf({ kind: "", path: name ?? "" })} />;

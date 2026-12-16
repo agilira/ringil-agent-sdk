@@ -404,23 +404,11 @@ func (c *cli) chatFiles() []workFile {
 	works := c.allWorks()
 	var out []workFile
 	for _, a := range list {
-		if dir := workOf(a.Path, works); dir != "" {
+		if dir := artifact.WorkOf(a.Path, works); dir != "" {
 			out = append(out, workFile{a, dir})
 		}
 	}
 	return out
-}
-
-// workOf is the folder of the work path is in, "" for none.
-func workOf(path string, works map[string]string) string {
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if _, ok := works[dir]; ok {
-			return dir
-		}
-		if filepath.Dir(dir) == dir {
-			return ""
-		}
-	}
 }
 
 // allWorks are the works there are, their titles by their folders.

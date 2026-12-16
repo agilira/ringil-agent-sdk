@@ -339,19 +339,3 @@ func TestStartWorkResumesTheChats(t *testing.T) {
 		t.Fatalf("%v, on %q", err, at)
 	}
 }
-
-// audit 14/12: a file in a folder of a work is the work's; of two works
-// of a title the one changed last.
-func TestWorkOf(t *testing.T) {
-	works := map[string]string{filepath.FromSlash("/w/sito"): "Sito"}
-	for path, want := range map[string]string{
-		"/w/sito/index.html":   "/w/sito",
-		"/w/sito/img/logo.svg": "/w/sito",
-		"/w/altro/index.html":  "",
-		"/w/sito-2/index.html": "",
-	} {
-		if got := workOf(filepath.FromSlash(path), works); got != filepath.FromSlash(want) {
-			t.Errorf("workOf(%s) = %q", path, got)
-		}
-	}
-}

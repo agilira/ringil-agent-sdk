@@ -237,3 +237,27 @@ func TestOwnHistoryToTheTrash(t *testing.T) {
 		}
 	}
 }
+
+// 16/12: a work with its style and script in folders of their own moves
+// whole from any file of it, each file at its place in the work.
+func TestAWorkOfFoldersMoves(t *testing.T) {
+	s, folders := projectsAPI(t)
+	files := s.boilerplate("cafe")
+	var moved Artifact
+	code, body := s.do("POST", "/v1/artifacts/"+files[1].ID+"/move", `{"project":"natale"}`)
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &moved) != nil {
+		t.Fatalf("move: %d %s", code, body)
+	}
+	to := filepath.Join(folders["natale"], "cafe")
+	if moved.Path != filepath.Join(to, "css", "style.css") || moved.Named() != "Café" {
+		t.Fatalf("moved: %+v", moved)
+	}
+	for _, f := range []string{"index.html", "css/style.css", "js/main.js", "foto.png"} {
+		if _, err := os.Stat(filepath.Join(to, filepath.FromSlash(f))); err != nil {
+			t.Errorf("%s not moved: %v", f, err)
+		}
+	}
+	if got := s.listedArtifacts("project=natale"); got != "1 Café:web" {
+		t.Errorf("one work there: %s", got)
+	}
+}

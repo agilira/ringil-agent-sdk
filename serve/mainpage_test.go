@@ -24,7 +24,10 @@ func pages(t *testing.T, files ...string) (string, []artifact.Artifact) {
 	dir := t.TempDir()
 	var out []artifact.Artifact
 	for i := 0; i < len(files); i += 2 {
-		p := filepath.Join(dir, files[i])
+		p := filepath.Join(dir, filepath.FromSlash(files[i]))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
 		if err := os.WriteFile(p, []byte(files[i+1]), 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -171,5 +174,24 @@ func TestMainPageLinkByDisk(t *testing.T) {
 	}
 	if got := mainPage(files, pagesRead); got != want {
 		t.Fatalf("main %q, want %q", got, want)
+	}
+}
+
+// audit 16/12: a work's folders' files are its own too; of its home
+// pages (blog/index.html, index.html) the one at its top is its main
+// page, whatever the order.
+func TestMainPageAtTheTop(t *testing.T) {
+	dir, files := pages(t,
+		"blog/index.html", ``,
+		"docs/api/index.htm", ``,
+		"index.html", ``,
+		"css/style.css", `body{}`,
+	)
+	if got := mainPage(files, pagesRead); got != filepath.Join(dir, "index.html") {
+		t.Fatalf("main %q", got)
+	}
+	dir, files = pages(t, "docs/api/index.html", ``, "blog/index.html", ``, "chi.html", ``)
+	if got := mainPage(files[:2], pagesRead); got != filepath.Join(dir, "blog", "index.html") {
+		t.Fatalf("the shallowest: %q", got)
 	}
 }

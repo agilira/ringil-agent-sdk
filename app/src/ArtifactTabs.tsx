@@ -18,9 +18,18 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export const named = (a: Artifact) => a.work?.title ?? a.title;
 
 // sameWork: y is a file of a's work (the server says which files are
-// a work's: texts in a folder of the working folder; audit 13/12).
+// a work's and its folder: a file in css/ is the work's too; 16/12).
 export const sameWork = (a: Artifact, y: Artifact) =>
-  !!a.work && !!y.work && folder(a.path) === folder(y.path);
+  !!a.work && !!y.work && a.work.dir === y.work.dir;
+
+// workName is how a file of a work is named: its path in the work
+// (css/style.css: two style.css told apart), else its name.
+export function workName(a: Artifact): string {
+  const dir = a.work?.dir;
+  if (!dir || !a.path.startsWith(dir) || !/[\\/]/.test(a.path[dir.length]))
+    return fileName(a.path);
+  return a.path.slice(dir.length + 1).replace(/\\/g, "/");
+}
 
 // besides are the files before and after the one shown in its work, in
 // its tabs' order, its main one first (14/12, Antonio: the arrows go
@@ -116,7 +125,7 @@ export function Tab({
         <span className="artifact-tab-icon" aria-hidden="true">
           <CategoryIcon category={categoryOf(a)} />
         </span>
-        <span className="artifact-file">{fileName(a.path)}</span>
+        <span className="artifact-file">{workName(a)}</span>
       </button>
     </span>
   );

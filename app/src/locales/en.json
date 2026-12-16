@@ -686,5 +686,9 @@
   "mentionsChat": "In this chat",
   "mentionsFolder": "Folder",
   "mentionsMenu": "Mention",
-  "mentionsNone": "Nothing found"
+  "mentionsNone": "Nothing found",
+  "syncSynced": "Synced",
+  "syncFailed": "Sync failed",
+  "syncSyncing": "Syncing",
+  "syncOffline": "Offline"
 }

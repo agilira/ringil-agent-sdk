@@ -152,11 +152,11 @@ func (s *Server) ownWorks(ctx context.Context, id string) (map[string]string, er
 	}
 	out := map[string]string{}
 	for _, a := range list {
-		dir := filepath.Dir(a.Path)
-		if _, seen := out[dir]; seen || !s.generic(a, inWork(a, titles)) {
+		dir := workDir(a, titles)
+		if _, seen := out[dir]; seen || !s.generic(dir) {
 			continue
 		}
-		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+		if info, err := os.Stat(dir); err == nil && info.IsDir() { // #nosec G703 -- a work's folder of the artifacts' rows, never a request's path
 			out[dir] = workTitle(titles, dir)
 		}
 	}

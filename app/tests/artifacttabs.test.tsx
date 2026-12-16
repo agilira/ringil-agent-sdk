@@ -7,6 +7,7 @@ import {
   named,
   Tab,
   tabsOf,
+  workName,
   worksOf,
 } from "../src/ArtifactTabs";
 import type { Artifact } from "../src/types";
@@ -24,6 +25,7 @@ const made = (id: string, path: string, kind = "text") =>
     work: ["image", "video", "audio"].includes(kind)
       ? undefined
       : {
+          dir: path.replace(/[\\/][^\\/]*$/, ""),
           title: "w",
           files: 1,
           main: path.replace(/[^\\/]*$/, "index.html"),
@@ -53,7 +55,12 @@ describe("a work's tabs", () => {
   it("lead with the main page the server chose, index.html or not", () => {
     const at = (a: Artifact) => ({
       ...a,
-      work: { title: "w", files: 2, main: "/w/site/about.html" },
+      work: {
+        dir: "/w/site",
+        title: "w",
+        files: 2,
+        main: "/w/site/about.html",
+      },
     });
     expect(tabsOf([at(css), at(about)], at(css)).map((a) => a.id)).toEqual([
       "about",
@@ -80,8 +87,43 @@ describe("a work's tabs", () => {
     expect(tab(true)).not.toContain("title=");
   });
   it("go under the work's title, its own else", () => {
-    expect(named({ ...page, work: { title: "Café", files: 3 } })).toBe("Café");
+    expect(
+      named({ ...page, work: { dir: "/w/site", title: "Café", files: 3 } }),
+    ).toBe("Café");
     expect(named(pic)).toBe("pic");
+  });
+  // 16/12, Antonio: an HTML5 boilerplate's css/ and js/ were artifacts
+  // of their own: a file in a folder of the work is its tab, by its path
+  // in the work
+  it("have the files in folders of the work, by their path in it", () => {
+    const inSite = (id: string, path: string, kind: string) => ({
+      ...made(id, path, kind),
+      work: {
+        dir: "/w/site",
+        title: "w",
+        files: 3,
+        main: "/w/site/index.html",
+      },
+    });
+    const home = inSite("home", "/w/site/index.html", "html");
+    const style = inSite("style", "/w/site/css/style.css", "code");
+    const main = inSite("main", "/w/site/js/main.js", "code");
+    expect(tabsOf([style, main, home, other], style).map((a) => a.id)).toEqual([
+      "home",
+      "style",
+      "main",
+    ]);
+    expect(workName(style)).toBe("css/style.css");
+    expect(workName(home)).toBe("index.html");
+    expect(workName({ ...style, work: undefined })).toBe("style.css");
+    const win = {
+      ...style,
+      path: "C:\\w\\site\\css\\style.css",
+      work: { dir: "C:\\w\\site", title: "w", files: 1 },
+    };
+    expect(workName(win)).toBe("css/style.css");
+    const tab = renderToStaticMarkup(<Tab a={style} onOpen={() => {}} />);
+    expect(tab).toContain(">css/style.css<");
   });
   it("leave a file of no work alone (out of the working folder)", () => {
     const loose = { ...css, work: undefined };
@@ -147,7 +189,10 @@ describe("a chat's works", () => {
 // 14/12, Antonio: a work of many files is a heading over its files' cards,
 // each by its own name; a work of one file is its card alone
 describe("a turn's cards in their works", () => {
-  const many = (a: Artifact) => ({ ...a, work: { title: "Site", files: 2 } });
+  const many = (a: Artifact) => ({
+    ...a,
+    work: { dir: "/w/site", title: "Site", files: 2 },
+  });
   const css = many(made("css", "/w/site/style.css", "code"));
   const page = many(made("page", "/w/site/index.html", "html"));
   const doc = made("doc", "/w/notes/a.md", "markdown");

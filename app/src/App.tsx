@@ -53,6 +53,8 @@ import {
   MoreIcon,
   PanelRightIcon,
   PlugIcon,
+  ClockIcon,
+  ComposioIcon,
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
@@ -809,18 +811,12 @@ export function App() {
             }
             canBack={place.i > 0}
             canForward={place.i < place.max}
-            history={screen === "chats"}
-            onHistory={() => go("chats")}
             menu={
               <AppMenu
                 actions={actions}
                 screens={
                   folded
-                    ? [
-                        ...sidebarScreens,
-                        "extensions" as const,
-                        "connections" as const,
-                      ].map((k) => ({
+                    ? sidebarScreens.map((k) => ({
                         key: k,
                         label: t(k),
                         icon: screenIcons[k],
@@ -1000,6 +996,34 @@ export function App() {
                   onClick={() => go("connections")}
                 >
                   <PlugIcon size={18} />
+                </button>
+                {/* the Extensions and the History beside it (16/12,
+                    Antonio: the PC's tools at the top right, the phone's
+                    app has none of them) */}
+                <button
+                  type="button"
+                  className={
+                    "frame-button" +
+                    (screen === "extensions" ? " selected" : "")
+                  }
+                  aria-label={t("extensions")}
+                  data-tip={t("extensions")}
+                  aria-current={screen === "extensions" ? "page" : undefined}
+                  onClick={() => go("extensions")}
+                >
+                  <ComposioIcon size={18} />
+                </button>
+                <button
+                  type="button"
+                  className={
+                    "frame-button" + (screen === "chats" ? " selected" : "")
+                  }
+                  aria-label={t("chatHistory")}
+                  data-tip={t("chatHistory")}
+                  aria-current={screen === "chats" ? "page" : undefined}
+                  onClick={() => go("chats")}
+                >
+                  <ClockIcon size={18} />
                 </button>
                 {panel && (
                   <button

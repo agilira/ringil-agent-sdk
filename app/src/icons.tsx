@@ -681,6 +681,77 @@ export const LayersIcon = (p: P) => (
     <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
   </Svg>
 );
+// GalleryIcon: cards stacked, the gallery's collection, apart from a
+// chat's picture (16/12, Antonio; lucide gallery-vertical-end)
+export const GalleryIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M7 2h10" />
+    <path d="M5 6h14" />
+    <rect width="18" height="12" x="3" y="10" rx="2" />
+  </Svg>
+);
+// FolderBoxIcon: a folder with a box, a project, told apart from a
+// folder of one's own when closed (16/12, Antonio; lucide folder-box)
+export const FolderBoxIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M8.25 20H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H20a2 2 0 0 1 2 2v.95" />
+    <path d="M12.264 13.752 17 16.5l4.737-2.748" />
+    <path d="M12.995 13.014a2 2 0 0 0-.995 1.73v3.516a2 2 0 0 0 .996 1.73l3 1.74a2 2 0 0 0 2.008 0l3-1.74A2 2 0 0 0 22 18.26v-3.517a2 2 0 0 0-.995-1.73l-3-1.742a2 2 0 0 0-1.892-.064z" />
+    <path d="M17 16.5V22" />
+  </Svg>
+);
+// DraftingCompassIcon: the drafting compass, what was made: the
+// artifacts (16/12, Antonio; lucide drafting-compass)
+export const DraftingCompassIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m12.99 6.74 1.93 3.44" />
+    <path d="M19.136 12a10 10 0 0 1-14.271 0" />
+    <path d="m21 21-2.16-3.84" />
+    <path d="m3 21 8.02-14.26" />
+    <circle cx="12" cy="5" r="2" />
+  </Svg>
+);
+// CloudIcon: the account's cloud, where the work syncs: plain offline,
+// a green check synced, grey arrows catching up after a time offline, a
+// red ! a sync that failed (16/12, Antonio; lucide cloud, cloud-check,
+// cloud-sync, cloud-exclamation-point): the mark's own colour, never
+// the cloud's
+export const CloudIcon = ({
+  state = "offline",
+  ...p
+}: P & { state?: "offline" | "synced" | "syncing" | "failed" }) => (
+  <Svg {...p}>
+    {state === "offline" && (
+      <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9" />
+    )}
+    {state === "synced" && (
+      <>
+        <path d="M5.516 16.07A7 7 0 1 1 15.71 8h1.79a4.5 4.5 0 0 1 3.501 7.327" />
+        <path className="sync-mark synced" d="m17 15-5.5 5.5L9 18" />
+      </>
+    )}
+    {state === "syncing" && (
+      <>
+        <path d="M20.996 15.251A4.5 4.5 0 0 0 17.495 8h-1.79a7 7 0 1 0-12.709 5.607" />
+        <g className="sync-mark syncing">
+          <path d="m17 18-1.535 1.605a5 5 0 0 1-8-1.5" />
+          <path d="M17 22v-4h-4" />
+          <path d="M7 10v4h4" />
+          <path d="m7 14 1.535-1.605a5 5 0 0 1 8 1.5" />
+        </g>
+      </>
+    )}
+    {state === "failed" && (
+      <>
+        <path d="M8.128 16.949A7 7 0 1 1 15.71 8h1.79a1 1 0 0 1 0 9h-1.642" />
+        <g className="sync-mark failed">
+          <path d="M12 12v4" />
+          <path d="M12 20h.01" />
+        </g>
+      </>
+    )}
+  </Svg>
+);
 export const AlertIcon = (p: P) => (
   <Svg {...p}>
     <circle cx="12" cy="12" r="10" />

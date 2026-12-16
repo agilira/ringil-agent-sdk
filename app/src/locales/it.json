@@ -686,5 +686,9 @@
   "mentionsChat": "In questa chat",
   "mentionsFolder": "Cartella",
   "mentionsMenu": "Menziona",
-  "mentionsNone": "Nessun risultato"
+  "mentionsNone": "Nessun risultato",
+  "syncSynced": "Sincronizzato",
+  "syncFailed": "Sincronizzazione non riuscita",
+  "syncSyncing": "Sincronizzazione",
+  "syncOffline": "Offline"
 }

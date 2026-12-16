@@ -99,7 +99,9 @@ export interface Artifact {
   version?: string;
   // work: the work it is a file of (a text's; 13/12): its title, how
   // many files; what is named, renamed and deleted
-  work?: { title: string; files: number; main?: string };
+  // work: the work it is a file of: its folder (its files are in it or
+  // in folders of it: css/style.css), title, files, main page
+  work?: { dir: string; title: string; files: number; main?: string };
   // call: the tool call that added it, in its chat (14/12)
   call?: string;
   // moves: the projects its work can be moved into (one made for no

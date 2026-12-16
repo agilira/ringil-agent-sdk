@@ -26,14 +26,16 @@ import {
   MessageIcon,
   PaletteIcon,
   PlugIcon,
-  ClockIcon,
   WorkflowIcon,
   FolderIcon,
+  FolderBoxIcon,
+  GalleryIcon,
   FileTextIcon,
   FolderOpenIcon,
   BotIcon,
   ImageIcon,
-  LayersIcon,
+  DraftingCompassIcon,
+  CloudIcon,
   SettingsIcon,
   LogoIcon,
   PanelIcon,
@@ -62,8 +64,6 @@ export function FrameControls({
   canBack,
   canForward,
   menu,
-  history,
-  onHistory,
   mode,
   onMode,
 }: {
@@ -74,10 +74,6 @@ export function FrameControls({
   // menu: the hamburger (AppMenu), where the mark was: the mark stays on
   // the home screen (07/12)
   menu: ReactNode;
-  // history: every chat is open; onHistory opens it (14/12: where the
-  // Agents were, ours for the workflows, not the person's)
-  history: boolean;
-  onHistory: () => void;
   // mode: the chat's or the creator's, as Claude's chat and code beside
   // its arrows (the creator's opens the column wide)
   mode: Mode;
@@ -118,15 +114,6 @@ export function FrameControls({
       >
         <ChevronRightIcon size={16} />
       </button>
-      <button
-        className={"frame-button" + (history ? " selected" : "")}
-        aria-label={t("chatHistory")}
-        data-tip={t("chatHistory")}
-        aria-current={history ? "page" : undefined}
-        onClick={onHistory}
-      >
-        <ClockIcon size={16} />
-      </button>
       <span className="frame-mode">
         <IconPill
           label={t("mode")}
@@ -152,6 +139,18 @@ export function FrameControls({
   );
 }
 
+// Sync is where the work made here is: synced to the account's cloud
+// (always, as it is made), catching up after a time offline (only then),
+// a sync that failed (a true error: the changes only here), or offline
+// with no error (no account yet, as now).
+export type Sync = "synced" | "syncing" | "failed" | "offline";
+const syncWords: Record<Sync, Key> = {
+  synced: "syncSynced",
+  syncing: "syncSyncing",
+  failed: "syncFailed",
+  offline: "syncOffline",
+};
+
 // screenIcons: an icon for each screen, the sidebar's and the menu's: one
 // missing does not compile.
 export const screenIcons: Record<Screen, ReactNode> = {
@@ -159,9 +158,9 @@ export const screenIcons: Record<Screen, ReactNode> = {
   extensions: <ComposioIcon size={16} />,
   automations: <BotIcon size={16} />,
   workflows: <WorkflowIcon size={16} />,
-  projects: <FolderIcon size={16} />,
-  artifacts: <LayersIcon size={16} />,
-  gallery: <ImageIcon size={16} />,
+  projects: <FolderBoxIcon size={16} />,
+  artifacts: <DraftingCompassIcon size={16} />,
+  gallery: <GalleryIcon size={16} />,
 };
 
 // adds: the screens whose row has a + for a new one, and its words.
@@ -211,6 +210,7 @@ export function Sidebar({
   onSettingsTab,
   onBack,
   onSettings,
+  sync = "offline",
   conversations,
   naming,
   conversation,
@@ -232,6 +232,9 @@ export function Sidebar({
   onSettingsTab: (tab: SettingsTab) => void;
   onBack: () => void;
   onSettings: () => void;
+  // sync: where the work made here is (the footer's cloud): offline
+  // until there is an account
+  sync?: Sync;
   conversations: Conversation[];
   // naming: the chat whose title is being written (its message's for
   // now): a quiet place of a title, not the message
@@ -521,19 +524,17 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
-        {/* the Extensions, beside the settings (16/12: what, installed,
-            changes Ringil: voice, Pexels, Hugo...; the Plugins, the
-            services' connectors, in the top bar) */}
+        {/* the account and its cloud, beside the settings (16/12,
+            Antonio): the library, the chats and the memory go from the
+            PC to the phone through it; its mark says whether the changes
+            made here are there too (icons.tsx CloudIcon) */}
         <button
-          className={
-            "frame-button" + (screen === "extensions" ? " selected" : "")
-          }
-          aria-label={t("extensions")}
-          data-tip={t("extensions")}
-          aria-current={screen === "extensions" ? "page" : undefined}
-          onClick={() => onGo("extensions")}
+          className="frame-button"
+          aria-label={t(syncWords[sync])}
+          data-tip={t(syncWords[sync])}
+          onClick={onSettings}
         >
-          <ComposioIcon size={16} />
+          <CloudIcon size={16} state={sync} />
         </button>
       </footer>
     </aside>
@@ -789,7 +790,15 @@ function PlaceRow({
           onClick={onToggle}
         >
           <span className="place-icon">
-            {open ? <FolderOpenIcon size={16} /> : <FolderIcon size={16} />}
+            {/* a project's box when closed, a folder of one's own's
+                folder; open, both open (16/12, Antonio) */}
+            {open ? (
+              <FolderOpenIcon size={16} />
+            ) : place.workspace ? (
+              <FolderIcon size={16} />
+            ) : (
+              <FolderBoxIcon size={16} />
+            )}
             <ChevronRightIcon size={16} />
           </span>
           <span className="row-title">{place.name}</span>

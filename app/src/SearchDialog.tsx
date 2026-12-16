@@ -4,11 +4,12 @@ import { useI18n, type Key } from "./i18n";
 import { Segmented } from "./ui";
 import {
   ClockIcon,
-  FolderIcon,
+  FolderBoxIcon,
+  GalleryIcon,
   FilmIcon,
   ImageIcon,
   MusicIcon,
-  LayersIcon,
+  DraftingCompassIcon,
   MemoryIcon,
   MessageIcon,
   SearchIcon,
@@ -51,9 +52,9 @@ const placeholder: Record<Kind | "all", Key> = {
 const kindIcon: Record<Kind, ReactNode> = {
   chats: <MessageIcon size={16} />,
   memory: <MemoryIcon size={16} />,
-  artifacts: <LayersIcon size={16} />,
-  gallery: <ImageIcon size={16} />,
-  projects: <FolderIcon size={16} />,
+  artifacts: <DraftingCompassIcon size={16} />,
+  gallery: <GalleryIcon size={16} />,
+  projects: <FolderBoxIcon size={16} />,
   automations: <ClockIcon size={16} />,
 };
 

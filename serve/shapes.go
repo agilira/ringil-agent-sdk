@@ -7,6 +7,7 @@
 package serve
 
 import (
+	"cmp"
 	"path/filepath"
 	"sync"
 
@@ -67,8 +68,9 @@ func (c *shapeCache) of(a artifact.Artifact, version string) artifact.Shape {
 type lookCache struct{ readCache[artifact.Look] }
 
 // of is a's look at version: its card drawn with it.
-func (c *lookCache) of(a artifact.Artifact, version string) artifact.Look {
+func (c *lookCache) of(a artifact.Artifact, version, workDir string) artifact.Look {
 	return c.read(a, version, artifact.Looked(a.Kind), func(a artifact.Artifact) (artifact.Look, error) {
-		return artifact.LookOf(a, func(page []byte) []byte { return pageStyles(page, filepath.Dir(a.Path)) })
+		root := cmp.Or(workDir, filepath.Dir(a.Path))
+		return artifact.LookOf(a, func(page []byte) []byte { return pageStyles(page, root, pageFolder(root, a.Path)) })
 	})
 }

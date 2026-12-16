@@ -40,18 +40,9 @@ type linksOf func(p workPage) []string
 // a work with no page. A file gone from disk, or not a plain file, is
 // never one (audit 14/12: a page deleted was opened).
 func mainPage(files []artifact.Artifact, links linksOf) string {
-	var pages []workPage
-	for _, a := range files {
-		info, err := os.Lstat(a.Path)
-		if err != nil || !info.Mode().IsRegular() {
-			continue
-		}
-		if home(a.Path) {
-			return a.Path
-		}
-		if artifact.CategoryOf(a.Kind, a.Path) == artifact.CatWeb {
-			pages = append(pages, workPage{a, info})
-		}
+	pages, top := onDisk(files)
+	if top != "" {
+		return top
 	}
 	if len(pages) < 2 {
 		return firstPath(pages)
@@ -64,6 +55,31 @@ func mainPage(files []artifact.Artifact, links linksOf) string {
 		}
 	}
 	return best.Path
+}
+
+// onDisk are the work's pages on disk (plain files), and its home page
+// at its top, "" for none.
+func onDisk(files []artifact.Artifact) (pages []workPage, top string) {
+	for _, a := range files {
+		info, err := os.Lstat(a.Path)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		if home(a.Path) && (top == "" || depth(a.Path) < depth(top)) {
+			top = a.Path
+		}
+		if artifact.CategoryOf(a.Kind, a.Path) == artifact.CatWeb {
+			pages = append(pages, workPage{a, info})
+		}
+	}
+	return pages, top
+}
+
+// depth is how many folders deep path is: of a work's home pages
+// (index.html, blog/index.html: 16/12, its folders' files are its too),
+// the one at its top is its main page.
+func depth(path string) int {
+	return strings.Count(filepath.ToSlash(path), "/")
 }
 
 // before: page p is a work's main page before b, by in, then lead, then
