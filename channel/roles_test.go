@@ -326,3 +326,39 @@ func eachHostRole(t *testing.T, b *Bridge, app *chatApp) {
 	say(b, worker, worker, "again")
 	app.nextIn(t, worker)
 }
+
+// While a refused run ends in a group, only an owner's written «no» is
+// told the question is closed: a stranger is still refused, and a
+// member's words wait for the run's end like any message, then run as
+// who sent them is by then (let go meanwhile: not run).
+func TestOnlyAnOwnersNoIsToldClosed(t *testing.T) {
+	b, app, _, events := teamBridge(t, Config{Members: []string{worker}, MemberProfile: "team"})
+	b.mu.Lock()
+	b.chats[office] = &chat{conv: "test-o", group: true, role: owner, from: me, run: "r-x", refused: true, cancel: func() {}}
+	b.mu.Unlock()
+	ctx := context.Background()
+	b.handle(ctx, Message{Chat: office, From: outsider, Group: true, Addressed: true, Text: "no"})
+	if e := <-events; e.Kind != Refused || e.From != outsider {
+		t.Fatalf("stranger: %+v", e)
+	}
+	app.quiet(t) // a group asks no phone
+	b.handle(ctx, Message{Chat: office, From: worker, Group: true, Addressed: true, Text: "yes"})
+	app.quiet(t)
+	b.handle(ctx, Message{Chat: office, From: me, Group: true, Addressed: true, Text: "no"})
+	if got := app.nextIn(t, office).Text; got != texts[English][mClosed] {
+		t.Fatalf("owner: %q", got)
+	}
+	b.mu.Lock()
+	c := b.chats[office]
+	if len(c.held) != 1 || c.held[0].From != worker {
+		b.mu.Unlock()
+		t.Fatalf("held %+v", c.held)
+	}
+	b.mu.Unlock()
+	// the worker is let go while the run ends: their words are not run
+	if err := b.SetPeople(People{Owners: []string{me}}); err != nil {
+		t.Fatal(err)
+	}
+	b.end(ctx, office, c, Out{}, false)
+	app.quiet(t) // a run would have answered "team"
+}

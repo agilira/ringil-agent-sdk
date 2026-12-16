@@ -88,14 +88,7 @@ func TestACheckEndsWithItsConversation(t *testing.T) {
 	r.app.quiet(t)
 	r.app.say("/new")
 	r.app.next(t)
-	// the run's end may still be on its way (a slow machine, CI 05/12):
-	// busy until then, gone after
-	err := r.bridge.ComeBack(conv, agent.NoticeText("check", "look"))
-	for i := 0; i < 500 && codeOf(err) == ErrBusy; i++ {
-		time.Sleep(5 * time.Millisecond)
-		err = r.bridge.ComeBack(conv, agent.NoticeText("check", "look"))
-	}
-	if codeOf(err) != ErrGone {
+	if err := r.bridge.ComeBack(conv, agent.NoticeText("check", "look")); codeOf(err) != ErrGone {
 		t.Fatalf("came back to a conversation the chat left: %v", err)
 	}
 }

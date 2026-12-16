@@ -210,7 +210,11 @@ func (b *Bridge) decide(ctx context.Context, a *ask, allow bool) {
 	// came after the run's reply under load). Decide only signals the run.
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if err := b.cfg.Server.Decide(a.run, a.approval, agent.Answer{Allow: allow, Stop: !allow}); err != nil {
+	err := b.cfg.Server.Decide(a.run, a.approval, agent.Answer{Allow: allow, Stop: !allow})
+	if c := b.chats[a.chat]; err == nil && !allow && c != nil && c.run == a.run {
+		c.refused = true // the run ends: what the chat sends meanwhile waits for it
+	}
+	if err != nil {
 		reply = closed
 	}
 	b.queue(ctx, a.chat, outgoing{out: Out{Text: reply}})

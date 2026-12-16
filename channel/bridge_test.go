@@ -7,6 +7,7 @@ package channel
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -140,7 +141,13 @@ func rigWith(t *testing.T, bc Config, store bool, steps ...fake.Step) *rig {
 		r.ran.Store(true)
 		return "deleted", nil
 	}, agent.Destructive())
-	reg, err := agent.NewRegistry(tool)
+	// slow runs until its run is stopped: a call still going when a no
+	// stops the run after its batch
+	slow := agent.NewTool("slow", "waits", func(ctx context.Context, _ struct{}) (string, error) {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}, agent.Destructive(), agent.Parallel())
+	reg, err := agent.NewRegistry(tool, slow)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,6 +267,72 @@ func TestApprovalByButton(t *testing.T) {
 		if r.ran.Load() != allow {
 			t.Fatalf("allow %v, ran %v", allow, r.ran.Load())
 		}
+	}
+}
+
+// What the chat sends while a refused run ends waits for its end, in
+// order: a /new right after the no starts a new conversation, a message
+// after it is answered there (16/12: the /new found the chat busy).
+func TestWhatFollowsTheNoWaitsForTheRunsEnd(t *testing.T) {
+	for range 20 {
+		r, _ := approval(t, fake.Reply("finished"))
+		before := r.bridge.current(room)
+		r.app.say("no")
+		r.app.say("/new")
+		r.app.say("hello")
+		for _, want := range []string{"Refused.", texts[English][mNew], "finished"} {
+			if got := r.app.next(t).Text; got != want {
+				t.Fatalf("want %q, got %q", want, got)
+			}
+		}
+		if r.bridge.current(room) == before {
+			t.Fatal("the /new kept the conversation")
+		}
+	}
+}
+
+// A second written no, the double send of a chat app, is told its
+// question is closed: held, it would have started a run.
+func TestASecondNoIsToldTheQuestionIsClosed(t *testing.T) {
+	r, _ := approval(t, fake.Reply("finished"))
+	r.app.say("no")
+	r.app.say("no")
+	for _, want := range []string{"Refused.", "That question is closed."} {
+		if got := r.app.next(t).Text; got != want {
+			t.Fatalf("want %q, got %q", want, got)
+		}
+	}
+	r.app.quiet(t)
+}
+
+// /stop is never held: after a no, a parallel call allowed in the same
+// batch goes on until the run is stopped.
+func TestStopPassesWhileARefusedRunEnds(t *testing.T) {
+	two := fake.Step{Calls: []agent.ToolCall{
+		{ID: "1", Name: "slow", Input: json.RawMessage(`{}`)},
+		{ID: "2", Name: "slow", Input: json.RawMessage(`{}`)},
+	}}
+	r := newRig(t, true, two, fake.Reply("finished"))
+	r.app.say("go")
+	first := r.app.next(t)
+	if len(first.Buttons) != 3 {
+		t.Fatalf("ask %+v", first)
+	}
+	r.app.press(first.Buttons[0].ID)
+	if got := r.app.next(t).Text; got != "Allowed." {
+		t.Fatalf("after yes: %q", got)
+	}
+	second := r.app.next(t)
+	if len(second.Buttons) != 3 {
+		t.Fatalf("ask %+v", second)
+	}
+	r.app.press(second.Buttons[2].ID)
+	if got := r.app.next(t).Text; got != "Refused." {
+		t.Fatalf("after no: %q", got)
+	}
+	r.app.say("/stop")
+	if got := r.app.next(t).Text; got != texts[English][mStopped] {
+		t.Fatalf("after /stop: %q", got)
 	}
 }
 

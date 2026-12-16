@@ -201,6 +201,9 @@ type Bridge struct {
 	langs      map[string]string // the language of each chat's last sender, by chat ID; under langMu
 	now        func() time.Time
 	wg         sync.WaitGroup
+	// handling: one message handled at a time, Run's or one held back
+	// (end); taken before mu, never under it
+	handling sync.Mutex
 }
 
 // chat is a chat with a run going, or its message being prepared (its
@@ -217,7 +220,17 @@ type chat struct {
 	// notice is the run's input when the host starts it (a check come
 	// back): not words of the chat, nil for those
 	notice *agent.Message
+	// refused: the person said no to the run's approval, which stops it.
+	// What the chat sends until the run has ended is held, and handled
+	// in order when it has (16/12: a /new right after the no found the
+	// chat busy, and kept the conversation).
+	refused bool
+	held    []Message
 }
+
+// maxHeld bounds the messages held while a refused run ends; past it
+// they are answered as busy.
+const maxHeld = 16
 
 // NewBridge checks cfg and returns a Bridge.
 func NewBridge(cfg Config) (*Bridge, error) {
@@ -393,6 +406,8 @@ func pause(ctx context.Context, d time.Duration) {
 }
 
 func (b *Bridge) handle(ctx context.Context, m Message) {
+	b.handling.Lock()
+	defer b.handling.Unlock()
 	b.overhear(m)
 	if m.Group && !m.Addressed && m.Pressed == "" {
 		return // group talk not for the bot
@@ -420,6 +435,15 @@ func (b *Bridge) dispatch(ctx context.Context, m Message, r role) {
 	case !b.within(m.From, r): // commands count too
 		b.report(Event{Kind: Limited, Chat: m.Chat, From: m.From})
 		b.say(ctx, m.Chat, b.tr(m.Chat, mTooMany))
+	case b.held(ctx, m, r, text):
+	default:
+		b.carry(ctx, m, r, text)
+	}
+}
+
+// carry runs a message let in and not held: a command, or a run.
+func (b *Bridge) carry(ctx context.Context, m Message, r role, text string) {
+	switch {
 	case text == "" && len(m.Files) == 0:
 		b.say(ctx, m.Chat, b.tr(m.Chat, mUnreadable))
 	case b.commanded(ctx, m, r, text):
@@ -626,13 +650,67 @@ func (b *Bridge) follow(ctx context.Context, chatID, run string, typing *typer, 
 		}
 	}
 	typing.stop() // before the reply, which ends what the app shows
+	b.end(ctx, chatID, c, out, err == nil && tells(c.source, last, out.Text))
+}
+
+// end frees the chat, queues out when told (under b.mu: before any
+// later reply of the chat) and handles what the chat sent while a
+// refused run ended, before anything Run receives after.
+func (b *Bridge) end(ctx context.Context, chatID string, c *chat, out Out, told bool) {
 	b.mu.Lock()
-	delete(b.chats, chatID)
-	if err == nil && tells(c.source, last, out.Text) {
-		b.queue(ctx, chatID, outgoing{out: out}) // under b.mu: queued before any later reply of the chat
+	if c.refused {
+		b.mu.Unlock()
+		b.handling.Lock()
+		defer b.handling.Unlock()
+		b.mu.Lock()
 	}
+	delete(b.chats, chatID)
+	if told {
+		b.queue(ctx, chatID, outgoing{out: out})
+	}
+	held := c.held
+	c.held = nil
 	b.mu.Unlock()
 	b.stamp(chatID)
+	for _, m := range held {
+		// who sent it now: the people may have changed meanwhile (SetPeople)
+		if r := b.roleOf(ctx, m.From); r != stranger {
+			b.carry(ctx, m, r, strings.TrimSpace(m.Text))
+		}
+	}
+}
+
+// held keeps m for after its chat's refused run (end); false when the
+// chat is in no such run, holds enough, or m is for the run still going:
+// /stop, or a written answer to one of its open questions (presses never
+// come here). An owner's written answer with none open is told the
+// question is closed, as a press is (a second «no» would have started a
+// run).
+func (b *Bridge) held(ctx context.Context, m Message, r role, text string) bool {
+	_, isAnswer := answer(text)
+	b.mu.Lock()
+	c := b.chats[m.Chat]
+	switch {
+	case c == nil || !c.refused || forTheRun(c, text, isAnswer):
+		b.mu.Unlock()
+		return false
+	case isAnswer && r == owner && len(m.Files) == 0:
+		b.mu.Unlock()
+		b.say(ctx, m.Chat, b.tr(m.Chat, mClosed))
+		return true
+	case len(c.held) >= maxHeld:
+		b.mu.Unlock()
+		return false
+	}
+	c.held = append(c.held, m)
+	b.mu.Unlock()
+	return true
+}
+
+// forTheRun: text acts on the run still going, so it is never held; b.mu
+// held.
+func forTheRun(c *chat, text string, isAnswer bool) bool {
+	return command(text, "/stop") || (isAnswer && len(c.open) > 0)
 }
 
 // final is what the chat reads when a run ends.
