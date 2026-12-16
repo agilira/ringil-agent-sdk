@@ -78,19 +78,25 @@ func TestNoticeOfACallWaiting(t *testing.T) {
 			end = Cancelled
 		}
 		a.until(run.ID, over)
-		seen := got.wait(t, 3)
-		decided, ended := 0, 0
-		for _, n := range seen[1:] {
-			switch {
-			case n.Decided && n.Approval == id:
-				decided++
-			case n.Approval == "" && n.State == end:
-				ended++
-			}
+		decidedThenEnded(t, got.wait(t, 3), id, end)
+	}
+}
+
+// decidedThenEnded: after the call waiting, its decision and the run's
+// end, once each (in either order: the end closes the wait).
+func decidedThenEnded(t *testing.T, seen []RunNotice, id string, end State) {
+	t.Helper()
+	decided, ended := 0, 0
+	for _, n := range seen[1:] {
+		if n.Decided && n.Approval == id {
+			decided++
 		}
-		if decided != 1 || ended != 1 || len(seen) != 3 {
-			t.Fatalf("answer %v: %+v", answer, seen)
+		if n.Approval == "" && n.State == end {
+			ended++
 		}
+	}
+	if decided != 1 || ended != 1 || len(seen) != 3 {
+		t.Fatalf("%v: %+v", end, seen)
 	}
 }
 
