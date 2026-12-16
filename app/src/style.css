@@ -572,9 +572,12 @@ summary {
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* under the pointer, pressed and on (its page open), the lighter grey
+   of Settings' row: the full one weighs on a single icon (16/12, Antonio) */
 .frame-button:hover:not(:disabled),
+.frame-button:active:not(:disabled),
 .frame-button.selected {
-  background: var(--nav-selected);
+  background: var(--nav-hover);
 }
 .frame-button:disabled,
 .frame-button:disabled:hover {
@@ -616,7 +619,7 @@ summary {
 }
 .work-switch > summary:hover,
 .work-switch[open] > summary {
-  background: var(--nav-selected); /* as the arrows' (.frame-button) */
+  background: var(--nav-hover); /* as the arrows' (.frame-button) */
 }
 .bar-steps {
   flex: none;
@@ -1559,8 +1562,9 @@ span.picker {
   background: transparent;
   color: var(--nav-muted);
 }
-.bar-button:hover {
-  background: var(--nav-selected);
+.bar-button:hover,
+.bar-button:active {
+  background: var(--nav-hover); /* as the frame's (.frame-button) */
   color: var(--nav-text);
 }
 /* the bar's ⋯ looks as its icons (12/12) */
@@ -1578,7 +1582,7 @@ span.picker {
 .artifact-bar .artifact-bar-menu[open] > summary,
 .topbar-chat-title .conversation-menu summary:hover,
 .topbar-chat-title .conversation-menu[open] > summary {
-  background: var(--nav-selected);
+  background: var(--nav-hover); /* as the frame's (.frame-button) */
   color: var(--nav-text);
 }
 .artifact-body {
@@ -6371,8 +6375,9 @@ select {
   background: none;
   color: var(--nav-text);
 }
-.window-buttons button:hover {
-  background: var(--nav-selected);
+.window-buttons button:hover,
+.window-buttons button:active {
+  background: var(--nav-hover); /* as the frame's (.frame-button) */
 }
 .window-buttons .window-close:hover {
   background: #e81123;
