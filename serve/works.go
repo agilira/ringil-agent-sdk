@@ -181,6 +181,7 @@ func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, a artifact.A
 			failure(w, artifactStatus(err), err)
 			return
 		}
+		s.forgetRevisions(x)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

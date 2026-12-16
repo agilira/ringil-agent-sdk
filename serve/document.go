@@ -1,0 +1,249 @@
+// document.go: a document's text written from the app, and its steps
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package serve
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"io"
+	"maps"
+	"net/http"
+	"path/filepath"
+	"time"
+	"unicode/utf8"
+
+	goerrors "github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/revision"
+)
+
+// etag is a document's version as an HTTP entity tag: its text's
+// digest (revision.Version), so that a save is over the very text read.
+func etag(text string) string { return `"` + revision.Version(text) + `"` }
+
+// document is the artifact the path names when it is a document this
+// server writes: a markdown file, there as it was added (never through
+// a link), with steps kept.
+func (s *Server) document(w http.ResponseWriter, r *http.Request) (artifact.Artifact, bool) {
+	if s.cfg.Revisions == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "this server writes no documents"))
+		return artifact.Artifact{}, false
+	}
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return a, false
+	}
+	if a.Kind != artifact.Markdown {
+		failure(w, http.StatusBadRequest, fail(ErrInput, "only a document's text is written here"))
+		return a, false
+	}
+	if artifact.StateOf(a) == artifact.Missing {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the document is not there"))
+		return a, false
+	}
+	return a, true
+}
+
+// writeDocument saves a document's text from the app (its autosave):
+// only over the version the app read (If-Match), so that what the agent
+// or another program wrote meanwhile is never overwritten (409, with the
+// version now); the save is a step of the person's.
+func (s *Server) writeDocument(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.document(w, r)
+	if !ok {
+		return
+	}
+	read := r.Header.Get("If-Match")
+	if read == "" {
+		failure(w, http.StatusPreconditionRequired, fail(ErrInput, "say the version written over (If-Match)"))
+		return
+	}
+	text, ok := documentText(w, r)
+	if !ok {
+		return
+	}
+	release := s.cfg.Revisions.Hold(revision.KeyOf(a.Path))
+	defer release()
+	before, err := revision.Read(a.Path)
+	if err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
+	if now := etag(before[filepath.Base(a.Path)]); read != now {
+		respond(w, http.StatusConflict, conflict{errorInfo(fail(ErrBusy, "the document changed since it was read")), now})
+		return
+	}
+	after := maps.Clone(before)
+	after[filepath.Base(a.Path)] = text
+	s.writeStep(w, r, a, revision.Author{By: revision.Person}, before, after)
+}
+
+// conflict answers a save over a version gone: the error and the version now.
+type conflict struct {
+	Error   *ErrorInfo `json:"error"`
+	Version string     `json:"version"`
+}
+
+// documentText reads the body: UTF-8 text of at most revision.MaxText bytes.
+func documentText(w http.ResponseWriter, r *http.Request) (string, bool) {
+	data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, revision.MaxText))
+	var tooLarge *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooLarge):
+		failure(w, http.StatusRequestEntityTooLarge, fail(ErrInput, "the document is too large"))
+		return "", false
+	case err != nil || !utf8.Valid(data):
+		failure(w, http.StatusBadRequest, fail(ErrInput, "the document is not UTF-8 text"))
+		return "", false
+	}
+	return string(data), true
+}
+
+// writeStep writes after over the document, keeps the step, and answers
+// the version written.
+func (s *Server) writeStep(w http.ResponseWriter, r *http.Request, a artifact.Artifact, by revision.Author, before, after revision.Files) {
+	if err := revision.Apply(a.Path, after); err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
+	s.edited(r.Context(), a, after[filepath.Base(a.Path)])
+	if err := s.cfg.Revisions.Record(revision.KeyOf(a.Path), by, before, after); err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
+	respond(w, http.StatusOK, struct {
+		Version string `json:"version"`
+	}{etag(after[filepath.Base(a.Path)])})
+}
+
+// edited says the document's text is now text: Ringil wrote it, so it is
+// not "changed" (13/12), in any chat that shows it.
+func (s *Server) edited(ctx context.Context, a artifact.Artifact, text string) {
+	bg := context.WithoutCancel(ctx)
+	size, sum := int64(len(text)), sha256.Sum256([]byte(text))
+	digest := hex.EncodeToString(sum[:])
+	s.sameFile(bg, a, func(x artifact.Artifact) { _, _ = s.cfg.Artifacts.Edited(bg, x.ID, size, digest) })
+	_, _ = s.cfg.Artifacts.Edited(bg, a.ID, size, digest)
+}
+
+// Step is one step of a document, as the app lists them.
+type Step struct {
+	By  string    `json:"by"`
+	Run string    `json:"run,omitempty"`
+	At  time.Time `json:"at"`
+}
+
+// documentSteps lists a document's steps and the one it is at.
+func (s *Server) documentSteps(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.document(w, r)
+	if !ok {
+		return
+	}
+	steps, at, err := s.cfg.Revisions.Steps(revision.KeyOf(a.Path))
+	if err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
+	out := make([]Step, len(steps))
+	for i, st := range steps {
+		out[i] = Step{By: st.By, Run: st.Run, At: st.At}
+	}
+	respond(w, http.StatusOK, struct {
+		At    int    `json:"at"`
+		Steps []Step `json:"steps"`
+	}{at, out})
+}
+
+// documentBack and documentForward walk the steps: the files of the step
+// gone to are written over the document. Files changed since the last
+// step (another program) are a step first, never lost.
+func (s *Server) documentBack(w http.ResponseWriter, r *http.Request) {
+	s.walkDocument(w, r, s.cfg.Revisions.Back)
+}
+
+func (s *Server) documentForward(w http.ResponseWriter, r *http.Request) {
+	s.walkDocument(w, r, s.cfg.Revisions.Forward)
+}
+
+func (s *Server) walkDocument(w http.ResponseWriter, r *http.Request, walk func(string, func(revision.Step) error) (revision.Step, error)) {
+	a, ok := s.document(w, r)
+	if !ok {
+		return
+	}
+	release := s.cfg.Revisions.Hold(revision.KeyOf(a.Path))
+	defer release()
+	if err := s.keepOutside(a); err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
+	step, err := walk(revision.KeyOf(a.Path), func(st revision.Step) error {
+		return revision.Apply(a.Path, st.Files)
+	})
+	if err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
+	s.edited(r.Context(), a, step.Files[filepath.Base(a.Path)])
+	_, at, _ := s.cfg.Revisions.Steps(revision.KeyOf(a.Path))
+	respond(w, http.StatusOK, struct {
+		Version string `json:"version"`
+		At      int    `json:"at"`
+		By      string `json:"by"`
+	}{etag(step.Files[filepath.Base(a.Path)]), at, step.By})
+}
+
+// keepOutside makes the files as they are a step when they are not as
+// the step it is at left them.
+func (s *Server) keepOutside(a artifact.Artifact) error {
+	now, err := revision.Read(a.Path)
+	if err != nil {
+		return err
+	}
+	steps, at, err := s.cfg.Revisions.Steps(revision.KeyOf(a.Path))
+	if err != nil {
+		return err
+	}
+	if at >= 0 && at < len(steps) && maps.Equal(steps[at].Files, now) {
+		return nil
+	}
+	return s.cfg.Revisions.Record(revision.KeyOf(a.Path), revision.Author{By: revision.Outside}, nil, now)
+}
+
+func revisionStatus(err error) int {
+	switch {
+	case goerrors.HasCode(err, revision.ErrNone):
+		return http.StatusConflict
+	case goerrors.HasCode(err, revision.ErrInput):
+		return http.StatusBadRequest
+	}
+	return status(err)
+}
+
+// checkDocument: a run's document is a markdown this server keeps, there.
+func (s *Server) checkDocument(id string) error {
+	if id == "" {
+		return nil
+	}
+	if s.cfg.Artifacts == nil {
+		return fail(ErrInput, "this server keeps no documents")
+	}
+	a, err := s.cfg.Artifacts.Get(context.Background(), id)
+	if err != nil || a.Kind != artifact.Markdown || artifact.StateOf(a) == artifact.Missing {
+		return fail(ErrInput, "no such document open")
+	}
+	return nil
+}
+
+// forgetRevisions drops a deleted document's step book so deleted
+// documents do not leave orphan history behind.
+func (s *Server) forgetRevisions(a artifact.Artifact) {
+	if s.cfg.Revisions != nil && a.Kind == artifact.Markdown {
+		_ = s.cfg.Revisions.Forget(revision.KeyOf(a.Path))
+	}
+}

@@ -47,6 +47,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
+	"github.com/agilira/ringil-agent-sdk/revision"
 	"github.com/agilira/ringil-agent-sdk/rules"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -153,6 +154,10 @@ type cli struct {
 	// spend is the month's ledger, the process's (ledger)
 	spend     *ledger
 	spendOnce sync.Once
+	// revisionShelf keeps the documents' steps, the process's (revisions)
+	revisionShelf *revision.Shelf
+	revisionsErr  error
+	revisionsOnce sync.Once
 	// budget is the run's part in the monthly limit (runBudget)
 	budget *runBudget
 	// prices is the price list (priceList; tests swap it), priceWarned
@@ -263,6 +268,9 @@ type cli struct {
 	// chosenWork, in a run of serve, is what its message asks to make
 	// (serve.WorkOf); "" anything.
 	chosenWork string
+	// openDocument is the document open beside the run's chat
+	// (serve.DocumentOf), an artifact's ID: said to the agent at each turn
+	openDocument string
 	// links, in a run on a project, are the folders it reads and never
 	// writes (Project.Links still there).
 	links []string
@@ -568,7 +576,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt)))))))
+	system = c.documentSystem(context.Background(), c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt))))))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }

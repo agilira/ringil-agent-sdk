@@ -156,6 +156,15 @@ func WorkOf(ctx context.Context) string {
 	return ""
 }
 
+// DocumentOf is the document open beside a run's chat (Request.Document),
+// an artifact's ID, from the context its profile's New gets; "" for none.
+func DocumentOf(ctx context.Context) string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		return j.document
+	}
+	return ""
+}
+
 // SourceOf is what started a run, as the host labelled it with
 // StartFrom ("trigger:mail", "telegram"); "" for a run of the API, which
 // never sets it.
@@ -181,6 +190,7 @@ type job struct {
 	id, profile, conversation string
 	source                    string            // who started it, the host's label
 	project                   string            // the project it works on
+	document                  string            // the document open beside its chat (DocumentOf)
 	mode                      agent.Mode        // the approvals chosen for its conversation, if any
 	model                     string            // the model chosen, provider:model; "" the host's
 	askedModel                string            // the model the request asked, kept by a new conversation

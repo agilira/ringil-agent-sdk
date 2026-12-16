@@ -167,6 +167,9 @@ func (s *Server) relocate(ctx context.Context, from, to string) (map[string]stri
 		// copy, only its way back to the file is lost
 		_ = s.cfg.Gallery.Repoint(ctx, ids)
 	}
+	if s.cfg.Revisions != nil {
+		_ = s.cfg.Revisions.MoveFolder(from, to) // a document whose steps stay behind only loses its Back
+	}
 	s.ownHistoryAway(to)
 	return ids, http.StatusOK, nil
 }

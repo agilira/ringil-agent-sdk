@@ -410,3 +410,29 @@ func TestNewFileThroughAlias(t *testing.T) {
 	}
 	failCall(t, r, "write_file", map[string]any{"path": filepath.Join(alias, "new.txt"), "content": "x"}, ErrReadOnly)
 }
+
+func TestMarkSeenAllowsEditWithoutReadAndDetectsDiskChange(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "doc.md")
+	if err := os.WriteFile(p, []byte("hello world"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(Config{Dirs: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := agent.NewRegistry(w.WriteTools()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failCall(t, r, "edit_file", map[string]any{"path": p, "old_string": "world", "new_string": "ringil"}, ErrNotRead)
+	w.MarkSeen(p, []byte("hello world"))
+	mustCall(t, r, "edit_file", map[string]any{"path": p, "old_string": "world", "new_string": "ringil"})
+	if got := content(t, p); got != "hello ringil" {
+		t.Fatalf("after edit: %q", got)
+	}
+	if err := os.WriteFile(p, []byte("changed on disk"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failCall(t, r, "edit_file", map[string]any{"path": p, "old_string": "on disk", "new_string": "again"}, ErrChanged)
+}

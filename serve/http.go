@@ -45,6 +45,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/runs                              {"profile","input","conversation"?,"project"?,"mode"?,"model"?,"attachments"?} starts a run;
 //	                                             attachments: [{"mime","data"}], data in base64, images and PDFs
 //	                                             {"again":index} in place of the input sends the conversation's last message once more
+//	                                             {"document":artifact} the markdown open beside the chat: the agent is told it, as it is now, at each turn
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
 //	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume);
@@ -66,6 +67,10 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
+//	PUT    /v1/artifacts/{id}/content            a document's text from the app (its autosave), with If-Match the version read (the ETag of GET content: its text's digest, never the list's version, a stamp for caches): 409 {"error","version"} if the document changed since (the agent, another program: never overwritten), 428 without If-Match; a step of the person's; {"version"} (with Config.Revisions)
+//	GET    /v1/artifacts/{id}/steps              a document's steps, {"at","steps":[{"by","run","at"}]}: by person (the writing between two turns), agent (one turn, its run) or outside (as found)
+//	POST   /v1/artifacts/{id}/back               the step before, its files written over the document (a change not yet a step becomes one first): {"version","at","by"}; 409 when there is none
+//	POST   /v1/artifacts/{id}/forward            the step after again, the same way
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open); the file opened is its last opened
 //	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename its work (the folder of its texts; a media, itself); files keep their names and titles
@@ -121,6 +126,10 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}/artifacts", s.conversationArtifacts)
 	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
+	mux.HandleFunc("PUT /v1/artifacts/{id}/content", s.writeDocument)
+	mux.HandleFunc("GET /v1/artifacts/{id}/steps", s.documentSteps)
+	mux.HandleFunc("POST /v1/artifacts/{id}/back", s.documentBack)
+	mux.HandleFunc("POST /v1/artifacts/{id}/forward", s.documentForward)
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
 	mux.HandleFunc("POST /v1/artifacts/{id}/viewed", s.viewedArtifact)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
@@ -407,6 +416,7 @@ type startIn struct {
 	Media        map[string]string `json:"media,omitempty"`
 	Memory       string            `json:"memory,omitempty"`
 	Work         string            `json:"work,omitempty"`
+	Document     string            `json:"document,omitempty"`
 	Attachments  []attachmentIn    `json:"attachments,omitempty"`
 	Files        []sentIn          `json:"files,omitempty"` // uploaded first
 	Links        []string          `json:"links,omitempty"`
@@ -498,7 +508,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Input: msg,
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Document: in.Document, Input: msg,
 		Compact: in.Compact})
 	if err != nil {
 		drop() // the images kept for a run that never started

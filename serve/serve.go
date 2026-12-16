@@ -45,6 +45,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/gallery"
+	"github.com/agilira/ringil-agent-sdk/revision"
 	"github.com/agilira/ringil-agent-sdk/session/file"
 )
 
@@ -169,6 +170,10 @@ type Config struct {
 	// under /v1/artifacts. A store of its own: every scope in it is a
 	// conversation's.
 	Artifacts artifact.Store
+	// Revisions keeps the steps of the documents (markdown artifacts):
+	// with it, the app writes a document's text (PUT content) and walks
+	// its steps back and forward; nil, documents are read only.
+	Revisions *revision.Shelf
 	// Gallery keeps a person's media, copies of their own (/v1/gallery):
 	// every media a run makes, kept as it is made, and those sent to it;
 	// nil, the server keeps none.
@@ -446,8 +451,11 @@ type Request struct {
 	// WorkOf); "" anything. It goes with the message, kept in the history
 	// (HistoryMessage.Work: the model finds it there, written, not
 	// guessed), never with the conversation.
-	Work  string
-	Input agent.Message
+	Work string
+	// Document is the artifact open beside the chat (a markdown, by ID,
+	// DocumentOf): the agent is told it, as it is, at each turn.
+	Document string
+	Input    agent.Message
 	// Compact, set, makes the run a compaction of the conversation
 	// (agent.Compacter), keeping in particular what it says; Input is
 	// then not sent.
@@ -494,7 +502,7 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 		title = ""
 	}
 	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, title
-	j.askedModel, j.work, j.compact = r.Model, work, r.Compact
+	j.askedModel, j.work, j.compact, j.document = r.Model, work, r.Compact, r.Document
 	if err := s.runChoices(j, conversation, r); err != nil {
 		return Snapshot{}, err
 	}
@@ -552,7 +560,7 @@ func (s *Server) checkRequest(r Request) error {
 	if bad := badChoices(r); bad != "" {
 		return fail(ErrInput, bad)
 	}
-	return s.checkConversation(r.Conversation)
+	return cmp.Or(s.checkDocument(r.Document), s.checkConversation(r.Conversation))
 }
 
 // badChoices says what is wrong with r's model, thinking, media, memory

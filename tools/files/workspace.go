@@ -134,6 +134,11 @@ type Workspace interface {
 	SetStart(dir string) error
 	// Start is where relative paths start now, resolved.
 	Start() string
+	// MarkSeen records data as what the model already knows path holds
+	// (e.g. a document placed whole in the system prompt), so edit_file
+	// and write_file work without a prior read_file while still detecting
+	// later changes on disk.
+	MarkSeen(path string, data []byte)
 }
 
 // New checks the configuration and resolves the granted directories.

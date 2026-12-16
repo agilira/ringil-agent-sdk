@@ -434,6 +434,14 @@ func writeTemp(dir *os.Root, name string, data []byte, mode os.FileMode) error {
 	return err
 }
 
+// MarkSeen records data as what the model already knows path holds.
+func (w *workspace) MarkSeen(path string, data []byte) {
+	if path == "" {
+		return
+	}
+	w.remember(pathsec.Real(path), stamp{sum: sha256.Sum256(data), whole: true})
+}
+
 // remember records what the model knows a file holds.
 func (w *workspace) remember(real string, s stamp) {
 	w.mu.Lock()

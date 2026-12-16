@@ -11,6 +11,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/revision"
 )
 
 // showMade wraps the write tools: a new file write_file makes is kept as
@@ -62,9 +63,12 @@ func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	}
 	path := s.c.absPath(in.Path)
 	_, before := os.Lstat(path)
-	out, err := s.Tool.Call(ctx, input)
+	out, err := s.c.asStep(ctx, path, func() (agent.ToolOutput, error) { return s.Tool.Call(ctx, input) })
 	if err != nil || path == "" {
 		return out, err
+	}
+	if doc := revision.DocumentOf(path); doc != "" && doc != path {
+		return out, nil // a document's style: part of it, never an artifact of its own
 	}
 	if before == nil {
 		s.c.followFile(ctx, path) // a file there already was shown when made: its artifact follows
@@ -85,16 +89,16 @@ type following struct {
 }
 
 func (f following) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
-	out, err := f.Tool.Call(ctx, input)
-	if err != nil {
-		return out, err
-	}
 	var in struct {
 		Path string `json:"path"`
 	}
-	if json.Unmarshal(input, &in) == nil {
-		f.c.followFile(ctx, f.c.absPath(in.Path))
+	_ = json.Unmarshal(input, &in)
+	path := f.c.absPath(in.Path)
+	out, err := f.c.asStep(ctx, path, func() (agent.ToolOutput, error) { return f.Tool.Call(ctx, input) })
+	if err != nil {
+		return out, err
 	}
+	f.c.followFile(ctx, path)
 	return out, nil
 }
 

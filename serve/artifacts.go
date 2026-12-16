@@ -340,6 +340,9 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 		h.Set("X-Artifact-Changed", "1")
 	}
 	contentHeaders(h, a, r.URL.Query())
+	if a.Kind == artifact.Markdown {
+		h.Set("ETag", etag(string(data))) // the very text read: a save writes over it (PUT, If-Match)
+	}
 	keptPage(h, a, r.URL.Query())
 	data = s.shown(a, data, r.URL.Query())
 	w.WriteHeader(http.StatusOK)
@@ -526,6 +529,7 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	}
 	// the file is one, the other chats' rows of it go with it
 	s.sameFile(r.Context(), a, func(x artifact.Artifact) { _ = s.cfg.Artifacts.Remove(r.Context(), x.ID) })
+	s.forgetRevisions(a)
 	w.WriteHeader(http.StatusNoContent)
 }
 

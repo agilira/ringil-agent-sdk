@@ -244,7 +244,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 		return nil, "", err
 	}
 	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
-		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, ProjectFolders: c.projectFolders, Title: c.titler(ctx), Notice: c.runNotice(store)})
+		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, ProjectFolders: c.projectFolders, Title: c.titler(ctx), Notice: c.runNotice(store), Revisions: c.appRevisions()})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
 		return nil, "", err
@@ -376,7 +376,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 		}
 		r.runConversation, r.project = serve.ConversationOf(run), serve.ProjectOf(run)
 		r.chosenModel, r.chosenThinking = serve.ModelOf(run), serve.ThinkingOf(run)
-		r.chosenMedia, r.chosenWork = serve.MediaOf(run), serve.WorkOf(run)
+		r.chosenMedia, r.chosenWork, r.openDocument = serve.MediaOf(run), serve.WorkOf(run), serve.DocumentOf(run)
 		r.noMemory = serve.MemoryOf(run) == agent.MemoryOff
 		if err := r.checkRunProject(); err != nil {
 			return serve.Instance{}, err
@@ -398,7 +398,8 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 // forRun is a CLI for one run of the server: the same settings and shared
 // connections, nothing of another run, no terminal.
 func (c *cli) forRun() *cli {
-	return &cli{in: strings.NewReader(""), out: io.Discard, errOut: io.Discard, log: c.log, getenv: c.getenv,
+	shelf, _ := c.revisions() // none: each run says so again, and writes without steps
+	return &cli{revisionShelf: shelf, in: strings.NewReader(""), out: io.Discard, errOut: io.Discard, log: c.log, getenv: c.getenv,
 		newProvider: c.newProvider, newAnthropic: c.newAnthropic, turnContext: c.turnContext, configDir: c.configDir, dataDir: c.dataDir, newEmbedder: c.newEmbedder,
 		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
