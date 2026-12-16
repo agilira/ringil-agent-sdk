@@ -102,6 +102,12 @@ const FONTS = ["", "system", "atkinson", "opendyslexic"];
 const sidebarLess = 24;
 const sidebarMore = 20;
 
+// how long the pointer rests on the closed sidebar's toggle before the
+// sidebar shows: passing by, to the arrows or the pill, opens nothing
+const peekDelay = 300;
+// how long it stays once the pointer has left it
+const peekLinger = 300;
+
 export function App() {
   useCloseMenus();
   const [language, setLanguage] = useState<Language>(
@@ -168,6 +174,69 @@ export function App() {
     return () => mq.removeEventListener("change", on);
   }, []);
   const folded = narrow ? !phoneOpen : collapsed;
+  // The sidebar closed shows over the page while the pointer rests on its
+  // toggle, moving nothing (16/12, Antonio: a Canvas wants the room, the
+  // places now and then); it goes when the pointer leaves it and the bar
+  // over it, or with Esc. A click opens it as ever.
+  const [peek, setPeek] = useState(false);
+  const peekWait = useRef(0);
+  const peekGo = useRef(0);
+  const peekable = collapsed && !narrow;
+  const hoverToggle = (on: boolean) => {
+    window.clearTimeout(peekWait.current);
+    if (on) window.clearTimeout(peekGo.current);
+    if (on && peekable)
+      peekWait.current = window.setTimeout(() => setPeek(true), peekDelay);
+  };
+  const typingInPeek = (el: Element | null) =>
+    !!el?.closest(".sidebar-peek") &&
+    ((el as HTMLElement).isContentEditable ||
+      /^(INPUT|TEXTAREA)$/.test(el.tagName));
+  const leavePeek = (e: React.MouseEvent) => {
+    const to = e.relatedTarget;
+    const keep =
+      to instanceof Node &&
+      [".sidebar-peek", ".frame-controls"].some((s) =>
+        shell.current?.querySelector(s)?.contains(to),
+      );
+    if (!keep && !typingInPeek(document.activeElement)) {
+      window.clearTimeout(peekWait.current);
+      // a moment before it goes: a pointer that slips out and back in
+      // keeps it (16/12, Antonio)
+      window.clearTimeout(peekGo.current);
+      peekGo.current = window.setTimeout(() => setPeek(false), peekLinger);
+    }
+  };
+  // back in it, or on the bar over it: it stays
+  const stayPeek = () => window.clearTimeout(peekGo.current);
+  useEffect(() => {
+    if (!peekable) {
+      window.clearTimeout(peekWait.current);
+      window.clearTimeout(peekGo.current);
+      setPeek(false);
+    }
+  }, [peekable]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(peekWait.current);
+      window.clearTimeout(peekGo.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!peek) return;
+    const onKey = (e: KeyboardEvent) => {
+      // not an Esc that a field in it takes back (a rename being typed
+      // in the sidebar); the message box's Esc closes it as any other
+      const t = e.target instanceof Element ? e.target : null;
+      if (e.key === "Escape" && !typingInPeek(t)) {
+        window.clearTimeout(peekGo.current);
+        setPeek(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [peek]);
   // The sidebar's width: its own (wider on the Mac, for the system's
   // buttons) and what its divider added or took, kept as the folding is.
   const shell = useRef<HTMLDivElement>(null);
@@ -872,6 +941,7 @@ export function App() {
           className={
             "shell " +
             (folded ? "collapsed" : "") +
+            (peek && folded ? " peeking" : "") +
             (ownFrame ? " desktop" : "") +
             (ownFrame && macFrame ? " mac" : "")
           }
@@ -901,6 +971,9 @@ export function App() {
             onToggle={() =>
               narrow ? setPhoneOpen((o) => !o) : setCollapsed((c) => !c)
             }
+            onToggleHover={peekable ? hoverToggle : undefined}
+            onLeave={peek ? leavePeek : undefined}
+            onEnter={peek ? stayPeek : undefined}
             canBack={place.i > 0}
             canForward={place.i < place.max}
             menu={
@@ -975,46 +1048,56 @@ export function App() {
               onClick={() => setPhoneOpen(false)}
             />
           )}
-          {!folded && (
-            <Sidebar
-              screen={screen}
-              onGo={go}
-              settingsTab={settingsTab}
-              onSettingsTab={(k) => {
-                setSettingsTab(k);
-                setSettingsNames({}); // another section's names are not its
-                setSub([]);
-                setPhoneOpen(false);
-              }}
-              onBack={() => go(back)}
-              onSettings={openSettings}
-              conversations={conversations}
-              naming={conversations.find(pending)?.id}
-              conversation={conversation}
-              place={conversation ? current?.project || chatProject : ""}
-              onOpenChat={openChat}
-              onSearch={(byKey) => search(byKey ? "key" : "click")}
-              onAdd={(s, byKey) =>
-                s === "projects"
-                  ? setNewProject(byKey ? "key" : "click")
-                  : go(s, [newItem])
-              }
-              onCreate={(kind) => openChat("", "", undefined, undefined, kind)}
-              projects={projects}
-              workspaces={workspaces}
-              onPlace={(id, made) => {
-                if (made)
-                  setWorkspaces((w) => [
-                    made,
-                    ...w.filter((x) => x.id !== made.id),
-                  ]);
-                openChat("", id);
-              }}
-              nativeUpload={nativeUpload}
-              onDelete={setDeleting}
-              onChanged={refresh}
-              onError={setError}
-            />
+          {(!folded || peek) && (
+            // peeking: over the page, in a box of its own; else the
+            // shell's column, as ever (the box is not there for the grid)
+            <div
+              className={peek && folded ? "sidebar-peek" : "sidebar-slot"}
+              onMouseLeave={peek && folded ? leavePeek : undefined}
+              onMouseEnter={peek && folded ? stayPeek : undefined}
+            >
+              <Sidebar
+                screen={screen}
+                onGo={go}
+                settingsTab={settingsTab}
+                onSettingsTab={(k) => {
+                  setSettingsTab(k);
+                  setSettingsNames({}); // another section's names are not its
+                  setSub([]);
+                  setPhoneOpen(false);
+                }}
+                onBack={() => go(back)}
+                onSettings={openSettings}
+                conversations={conversations}
+                naming={conversations.find(pending)?.id}
+                conversation={conversation}
+                place={conversation ? current?.project || chatProject : ""}
+                onOpenChat={openChat}
+                onSearch={(byKey) => search(byKey ? "key" : "click")}
+                onAdd={(s, byKey) =>
+                  s === "projects"
+                    ? setNewProject(byKey ? "key" : "click")
+                    : go(s, [newItem])
+                }
+                onCreate={(kind) =>
+                  openChat("", "", undefined, undefined, kind)
+                }
+                projects={projects}
+                workspaces={workspaces}
+                onPlace={(id, made) => {
+                  if (made)
+                    setWorkspaces((w) => [
+                      made,
+                      ...w.filter((x) => x.id !== made.id),
+                    ]);
+                  openChat("", id);
+                }}
+                nativeUpload={nativeUpload}
+                onDelete={setDeleting}
+                onChanged={refresh}
+                onError={setError}
+              />
+            </div>
           )}
           {!folded && !narrow && !(ownFrame && macFrame) && (
             // not on the Mac: its sidebar is fixed (16/12, Antonio), wider

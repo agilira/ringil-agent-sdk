@@ -134,7 +134,8 @@ export function AppMenu({
           {actions.map(row)}
           {screens && <hr className="app-menu-line" />}
           {screens?.map(row)}
-          {/* each choice's row draws its own line above it */}
+          {/* the choices under one line, as the screens */}
+          {choices.length > 0 && <hr className="app-menu-line" />}
           {choices.map((c) => (
             <button
               key={c.name}

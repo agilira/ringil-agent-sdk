@@ -73,9 +73,20 @@ export function FrameControls({
   menu,
   mode,
   onMode,
+  onToggleHover,
+  onLeave,
+  onEnter,
 }: {
   collapsed: boolean;
   onToggle: () => void;
+  // the pointer on the toggle, or off it: the closed sidebar shows over
+  // the page while it rests there (App.tsx)
+  onToggleHover?: (on: boolean) => void;
+  // the pointer leaving the bar: the sidebar shown over the page goes,
+  // unless it went into it
+  onLeave?: (e: React.MouseEvent) => void;
+  // the pointer back on the bar: the sidebar shown over the page stays
+  onEnter?: () => void;
   canBack: boolean;
   canForward: boolean;
   // menu: the hamburger (AppMenu), where the mark was: the mark stays on
@@ -89,15 +100,24 @@ export function FrameControls({
   const { t } = useI18n();
   return (
     // the app's own bar (a landmark: every control of the page is in one)
-    <header className="frame-controls">
+    <header
+      className="frame-controls"
+      onMouseLeave={onLeave}
+      onMouseEnter={onEnter}
+    >
       {menu}
       <button
         className="frame-button frame-toggle"
         aria-label={t(collapsed ? "expand" : "collapse")}
-        data-tip={t(collapsed ? "expand" : "collapse")}
+        // closed, resting on it shows the sidebar: no note over it
+        data-tip={
+          onToggleHover ? undefined : t(collapsed ? "expand" : "collapse")
+        }
         data-tip-keys={altKeys("sidebar", mac)}
         aria-expanded={!collapsed}
         onClick={onToggle}
+        onMouseEnter={() => onToggleHover?.(true)}
+        onMouseLeave={() => onToggleHover?.(false)}
       >
         <PanelIcon size={20} />
       </button>

@@ -14,15 +14,16 @@ import (
 
 // TypeScript is the style's types, default, typeface and bounds for the
 // app (app/src/docstyle.gen.ts): written from the Go types, never by
-// hand, so that the two cannot drift (a test compares them).
+// hand, so that the two cannot drift (a test compares them); as the
+// app's formatter writes it, so that it never flags it.
 func TypeScript() string {
 	var b strings.Builder
 	b.WriteString("// Code generated from docstyle (go test ./docstyle -update). DO NOT EDIT.\n\n")
 	writeInterface(&b, reflect.TypeFor[Style](), map[reflect.Type]bool{})
 	def, _ := json.MarshalIndent(Default(), "", "  ")
-	fmt.Fprintf(&b, "export const defaultStyle: Style = %s\n\n", def)
-	fmt.Fprintf(&b, "export const defaultTypeface = %q\n\n", DefaultTypeface)
-	fmt.Fprintf(&b, "export const minContrast = %v\nexport const minLargeContrast = %v\nexport const minColumnMM = %v\n", minContrast, minLarge, minColumn)
+	fmt.Fprintf(&b, "export const defaultStyle: Style = %s;\n\n", tsObject(string(def)))
+	fmt.Fprintf(&b, "export const defaultTypeface = %q;\n\n", DefaultTypeface)
+	fmt.Fprintf(&b, "export const minContrast = %v;\nexport const minLargeContrast = %v;\nexport const minColumnMM = %v;\n", minContrast, minLarge, minColumn)
 	return b.String()
 }
 
@@ -43,7 +44,7 @@ func writeInterface(b *strings.Builder, t reflect.Type, done map[reflect.Type]bo
 		if d := bounds(f.Tag); d != "" {
 			fmt.Fprintf(b, "  /** %s */\n", d)
 		}
-		fmt.Fprintf(b, "  %s?: %s\n", name, tsType(f))
+		fmt.Fprintf(b, "  %s?: %s;\n", name, tsType(f))
 	}
 	b.WriteString("}\n\n")
 }
@@ -79,4 +80,22 @@ func bounds(tag reflect.StructTag) string {
 		parts = append(parts, "At most "+hi+".")
 	}
 	return strings.Join(parts, " ")
+}
+
+// tsObject is indented JSON written as the app's formatter writes an
+// object: keys bare (they are all names) and a comma after every entry,
+// the last one too.
+func tsObject(json string) string {
+	lines := strings.Split(json, "\n")
+	for i, l := range lines {
+		if k, rest, ok := strings.Cut(l, "\": "); ok {
+			indent := l[:len(l)-len(strings.TrimLeft(l, " "))]
+			lines[i] = indent + strings.TrimPrefix(strings.TrimLeft(k, " "), "\"") + ": " + rest
+		}
+		if i+1 < len(lines) && strings.HasPrefix(strings.TrimLeft(lines[i+1], " "), "}") &&
+			!strings.HasSuffix(lines[i], "{") && !strings.HasSuffix(lines[i], ",") {
+			lines[i] += ","
+		}
+	}
+	return strings.Join(lines, "\n")
 }
