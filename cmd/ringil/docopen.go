@@ -10,7 +10,9 @@ import (
 	"crypto/rand"
 	"fmt"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/docstyle"
@@ -37,11 +39,11 @@ func (c *cli) documentSystem(ctx context.Context, system string) string {
 	}
 	var b strings.Builder
 	version := revision.Version(files[filepath.Base(a.Path)])
-	fmt.Fprintf(&b, "%s\n\nThe person has a document open beside this chat: %q (version %s). Change it by editing that file (edit_file, write_file), never by pasting it into the chat: the person sees each edit on the page.", system, a.Path, version)
+	fmt.Fprintf(&b, "%s\n\nThe person has a document open beside this chat: %s (version %s). Change it by editing that file (edit_file, write_file), never by pasting it into the chat: the person sees each edit on the page.", system, said(a.Path), version)
 	if c.wentBack(a.Path) {
 		b.WriteString(" The person went back to an earlier version since your last edit: what you wrote after it is undone. Work from the document as it is below.")
 	}
-	fmt.Fprintf(&b, " Its layout (page, fonts, colours, header, logo, background, watermark) is in %q beside it, never in the text: write only what differs from the default, as JSON of this schema.", revision.StyleOf(a.Path))
+	fmt.Fprintf(&b, " Its layout (page, fonts, colours, header, logo, background, watermark) is in %s beside it, never in the text: write only what differs from the default, as JSON of this schema.", said(revision.StyleOf(a.Path)))
 	if schema, err := docstyle.Schema(); err == nil {
 		fmt.Fprintf(&b, "\n\n<style-schema>\n%s\n</style-schema>", schema)
 	}
@@ -90,12 +92,23 @@ func (c *cli) writeDocumentFiles(b *strings.Builder, path string, files revision
 		case !has:
 			continue
 		case len(text) > maxDocumentContext:
-			fmt.Fprintf(b, "\n\n%q is long (%d bytes): read it with read_file.", p, len(text))
+			fmt.Fprintf(b, "\n\n%s is long (%d bytes): read it with read_file.", said(p), len(text))
 		default:
 			if c.ws != nil {
 				c.ws.MarkSeen(p, []byte(text))
 			}
-			fmt.Fprintf(b, "\n\n<file-%s path=%q>\n%s\n</file-%s>", mark, p, text, mark)
+			fmt.Fprintf(b, "\n\n<file-%s path=%s>\n%s\n</file-%s>", mark, said(p), text, mark)
 		}
 	}
+}
+
+// said is a path as the agent is told it: as it is, the very path its
+// tools take (a quoted one doubles Windows' backslashes: CI 16/12), and
+// quoted only when it holds a line break or another control character,
+// which would otherwise write past it in the prompt (audit 16/12).
+func said(path string) string {
+	if strings.ContainsFunc(path, unicode.IsControl) {
+		return strconv.Quote(path)
+	}
+	return path
 }
