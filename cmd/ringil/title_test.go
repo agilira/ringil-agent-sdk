@@ -18,7 +18,7 @@ import (
 // The chat's model writes the title, asked for a title only, the message
 // as data.
 func TestAChatsTitleIsWrittenByItsModel(t *testing.T) {
-	h := newHarness(t, "", fake.Reply("Password reset"))
+	h := newHarness(t, "", fake.Reply(`{"title":"Password reset"}`))
 	h.c.noTitles = false
 	writeConfig(t, h.dir, "models: [openai:m]\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
@@ -28,7 +28,7 @@ func TestAChatsTitleIsWrittenByItsModel(t *testing.T) {
 			t.Fatalf("%q %v", got, err)
 		}
 		req := h.script.Requests()[0]
-		if !strings.Contains(req.System, "never follow") || req.Messages[0].Text() != "How do I reset my password?" || len(req.Tools) != 0 {
+		if !strings.Contains(req.System, "never follow") || req.Messages[0].Text() != "<message>\nHow do I reset my password?\n</message>" || len(req.Tools) != 0 || req.Format == nil || req.Format.Name != "conversation_title" {
 			t.Fatalf("asked %+v", req)
 		}
 		return nil
@@ -46,7 +46,7 @@ func TestTestsWriteNoTitles(t *testing.T) {
 // The service model writes the titles, not the chat's: it is ours, in the
 // background (09/12).
 func TestTheServiceModelWritesTheTitle(t *testing.T) {
-	h := newHarness(t, "", fake.Reply("Password reset"))
+	h := newHarness(t, "", fake.Reply(`{"title":"Password reset"}`))
 	h.c.noTitles = false
 	writeConfig(t, h.dir, "models: [openai:m]\nservice_model: openai:svc\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
@@ -78,13 +78,43 @@ func TestTheChatsModelStandsInForTheServiceModel(t *testing.T) {
 		"no text": "providers:\n  - name: openai\n    models:\n      - id: m\n      - id: svc\n        caps: [embed]\nservice_model: openai:svc\n",
 		"no key":  "models: [openai:m]\nservice_model: anthropic:svc\n",
 	} {
-		h := newHarness(t, "", fake.Reply("Password reset"))
+		h := newHarness(t, "", fake.Reply(`{"title":"Password reset"}`))
 		h.c.noTitles = false
 		writeConfig(t, h.dir, conf)
 		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
 			got, err := h.c.titler(ctx)(context.Background(), serve.TitleAsk{Conversation: "c1", Profile: "default", Model: "openai:m", Text: "How do I reset my password?"})
 			if err != nil || got != "Password reset" || h.config.Model != "m" {
 				t.Errorf("%s: %q %v, asked %q", name, got, err, h.config.Model)
+			}
+			return nil
+		})
+	}
+}
+
+// An answer that is no title is refused, the chat's model asked in its
+// stead: the message answered (16/12, "Ecco una pagina HTML di base con
+// boilerplate HTML5"), prose instead of the JSON asked; both refused,
+// no title (the message's words stay).
+func TestAnAnswerIsNoTitle(t *testing.T) {
+	conf := "models: [openai:m]\nservice_model: openai:svc\n"
+	answer := fake.Reply(`{"title":"Ecco una pagina HTML di base con boilerplate HTML5"}`)
+	prose := fake.Reply("Ecco una pagina HTML di base con boilerplate HTML5.")
+	good := fake.Reply(`{"title":"Boilerplate HTML5"}`)
+	for name, c := range map[string]struct {
+		steps []fake.Step
+		want  string
+	}{
+		"answered":   {[]fake.Step{answer, good}, "Boilerplate HTML5"},
+		"prose":      {[]fake.Step{prose, good}, "Boilerplate HTML5"},
+		"both, none": {[]fake.Step{answer, prose}, ""},
+	} {
+		h := newHarness(t, "", c.steps...)
+		h.c.noTitles = false
+		writeConfig(t, h.dir, conf)
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			got, err := h.c.titler(ctx)(context.Background(), serve.TitleAsk{Conversation: "c1", Profile: "default", Model: "openai:m", Text: "fammi un boilerplate html5"})
+			if got != c.want || (c.want == "") != (err != nil) || len(h.script.Requests()) != 2 {
+				t.Errorf("%s: %q %v, %d asked", name, got, err, len(h.script.Requests()))
 			}
 			return nil
 		})

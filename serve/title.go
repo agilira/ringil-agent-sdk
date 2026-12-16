@@ -136,15 +136,29 @@ func (s *Server) writeTitle(ls agent.LabelStore, ask TitleAsk) {
 	})
 }
 
+// A written title's shape: a few words. Asked for 2 to 6, one more is
+// let be; past these it is no title but an answer (16/12: "Ecco una
+// pagina HTML di base con boilerplate HTML5", the message answered).
+const (
+	maxTitleWords = 7
+	maxTitleRunes = 80 // long words, not many: German, Russian (audit 16/12)
+)
+
 // ShortTitle is a written title as kept: its first line, without the
-// quotes, marks and final stop models put around it; "" for none.
+// quotes, marks and final stop models put around it; "" for none, and
+// for one that is no title (longer than maxTitleWords or maxTitleRunes).
+// The words tell an answer from a title; the letters bound the rest.
 func ShortTitle(s string) string {
 	s, _, _ = strings.Cut(strings.TrimSpace(s), "\n")
 	s = trimMarks(s)
 	if rest, ok := strings.CutPrefix(s, "Title:"); ok { // "**Title:** X"
 		s = trimMarks(rest)
 	}
-	return agent.CleanTitle(s)
+	s = agent.CleanTitle(s)
+	if len(strings.Fields(s)) > maxTitleWords || utf8.RuneCountInString(s) > maxTitleRunes {
+		return ""
+	}
+	return s
 }
 
 // trimMarks is s without the spaces, quotes, Markdown and stops around it.

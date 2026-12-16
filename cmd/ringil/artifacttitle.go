@@ -79,12 +79,15 @@ func untitledArtifact(a artifact.Artifact) bool {
 // artifactTitle is a title written, as kept: as a chat's (serve's), the
 // extension of its file at path taken off if the model wrote it; any
 // other dot is the title's ("Guida a Node.js": audit 13/12).
+// The extension goes before the title is judged a title (it is no word
+// of it: audit 16/12).
 func artifactTitle(written, path string) string {
-	t := serve.ShortTitle(written)
-	if ext := filepath.Ext(path); ext != "" && len(t) > len(ext) && strings.EqualFold(t[len(t)-len(ext):], ext) {
-		t = strings.TrimSpace(t[:len(t)-len(ext)])
+	line, _, _ := strings.Cut(strings.TrimSpace(written), "\n")
+	line = strings.TrimRight(line, " \"'»”’*_.:`")
+	if ext := filepath.Ext(path); ext != "" && len(line) > len(ext) && strings.EqualFold(line[len(line)-len(ext):], ext) {
+		line = line[:len(line)-len(ext)]
 	}
-	return t
+	return serve.ShortTitle(line)
 }
 
 // maxSeed bounds what the service model reads of a file.
@@ -162,7 +165,11 @@ func (c *cli) writeArtifactTitle(ctx context.Context, a artifact.Artifact) (stri
 		}
 		return "", false
 	}
-	return artifactTitle(written, a.Path), true
+	title := artifactTitle(written, a.Path)
+	if title == "" && c.log != nil { // no title (an answer): the file's name stays, said
+		c.log.Warn("artifact title", "artifact", a.ID, "error", "the answer is no title")
+	}
+	return title, true
 }
 
 // renameUntitled gives title to the artifacts of a's file still named by

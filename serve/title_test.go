@@ -137,6 +137,11 @@ func TestShortTitle(t *testing.T) {
 		"### Weekly plan.":           "Weekly plan",
 		"Titles of books":            "Titles of books",
 		" \"\" ":                     "",
+		// an answer, not a title (16/12): too many words, too long
+		"Ecco una pagina HTML di base con boilerplate HTML5":                                                    "",
+		"Piano di viaggio in Giappone per aprile":                                                               "Piano di viaggio in Giappone per aprile",                         // seven: kept
+		"Steuererklärung für Selbstständige mit Kleinunternehmerregelung":                                       "Steuererklärung für Selbstständige mit Kleinunternehmerregelung", // long words: kept
+		"Supercalifragilistichespiralidoso Supercalifragilistichespiralidoso Supercalifragilistichespiralidoso": "",                                                                // past 80 letters
 	} {
 		if got := ShortTitle(in); got != want {
 			t.Errorf("%q: %q", in, got)
