@@ -370,6 +370,36 @@ func (j *job) end(err error) {
 		close(j.ready)
 	}
 	j.append(wireEvent{Kind: "run_end", State: string(j.state)})
+	j.tell("", false)
+}
+
+// RunNotice is what Config.Notice is told of a run: a call of it waits
+// for a decision (State Waiting, the Approval asked), the decision came
+// (Decided: answered, timed out, or the run ended), or it ended.
+type RunNotice struct {
+	Run, Conversation, Project string
+	// Source is what started it (Request.Source): "" for a chat of the app
+	// or the API.
+	Source   string
+	State    State
+	Approval string
+	Decided  bool
+	// Compaction: the run summed its conversation up (/compact), no answer.
+	Compaction bool
+}
+
+// tell gives Config.Notice the run's state; approval names the call that
+// waits, or was decided (j.mu held).
+func (j *job) tell(approval string, decided bool) {
+	if j.srv.notices == nil {
+		return
+	}
+	n := RunNotice{Run: j.id, Conversation: j.conversation, Project: j.project, Source: j.source, State: j.state,
+		Approval: approval, Decided: decided, Compaction: j.compact != nil}
+	if approval != "" && !decided {
+		n.State = Waiting
+	}
+	j.srv.notices.put(n)
 }
 
 func errorInfo(err error) *ErrorInfo {
@@ -553,6 +583,7 @@ func (j *job) ask(call agent.ToolCall, worker, rule string, explain bool) *pendi
 	j.waiting[p.approval.ID] = p
 	a := p.approval
 	j.append(wireEvent{Kind: "approval", Approval: &a})
+	j.tell(a.ID, false)
 	return p
 }
 
@@ -568,6 +599,7 @@ func (j *job) settle(p *pending, answer agent.Answer, how string) agent.Answer {
 	if j.waiting[p.approval.ID] == p {
 		delete(j.waiting, p.approval.ID)
 	}
+	j.tell(p.approval.ID, true)
 	if j.ended.IsZero() {
 		j.append(wireEvent{Kind: "approval_decided", Decision: &Decision{ID: p.approval.ID, CallID: p.approval.CallID, Allowed: answer.Allow, By: how,
 			Remember: rememberName[answer.Remember], Message: answer.Message}})

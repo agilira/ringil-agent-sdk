@@ -823,6 +823,9 @@ summary {
   align-items: center;
   justify-content: space-between;
   padding-right: 4px;
+  /* a title, apart from its list: 8 px to the first row, not the 2 of
+     a row to the next (16/12, Antonio) */
+  margin-bottom: 6px;
 }
 .side-add {
   display: inline-grid;

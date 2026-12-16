@@ -168,6 +168,14 @@ type cli struct {
 	// labels are serve's conversations' labels, where "yes, in this
 	// conversation" is kept; nil outside serve.
 	labels agent.LabelStore
+	// desktopNotes shows the system's notifications: set by the desktop
+	// app's window, nil elsewhere; restartTold is what needed a restart
+	// when it was last told.
+	desktopNotes desktopNotifier
+	restartTold  struct {
+		sync.Mutex
+		why string
+	}
 	keepMu sync.Mutex // one "p" answer writes ringil.yaml at a time
 	// embeddedApp is the app built into the desktop binary (desktop.go):
 	// served when serve.app names no folder; nil in the CLI build.

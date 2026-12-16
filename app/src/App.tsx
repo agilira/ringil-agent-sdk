@@ -31,8 +31,10 @@ import {
   mac,
   preview,
   dragFrom,
+  followNotes,
   hasWindowButtons,
   resizable,
+  sayLanguage,
   signInAgain,
   signInStuck,
   windowAction,
@@ -570,10 +572,8 @@ export function App() {
     });
   }, [routeKey]);
   useEffect(() => {
-    const onPop = () => {
-      const i = (window.history.state as { ringil?: number } | null)?.ringil;
-      if (typeof i === "number")
-        setPlace((p) => ({ i, max: Math.max(p.max, i) }));
+    // route: the page the address names
+    const route = () => {
       const r = parseRoute(window.location.pathname, settingsTabs);
       setInitialMessage(undefined);
       setScreen(r.screen);
@@ -586,8 +586,25 @@ export function App() {
       });
       setChatProject(""); // the conversation's own, from the list
     };
+    const onPop = () => {
+      const i = (window.history.state as { ringil?: number } | null)?.ringil;
+      if (typeof i === "number")
+        setPlace((p) => ({ i, max: Math.max(p.max, i) }));
+      route();
+    };
+    // a notification's page: a new step, which drops the forward ones
+    const stopNotes = followNotes((path) => {
+      const i =
+        (window.history.state as { ringil?: number } | null)?.ringil ?? 0;
+      window.history.pushState({ ringil: i + 1 }, "", path);
+      setPlace({ i: i + 1, max: i + 1 });
+      route();
+    });
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      stopNotes();
+    };
   }, []);
   // Keep the open chat's project in sync with the server's line
   // (opened from the address, moved to a project, or removed from one):
@@ -633,6 +650,7 @@ export function App() {
   useEffect(() => {
     document.documentElement.lang = language;
     localStorage.setItem("ringil.language", language);
+    sayLanguage(language); // the window's notifications say it too
   }, [language]);
   useEffect(() => {
     localStorage.setItem("ringil.theme", theme);

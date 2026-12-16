@@ -661,6 +661,7 @@ func (c *cli) applyConfig(s *settings, next *config) error {
 	if why != "" {
 		c.note(s.path + ": " + why + ": changed, in force from the next start of serve")
 	}
+	c.restartNote(why)
 	c.traceConfig(configApplied, last, next, why, nil)
 	c.note(cmp.Or(s.path, "the configuration") + " applied (config " + next.shortDigest() + ")")
 	if s.audit != nil {

@@ -389,9 +389,12 @@ func (c *cli) triggerRun(octx *orpheus.Context, srv *serve.Server) trigger.Run {
 		case ctx.Err() == context.Canceled:
 			// serve is stopping: nothing went wrong to tell
 		case ctx.Err() == context.DeadlineExceeded:
-			c.deliver(t, out, errors.New(ErrUsage, "stopped: it took longer than its timeout"))
+			late := errors.New(ErrUsage, "stopped: it took longer than its timeout")
+			c.deliver(t, out, late)
+			c.automationNote(t.Name, late)
 		default:
 			c.deliver(t, out, err)
+			c.automationNote(t.Name, err)
 		}
 		return out, err
 	}
@@ -466,15 +469,25 @@ func (c *cli) startTrigger(octx *orpheus.Context, srv *serve.Server) trigger.Run
 			stop(srv, snap.ID) // its time is up, or serve is stopping
 			return trigger.Outcome{Run: snap.ID}, err
 		}
-		out := trigger.Outcome{Run: snap.ID, Text: end.Text}
-		switch {
-		case end.State == serve.Completed:
-			return out, nil
-		case end.Error != nil:
-			return out, errors.New(ErrUsage, string(end.State)+": "+end.Error.Message)
-		}
-		return out, errors.New(ErrUsage, "the run ended "+string(end.State))
+		return trigger.Outcome{Run: snap.ID, Text: end.Text}, runEnded(end)
 	}
+}
+
+// runEnded is how a trigger's run ended, as its error: nil when it
+// completed; one cancelled (by the person, from the app) is
+// context.Canceled, which is no failure to tell.
+func runEnded(end serve.Snapshot) error {
+	why := "the run ended " + string(end.State)
+	if end.Error != nil {
+		why = string(end.State) + ": " + end.Error.Message
+	}
+	switch end.State {
+	case serve.Completed:
+		return nil
+	case serve.Cancelled:
+		return errors.Wrap(context.Canceled, ErrUsage, why)
+	}
+	return errors.New(ErrUsage, why)
 }
 
 // triggerWorkflow runs the saved workflow of a trigger, each step a run

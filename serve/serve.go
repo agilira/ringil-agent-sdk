@@ -149,6 +149,11 @@ type Config struct {
 	// with its code (spent): where the link was handed over, it can go. It
 	// runs on its own, never holding up the sign-in.
 	SignedIn func(code string)
+	// Notice, when set, is told what the person may want to know of a run
+	// as it happens: a call of it waits for their decision, is decided, the
+	// run ended. It is told in order, on a goroutine of its own, never
+	// holding up a run (the desktop app's notifications).
+	Notice func(RunNotice)
 	// Voice gives the app speech to text and text to speech; zero, the
 	// voice routes say it is off.
 	Voice Voice
@@ -233,6 +238,7 @@ type Server struct {
 	shapes    shapeCache    // the media artifacts' (listedArtifact)
 	looks     lookCache     // the documents' (allArtifacts: its page only)
 	links     linkCache     // the pages' links, for a work's main page
+	notices   *noticeQueue  // to Config.Notice, in order; nil without one
 }
 
 // fail is an error whose message the API's caller sees.
@@ -261,6 +267,10 @@ func New(cfg Config) (*Server, error) {
 	ctx, stop := context.WithCancel(context.Background())
 	s := &Server{cfg: cfg, profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
 	s.app = newAppAuth(cfg.Sessions, func() time.Time { return s.now() })
+	if cfg.Notice != nil {
+		s.notices = &noticeQueue{wake: make(chan struct{}, 1)}
+		go s.notices.run(ctx, cfg.Notice)
+	}
 	s.uploads = make(chan struct{}, s.maxRuns())
 	return s, nil
 }

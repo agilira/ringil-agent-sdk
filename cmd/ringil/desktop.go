@@ -54,10 +54,13 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	c.embeddedApp = app
 	var win atomic.Pointer[application.WebviewWindow]
 	again := &signInAgain{key: rand.Text()}
+	notes := newWindowNotes(&win)
+	c.desktopNotes = notes
 	wa := application.New(application.Options{ // a second launch exits in here, before any serve starts
 		Name: "Ringil",
 		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {
 			again.asked(m)
+			notes.asked(m)
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "tech.ringil.app", OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			if w := win.Load(); w != nil {
@@ -81,7 +84,9 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 			awaitOwnTitleBar(w)
 		}
 		w.Show()
+		notes.start()
 	})
+	defer notes.stop()
 	win.Store(w)
 	return runWindow(wa, sv.served, sv.stop)
 }

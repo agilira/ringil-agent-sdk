@@ -253,4 +253,35 @@ if (post && /Linux/.test(navigator.platform)) {
   // runtime says it is there: the runtime's own message, which this page,
   // with Wails's core only, never sends otherwise
   send("wails:runtime:ready");
+} else if (post) {
+  // elsewhere no drop of the window's waits: the page is ready as it
+  // loads, and what Wails runs in it (a notification's page, desktop
+  // notes) runs at once
+  send("wails:runtime:ready");
+}
+
+// sayLanguage tells the window the app's language: its notifications
+// say it.
+export function sayLanguage(language: string) {
+  send("ringil:lang:" + language);
+}
+
+// followNotes: a notification clicked brings the window in front and
+// asks for the app's page it is about ("ringil:open", a path): go opens
+// it, a step of history as a link of the app would be. Only a path of
+// the app's own, and not the one open.
+export function followNotes(go: (path: string) => void) {
+  const open = (e: Event) => {
+    const path = (e as CustomEvent).detail;
+    if (
+      typeof path !== "string" ||
+      !path.startsWith("/") ||
+      path.startsWith("//") ||
+      path === window.location.pathname
+    )
+      return;
+    go(path);
+  };
+  window.addEventListener("ringil:open", open);
+  return () => window.removeEventListener("ringil:open", open);
 }
