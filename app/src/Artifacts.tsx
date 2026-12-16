@@ -620,9 +620,17 @@ export function ArtifactPanel({
   onNext,
   works = [],
   onWork,
+  canvas = false,
+  onCanvas,
 }: {
   a: Artifact;
   open: boolean;
+  // canvas: shown as a Canvas (16/12, Antonio): its own place, no arrows
+  // to another work, and Esc is the page's (an editor's, soon), never a
+  // way out of it
+  canvas?: boolean;
+  // onCanvas: its Edit, which opens it as a Canvas (a document)
+  onCanvas?: () => void;
   onLink?: (href: string) => void;
   // works, onWork: the chat's works, each at its main file, chosen in a
   // menu by its title when more than one (14/12, Antonio); the arrows go
@@ -646,14 +654,14 @@ export function ArtifactPanel({
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     panel.current?.querySelector<HTMLElement>(".bar-close")?.focus();
-  }, [a.id]);
+  }, [a.id, canvas]); // into a Canvas too: its Edit is gone (audit 16/12)
   return (
     <aside
       ref={panel}
-      className="artifacts"
+      className={"artifacts" + (canvas ? " canvas" : "")}
       aria-label={a.title}
       onKeyDown={(e) => {
-        if (e.key === "Escape") onClose();
+        if (e.key === "Escape" && !canvas) onClose();
       }}
     >
       <ArtifactView
@@ -665,7 +673,7 @@ export function ArtifactPanel({
         onReference={onReference}
         onLink={onLink}
         switcher={
-          works.length > 1 && onWork ? (
+          works.length > 1 && onWork && !canvas ? (
             <CardMenu
               label={t("chatWorks")}
               className="work-switch"
@@ -680,31 +688,44 @@ export function ArtifactPanel({
           ) : undefined
         }
         lead={
-          <span className="bar-steps">
-            <button
-              type="button"
-              className="frame-button"
-              aria-label={t("previousMedia")}
-              disabled={!onPrev}
-              onClick={onPrev}
-            >
-              <ChevronLeftIcon size={16} />
-            </button>
-            <button
-              type="button"
-              className="frame-button frame-forward"
-              aria-label={t("nextMedia")}
-              disabled={!onNext}
-              onClick={onNext}
-            >
-              <ChevronRightIcon size={16} />
-            </button>
-          </span>
+          canvas ? undefined : (
+            <span className="bar-steps">
+              <button
+                type="button"
+                className="frame-button"
+                aria-label={t("previousMedia")}
+                disabled={!onPrev}
+                onClick={onPrev}
+              >
+                <ChevronLeftIcon size={16} />
+              </button>
+              <button
+                type="button"
+                className="frame-button frame-forward"
+                aria-label={t("nextMedia")}
+                disabled={!onNext}
+                onClick={onNext}
+              >
+                <ChevronRightIcon size={16} />
+              </button>
+            </span>
+          )
         }
         extra={
-          <BarButton label={t("close")} onClick={onClose} className="bar-close">
-            <XIcon size={16} />
-          </BarButton>
+          <>
+            {onCanvas && !canvas && (
+              <BarButton label={t("edit")} onClick={onCanvas}>
+                <PenLineIcon size={16} />
+              </BarButton>
+            )}
+            <BarButton
+              label={t("close")}
+              onClick={onClose}
+              className="bar-close"
+            >
+              <XIcon size={16} />
+            </BarButton>
+          </>
         }
       />
     </aside>

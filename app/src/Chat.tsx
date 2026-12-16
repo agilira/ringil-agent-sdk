@@ -1,6 +1,7 @@
 import { CreateIcon, createOf, creates } from "./create";
 import { Divider } from "./Divider";
 import { kept as keptWidth } from "./divider";
+import { canvasShare, chatMin } from "./canvas";
 import { renamedWith } from "./artifactActions";
 import { addedBy } from "./added";
 import { listWrite, openTodos, TodoPanel } from "./Todos";
@@ -236,9 +237,8 @@ const lastSaid: {
 // the Canvas's 61.8%, past it everything breaks), and the chat never
 // under what its column needs.
 const panelShare = 0.5;
-const panelMost = 0.618;
+const panelMost = canvasShare;
 const panelMin = 320;
-const chatMin = 360;
 
 export function Chat({
   conversation,
@@ -262,6 +262,8 @@ export function Chat({
   media,
   side,
   onSide,
+  canvas = "",
+  onCanvas,
   onWorks,
   title,
   initialFiles,
@@ -308,6 +310,11 @@ export function Chat({
   // side: the panel at the right open, its button at the top bar's
   side: boolean;
   onSide: (open: boolean) => void;
+  // canvas: the artifact the panel shows as its Canvas ("" none), entered
+  // with its Edit and left with the panel (16/12, Antonio): App's, which
+  // makes room for it
+  canvas?: string;
+  onCanvas?: (id: string) => void;
   // onWorks says how many works the chat shows (the panel's badge), of
   // which chat: a count is never shown on another's
   onWorks: (conversation: string, n: number) => void;
@@ -338,12 +345,27 @@ export function Chat({
   const [panelF, setPanelF] = useState(() =>
     keptWidth(localStorage.getItem("ringil.panelW"), panelShare, 0, panelMost),
   );
+  // a Canvas has its own (16/12, Antonio: it is no panel of the chat's),
+  // the golden share at first
+  const [canvasF, setCanvasF] = useState(() =>
+    keptWidth(
+      localStorage.getItem("ringil.canvasW"),
+      canvasShare,
+      0,
+      canvasShare,
+    ),
+  );
+  const shareF = canvas ? canvasF : panelF;
   const sizePanel = (w: number, box: number, done: boolean) => {
-    const f = box > 0 ? w / box : panelF;
+    const f = box > 0 ? w / box : shareF;
     layout.current?.style.setProperty("--panel-w", f * 100 + "%");
     if (!done) return;
-    setPanelF(f);
-    localStorage.setItem("ringil.panelW", f.toFixed(4));
+    if (canvas) setCanvasF(f);
+    else setPanelF(f);
+    localStorage.setItem(
+      canvas ? "ringil.canvasW" : "ringil.panelW",
+      f.toFixed(4),
+    );
   };
   const [messages, setMessages] = useState<Message[]>([]);
   const [from, setFrom] = useState(0);
@@ -514,17 +536,39 @@ export function Chat({
   artsNow.current = arts;
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  // canvasNow: the Canvas as it is, for what a run opens: never in its
+  // place (a Canvas is left on purpose, 16/12)
+  const canvasNow = useRef(canvas);
+  canvasNow.current = canvas;
+  // listOf: which chat's list has come (audit 16/12: switching back to a
+  // chat with a Canvas must not clear it against the previous chat's list
+  // before this chat's list is read)
+  const listOf = useRef("");
+  useEffect(() => {
+    if (
+      canvas &&
+      listOf.current === conversation &&
+      !arts.artifacts.some((a) => a.id === canvas)
+    )
+      onCanvas?.("");
+    // only the list and the Canvas say it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arts, canvas, conversation]);
   async function loadArtifacts(id: string) {
     const list = await api<Artifacts>(`/v1/conversations/${enc(id)}/artifacts`);
     if (here.current !== id) return false;
     known.current = new Set(list.artifacts.map((a) => a.id));
-    const was = shownNow.current;
+    listOf.current = id;
+    const was = canvasNow.current || shownNow.current;
     if (was && !list.artifacts.some((a) => a.id === was)) {
       const to = movedTo(
         list.artifacts,
         artsNow.current.artifacts.find((a) => a.id === was),
       );
-      if (to) setShown(to);
+      if (to) {
+        setShown(to);
+        if (canvasNow.current === was) onCanvas?.(to);
+      }
     }
     setArts(list);
     return list.artifacts;
@@ -563,7 +607,7 @@ export function Chat({
     if (!wait || theirs) return;
     const list = await loadArtifacts(id).catch(() => false as const);
     const a = list ? list.find((x) => x.id === wait) : undefined;
-    if (!list || !a || signal.aborted) return;
+    if (!list || !a || signal.aborted || canvasNow.current) return;
     setShown(tabsOf(list, a)[0].id);
     onSide(true);
   }
@@ -786,7 +830,13 @@ export function Chat({
           const changed = known.current.has(id);
           loadArtifacts(snapshot.conversation)
             .then((still) => {
-              if (!still || !beside || controller.signal.aborted) return;
+              if (
+                !still ||
+                !beside ||
+                controller.signal.aborted ||
+                canvasNow.current
+              )
+                return;
               if (
                 !ended &&
                 (changed || category === "web" || category === "code")
@@ -850,6 +900,7 @@ export function Chat({
     setRun(null);
     setError("");
     setArts({ open: false, artifacts: [] });
+    listOf.current = "";
     setShown("");
     deferred.current = { id: "", page: false };
     chose.current = false;
@@ -1748,7 +1799,7 @@ export function Chat({
     <div
       className="chat-layout"
       ref={layout}
-      style={{ "--panel-w": panelF * 100 + "%" } as CSSProperties}
+      style={{ "--panel-w": shareF * 100 + "%" } as CSSProperties}
     >
       <section className={"chat" + (home ? " home" : "")}>
         <p className="sr-only" role="status">
@@ -2008,6 +2059,8 @@ export function Chat({
                     ).map((g) => {
                       const show = (a: Artifact) => {
                         if (deferred.current.id) chose.current = true;
+                        // another one: out of the Canvas, into the panel
+                        if (canvas && a.id !== canvas) onCanvas?.("");
                         setShown(a.id);
                         onSide(true);
                       };
@@ -2339,7 +2392,7 @@ export function Chat({
           className="divider-panel"
           within={() => layout.current}
           bounds={(box) => [panelMin, Math.min(box * panelMost, box - chatMin)]}
-          fallback={(box) => box * panelShare}
+          fallback={(box) => box * (canvas ? canvasShare : panelShare)}
           onSize={sizePanel}
         />
       )}
@@ -2351,7 +2404,12 @@ export function Chat({
           const lastMade = arts.artifacts.find(
             (x) => x.id === cards.at(-1)?.id,
           );
+          // a Canvas shows its own, whatever else is opened
+          const own = canvas
+            ? arts.artifacts.find((x) => x.id === canvas)
+            : undefined;
           const a =
+            own ??
             arts.artifacts.find((x) => x.id === shown) ??
             (lastMade && tabsOf(arts.artifacts, lastMade)[0]);
           const close = () => {
@@ -2362,6 +2420,27 @@ export function Chat({
           const near = besides(arts.artifacts, a);
           // the chat's works, each at its main file: the panel's menu
           const works = worksOf(cards).map((w) => tabsOf(arts.artifacts, w)[0]);
+          // a Canvas is its own place (16/12, Antonio): no way from it to
+          // another work, no arrows, no menu; left with its panel
+          if (own)
+            return (
+              <ArtifactPanel
+                a={own}
+                open={arts.open}
+                canvas
+                onChanged={changed}
+                onReference={reference}
+                onClose={close}
+                onForget={() => {
+                  setShown("");
+                  close();
+                  if (conversation)
+                    loadArtifacts(conversation).catch((e) =>
+                      setError(message(e)),
+                    );
+                }}
+              />
+            );
           return (
             <ArtifactPanel
               a={a}
@@ -2370,6 +2449,15 @@ export function Chat({
               onWork={(w) => setShown(w.id)}
               onPrev={near.prev && (() => setShown(near.prev!.id))}
               onNext={near.next && (() => setShown(near.next!.id))}
+              // a document: its Edit opens it as a Canvas
+              onCanvas={
+                a.kind === "markdown" && onCanvas
+                  ? () => {
+                      setShown(a.id);
+                      onCanvas(a.id);
+                    }
+                  : undefined
+              }
               onChanged={changed}
               onReference={reference}
               onLink={(href) => {

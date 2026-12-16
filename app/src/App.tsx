@@ -88,6 +88,7 @@ import { Workflows } from "./Workflows";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
 import { Divider } from "./Divider";
 import { kept } from "./divider";
+import { sidebarBeside, sidebarWith } from "./canvas";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height, --bar-h and its line;
@@ -101,6 +102,10 @@ const FONTS = ["", "system", "atkinson", "opendyslexic"];
 // needs): what its divider left is kept as the difference from it.
 const sidebarLess = 24;
 const sidebarMore = 20;
+// its own width (style.css): on the Mac, and in a window up to 900 px
+const sidebarBase = 280;
+const sidebarMac = 304;
+const sidebarNarrow = 256;
 
 // how long the pointer rests on the closed sidebar's toggle before the
 // sidebar shows: passing by, to the arrows or the pill, opens nothing
@@ -173,70 +178,6 @@ export function App() {
     mq.addEventListener("change", on);
     return () => mq.removeEventListener("change", on);
   }, []);
-  const folded = narrow ? !phoneOpen : collapsed;
-  // The sidebar closed shows over the page while the pointer rests on its
-  // toggle, moving nothing (16/12, Antonio: a Canvas wants the room, the
-  // places now and then); it goes when the pointer leaves it and the bar
-  // over it, or with Esc. A click opens it as ever.
-  const [peek, setPeek] = useState(false);
-  const peekWait = useRef(0);
-  const peekGo = useRef(0);
-  const peekable = collapsed && !narrow;
-  const hoverToggle = (on: boolean) => {
-    window.clearTimeout(peekWait.current);
-    if (on) window.clearTimeout(peekGo.current);
-    if (on && peekable)
-      peekWait.current = window.setTimeout(() => setPeek(true), peekDelay);
-  };
-  const typingInPeek = (el: Element | null) =>
-    !!el?.closest(".sidebar-peek") &&
-    ((el as HTMLElement).isContentEditable ||
-      /^(INPUT|TEXTAREA)$/.test(el.tagName));
-  const leavePeek = (e: React.MouseEvent) => {
-    const to = e.relatedTarget;
-    const keep =
-      to instanceof Node &&
-      [".sidebar-peek", ".frame-controls"].some((s) =>
-        shell.current?.querySelector(s)?.contains(to),
-      );
-    if (!keep && !typingInPeek(document.activeElement)) {
-      window.clearTimeout(peekWait.current);
-      // a moment before it goes: a pointer that slips out and back in
-      // keeps it (16/12, Antonio)
-      window.clearTimeout(peekGo.current);
-      peekGo.current = window.setTimeout(() => setPeek(false), peekLinger);
-    }
-  };
-  // back in it, or on the bar over it: it stays
-  const stayPeek = () => window.clearTimeout(peekGo.current);
-  useEffect(() => {
-    if (!peekable) {
-      window.clearTimeout(peekWait.current);
-      window.clearTimeout(peekGo.current);
-      setPeek(false);
-    }
-  }, [peekable]);
-  useEffect(
-    () => () => {
-      window.clearTimeout(peekWait.current);
-      window.clearTimeout(peekGo.current);
-    },
-    [],
-  );
-  useEffect(() => {
-    if (!peek) return;
-    const onKey = (e: KeyboardEvent) => {
-      // not an Esc that a field in it takes back (a rename being typed
-      // in the sidebar); the message box's Esc closes it as any other
-      const t = e.target instanceof Element ? e.target : null;
-      if (e.key === "Escape" && !typingInPeek(t)) {
-        window.clearTimeout(peekGo.current);
-        setPeek(false);
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [peek]);
   // The sidebar's width: its own (wider on the Mac, for the system's
   // buttons) and what its divider added or took, kept as the folding is.
   const shell = useRef<HTMLDivElement>(null);
@@ -269,6 +210,7 @@ export function App() {
     const d = Math.round(w - sidebarOwn());
     shell.current?.style.setProperty("--sidebar-delta", d + "px");
     if (!done) return;
+    if (inCanvas) setHeld(true);
     setSidebarDelta(d);
     localStorage.setItem("ringil.sidebarDelta", String(d));
   };
@@ -357,7 +299,10 @@ export function App() {
   // opens closed, never a frame with this one's (audit 14/12)
   const [sideOf, setSideOf] = useState<string | undefined>(undefined);
   const side = !!conversation && sideOf === conversation;
-  const setSide = (open: boolean) => setSideOf(open ? conversation : undefined);
+  const setSide = (open: boolean) => {
+    setSideOf(open ? conversation : undefined);
+    if (!open) setCanvasOf({ of: "", id: "" }); // the Canvas goes with it
+  };
   // panel: the page has a panel at the right (a chat, once it is one)
   const panel = screen === "newChat" && !!conversation;
   // works: how many the chat shows, on the panel's button (14/12,
@@ -369,6 +314,119 @@ export function App() {
     (of: string, n: number) => setWorksOf({ of, n }),
     [],
   );
+  // ownFrame: the window has no system title bar (its serve runs in
+  // this process and answers /v1/window); on the Mac the traffic lights
+  // sit inside the top strip, elsewhere the app draws its three buttons.
+  const [ownFrame, setOwnFrame] = useState(false);
+  useEffect(() => {
+    if (desktop) hasWindowButtons().then(setOwnFrame);
+  }, []);
+  // canvas: the artifact a chat's panel shows as its Canvas, entered on
+  // purpose (its Edit, 16/12, Antonio), for that chat only as its panel
+  // is; it ends with the panel
+  const [canvasOf, setCanvasOf] = useState({ of: "", id: "" });
+  const canvas = side && canvasOf.of === conversation ? canvasOf.id : "";
+  const onCanvas = (id: string) => setCanvasOf({ of: conversation, id });
+  // on the chat's page: Settings over it is no Canvas
+  const inCanvas = panel && !!canvas && !narrow;
+  // held: the person used the sidebar (its button, its divider) in this
+  // Canvas: theirs from then on, until the Canvas ends
+  const [held, setHeld] = useState(false);
+  useEffect(() => {
+    if (!inCanvas) setHeld(false);
+  }, [inCanvas]);
+  // the window's width: the room beside a Canvas
+  const [win, setWin] = useState(() => window.innerWidth);
+  useEffect(() => {
+    const on = () => setWin(window.innerWidth);
+    window.addEventListener("resize", on);
+    return () => window.removeEventListener("resize", on);
+  }, []);
+  // the sidebar's widths as the page gives them (style.css): fixed on
+  // the Mac and in a narrow window, else its own and the least its
+  // divider allows
+  const room =
+    ownFrame && macFrame
+      ? { own: sidebarMac, least: sidebarMac }
+      : win <= 900
+        ? { own: sidebarNarrow, least: sidebarNarrow }
+        : { own: sidebarBase + sidebarDelta, least: sidebarBase - sidebarLess };
+  const fold = sidebarWith({
+    canvas: inCanvas,
+    held,
+    collapsed,
+    beside: sidebarBeside(win, room),
+    own: room.own,
+  });
+  const toggleSidebar = () => {
+    if (narrow) return setPhoneOpen((o) => !o);
+    if (inCanvas) setHeld(true);
+    setCollapsed(!folded);
+  };
+  const folded = narrow ? !phoneOpen : fold.folded;
+  // The sidebar closed shows over the page while the pointer rests on its
+  // toggle, moving nothing (16/12, Antonio: a Canvas wants the room, the
+  // places now and then); it goes when the pointer leaves it and the bar
+  // over it, or with Esc. A click opens it as ever.
+  const [peek, setPeek] = useState(false);
+  const peekWait = useRef(0);
+  const peekGo = useRef(0);
+  const peekable = folded && !narrow;
+  const hoverToggle = (on: boolean) => {
+    window.clearTimeout(peekWait.current);
+    if (on) window.clearTimeout(peekGo.current);
+    if (on && peekable)
+      peekWait.current = window.setTimeout(() => setPeek(true), peekDelay);
+  };
+  const typingInPeek = (el: Element | null) =>
+    !!el?.closest(".sidebar-peek") &&
+    ((el as HTMLElement).isContentEditable ||
+      /^(INPUT|TEXTAREA)$/.test(el.tagName));
+  const leavePeek = (e: React.MouseEvent) => {
+    const to = e.relatedTarget;
+    const keep =
+      to instanceof Node &&
+      [".sidebar-peek", ".frame-controls"].some((s) =>
+        shell.current?.querySelector(s)?.contains(to),
+      );
+    if (!keep && !typingInPeek(document.activeElement)) {
+      window.clearTimeout(peekWait.current);
+      // a moment before it goes: a pointer that slips out and back in
+      // keeps it (16/12, Antonio)
+      window.clearTimeout(peekGo.current);
+      peekGo.current = window.setTimeout(() => setPeek(false), peekLinger);
+    }
+  };
+  // back in it, or on the bar over it: it stays
+  const stayPeek = () => window.clearTimeout(peekGo.current);
+  useEffect(() => {
+    if (!peekable) {
+      window.clearTimeout(peekWait.current);
+      window.clearTimeout(peekGo.current);
+      setPeek(false);
+    }
+  }, [peekable]);
+  useEffect(
+    () => () => {
+      window.clearTimeout(peekWait.current);
+      window.clearTimeout(peekGo.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!peek) return;
+    const onKey = (e: KeyboardEvent) => {
+      // not an Esc that a field in it takes back (a rename being typed
+      // in the sidebar); the message box's Esc closes it as any other
+      const t = e.target instanceof Element ? e.target : null;
+      if (e.key === "Escape" && !typingInPeek(t)) {
+        window.clearTimeout(peekGo.current);
+        setPeek(false);
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [peek]);
   const actions: (MenuAction & {
     shift: boolean;
     letter: string;
@@ -433,13 +491,6 @@ export function App() {
   }));
   const keyed = useRef(actions);
   keyed.current = actions;
-  // ownFrame: the window has no system title bar (its serve runs in
-  // this process and answers /v1/window); on the Mac the traffic lights
-  // sit inside the top strip, elsewhere the app draws its three buttons.
-  const [ownFrame, setOwnFrame] = useState(false);
-  useEffect(() => {
-    if (desktop) hasWindowButtons().then(setOwnFrame);
-  }, []);
   // the frameless window's borders resize it
   useEffect(() => (ownFrame ? resizable() : undefined), [ownFrame]);
   const windowButtons = ownFrame && !macFrame;
@@ -467,9 +518,7 @@ export function App() {
   // the Mac ⌘[ and ⌘] to go: keys.ts)
   const altDo = useRef<(a: AltAction) => void>(() => {});
   altDo.current = (a) => {
-    if (a === "sidebar")
-      if (narrow) setPhoneOpen((o) => !o);
-      else setCollapsed((c) => !c);
+    if (a === "sidebar") toggleSidebar();
     else if (a === "back") {
       if (place.i > 0) window.history.back();
     } else if (a === "forward") {
@@ -937,7 +986,13 @@ export function App() {
       ) : (
         <div
           ref={shell}
-          style={{ "--sidebar-delta": sidebarDelta + "px" } as CSSProperties}
+          style={
+            {
+              // at its least beside a Canvas: for the moment, never kept
+              "--sidebar-delta":
+                (fold.least ? -sidebarLess : sidebarDelta) + "px",
+            } as CSSProperties
+          }
           className={
             "shell " +
             (folded ? "collapsed" : "") +
@@ -968,9 +1023,7 @@ export function App() {
           </a>
           <FrameControls
             collapsed={folded}
-            onToggle={() =>
-              narrow ? setPhoneOpen((o) => !o) : setCollapsed((c) => !c)
-            }
+            onToggle={toggleSidebar}
             onToggleHover={peekable ? hoverToggle : undefined}
             onLeave={peek ? leavePeek : undefined}
             onEnter={peek ? stayPeek : undefined}
@@ -1099,7 +1152,7 @@ export function App() {
               />
             </div>
           )}
-          {!folded && !narrow && !(ownFrame && macFrame) && (
+          {!folded && !fold.least && !narrow && !(ownFrame && macFrame) && (
             // not on the Mac: its sidebar is fixed (16/12, Antonio), wider
             // for the system's buttons
             <Divider
@@ -1374,6 +1427,8 @@ export function App() {
                   media={media}
                   side={side}
                   onSide={setSide}
+                  canvas={canvas}
+                  onCanvas={onCanvas}
                   onWorks={onWorks}
                   onLimits={() => {
                     setBack(screen);
