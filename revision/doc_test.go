@@ -3,6 +3,7 @@ package revision
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -102,7 +103,7 @@ func TestApplyKeepsTheFilesMode(t *testing.T) {
 	if err := Apply(md, Files{"Preventivo.md": "y"}); err != nil {
 		t.Fatal(err)
 	}
-	if info, _ := os.Stat(md); info.Mode().Perm() != 0o644 {
+	if info, _ := os.Stat(md); runtime.GOOS != "windows" && info.Mode().Perm() != 0o644 { // Windows keeps no such mode
 		t.Fatalf("mode %v", info.Mode().Perm())
 	}
 }

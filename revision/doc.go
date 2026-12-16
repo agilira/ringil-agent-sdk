@@ -47,27 +47,31 @@ func isMarkdownExt(ext string) bool {
 	return strings.EqualFold(ext, ".md") || strings.EqualFold(ext, ".markdown")
 }
 
-// siblingDoc finds the markdown document paired with stem (.md,
-// .markdown, or uppercase extensions on case-sensitive filesystems),
-// falling back to stem + ".md" when none exists yet.
+// siblingDoc is the markdown document paired with stem, by its name as
+// it is in the folder (.md first, then .markdown, either in any case):
+// never a name the disk only matches by case, so that one document has
+// one key on every system (CI 16/12: macOS and Windows found NOTES.MD as
+// notes.md). None yet, stem + ".md".
 func siblingDoc(stem string) string {
-	for _, ext := range []string{".md", ".markdown"} {
-		if _, err := os.Lstat(stem + ext); err == nil {
-			return stem + ext
-		}
-	}
 	dir, base := filepath.Dir(stem), filepath.Base(stem)
-	if entries, err := os.ReadDir(dir); err == nil {
-		for _, e := range entries {
-			if e.IsDir() {
-				continue
-			}
-			name := e.Name()
-			ext := filepath.Ext(name)
-			if isMarkdownExt(ext) && strings.TrimSuffix(name, ext) == base {
-				return filepath.Join(dir, name)
-			}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return stem + ".md"
+	}
+	found := ""
+	for _, e := range entries {
+		name := e.Name()
+		ext := filepath.Ext(name)
+		if e.IsDir() || !isMarkdownExt(ext) || strings.TrimSuffix(name, ext) != base {
+			continue
 		}
+		if strings.EqualFold(ext, ".md") {
+			return filepath.Join(dir, name)
+		}
+		found = filepath.Join(dir, name)
+	}
+	if found != "" {
+		return found
 	}
 	return stem + ".md"
 }

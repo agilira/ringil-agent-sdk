@@ -292,7 +292,7 @@ func TestARunKnowsTheDocumentOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir := realTemp(t)
 	doc := keepDoc(t, arts, filepath.Join(dir, "Preventivo.md"), "# Preventivo\n")
 	page := keepDoc(t, arts, filepath.Join(dir, "page.md"), "x")
 	if err := os.Rename(page.Path, filepath.Join(dir, "page.html")); err != nil { // no longer there
