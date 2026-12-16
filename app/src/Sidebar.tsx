@@ -6,7 +6,14 @@ import {
   type ReactNode,
 } from "react";
 import type { Conversation, Project } from "./types";
-import { ConversationMenu, TitleEdit, useMenuPlace } from "./ConversationMenu";
+import {
+  CardMenu,
+  ConversationMenu,
+  TitleEdit,
+  useMenuPlace,
+  type CardMenuItem,
+} from "./ConversationMenu";
+import { CreateIcon, creates } from "./create";
 import { useI18n, type Key } from "./i18n";
 import { settingsTabs, type SettingsTab } from "./Settings";
 import { sidebarScreens, type Page, type Screen } from "./state";
@@ -30,7 +37,7 @@ import {
   FolderIcon,
   FolderBoxIcon,
   GalleryIcon,
-  FileTextIcon,
+  FileIcon,
   FolderOpenIcon,
   BotIcon,
   ImageIcon,
@@ -218,6 +225,7 @@ export function Sidebar({
   onOpenChat,
   onSearch,
   onAdd,
+  onCreate,
   projects,
   workspaces,
   onPlace,
@@ -251,6 +259,10 @@ export function Sidebar({
   // the person is on, or the screen's form)
   // (byKey: from the keyboard, Enter or Space on the +)
   onAdd: (screen: Screen, byKey: boolean) => void;
+  // onCreate starts a work of a kind from the Artifacts' + (16/12,
+  // Antonio): each kind its own editor, made one at a time; until its
+  // editor is, a new session with that Create chosen
+  onCreate: (kind: string) => void;
   // projects and workspaces: when they change, the list is read again
   projects: Project[];
   workspaces: Project[];
@@ -391,7 +403,7 @@ export function Sidebar({
       )}
       {(c.has_work || c.has_media) && (
         <span className="made" aria-hidden="true">
-          {c.has_work ? <FileTextIcon size={14} /> : <ImageIcon size={14} />}
+          {c.has_work ? <FileIcon size={14} /> : <ImageIcon size={14} />}
         </span>
       )}
       <ConversationMenu
@@ -436,11 +448,21 @@ export function Sidebar({
               current={screen === s}
               onClick={() => onGo(s)}
               add={
-                adds[s] && {
-                  label: t(adds[s]),
-                  keys: s === "projects" ? shortcutText("P", true) : undefined,
-                  onClick: (e) => onAdd(s, e.detail === 0),
-                }
+                s === "artifacts"
+                  ? {
+                      label: t("createWithCanvas"),
+                      items: creates.map((c) => ({
+                        icon: <CreateIcon c={c}>{c.icon(16)}</CreateIcon>,
+                        label: t(c.label),
+                        onClick: () => onCreate(c.kind),
+                      })),
+                    }
+                  : adds[s] && {
+                      label: t(adds[s]),
+                      keys:
+                        s === "projects" ? shortcutText("P", true) : undefined,
+                      onClick: (e) => onAdd(s, e.detail === 0),
+                    }
               }
             />
           ))}
@@ -557,12 +579,14 @@ function NavItem({
   current: boolean;
   onClick: (e: React.MouseEvent) => void;
   // add: a + at the row's right to make a new one, shown as the chats'
-  // menu is (on hover, on focus)
-  add?: {
-    label: string;
-    keys?: string; // its shortcut, in its tooltip
-    onClick: (e: React.MouseEvent) => void;
-  };
+  // menu is (on hover, on focus); with items, a menu of what to make
+  add?:
+    | {
+        label: string;
+        keys?: string; // its shortcut, in its tooltip
+        onClick: (e: React.MouseEvent) => void;
+      }
+    | { label: string; items: CardMenuItem[] };
 }) {
   if (add)
     return (
@@ -574,18 +598,29 @@ function NavItem({
           current={current}
           onClick={onClick}
         />
-        <button
-          type="button"
-          className="row-add"
-          aria-label={add.label}
-          data-tip={add.label}
-          data-tip-keys={add.keys}
-          // above: the sidebar is read downward, it covers what was read
-          data-tip-side="above"
-          onClick={add.onClick}
-        >
-          <PlusIcon size={16} />
-        </button>
+        {"items" in add ? (
+          <CardMenu
+            label={add.label}
+            items={add.items}
+            icon={<PlusIcon size={16} />}
+            className="row-add-menu"
+            tipSide="above"
+            beside
+          />
+        ) : (
+          <button
+            type="button"
+            className="row-add"
+            aria-label={add.label}
+            data-tip={add.label}
+            data-tip-keys={add.keys}
+            // above: the sidebar is read downward, it covers what was read
+            data-tip-side="above"
+            onClick={add.onClick}
+          >
+            <PlusIcon size={16} />
+          </button>
+        )}
       </div>
     );
   return (

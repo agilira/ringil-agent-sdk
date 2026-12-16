@@ -507,6 +507,9 @@ function Menu({
   }
   return (
     <LexicalTypeaheadMenuPlugin<Choice>
+      // its anchor in the box too, as the menu: in the page's main, not
+      // loose in the body (axe "region", e2e 16/12)
+      parent={parent ?? undefined}
       options={options}
       triggerFn={trigger}
       onQueryChange={(q) => setQuery(q === null ? null : sign.current + q)}

@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import type { Approval } from "./types";
 import { useI18n } from "./i18n";
 import { ApprovalDetails, approvalQuestion } from "./ApprovalDetails";
-import { FileTextIcon, KeyIcon, WalletIcon } from "./icons";
+import { FileIcon, KeyIcon, WalletIcon } from "./icons";
 import { Markdown } from "./ui";
 
 // budgetTool is the question at the monthly limit (cmd/ringil spend.go).
@@ -141,7 +141,7 @@ function PlanQuestion({
   const [busy, run] = useBusy();
   const plan = String((a.input as { plan?: unknown } | undefined)?.plan ?? "");
   return (
-    <Card icon={<FileTextIcon size={16} />} title={t("planReady")}>
+    <Card icon={<FileIcon size={16} />} title={t("planReady")}>
       <div className="approval-body">
         <div
           className="approval-plan"

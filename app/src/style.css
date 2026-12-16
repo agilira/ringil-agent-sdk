@@ -3721,7 +3721,7 @@ button.sent-card:hover {
 .markdown a.source-chip > svg {
   flex: none;
   color: var(--link-icon);
-  stroke-width: 2.5;
+  stroke-width: 2;
 }
 .markdown a.source-chip > span {
   overflow: hidden;
@@ -4616,8 +4616,17 @@ button.sent-card:hover {
   display: inline-flex;
 }
 .create-icon .ico,
-.attach-menu .attach-item .create-icon .ico {
+.attach-menu .attach-item .create-icon .ico,
+.menu button .create-icon .ico {
   color: inherit;
+}
+/* the kinds' icons a stroke heavier than the app's 1.5: thin, they read
+   faint in colour (16/12, Antonio); not the wand coloured by one */
+.create-icon .ico {
+  stroke-width: 2;
+}
+.create-button .create-icon .ico {
+  stroke-width: 1.5;
 }
 .create-chip.sent {
   align-self: flex-end;
@@ -5099,7 +5108,7 @@ form.stack,
   color: #0d9488;
 }
 .pc-blue {
-  color: #2563eb;
+  color: #3e5f8a; /* a deep denim, not the bright one (16/12, Antonio) */
 }
 .pc-violet {
   color: #7c3aed;
@@ -5123,7 +5132,7 @@ form.stack,
   color: #2dd4bf;
 }
 :root[data-theme="dark"] .pc-blue {
-  color: #60a5fa;
+  color: #8aa6cf;
 }
 :root[data-theme="dark"] .pc-violet {
   color: #a78bfa;
@@ -5783,8 +5792,8 @@ button.search-result:focus-visible {
   color: #115e59;
 }
 .project-kind.pc-blue {
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: #e3e9f2;
+  color: #34507a;
 }
 .project-kind.pc-violet {
   background: #ede9fe;
@@ -5819,8 +5828,8 @@ button.search-result:focus-visible {
   color: #2dd4bf;
 }
 :root[data-theme="dark"] .project-kind.pc-blue {
-  background: #272f39;
-  color: #60a5fa;
+  background: #272d36;
+  color: #8aa6cf;
 }
 :root[data-theme="dark"] .project-kind.pc-violet {
   background: #2f2c39;
@@ -7395,7 +7404,10 @@ button.cap:disabled {
 .nav-row.selected {
   background: var(--nav-selected);
 }
-.nav-row:hover:not(.selected) {
+.nav-row:hover:not(.selected),
+.nav-row:has(.row-add-menu[open]):not(.selected) {
+  /* its menu open, the row stays lit wherever the pointer goes (16/12,
+     Antonio: it flickered going down the list) */
   background: var(--nav-hover);
 }
 /* the row lights, not its item in it */
@@ -7424,6 +7436,18 @@ button.cap:disabled {
 }
 .nav-row:hover .row-add,
 .row-add:focus-visible {
+  opacity: 1;
+}
+/* a + whose menu says what to make (the Artifacts', 16/12): as the +,
+   and shown while its menu is open */
+.row-add-menu {
+  display: flex;
+  margin-right: 4px;
+  opacity: 0;
+}
+.nav-row:hover .row-add-menu,
+.row-add-menu:focus-within,
+.row-add-menu[open] {
   opacity: 1;
 }
 .row-add:hover {

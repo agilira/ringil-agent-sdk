@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import type { Key } from "./i18n";
 import {
   ChartIcon,
-  FileTextIcon,
+  FileIcon,
   FilmIcon,
   GlobeIcon,
   MailIcon,
@@ -33,7 +33,7 @@ const create = (
 // creates are in the server's order (16/12, Antonio): the office's three,
 // then the pictures, then the web, then the figures.
 export const creates: Create[] = [
-  create("document", "createDocument", "blue", FileTextIcon),
+  create("document", "createDocument", "blue", FileIcon),
   create("presentation", "createPresentation", "orange", PresentationIcon),
   create("spreadsheet", "createSpreadsheet", "green", SheetIcon),
   create("illustration", "createIllustration", "pink", PenLineIcon),

@@ -72,6 +72,8 @@ export function CardMenu({
   icon,
   className,
   tip = true,
+  tipSide,
+  beside = false,
 }: {
   label: string;
   items: CardMenuItem[];
@@ -80,6 +82,10 @@ export function CardMenu({
   // tip: its name as a tooltip; none where it shows its name (a title),
   // nor on a media's or an artifact's ⋯, which says itself (15/12, Antonio)
   tip?: boolean;
+  // tipSide: where the tooltip goes, as the tooltips' data-tip-side
+  tipSide?: string;
+  // beside: the menu opens at the button's right (useMenuPlace)
+  beside?: boolean;
 }) {
   const details = useRef<HTMLDetailsElement>(null);
   const subButton = useRef<HTMLButtonElement>(null);
@@ -88,7 +94,7 @@ export function CardMenu({
   const close = () => {
     if (details.current) details.current.open = false;
   };
-  const place = useMenuPlace(details, open, close);
+  const place = useMenuPlace(details, open, close, beside);
   const menuId = useId();
   const subId = menuId + "-sub";
   return (
@@ -118,7 +124,11 @@ export function CardMenu({
         e.currentTarget.querySelector("summary")?.focus();
       }}
     >
-      <summary aria-label={label} data-tip={tip ? label : undefined}>
+      <summary
+        aria-label={label}
+        data-tip={tip ? label : undefined}
+        data-tip-side={tip ? tipSide : undefined}
+      >
         {icon ?? <MoreIcon size={16} />}
       </summary>
       {open && (
@@ -230,6 +240,7 @@ export function useMenuPlace(
   details: React.RefObject<HTMLDetailsElement | null>,
   open: boolean,
   close: () => void,
+  beside = false,
 ) {
   const [place, setPlace] = useState<CSSProperties>();
   const closeRef = useRef(close);
@@ -243,13 +254,23 @@ export function useMenuPlace(
     const h = menu.offsetHeight;
     const below = s.bottom + gap + h <= window.innerHeight - edge;
     const above = s.top - gap - h >= edge;
-    const top = below || !above ? s.bottom + gap : s.top - gap - h;
-    const left = s.right - w >= edge ? s.right - w : s.left;
+    // beside: at the button's right, its top with the button's (a
+    // sidebar row's +, out over the page: 16/12, Antonio)
+    const top = beside
+      ? s.top
+      : below || !above
+        ? s.bottom + gap
+        : s.top - gap - h;
+    const left = beside
+      ? s.right + gap
+      : s.right - w >= edge
+        ? s.right - w
+        : s.left;
     setPlace({
       top: Math.max(edge, Math.min(top, window.innerHeight - edge - h)),
       left: Math.max(edge, Math.min(left, window.innerWidth - edge - w)),
     });
-  }, [open, details]);
+  }, [open, details, beside]);
   useEffect(() => {
     if (!open) return;
     const away = (e: Event) => {

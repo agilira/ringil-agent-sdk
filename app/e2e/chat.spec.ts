@@ -120,10 +120,9 @@ test("accessible screens, a project and automation", async ({ page }) => {
       "LLM providers",
       "Search providers",
       "Budget",
-      "Global system prompt",
+      "Your Ringil",
       "Chat apps",
       "Composio",
-      "Export and import",
       "General",
     ]) {
       await page.getByRole("button", { name: tab, exact: true }).click();

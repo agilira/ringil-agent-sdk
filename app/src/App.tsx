@@ -377,6 +377,11 @@ export function App() {
     run: Run;
   }>();
   const [chatProject, setChatProject] = useState("");
+  // chatRoom: the new chat was opened in a place (its + in the sidebar, a
+  // /new in a project): it shows as a chat, titled «New session» until its
+  // first message, not as the home whose picker alone would say the place
+  // (16/12, Antonio: nobody saw it change)
+  const [chatRoom, setChatRoom] = useState(false);
   // conversations: the pinned, then the latest others (never the whole
   // list: thousands would slow every load), the open chat's line among them
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -587,6 +592,8 @@ export function App() {
         return next;
       });
       setChatProject(""); // the conversation's own, from the list
+      setChatRoom(false); // a page come back to is the home or a chat (audit 16/12)
+      startedIn.current = "";
     };
     const onPop = () => {
       const i = (window.history.state as { ringil?: number } | null)?.ringil;
@@ -620,6 +627,19 @@ export function App() {
     if (current && (current.project ?? "") !== chatProject)
       setChatProject(current.project ?? "");
   }
+  // a chat opened in a place, new or not, from anywhere (the sidebar, the
+  // search, an artifact): the place goes up in the sidebar, opening it
+  // being working there (16/12, Antonio); once per chat opened
+  const openedIn = conversation ? (current?.project ?? "") : "";
+  // startedIn: the place a new session was opened in (openChat), said
+  // already: its chat, once made, does not say it again (audit 16/12)
+  const startedIn = useRef("");
+  useEffect(() => {
+    if (!openedIn) return; // a new session not made yet keeps its place said
+    const said = startedIn.current === openedIn;
+    startedIn.current = "";
+    if (!said) opened(openedIn);
+  }, [conversation, openedIn]);
   // The open chat when it is older than the sidebar's: read on its own,
   // again after each refresh (a rename, a move). Not there yet (a new
   // chat before its first answer): none.
@@ -667,7 +687,11 @@ export function App() {
   // seed: the files a new chat starts with (a gallery's media used as a
   // reference), and the message it sends with them at once (an
   // artifact's notes, 13/12), taken by that chat alone
-  const [seed, setSeed] = useState<{ files: File[]; text?: string }>();
+  const [seed, setSeed] = useState<{
+    files?: File[];
+    text?: string;
+    work?: string;
+  }>();
   // opened: a new session starts in a place, which goes up in the
   // sidebar (16/12, Antonio: chosen, it goes up)
   function opened(project: string) {
@@ -675,13 +699,23 @@ export function App() {
       .then(refresh)
       .catch(() => {}); // the order only
   }
-  function openChat(id = "", project = "", files?: File[], text?: string) {
+  function openChat(
+    id = "",
+    project = "",
+    files?: File[],
+    text?: string,
+    work?: string,
+  ) {
     if (!id && project) opened(project);
+    // a new session's place, said: its first message is not a second
+    // opening; any other chat opened, none
+    startedIn.current = !id ? project : "";
     setInitialMessage(undefined); // a chat opened follows its runs as they are
-    setSeed(files ? { files, text } : undefined);
+    setSeed(files || work ? { files, text, work } : undefined);
     setChatKey((k) => k + 1);
     setConversation(id);
     setChatProject(project);
+    setChatRoom(!id && !!project);
     go("newChat");
   }
   // Each screen's page: one in screens without its page does not compile.
@@ -891,6 +925,7 @@ export function App() {
                   ? setNewProject(byKey ? "key" : "click")
                   : go(s, [newItem])
               }
+              onCreate={(kind) => openChat("", "", undefined, undefined, kind)}
               projects={projects}
               workspaces={workspaces}
               onPlace={(id, made) => {
@@ -913,14 +948,21 @@ export function App() {
             <header
               className={
                 "topbar " +
-                (open || (screen === "artifacts" && sub.length === 1)
+                (open ||
+                (screen === "newChat" && chatRoom) ||
+                (screen === "artifacts" && sub.length === 1)
                   ? "bordered"
                   : "")
               }
             >
               {screen === "newChat" ? (
-                open &&
-                (renaming ? (
+                !open ? (
+                  chatRoom && (
+                    <div className="topbar-chat-title">
+                      <span className="topbar-title">{t("newChat")}</span>
+                    </div>
+                  )
+                ) : renaming ? (
                   <TitleEdit
                     // another chat is another title (back while editing)
                     key={open.id}
@@ -961,7 +1003,7 @@ export function App() {
                       onError={setError}
                     />
                   </div>
-                ))
+                )
               ) : screen === "artifacts" && sub.length === 1 ? (
                 // an artifact open: its bar here, in the breadcrumb's
                 // place, a line won for it (13/12, Antonio)
@@ -1106,6 +1148,8 @@ export function App() {
                   conversation={conversation}
                   initialFiles={seed?.files}
                   initialText={seed?.text}
+                  initialWork={seed?.work}
+                  room={chatRoom}
                   onSeeded={() => setSeed(undefined)}
                   onNew={() => openChat("", chatProject)}
                   project={chatProject}

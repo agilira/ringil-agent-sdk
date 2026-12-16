@@ -1,4 +1,5 @@
-// One icon set for the whole app: 24-unit box, 1.5 stroke, currentColor.
+// One icon set for the whole app: 24-unit box, 1.5 stroke (a file's 2),
+// currentColor.
 // Paths follow Lucide (ISC licence), drawn inline so nothing is fetched.
 import { useId, type ReactNode } from "react";
 import { logos } from "./logos";
@@ -6,7 +7,15 @@ import { modelLogos } from "./modelLogos";
 import { modelFamily } from "./modelFamily";
 import { projectIcons } from "./projectIcons";
 
-function Svg({ size = 18, children }: { size?: number; children: ReactNode }) {
+function Svg({
+  size = 18,
+  stroke = 1.5,
+  children,
+}: {
+  size?: number;
+  stroke?: number;
+  children: ReactNode;
+}) {
   return (
     <svg
       className="ico"
@@ -15,7 +24,7 @@ function Svg({ size = 18, children }: { size?: number; children: ReactNode }) {
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
-      strokeWidth={1.5}
+      strokeWidth={stroke}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -492,17 +501,27 @@ export const ShrinkIcon = (p: P) => (
     <path d="M16 21v-3a2 2 0 0 1 2-2h3" />
   </Svg>
 );
-export const FileTextIcon = (p: P) => (
-  <Svg {...p}>
-    <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
+// FileCogIcon: a file of a kind not known (an artifact's "other",
+// 16/12, Antonio), drawn as FileIcon
+export const FileCogIcon = (p: P) => (
+  <Svg {...p} stroke={2}>
     <path d="M14 2v4a2 2 0 0 0 2 2h4" />
-    <path d="M10 9H8" />
-    <path d="M16 13H8" />
-    <path d="M16 17H8" />
+    <path d="m2.305 15.53.923-.382" />
+    <path d="m3.228 12.852-.924-.383" />
+    <path d="M4.677 21.5a2 2 0 0 0 1.313.5H18a2 2 0 0 0 2-2V7l-5-5H6a2 2 0 0 0-2 2v2.5" />
+    <path d="m4.852 11.228-.383-.923" />
+    <path d="m4.852 16.772-.383.924" />
+    <path d="m7.148 11.228.383-.923" />
+    <path d="m7.53 17.696-.382-.924" />
+    <path d="m8.772 12.852.923-.383" />
+    <path d="m8.772 15.148.923.383" />
+    <circle cx="6" cy="14" r="3" />
   </Svg>
 );
+// FileIcon: a file, everywhere one is (16/12, Antonio: Lucide's file,
+// its stroke 2)
 export const FileIcon = (p: P) => (
-  <Svg {...p}>
+  <Svg {...p} stroke={2}>
     <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
     <path d="M14 2v4a2 2 0 0 0 2 2h4" />
   </Svg>
@@ -904,7 +923,7 @@ const TextCap = (p: P) => (
 );
 const ImagesCap = EyeIcon;
 const VideoCap = VideoIcon;
-const PdfCap = FileTextIcon;
+const PdfCap = FileIcon;
 const WebCap = GlobeIcon;
 const ImageGenCap = (p: P) => (
   <Svg {...p}>

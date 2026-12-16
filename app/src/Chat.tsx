@@ -254,6 +254,8 @@ export function Chat({
   title,
   initialFiles,
   initialText,
+  initialWork,
+  room = false,
   onSeeded,
   onNew,
 }: {
@@ -264,6 +266,12 @@ export function Chat({
   // initialText: the message sent with them at once (an artifact's
   // notes, 13/12)
   initialText?: string;
+  // initialWork: the Create a new chat starts with (the sidebar
+  // Artifacts' +, 16/12)
+  initialWork?: string;
+  // room: a new chat opened in a place (App's chatRoom): its page as a
+  // chat's, the box at the bottom, never the home
+  room?: boolean;
   onSeeded?: () => void;
   // onNew opens a new chat, in this chat's place (the / menu's /new)
   onNew?: () => void;
@@ -379,6 +387,10 @@ export function Chat({
     onSeeded?.();
   }, []);
   useEffect(() => {
+    // a Create alone is taken as it starts (the files' take it with them)
+    if (initialWork && !initialFiles?.length) onSeeded?.();
+  }, []);
+  useEffect(() => {
     if (!sendSeeded.current || !files.length || !draft.trim()) return;
     sendSeeded.current = false;
     void send();
@@ -391,7 +403,7 @@ export function Chat({
   const stream = useRef<AbortController | null>(null);
   // work: what the message being written asks to make (the +'s Create),
   // for that message only: a chip in the field, kept with the message
-  const [work, setWork] = useState("");
+  const [work, setWork] = useState(initialWork ?? "");
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLFormElement>(null);
@@ -1558,6 +1570,7 @@ export function Chat({
   // home: nothing said yet, so the greeting and the box stand together in
   // the middle, as people know it from the other assistants.
   const home =
+    !room &&
     !opening &&
     messages.length === 0 &&
     !active &&
@@ -1641,10 +1654,11 @@ export function Chat({
     />
   );
   // the Create beside the + (16/12): what the message asks to make, its
-  // chip in the field, the wand in its colour while one is chosen
+  // chip in the field, the wand in its colour while one is chosen; its
+  // name the sidebar Artifacts' +'s, which does the same (a Canvas)
   const createButton = (
     <PlusMenu
-      label="create"
+      label="createWithCanvas"
       icon={
         createOf(work) ? (
           <CreateIcon c={createOf(work)!}>
@@ -1729,7 +1743,7 @@ export function Chat({
         >
           {/* a chat going on is the page's title, for screen readers (the
               welcome has its own) */}
-          {(messages.length > 0 || active || sending) && (
+          {(room || messages.length > 0 || active || sending) && (
             <h1 className="sr-only">{title || t("newChat")}</h1>
           )}
           {from > 0 && (
@@ -2218,7 +2232,9 @@ export function Chat({
                   label={t("input")}
                   // the home's teaches what the box does (16/12, Antonio); its
                   // name stays "write to your agent"
-                  placeholder={t(home ? "inputHint" : "reply")}
+                  placeholder={t(
+                    home || messages.length === 0 ? "inputHint" : "reply",
+                  )}
                   onChange={(text, named) => {
                     setDraft(text);
                     setMentions(named);

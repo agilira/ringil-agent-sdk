@@ -2,12 +2,12 @@ import type { ReactNode } from "react";
 import type { Artifact } from "./types";
 import type { Key } from "./i18n";
 import {
-  FileTextIcon,
   GlobeIcon,
   CodeIcon,
   SheetIcon,
   ImageIcon,
   FileIcon,
+  FileCogIcon,
   VideoIcon,
   MusicIcon,
   ArchiveIcon,
@@ -171,7 +171,7 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
 }
 
 const icons: Record<Category, ReactNode> = {
-  document: <FileTextIcon size={16} />,
+  document: <FileIcon size={16} />,
   web: <GlobeIcon size={16} />,
   code: <CodeIcon size={16} />,
   data: <SheetIcon size={16} />,
@@ -181,7 +181,7 @@ const icons: Record<Category, ReactNode> = {
   archive: <ArchiveIcon size={16} />,
   folder: <FolderIcon size={16} />,
   link: <LinkIcon size={16} />,
-  other: <FileIcon size={16} />,
+  other: <FileCogIcon size={16} />,
 };
 
 // CategoryIcon is a category's icon alone (a chip's).

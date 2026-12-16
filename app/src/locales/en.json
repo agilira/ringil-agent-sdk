@@ -272,6 +272,7 @@
   "nameRule": "Letters, digits, - and _ only, without spaces.",
   "lowerNameRule": "Lower-case letters, digits, - and _ only, without spaces.",
   "newAutomation": "New automation",
+  "createWithCanvas": "Create with Canvas",
   "newWorkflow": "New workflow",
   "run": "Run",
   "sending": "Sending…",
