@@ -235,10 +235,10 @@ const lastSaid: {
 
 // The panel beside the chat: half the room at first (reference 08), never
 // under what its bar needs, never over the golden share (16/12, Antonio:
-// the Canvas's 61.8%, past it everything breaks), and the chat never
-// under what its column needs.
+// past it everything breaks; a Canvas, no panel of the chat's, has its
+// own, canvasShare), and the chat never under what its column needs.
 const panelShare = 0.5;
-const panelMost = canvasShare;
+const panelMost = 0.618;
 const panelMin = 320;
 
 export function Chat({
@@ -347,10 +347,11 @@ export function Chat({
     keptWidth(localStorage.getItem("ringil.panelW"), panelShare, 0, panelMost),
   );
   // a Canvas has its own (16/12, Antonio: it is no panel of the chat's),
-  // the golden share at first
+  // canvasShare at first (kept under its own name since 17/12: the widths
+  // kept before were the golden share's)
   const [canvasF, setCanvasF] = useState(() =>
     keptWidth(
-      localStorage.getItem("ringil.canvasW"),
+      localStorage.getItem("ringil.canvasShare"),
       canvasShare,
       0,
       canvasShare,
@@ -364,7 +365,7 @@ export function Chat({
     if (canvas) setCanvasF(f);
     else setPanelF(f);
     localStorage.setItem(
-      canvas ? "ringil.canvasW" : "ringil.panelW",
+      canvas ? "ringil.canvasShare" : "ringil.panelW",
       f.toFixed(4),
     );
   };
@@ -2392,7 +2393,10 @@ export function Chat({
           column={() => layout.current?.querySelector(".divider-panel + *")}
           className="divider-panel"
           within={() => layout.current}
-          bounds={(box) => [panelMin, Math.min(box * panelMost, box - chatMin)]}
+          bounds={(box) => [
+            panelMin,
+            Math.min(box * (canvas ? canvasShare : panelMost), box - chatMin),
+          ]}
           fallback={(box) => box * (canvas ? canvasShare : panelShare)}
           onSize={sizePanel}
         />

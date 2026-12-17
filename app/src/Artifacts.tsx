@@ -14,6 +14,7 @@ import { dateOf, seen, seenSaid } from "./opened";
 import { Glimpse } from "./Glimpse";
 import {
   XIcon,
+  ExitCanvasIcon,
   EyeIcon,
   CodeIcon,
   FolderOpenIcon,
@@ -27,7 +28,6 @@ import {
   ChevronRightIcon,
   MessagePlusIcon,
   PlusIcon,
-  MaximizeIcon,
   CopyIcon,
   CheckIcon,
   TrashIcon,
@@ -81,7 +81,7 @@ import {
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
-import { DocToolbar, ExportButton } from "./DocToolbar";
+import { DocToolbar } from "./DocToolbar";
 
 // An artifact is a file an agent made for the user, where the user
 // wanted it; the app shows it and, on one's own computer, opens it with
@@ -733,27 +733,32 @@ export function ArtifactPanel({
         }
         extra={
           <>
-            {/* a Canvas's export: a word and a chevron (F7) */}
-            {canvas && <ExportButton />}
-            {/* full screen (17/12, Antonio): the page alone, centred, the
-                chat a dot for quick asks; not wired yet (F3) */}
-            {canvas && (
-              <BarButton label={t("docFullScreen")} onClick={() => {}}>
-                <MaximizeIcon size={16} />
-              </BarButton>
-            )}
             {onCanvas && !canvas && (
               <BarButton label={t("edit")} onClick={onCanvas}>
                 <PenLineIcon size={16} />
               </BarButton>
             )}
-            <BarButton
-              label={t(canvas ? "docExitCanvas" : "close")}
-              onClick={onClose}
-              className="bar-close"
-            >
-              <XIcon size={16} />
-            </BarButton>
+            {canvas ? (
+              // a Canvas left in words, its way out drawn (17/12,
+              // Antonio: an X under the window's read as closing the
+              // window; the words say the screen changes)
+              <button
+                type="button"
+                className="bar-button bar-close canvas-close"
+                onClick={onClose}
+              >
+                <ExitCanvasIcon size={16} />
+                <span>{t("docExitCanvas")}</span>
+              </button>
+            ) : (
+              <BarButton
+                label={t("close")}
+                onClick={onClose}
+                className="bar-close"
+              >
+                <XIcon size={16} />
+              </BarButton>
+            )}
           </>
         }
       />
@@ -800,11 +805,13 @@ export function EmptyPanel({ onClose }: { onClose: () => void }) {
 // readers and our tooltip (17/12, Antonio: never the browser's)
 function BarButton({
   label,
+  keys,
   onClick,
   className = "",
   children,
 }: {
   label: string;
+  keys?: string;
   onClick: () => void;
   className?: string;
   children: ReactNode;
@@ -815,6 +822,7 @@ function BarButton({
       className={"bar-button " + className}
       aria-label={label}
       data-tip={label}
+      data-tip-keys={keys}
       onClick={onClick}
     >
       {children}

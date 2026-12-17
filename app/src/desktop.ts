@@ -7,6 +7,7 @@
 
 import { api } from "./api";
 import { nativeDragEvent, nativeDropEvent } from "./nativeDrop";
+import { writtenLanguage } from "./writtenLanguage";
 
 type Post = (message: string) => void;
 
@@ -303,4 +304,34 @@ export function followNotes(go: (path: string) => void) {
   };
   window.addEventListener("ringil:open", open);
   return () => window.removeEventListener("ringil:open", open);
+}
+
+// the language the person writes in, for the window's spell checker
+// ("ringil:spell:<lang>"), said when it changes; a password never read
+if (post && typeof document !== "undefined") {
+  let said = "";
+  let timer = 0;
+  document.addEventListener(
+    "input",
+    (e) => {
+      const el = e.target;
+      if (!(el instanceof HTMLElement)) return;
+      if (el instanceof HTMLInputElement && el.type === "password") return;
+      const text =
+        el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement
+          ? el.value
+          : el.isContentEditable
+            ? el.innerText // its paragraphs apart
+            : "";
+      clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        const lang = writtenLanguage(text.slice(-600));
+        if (lang && lang !== said) {
+          said = lang;
+          send("ringil:spell:" + lang);
+        }
+      }, 400);
+    },
+    true,
+  );
 }

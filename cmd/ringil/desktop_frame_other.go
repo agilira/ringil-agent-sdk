@@ -21,3 +21,9 @@ const framelessOption = runtime.GOOS == "windows"
 
 // ownTitleBar: nothing to do here, the options did it.
 func ownTitleBar(*application.WebviewWindow) bool { return true }
+
+// spellAsked, spellWindow: the system's spell checker and menu are the
+// window's own here (the Mac's, WebView2's): nothing to do.
+func spellAsked(string) {}
+
+func spellWindow(*application.WebviewWindow) bool { return true }

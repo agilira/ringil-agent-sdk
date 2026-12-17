@@ -83,23 +83,17 @@ describe("a document's panel and its Canvas", () => {
     }
   });
 
-  it("as a Canvas keeps its way out: Exit Canvas, not Close (17/12)", () => {
+  it("as a Canvas is left in words: no X under the window's (17/12)", () => {
     const html = panel({ canvas: true });
-    expect(html).toContain('aria-label="Exit Canvas"');
+    expect(html).toContain("Exit Canvas");
+    expect(html).toContain("canvas-close");
     expect(html).not.toContain('aria-label="Close"');
   });
 
-  it("as a Canvas: Save as, Full screen, then its way out (17/12)", () => {
+  it("as a Canvas leaves print, Save as and full screen to the top bar (17/12)", () => {
     const html = panel({ canvas: true });
-    const at = (x: string) => html.indexOf(x);
-    expect(at('aria-label="Save as"')).toBeGreaterThan(0);
-    expect(at('aria-label="Full screen"')).toBeGreaterThan(
-      at('aria-label="Save as"'),
-    );
-    expect(at('aria-label="Exit Canvas"')).toBeGreaterThan(
-      at('aria-label="Full screen"'),
-    );
-    expect(panel({})).not.toContain("Full screen");
+    for (const x of ["Print", "Save as", "Full screen"])
+      expect(html).not.toContain(`aria-label="${x}"`);
   });
 
   it("as a Canvas does not repeat the file name after the work title", () => {

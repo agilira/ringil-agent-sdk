@@ -14,8 +14,8 @@ import {
 describe("canvas: the sidebar beside it", () => {
   const pc = { own: 280, least: 256 };
 
-  it("is the golden share, and an A4 page whole", () => {
-    expect(canvasShare).toBe(0.618);
+  it("is 70% of the room, and an A4 page whole", () => {
+    expect(canvasShare).toBe(0.7);
     expect(pageRoom).toBe(843);
   });
 
@@ -24,38 +24,39 @@ describe("canvas: the sidebar beside it", () => {
   });
 
   it("keeps its own width when the Canvas still shows the page whole", () => {
-    // 280 + 843 / 0.618 (1364.1) = 1644.1
+    // 280 + 843 + 420 (the chat's least, over 843 / 0.7) = 1523
     expect(sidebarBeside(1920, pc)).toBe(280);
-    expect(sidebarBeside(1645, pc)).toBe(280);
+    expect(sidebarBeside(1543, pc)).toBe(280);
   });
 
   it("goes to its least when only that leaves the page whole", () => {
-    expect(sidebarBeside(1644, pc)).toBe(256);
-    expect(sidebarBeside(1621, pc)).toBe(256);
+    expect(sidebarBeside(1542, pc)).toBe(256);
+    expect(sidebarBeside(1519, pc)).toBe(256);
   });
 
   it("is closed when not even its least leaves the page whole", () => {
-    expect(sidebarBeside(1620, pc)).toBe(0);
+    expect(sidebarBeside(1518, pc)).toBe(0);
     expect(sidebarBeside(1440, pc)).toBe(0);
   });
 
   it("is never under its least: a wider own one counts as it is", () => {
     const wide = { own: 300, least: 256 };
-    expect(sidebarBeside(1665, wide)).toBe(300);
-    expect(sidebarBeside(1664, wide)).toBe(256);
+    expect(sidebarBeside(1563, wide)).toBe(300);
+    expect(sidebarBeside(1562, wide)).toBe(256);
   });
 
   it("has a fixed width on the Mac: its own or none", () => {
     const mac = { own: 304, least: 304 };
-    expect(sidebarBeside(1669, mac)).toBe(304);
-    expect(sidebarBeside(1668, mac)).toBe(0);
+    expect(sidebarBeside(1567, mac)).toBe(304);
+    expect(sidebarBeside(1566, mac)).toBe(0);
   });
 
-  it("leaves the chat far over its least beside the Canvas", () => {
-    const win = 1621;
-    expect((win - sidebarBeside(win, pc)) * (1 - canvasShare)).toBeGreaterThan(
-      chatMin,
-    );
+  it("leaves the chat over its least beside the Canvas", () => {
+    const win = 1519;
+    const room = win - sidebarBeside(win, pc);
+    expect(
+      room - Math.min(room * canvasShare, room - chatMin),
+    ).toBeGreaterThanOrEqual(chatMin);
   });
 });
 
@@ -63,7 +64,7 @@ describe("canvas: who closed the sidebar", () => {
   const room = { own: 280, least: 256 };
   const base = {
     canvas: true,
-    held: false,
+    held: null,
     collapsed: false,
     beside: 0,
     own: room.own,
@@ -106,19 +107,34 @@ describe("canvas: who closed the sidebar", () => {
   });
 
   it("opened by the person in a Canvas: theirs, at its width", () => {
-    expect(sidebarWith({ ...base, held: true })).toEqual({
+    expect(sidebarWith({ ...base, held: false })).toEqual({
       folded: false,
       least: false,
     });
-    expect(sidebarWith({ ...base, held: true, beside: 256 })).toEqual({
+    expect(sidebarWith({ ...base, held: false, beside: 256 })).toEqual({
       folded: false,
       least: false,
     });
   });
 
   it("closed by the person in a Canvas: stays closed", () => {
-    expect(
-      sidebarWith({ ...base, held: true, collapsed: true, beside: 280 }),
-    ).toEqual({ folded: true, least: false });
+    expect(sidebarWith({ ...base, held: true, beside: 280 })).toEqual({
+      folded: true,
+      least: false,
+    });
+  });
+
+  it("opened in a Canvas though the app keeps it closed", () => {
+    expect(sidebarWith({ ...base, held: false, collapsed: true })).toEqual({
+      folded: false,
+      least: false,
+    });
+  });
+
+  it("the Canvas gone, the app's own again", () => {
+    expect(sidebarWith({ ...base, canvas: false, held: true })).toEqual({
+      folded: false,
+      least: false,
+    });
   });
 });

@@ -26,7 +26,6 @@ import {
   MinusIcon,
   MoreIcon,
   PageBreakIcon,
-  PrinterIcon,
   PlusIcon,
   QuoteIcon,
   RedoIcon,
@@ -80,13 +79,6 @@ export function DocToolbar() {
             onClick={none}
           >
             <RedoIcon size={18} />
-          </Tool>
-          <Tool
-            label={t("docPrint")}
-            keys={shortcutText("P", false)}
-            onClick={none}
-          >
-            <PrinterIcon size={18} />
           </Tool>
         </>
       ),

@@ -15,7 +15,6 @@ describe("a document's bar", () => {
     const order = [
       "Undo",
       "Redo",
-      "Print",
       "Styles",
       "Font",
       "Decrease font size",
@@ -41,12 +40,15 @@ describe("a document's bar", () => {
     expect(html).toContain("Google Sans");
   });
 
+  it("leaves Print to the Canvas's bar, beside Save as (17/12)", () => {
+    expect(html).not.toContain('data-tip="Print"');
+  });
+
   it("says each tool and its keys in our tooltip, as Docs (17/12)", () => {
     const tip = (label: string, keys?: string) =>
       `data-tip="${label}"` + (keys ? ` data-tip-keys="${keys}"` : "");
     expect(html).toContain(tip("Undo", "Ctrl+Z"));
     expect(html).toContain(tip("Redo", "Ctrl+Shift+Z"));
-    expect(html).toContain(tip("Print", "Ctrl+P"));
     expect(html).toContain(tip("Decrease font size", "Ctrl+Shift ,"));
     expect(html).toContain(tip("Increase font size", "Ctrl+Shift ."));
     expect(html).toContain(tip("Bold", "Ctrl+B"));

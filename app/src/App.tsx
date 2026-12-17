@@ -58,6 +58,8 @@ import {
   PanelRightIcon,
   PlugIcon,
   ClockIcon,
+  PrinterIcon,
+  MaximizeIcon,
   ComposioIcon,
   FolderIcon,
   MaximiseIcon,
@@ -89,6 +91,7 @@ import { Confirm, FadingTitle, TitlePending } from "./ui";
 import { Divider } from "./Divider";
 import { kept } from "./divider";
 import { sidebarBeside, sidebarWith } from "./canvas";
+import { ExportButton } from "./DocToolbar";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height, --bar-h and its line;
@@ -210,7 +213,7 @@ export function App() {
     const d = Math.round(w - sidebarOwn());
     shell.current?.style.setProperty("--sidebar-delta", d + "px");
     if (!done) return;
-    if (inCanvas) setHeld(true);
+    if (inCanvas) setHeld(false); // dragged: open
     setSidebarDelta(d);
     localStorage.setItem("ringil.sidebarDelta", String(d));
   };
@@ -330,10 +333,11 @@ export function App() {
   // on the chat's page: Settings over it is no Canvas
   const inCanvas = panel && !!canvas && !narrow;
   // held: the person used the sidebar (its button, its divider) in this
-  // Canvas: theirs from then on, until the Canvas ends
-  const [held, setHeld] = useState(false);
+  // Canvas: folded or not as they made it, until the Canvas ends; never
+  // the app's own (collapsed, kept)
+  const [held, setHeld] = useState<boolean | null>(null);
   useEffect(() => {
-    if (!inCanvas) setHeld(false);
+    if (!inCanvas) setHeld(null);
   }, [inCanvas]);
   // the window's width: the room beside a Canvas
   const [win, setWin] = useState(() => window.innerWidth);
@@ -360,7 +364,7 @@ export function App() {
   });
   const toggleSidebar = () => {
     if (narrow) return setPhoneOpen((o) => !o);
-    if (inCanvas) setHeld(true);
+    if (inCanvas) return setHeld(!folded);
     setCollapsed(!folded);
   };
   const folded = narrow ? !phoneOpen : fold.folded;
@@ -1255,49 +1259,84 @@ export function App() {
                   (13/12, Antonio: the bell and the media menus left); a
                   chat's once it is one, never the home's (14/12) */}
               <div className="topbar-tools">
-                {/* the Plugins, the services' connectors, on every page,
+                {/* in a Canvas, the document's own (17/12, Antonio): what
+                    makes it leave the app, and its full screen, in the
+                    place of the chat's tools */}
+                {inCanvas ? (
+                  <>
+                    <button
+                      type="button"
+                      className="frame-button"
+                      aria-label={t("docPrint")}
+                      data-tip={t("docPrint")}
+                      data-tip-keys={shortcutText("P", false)}
+                      onClick={() => {}}
+                    >
+                      <PrinterIcon size={18} />
+                    </button>
+                    <ExportButton />
+                    {/* not wired yet (F3): the page alone, centred */}
+                    <button
+                      type="button"
+                      className="frame-button"
+                      aria-label={t("docFullScreen")}
+                      data-tip={t("docFullScreen")}
+                      onClick={() => {}}
+                    >
+                      <MaximizeIcon size={18} />
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    {/* the Plugins, the services' connectors, on every page,
                     the farthest from the window's buttons (16/12) */}
-                <button
-                  type="button"
-                  className={
-                    "frame-button" +
-                    (screen === "connections" ? " selected" : "")
-                  }
-                  aria-label={t("connections")}
-                  data-tip={t("connections")}
-                  aria-current={screen === "connections" ? "page" : undefined}
-                  onClick={() => go("connections")}
-                >
-                  <PlugIcon size={18} />
-                </button>
-                {/* the Extensions and the History beside it (16/12,
+                    <button
+                      type="button"
+                      className={
+                        "frame-button" +
+                        (screen === "connections" ? " selected" : "")
+                      }
+                      aria-label={t("connections")}
+                      data-tip={t("connections")}
+                      aria-current={
+                        screen === "connections" ? "page" : undefined
+                      }
+                      onClick={() => go("connections")}
+                    >
+                      <PlugIcon size={18} />
+                    </button>
+                    {/* the Extensions and the History beside it (16/12,
                     Antonio: the PC's tools at the top right, the phone's
                     app has none of them) */}
-                <button
-                  type="button"
-                  className={
-                    "frame-button" +
-                    (screen === "extensions" ? " selected" : "")
-                  }
-                  aria-label={t("extensions")}
-                  data-tip={t("extensions")}
-                  aria-current={screen === "extensions" ? "page" : undefined}
-                  onClick={() => go("extensions")}
-                >
-                  <ComposioIcon size={18} />
-                </button>
-                <button
-                  type="button"
-                  className={
-                    "frame-button" + (screen === "chats" ? " selected" : "")
-                  }
-                  aria-label={t("chatHistory")}
-                  data-tip={t("chatHistory")}
-                  aria-current={screen === "chats" ? "page" : undefined}
-                  onClick={() => go("chats")}
-                >
-                  <ClockIcon size={18} />
-                </button>
+                    <button
+                      type="button"
+                      className={
+                        "frame-button" +
+                        (screen === "extensions" ? " selected" : "")
+                      }
+                      aria-label={t("extensions")}
+                      data-tip={t("extensions")}
+                      aria-current={
+                        screen === "extensions" ? "page" : undefined
+                      }
+                      onClick={() => go("extensions")}
+                    >
+                      <ComposioIcon size={18} />
+                    </button>
+                    <button
+                      type="button"
+                      className={
+                        "frame-button" + (screen === "chats" ? " selected" : "")
+                      }
+                      aria-label={t("chatHistory")}
+                      data-tip={t("chatHistory")}
+                      aria-current={screen === "chats" ? "page" : undefined}
+                      onClick={() => go("chats")}
+                    >
+                      <ClockIcon size={18} />
+                    </button>
+                  </>
+                )}
                 {/* none in a Canvas: a focus, the works not its matter
                     (17/12, Antonio) */}
                 {panel && !canvas && (

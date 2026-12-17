@@ -61,6 +61,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {
 			again.asked(m)
 			notes.asked(m)
+			spellAsked(m)
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "tech.ringil.app", OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			if w := win.Load(); w != nil {
@@ -83,6 +84,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 		if sv.own {
 			awaitOwnTitleBar(w)
 		}
+		awaitNative(w, spellWindow)
 		w.Show()
 		notes.start()
 	})
@@ -163,9 +165,13 @@ func windowOptions(sv desktopRun) application.WebviewWindowOptions {
 // awaitOwnTitleBar gives the window the app's title bar as soon as GTK
 // has made it: Wails makes it on the main thread, in an order with this
 // event it does not promise (audit 07/12); never more than a second.
-func awaitOwnTitleBar(w *application.WebviewWindow) {
+func awaitOwnTitleBar(w *application.WebviewWindow) { awaitNative(w, ownTitleBar) }
+
+// awaitNative runs do on the window as soon as GTK has made it (do says
+// false before), never waiting more than a second.
+func awaitNative(w *application.WebviewWindow, do func(*application.WebviewWindow) bool) {
 	for range 100 {
-		if ownTitleBar(w) {
+		if do(w) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

@@ -280,6 +280,15 @@ export const MaximizeIcon = (p: P) => (
     <path d="M9 21H3v-6" />
   </Svg>
 );
+// ExitCanvasIcon: a Canvas left for the chat beside it, at its left: a
+// half square open to it, an arrow going out (lucide log-out, mirrored)
+export const ExitCanvasIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+    <path d="m8 17-5-5 5-5" />
+    <path d="M3 12h12" />
+  </Svg>
+);
 // PenLineIcon: a pen writing a line, for working notes (lucide pen-line)
 // WandIcon: what a message asks to make, the composer's Create (lucide
 // wand-sparkles)

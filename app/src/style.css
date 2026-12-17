@@ -1627,7 +1627,8 @@ span.picker {
 }
 /* a Canvas's export (17/12, Antonio): «Save as» and a chevron, no
    frame, no select; the menu says the formats */
-.artifact-bar .export-menu > summary {
+.artifact-bar .export-menu > summary,
+.topbar-tools .export-menu > summary {
   width: auto;
   min-width: 0;
   height: 28px;
@@ -1639,8 +1640,19 @@ span.picker {
   font-size: 14px; /* as the title beside it */
 }
 .artifact-bar .export-menu > summary:hover,
-.artifact-bar .export-menu[open] > summary {
+.artifact-bar .export-menu[open] > summary,
+.topbar-tools .export-menu > summary:hover,
+.topbar-tools .export-menu[open] > summary {
   background: var(--nav-hover);
+}
+/* a Canvas's way out: its icon and its words, not bold (17/12, Antonio) */
+.bar-button.canvas-close {
+  width: auto;
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  font-size: 14px; /* as the title beside it */
+  font-weight: 400;
+  white-space: nowrap;
 }
 /* a Canvas's bar: its icons dark as its document's bar under it, the
    hover said by the ground alone (17/12, Antonio) */
@@ -4873,12 +4885,16 @@ button.sent-card:hover {
 .artifacts {
   width: var(--panel-w, 50%);
   min-width: 320px;
-  max-width: min(61.8%, calc(100% - 360px));
+  max-width: min(61.8%, calc(100% - 420px));
   border-left: 1px solid var(--frame-line);
   background: var(--bg);
   display: flex;
   flex-direction: column;
   min-height: 0;
+}
+/* A Canvas: its own share, 70% at most (canvas.ts) */
+.artifacts.canvas {
+  max-width: min(70%, calc(100% - 420px));
 }
 /* On the Artifacts page: the artifact edge to edge, its bar on top as
    the chat's panel; Ask Ringil beside it as the chat's panel, narrower
@@ -5829,11 +5845,11 @@ button.search-result:focus-visible {
 .diagram {
   width: 100%;
 }
-/* With less room than the chat's least (360) and the panel's (320), the
+/* With less room than the chat's least (420) and the panel's (320), the
    panel goes over the chat (audit 16/12: at 901 the chat was 301 wide);
    nothing between them to move then. The room is the chat's own, not the
    window's: the sidebar is wider on the Mac, and may be closed. */
-@container chat (max-width: 679px) {
+@container chat (max-width: 739px) {
   .divider-panel {
     display: none;
   }
