@@ -27,7 +27,18 @@ function target() {
 const key = (k: string) => Object.assign(new Event("keydown"), { key: k });
 
 describe("watchKeys", () => {
-  it("marks the page on Tab only, and the pointer clears it", () => {
+  it("marks the page on an arrow too: a menu opened with the mouse, gone through with the keys (17/12)", () => {
+    const root = { dataset: {} as DOMStringMap };
+    const on = target();
+    const stop = watchKeys(root, on as unknown as EventTarget);
+    on.dispatchEvent(key("ArrowDown"));
+    expect("keys" in root.dataset).toBe(true);
+    on.dispatchEvent(new Event("pointerdown"));
+    expect("keys" in root.dataset).toBe(false);
+    stop();
+  });
+
+  it("marks the page on Tab, not on typing, and the pointer clears it", () => {
     const root = { dataset: {} as DOMStringMap };
     const on = target();
     const stop = watchKeys(root, on as unknown as EventTarget);

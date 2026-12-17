@@ -670,29 +670,15 @@ export function ArtifactPanel({
   // on a narrow screen): once, not when the file changes under a run
   // (the person may be writing)
   const panel = useRef<HTMLElement>(null);
-  const wasCanvas = useRef(false);
-  // Not in a Canvas (17/12, Antonio: its Exit Canvas, in words, stood
-  // ringed as if chosen): there the focus is the page's, its Esc nothing
+  // In a Canvas, its document's tab (audit 17/12: the focus fell to the
+  // page as it opened, a keyboard's place lost); no ring to the mouse's
+  // people (style.css, the rings are the keyboard's)
   useEffect(() => {
-    if (canvas) {
-      // another tab chosen: the focus on its tab, the person's place kept
-      // (audit 17/12: it fell to the page)
-      if (wasCanvas.current && document.activeElement === document.body) {
-        panel.current
-          ?.querySelector<HTMLElement>(
-            ".artifact-tab.active .artifact-tab-title",
-          )
-          ?.focus();
-      } else if (
-        !wasCanvas.current &&
-        panel.current?.contains(document.activeElement)
+    panel.current
+      ?.querySelector<HTMLElement>(
+        canvas ? ".artifact-tab.active .artifact-tab-title" : ".bar-close",
       )
-        (document.activeElement as HTMLElement).blur();
-      wasCanvas.current = true;
-      return;
-    }
-    wasCanvas.current = false;
-    panel.current?.querySelector<HTMLElement>(".bar-close")?.focus();
+      ?.focus();
   }, [a.id, canvas]);
   return (
     <aside

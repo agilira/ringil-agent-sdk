@@ -846,11 +846,16 @@ export function Confirm({
   useEffect(() => {
     const d = dialog.current;
     const back = document.activeElement as HTMLElement | null;
+    // its menu's button, if what asked was an item of a menu now gone
+    // (audit 17/12: Delete's item went with its menu, the focus to the
+    // page)
+    const menu = back?.closest("details")?.querySelector("summary");
     d?.showModal(); // it focuses its first button: Cancel is the one
     cancel.current?.focus();
     return () => {
       d?.close();
-      back?.focus();
+      if (back?.isConnected) back.focus();
+      else if (menu?.isConnected) menu.focus();
     };
   }, []);
   return (

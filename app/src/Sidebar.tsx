@@ -12,6 +12,7 @@ import {
   TitleEdit,
   useMenuPlace,
   type CardMenuItem,
+  menuArrows,
 } from "./ConversationMenu";
 import { CreateIcon, creates } from "./create";
 import { useI18n, type Key } from "./i18n";
@@ -922,6 +923,7 @@ function PlaceMenu({
       className="conversation-menu place-menu"
       onToggle={(e) => setOpen(e.currentTarget.open)}
       onKeyDown={(e) => {
+        menuArrows(e);
         if (e.key !== "Escape" || !e.currentTarget.open) return;
         e.stopPropagation();
         close();

@@ -63,6 +63,37 @@ function groups(items: CardMenuItem[]) {
   }
   return out;
 }
+// menuArrows: the arrows in a ⋯ menu (audit 17/12: only Tab went into
+// them): down from its button opens it and goes to its first item, then
+// down and up go through its items and round; a submenu keeps its own
+export function menuArrows(e: KeyboardEvent<HTMLDetailsElement>) {
+  if (e.defaultPrevented || (e.key !== "ArrowDown" && e.key !== "ArrowUp"))
+    return;
+  const d = e.currentTarget;
+  const items = () =>
+    Array.from(
+      d.querySelectorAll<HTMLElement>(".menu button:not(:disabled)"),
+    ).filter((b) => !b.closest(".submenu") && b.getClientRects().length);
+  if (!d.open) {
+    if (e.key !== "ArrowDown") return;
+    e.preventDefault();
+    d.open = true;
+    requestAnimationFrame(() => items()[0]?.focus());
+    return;
+  }
+  e.preventDefault();
+  const all = items();
+  if (!all.length) return;
+  const at = all.indexOf(document.activeElement as HTMLElement);
+  const to =
+    at < 0
+      ? e.key === "ArrowDown"
+        ? 0
+        : all.length - 1
+      : at + (e.key === "ArrowDown" ? 1 : -1);
+  all[(to + all.length) % all.length].focus();
+}
+
 // With an icon of its own it is a page's menu (a list's order, 11/12):
 // the bare icon button of the page's header; with a class of its own, a
 // menu placed by its container (a media's, over it or in a bar).
@@ -109,6 +140,7 @@ export function CardMenu({
         if (!e.currentTarget.open) setSub(false);
       }}
       onKeyDown={(e) => {
+        menuArrows(e);
         if (e.key !== "Escape" || !e.currentTarget.open) return;
         // the menu's Escape, not the page's, nor the dialog's it is in
         // (the whole screen's image: Escape closed it with the menu)
@@ -340,6 +372,7 @@ export function ConversationMenu({
         setOpen(e.currentTarget.open);
       }}
       onKeyDown={(e) => {
+        menuArrows(e);
         if (e.key !== "Escape" || !e.currentTarget.open) return;
         // the menu's Escape, not the page's, nor the dialog's it is in
         e.stopPropagation();

@@ -391,15 +391,24 @@ a {
 h1[tabindex="-1"]:focus {
   outline: none;
 }
-button:focus-visible,
-a:focus-visible,
-summary:focus-visible,
+:root[data-keys] button:focus-visible,
+:root[data-keys] a:focus-visible,
+:root[data-keys] summary:focus-visible,
 input:focus-visible,
 select:focus-visible,
 textarea:focus-visible {
   outline: 3px solid var(--focus-halo);
   outline-offset: 0;
   box-shadow: inset 0 0 0 1px var(--focus);
+}
+/* The rings are the keyboard's (17/12, Antonio: a focus the app moved
+   after a click, as to a panel's X leaving a Canvas, stood ringed in
+   WebKit as if chosen): with the pointer none, not even the browser's
+   own on what has a tabindex; a field keeps its own, one types there.
+   Tab brings them back (keys.ts). */
+:root:not([data-keys])
+  :focus-visible:not(input, select, textarea, [contenteditable="true"]) {
+  outline: none;
 }
 /* a field shows its focus even to the mouse (one types there): its edge
    turns, the halo around */
@@ -409,7 +418,7 @@ textarea:focus-visible {
   border-color: var(--focus);
 }
 /* the code view, reached by Tab to pick lines */
-.artifact-code:focus-visible {
+:root[data-keys] .artifact-code:focus-visible {
   outline: 3px solid var(--focus-halo);
   outline-offset: -3px;
   box-shadow: inset 0 0 0 4px var(--focus);
@@ -731,7 +740,7 @@ summary {
   visibility: hidden;
 }
 .nav-item:hover .nav-keys,
-.nav-item:focus-visible .nav-keys {
+:root[data-keys] .nav-item:focus-visible .nav-keys {
   visibility: visible;
 }
 /* a chat under the pointer, lighter than the one open (16/12, Antonio:
@@ -894,7 +903,7 @@ summary {
   transition: transform 0.15s ease;
 }
 .side-title:hover .ico,
-.side-title:focus-visible .ico {
+:root[data-keys] .side-title:focus-visible .ico {
   opacity: 1;
 }
 .side-title[aria-expanded="false"] .ico {
@@ -918,11 +927,11 @@ summary {
   transition: transform 0.15s ease;
 }
 .place-head:hover .place-icon > :first-child,
-.place-head:has(:focus-visible) .place-icon > :first-child {
+:root[data-keys] .place-head:has(:focus-visible) .place-icon > :first-child {
   visibility: hidden;
 }
 .place-head:hover .place-icon > .ico:last-child,
-.place-head:has(:focus-visible) .place-icon > .ico:last-child {
+:root[data-keys] .place-head:has(:focus-visible) .place-icon > .ico:last-child {
   visibility: visible;
 }
 .place-head.open .place-icon > .ico:last-child {
@@ -965,7 +974,7 @@ summary {
   background: var(--nav-selected);
 }
 .place-head:hover .place-new,
-.place-head:has(:focus-visible) .place-new,
+:root[data-keys] .place-head:has(:focus-visible) .place-new,
 .place-head.open .place-new {
   visibility: visible;
 }
@@ -1236,16 +1245,16 @@ summary {
 /* the item under the pointer or the keys: grey; the delete, the soft red
    of every delete */
 .menu button:hover,
-.menu button:focus-visible {
+:root[data-keys] .menu button:focus-visible {
   background: var(--quiet-bg);
 }
 .menu button.danger:hover,
-.menu button.danger:focus-visible {
+:root[data-keys] .menu button.danger:focus-visible {
   background: var(--delete-bg);
 }
 /* the keys' item: its grey says it, no ring (14/12, Antonio: as the
    place's menu over the box) */
-.menu button:focus-visible {
+:root[data-keys] .menu button:focus-visible {
   outline: none;
   box-shadow: none;
 }
@@ -1483,7 +1492,7 @@ span.picker {
   white-space: normal;
 }
 .picker-menu button:hover,
-.picker-menu button:focus-visible {
+:root[data-keys] .picker-menu button:focus-visible {
   background: var(--hover);
 }
 /* The menu's look, measured on the reference (02): heading 12 px grey,
@@ -1865,7 +1874,7 @@ span.picker {
   box-shadow: 0 0 0 1px var(--soft-line);
   z-index: 1;
 }
-.ask-lines:focus-visible {
+:root[data-keys] .ask-lines:focus-visible {
   outline-offset: -3px; /* over neither the number nor the code */
 }
 .ask-lines:hover {
@@ -2515,8 +2524,8 @@ span.picker {
 .video-player-toggle:active {
   background: none;
 }
-.audio-cover-toggle:focus-visible,
-.video-player-toggle:focus-visible {
+:root[data-keys] .audio-cover-toggle:focus-visible,
+:root[data-keys] .video-player-toggle:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
@@ -2724,7 +2733,7 @@ span.picker {
 .video-player-start path {
   transform: translateX(-0.5px);
 }
-.video-player-start:focus-visible {
+:root[data-keys] .video-player-start:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -2956,7 +2965,7 @@ span.picker {
   cursor: pointer;
   touch-action: none;
 }
-.video-player-level-line:focus-visible {
+:root[data-keys] .video-player-level-line:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 4px;
   border-radius: 4px;
@@ -3059,7 +3068,7 @@ span.picker {
   outline-offset: 2px;
   border-radius: 4px;
 }
-.video-player button:focus-visible {
+:root[data-keys] .video-player button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -5736,7 +5745,7 @@ textarea.filled-input {
   flex: none;
 }
 button.search-result:hover,
-button.search-result:focus-visible {
+:root[data-keys] button.search-result:focus-visible {
   background: var(--hover);
 }
 /* one line, faded at its end when long (as the titles: no "…") */
@@ -5842,7 +5851,7 @@ button.search-result:focus-visible {
   flex: 1;
 }
 /* asked with the mouse: Cancel holds the focus, unringed */
-.confirm.pointer-focus button:focus-visible {
+:root[data-keys] .confirm.pointer-focus button:focus-visible {
   outline: none;
   box-shadow: none;
 }
@@ -6180,10 +6189,10 @@ select {
 .artifact-tile-open:hover {
   background: none;
 }
-.artifact-tile-open:focus-visible {
+:root[data-keys] .artifact-tile-open:focus-visible {
   outline: none;
 }
-.artifact-tile:has(.artifact-tile-open:focus-visible) {
+:root[data-keys] .artifact-tile:has(.artifact-tile-open:focus-visible) {
   outline: 2px solid var(--focus, #3b82f6);
   outline-offset: 2px;
 }
@@ -6781,7 +6790,7 @@ select {
   background: transparent;
 }
 .row-remove:hover,
-.row-remove:focus-visible {
+:root[data-keys] .row-remove:focus-visible {
   color: var(--danger);
 }
 .provider-open {
@@ -7688,7 +7697,7 @@ button.cap:disabled {
   color: var(--nav-muted);
 }
 .nav-row:hover .row-add,
-.row-add:focus-visible {
+:root[data-keys] .row-add:focus-visible {
   opacity: 1;
 }
 /* a + whose menu says what to make (the Artifacts', 16/12): as the +,
@@ -7956,7 +7965,7 @@ button.cap:disabled {
 }
 /* the keys' item: the pointer's grey, no ring (Antonio); the place's
    menu and the mode's beside it alike */
-.work-row .picker-menu button:focus-visible {
+:root[data-keys] .work-row .picker-menu button:focus-visible {
   outline: none;
   box-shadow: none;
 }
@@ -8261,7 +8270,7 @@ button.cap:disabled {
 .gc-pick.gc-looked:not([aria-pressed="true"])::after {
   box-shadow: inset 0 0 0 2px var(--line-strong);
 }
-.gc-pick:focus-visible {
+:root[data-keys] .gc-pick:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
@@ -8595,7 +8604,7 @@ button.cap:disabled {
   background: var(--focus);
   transition-delay: 0.2s;
 }
-.divider:focus-visible::after,
+:root[data-keys] .divider:focus-visible::after,
 .resizing .divider::after {
   background: var(--focus);
   transition-delay: 0s;
