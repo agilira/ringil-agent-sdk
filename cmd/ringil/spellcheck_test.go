@@ -61,8 +61,9 @@ func TestSpellLangOf(t *testing.T) {
 }
 
 func TestSpellDirs(t *testing.T) {
-	got := spellDirs("/home/a/.config")
-	if len(got) != 3 || got[2] != "/home/a/.config/enchant/hunspell" {
+	home := filepath.Join("home", "a", ".config")
+	got := spellDirs(home)
+	if len(got) != 3 || got[2] != filepath.Join(home, "enchant", "hunspell") {
 		t.Errorf("dirs = %v: the user's own last", got)
 	}
 	if got := spellDirs(""); len(got) != 2 {
@@ -72,7 +73,7 @@ func TestSpellDirs(t *testing.T) {
 
 func TestSpellInstalled(t *testing.T) {
 	a, b := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(b, "it_IT.dic"), []byte("1\nciao\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(b, "it_IT.dic"), []byte("1\nciao\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if !spellInstalled("it_IT", []string{a, b}) {

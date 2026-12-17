@@ -147,12 +147,12 @@ func fetchDict(ctx context.Context, source string, l spellLang, dir string) erro
 		}
 		got[ext] = b
 	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
 	}
 	for _, ext := range []string{".aff", ".dic"} {
 		tmp := filepath.Join(dir, "."+l.code+ext+".part")
-		if err := os.WriteFile(tmp, got[ext], 0o644); err != nil {
+		if err := os.WriteFile(tmp, got[ext], 0o600); err != nil {
 			_ = os.Remove(tmp)
 			return err
 		}
@@ -179,7 +179,7 @@ func fetchFile(ctx context.Context, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer res.Body.Close()
+	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("%s: %s", url, res.Status)
 	}
