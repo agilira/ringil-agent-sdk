@@ -15,6 +15,7 @@ import {
   MdastCommonMarkExtension,
   MdastExtension,
   MdastGfmExtension,
+  MdastShortcutsExtension,
   type MdastExportContext,
   type MdastImportContext,
   type MdastImportRule,
@@ -28,10 +29,15 @@ import {
   $createListNode,
   $isListItemNode,
   $isListNode,
+  CheckListExtension,
+  ListExtension,
   ListItemNode,
   ListNode,
 } from "@lexical/list";
-import { LinkNode } from "@lexical/link";
+import { LinkExtension, LinkNode } from "@lexical/link";
+import { RichTextExtension } from "@lexical/rich-text";
+import { HistoryExtension } from "@lexical/history";
+import { TableExtension } from "@lexical/table";
 import { mergeRegister } from "@lexical/utils";
 import { HeadingNode, QuoteNode } from "@lexical/rich-text";
 import {
@@ -51,6 +57,7 @@ import {
   $getNodeByKey,
   $getRoot,
   $getSelection,
+  $hasUpdateTag,
   $isRangeSelection,
   $isElementNode,
   $isRootNode,
@@ -68,6 +75,7 @@ import {
 } from "lexical";
 import type { ReactNode } from "react";
 import { matches } from "./docmerge";
+import { barTag } from "./docformat";
 
 type SerializedRaw = Spread<
   { text: string; inline: boolean },
@@ -227,6 +235,8 @@ const RawExtension = defineExtension({
 // whole list, 17/12): they go back to bulleted lists before and after.
 function $ownTask(list: ListNode) {
   if (list.getListType() !== "check" || list.getChildrenSize() < 2) return;
+  // the bar's Checklist: the whole list, as Docs' (docformat.ts)
+  if ($hasUpdateTag(barTag)) return;
   const key = list.getKey();
   const was = $getEditor()
     .getEditorState()
@@ -840,6 +850,19 @@ export const docExtensions = [
   TaskExtension,
   PlainExtension,
   PasteColourExtension,
+];
+
+// pageExtensions are a page's: the Markdown's, and how it is written on
+// (the keys of a heading, a list, a table, a link; undo)
+export const pageExtensions = [
+  ...docExtensions,
+  RichTextExtension,
+  HistoryExtension,
+  ListExtension,
+  CheckListExtension,
+  LinkExtension,
+  TableExtension,
+  MdastShortcutsExtension,
 ];
 
 // $readMarkdown puts text in the editor in place of what it had (in an

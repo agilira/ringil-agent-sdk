@@ -37,6 +37,9 @@ export type CardMenuItem = {
   // checked: a choice among the menu's (a list's order): its check at
   // the end when it is the one
   checked?: boolean;
+  // toggle: checked says it is on, not the one of a choice (a document's
+  // Bold in its bar's ⋯): a checkbox's item
+  toggle?: boolean;
   // heading: a group's name, said above its first item (a list's
   // order, then its type)
   heading?: string;
@@ -105,9 +108,13 @@ export function CardMenu({
   tip = true,
   tipSide,
   beside = false,
+  disabled = false,
 }: {
   label: string;
   items: CardMenuItem[];
+  // disabled: nothing to choose there (a document's styles in a table's
+  // cell): seen, read, not opened
+  disabled?: boolean;
   icon?: ReactNode;
   className?: string;
   // tip: its name as a tooltip; none where it shows its name (a title),
@@ -140,6 +147,7 @@ export function CardMenu({
         if (!e.currentTarget.open) setSub(false);
       }}
       onKeyDown={(e) => {
+        if (disabled && !e.currentTarget.open) return;
         menuArrows(e);
         if (e.key !== "Escape" || !e.currentTarget.open) return;
         // the menu's Escape, not the page's, nor the dialog's it is in
@@ -158,6 +166,8 @@ export function CardMenu({
     >
       <summary
         aria-label={label}
+        aria-disabled={disabled || undefined}
+        onClick={disabled ? (e) => e.preventDefault() : undefined}
         data-tip={tip ? label : undefined}
         data-tip-side={tip ? tipSide : undefined}
       >
@@ -220,7 +230,13 @@ export function CardMenu({
                   type="button"
                   className={it.danger ? "danger" : undefined}
                   aria-disabled={it.disabled}
-                  role={it.checked === undefined ? undefined : "menuitemradio"}
+                  role={
+                    it.checked === undefined
+                      ? undefined
+                      : it.toggle
+                        ? "menuitemcheckbox"
+                        : "menuitemradio"
+                  }
                   aria-checked={it.checked}
                   onClick={(e) => {
                     if (it.disabled) return;

@@ -35,8 +35,8 @@ describe("a document's bar", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  it("says the paragraph's style and the font in words", () => {
-    expect(html).toContain(">Normal text<");
+  it("signs the paragraph's style (¶, H1…: 17/12), says the font in words", () => {
+    expect(html).not.toContain(">Normal text<");
     expect(html).toContain("Google Sans");
   });
 

@@ -166,8 +166,8 @@ func (s *Shelf) walk(id string, by int, apply func(Step) error) (Step, error) {
 	if err != nil {
 		return Step{}, err
 	}
-	to := b.At + by
-	if len(b.Steps) == 0 || to < 0 || to >= len(b.Steps) {
+	to := b.reach(by)
+	if to < 0 {
 		return Step{}, ErrNoStep
 	}
 	st := b.Steps[to]
@@ -179,6 +179,35 @@ func (s *Shelf) walk(id string, by int, apply func(Step) error) (Step, error) {
 		return Step{}, err
 	}
 	return st, nil
+}
+
+// Reach says whether Back and Forward have a step to go to that changes
+// the document (the bar's Undo and Redo, on or off).
+func (s *Shelf) Reach(id string) (back, forward bool, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.open(id)
+	if err != nil {
+		return false, false, err
+	}
+	return b.reach(-1) >= 0, b.reach(+1) >= 0, nil
+}
+
+// reach is the step by steps away (-1 back, +1 forward) that leaves the
+// files other than the step it is at does, the ones that leave them the
+// same gone past (17/12: the person's writing undone back to the agent's
+// text is such a step); -1 when there is none.
+func (b *book) reach(by int) int {
+	if b.At < 0 || b.At >= len(b.Steps) {
+		return -1
+	}
+	now := b.Steps[b.At].Files
+	for to := b.At + by; to >= 0 && to < len(b.Steps); to += by {
+		if !maps.Equal(b.Steps[to].Files, now) {
+			return to
+		}
+	}
+	return -1
 }
 
 // Move gives the steps of the document from to the document to (a work

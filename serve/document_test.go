@@ -278,10 +278,16 @@ func TestTheStepsListed(t *testing.T) {
 			By string    `json:"by"`
 			At time.Time `json:"at"`
 		} `json:"steps"`
+		Back    bool `json:"back"`
+		Forward bool `json:"forward"`
 	}
 	d.json("GET", "/v1/artifacts/"+d.doc.ID+"/steps", http.StatusOK, &out)
 	if out.At != 1 || len(out.Steps) != 2 || out.Steps[1].By != revision.Person || out.Steps[1].At.IsZero() {
 		t.Fatalf("%+v", out)
+	}
+	// the bar's Undo and Redo: a step back that changes it, none ahead
+	if !out.Back || out.Forward {
+		t.Fatalf("back %v forward %v", out.Back, out.Forward)
 	}
 }
 

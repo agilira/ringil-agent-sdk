@@ -4,43 +4,48 @@
 // the person writes, the agent writes in its turn, and each sees the
 // other's writing as it comes.
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import {
   $findMatchingParent,
+  $getRoot,
   $getSelection,
   $isRangeSelection,
   CLEAR_HISTORY_COMMAND,
+  COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_EDITOR,
+  COMMAND_PRIORITY_LOW,
   defineExtension,
   INDENT_CONTENT_COMMAND,
   INSERT_TAB_COMMAND,
   KEY_TAB_COMMAND,
   OUTDENT_CONTENT_COMMAND,
+  REDO_COMMAND,
+  UNDO_COMMAND,
   type EditorThemeClasses,
 } from "lexical";
 import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
-import { RichTextExtension } from "@lexical/rich-text";
 import { HistoryExtension } from "@lexical/history";
 import { getExtensionDependencyFromEditor } from "@lexical/extension";
-import {
-  $isListItemNode,
-  CheckListExtension,
-  ListExtension,
-} from "@lexical/list";
+import { $isListItemNode } from "@lexical/list";
 import { $isCodeNode } from "@lexical/code-core";
-import { LinkExtension } from "@lexical/link";
-import { TableExtension } from "@lexical/table";
-import { MdastShortcutsExtension } from "@lexical/mdast";
-import { ApiError, artifactContent, message, response } from "./api";
+import {
+  $insertTableRowAtSelection,
+  $isTableCellNode,
+  $isTableRowNode,
+} from "@lexical/table";
+import { mergeRegister } from "@lexical/utils";
+import { ApiError, api, artifactContent, enc, message, response } from "./api";
 import {
   $readMarkdown,
   $showMarkdown,
   $writeMarkdown,
-  docExtensions,
   normalized,
+  pageExtensions,
 } from "./docmd";
+import { $readAt } from "./docformat";
+import { DocBind } from "./docbind";
 import { sync, type Read, type Remote } from "./docsync";
 import { useI18n } from "./i18n";
 import type { Artifact } from "./types";
@@ -109,6 +114,41 @@ const TabExtension = defineExtension({
     ),
 });
 
+// RowTabExtension: Tab in a table's last cell makes a row more under it,
+// as Docs' (the table's own Tab has nothing after its last cell); Tab
+// elsewhere in a table is the table's, the cell beside.
+const RowTabExtension = defineExtension({
+  name: "ringil/row-tab",
+  register: (editor) =>
+    editor.registerCommand(
+      KEY_TAB_COMMAND,
+      (e) => {
+        const sel = $getSelection();
+        if (!$isRangeSelection(sel) || !sel.isCollapsed() || e.shiftKey)
+          return false;
+        const cell = $findMatchingParent(
+          sel.anchor.getNode(),
+          $isTableCellNode,
+        );
+        const row = cell?.getParent();
+        if (
+          !cell ||
+          cell.getNextSibling() ||
+          !$isTableRowNode(row) ||
+          row.getNextSibling()
+        )
+          return false;
+        e.preventDefault();
+        $insertTableRowAtSelection(true);
+        const next = row.getNextSibling();
+        if ($isTableRowNode(next)) next.getFirstChild()?.selectStart();
+        return true;
+      },
+      // before the table's own Tab
+      COMMAND_PRIORITY_CRITICAL,
+    ),
+});
+
 // fileOf is a's file as the server keeps it: its text and its version.
 function fileOf(id: string): Remote {
   const path = artifactContent(id);
@@ -171,17 +211,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
         namespace: "ringil-doc",
         theme,
         $initialEditorState: () => $readMarkdown(first.text),
-        dependencies: [
-          ...docExtensions,
-          RichTextExtension,
-          HistoryExtension,
-          ListExtension,
-          CheckListExtension,
-          LinkExtension,
-          TableExtension,
-          TabExtension,
-          MdastShortcutsExtension,
-        ],
+        dependencies: [...pageExtensions, TabExtension, RowTabExtension],
       }),
     // made once: the file's later text comes in through Saved
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -279,12 +309,133 @@ function Saved({
       ),
     [editor, s],
   );
-  // the file changed (the agent, or the page's own save): read again
+  // the document's steps: whether Back and Forward (the agent's turn, the
+  // person's writing before it) have one to go to that changes it
+  const bind = useContext(DocBind);
+  const steps = useRef({ back: false, forward: false });
+  const gone = useRef(false);
+  const history = () =>
+    getExtensionDependencyFromEditor(
+      editor,
+      HistoryExtension,
+    ).output.historyState.peek();
+  // tell: the bar told what is at the person's place, and what Undo and
+  // Redo would do
+  const tell = useRef(() => {});
+  tell.current = () => {
+    if (!bind || gone.current) return;
+    const h = history();
+    bind.show({
+      ...editor.read($readAt),
+      canUndo: h.undoStack.length > 0 || steps.current.back,
+      canRedo: h.redoStack.length > 0 || steps.current.forward,
+    });
+  };
+  const readSteps = useRef(async () => {});
+  readSteps.current = async () => {
+    try {
+      const r = await api<{ back: boolean; forward: boolean }>(
+        `/v1/artifacts/${enc(id)}/steps`,
+      );
+      if (gone.current) return;
+      steps.current = { back: r.back, forward: r.forward };
+    } catch {
+      if (gone.current) return;
+      steps.current = { back: false, forward: false };
+    }
+    tell.current();
+  };
+  useEffect(() => {
+    gone.current = false;
+    if (!bind) return;
+    bind.bind(editor);
+    // a place on the page from the start, as Docs' (the bar's tools act
+    // on it), the focus left where it is
+    editor.update(
+      () => {
+        if (!$getSelection()) $getRoot().selectStart();
+      },
+      { tag: "skip-dom-selection" },
+    );
+    void readSteps.current();
+    return () => {
+      gone.current = true;
+      queue.current = [];
+      bind.bind(null);
+    };
+  }, [bind, editor]);
+  // Undo and Redo, by the keys or the bar: the person's writing first,
+  // a word at a time; with none left, the document's step before (the
+  // agent's turn, as a whole), its writing saved first (17/12)
+  const walking = useRef(false);
+  const queue = useRef<("back" | "forward")[]>([]);
+  useEffect(() => {
+    // walk goes a step, the clicks made meanwhile each one more after it
+    // (audit 17/12: a quick double Undo went back once)
+    const walk = (to: "back" | "forward") => {
+      if (gone.current) return;
+      queue.current.push(to);
+      if (walking.current) return;
+      walking.current = true;
+      void (async () => {
+        while (queue.current.length && !gone.current) {
+          const next = queue.current.shift()!;
+          try {
+            await s.flush();
+            if (gone.current) break;
+            await api(`/v1/artifacts/${enc(id)}/${next}`, "POST");
+            if (gone.current) break;
+            await s.changed();
+          } catch {
+            // no step there any more (another window went there): the
+            // bar says so as the steps are read again
+            queue.current = [];
+          }
+          if (gone.current) break;
+          await readSteps.current();
+        }
+        walking.current = false;
+      })();
+    };
+    return mergeRegister(
+      editor.registerUpdateListener(({ tags, dirtyElements, dirtyLeaves }) => {
+        // the person wrote: nothing ahead to redo any more
+        if (
+          !tags.has(remoteTag) &&
+          (dirtyElements.size > 0 || dirtyLeaves.size > 0)
+        )
+          steps.current.forward = false;
+        tell.current();
+      }),
+      editor.registerCommand(
+        UNDO_COMMAND,
+        () => {
+          if (history().undoStack.length > 0) return false;
+          if (steps.current.back || walking.current) walk("back");
+          return true;
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
+      editor.registerCommand(
+        REDO_COMMAND,
+        () => {
+          if (history().redoStack.length > 0) return false;
+          if (steps.current.forward || walking.current) walk("forward");
+          return true;
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
+    );
+    // history: the editor's, the same for its life
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editor, s, id]);
+  // the file changed (the agent, or the page's own save): read again,
+  // and its steps
   const seenVersion = useRef(version);
   useEffect(() => {
     if (seenVersion.current === version) return;
     seenVersion.current = version;
-    void s.changed();
+    void s.changed().then(() => readSteps.current());
   }, [s, version]);
   // leaving the page, or the window: what is not saved yet, saved now;
   // back to it: the file read again (another program may have written)

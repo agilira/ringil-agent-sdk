@@ -139,7 +139,8 @@ type Step struct {
 	At  time.Time `json:"at"`
 }
 
-// documentSteps lists a document's steps and the one it is at.
+// documentSteps lists a document's steps, the one it is at, and whether
+// Back and Forward have one to go to.
 func (s *Server) documentSteps(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.document(w, r)
 	if !ok {
@@ -154,10 +155,19 @@ func (s *Server) documentSteps(w http.ResponseWriter, r *http.Request) {
 	for i, st := range steps {
 		out[i] = Step{By: st.By, Run: st.Run, At: st.At}
 	}
+	back, forward, err := s.cfg.Revisions.Reach(revision.KeyOf(a.Path))
+	if err != nil {
+		failure(w, revisionStatus(err), err)
+		return
+	}
 	respond(w, http.StatusOK, struct {
 		At    int    `json:"at"`
 		Steps []Step `json:"steps"`
-	}{at, out})
+		// Back, Forward: a step there that changes the document (the
+		// bar's Undo and Redo)
+		Back    bool `json:"back"`
+		Forward bool `json:"forward"`
+	}{at, out, back, forward})
 }
 
 // documentBack and documentForward walk the steps: the files of the step

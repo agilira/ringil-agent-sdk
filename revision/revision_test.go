@@ -360,3 +360,59 @@ func blobs(t *testing.T, s *Shelf) int {
 
 // nop writes nothing: the walk alone.
 func nop(Step) error { return nil }
+
+// Back and Forward go to a step that changes the document: one that left
+// it as it is now (the person's writing undone back to the agent's text,
+// 17/12) is gone past, else the bar's Undo would seem to do nothing.
+func TestBackGoesPastAStepThatLeftTheDocumentAsItIs(t *testing.T) {
+	s := shelf(t)
+	record(t, s, turn1, files("start"), files("draft"))
+	record(t, s, person, files("draft"), files("draft, mine"))
+	record(t, s, person, files("draft, mine"), files("draft"))
+	back, err := s.Back("doc", nop)
+	if err != nil || back.Files["documento.md"] != "start" {
+		t.Fatalf("back to %+v, %v", back, err)
+	}
+	fwd, err := s.Forward("doc", nop)
+	if err != nil || fwd.Files["documento.md"] != "draft" {
+		t.Fatalf("forward to %+v, %v", fwd, err)
+	}
+	if _, err := s.Forward("doc", nop); !errors.Is(err, ErrNoStep) {
+		t.Fatalf("forward past the last: %v", err)
+	}
+}
+
+func TestNoStepBackWhenAllLeftItAsItIs(t *testing.T) {
+	s := shelf(t)
+	record(t, s, turn1, nil, files("same"))
+	record(t, s, person, files("same"), files("same, mine"))
+	record(t, s, person, files("same, mine"), files("same"))
+	if _, err := s.Back("doc", nop); !errors.Is(err, ErrNoStep) {
+		t.Fatalf("back with nothing different behind: %v", err)
+	}
+}
+
+// Reach says whether Back and Forward would change the document: the
+// bar's Undo and Redo, on or off.
+func TestReachSaysWhereBackAndForwardGo(t *testing.T) {
+	s := shelf(t)
+	reach := func(when string, back, fwd bool) {
+		t.Helper()
+		b, f, err := s.Reach("doc")
+		if err != nil || b != back || f != fwd {
+			t.Fatalf("%s: back %v forward %v (%v), want %v %v", when, b, f, err, back, fwd)
+		}
+	}
+	reach("no steps", false, false)
+	record(t, s, turn1, nil, files("one"))
+	reach("one step", false, false)
+	record(t, s, turn2, files("one"), files("two"))
+	reach("two steps", true, false)
+	if _, err := s.Back("doc", nop); err != nil {
+		t.Fatal(err)
+	}
+	reach("gone back", false, true)
+	// the steps ahead stay, after the step gone back to: "two" is behind
+	record(t, s, person, files("one"), files("one"))
+	reach("a write after back", true, false)
+}

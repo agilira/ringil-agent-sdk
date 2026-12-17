@@ -1,4 +1,5 @@
 :root {
+  --tab-shadow: rgba(0, 0, 0, 0.1);
   --ok: #1a7f37;
   --ok-soft: #dcf5e3;
   font-family:
@@ -116,6 +117,7 @@
   color-scheme: light;
 }
 :root[data-theme="dark"] {
+  --tab-shadow: rgba(0, 0, 0, 0.55);
   --ok: #3fb950;
   --ok-soft: #12351f;
   --bg: #191919;
@@ -1688,6 +1690,10 @@ span.picker {
   min-width: 0;
   display: flex;
   align-items: center;
+  /* centred over the sheet (17/12, Antonio), the page's scrollbar's room
+     kept at the right (DocToolbar: --doc-gutter) */
+  justify-content: center;
+  margin-right: var(--doc-gutter, 0px);
   overflow: hidden;
   position: relative; /* the groups out of the row are placed in it */
 }
@@ -1732,6 +1738,15 @@ span.picker {
   color: var(--nav-text);
   white-space: nowrap;
 }
+/* the font's face: a fixed box, a long name cut with its dots, as Docs'
+   (17/12, Antonio) */
+.doc-face-font {
+  display: block;
+  width: 92px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
 /* a group of tools, a thin line before the next: inside it, measured
    with it (DocToolbar.tsx) */
 .doc-group {
@@ -1770,6 +1785,188 @@ span.picker {
   flex: none;
   display: inline-flex;
   align-items: center;
+}
+/* a tool lit: what it does is so where the person writes (the chosen
+   text bold, the place in a link), the app's chosen grey as the
+   sidebar's (--nav-selected) */
+.doc-tool[data-on],
+.doc-tool[data-on]:hover {
+  background: var(--nav-selected);
+}
+/* a tool off where the Markdown would not keep what it does (a heading
+   in a table's cell): seen, faint, not pressed */
+.doc-tool:disabled,
+.doc-tool:disabled:hover,
+.doc-menu > summary[aria-disabled="true"],
+.doc-menu > summary[aria-disabled="true"]:hover {
+  background: transparent;
+  opacity: 0.38;
+  cursor: default;
+}
+/* the colour's A, its line under it in the chosen text's colour (the
+   page's ink when none), as Docs' */
+.doc-colour-face {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0;
+}
+.doc-colour-face .ico {
+  margin-top: 1px;
+}
+.doc-colour-line {
+  width: 14px;
+  height: 3px;
+  margin-top: -2px;
+  border-radius: 1px;
+  background: currentColor;
+}
+/* the bar's ⋯ holds the groups that do not fit: never taller than the
+   window, it scrolls (a narrow panel: audit 17/12) */
+.doc-more .menu {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+}
+/* the boxes under a tool (DocToolbar's Pop): a menu's look */
+.doc-pop {
+  min-width: 0;
+  padding: 8px;
+}
+.doc-pop .menu-heading {
+  margin: 2px 4px 4px;
+}
+/* the colours: None and the ten in a row, the text's over the
+   highlight's (the project's swatches, their ring for the one chosen) */
+.doc-swatches {
+  display: grid;
+  grid-template-columns: repeat(11, 28px);
+  gap: 2px;
+}
+.doc-swatches + .menu-heading,
+.doc-colours > div + div .menu-heading {
+  margin-top: 8px;
+}
+.doc-pop .doc-swatch {
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  justify-content: center;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+}
+.doc-pop .doc-swatch:hover,
+:root[data-keys] .doc-pop .doc-swatch:focus-visible {
+  background: var(--quiet-bg);
+}
+:root[data-keys] .doc-pop .doc-swatch:focus-visible {
+  outline: none;
+}
+/* a highlight's soft colour, its edge seen on the menu's white */
+.doc-swatch.background-color .swatch-dot {
+  box-shadow: inset 0 0 0 1px #0000001a;
+}
+.doc-swatch.background-color[aria-checked="true"] .swatch-dot {
+  box-shadow:
+    inset 0 0 0 1px #0000001a,
+    0 0 0 2px var(--surface),
+    0 0 0 4px currentColor;
+}
+.doc-swatch .swatch-dot.pc-default {
+  color: var(--nav-muted);
+}
+/* a link's box: its text and address, as Docs' */
+.doc-link-form {
+  display: grid;
+  gap: 10px;
+  width: 320px;
+  padding: 4px;
+}
+.doc-link-form label {
+  gap: 4px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.doc-link-form input {
+  padding: 0.45rem 0.6rem;
+  font-size: 14px;
+  color: var(--text);
+}
+/* opened with the pointer, the box's fields show no blue edge nor halo
+   (17/12, Antonio: the ring is for who needs it, the keyboard's): the
+   caret says where one writes; Tab brings the ring back (keys.ts) */
+:root:not([data-keys]) .doc-link-form input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border-color: var(--field-line);
+}
+.doc-link-form input[aria-invalid="true"],
+:root:not([data-keys]) .doc-link-form input[aria-invalid="true"]:focus-visible {
+  border-color: var(--danger);
+}
+.doc-link-bad {
+  margin: -4px 0 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+.doc-link-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.doc-link-actions .quiet {
+  margin-right: auto;
+  padding: 0 8px;
+  color: var(--nav-text);
+  font-weight: 400;
+}
+.doc-link-actions .quiet:hover {
+  background: var(--quiet-bg);
+}
+.doc-link-actions .quiet .ico {
+  color: var(--muted);
+}
+/* a table's size, chosen on a grid (8 × 8): the cells it takes lit in
+   the app's blue, its size said under it */
+.doc-table-pick {
+  display: grid;
+  gap: 6px;
+  padding: 2px;
+}
+.doc-table-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 18px);
+  gap: 3px;
+  padding: 2px;
+  border-radius: 4px;
+}
+:root[data-keys] .doc-table-grid:focus-visible {
+  outline: 2px solid var(--check);
+  outline-offset: 2px;
+}
+.doc-table-grid:focus {
+  outline: none;
+}
+.doc-table-cell {
+  width: 18px;
+  height: 18px;
+  border: 1px solid var(--field-line);
+  border-radius: 3px;
+  background: var(--surface);
+  cursor: pointer;
+}
+.doc-table-cell[data-on] {
+  border-color: var(--check);
+  background: color-mix(in srgb, var(--check) 18%, var(--surface));
+}
+.doc-table-size {
+  margin: 0;
+  text-align: center;
+  font-size: 13px;
+  color: var(--nav-text);
+  font-variant-numeric: tabular-nums;
 }
 .doc-size-value {
   min-width: 32px;
@@ -4994,6 +5191,8 @@ button.sent-card:hover {
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
+  /* room for the shown tab's shadow, which the scroll would cut */
+  padding-block: 4px;
 }
 .artifact-tabs::-webkit-scrollbar {
   display: none;
@@ -5020,8 +5219,14 @@ button.sent-card:hover {
   display: inline-flex;
   border-radius: 6px;
 }
+/* the tab shown stands up from the row, no ground of its own (17/12
+   night, Antonio: with more tabs a filled one weighs): the app's line
+   round it, crisp at 1x, and a soft shadow under it */
 .artifact-tab.active {
-  background: var(--title-hover);
+  background: transparent;
+  box-shadow:
+    0 0 0 1px var(--line),
+    0 1px 3px var(--tab-shadow);
 }
 .artifact-tab.active .artifact-tab-title {
   color: var(--nav-text);
@@ -5055,13 +5260,19 @@ button.sent-card:hover {
   color: var(--tile-fg);
 }
 .artifacts.canvas .artifact-tabs {
-  margin-left: 0;
-  padding-left: 0;
+  /* room for the shown tab's line at its sides, which the scroll would
+     cut; the tabs where they were */
+  margin-left: -4px;
+  padding-inline: 4px;
   border-left: 0;
 }
 .artifacts.canvas .artifact-tab {
   align-items: center;
   padding-right: 2px;
+}
+/* the + right after the tabs, as a browser's (17/12 night, Antonio) */
+.artifacts.canvas .artifact-tabs + .bar-button {
+  margin-left: -10px;
 }
 .artifacts.canvas .artifact-tab-room {
   flex: none;

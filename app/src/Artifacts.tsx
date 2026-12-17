@@ -2,6 +2,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -82,6 +83,7 @@ import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
 import { DocEditor } from "./DocEditor";
 import { DocToolbar } from "./DocToolbar";
+import { DocBind, docBinding } from "./docbind";
 
 // An artifact is a file an agent made for the user, where the user
 // wanted it; the app shows it and, on one's own computer, opens it with
@@ -666,6 +668,8 @@ export function ArtifactPanel({
   // title when there are more, its work's when alone (audit 17/12: every
   // tab of a work said the work's title)
   const tabbed = docs?.length ? docs : [a];
+  // a document's bar and its page, bound (docbind.ts): one per document
+  const doc = useMemo(() => docBinding(), [a.id]);
   const docName = (d: Artifact) => (tabbed.length > 1 ? d.title : named(d));
   // the panel takes the focus when an artifact opens in it (over the chat
   // on a narrow screen): once, not when the file changes under a run
@@ -690,116 +694,118 @@ export function ArtifactPanel({
         if (e.key === "Escape" && !canvas) onClose();
       }}
     >
-      <ArtifactView
-        // a Canvas's page is written on: the same page as its file changes
-        // (its own saves, the agent's), never made again under the cursor
-        key={canvas ? a.id : a.id + a.updated}
-        a={a}
-        open={open}
-        onForget={onForget}
-        onChanged={onChanged}
-        onReference={onReference}
-        onLink={onLink}
-        // a document's Canvas: its bar under the panel's (F3)
-        under={canvas && a.kind === "markdown" ? <DocToolbar /> : undefined}
-        canvas={canvas}
-        docName={docName(a)}
-        docTabs={
-          canvas
-            ? (menu, field) =>
-                tabbed.map((d) => (
-                  <Tab
-                    key={d.id}
-                    a={d}
-                    name={docName(d)}
-                    active={d.id === a.id}
-                    menu={d.id === a.id ? menu : undefined}
-                    field={d.id === a.id ? field : undefined}
-                    room
-                    onOpen={() => onDoc?.(d.id)}
-                  />
-                ))
-            : undefined
-        }
-        after={
-          // adds something new to the work, a tab of its own (an
-          // appendix, a slide, a sheet: 17/12, Antonio): not wired yet
-          <BarButton label={t("docAddNew")} onClick={() => {}}>
-            <PlusIcon size={16} />
-          </BarButton>
-        }
-        switcher={
-          works.length > 1 && onWork && !canvas ? (
-            <CardMenu
-              label={t("chatWorks")}
-              // a select by the title: it says itself (17/12, Antonio)
-              tip={false}
-              className="work-switch"
-              icon={<ChevronDownIcon size={16} />}
-              items={works.map((w) => ({
-                icon: <KindTile category={categoryOf(w)} />,
-                label: named(w),
-                checked: w.id === a.id || sameWork(w, a),
-                onClick: () => onWork(w),
-              }))}
-            />
-          ) : undefined
-        }
-        lead={
-          canvas ? undefined : (
-            <span className="bar-steps">
-              <button
-                type="button"
-                className="frame-button"
-                aria-label={t("previousMedia")}
-                disabled={!onPrev}
-                onClick={onPrev}
-              >
-                <ChevronLeftIcon size={16} />
-              </button>
-              <button
-                type="button"
-                className="frame-button frame-forward"
-                aria-label={t("nextMedia")}
-                disabled={!onNext}
-                onClick={onNext}
-              >
-                <ChevronRightIcon size={16} />
-              </button>
-            </span>
-          )
-        }
-        extra={
-          <>
-            {onCanvas && !canvas && (
-              <BarButton label={t("edit")} onClick={onCanvas}>
-                <PenLineIcon size={16} />
-              </BarButton>
-            )}
-            {canvas ? (
-              // a Canvas left in words, its way out drawn (17/12,
-              // Antonio: an X under the window's read as closing the
-              // window; the words say the screen changes)
-              <button
-                type="button"
-                className="bar-button bar-close canvas-close"
-                onClick={onClose}
-              >
-                <ExitCanvasIcon size={16} />
-                <span>{t("docExitCanvas")}</span>
-              </button>
-            ) : (
-              <BarButton
-                label={t("close")}
-                onClick={onClose}
-                className="bar-close"
-              >
-                <XIcon size={16} />
-              </BarButton>
-            )}
-          </>
-        }
-      />
+      <DocBind.Provider value={doc}>
+        <ArtifactView
+          // a Canvas's page is written on: the same page as its file changes
+          // (its own saves, the agent's), never made again under the cursor
+          key={canvas ? a.id : a.id + a.updated}
+          a={a}
+          open={open}
+          onForget={onForget}
+          onChanged={onChanged}
+          onReference={onReference}
+          onLink={onLink}
+          // a document's Canvas: its bar under the panel's (F3)
+          under={canvas && a.kind === "markdown" ? <DocToolbar /> : undefined}
+          canvas={canvas}
+          docName={docName(a)}
+          docTabs={
+            canvas
+              ? (menu, field) =>
+                  tabbed.map((d) => (
+                    <Tab
+                      key={d.id}
+                      a={d}
+                      name={docName(d)}
+                      active={d.id === a.id}
+                      menu={d.id === a.id ? menu : undefined}
+                      field={d.id === a.id ? field : undefined}
+                      room
+                      onOpen={() => onDoc?.(d.id)}
+                    />
+                  ))
+              : undefined
+          }
+          after={
+            // adds something new to the work, a tab of its own (an
+            // appendix, a slide, a sheet: 17/12, Antonio): not wired yet
+            <BarButton label={t("docAddNew")} onClick={() => {}}>
+              <PlusIcon size={16} />
+            </BarButton>
+          }
+          switcher={
+            works.length > 1 && onWork && !canvas ? (
+              <CardMenu
+                label={t("chatWorks")}
+                // a select by the title: it says itself (17/12, Antonio)
+                tip={false}
+                className="work-switch"
+                icon={<ChevronDownIcon size={16} />}
+                items={works.map((w) => ({
+                  icon: <KindTile category={categoryOf(w)} />,
+                  label: named(w),
+                  checked: w.id === a.id || sameWork(w, a),
+                  onClick: () => onWork(w),
+                }))}
+              />
+            ) : undefined
+          }
+          lead={
+            canvas ? undefined : (
+              <span className="bar-steps">
+                <button
+                  type="button"
+                  className="frame-button"
+                  aria-label={t("previousMedia")}
+                  disabled={!onPrev}
+                  onClick={onPrev}
+                >
+                  <ChevronLeftIcon size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="frame-button frame-forward"
+                  aria-label={t("nextMedia")}
+                  disabled={!onNext}
+                  onClick={onNext}
+                >
+                  <ChevronRightIcon size={16} />
+                </button>
+              </span>
+            )
+          }
+          extra={
+            <>
+              {onCanvas && !canvas && (
+                <BarButton label={t("edit")} onClick={onCanvas}>
+                  <PenLineIcon size={16} />
+                </BarButton>
+              )}
+              {canvas ? (
+                // a Canvas left in words, its way out drawn (17/12,
+                // Antonio: an X under the window's read as closing the
+                // window; the words say the screen changes)
+                <button
+                  type="button"
+                  className="bar-button bar-close canvas-close"
+                  onClick={onClose}
+                >
+                  <ExitCanvasIcon size={16} />
+                  <span>{t("docExitCanvas")}</span>
+                </button>
+              ) : (
+                <BarButton
+                  label={t("close")}
+                  onClick={onClose}
+                  className="bar-close"
+                >
+                  <XIcon size={16} />
+                </BarButton>
+              )}
+            </>
+          }
+        />
+      </DocBind.Provider>
     </aside>
   );
 }
