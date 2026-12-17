@@ -13,8 +13,10 @@ import {
   $readMarkdown,
   $showMarkdown,
   $writeMarkdown,
+  cssColor,
   docExtensions,
   normalized,
+  textStyle,
 } from "../src/docmd";
 
 // The Markdown is the document (16/12): the editor reads it and writes
@@ -197,15 +199,14 @@ describe("docmd: the page shows only what the file keeps", () => {
     expect(normalized("Solo <u>aperto.\n")).toBe("Solo <u>aperto.\n");
   });
 
-  it("drops a pasted colour, highlight, alignment and indent", () => {
+  it("keeps a pasted colour and alignment, drops its size and indent", () => {
     const e = editor();
     e.update(
       () => {
         const p = $createParagraphNode();
         const t = $createTextNode("Incollato").setStyle(
-          "color: red; font-size: 30px",
+          "color: rgb(192, 0, 0); font-size: 30px; font-family: Arial",
         );
-        t.toggleFormat("highlight");
         t.toggleFormat("bold");
         p.append(t).setFormat("center").setIndent(2);
         $getRoot().clear().append(p);
@@ -215,13 +216,139 @@ describe("docmd: the page shows only what the file keeps", () => {
     e.read(() => {
       const p = $getRoot().getFirstChildOrThrow() as ParagraphNode;
       const t = p.getFirstChildOrThrow() as TextNode;
-      expect([
-        t.getStyle(),
-        t.hasFormat("highlight"),
-        t.hasFormat("bold"),
-      ]).toEqual(["", false, true]);
-      expect([p.getFormatType(), p.getIndent()]).toEqual(["", 0]);
+      expect([t.getStyle(), t.hasFormat("bold")]).toEqual([
+        "color: #c00000",
+        true,
+      ]);
+      expect([p.getFormatType(), p.getIndent()]).toEqual(["center", 0]);
     });
-    expect(e.read($writeMarkdown)).toBe("**Incollato**\n");
+    expect(e.read($writeMarkdown)).toBe(
+      '<div align="center">\n\n**<span style="color: #c00000">Incollato</span>**\n\n</div>\n',
+    );
+  });
+});
+
+// 17/12 night, Antonio: colours and alignments are kept (a page pasted
+// in as context stays as it was)
+describe("docmd: colours and alignments", () => {
+  it.each([
+    ["a colour", 'Testo <span style="color: #c00000">rosso</span>.\n'],
+    ["a colour in bold", '**<span style="color: #c00000">rosso</span>**\n'],
+    [
+      "two colours side by side",
+      '<span style="color: #c00000">uno</span><span style="color: #0000ff">due</span>\n',
+    ],
+    [
+      "a highlight",
+      '<span style="color: #c00000; background-color: #ffff00">evid</span>\n',
+    ],
+    [
+      "a colour round an underline",
+      '<span style="color: #c00000"><u>sotto</u></span>\n',
+    ],
+    [
+      "a centred heading",
+      '<div align="center">\n\n# Titolo\n\n</div>\n\nNormale.\n',
+    ],
+    [
+      "blocks centred together",
+      '<div align="center">\n\nUno.\n\nDue.\n\n</div>\n',
+    ],
+    [
+      "two alignments",
+      '<div align="center">\n\nUno.\n\n</div>\n\n<div align="right">\n\nDue.\n\n</div>\n',
+    ],
+    ["a <div> never closed", '<div align="center">\n\nAperto\n'],
+    [
+      "nested colours, each its own",
+      'A <span style="color: #ff0000">r </span><span style="color: #0000ff">b</span><span style="color: #ff0000"> r</span> z.\n',
+    ],
+  ])("keeps %s", (_, text) => {
+    expect(normalized(text)).toBe(text);
+  });
+
+  it("reads colours as #rrggbb, none for what is no colour", () => {
+    expect(cssColor("rgb(192, 0, 0)")).toBe("#c00000");
+    expect(cssColor("rgba(0 128 255 / 50%)")).toBe("#0080ff");
+    expect(cssColor("#C00")).toBe("#cc0000");
+    expect(cssColor("#ff000000")).toBeNull();
+    expect(cssColor("rgba(1, 2, 3, 0)")).toBeNull();
+    expect(cssColor("transparent")).toBeNull();
+    expect(cssColor("var(--x)")).toBeNull();
+    expect(cssColor("windowtext")).toBeNull();
+    expect(cssColor("canvastext")).toBeNull();
+    expect(cssColor("revert")).toBeNull();
+    expect(cssColor("red")).toBe("red");
+  });
+
+  it("keeps a text's colour and highlight only, black ink and white paper none", () => {
+    expect(
+      textStyle("font-size: 30px; color: #c00; background-color: yellow"),
+    ).toBe("color: #cc0000; background-color: yellow");
+    expect(textStyle("color: rgb(0, 0, 0); background-color: #fff")).toBe("");
+    // a web page's near-black ink and near-white paper are none either
+    expect(textStyle("color: #212529; background-color: #f8f9fa")).toBe("");
+    expect(textStyle("color: #333; background-color: #f5f5f5")).toBe("");
+    // ink that would not read on its ground: none
+    expect(textStyle("color: #ffffff; background-color: #ffffff")).toBe("");
+    expect(textStyle("color: #d4d4d4")).toBe("");
+    expect(textStyle("color: #fff; background-color: #202020")).toBe(
+      "color: #ffffff; background-color: #202020",
+    );
+    // the last said wins, as in CSS
+    expect(textStyle("color: red; color: #00f")).toBe("color: #0000ff");
+  });
+});
+
+// audit 17/12 night: what an agent or a page writes, nested or run on
+describe("docmd: colours and alignments written by others", () => {
+  it.each([
+    [
+      "a colour inside a colour: the inner one",
+      'A <span style="color: #ff0000">r <span style="color: #0000ff">b</span> r</span> z.\n',
+      'A <span style="color: #ff0000">r </span><span style="color: #0000ff">b</span><span style="color: #ff0000"> r</span> z.\n',
+    ],
+    [
+      "an alignment inside another: each its own",
+      '<div align="center">\n\nA\n\n<div align="right">\n\nB\n\n</div>\n\nC\n\n</div>\n',
+      '<div align="center">\n\nA\n\n</div>\n\n<div align="right">\n\nB\n\n</div>\n\n<div align="center">\n\nC\n\n</div>\n',
+    ],
+    [
+      "</div> and <div> with no blank line between",
+      '<div align="center">\n\nC\n\n</div>\n<div align="right">\n\nR\n\n</div>\n',
+      '<div align="center">\n\nC\n\n</div>\n\n<div align="right">\n\nR\n\n</div>\n',
+    ],
+    [
+      "an alignment in a list's item: its blocks alone",
+      '* uno\n\n  <div align="center">\n\n  due\n\n  </div>\n',
+      "* uno\n\n  due\n",
+    ],
+    [
+      "a span in single quotes",
+      "<span style='color:red'>x</span>\n",
+      '<span style="color: red">x</span>\n',
+    ],
+    [
+      "nested colour spans followed by the inner colour",
+      '<span style="color: #0000ff">a <span style="color: #ff0000">b</span></span><span style="color: #ff0000">c</span>\n',
+      '<span style="color: #0000ff">a </span><span style="color: #ff0000">bc</span>\n',
+    ],
+  ])("reads %s, then keeps it", (_, text, once) => {
+    expect(normalized(text)).toBe(once);
+    expect(normalized(once)).toBe(once);
+  });
+
+  it("does not apply saved alignment onto lists inside <div align>", () => {
+    const e = buildEditorFromExtensions(
+      defineExtension({ name: "[root]", dependencies: docExtensions }),
+    );
+    e.update(() => $readMarkdown('<div align="center">\n\n* uno\n\n</div>\n'), {
+      discrete: true,
+    });
+    e.read(() => {
+      const list = $getRoot().getFirstChildOrThrow() as ListNode;
+      expect(list.getFormatType()).toBe("");
+    });
+    expect(e.read($writeMarkdown)).toBe("* uno\n");
   });
 });

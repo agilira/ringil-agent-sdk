@@ -40,7 +40,7 @@ describe("a document's bar", () => {
     expect(html).toContain("Google Sans");
   });
 
-  it("leaves Print to the Canvas's bar, beside Save as (17/12)", () => {
+  it("leaves Print to the Canvas's bar, beside Export (17/12)", () => {
     expect(html).not.toContain('data-tip="Print"');
   });
 
@@ -65,17 +65,17 @@ describe("a document's bar", () => {
   });
 });
 
-// 17/12, Antonio: the export «Save as» and a chevron; the formats in
+// 17/12, Antonio: the export «Export» and a chevron; the formats in
 // its menu, PDF first.
 describe("a document's export", () => {
   it("offers the formats people use, in that order", () => {
-    expect([...exportFormats]).toEqual(["PDF", "DOCX", "Markdown", "ODT"]);
+    expect([...exportFormats]).toEqual(["PDF", "DOCX", "Markdown"]);
   });
 
-  it("says Save as with a chevron: no select, no tooltip", () => {
+  it("says Export with a chevron: no select, no tooltip", () => {
     const html = renderToStaticMarkup(<ExportButton />);
     expect(html).toMatch(
-      /<summary aria-label="Save as"><span class="export-face">Save as<\/span>/,
+      /<summary aria-label="Export"><span class="export-face">Export<\/span>/,
     );
     expect(html).not.toContain("data-tip");
     expect(html).not.toContain("<select");

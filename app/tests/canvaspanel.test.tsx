@@ -128,9 +128,9 @@ describe("a document's panel and its Canvas", () => {
     expect(html).not.toContain('aria-label="Close"');
   });
 
-  it("as a Canvas leaves print, Save as and full screen to the top bar (17/12)", () => {
+  it("as a Canvas leaves print, Export and full screen to the top bar (17/12)", () => {
     const html = panel({ canvas: true });
-    for (const x of ["Print", "Save as", "Full screen"])
+    for (const x of ["Print", "Export", "Full screen"])
       expect(html).not.toContain(`aria-label="${x}"`);
   });
 

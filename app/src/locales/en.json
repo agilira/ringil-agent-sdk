@@ -745,7 +745,7 @@
   "docStrike": "Strikethrough",
   "docInlineCode": "Inline code",
   "docAddNew": "Add new",
-  "docSaveAs": "Save as",
+  "docExport": "Export",
   "docExitCanvas": "Exit Canvas",
   "docUnsaved": "Couldn't save. Trying again.",
   "docFullScreen": "Full screen"

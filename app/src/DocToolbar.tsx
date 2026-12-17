@@ -385,13 +385,14 @@ function Menu({
   );
 }
 
-// exportFormats are what a document leaves as (F7; 17/12, Antonio), in
-// the order people use them; the Canvas's own markdown stays its source
-// whatever is chosen, never shown: Markdown here is a copy.
-export const exportFormats = ["PDF", "DOCX", "Markdown", "ODT"] as const;
+// exportFormats are what a document leaves as (17/12 night, Antonio: we
+// are not Word): the PDF, the finished piece (the agent's Result, else
+// the page); the DOCX, what was written, for the portals that ask for
+// Word (a CV); the Markdown, the raw text. No ODT.
+export const exportFormats = ["PDF", "DOCX", "Markdown"] as const;
 export type ExportFormat = (typeof exportFormats)[number];
 
-// ExportButton is a Canvas's export (17/12, Antonio): «Save as» and a
+// ExportButton is a Canvas's export (17/12, Antonio): «Export» and a
 // chevron, no select; the menu says the formats, one chosen is saved.
 // Not wired yet (F7).
 export function ExportButton({
@@ -402,12 +403,12 @@ export function ExportButton({
   const { t } = useI18n();
   return (
     <CardMenu
-      label={t("docSaveAs")}
+      label={t("docExport")}
       tip={false}
       className="export-menu"
       icon={
         <>
-          <span className="export-face">{t("docSaveAs")}</span>
+          <span className="export-face">{t("docExport")}</span>
           <ChevronDownIcon size={14} />
         </>
       }

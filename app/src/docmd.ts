@@ -53,9 +53,13 @@ import {
   $getSelection,
   $isRangeSelection,
   $isElementNode,
+  $isRootNode,
   configExtension,
   DecoratorNode,
   defineExtension,
+  type DOMConversion,
+  type DOMConversionFn,
+  type DOMConversionMap,
   type EditorConfig,
   type LexicalNode,
   type NodeKey,
@@ -256,9 +260,9 @@ const TaskExtension = defineExtension({
 });
 
 // tagged are the formats Markdown writes as HTML: the underline (the
-// person's Ctrl+U, 17/12; DOCX makes it a real one), superscript and
-// subscript (x², H₂O pasted in). <u>…</u> in a paragraph is read as
-// underlined text; a tag with no end after it stays as it is.
+// person's Ctrl+U, 17/12), superscript and subscript (x², H₂O pasted in).
+// <u>…</u> in a paragraph is read as underlined text; a tag with no end
+// after it stays as it is.
 const tagged: Record<string, number> = {
   u: IS_UNDERLINE,
   sup: IS_SUPERSCRIPT,
@@ -270,15 +274,18 @@ type Phrasing = {
   value?: string;
   children?: Phrasing[];
   position?: MdastNode["position"];
-  data?: { tag?: string };
+  data?: { tag?: string; style?: string; align?: string };
 };
 
-const tagOf = (k: Phrasing, end: boolean) =>
-  k.type === "html"
-    ? (new RegExp(`^<${end ? "/" : ""}(u|sup|sub)>$`, "i")
-        .exec(k.value ?? "")?.[1]
-        ?.toLowerCase() ?? null)
-    : null;
+// tagOf is the tag an HTML piece opens (or, end, closes): u, sup, sub,
+// or a span of colour (17/12 night, Antonio: colours are kept)
+const opens = /^<(u|sup|sub)>$|^<(span) style=(["'])([^"'<>]*)\3>$/i;
+const closes = /^<\/(u|sup|sub|span)>$/i;
+const tagOf = (k: Phrasing, end: boolean) => {
+  if (k.type !== "html") return null;
+  const m = (end ? closes : opens).exec(k.value ?? "");
+  return m ? (m[1] ?? m[2]).toLowerCase() : null;
+};
 
 function readTags(tree: Phrasing) {
   const kids = tree.children;
@@ -287,13 +294,20 @@ function readTags(tree: Phrasing) {
   for (let i = 0; i < kids.length; i++) {
     const tag = tagOf(kids[i], false);
     if (!tag) continue;
-    const end = kids.findIndex((k, j) => j > i && tagOf(k, true) === tag);
+    const end = closing(
+      kids,
+      i,
+      (k) => tagOf(k, false) === tag,
+      (k) => tagOf(k, true) === tag,
+    );
     if (end < 0) continue;
     const open = kids[i];
     const close = kids[end];
+    const style =
+      tag === "span" ? textStyle(opens.exec(open.value ?? "")?.[4] ?? "") : "";
     kids.splice(i, end - i + 1, {
       type: "ringilTag",
-      data: { tag },
+      data: { tag, style },
       children: kids.slice(i + 1, end),
       position:
         open.position && close.position
@@ -304,32 +318,49 @@ function readTags(tree: Phrasing) {
   }
 }
 
+// $styled gives the text of nodes a colour (a span read)
+function $styled(nodes: LexicalNode[], style: string) {
+  for (const n of nodes) {
+    if (n instanceof TextNode)
+      n.setStyle(textStyle(`${style}; ${n.getStyle()}`));
+    else if ($isElementNode(n)) $styled(n.getChildren(), style);
+  }
+}
+
 // $exportTagged writes a text's tags inside its other marks (~~a <u>b</u>~~,
-// never ~~a&#x20;~~<u>~~b~~</u>: audit 17/12)
+// never ~~a&#x20;~~<u>~~b~~</u>: audit 17/12), its colour around them
 function $exportTagged(node: TextNode, ctx: MdastExportContext): MdastNode[] {
   const out = ctx.next();
-  const tags = Object.keys(tagged).filter((t) => node.getFormat() & tagged[t]);
+  const style = textStyle(node.getStyle());
+  const tags = [
+    ...(style ? [{ open: `<span style="${style}">`, close: "</span>" }] : []),
+    ...Object.keys(tagged)
+      .filter((t) => node.getFormat() & tagged[t])
+      .map((t) => ({ open: `<${t}>`, close: `</${t}>` })),
+  ];
   if (!tags.length) return out;
   const wrap = (ns: Phrasing[]): Phrasing[] =>
     ns.flatMap((n) =>
       n.children && n.type !== "link"
         ? [{ ...n, children: wrap(n.children) }]
         : [
-            ...tags.map((t) => ({ type: "html", value: `<${t}>` })),
+            ...tags.map((t) => ({ type: "html", value: t.open })),
             n,
             ...[...tags]
               .reverse()
-              .map((t) => ({ type: "html", value: `</${t}>` })),
+              .map((t) => ({ type: "html", value: t.close })),
           ],
     );
   return wrap(out as Phrasing[]) as MdastNode[];
 }
 
 // joined: marks next to each other made one (**a** **b** → **a b**, a
-// tag closed and opened again dropped): a block's text written as one
+// tag closed and opened again the same dropped): a block's text as one
 const marks = new Set(["strong", "emphasis", "delete"]);
 function joined(ns: Phrasing[]): Phrasing[] {
   const out: Phrasing[] = [];
+  const stack: Record<string, string[]> = {};
+  const closed: Record<string, string> = {};
   for (const n of ns) {
     const m = n.children ? { ...n, children: joined(n.children) } : n;
     const prev = out[out.length - 1];
@@ -337,11 +368,16 @@ function joined(ns: Phrasing[]): Phrasing[] {
       prev.children = joined([...prev.children, ...(m.children ?? [])]);
       continue;
     }
-    const close = prev && tagOf(prev, true);
-    if (close && tagOf(m, false) === close) {
+    const tag = tagOf(m, false);
+    const prevClose = prev && tagOf(prev, true);
+    if (tag && prevClose === tag && closed[tag] === m.value) {
       out.pop();
+      (stack[tag] ??= []).push(m.value ?? "");
       continue;
     }
+    if (tag) (stack[tag] ??= []).push(m.value ?? "");
+    const end = tagOf(m, true);
+    if (end) closed[end] = stack[end]?.pop() ?? "";
     out.push(m);
   }
   return out;
@@ -358,11 +394,15 @@ const TagExtension = defineExtension({
       importRules: [
         {
           type: "ringilTag",
-          $import: (node: MdastNode, ctx: MdastImportContext) =>
-            ctx.importChildren(
+          $import: (node: MdastNode, ctx: MdastImportContext) => {
+            const data = (node as Phrasing).data ?? {};
+            const nodes = ctx.importChildren(
               node as Parameters<MdastImportContext["importChildren"]>[0],
-              tagged[(node as Phrasing).data?.tag ?? ""] ?? 0,
-            ),
+              tagged[data.tag ?? ""] ?? 0,
+            );
+            if (data.style) $styled(nodes, data.style);
+            return nodes;
+          },
         },
       ],
       exportRules: [
@@ -375,10 +415,374 @@ const TagExtension = defineExtension({
   ],
 });
 
-// kept are the text's formats the Markdown holds: the others (a colour,
-// a size, a highlight pasted in) never show, as the file would not keep
-// them (17/12, Antonio: what is seen is what is saved; the look of the
-// whole document is its style, never a word's)
+// aligns are the alignments a block keeps (17/12 night, Antonio: they
+// are kept, a page pasted in stays as it was): written as GitHub's
+// <div align="…"> around the block, its Markdown read inside it
+const aligns = new Set(["center", "right", "justify"]);
+const alignOpen = /^<div align="(left|center|right|justify)">$/i;
+
+function readAligns(tree: Phrasing) {
+  const kids = tree.children;
+  if (!kids) return;
+  split(kids);
+  const isOpen = (x: Phrasing) =>
+    x.type === "html" && alignOpen.test((x.value ?? "").trim());
+  const isClose = (x: Phrasing) =>
+    x.type === "html" && /^<\/div>$/i.test((x.value ?? "").trim());
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i];
+    const m = k.type === "html" ? alignOpen.exec((k.value ?? "").trim()) : null;
+    if (!m) continue;
+    const end = closing(kids, i, isOpen, isClose);
+    if (end < 0) continue;
+    const close = kids[end];
+    const node: Phrasing = {
+      type: "ringilAlign",
+      data: { align: m[1].toLowerCase() },
+      children: kids.slice(i + 1, end),
+      position:
+        k.position && close.position
+          ? { start: k.position.start, end: close.position.end }
+          : undefined,
+    };
+    readAligns(node);
+    kids.splice(i, end - i + 1, node);
+  }
+  for (const k of kids) if (k.type !== "ringilAlign") unaligned(k);
+}
+
+// unaligned: a <div align> inside a list or a quote, where Markdown has
+// no room for it, read as its blocks alone (audit 17/12 night: its tags
+// were glued to the text)
+function unaligned(tree: Phrasing) {
+  const kids = tree.children;
+  if (!kids || !["list", "listItem", "blockquote"].includes(tree.type)) return;
+  split(kids);
+  const isOpen = (x: Phrasing) =>
+    x.type === "html" && alignOpen.test((x.value ?? "").trim());
+  const isClose = (x: Phrasing) =>
+    x.type === "html" && /^<\/div>$/i.test((x.value ?? "").trim());
+  for (let i = 0; i < kids.length; i++) {
+    if (!isOpen(kids[i])) continue;
+    const end = closing(kids, i, isOpen, isClose);
+    if (end < 0) continue;
+    kids.splice(end, 1);
+    kids.splice(i, 1);
+    i--;
+  }
+  kids.forEach(unaligned);
+}
+
+// split: an HTML block of <div align> and </div> lines only (</div> and
+// the next <div> with no blank line between: one block to CommonMark)
+// made one piece a line
+function split(kids: Phrasing[]) {
+  for (let i = 0; i < kids.length; i++) {
+    const k = kids[i];
+    if (k.type !== "html") continue;
+    const lines = (k.value ?? "").split("\n").map((l) => l.trim());
+    if (lines.length < 2) continue;
+    if (!lines.every((l) => alignOpen.test(l) || /^<\/div>$/i.test(l)))
+      continue;
+    kids.splice(i, 1, ...lines.map((value) => ({ type: "html", value })));
+    i += lines.length - 1;
+  }
+}
+
+// closing is where the piece opened at i closes, the ones opened inside
+// it counted; -1 when it never does
+function closing(
+  kids: Phrasing[],
+  i: number,
+  opens: (k: Phrasing) => boolean,
+  closes: (k: Phrasing) => boolean,
+): number {
+  let depth = 0;
+  for (let j = i + 1; j < kids.length; j++) {
+    if (opens(kids[j])) depth++;
+    else if (closes(kids[j])) {
+      if (depth === 0) return j;
+      depth--;
+    }
+  }
+  return -1;
+}
+
+// $exportAligned writes an aligned block inside <div align>: one <div>
+// round blocks aligned the same one after another
+function $exportAligned(
+  node: ElementNode,
+  ctx: MdastExportContext,
+): MdastNode[] {
+  const out = ctx.next();
+  const align = node.getFormatType();
+  if (!aligns.has(align) || !$isRootNode(node.getParent())) return out;
+  const same = (n: LexicalNode | null) =>
+    (n instanceof ParagraphNode ||
+      n instanceof HeadingNode ||
+      n instanceof QuoteNode) &&
+    n.getFormatType() === align;
+  return [
+    ...(same(node.getPreviousSibling())
+      ? []
+      : [{ type: "html", value: `<div align="${align}">` }]),
+    ...out,
+    ...(same(node.getNextSibling()) ? [] : [{ type: "html", value: "</div>" }]),
+  ] as MdastNode[];
+}
+
+const AlignExtension = defineExtension({
+  name: "ringil/align",
+  dependencies: [
+    configExtension(MdastExtension, {
+      mdastExtensions: [
+        { transforms: [(tree) => readAligns(tree as Phrasing)] },
+      ],
+      importRules: [
+        {
+          type: "ringilAlign",
+          $import: (node: MdastNode, ctx: MdastImportContext) => {
+            const align = (node as Phrasing).data?.align ?? "";
+            const nodes = ctx.importChildren(
+              node as Parameters<MdastImportContext["importChildren"]>[0],
+            );
+            for (const n of nodes)
+              if (
+                (n instanceof ParagraphNode ||
+                  n instanceof HeadingNode ||
+                  n instanceof QuoteNode) &&
+                aligns.has(align) &&
+                n.getFormatType() === ""
+              )
+                n.setFormat(align as "center" | "right" | "justify");
+            return nodes;
+          },
+        },
+      ],
+      exportRules: [
+        ...[ParagraphNode, HeadingNode, QuoteNode].map((type) => ({
+          type,
+          $export: $exportAligned,
+        })),
+      ],
+    }),
+  ],
+});
+
+// textStyle is a text's style as the file keeps it: its colour and its
+// highlight, nothing else (a size, a typeface: the document's style).
+// Black ink and white paper, a pasted page's defaults, are no colour.
+export function textStyle(style: string): string {
+  const out: string[] = [];
+  for (const prop of ["color", "background-color"]) {
+    // the last said wins, as in CSS
+    const all = [
+      ...style.matchAll(new RegExp(`(?:^|;)\\s*${prop}\\s*:\\s*([^;]+)`, "gi")),
+    ];
+    const m = all[all.length - 1];
+    const c = m ? cssColor(m[1]) : null;
+    if (!c) continue;
+    if (prop === "color" && inkLike(c)) continue;
+    if (prop === "background-color" && paperLike(c)) continue;
+    out.push(`${prop}: ${c}`);
+  }
+  // ink that would not read on its ground (a dark page's light text on
+  // the white sheet): the page's own ink instead (audit 17/12 night)
+  const ink = out.find((d) => d.startsWith("color: "))?.slice(7);
+  const ground = out.find((d) => d.startsWith("background-color: "))?.slice(18);
+  if (ink && contrast(ink, ground ?? "#ffffff") < 3)
+    return out.filter((d) => !d.startsWith("color: ")).join("; ");
+  return out.join("; ");
+}
+
+// inkLike: black or a grey near it, a web page's ink (#212529, #333):
+// the page's own ink, no colour; paperLike the same for white paper
+const rgbOf = (c: string) =>
+  /^#[0-9a-f]{6}$/.test(c)
+    ? [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16))
+    : c === "black"
+      ? [0, 0, 0]
+      : c === "white"
+        ? [255, 255, 255]
+        : null;
+// contrast is WCAG's between two colours, 21 when one is unknown (a
+// name: taken as readable)
+function contrast(a: string, b: string): number {
+  const lum = (c: string) => {
+    const v = rgbOf(c);
+    if (!v) return null;
+    const [r, g, bl] = v.map((x) => {
+      const s = x / 255;
+      return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const x = lum(a);
+  const y = lum(b);
+  if (x === null || y === null) return 21;
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+const neutral = (v: number[]) => Math.max(...v) - Math.min(...v) <= 24;
+const inkLike = (c: string) => {
+  const v = rgbOf(c);
+  return !!v && neutral(v) && Math.max(...v) <= 0x40;
+};
+const paperLike = (c: string) => {
+  const v = rgbOf(c);
+  return !!v && neutral(v) && Math.min(...v) >= 0xf0;
+};
+
+// cssColor is a colour as #rrggbb (or a CSS name), null when it is none
+// (transparent, inherited, a variable of another page's)
+export function cssColor(value: string): string | null {
+  const v = value
+    .trim()
+    .toLowerCase()
+    .replace(/\s*!important$/, "");
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{4}|[0-9a-f]{6}|[0-9a-f]{8})$/.exec(
+    v,
+  )?.[1];
+  if (hex) {
+    const full = hex.length <= 4 ? [...hex].map((c) => c + c).join("") : hex;
+    if (full.length === 8 && full.slice(6) === "00") return null;
+    return `#${full.slice(0, 6)}`;
+  }
+  const rgb =
+    /^rgba?\(\s*(\d+)[\s,]+(\d+)[\s,]+(\d+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/.exec(
+      v,
+    );
+  if (rgb) {
+    if (rgb[4] !== undefined && parseFloat(rgb[4]) === 0) return null;
+    return `#${rgb
+      .slice(1, 4)
+      .map((n) => Math.min(255, +n).toString(16).padStart(2, "0"))
+      .join("")}`;
+  }
+  if (
+    /^[a-z]+$/.test(v) &&
+    ![
+      "transparent",
+      "inherit",
+      "initial",
+      "unset",
+      "revert",
+      "currentcolor",
+      "none",
+      "windowtext",
+      "window",
+      "canvastext",
+      "canvas",
+      "fieldtext",
+      "field",
+      "buttontext",
+      "buttonface",
+      "highlight",
+      "highlighttext",
+      "graytext",
+      "linktext",
+      "visitedtext",
+      "activetext",
+    ].includes(v)
+  )
+    return v === "black" ? "#000000" : v === "white" ? "#ffffff" : v;
+  return null;
+}
+
+// pastedColour is the colour an element pasted in gives its text (its
+// style, a <font color>, a <mark>'s yellow), "" when none
+function pastedColour(el: HTMLElement): string {
+  const css = [
+    el.getAttribute("color") && `color: ${el.getAttribute("color")}`,
+    el.style?.color && `color: ${el.style.color}`,
+    el.style?.backgroundColor &&
+      `background-color: ${el.style.backgroundColor}`,
+    el.nodeName === "MARK" &&
+      !el.style?.backgroundColor &&
+      "background-color: #ffff00",
+  ];
+  return textStyle(css.filter(Boolean).join("; "));
+}
+
+// $coloured: what Lexical would make of el (its own reading, the best
+// other than ours), its text given el's colour (17/12 night, Antonio: a
+// page pasted in as context stays as it was; Lexical keeps no colour)
+const ours = new Set<unknown>();
+function $coloured(
+  el: HTMLElement,
+  style: string,
+): ReturnType<DOMConversionFn> {
+  const all =
+    $getEditor()._htmlConversions.get(el.nodeName.toLowerCase()) ?? [];
+  let base: DOMConversion | null = null;
+  for (const f of all) {
+    if (ours.has(f)) continue;
+    const c = f(el);
+    if (c && (!base || (base.priority ?? 0) <= (c.priority ?? 0))) base = c;
+  }
+  const out = base?.conversion(el) ?? { node: null };
+  const inner = out.forChild;
+  return {
+    ...out,
+    forChild: (node, parent) => {
+      const n = inner ? inner(node, parent) : node;
+      // Lexical calls these from the outermost element in: the one
+      // called last is the nearest, its colour said last wins (unlike
+      // $styled, which colours what is already read inside it)
+      if (n instanceof TextNode)
+        n.setStyle(textStyle(`${n.getStyle()}; ${style}`));
+      return n;
+    },
+  };
+}
+
+const colourTags = [
+  "span",
+  "font",
+  "mark",
+  "code",
+  "b",
+  "strong",
+  "i",
+  "em",
+  "u",
+  "s",
+  "a",
+  "sup",
+  "sub",
+  "p",
+  "h1",
+  "h2",
+  "h3",
+  "h4",
+  "h5",
+  "h6",
+  "li",
+  "td",
+  "th",
+  "div",
+  "blockquote",
+];
+const colourImport: DOMConversionMap = Object.fromEntries(
+  colourTags.map((tag) => {
+    const f = (el: HTMLElement): DOMConversion | null => {
+      const style = pastedColour(el);
+      return style
+        ? { priority: 4, conversion: (e: HTMLElement) => $coloured(e, style) }
+        : null;
+    };
+    ours.add(f);
+    return [tag, f];
+  }),
+);
+
+const PasteColourExtension = defineExtension({
+  name: "ringil/paste-colour",
+  html: { import: colourImport },
+});
+
+// kept are the text's formats the Markdown holds: the others (a size, a
+// typeface pasted in) never show, as the file would not keep them (17/12,
+// Antonio: what is seen is what is saved)
 const kept_formats =
   IS_BOLD |
   IS_ITALIC |
@@ -389,16 +793,27 @@ const kept_formats =
   IS_SUBSCRIPT;
 
 function $plainText(node: TextNode) {
-  if (node.getStyle()) node.setStyle("");
+  const style = textStyle(node.getStyle());
+  if (node.getStyle() !== style) node.setStyle(style);
   const f = node.getFormat();
   if (f & ~kept_formats) node.setFormat(f & kept_formats);
 }
 
-// $plainBlock: a block with no alignment or indent of its own (the
-// document's style aligns; Markdown has neither)
+// $plainBlock: a block keeps its alignment (left is none) but no indent
+// of its own (Markdown has none)
 function $plainBlock(node: ElementNode) {
-  if (node.getFormatType() !== "") node.setFormat("");
+  const f = node.getFormatType();
+  // only the page's own blocks: in a table's cell or a quote Markdown
+  // has no room for it (audit 17/12 night: the tag showed in the cell)
+  const top = $isRootNode(node.getParent());
+  const to = !top ? "" : f === "end" ? "right" : aligns.has(f) ? f : "";
+  if (f !== to) node.setFormat(to as "" | "center" | "right" | "justify");
   if (node.getIndent() !== 0) node.setIndent(0);
+}
+
+// $plainItem: a list's item has no alignment (its indent is its depth)
+function $plainItem(node: ListItemNode) {
+  if (node.getFormatType() !== "") node.setFormat("");
 }
 
 const PlainExtension = defineExtension({
@@ -409,6 +824,7 @@ const PlainExtension = defineExtension({
       editor.registerNodeTransform(ParagraphNode, $plainBlock),
       editor.registerNodeTransform(HeadingNode, $plainBlock),
       editor.registerNodeTransform(QuoteNode, $plainBlock),
+      editor.registerNodeTransform(ListItemNode, $plainItem),
     ),
 });
 
@@ -420,8 +836,10 @@ export const docExtensions = [
   MdastExtension,
   RawExtension,
   TagExtension,
+  AlignExtension,
   TaskExtension,
   PlainExtension,
+  PasteColourExtension,
 ];
 
 // $readMarkdown puts text in the editor in place of what it had (in an
