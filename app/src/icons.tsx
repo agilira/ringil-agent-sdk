@@ -271,6 +271,15 @@ export const PlusIcon = (p: P) => (
     <path d="M12 5v14" />
   </Svg>
 );
+// MaximizeIcon: a Canvas's full screen, the page alone (lucide maximize-2)
+export const MaximizeIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M15 3h6v6" />
+    <path d="m21 3-7 7" />
+    <path d="m3 21 7-7" />
+    <path d="M9 21H3v-6" />
+  </Svg>
+);
 // PenLineIcon: a pen writing a line, for working notes (lucide pen-line)
 // WandIcon: what a message asks to make, the composer's Create (lucide
 // wand-sparkles)
@@ -1082,3 +1091,208 @@ export function ProjectIcon({
     </span>
   );
 }
+
+// The document's bar (F3, 16/12): Lucide's undo-2, redo-2, bold, italic,
+// table, list, list-ordered, list-checks, list-collapse, text-quote,
+// minus, table-of-contents, square-chevron-down, calendar, superscript,
+// type, baseline, align-*, separator-horizontal, hash, strikethrough.
+export const UndoIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 14 4 9l5-5" />
+    <path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11" />
+  </Svg>
+);
+export const RedoIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m15 14 5-5-5-5" />
+    <path d="M20 9H9.5A5.5 5.5 0 0 0 4 14.5A5.5 5.5 0 0 0 9.5 20H13" />
+  </Svg>
+);
+export const BoldIcon = (p: P) => (
+  <Svg {...p} stroke={2}>
+    <path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" />
+  </Svg>
+);
+export const ItalicIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M19 4h-9" />
+    <path d="M14 20H5" />
+    <path d="M15 4 9 20" />
+  </Svg>
+);
+export const TableIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 3v18" />
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="M3 9h18" />
+    <path d="M3 15h18" />
+  </Svg>
+);
+export const ListIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 12h.01" />
+    <path d="M3 18h.01" />
+    <path d="M3 6h.01" />
+    <path d="M8 12h13" />
+    <path d="M8 18h13" />
+    <path d="M8 6h13" />
+  </Svg>
+);
+export const ListOrderedIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M10 12h11" />
+    <path d="M10 18h11" />
+    <path d="M10 6h11" />
+    <path d="M4 10h2" />
+    <path d="M4 6h1v4" />
+    <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" />
+  </Svg>
+);
+export const ListChecksIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m3 17 2 2 4-4" />
+    <path d="m3 7 2 2 4-4" />
+    <path d="M13 6h8" />
+    <path d="M13 12h8" />
+    <path d="M13 18h8" />
+  </Svg>
+);
+export const ListCollapseIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m3 10 2.5-2.5L3 5" />
+    <path d="m3 19 2.5-2.5L3 14" />
+    <path d="M10 6h11" />
+    <path d="M10 12h11" />
+    <path d="M10 18h11" />
+  </Svg>
+);
+export const QuoteIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M17 6H3" />
+    <path d="M21 12H8" />
+    <path d="M21 18H8" />
+    <path d="M3 12v6" />
+  </Svg>
+);
+export const MinusIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M5 12h14" />
+  </Svg>
+);
+export const ContentsIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M16 12H3" />
+    <path d="M16 18H3" />
+    <path d="M16 6H3" />
+    <path d="M21 12h.01" />
+    <path d="M21 18h.01" />
+    <path d="M21 6h.01" />
+  </Svg>
+);
+export const DropdownIcon = (p: P) => (
+  <Svg {...p}>
+    <rect width="18" height="18" x="3" y="3" rx="2" />
+    <path d="m16 10-4 4-4-4" />
+  </Svg>
+);
+export const CalendarIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M8 2v4" />
+    <path d="M16 2v4" />
+    <rect width="18" height="18" x="3" y="4" rx="2" />
+    <path d="M3 10h18" />
+  </Svg>
+);
+export const FootnoteIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m4 19 8-8" />
+    <path d="m12 19-8-8" />
+    <path d="M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06" />
+  </Svg>
+);
+export const TypeIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 4v16" />
+    <path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" />
+    <path d="M9 20h6" />
+  </Svg>
+);
+export const TextColorIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 20h16" />
+    <path d="m6 16 6-12 6 12" />
+    <path d="M8 12h8" />
+  </Svg>
+);
+export const AlignLeftIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M15 12H3" />
+    <path d="M17 18H3" />
+    <path d="M21 6H3" />
+  </Svg>
+);
+export const AlignCenterIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M17 12H7" />
+    <path d="M19 18H5" />
+    <path d="M21 6H3" />
+  </Svg>
+);
+export const AlignRightIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M21 12H9" />
+    <path d="M21 18H7" />
+    <path d="M21 6H3" />
+  </Svg>
+);
+export const AlignJustifyIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 12h18" />
+    <path d="M3 18h18" />
+    <path d="M3 6h18" />
+  </Svg>
+);
+export const PageBreakIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m16 16-4 4-4-4" />
+    <path d="M3 12h18" />
+    <path d="m8 8 4-4 4 4" />
+  </Svg>
+);
+export const HashIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M4 9h16" />
+    <path d="M4 15h16" />
+    <path d="M10 3 8 21" />
+    <path d="M16 3l-2 18" />
+  </Svg>
+);
+export const StrikeIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M16 4H9a3 3 0 0 0-2.83 4" />
+    <path d="M14 12a4 4 0 0 1 0 8H6" />
+    <path d="M4 12h16" />
+  </Svg>
+);
+export const UnderlineIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 4v6a6 6 0 0 0 12 0V4" />
+    <path d="M4 20h16" />
+  </Svg>
+);
+// Lucide's link-2: two links apart, as Docs' (17/12, Antonio: not the
+// chain's, interlocked)
+export const LinkBarIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M9 17H7A5 5 0 0 1 7 7h2" />
+    <path d="M15 7h2a5 5 0 1 1 0 10h-2" />
+    <path d="M8 12h8" />
+  </Svg>
+);
+export const PrinterIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2" />
+    <path d="M6 9V3a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v6" />
+    <rect x="6" y="14" width="12" height="8" rx="1" />
+  </Svg>
+);

@@ -471,8 +471,9 @@ export function App() {
       onSelect: openSettings,
     },
     // the panel at the right, opened and closed as its button does, from
-    // anywhere (14/12: Esc is the field's while one writes)
-    ...(panel
+    // anywhere (14/12: Esc is the field's while one writes); none in a
+    // Canvas, a focus: its way out is its own Close (17/12, Antonio)
+    ...(panel && !canvas
       ? [
           {
             key: "sidePanel",
@@ -1183,7 +1184,10 @@ export function App() {
               }
             >
               {screen === "newChat" ? (
-                !open ? (
+                // in a Canvas no title here: the document's is in it, two
+                // would confuse (17/12, Antonio); the chat's menu stays in
+                // the sidebar
+                inCanvas ? null : !open ? (
                   chatRoom && (
                     <div className="topbar-chat-title">
                       <span className="topbar-title">{t("newChat")}</span>
@@ -1294,7 +1298,9 @@ export function App() {
                 >
                   <ClockIcon size={18} />
                 </button>
-                {panel && (
+                {/* none in a Canvas: a focus, the works not its matter
+                    (17/12, Antonio) */}
+                {panel && !canvas && (
                   <button
                     type="button"
                     className="frame-button panel-button"

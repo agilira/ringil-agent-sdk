@@ -118,6 +118,7 @@ import {
   groupsOf,
   linked,
   sameWork,
+  Tab,
   tabsOf,
   worksOf,
 } from "./ArtifactTabs";
@@ -2422,15 +2423,40 @@ export function Chat({
           const works = worksOf(cards).map((w) => tabsOf(arts.artifacts, w)[0]);
           // a Canvas is its own place (16/12, Antonio): no way from it to
           // another work, no arrows, no menu; left with its panel
+          // its work's documents, one tab each when more than one (an
+          // appendix; 17/12, Antonio): each its own Canvas
+          const docs = own
+            ? tabsOf(arts.artifacts, own).filter((x) => x.kind === "markdown")
+            : [];
           if (own)
             return (
               <ArtifactPanel
                 a={own}
                 open={arts.open}
                 canvas
+                tabs={
+                  docs.length > 1
+                    ? docs.map((d) => (
+                        <Tab
+                          key={d.id}
+                          a={d}
+                          active={d.id === own.id}
+                          onOpen={() => {
+                            setShown(d.id);
+                            onCanvas?.(d.id);
+                          }}
+                        />
+                      ))
+                    : undefined
+                }
                 onChanged={changed}
                 onReference={reference}
-                onClose={close}
+                // its X leaves the Canvas, not the document: the chat
+                // as it was, the document open beside it (17/12, Antonio)
+                onClose={() => {
+                  setShown(own.id);
+                  onCanvas?.("");
+                }}
                 onForget={() => {
                   setShown("");
                   close();

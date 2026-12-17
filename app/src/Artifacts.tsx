@@ -26,6 +26,8 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   MessagePlusIcon,
+  PlusIcon,
+  MaximizeIcon,
   CopyIcon,
   CheckIcon,
   TrashIcon,
@@ -57,6 +59,7 @@ import {
   tabsOf,
 } from "./ArtifactTabs";
 import {
+  KindIcon,
   KindTile,
   artifactTypes,
   categoryOf,
@@ -78,6 +81,7 @@ import {
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
+import { DocToolbar, ExportButton } from "./DocToolbar";
 
 // An artifact is a file an agent made for the user, where the user
 // wanted it; the app shows it and, on one's own computer, opens it with
@@ -622,6 +626,7 @@ export function ArtifactPanel({
   onWork,
   canvas = false,
   onCanvas,
+  tabs,
 }: {
   a: Artifact;
   open: boolean;
@@ -631,6 +636,8 @@ export function ArtifactPanel({
   canvas?: boolean;
   // onCanvas: its Edit, which opens it as a Canvas (a document)
   onCanvas?: () => void;
+  // tabs: a Canvas's documents, one tab each, when its work has more
+  tabs?: ReactNode;
   onLink?: (href: string) => void;
   // works, onWork: the chat's works, each at its main file, chosen in a
   // menu by its title when more than one (14/12, Antonio); the arrows go
@@ -672,10 +679,23 @@ export function ArtifactPanel({
         onChanged={onChanged}
         onReference={onReference}
         onLink={onLink}
+        // a document's Canvas: its bar under the panel's (F3)
+        under={canvas && a.kind === "markdown" ? <DocToolbar /> : undefined}
+        canvas={canvas}
+        tabs={canvas ? tabs : undefined}
+        after={
+          // adds something new to the work, a tab of its own (an
+          // appendix, a slide, a sheet: 17/12, Antonio): not wired yet
+          <BarButton label={t("docAddNew")} onClick={() => {}}>
+            <PlusIcon size={16} />
+          </BarButton>
+        }
         switcher={
           works.length > 1 && onWork && !canvas ? (
             <CardMenu
               label={t("chatWorks")}
+              // a select by the title: it says itself (17/12, Antonio)
+              tip={false}
               className="work-switch"
               icon={<ChevronDownIcon size={16} />}
               items={works.map((w) => ({
@@ -713,13 +733,22 @@ export function ArtifactPanel({
         }
         extra={
           <>
+            {/* a Canvas's export: a word and a chevron (F7) */}
+            {canvas && <ExportButton />}
+            {/* full screen (17/12, Antonio): the page alone, centred, the
+                chat a dot for quick asks; not wired yet (F3) */}
+            {canvas && (
+              <BarButton label={t("docFullScreen")} onClick={() => {}}>
+                <MaximizeIcon size={16} />
+              </BarButton>
+            )}
             {onCanvas && !canvas && (
               <BarButton label={t("edit")} onClick={onCanvas}>
                 <PenLineIcon size={16} />
               </BarButton>
             )}
             <BarButton
-              label={t("close")}
+              label={t(canvas ? "docExitCanvas" : "close")}
               onClick={onClose}
               className="bar-close"
             >
@@ -768,7 +797,7 @@ export function EmptyPanel({ onClose }: { onClose: () => void }) {
 }
 
 // BarButton is an icon of an artifact's bar: its name is for screen
-// readers and the tooltip.
+// readers and our tooltip (17/12, Antonio: never the browser's)
 function BarButton({
   label,
   onClick,
@@ -785,7 +814,7 @@ function BarButton({
       type="button"
       className={"bar-button " + className}
       aria-label={label}
-      title={label}
+      data-tip={label}
       onClick={onClick}
     >
       {children}
@@ -1366,6 +1395,9 @@ function ArtifactView({
   onReference,
   lead,
   extra,
+  under,
+  canvas = false,
+  after,
   onChat,
   onAsk,
   copyInMenu,
@@ -1397,6 +1429,13 @@ function ArtifactView({
   onReference?: (a: Artifact) => void;
   lead?: ReactNode;
   extra?: ReactNode;
+  // under: what goes between the bar and the page (a Canvas's own bar)
+  under?: ReactNode;
+  // canvas: shown as a Canvas (16/12, Antonio): no view/code pill, its
+  // page always; its kind's icon before the title, never said in words
+  canvas?: boolean;
+  // after: what follows a Canvas's title, its ⋯ and its tabs (its +)
+  after?: ReactNode;
   // the chat it was made in (the page's; the panel is in it)
   onChat?: () => void;
   // onAsk: lines were handed to the agent (where no composer is on
@@ -1419,7 +1458,9 @@ function ArtifactView({
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
-  const [code, setCode] = useState(false);
+  const [codeOn, setCode] = useState(false);
+  // a Canvas has no view/code pill (16/12, Antonio): its page always
+  const code = codeOn && !canvas;
   // text is the file's, once read: Copy in the bar while its code is shown
   const [text, setText] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
@@ -1476,7 +1517,9 @@ function ArtifactView({
   const barNode = (
     <div className="artifact-bar">
       {before}
-      {previewed.has(a.kind) && !missing && !plain && (
+      {/* a Canvas: its kind's icon before its title (17/12, Antonio) */}
+      {canvas && <KindIcon category={categoryOf(a)} />}
+      {previewed.has(a.kind) && !missing && !plain && !canvas && (
         <IconPill
           label={t("view")}
           value={code ? "code" : "preview"}
@@ -1491,8 +1534,7 @@ function ArtifactView({
           onChange={(v) => setCode(v === "code")}
         />
       )}
-      {/* its title, as its card's (renamed here: 12/12); the file's
-        name in the tooltip, the path being "open in its folder" */}
+      {/* its title, as its card's (renamed here: 12/12) */}
       {renaming && onChanged ? (
         <ArtifactRename
           a={a}
@@ -1528,14 +1570,16 @@ function ArtifactView({
           />
         </>
       ) : (
-        <span className="artifact-name" title={fileName(a.path)}>
+        // its title whole in our tooltip, only when it is cut (17/12,
+        // Antonio: never the browser's, never when it shows whole)
+        <span className="artifact-name" data-tip={named(a)} data-tip-cut>
           <span className="artifact-file">{named(a)}</span>
           {/* a work of many files: the one shown after its title (14/12,
             Antonio: the arrows go through them) */}
-          {!plain && (a.work?.files ?? 1) > 1 && (
+          {!plain && !canvas && (a.work?.files ?? 1) > 1 && (
             <span className="artifact-what"> › {workName(a)}</span>
           )}
-          {!plain && !switcher && (a.work?.files ?? 1) < 2 && (
+          {!plain && !switcher && !canvas && (a.work?.files ?? 1) < 2 && (
             <span className="artifact-what">
               {" "}
               · {t(("cat_" + categoryOf(a)) as Key)}
@@ -1544,7 +1588,19 @@ function ArtifactView({
         </span>
       )}
       {!renaming && !plain && switcher}
-      {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
+      {/* a Canvas: its ⋯ after its title, then its documents' tabs and
+        the + that adds one (an appendix; 17/12, Antonio) */}
+      {canvas && !renaming && (
+        <CardMenu
+          label={t("menu")}
+          className="page-menu artifact-bar-menu"
+          tip={false}
+          icon={<MoreIcon size={16} />}
+          items={items}
+        />
+      )}
+      {(plain || canvas) && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
+      {canvas && after}
       <span className="bar-tools">
         {copyable && !copyInMenu && (
           <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
@@ -1553,7 +1609,7 @@ function ArtifactView({
         )}
         {lead}
         {/* the rest in a ⋯ (12/12, Antonio: the icons were many) */}
-        {!renaming && !plain && (
+        {!renaming && !plain && !canvas && (
           <CardMenu
             label={t("menu")}
             className="page-menu artifact-bar-menu"
@@ -1569,6 +1625,7 @@ function ArtifactView({
   return (
     <div ref={view} className="artifact-view">
       {barTo === undefined ? barNode : barTo && createPortal(barNode, barTo)}
+      {under}
       <div className="artifact-body">
         {missing ? (
           // a file gone: say so, and take it off the list (nothing else is lost)

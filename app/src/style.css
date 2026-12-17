@@ -638,9 +638,11 @@ summary {
   background: transparent;
   color: var(--nav-muted);
 }
-.work-switch > summary:hover,
-.work-switch[open] > summary {
+/* over a menu's own (.conversation-menu), later in the sheet */
+.artifact-bar .work-switch > summary:hover,
+.artifact-bar .work-switch[open] > summary {
   background: var(--nav-hover); /* as the arrows' (.frame-button) */
+  color: var(--nav-text);
 }
 .bar-steps {
   flex: none;
@@ -1567,6 +1569,14 @@ span.picker {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* a kind's icon alone, in its colour (a Canvas's title: the kind never
+   in words, 17/12, Antonio) */
+.kind-icon {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  color: var(--tile-fg);
+}
 .artifact-file {
   color: var(--text);
 }
@@ -1615,12 +1625,150 @@ span.picker {
   background: transparent;
   color: var(--nav-muted);
 }
+/* a Canvas's export (17/12, Antonio): «Save as» and a chevron, no
+   frame, no select; the menu says the formats */
+.artifact-bar .export-menu > summary {
+  width: auto;
+  min-width: 0;
+  height: 28px;
+  min-height: 28px;
+  gap: 4px;
+  padding: 0 6px 0 10px;
+  border-radius: 6px;
+  color: var(--nav-text);
+  font-size: 14px; /* as the title beside it */
+}
+.artifact-bar .export-menu > summary:hover,
+.artifact-bar .export-menu[open] > summary {
+  background: var(--nav-hover);
+}
+/* a Canvas's bar: its icons dark as its document's bar under it, the
+   hover said by the ground alone (17/12, Antonio) */
+.artifacts.canvas .artifact-bar .bar-button,
+.artifacts.canvas .artifact-bar .artifact-bar-menu summary {
+  color: var(--nav-text);
+}
 .artifact-bar .artifact-bar-menu summary:hover,
 .artifact-bar .artifact-bar-menu[open] > summary,
 .topbar-chat-title .conversation-menu summary:hover,
 .topbar-chat-title .conversation-menu[open] > summary {
   background: var(--nav-hover); /* as the frame's (.frame-button) */
   color: var(--nav-text);
+}
+/* A document's bar in its Canvas (F3, 16/12, Antonio): one row as
+   Google Docs', a second bar under the panel's: white, as tall, its line
+   under it; its tools as the bar's icons, 32 px; groups apart by a thin
+   line; what does not fit goes into its ⋯, never wraps. */
+.doc-toolbar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 45px;
+  padding: 0 8px 0 8px;
+  border-bottom: 1px solid var(--bar-line);
+  background: var(--bg);
+  color: var(--nav-muted);
+}
+.doc-tools {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  position: relative; /* the groups out of the row are placed in it */
+}
+.doc-tool,
+.doc-menu > summary {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  /* the hover's colour always: its ground says the hover (17/12, Antonio) */
+  color: var(--nav-text);
+  font-size: 14px;
+  cursor: pointer;
+}
+.doc-tool:hover,
+.doc-menu > summary:hover,
+.doc-menu[open] > summary {
+  background: var(--nav-hover); /* as the bar's (.bar-button) */
+  color: var(--nav-text);
+}
+.doc-menu {
+  flex: none;
+}
+/* a menu that says its choice (the paragraph's style, the font) */
+.doc-menu.wide > summary {
+  justify-content: space-between;
+  gap: 6px;
+  padding: 0 8px 0 10px;
+}
+.doc-face {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--nav-text);
+  white-space: nowrap;
+}
+/* a group of tools, a thin line before the next: inside it, measured
+   with it (DocToolbar.tsx) */
+.doc-group {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+/* a group that does not fit: out of the row and unseen, still laid out
+   so that it is measured as it is now (DocToolbar.tsx) */
+.doc-group[data-off] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.doc-group.joined {
+  margin-left: 2px;
+}
+.doc-group + .doc-group:not(.joined)::before,
+.doc-more::before {
+  content: "";
+  flex: none;
+  width: 1px;
+  height: 20px;
+  margin: 0 4px;
+  background: var(--line-strong);
+}
+.doc-more {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.doc-size {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+}
+.doc-size-value {
+  min-width: 32px;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--field-line);
+  border-radius: 6px;
+  color: var(--nav-text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .artifact-body {
   flex: 1;
