@@ -80,6 +80,7 @@ import {
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
+import { DocEditor } from "./DocEditor";
 import { DocToolbar } from "./DocToolbar";
 
 // An artifact is a file an agent made for the user, where the user
@@ -690,7 +691,9 @@ export function ArtifactPanel({
       }}
     >
       <ArtifactView
-        key={a.id + a.updated}
+        // a Canvas's page is written on: the same page as its file changes
+        // (its own saves, the agent's), never made again under the cursor
+        key={canvas ? a.id : a.id + a.updated}
         a={a}
         open={open}
         onForget={onForget}
@@ -1701,13 +1704,17 @@ function ArtifactView({
           </div>
         ) : (
           <>
-            <Preview
-              a={a}
-              code={code}
-              onText={setText}
-              onAsk={onAsk}
-              onLink={onLink}
-            />
+            {canvas && a.kind === "markdown" ? (
+              <DocEditor a={a} />
+            ) : (
+              <Preview
+                a={a}
+                code={code}
+                onText={setText}
+                onAsk={onAsk}
+                onLink={onLink}
+              />
+            )}
           </>
         )}
       </div>

@@ -747,5 +747,6 @@
   "docAddNew": "Add new",
   "docSaveAs": "Save as",
   "docExitCanvas": "Exit Canvas",
+  "docUnsaved": "Couldn't save. Trying again.",
   "docFullScreen": "Full screen"
 }

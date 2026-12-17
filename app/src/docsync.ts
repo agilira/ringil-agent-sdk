@@ -1,0 +1,193 @@
+// docsync.ts: a document's editor and its file, kept the same
+//
+// Always saved, never a Save button (16/12, Antonio): the person's
+// writing goes to the file a moment after they stop, only over the text
+// read (If-Match), so that what the agent wrote meanwhile is never
+// overwritten: on a conflict the two are merged (docmerge.ts) and saved
+// again. The agent's writing comes in when the file changes; while the
+// person has writing not yet saved it is merged in, else it replaces
+// the page as it is.
+
+import { merge3 } from "./docmerge";
+
+// Read is the file's text and its version (its ETag).
+export type Read = { text: string; version: string };
+
+// Remote is the file: read it, and save text over a version (the new
+// version, or null when the file is no longer that version).
+export type Remote = {
+  load: () => Promise<Read>;
+  save: (text: string, over: string) => Promise<string | null>;
+};
+
+// Page is the editor: its text as Markdown, and its text replaced.
+export type Page = {
+  text: () => string;
+  show: (text: string) => void;
+};
+
+// Sync is a document's editor kept as its file: edited says the person
+// wrote, changed that the file may have changed, flush saves now
+// (leaving the page), failed the last error (null when saved). Ops run
+// one at a time.
+export type Sync = {
+  edited: () => void;
+  changed: () => Promise<void>;
+  flush: () => Promise<void>;
+  idle: () => Promise<void>;
+  // close: the page gone: a last save, then nothing more (audit 17/12: a
+  // page closed kept retrying, and wrote its old text over a newer one)
+  close: () => Promise<void>;
+};
+
+// tries is how many saves in a row a conflict may take before the
+// person's text waits for their next edit (another writer never pausing).
+const tries = 3;
+
+// retry, most: a failed save is tried again after retry ms, then twice
+// as long each time, at most most ms apart
+const retry = 2000;
+const most = 30000;
+
+export function sync(o: {
+  remote: Remote;
+  page: Page;
+  // first: the file as read when the page opened (the page shows it)
+  first: Read;
+  // normal: text as the page writes it back (docmd.normalized)
+  normal: (text: string) => string;
+  // delay: how long after the person stops their writing is saved
+  delay: number;
+  // failed: a save or a read that failed (null once one goes through)
+  failed?: (e: unknown | null) => void;
+}): Sync {
+  const { remote, page, normal } = o;
+  // base: the file as last known, as the page writes it
+  let base = { text: normal(o.first.text), version: o.first.version };
+  // dirty: the person wrote since their last save
+  let dirty = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let chain: Promise<void> = Promise.resolve();
+  // wait: how long before a failed save is tried again, doubling to most
+  let wait = retry;
+  let closed = false;
+  // finalText: snapshot taken synchronously in close() so a queued flush
+  // after unmount never touches a dead editor
+  let finalText: string | null = null;
+  const readText = () =>
+    closed && finalText !== null ? finalText : page.text();
+  const later = () => {
+    if (closed || timer || !dirty) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      void run(save);
+    }, wait);
+    wait = Math.min(wait * 2, most);
+  };
+  // run: one op after another; a failure said, and tried again by itself;
+  // all well said only once nothing is left to save (audit 17/12: a
+  // read that found nothing new took the warning away, the text unsaved)
+  const run = (op: () => Promise<void>) => {
+    chain = chain.then(op).then(
+      () => {
+        if (dirty || closed) return;
+        wait = retry;
+        o.failed?.(null);
+      },
+      (e) => {
+        // a read failing with nothing to save is nothing to say (audit 17/12)
+        if (!dirty || closed) return;
+        o.failed?.(e);
+        later();
+      },
+    );
+    return chain;
+  };
+  const stop = () => {
+    clearTimeout(timer);
+    timer = undefined;
+  };
+  // save: the person's text over the file, merged with the file's when
+  // it changed meanwhile. Whatever fails, the text stays to be saved
+  // (audit 17/12: a read failing after a conflict lost it).
+  const save = async () => {
+    for (let n = 0; n < tries && dirty; n++) {
+      dirty = false;
+      try {
+        const ours = readText();
+        if (ours === base.text) return; // written back as it was: nothing to save
+        const v = await remote.save(ours, base.version);
+        if (v !== null) {
+          base = { text: ours, version: v };
+          return;
+        }
+        await join(await remote.load());
+      } catch (e) {
+        dirty = true;
+        throw e;
+      }
+      if (!dirty) return;
+    }
+    if (dirty) throw new Error("conflict");
+  };
+  // join: the file as read now, merged with the person's writing not
+  // yet saved (dirty: then it is to be saved)
+  const join = async (now: Read) => {
+    const theirs = normal(now.text);
+    const ours = readText();
+    const merged = merge3(base.text, ours, theirs);
+    base = { text: theirs, version: now.version };
+    if (closed) {
+      finalText = merged;
+      dirty = merged !== theirs;
+      return;
+    }
+    if (merged !== ours) page.show(merged);
+    dirty = page.text() !== theirs;
+  };
+  return {
+    edited() {
+      if (closed) return;
+      dirty = true;
+      stop();
+      timer = setTimeout(() => {
+        timer = undefined;
+        void run(save);
+      }, o.delay);
+    },
+    changed() {
+      if (closed) return chain;
+      return run(async () => {
+        const now = await remote.load();
+        if (now.version === base.version) return;
+        if (!dirty && !timer) {
+          const theirs = normal(now.text);
+          base = { text: theirs, version: now.version };
+          if (theirs !== page.text()) page.show(theirs);
+          return;
+        }
+        stop();
+        try {
+          await join(now);
+        } catch (e) {
+          dirty = true;
+          throw e;
+        }
+        await save();
+      });
+    },
+    flush() {
+      if (!timer && !dirty) return chain;
+      stop();
+      return run(save);
+    },
+    idle: () => chain,
+    close() {
+      if (timer || dirty) finalText = page.text();
+      const last = this.flush();
+      closed = true;
+      stop();
+      return last;
+    },
+  };
+}
