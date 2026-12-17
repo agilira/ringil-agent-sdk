@@ -59,7 +59,6 @@ import {
   tabsOf,
 } from "./ArtifactTabs";
 import {
-  KindIcon,
   KindTile,
   artifactTypes,
   categoryOf,
@@ -332,16 +331,19 @@ function ArtifactRename({
   onChanged,
   onDone,
   onError,
+  value,
 }: {
   a: Artifact;
   className?: string;
   onChanged: (a: Artifact) => void;
   onDone: () => void;
   onError: (why: string) => void;
+  // value: the name it starts from, its named() else (a Canvas's tab)
+  value?: string;
 }) {
   return (
     <TitleField
-      value={named(a)}
+      value={value ?? named(a)}
       className={className}
       max={200}
       onSave={(title) =>
@@ -626,7 +628,8 @@ export function ArtifactPanel({
   onWork,
   canvas = false,
   onCanvas,
-  tabs,
+  docs,
+  onDoc,
 }: {
   a: Artifact;
   open: boolean;
@@ -636,8 +639,11 @@ export function ArtifactPanel({
   canvas?: boolean;
   // onCanvas: its Edit, which opens it as a Canvas (a document)
   onCanvas?: () => void;
-  // tabs: a Canvas's documents, one tab each, when its work has more
-  tabs?: ReactNode;
+  // docs, onDoc: a Canvas's documents, one tab each, always (17/12,
+  // Antonio: an editor's, as a browser's, its + beside them), one shown
+  // on a tab's click; none, its own alone
+  docs?: Artifact[];
+  onDoc?: (id: string) => void;
   onLink?: (href: string) => void;
   // works, onWork: the chat's works, each at its main file, chosen in a
   // menu by its title when more than one (14/12, Antonio); the arrows go
@@ -655,13 +661,39 @@ export function ArtifactPanel({
   onReference: (a: Artifact) => void;
 }) {
   const { t } = useI18n();
+  // a Canvas's documents, its own alone else; each tab says its own
+  // title when there are more, its work's when alone (audit 17/12: every
+  // tab of a work said the work's title)
+  const tabbed = docs?.length ? docs : [a];
+  const docName = (d: Artifact) => (tabbed.length > 1 ? d.title : named(d));
   // the panel takes the focus when an artifact opens in it (over the chat
   // on a narrow screen): once, not when the file changes under a run
   // (the person may be writing)
   const panel = useRef<HTMLElement>(null);
+  const wasCanvas = useRef(false);
+  // Not in a Canvas (17/12, Antonio: its Exit Canvas, in words, stood
+  // ringed as if chosen): there the focus is the page's, its Esc nothing
   useEffect(() => {
+    if (canvas) {
+      // another tab chosen: the focus on its tab, the person's place kept
+      // (audit 17/12: it fell to the page)
+      if (wasCanvas.current && document.activeElement === document.body) {
+        panel.current
+          ?.querySelector<HTMLElement>(
+            ".artifact-tab.active .artifact-tab-title",
+          )
+          ?.focus();
+      } else if (
+        !wasCanvas.current &&
+        panel.current?.contains(document.activeElement)
+      )
+        (document.activeElement as HTMLElement).blur();
+      wasCanvas.current = true;
+      return;
+    }
+    wasCanvas.current = false;
     panel.current?.querySelector<HTMLElement>(".bar-close")?.focus();
-  }, [a.id, canvas]); // into a Canvas too: its Edit is gone (audit 16/12)
+  }, [a.id, canvas]);
   return (
     <aside
       ref={panel}
@@ -682,7 +714,24 @@ export function ArtifactPanel({
         // a document's Canvas: its bar under the panel's (F3)
         under={canvas && a.kind === "markdown" ? <DocToolbar /> : undefined}
         canvas={canvas}
-        tabs={canvas ? tabs : undefined}
+        docName={docName(a)}
+        docTabs={
+          canvas
+            ? (menu, field) =>
+                tabbed.map((d) => (
+                  <Tab
+                    key={d.id}
+                    a={d}
+                    name={docName(d)}
+                    active={d.id === a.id}
+                    menu={d.id === a.id ? menu : undefined}
+                    field={d.id === a.id ? field : undefined}
+                    room
+                    onOpen={() => onDoc?.(d.id)}
+                  />
+                ))
+            : undefined
+        }
         after={
           // adds something new to the work, a tab of its own (an
           // appendix, a slide, a sheet: 17/12, Antonio): not wired yet
@@ -1413,6 +1462,8 @@ function ArtifactView({
   plain,
   barTo,
   tabs,
+  docTabs,
+  docName,
   onLink,
   projects,
   onMove,
@@ -1463,6 +1514,11 @@ function ArtifactView({
   barTo?: HTMLElement | null;
   // tabs: the work's files, after its title (the page's)
   tabs?: ReactNode;
+  // docTabs: a Canvas's documents in tabs, in place of its title, the
+  // one shown with its ⋯ (17/12, Antonio: an editor, not a viewer)
+  docTabs?: (menu: ReactNode, field?: ReactNode) => ReactNode;
+  // docName: what its tab says, its rename starts from (a Canvas's)
+  docName?: string;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
@@ -1521,12 +1577,30 @@ function ArtifactView({
     open,
     missing,
   }).map((x) => bar[x]);
+  // rename: its name's field, in the bar in its name's place
+  const rename = onChanged && (
+    <ArtifactRename
+      a={a}
+      value={canvas ? docName : undefined}
+      className="artifact-name-field"
+      onChanged={onChanged}
+      onDone={() => {
+        setRenaming(false);
+        // back to the ⋯: the panel's Esc still closes it
+        requestAnimationFrame(() => {
+          if (!focusBack(document.activeElement, null, document.body)) return;
+          (barTo ?? view.current)
+            ?.querySelector<HTMLElement>(".artifact-bar-menu summary")
+            ?.focus();
+        });
+      }}
+      onError={setError}
+    />
+  );
   // the bar: on top of the view, or where the place puts it
   const barNode = (
     <div className="artifact-bar">
       {before}
-      {/* a Canvas: its kind's icon before its title (17/12, Antonio) */}
-      {canvas && <KindIcon category={categoryOf(a)} />}
       {previewed.has(a.kind) && !missing && !plain && !canvas && (
         <IconPill
           label={t("view")}
@@ -1543,24 +1617,22 @@ function ArtifactView({
         />
       )}
       {/* its title, as its card's (renamed here: 12/12) */}
-      {renaming && onChanged ? (
-        <ArtifactRename
-          a={a}
-          className="artifact-name-field"
-          onChanged={onChanged}
-          onDone={() => {
-            setRenaming(false);
-            // back to the ⋯: the panel's Esc still closes it
-            requestAnimationFrame(() => {
-              if (!focusBack(document.activeElement, null, document.body))
-                return;
-              (barTo ?? view.current)
-                ?.querySelector<HTMLElement>(".artifact-bar-menu summary")
-                ?.focus();
-            });
-          }}
-          onError={setError}
-        />
+      {canvas && docTabs ? (
+        // a Canvas's tabs: renamed in its own tab, the others kept
+        <TabStrip shown={a.id}>
+          {docTabs(
+            <CardMenu
+              label={t("menu")}
+              className="page-menu artifact-bar-menu"
+              tip={false}
+              icon={<MoreIcon size={16} />}
+              items={items}
+            />,
+            renaming && onChanged ? rename : undefined,
+          )}
+        </TabStrip>
+      ) : renaming && onChanged ? (
+        rename
       ) : plain ? (
         // the work's folder and title, still; its menu the ⋯ after it,
         // apart from the tabs (13/12, Antonio)
@@ -1596,18 +1668,8 @@ function ArtifactView({
         </span>
       )}
       {!renaming && !plain && switcher}
-      {/* a Canvas: its ⋯ after its title, then its documents' tabs and
-        the + that adds one (an appendix; 17/12, Antonio) */}
-      {canvas && !renaming && (
-        <CardMenu
-          label={t("menu")}
-          className="page-menu artifact-bar-menu"
-          tip={false}
-          icon={<MoreIcon size={16} />}
-          items={items}
-        />
-      )}
-      {(plain || canvas) && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
+      {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
+      {/* a Canvas: the + after its tabs, adding one (an appendix) */}
       {canvas && after}
       <span className="bar-tools">
         {copyable && !copyInMenu && (

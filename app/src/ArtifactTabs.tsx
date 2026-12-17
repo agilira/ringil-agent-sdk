@@ -109,11 +109,39 @@ export function Tab({
   a,
   active,
   onOpen,
+  name,
+  menu,
+  field,
+  room,
 }: {
   a: Artifact;
   active?: boolean;
   onOpen: () => void;
+  // name: what it says, its file's name else (a Canvas's: its title)
+  name?: string;
+  // menu: its own ⋯, in it after its name (a Canvas's document shown)
+  menu?: ReactNode;
+  // field: its name being renamed, in its place
+  field?: ReactNode;
+  // room: its ⋯'s room kept when it has none, so the tabs never move
+  // as another is chosen (a Canvas's)
+  room?: boolean;
 }) {
+  const icon = (
+    <span
+      className={"artifact-tab-icon kind-" + categoryOf(a)}
+      aria-hidden="true"
+    >
+      <CategoryIcon category={categoryOf(a)} />
+    </span>
+  );
+  if (field)
+    return (
+      <span className={"artifact-tab renaming" + (active ? " active" : "")}>
+        {icon}
+        {field}
+      </span>
+    );
   return (
     <span className={"artifact-tab" + (active ? " active" : "")}>
       <button
@@ -121,12 +149,15 @@ export function Tab({
         className="artifact-tab-title"
         aria-current={active ? "page" : undefined}
         onClick={onOpen}
+        data-tip={name}
+        data-tip-cut={name ? "" : undefined}
       >
-        <span className="artifact-tab-icon" aria-hidden="true">
-          <CategoryIcon category={categoryOf(a)} />
+        {icon}
+        <span className="artifact-file" data-cut={name ? "" : undefined}>
+          {name ?? workName(a)}
         </span>
-        <span className="artifact-file">{workName(a)}</span>
       </button>
+      {menu ?? (room && <span className="artifact-tab-room" />)}
     </span>
   );
 }

@@ -197,16 +197,6 @@ export function KindTile({ category }: { category: Category }) {
   );
 }
 
-// KindIcon is a kind's icon alone, in its colour, no tile (a Canvas's
-// title, 17/12, Antonio)
-export function KindIcon({ category }: { category: Category }) {
-  return (
-    <span className={"kind-icon kind-" + category} aria-hidden="true">
-      {icons[category]}
-    </span>
-  );
-}
-
 // kindLine is what a card says under the title: the category and the
 // file's extension ("Web page · HTML").
 export function kindLine(

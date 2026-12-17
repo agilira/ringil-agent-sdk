@@ -118,7 +118,6 @@ import {
   groupsOf,
   linked,
   sameWork,
-  Tab,
   tabsOf,
   worksOf,
 } from "./ArtifactTabs";
@@ -240,6 +239,10 @@ const lastSaid: {
 const panelShare = 0.5;
 const panelMost = 0.618;
 const panelMin = 320;
+
+// scrollKeys: the keys that move the chat up (not a space: it opens a
+// card)
+const scrollKeys = new Set(["ArrowUp", "PageUp", "Home"]);
 
 export function Chat({
   conversation,
@@ -1115,6 +1118,13 @@ export function Chat({
   // scrolled up, it stays where the person put it.
   const stick = useRef(true);
   const lastTop = useRef(0);
+  // moved: when the person last moved the chat themselves (wheel, touch,
+  // keys, its bar held); only that lets go of the end (17/12, Antonio:
+  // in WebKit the chat narrowed for a Canvas moved up on its own, read as
+  // a step up, and its last message stayed hidden)
+  const moved = useRef(0);
+  const holding = useRef(false);
+  const byPerson = () => holding.current || Date.now() - moved.current < 600;
   // It follows the list growing and the view shrinking too (the box
   // taller with a file or a longer draft): watching the list alone, the
   // line under the last message went under the box (02/12, an image).
@@ -1811,6 +1821,30 @@ export function Chat({
         <div
           className="chat-scroll"
           ref={scroller}
+          onWheel={() => (moved.current = Date.now())}
+          onTouchMove={() => (moved.current = Date.now())}
+          onKeyDown={(e) => {
+            // the keys that move it, not a card's Enter
+            if (scrollKeys.has(e.key)) moved.current = Date.now();
+          }}
+          onPointerDown={(e) => {
+            // its bar held (the scroller itself, never a card in it: a
+            // card clicked opens the panel, which narrows the chat); let
+            // go anywhere, even outside the chat
+            if (e.target !== e.currentTarget) return;
+            holding.current = true;
+            const up = () => {
+              holding.current = false;
+              moved.current = Date.now();
+              window.removeEventListener("pointerup", up);
+              window.removeEventListener("pointercancel", up);
+              window.removeEventListener("mouseup", up);
+            };
+            window.addEventListener("pointerup", up);
+            window.addEventListener("pointercancel", up);
+            // WebKitGTK's own scrollbar may end its drag as a mouseup
+            window.addEventListener("mouseup", up);
+          }}
           onScroll={(e) => {
             const el = e.currentTarget;
             const left = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -1819,7 +1853,8 @@ export function Chat({
             // between made it look like a step up (02/12: a chat opened
             // 627 px above its end)
             if (left < 8) stick.current = true;
-            else if (el.scrollTop < lastTop.current - 1) stick.current = false;
+            else if (el.scrollTop < lastTop.current - 1 && byPerson())
+              stick.current = false;
             lastTop.current = el.scrollTop;
             setBelow(left > 250);
           }}
@@ -2427,8 +2462,8 @@ export function Chat({
           const works = worksOf(cards).map((w) => tabsOf(arts.artifacts, w)[0]);
           // a Canvas is its own place (16/12, Antonio): no way from it to
           // another work, no arrows, no menu; left with its panel
-          // its work's documents, one tab each when more than one (an
-          // appendix; 17/12, Antonio): each its own Canvas
+          // its work's documents, one tab each, always (an appendix;
+          // 17/12, Antonio): each its own Canvas
           const docs = own
             ? tabsOf(arts.artifacts, own).filter((x) => x.kind === "markdown")
             : [];
@@ -2438,21 +2473,11 @@ export function Chat({
                 a={own}
                 open={arts.open}
                 canvas
-                tabs={
-                  docs.length > 1
-                    ? docs.map((d) => (
-                        <Tab
-                          key={d.id}
-                          a={d}
-                          active={d.id === own.id}
-                          onOpen={() => {
-                            setShown(d.id);
-                            onCanvas?.(d.id);
-                          }}
-                        />
-                      ))
-                    : undefined
-                }
+                docs={docs}
+                onDoc={(id) => {
+                  setShown(id);
+                  onCanvas?.(id);
+                }}
                 onChanged={changed}
                 onReference={reference}
                 // its X leaves the Canvas, not the document: the chat

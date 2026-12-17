@@ -55,32 +55,70 @@ describe("a document's panel and its Canvas", () => {
     expect(panel({})).toContain('aria-label="View"');
   });
 
-  it("as a Canvas: the kind's icon before the title, never in words", () => {
+  it("as a Canvas: its title a tab, the kind's icon in it, never in words", () => {
     const html = panel({ canvas: true });
-    expect(html).toContain("kind-icon kind-document");
+    expect(html).toContain("artifact-tab active");
+    expect(html).toContain("artifact-tab-icon kind-document");
     expect(html).not.toContain("· Document");
     expect(panel({})).toContain("· Document");
   });
 
-  it("as a Canvas: its ⋯ right after its title, then its +", () => {
-    const html = panel({ canvas: true });
-    const title = html.indexOf('class="artifact-file"');
+  it("as a Canvas: a tab for each document, its ⋯ in the one shown, then its + (17/12)", () => {
+    const other = {
+      ...doc,
+      id: "e",
+      path: "/w/appendice.md",
+      title: "Appendice",
+    };
+    const html = panel({ canvas: true, docs: [doc, other] });
+    expect(html.match(/class="artifact-tab[ "]/g)?.length).toBe(2);
+    expect(html.match(/aria-label="Menu"/g)?.length).toBe(1);
+    const nota = html.indexOf(">Nota<");
     const menu = html.indexOf('aria-label="Menu"');
+    const appendix = html.indexOf(">Appendice<");
     const add = html.indexOf('aria-label="Add new"');
-    const tools = html.indexOf('class="bar-tools"');
-    expect(title).toBeGreaterThan(0);
-    expect(menu).toBeGreaterThan(title);
-    expect(add).toBeGreaterThan(menu);
-    expect(tools).toBeGreaterThan(add);
+    expect(nota).toBeGreaterThan(0);
+    expect(menu).toBeGreaterThan(nota);
+    expect(appendix).toBeGreaterThan(menu);
+    expect(add).toBeGreaterThan(appendix);
+    expect(html.indexOf('class="bar-tools"')).toBeGreaterThan(add);
+  });
+
+  it("names each document's tab by its own title, not its work's (audit 17/12)", () => {
+    const work = { dir: "/w", title: "Lancio", files: 2 } as Artifact["work"];
+    const a = { ...doc, work };
+    const b = {
+      ...doc,
+      id: "e",
+      path: "/w/appendice.md",
+      title: "Appendice",
+      work,
+    };
+    const html = panel({ a, canvas: true, docs: [a, b] });
+    expect(html).toContain(">Nota<");
+    expect(html).toContain(">Appendice<");
+    expect(html).not.toContain(">Lancio<");
+    expect(panel({ a, canvas: true })).toContain(">Lancio<");
+  });
+
+  it("keeps a ⋯'s room in the tabs not shown: none moves (audit 17/12)", () => {
+    const other = {
+      ...doc,
+      id: "e",
+      path: "/w/appendice.md",
+      title: "Appendice",
+    };
+    const html = panel({ canvas: true, docs: [doc, other] });
+    expect(html.match(/artifact-tab-room/g)?.length).toBe(1);
   });
 
   it("says its title whole in our tooltip, only when cut (17/12)", () => {
-    for (const html of [panel({ canvas: true }), panel({})]) {
-      expect(html).toMatch(
-        /class="artifact-name" data-tip="Nota" data-tip-cut="true"/,
-      );
+    expect(panel({ canvas: true })).toMatch(/data-tip="Nota" data-tip-cut=""/);
+    expect(panel({})).toMatch(
+      /class="artifact-name" data-tip="Nota" data-tip-cut="true"/,
+    );
+    for (const html of [panel({ canvas: true }), panel({})])
       expect(html).not.toContain("title=");
-    }
   });
 
   it("as a Canvas is left in words: no X under the window's (17/12)", () => {

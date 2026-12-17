@@ -1569,14 +1569,6 @@ span.picker {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* a kind's icon alone, in its colour (a Canvas's title: the kind never
-   in words, 17/12, Antonio) */
-.kind-icon {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--tile-fg);
-}
 .artifact-file {
   color: var(--text);
 }
@@ -5046,6 +5038,38 @@ button.sent-card:hover {
   flex: none;
   display: inline-flex;
   color: var(--nav-muted);
+}
+/* a Canvas's tabs: its documents, the kind's icon in its colour, never
+   in words; the first at the bar's start, its ⋯ in the one shown (17/12,
+   Antonio: an editor's tabs, the + after them) */
+.artifacts.canvas .artifact-tab-icon {
+  color: var(--tile-fg);
+}
+.artifacts.canvas .artifact-tabs {
+  margin-left: 0;
+  padding-left: 0;
+  border-left: 0;
+}
+.artifacts.canvas .artifact-tab {
+  align-items: center;
+  padding-right: 2px;
+}
+.artifacts.canvas .artifact-tab-room {
+  flex: none;
+  width: 24px;
+}
+.artifacts.canvas .artifact-tab.renaming {
+  gap: 8px;
+  padding: 0 4px 0 8px;
+}
+.artifacts.canvas .artifact-tab.renaming .artifact-name-field {
+  min-width: 160px;
+}
+.artifacts.canvas .artifact-tab .artifact-bar-menu summary {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
 }
 .artifact-tab-title {
   gap: 8px;
