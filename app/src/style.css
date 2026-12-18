@@ -2411,27 +2411,9 @@ span.picker {
   letter-spacing: 0.02em;
   color: var(--text);
 }
-/* a link's box: its text and address, as Docs' */
-.doc-link-form {
-  display: grid;
-  gap: 10px;
-  width: 320px;
-  padding: 4px;
-}
-.doc-link-form label {
-  gap: 4px;
-  font-size: 12px;
-  color: var(--muted);
-}
-.doc-link-form input {
-  padding: 0.45rem 0.6rem;
-  font-size: 14px;
-  color: var(--text);
-}
-/* opened with the pointer, the box's fields show no blue edge nor halo
-   (17/12, Antonio: the ring is for who needs it, the keyboard's): the
-   caret says where one writes; Tab brings the ring back (keys.ts) */
-:root:not([data-keys]) .doc-link-form input:focus-visible,
+/* a colour's code field, opened with the pointer: no blue edge nor
+   halo (17/12, Antonio: the ring is for who needs it, the keyboard's);
+   Tab brings the ring back (keys.ts) */
 :root:not([data-keys]) .doc-custom-code input:focus-visible {
   outline: none;
   box-shadow: none;
@@ -2440,32 +2422,113 @@ span.picker {
 .doc-custom-code input[aria-invalid="true"],
 :root:not([data-keys])
   .doc-custom-code
-  input[aria-invalid="true"]:focus-visible,
-.doc-link-form input[aria-invalid="true"],
-:root:not([data-keys]) .doc-link-form input[aria-invalid="true"]:focus-visible {
+  input[aria-invalid="true"]:focus-visible {
   border-color: var(--danger);
 }
-.doc-link-bad {
-  margin: -4px 0 0;
-  font-size: 12px;
-  color: var(--danger);
+/* a link's box (18/12, Antonio: his link.png): one light line, the
+   link's sign, the field, the ✓ lit once there is a link to make; the
+   document's headings under it while one looks for them */
+.doc-pop:has(.doc-link-bar) {
+  padding: 4px;
 }
-.doc-link-actions {
+.doc-link-bar {
+  width: 340px;
+}
+.doc-link-field {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
+  gap: 6px;
+  height: 36px;
+  padding: 0 4px 0 10px;
+  color: var(--muted);
 }
-.doc-link-actions .quiet {
-  margin-right: auto;
-  padding: 0 8px;
-  color: var(--nav-text);
-  font-weight: 400;
+.doc-link-field input,
+.doc-link-field input:focus,
+:root .doc-link-field input:focus-visible {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  font-size: 14px;
+  color: var(--text);
 }
-.doc-link-actions .quiet:hover {
-  background: var(--quiet-bg);
+/* its hint as the chat's (18/12, Antonio: the browser's grey was not
+   seen) */
+.doc-link-field input::placeholder {
+  color: var(--nav-muted);
+  opacity: 1;
 }
-.doc-link-actions .quiet .ico {
+.doc-link-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+}
+.doc-link-icon:hover:not(:disabled) {
+  background: var(--nav-hover);
+  color: var(--text);
+}
+/* the ✓: the text's ink once there is a link to make, faint before */
+.doc-link-field .doc-link-icon .ico {
+  color: inherit;
+}
+.doc-link-ok:not(:disabled) {
+  color: var(--text);
+}
+.doc-link-ok:disabled {
+  opacity: 0.35;
+}
+.doc-link-found {
+  margin-top: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+.doc-link-found ul {
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.doc-link-heading {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 7px;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 30px;
+  color: var(--text);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.doc-link-heading[data-level="2"] {
+  padding-left: 22px;
+}
+.doc-link-heading:is(
+  [data-level="3"],
+  [data-level="4"],
+  [data-level="5"],
+  [data-level="6"]
+) {
+  padding-left: 34px;
+}
+.doc-link-heading[aria-selected="true"] {
+  background: var(--nav-hover);
+}
+.doc-link-none {
+  margin: 4px 10px 6px;
+  font-size: 12px;
   color: var(--muted);
 }
 /* a table's size, chosen on a grid (8 × 8): the cells it takes lit in

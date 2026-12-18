@@ -22,6 +22,7 @@ import {
   type RangeSelection,
   type TextNode,
   type TextFormatType,
+  type LexicalEditor,
 } from "lexical";
 import {
   $createHeadingNode,
@@ -55,6 +56,7 @@ import {
   $getSelectionStyleValueForProperty,
   $patchStyleText,
   $setBlocksType,
+  createDOMRange,
 } from "@lexical/selection";
 
 // barTag marks a page changed from the bar (a task list made from it is
@@ -424,6 +426,102 @@ export function linkHref(input: string): string | null {
   if (v.startsWith("#") || v.startsWith("/")) return v;
   if (/^[^@/]+@[^@/]+\.[^@/]+$/.test(v)) return "mailto:" + v;
   return "https://" + v;
+}
+
+// $placeRect is where the person's place is on the page (in a read), for
+// a box to open under it, as Docs': the link the place is in, else the
+// chosen text, else the caret. Read from the editor's selection, not the
+// window's: opened from the ⋯ the focus has left the page (audit 18/12).
+export function $placeRect(editor: LexicalEditor): DOMRect | undefined {
+  const sel = $range();
+  if (!sel) return undefined;
+  const link = $inLink(sel);
+  const el = link ? editor.getElementByKey(link.getKey()) : null;
+  const r = el
+    ? el.getBoundingClientRect()
+    : (() => {
+        const range = createDOMRange(
+          editor,
+          sel.anchor.getNode(),
+          sel.anchor.offset,
+          sel.focus.getNode(),
+          sel.focus.offset,
+        );
+        if (!range) return undefined;
+        return range.collapsed
+          ? (range.getClientRects()[0] ?? range.getBoundingClientRect())
+          : range.getBoundingClientRect();
+      })();
+  return r && r.height > 0 ? r : undefined;
+}
+
+// addressOf is the link written when it is one, put right as linkHref
+// does; null when it is words (a heading looked for, 18/12, Antonio: «a
+// link pasted or a heading searched», one field). An address has its
+// scheme, an anchor or a path, a mail, a phone, or a host with its dot.
+export function addressOf(input: string): string | null {
+  const v = input.trim();
+  const looks =
+    /^[a-z][a-z0-9+.-]*:/i.test(v) ||
+    /^[#/]/.test(v) ||
+    /^[^@\s/]+@[^@\s/]+\.[^@\s/]+$/.test(v) ||
+    /^\+?[\d ()-]{6,}$/.test(v) ||
+    /^[^\s/?#]+\.[a-z]{2,}([/:?#]|$)/i.test(v) ||
+    /^localhost(:\d+)?([/?#]|$)/i.test(v);
+  return looks ? linkHref(v) : null;
+}
+
+// slugOf is a heading's anchor, as GitHub and most Markdown's renderers
+// make it: low case, its words joined by dashes, no marks of punctuation.
+export function slugOf(text: string): string {
+  return text
+    .trim()
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, "")
+    .replace(/\s/g, "-");
+}
+
+// decodeAnchor reads an #anchor link's slug, safely handling malformed %
+// sequences (18/12: Ctrl+click on #100% threw URIError).
+export function decodeAnchor(href: string): string {
+  const raw = href.startsWith("#") ? href.slice(1) : href;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+// Heading is one of a document's titles: its words, its level and its
+// anchor (#slug), one of a kind (a second of the same words "-1" on).
+export type Heading = { text: string; level: number; slug: string };
+
+// headingsOf are titles given their anchors, in their order.
+export function headingsOf(titles: { text: string; level: number }[]) {
+  const used = new Set<string>();
+  return titles.flatMap(({ text, level }): Heading[] => {
+    const base = slugOf(text);
+    if (!base) return [];
+    let slug = base;
+    let n = 1;
+    while (used.has(slug)) slug = `${base}-${n++}`;
+    used.add(slug);
+    return [{ text: text.trim(), level, slug }];
+  });
+}
+
+// $headings are the page's titles with words, in their order.
+export function $headings(): Heading[] {
+  return headingsOf(
+    $getRoot()
+      .getChildren()
+      .filter($isHeadingNode)
+      .map((h) => ({
+        text: h.getTextContent(),
+        level: Number(h.getTag().slice(1)),
+      }))
+      .filter((h) => slugOf(h.text)),
+  );
 }
 
 // $setLink makes the chosen text a link to href, its text text (the

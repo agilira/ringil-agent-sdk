@@ -21,6 +21,8 @@ import {
   type MdastImportRule,
   type MdastNode,
 } from "@lexical/mdast";
+import type { Handle } from "mdast-util-to-markdown";
+import type { Text } from "mdast";
 import { gfmFootnote } from "micromark-extension-gfm-footnote";
 import { frontmatter } from "micromark-extension-frontmatter";
 import { frontmatterFromMarkdown } from "mdast-util-frontmatter";
@@ -179,6 +181,35 @@ function kept(type: string, inline: boolean): MdastImportRule {
 // RawExtension keeps what the page does not draw yet: pictures, HTML
 // (the underline's <u> among it), footnotes (their syntax read, so that
 // a reference is never escaped into text).
+// plainText writes a text as mdast-util-to-markdown does, but for a #
+// at a line's start: it escapes every one, where only a # before a space
+// or the line's end makes a title (CommonMark: ATX heading). A post's
+// #NataleBologna came back \#NataleBologna once the page was saved
+// (18/12, Antonio: the file changed with nothing changed).
+const plainText: Handle = (node, parent, state, info) => {
+  const siblings = parent ? parent.children : [];
+  const at = state.indexStack[state.indexStack.length - 1];
+  return state
+    .safe((node as Text).value, {
+      ...info,
+      afterNode: siblings[at + 1],
+      beforeNode: siblings[at - 1],
+    })
+    .replace(
+      /(^|\n)([ \t]*)\\(#+)(?=([^ \t\r\n#])|$)/g,
+      // what follows the #s: this text's next character, or at its end
+      // the next node's first (#**Natale**: audit 18/12); a title only
+      // before a space, a tab or the line's end (not a no-break space)
+      (whole, start, indent, hashes, next, offset, all: string) =>
+        next || (offset + whole.length === all.length && untitled(info.after))
+          ? start + indent + hashes
+          : whole,
+    );
+};
+
+// untitled: a character after a line's #s that makes them no title.
+const untitled = (c: string) => c !== "" && !/[ \t\r\n#]/.test(c);
+
 const RawExtension = defineExtension({
   name: "ringil/raw",
   nodes: () => [RawNode],
@@ -190,8 +221,9 @@ const RawExtension = defineExtension({
         frontmatterFromMarkdown(["yaml", "toml"]),
       ],
       // emphasis as the models write it, *a* (with _a_ a word's inside
-      // took character references: audit 17/12)
-      toMarkdownExtensions: [{ emphasis: "*" }],
+      // took character references: audit 17/12); text with no needless
+      // escape at a line's start (plainText)
+      toMarkdownExtensions: [{ emphasis: "*", handlers: { text: plainText } }],
       importRules: [
         // front matter, and a link's definition (an image by reference
         // needs it: audit 17/12, its address was lost)

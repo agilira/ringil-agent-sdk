@@ -379,3 +379,30 @@ describe("docmd: colours and alignments written by others", () => {
     expect(e.read($writeMarkdown)).toBe("* uno\n");
   });
 });
+
+// 18/12, Antonio: a post's #NataleBologna came back \#NataleBologna once
+// saved; a # escaped only where it would make a title.
+describe("docmd: a # at a line's start", () => {
+  it("stays as written where it makes no title", () => {
+    for (const t of [
+      "#NataleBologna #Panettone #DolceForno\n",
+      "Testo.\\\n#tag dopo un a capo\n",
+      "- #tag in un elenco\n",
+      "> #tag in una citazione\n",
+      "##due\n",
+      "#**Natale** in grassetto\n",
+      "#*x* #[a](b) #`c`\n",
+      "#\\*x\n",
+      "#\u00a0spazio che non va a capo\n",
+    ])
+      expect(normalized(t)).toBe(t);
+  });
+  it("keeps its escape where it would make a title", () => {
+    for (const t of ["\\# non un titolo\n", "\\#\n", "\\## anche questo\n"])
+      expect(normalized(t)).toBe(t);
+  });
+  it("never touches code", () => {
+    const t = "```\n\\#x\n#y\n```\n";
+    expect(normalized(t)).toBe(t);
+  });
+});

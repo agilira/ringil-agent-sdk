@@ -16,14 +16,18 @@ import { createPortal } from "react-dom";
 
 // Pop is a box under a tool (the colours, a link's, a table's size), as
 // the app's menus: placed where it is seen whole, closed by a click
-// elsewhere, a scroll or Esc (the focus back on its tool then).
+// elsewhere, a scroll or Esc (the focus back on its tool then). With
+// under, it opens under that place instead (a link's box under the text
+// it links, 18/12, Antonio), its tool still the one it goes back to.
 export function Pop({
   anchor,
+  under,
   label,
   onClose,
   children,
 }: {
   anchor: HTMLElement;
+  under?: DOMRect;
   label: string;
   onClose: (back: boolean) => void;
   children: ReactNode;
@@ -35,21 +39,38 @@ export function Pop({
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const a = anchor.getBoundingClientRect();
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const gap = 6;
-    const edge = 8;
-    // under the tool, its left with the tool's, as Docs'
-    const left = a.left + w <= window.innerWidth - edge ? a.left : a.right - w;
-    const below = a.bottom + gap + h <= window.innerHeight - edge;
-    const top =
-      below || a.top - gap - h < edge ? a.bottom + gap : a.top - gap - h;
-    setPlace({
-      top: Math.max(edge, Math.min(top, window.innerHeight - edge - h)),
-      left: Math.max(edge, Math.min(left, window.innerWidth - edge - w)),
-    });
-  }, [anchor]);
+    const position = () => {
+      const a = under ?? anchor.getBoundingClientRect();
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      const gap = 6;
+      const edge = 8;
+      // under the tool, its left with the tool's, as Docs'
+      const rawLeft =
+        a.left + w <= window.innerWidth - edge ? a.left : a.right - w;
+      const below = a.bottom + gap + h <= window.innerHeight - edge;
+      const rawTop =
+        below || a.top - gap - h < edge ? a.bottom + gap : a.top - gap - h;
+      const top = Math.max(
+        edge,
+        Math.min(rawTop, window.innerHeight - edge - h),
+      );
+      const left = Math.max(
+        edge,
+        Math.min(rawLeft, window.innerWidth - edge - w),
+      );
+      setPlace((prev) =>
+        prev.top === top && prev.left === left && prev.visibility === undefined
+          ? prev
+          : { top, left },
+      );
+    };
+    position();
+    // reposition if content grows (e.g. LinkForm showing matching headings)
+    const watch = new ResizeObserver(position);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [anchor, under]);
   // the focus in it once it is placed (hidden until then: a hidden field
   // takes no focus), on what it marks data-first, else its first control
   const placed = place.visibility !== "hidden";

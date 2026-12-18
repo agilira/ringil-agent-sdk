@@ -23,6 +23,10 @@ import {
   countWords,
   emptyAt,
   linkHref,
+  addressOf,
+  decodeAnchor,
+  headingsOf,
+  slugOf,
 } from "../src/docformat";
 import { palette } from "../src/docpalette";
 import { textStyle } from "../src/docmd";
@@ -411,5 +415,47 @@ describe("docformat: link edges and table boundary", () => {
       sel.focus.set(inside.getKey(), 1, "text");
     });
     expect(p.read().inTable).toBe(true);
+  });
+});
+
+// 18/12, Antonio: one field for a link pasted or a heading looked for.
+describe("a link's field", () => {
+  it("takes an address for one, put right", () => {
+    expect(addressOf("dolceforno.it")).toBe("https://dolceforno.it");
+    expect(addressOf("https://x.it/a b")).toBeNull();
+    expect(addressOf("info@dolceforno.it")).toBe("mailto:info@dolceforno.it");
+    expect(addressOf("+39 051 234567")).toBe("tel:+39051234567");
+    expect(addressOf("localhost:5173/x")).toBe("http://localhost:5173/x");
+    expect(addressOf("#ordini")).toBe("#ordini");
+  });
+  it("takes words for a heading looked for", () => {
+    for (const w of ["ordini", "come ordinare", "1 kg", "panettone.", ""])
+      expect(addressOf(w)).toBeNull();
+  });
+  it("anchors the headings as GitHub does, one of a kind", () => {
+    expect(slugOf(" Ordini entro il 20 dicembre! ")).toBe(
+      "ordini-entro-il-20-dicembre",
+    );
+    expect(slugOf("Perché è buono?")).toBe("perché-è-buono");
+    expect(
+      headingsOf([
+        { text: "Prezzi", level: 1 },
+        { text: "Prezzi", level: 2 },
+        { text: "Prezzi", level: 2 },
+      ]).map((h) => h.slug),
+    ).toEqual(["prezzi", "prezzi-1", "prezzi-2"]);
+    expect(
+      headingsOf([
+        { text: "Prezzi", level: 1 },
+        { text: "Prezzi 1", level: 2 },
+        { text: "Prezzi", level: 2 },
+        { text: "🎉", level: 2 },
+        { text: "???", level: 2 },
+      ]).map((h) => h.slug),
+    ).toEqual(["prezzi", "prezzi-1", "prezzi-2"]);
+  });
+  it("decodes heading anchors without throwing on malformed percent encoding", () => {
+    expect(decodeAnchor("#perch%C3%A9-%C3%A8-buono")).toBe("perché-è-buono");
+    expect(decodeAnchor("#100%")).toBe("100%");
   });
 });

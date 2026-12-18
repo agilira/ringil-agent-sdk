@@ -47,6 +47,7 @@ import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionCompose
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryExtension } from "@lexical/history";
+import { $isHeadingNode } from "@lexical/rich-text";
 import { getExtensionDependencyFromEditor } from "@lexical/extension";
 import { $isListItemNode } from "@lexical/list";
 import { $isCodeNode } from "@lexical/code-core";
@@ -68,6 +69,9 @@ import {
   $readAt,
   $setStyle,
   can,
+  decodeAnchor,
+  headingsOf,
+  slugOf,
   type DocStyle as BlockStyle,
 } from "./docformat";
 import { DocBind } from "./docbind";
@@ -424,6 +428,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
       <LexicalExtensionComposer extension={extension} contentEditable={page}>
         <Saved id={a.id} version={a.version} first={first} />
         <Named title={a.title} />
+        <Anchors />
       </LexicalExtensionComposer>
     </div>
   );
@@ -431,6 +436,65 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
 
 // Named names the page by its document's title, renamed or not (its
 // element made once: a new one would make a new editor).
+// Anchors gives the page's titles their anchors (data-anchor, the
+// link box's #slug: never an id, the app's own are ids), and takes Ctrl
+// (⌘) and a click on a link to a title there, as Docs' (18/12, Antonio:
+// a link in the text).
+function Anchors() {
+  const [editor] = useLexicalComposerContext();
+  useEffect(() => {
+    const mark = () =>
+      editor.getEditorState().read(() => {
+        const all = $getRoot().getChildren().filter($isHeadingNode);
+        const named = all.filter((h) => slugOf(h.getTextContent()));
+        const titles = headingsOf(
+          named.map((h) => ({
+            text: h.getTextContent(),
+            level: Number(h.getTag().slice(1)),
+          })),
+        );
+        const slugFor = new Map(named.map((h, i) => [h, titles[i].slug]));
+        for (const h of all) {
+          const el = editor.getElementByKey(h.getKey());
+          if (!el) continue;
+          const slug = slugFor.get(h);
+          if (slug) {
+            if (el.dataset.anchor !== slug) el.dataset.anchor = slug;
+          } else if ("anchor" in el.dataset) {
+            delete el.dataset.anchor;
+          }
+        }
+      });
+    const click = (e: MouseEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return;
+      const a = (e.target as Element).closest?.("a");
+      const href = a?.getAttribute("href") ?? "";
+      if (!href.startsWith("#")) return;
+      const slug = decodeAnchor(href);
+      const to = [
+        ...(editor
+          .getRootElement()
+          ?.querySelectorAll<HTMLElement>("[data-anchor]") ?? []),
+      ].find((el) => el.dataset.anchor === slug);
+      if (!to) return;
+      e.preventDefault();
+      to.scrollIntoView({ block: "start", behavior: "smooth" });
+    };
+    mark();
+    const off = editor.registerUpdateListener(mark);
+    const offRoot = editor.registerRootListener((root, prev) => {
+      prev?.removeEventListener("click", click);
+      root?.addEventListener("click", click);
+    });
+    return () => {
+      off();
+      offRoot();
+      editor.getRootElement()?.removeEventListener("click", click);
+    };
+  }, [editor]);
+  return null;
+}
+
 function Named({ title }: { title: string }) {
   const [editor] = useLexicalComposerContext();
   useEffect(
