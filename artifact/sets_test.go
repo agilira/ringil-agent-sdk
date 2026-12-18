@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -327,12 +328,15 @@ func TestSetsRead(t *testing.T) {
 		t.Errorf("unreadable sets read: %+v", got.Sets())
 	}
 	id1, id2 := newSetID(), newSetID()
-	sets := `[{"id":"` + id1 + `","title":"Uno","paths":["` + a[1].Path + `"]},` +
-		`{"id":"` + id2 + `","title":"Due","paths":["` + a[1].Path + `","` + a[2].Path + `"]},` +
-		`{"id":"bad","title":"X","paths":["` + a[2].Path + `"]},` +
-		`{"id":"` + newSetID() + `","title":" untrimmed","paths":["/x"]},` +
-		`{"id":"` + newSetID() + `","title":"Rel","paths":["rel.md"]}]`
-	got := keptWith(t, l, top, idx, json.RawMessage(sets)).Sets()
+	// paths as JSON says them (Windows': backslashes, CI 18/12)
+	sets, _ := json.Marshal([]Set{
+		{ID: id1, Title: "Uno", Paths: []string{a[1].Path}},
+		{ID: id2, Title: "Due", Paths: []string{a[1].Path, a[2].Path}},
+		{ID: "bad", Title: "X", Paths: []string{a[2].Path}},
+		{ID: newSetID(), Title: " untrimmed", Paths: []string{a[0].Path}},
+		{ID: newSetID(), Title: "Rel", Paths: []string{"rel.md"}},
+	})
+	got := keptWith(t, l, top, idx, sets).Sets()
 	if len(got) != 2 || got[0].ID != id1 || !slices.Equal(got[0].Paths, []string{a[1].Path}) ||
 		got[1].ID != id2 || !slices.Equal(got[1].Paths, []string{a[2].Path}) {
 		t.Errorf("%+v", got)
@@ -456,14 +460,14 @@ func TestForgetWork(t *testing.T) {
 // A set left out (past its bound) takes none of its files from a later
 // set: the later one keeps them.
 func TestASetLeftOutTakesNoFiles(t *testing.T) {
+	root := t.TempDir() // absolute on every system (CI 18/12: "/w" is none on Windows)
 	paths := make([]string, maxSet+1)
 	for i := range paths {
-		paths[i] = filepath.Join("/w", string(rune('a'+i/26))+string(rune('a'+i%26))+".md")
+		paths[i] = filepath.Join(root, strings.Repeat("a", i+1)+".md")
 	}
-	big, _ := json.Marshal(paths)
 	id1, id2 := newSetID(), newSetID()
-	raw := `[{"id":"` + id1 + `","title":"Big","paths":` + string(big) + `},{"id":"` + id2 + `","title":"Small","paths":["` + paths[0] + `"]}]`
-	got := readSets(json.RawMessage(raw))
+	raw, _ := json.Marshal([]Set{{ID: id1, Title: "Big", Paths: paths}, {ID: id2, Title: "Small", Paths: paths[:1]}})
+	got := readSets(raw)
 	if len(got) != 1 || got[0].ID != id2 || !slices.Equal(got[0].Paths, paths[:1]) {
 		t.Fatalf("%+v", got)
 	}
