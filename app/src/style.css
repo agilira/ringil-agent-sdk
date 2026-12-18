@@ -9923,3 +9923,40 @@ button.cap:disabled {
   margin: 0 0 16px;
   white-space: pre-wrap;
 }
+
+/* A Canvas printed (18/12, Antonio: the system's own dialog): its copy
+   alone (docprint.ts), as it goes out: an A4 with its own 20 mm
+   margins, at its size whatever the zoom, no shadow nor the app round
+   it; long text runs on to the next sheet. Unseen on the screen */
+#print-sheet {
+  display: none;
+}
+@media print {
+  @page {
+    size: A4;
+    margin: 20mm;
+  }
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+  body > :not(#print-sheet) {
+    display: none !important;
+  }
+  #print-sheet {
+    display: block;
+    padding: 0;
+  }
+  #print-sheet .doc-page {
+    width: auto;
+    max-width: none;
+    min-height: 0;
+    aspect-ratio: auto;
+    margin: 0;
+    padding: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}

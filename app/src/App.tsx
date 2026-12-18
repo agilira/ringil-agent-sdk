@@ -93,6 +93,7 @@ import { Divider } from "./Divider";
 import { kept } from "./divider";
 import { sidebarBeside, sidebarWith } from "./canvas";
 import { ExportButton, ZoomMenu } from "./DocToolbar";
+import { printSheet } from "./docprint";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height, --bar-h and its line;
@@ -338,6 +339,18 @@ export function App() {
   // button again or Esc (one no menu, box or field took)
   const [whole, setWhole] = useState(false);
   const wholeNow = whole && inCanvas;
+  // Ctrl+P in a Canvas prints its sheet, as Docs' (the system's dialog)
+  useEffect(() => {
+    if (!inCanvas) return;
+    const key = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "p" && e.code !== "KeyP") return;
+      e.preventDefault();
+      printSheet();
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [inCanvas]);
   useEffect(() => {
     if (!inCanvas) setWhole(false);
   }, [inCanvas]);
@@ -1304,7 +1317,7 @@ export function App() {
                       aria-label={t("docPrint")}
                       data-tip={t("docPrint")}
                       data-tip-keys={shortcutText("P", false)}
-                      onClick={() => {}}
+                      onClick={printSheet}
                     >
                       <PrinterIcon size={18} />
                     </button>

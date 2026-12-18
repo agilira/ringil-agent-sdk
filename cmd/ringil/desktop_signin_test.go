@@ -63,3 +63,20 @@ func TestSignInAgainNoLink(t *testing.T) {
 	var none signInAgain
 	none.asked("ringil:signin:") // no window yet, no key: nothing
 }
+
+// Only the page, with the window's key, prints: an artifact's frame on
+// the same channel never knows it (18/12, a Canvas's Print).
+func TestOnlyThePagePrints(t *testing.T) {
+	printed := 0
+	for _, m := range []string{"", "ringil:print:", "ringil:print:K3Y", "ringil:print:K3YX", "ringil:signin:K3", "wails:drag"} {
+		printAsked("K3", m, func() { printed++ })
+	}
+	printAsked("", "ringil:print:", func() { printed++ })
+	if printed != 0 {
+		t.Fatal("printed without the key", printed)
+	}
+	printAsked("K3", "ringil:print:K3", func() { printed++ })
+	if printed != 1 {
+		t.Fatal("the page's ask not printed")
+	}
+}

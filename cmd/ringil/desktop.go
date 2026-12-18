@@ -62,6 +62,12 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 			again.asked(m)
 			notes.asked(m)
 			spellAsked(m)
+			printAsked(again.key, m, func() {
+				if w := win.Load(); w != nil {
+					// off the message's thread: Print waits on the window's
+					go func() { _ = w.Print() }()
+				}
+			})
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "tech.ringil.app", OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			if w := win.Load(); w != nil {
@@ -91,6 +97,20 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	defer notes.stop()
 	win.Store(w)
 	return runWindow(wa, sv.served, sv.stop)
+}
+
+// printPrefix starts the page's ask to print (a Canvas's Print, 18/12,
+// Antonio: the system's own dialog); the window's key follows it, which
+// an artifact's frame never reads: none prints from there.
+const printPrefix = "ringil:print:"
+
+// printAsked prints the window as its system does (print: GTK's
+// dialog, the Mac's, WebView2's; the page's print styles keep the sheet
+// alone), when the page asks with the window's key.
+func printAsked(key, m string, print func()) {
+	if key != "" && m == printPrefix+key {
+		print()
+	}
 }
 
 // signInAgain signs the window in again when its session ends (the least

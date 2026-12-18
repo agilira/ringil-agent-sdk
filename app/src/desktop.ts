@@ -120,6 +120,14 @@ export function signInAgain() {
   return true;
 }
 
+// printPage prints the page with the system's own dialog (a Canvas's
+// Print, 18/12, Antonio): asked of the window, which the Mac's needs
+// (its web view prints nothing by itself); in a browser, the browser's.
+export function printPage() {
+  if (key && post) send("ringil:print:" + key);
+  else window.print();
+}
+
 // signInStuck: the reload asked never came (ringil could not make a
 // link): the signed-out page now.
 export function signInStuck(e: Event) {
