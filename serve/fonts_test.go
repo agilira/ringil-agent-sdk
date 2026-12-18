@@ -20,7 +20,7 @@ func fakeGoogle(t *testing.T) *httptest.Server {
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/css2" {
-			fmt.Fprintf(w, "@font-face {\n  font-family: 'Inter';\n  src: url(%s/s/inter.woff2) format('woff2');\n}\n", srv.URL)
+			_, _ = fmt.Fprintf(w, "@font-face {\n  font-family: 'Inter';\n  src: url(%s/s/inter.woff2) format('woff2');\n}\n", srv.URL)
 			return
 		}
 		_, _ = w.Write([]byte("wOF2 a font"))

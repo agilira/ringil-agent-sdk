@@ -77,16 +77,23 @@ func TestTheAppChangesOnlyWhatItSays(t *testing.T) {
 	if after.Style.Fonts.Body != "Inter" || after.Style.Fonts.Size != 11 || after.Style.Colors.Accent != "#8a3b12" || after.Version != got.Version {
 		t.Fatalf("%+v %q", after, body)
 	}
-	var raw map[string]map[string]any
-	if err := json.Unmarshal([]byte(d.styleFile()), &raw); err != nil {
-		t.Fatal(err)
-	}
-	if len(raw) != 2 || len(raw["fonts"]) != 2 || raw["colors"]["accent"] != "#8a3b12" {
-		t.Fatalf("more than was said written: %s", d.styleFile())
-	}
+	onlyWhatWasSaid(t, d.styleFile())
 	d.json("POST", "/v1/artifacts/"+d.doc.ID+"/back", http.StatusOK, nil)
 	if s := d.style(); s.Style.Fonts.Body != docstyle.DefaultTypeface || s.Style.Colors.Accent != "#8a3b12" {
 		t.Fatalf("back kept the change: %+v", s.Style.Fonts)
+	}
+}
+
+// onlyWhatWasSaid: the file holds the agent's colour and the two fonts'
+// values the app sent, no default written in.
+func onlyWhatWasSaid(t *testing.T, file string) {
+	t.Helper()
+	var raw map[string]map[string]any
+	if err := json.Unmarshal([]byte(file), &raw); err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) != 2 || len(raw["fonts"]) != 2 || raw["colors"]["accent"] != "#8a3b12" {
+		t.Fatalf("more than was said written: %s", file)
 	}
 }
 

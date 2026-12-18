@@ -274,9 +274,7 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cfg.Peers = slices.Clone(cfg.Peers)
-	if cfg.Fonts != nil {
-		cfg.Fonts.Route = fontRoute
-	}
+	cfg.Fonts = routed(cfg.Fonts)
 	ctx, stop := context.WithCancel(context.Background())
 	s := &Server{cfg: cfg, profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
 	s.app = newAppAuth(cfg.Sessions, func() time.Time { return s.now() })

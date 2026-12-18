@@ -32,12 +32,12 @@ func newGoogle(t *testing.T) *google {
 		}
 		fam := r.URL.Query().Get("family")
 		if text := r.URL.Query().Get("text"); text != "" {
-			fmt.Fprintf(w, "@font-face {\n  font-family: 'Inter';\n  font-style: normal;\n  font-weight: 400;\n  src: url(%s/s/l/font?kit=abc&text=1) format('woff2');\n  unicode-range: U+49;\n}\n", g.srv.URL)
+			_, _ = fmt.Fprintf(w, "@font-face {\n  font-family: 'Inter';\n  font-style: normal;\n  font-weight: 400;\n  src: url(%s/s/l/font?kit=abc&text=1) format('woff2');\n  unicode-range: U+49;\n}\n", g.srv.URL)
 			return
 		}
 		// each family its own files, as Google's
 		dir := slugOf(strings.SplitN(fam, ":", 2)[0])
-		fmt.Fprintf(w, "/* latin */\n@font-face {\n  font-family: 'Inter';\n  src: url(%[1]s/s/%[3]s/v1/latin.woff2) format('woff2');\n}\n/* latin-ext */\n@font-face {\n  font-family: 'Inter';\n  src: url(%[1]s/s/%[3]s/v1/ext.woff2) format('woff2');\n}\n/* asked: %[2]s */\n", g.srv.URL, fam, dir)
+		_, _ = fmt.Fprintf(w, "/* latin */\n@font-face {\n  font-family: 'Inter';\n  src: url(%[1]s/s/%[3]s/v1/latin.woff2) format('woff2');\n}\n/* latin-ext */\n@font-face {\n  font-family: 'Inter';\n  src: url(%[1]s/s/%[3]s/v1/ext.woff2) format('woff2');\n}\n/* asked: %[2]s */\n", g.srv.URL, fam, dir)
 	})
 	mux.HandleFunc("/s/", func(w http.ResponseWriter, r *http.Request) {
 		g.files.Add(1)
@@ -223,10 +223,10 @@ func TestGoogleIsBelievedOnlyWhereAsked(t *testing.T) {
 	var srv *httptest.Server
 	mux.HandleFunc("/css2", func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Query().Get("family"), "Roboto") {
-			fmt.Fprint(w, "@import \"https://elsewhere/x.css\";\n@font-face { src: url("+srv.URL+"/s/r.woff2); }\nbody { display: none }\n")
+			_, _ = fmt.Fprint(w, "@import \"https://elsewhere/x.css\";\n@font-face { src: url("+srv.URL+"/s/r.woff2); }\nbody { display: none }\n")
 			return
 		}
-		fmt.Fprint(w, "@font-face { src: url("+srv.URL+"/s/i.woff2); }\n")
+		_, _ = fmt.Fprint(w, "@font-face { src: url("+srv.URL+"/s/i.woff2); }\n")
 	})
 	mux.HandleFunc("/s/", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, evil.URL+"/internal", http.StatusFound)

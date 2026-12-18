@@ -74,7 +74,7 @@ func (s *Server) fontFile(w http.ResponseWriter, r *http.Request) {
 	}
 	h.Set("Cache-Control", "private, max-age=31536000, immutable") // named by its address's digest
 	h.Set("X-Content-Type-Options", "nosniff")
-	http.ServeFile(w, r, path)
+	http.ServeFile(w, r, path) // #nosec G703 -- Cache.File: a catalog family's folder, a name of [0-9a-f]{24}.woff2|ttf, a regular file
 }
 
 func fontStatus(err error) int {
@@ -85,4 +85,12 @@ func fontStatus(err error) int {
 		return http.StatusBadGateway
 	}
 	return http.StatusInternalServerError
+}
+
+// routed is fonts serving its files here, at fontRoute; nil, none kept.
+func routed(fonts *fonts.Cache) *fonts.Cache {
+	if fonts != nil {
+		fonts.Route = fontRoute
+	}
+	return fonts
 }

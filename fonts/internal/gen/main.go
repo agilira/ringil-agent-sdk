@@ -135,7 +135,7 @@ func write(out []entry) {
 
 func read(args []string) ([]byte, error) {
 	if len(args) > 0 {
-		return os.ReadFile(args[0])
+		return os.ReadFile(args[0]) // #nosec G703 G304 -- the metadata file the developer names
 	}
 	c := http.Client{Timeout: time.Minute}
 	r, err := c.Get(source)

@@ -9,6 +9,7 @@ import (
 	"cmp"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -47,25 +48,29 @@ func System() []Family {
 	return slices.Clone(systemList)
 }
 
-// folders are where goos keeps its fonts, the person's own with them.
+// folders are where goos keeps its fonts, the person's own with them:
+// each written in goos's own way, whatever the system that asks (a
+// test on Windows of Linux's folders, CI 18/12).
 func folders(goos, home string, env func(string) string) []string {
 	switch goos {
 	case "windows":
-		out := []string{filepath.Join(cmp.Or(env("WINDIR"), `C:\Windows`), "Fonts")}
+		out := []string{cmp.Or(env("WINDIR"), `C:\Windows`) + `\Fonts`}
 		if local := env("LOCALAPPDATA"); local != "" {
-			out = append(out, filepath.Join(local, "Microsoft", "Windows", "Fonts"))
+			out = append(out, local+`\Microsoft\Windows\Fonts`)
 		}
 		return out
 	case "darwin":
 		out := []string{"/System/Library/Fonts", "/Library/Fonts"}
 		if home != "" {
-			out = append(out, filepath.Join(home, "Library", "Fonts"))
+			out = append(out, path.Join(home, "Library", "Fonts"))
 		}
 		return out
 	}
 	out := personalFolders(home, env)
-	for _, d := range filepath.SplitList(cmp.Or(env("XDG_DATA_DIRS"), "/usr/local/share:/usr/share")) {
-		out = append(out, filepath.Join(d, "fonts"))
+	for _, d := range strings.Split(cmp.Or(env("XDG_DATA_DIRS"), "/usr/local/share:/usr/share"), ":") {
+		if d != "" {
+			out = append(out, path.Join(d, "fonts"))
+		}
 	}
 	return out
 }
@@ -169,13 +174,13 @@ func personalFolders(home string, env func(string) string) []string {
 	var out []string
 	data := env("XDG_DATA_HOME")
 	if data == "" && home != "" {
-		data = filepath.Join(home, ".local", "share")
+		data = path.Join(home, ".local", "share")
 	}
 	if data != "" {
-		out = append(out, filepath.Join(data, "fonts"))
+		out = append(out, path.Join(data, "fonts"))
 	}
 	if home != "" {
-		out = append(out, filepath.Join(home, ".fonts"))
+		out = append(out, path.Join(home, ".fonts"))
 	}
 	return out
 }
