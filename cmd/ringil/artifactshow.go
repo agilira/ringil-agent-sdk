@@ -146,11 +146,14 @@ func (c *cli) shownName(path string) string {
 	path = pathsec.Real(path) // as the works and the start are (CI 14/12: a Windows short name)
 	if c.movable() {
 		works := c.allWorks()
-		if dir := artifact.WorkOf(path, works); dir != "" {
+		if w, ok := works.Of(path); ok {
 			// the work's title with it: a later request names the work by
-			// it, never by a folder (14/12)
-			rel, _ := filepath.Rel(dir, path)
-			return filepath.ToSlash(rel) + " in «" + works[dir] + "»"
+			// it, never by a folder (14/12); a set's file by its name
+			rel := filepath.Base(path)
+			if w.Dir != "" {
+				rel, _ = filepath.Rel(w.Dir, path)
+			}
+			return filepath.ToSlash(rel) + " in «" + w.Title + "»"
 		}
 	}
 	if c.ws != nil {

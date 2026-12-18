@@ -334,7 +334,8 @@ func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 		return store.StartWork(context.Background(), dir, title)
 	}
 	c.shop.chatWorks = c.chatWorks
-	c.shop.works = c.allWorks
+	// the workshop's works are folders: a set's never (18/12)
+	c.shop.works = func() map[string]string { return c.allWorks().Folders() }
 }
 
 // movable: relative paths start in the run's current work (a chat of no
@@ -373,7 +374,7 @@ func (c *cli) chatWorks() map[string]string {
 	at := map[string]artifact.Artifact{}
 	works := c.allWorks()
 	for _, f := range c.chatFiles() {
-		title := works[f.work]
+		title := works.Folders()[f.work]
 		if was, ok := at[title]; !ok || f.Updated.After(was.Updated) {
 			out[title], at[title] = f.work, f.Artifact
 		}
@@ -387,8 +388,9 @@ type workFile struct {
 	work string
 }
 
-// chatFiles are the run's chat's artifacts in works, a file in a folder
-// of one too (img/logo.svg).
+// chatFiles are the run's chat's artifacts in works of a folder, a file
+// in a folder of one too (img/logo.svg): the workshop's are folders, a
+// set's files are none of them (18/12).
 func (c *cli) chatFiles() []workFile {
 	if c.runConversation == "" {
 		return nil
@@ -404,18 +406,18 @@ func (c *cli) chatFiles() []workFile {
 	works := c.allWorks()
 	var out []workFile
 	for _, a := range list {
-		if dir := artifact.WorkOf(a.Path, works); dir != "" {
-			out = append(out, workFile{a, dir})
+		if w, ok := works.Of(a.Path); ok && w.Dir != "" {
+			out = append(out, workFile{a, w.Dir})
 		}
 	}
 	return out
 }
 
-// allWorks are the works there are, their titles by their folders.
-func (c *cli) allWorks() map[string]string {
+// allWorks are the works there are.
+func (c *cli) allWorks() artifact.Works {
 	store, err := c.artifacts()
 	if err != nil {
-		return nil
+		return artifact.Works{}
 	}
 	works, _ := store.Works(context.Background())
 	return works

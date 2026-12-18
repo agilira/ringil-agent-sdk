@@ -18,12 +18,14 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 export const named = (a: Artifact) => a.work?.title ?? a.title;
 
 // sameWork: y is a file of a's work (the server says which files are
-// a work's and its folder: a file in css/ is the work's too; 16/12).
+// a work's: a file in css/ is the work's too, 16/12; a set's files have
+// no folder in common, 18/12), by the work's ID, never its folder.
 export const sameWork = (a: Artifact, y: Artifact) =>
-  !!a.work && !!y.work && a.work.dir === y.work.dir;
+  !!a.work && !!y.work && a.work.id === y.work.id;
 
-// workName is how a file of a work is named: its path in the work
-// (css/style.css: two style.css told apart), else its name.
+// workName is how a file of a work is named: its path in the work's
+// folder (css/style.css: two style.css told apart), else its name (a
+// set's file, of no folder).
 export function workName(a: Artifact): string {
   const dir = a.work?.dir;
   if (!dir || !a.path.startsWith(dir) || !/[\\/]/.test(a.path[dir.length]))

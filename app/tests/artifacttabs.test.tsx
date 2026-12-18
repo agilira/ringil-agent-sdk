@@ -25,6 +25,7 @@ const made = (id: string, path: string, kind = "text") =>
     work: ["image", "video", "audio"].includes(kind)
       ? undefined
       : {
+          id: path.replace(/[\\/][^\\/]*$/, ""),
           dir: path.replace(/[\\/][^\\/]*$/, ""),
           title: "w",
           files: 1,
@@ -56,6 +57,7 @@ describe("a work's tabs", () => {
     const at = (a: Artifact) => ({
       ...a,
       work: {
+        id: "/w/site",
         dir: "/w/site",
         title: "w",
         files: 2,
@@ -88,7 +90,10 @@ describe("a work's tabs", () => {
   });
   it("go under the work's title, its own else", () => {
     expect(
-      named({ ...page, work: { dir: "/w/site", title: "Café", files: 3 } }),
+      named({
+        ...page,
+        work: { id: "/w/site", dir: "/w/site", title: "Café", files: 3 },
+      }),
     ).toBe("Café");
     expect(named(pic)).toBe("pic");
   });
@@ -99,6 +104,7 @@ describe("a work's tabs", () => {
     const inSite = (id: string, path: string, kind: string) => ({
       ...made(id, path, kind),
       work: {
+        id: "/w/site",
         dir: "/w/site",
         title: "w",
         files: 3,
@@ -119,7 +125,7 @@ describe("a work's tabs", () => {
     const win = {
       ...style,
       path: "C:\\w\\site\\css\\style.css",
-      work: { dir: "C:\\w\\site", title: "w", files: 1 },
+      work: { id: "C:\\w\\site", dir: "C:\\w\\site", title: "w", files: 1 },
     };
     expect(workName(win)).toBe("css/style.css");
     const tab = renderToStaticMarkup(<Tab a={style} onOpen={() => {}} />);
@@ -191,7 +197,7 @@ describe("a chat's works", () => {
 describe("a turn's cards in their works", () => {
   const many = (a: Artifact) => ({
     ...a,
-    work: { dir: "/w/site", title: "Site", files: 2 },
+    work: { id: "/w/site", dir: "/w/site", title: "Site", files: 2 },
   });
   const css = many(made("css", "/w/site/style.css", "code"));
   const page = many(made("page", "/w/site/index.html", "html"));
@@ -207,5 +213,31 @@ describe("a turn's cards in their works", () => {
   });
   it("heads a work of many files even with one of them in the turn", () => {
     expect(groupsOf([css])).toEqual([{ work: true, files: [css] }]);
+  });
+});
+
+// 18/12, Antonio: a set of files kept together (a workspace's CV and its
+// letter) has no folder: its files are told by the work's ID, never by
+// a folder (two sets, none, are two works), each named by its own name.
+describe("a set's files", () => {
+  const ofSet = (id: string, path: string, set: string) => ({
+    ...made(id, path, "markdown"),
+    work: { id: set, title: "CV", files: 2 },
+  });
+  const cv = ofSet("cv", "/home/a/cv.md", "s-1");
+  const letter = ofSet("letter", "/home/a/lettere/lettera.md", "s-1");
+  const other = ofSet("other", "/home/a/altro.md", "s-2");
+  it("are one work's tabs, the other set's not", () => {
+    expect(tabsOf([cv, letter, other], cv).map((a) => a.id)).toEqual([
+      "cv",
+      "letter",
+    ]);
+    expect(worksOf([cv, letter, other]).map((a) => a.id)).toEqual([
+      "cv",
+      "other",
+    ]);
+  });
+  it("go by their own names", () => {
+    expect(workName(letter)).toBe("lettera.md");
   });
 });

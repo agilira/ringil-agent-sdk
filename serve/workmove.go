@@ -125,7 +125,9 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	folders := s.projectFolders(r.Context())
-	from := s.workOf(r.Context(), a)
+	// a work's folder; a set has none and moves nowhere (18/12): moves
+	// says none for ""
+	from := s.workDir(r.Context(), a)
 	if !slices.Contains(s.moves(from, folders), in.Project) {
 		failure(w, http.StatusConflict, fail(ErrInput, "this artifact cannot be moved into that project"))
 		return

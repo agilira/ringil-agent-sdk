@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/collation"
 )
 
@@ -115,7 +116,7 @@ func (s *Server) markMade(ctx context.Context, list []ConversationInfo) {
 	}
 	work, media := map[string]bool{}, map[string]bool{}
 	for _, a := range all {
-		if textual(a) {
+		if artifact.Written(a) {
 			work[a.Scope] = true
 		} else {
 			media[a.Scope] = true

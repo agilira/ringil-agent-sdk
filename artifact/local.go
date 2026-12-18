@@ -70,8 +70,12 @@ func (l *Local) maxArtifacts() int {
 type index struct {
 	Version   int        `json:"version"`
 	Artifacts []Artifact `json:"artifacts"`
-	// Works are the titles given to works, by their folder.
+	// Works are the titles given to works, by their folder. Never
+	// changed in type: an index read with another would lose them all.
 	Works map[string]string `json:"works,omitempty"`
+	// Sets are the works of files kept together (18/12), a field of
+	// their own for that reason.
+	Sets []Set `json:"sets,omitempty"`
 }
 
 // idOf is the ID of the file at path in scope: the same file added again
@@ -323,11 +327,12 @@ func readIndex(root *os.Root) (*index, error) {
 		Version   int             `json:"version"`
 		Artifacts []Artifact      `json:"artifacts"`
 		Works     json.RawMessage `json:"works"`
+		Sets      json.RawMessage `json:"sets"`
 	}
 	if json.Unmarshal(data, &read) != nil || read.Version != 1 {
 		return nil, errors.New(ErrDamaged, "the artifact index is damaged")
 	}
-	idx.Artifacts, idx.Works = read.Artifacts, readWorks(read.Works)
+	idx.Artifacts, idx.Works, idx.Sets = read.Artifacts, readWorks(read.Works), readSets(read.Sets)
 	// An entry the index could not have written is left out (and gone at
 	// the next write), so that one never blocks the others.
 	idx.Artifacts = slices.DeleteFunc(idx.Artifacts, func(a Artifact) bool {

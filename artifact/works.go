@@ -1,4 +1,4 @@
-// works.go: a work, the folder an agent writes its files in, one artifact
+// works.go: a work of a folder, the one an agent writes its files in
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -8,6 +8,7 @@ package artifact
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -16,37 +17,20 @@ import (
 	"github.com/agilira/go-errors"
 )
 
-// WorkOf is the folder of the work path is in, "" for none: the work's
-// own folder or one above it, a file in a folder of the work's
-// (css/style.css) its file too (16/12: a page's style and script in
-// folders of their own were each an artifact).
-func WorkOf[V any](path string, works map[string]V) string {
-	for dir := filepath.Dir(path); ; dir = filepath.Dir(dir) {
-		if _, ok := works[dir]; ok {
-			return dir
-		}
-		if filepath.Dir(dir) == dir {
-			return ""
-		}
+// Works implements Store: the index as it is, read without the lock
+// (snapshot), copied (the reads keep it).
+func (l *Local) Works(ctx context.Context) (Works, error) {
+	idx, err := l.snapshot(ctx)
+	if err != nil {
+		return Works{}, err
 	}
-}
-
-// inside: path is in dir, at any depth.
-func inside(path, dir string) bool {
-	_, ok := under(path, dir, dir)
-	return ok && path != dir
-}
-
-// Works implements Store.
-func (l *Local) Works(ctx context.Context) (map[string]string, error) {
-	out := map[string]string{}
-	err := l.locked(ctx, func(idx *index) (bool, error) {
-		for dir, title := range idx.Works {
-			out[dir] = title
-		}
-		return false, nil
-	})
-	return out, err
+	folders := make(map[string]string, len(idx.Works))
+	maps.Copy(folders, idx.Works)
+	sets := make([]Set, len(idx.Sets))
+	for i, s := range idx.Sets {
+		sets[i] = Set{ID: s.ID, Title: s.Title, Paths: slices.Clone(s.Paths)}
+	}
+	return NewWorks(folders, sets), nil
 }
 
 // StartWork implements Store: the title as an artifact's (cleanTitle).
@@ -65,21 +49,54 @@ func (l *Local) StartWork(ctx context.Context, dir, title string) error {
 }
 
 // RenameWork implements Store: the title as an artifact's (cleanTitle); a
-// work no artifact is in is none.
-func (l *Local) RenameWork(ctx context.Context, dir, title string) error {
+// work no artifact is in is none, one moved meanwhile (its ID is its
+// folder's) too: the app reads the works again.
+func (l *Local) RenameWork(ctx context.Context, id, title string) error {
 	title = cleanTitle(title)
 	if title == "" {
 		return errors.New(ErrInput, "a title is needed").WithUserMessage("A title is needed.")
 	}
 	return l.locked(ctx, func(idx *index) (bool, error) {
-		if !slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return inside(a.Path, dir) }) {
-			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
+		if at := slices.IndexFunc(idx.Sets, func(s Set) bool { return s.ID == id }); at >= 0 {
+			idx.Sets[at].Title = title
+			return true, nil
 		}
-		if idx.Works == nil {
-			idx.Works = map[string]string{}
+		for dir := range idx.Works {
+			if FolderID(dir) == id && idx.holdsFiles(dir) {
+				idx.Works[dir] = title
+				return true, nil
+			}
 		}
-		idx.Works[dir] = title
-		return true, nil
+		return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
+	})
+}
+
+// ForgetWork implements Store: the work id, a folder's title or a set,
+// is gone; one already gone is nothing to do. A folder's whose files are
+// listed again (an agent wrote one meanwhile: audit 18/12) stays.
+func (l *Local) ForgetWork(ctx context.Context, id string) error {
+	return l.locked(ctx, func(idx *index) (bool, error) {
+		n := len(idx.Sets)
+		idx.Sets = slices.DeleteFunc(idx.Sets, func(s Set) bool { return s.ID == id })
+		changed := len(idx.Sets) != n
+		for dir := range idx.Works {
+			if FolderID(dir) == id && !idx.holdsFiles(dir) {
+				delete(idx.Works, dir)
+				changed = true
+			}
+		}
+		return changed, nil
+	})
+}
+
+// holdsFiles: a written file of the work in dir is listed, its own by
+// Of (a set's file in it is the set's, a work's in a folder of it that
+// work's: audit 18/12; a picture is the gallery's).
+func (idx *index) holdsFiles(dir string) bool {
+	works := NewWorks(idx.Works, idx.Sets)
+	return slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool {
+		w, ok := works.Of(a.Path)
+		return ok && w.Dir == dir && Written(a)
 	})
 }
 
@@ -105,12 +122,25 @@ func (l *Local) MoveWork(ctx context.Context, from, to string) (map[string]strin
 			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
 		}
 		idx.Works = moveWorkTitles(idx.Works, from, to)
+		idx.moveSetPaths(from, to)
 		return true, nil
 	})
 	if err != nil {
 		return nil, err
 	}
 	return ids, nil
+}
+
+// moveSetPaths: a set's file in folder from, moved to to, is there in its
+// set (made before the folder's work: Of keeps it the set's).
+func (idx *index) moveSetPaths(from, to string) {
+	for i := range idx.Sets {
+		for j, p := range idx.Sets[i].Paths {
+			if moved, ok := under(p, from, to); ok {
+				idx.Sets[i].Paths[j] = moved
+			}
+		}
+	}
 }
 
 func moveWorkTitles(works map[string]string, from, to string) map[string]string {
@@ -146,10 +176,23 @@ func under(path, from, to string) (string, bool) {
 }
 
 // keepWorks drops the works no artifact is in any longer whose folder is
-// gone too: one started, its files not written yet, stays.
+// gone too: one started, its files not written yet, stays. A set keeps
+// a file while a written artifact is at its path, in any chat's (audit
+// 18/12: a picture's row at its path kept a set no list showed); one
+// with none left is gone.
 func (idx *index) keepWorks() {
+	listed := make(map[string]bool, len(idx.Artifacts))
+	for _, a := range idx.Artifacts {
+		if Written(a) {
+			listed[a.Path] = true
+		}
+	}
+	for i := range idx.Sets {
+		idx.Sets[i].Paths = slices.DeleteFunc(idx.Sets[i].Paths, func(p string) bool { return !listed[p] })
+	}
+	idx.Sets = slices.DeleteFunc(idx.Sets, func(s Set) bool { return len(s.Paths) == 0 })
 	for dir := range idx.Works {
-		if slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool { return inside(a.Path, dir) }) {
+		if idx.holdsFiles(dir) {
 			continue
 		}
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {

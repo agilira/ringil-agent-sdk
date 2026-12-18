@@ -40,6 +40,7 @@ func newHarness(t *testing.T, input string, steps ...fake.Step) *harness {
 	t.Helper()
 	h := &harness{out: &bytes.Buffer{}, err: &bytes.Buffer{}, script: fake.New(steps...), dir: t.TempDir()}
 	h.c = newCLI(strings.NewReader(input), h.out, h.err)
+	h.c.window = nil                              // the terminal's ringil: never a window of the system's, whatever the build
 	t.Cleanup(func() { _ = h.c.secrets.Close() }) // as main does: Windows keeps an open store's directory
 	t.Cleanup(h.c.gptFlow.stop)                   // a sign-in under way ends before the folder goes, as with serve
 	h.c.getenv = func(k string) string {

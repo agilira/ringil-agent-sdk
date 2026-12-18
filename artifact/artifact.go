@@ -119,15 +119,25 @@ type Store interface {
 	// RemoveScope forgets every artifact of scope (a conversation gone);
 	// their files stay.
 	RemoveScope(ctx context.Context, scope string) error
-	// Works are the works, their titles by their folders: a work is the
-	// folder an agent started one in (StartWork) and writes its files in,
-	// one artifact of them (13/12); any other folder is none (14/12,
-	// Antonio: a project's folder of reports is not one work).
-	Works(ctx context.Context) (map[string]string, error)
+	// Works are the works: the folders an agent started one in
+	// (StartWork) and writes its files in, one artifact of them (13/12),
+	// any other folder none (14/12, Antonio: a project's folder of
+	// reports is not one work); and the sets of files kept together
+	// (Gather).
+	Works(ctx context.Context) (Works, error)
 	// StartWork says dir, an absolute folder, is a new work's, of title.
 	StartWork(ctx context.Context, dir, title string) error
-	// RenameWork gives the work in folder dir a title.
-	RenameWork(ctx context.Context, dir, title string) error
+	// Gather keeps the files at paths, artifacts of no folder's work, as
+	// one work (18/12, Antonio: a workspace's CV and its letter): the set
+	// one of them is in, they added to it; else a new set of title.
+	// Files of two sets, or of a folder's work, are refused.
+	Gather(ctx context.Context, title string, paths ...string) (Work, error)
+	// RenameWork gives the work id (Work.ID) a title.
+	RenameWork(ctx context.Context, id, title string) error
+	// ForgetWork says the work id is no more, its files deleted (audit
+	// 18/12: a folder's title kept while the folder stayed, a file
+	// written there later was the deleted work's again).
+	ForgetWork(ctx context.Context, id string) error
 	// MoveWork says the work in folder from is now in folder to (its
 	// files moved there): every artifact in from, or under it, is at its
 	// place under to (its ID, its place's, a new one); the work's title

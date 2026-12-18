@@ -30,16 +30,19 @@ func TestWorkTitles(t *testing.T) {
 		t.Fatal(err)
 	}
 	dir := filepath.Dir(a.Path)
-	if err := l.RenameWork(ctx, filepath.Join(dir, "nope"), "x"); err == nil {
-		t.Error("a folder of no artifact titled")
-	}
-	if err := l.RenameWork(ctx, dir, "  "); err == nil {
-		t.Error("an empty title")
-	}
-	if err := l.RenameWork(ctx, dir, " Café des Amis "); err != nil {
+	if err := l.StartWork(ctx, dir, "Café"); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := l.Works(ctx); w[dir] != "Café des Amis" {
+	if err := l.RenameWork(ctx, FolderID(filepath.Join(dir, "nope")), "x"); err == nil {
+		t.Error("a folder of no artifact titled")
+	}
+	if err := l.RenameWork(ctx, FolderID(dir), "  "); err == nil {
+		t.Error("an empty title")
+	}
+	if err := l.RenameWork(ctx, FolderID(dir), " Café des Amis "); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := l.Works(ctx); w.Folders()[dir] != "Café des Amis" {
 		t.Fatalf("%v", w)
 	}
 	goneWithItsFolder(t, l, a)
@@ -55,7 +58,7 @@ func goneWithItsFolder(t *testing.T, l *Local, a Artifact) {
 	if err := l.Remove(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := l.Works(ctx); len(w) != 0 {
+	if w, _ := l.Works(ctx); len(w.Folders()) != 0 {
 		t.Fatalf("kept after its last file: %v", w)
 	}
 }
@@ -84,7 +87,7 @@ func TestStartWork(t *testing.T) {
 	if err := l.Remove(ctx, other.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := l.Works(ctx); w[dir] != "Sito gelateria" {
+	if w, _ := l.Works(ctx); w.Folders()[dir] != "Sito gelateria" {
 		t.Fatalf("a work started, no file yet: %v", w)
 	}
 }
@@ -121,7 +124,7 @@ func TestWorkMoved(t *testing.T) {
 	pic, _ := l.Add(ctx, made(t, top, "cafe/img/a.svg", "<svg/>", "c1"))
 	other, _ := l.Add(ctx, made(t, top, "cafeteria/x.md", "x", "c1"))
 	from := filepath.Dir(page.Path)
-	if err := l.RenameWork(ctx, from, "Café"); err != nil {
+	if err := l.StartWork(ctx, from, "Café"); err != nil {
 		t.Fatal(err)
 	}
 	to := filepath.Join(top, "Projects", "p", "cafe")
@@ -134,7 +137,7 @@ func TestWorkMoved(t *testing.T) {
 	}
 	assertWorkMovedRows(t, l, to, []string{page.ID, again.ID, pic.ID}, other)
 	assertNewIDs(t, l, ids, []string{page.ID, again.ID, pic.ID})
-	if w, _ := l.Works(ctx); w[to] != "Café" || w[from] != "" {
+	if w, _ := l.Works(ctx); w.Folders()[to] != "Café" || w.Folders()[from] != "" {
 		t.Errorf("title not moved: %v", w)
 	}
 	if _, err := l.MoveWork(ctx, filepath.Join(top, "none"), to); err == nil {
@@ -246,7 +249,7 @@ func TestAddedAgainKeepsItsCall(t *testing.T) {
 // audit 14/12, 16/12: a file in a folder of a work is the work's, at any
 // depth; a folder beside it of a like name is not.
 func TestWorkOf(t *testing.T) {
-	works := map[string]string{filepath.FromSlash("/w/sito"): "Sito"}
+	works := NewWorks(map[string]string{filepath.FromSlash("/w/sito"): "Sito"}, nil)
 	for path, want := range map[string]string{
 		"/w/sito/index.html":            "/w/sito",
 		"/w/sito/img/logo.svg":          "/w/sito",
@@ -255,8 +258,8 @@ func TestWorkOf(t *testing.T) {
 		"/w/sito-2/index.html":          "",
 		"/w/index.html":                 "",
 	} {
-		if got := WorkOf(filepath.FromSlash(path), works); got != filepath.FromSlash(want) {
-			t.Errorf("WorkOf(%s) = %q", path, got)
+		if got, _ := works.Of(filepath.FromSlash(path)); got.Dir != filepath.FromSlash(want) {
+			t.Errorf("Of(%s) = %q", path, got.Dir)
 		}
 	}
 }
@@ -281,7 +284,7 @@ func TestAWorkOfFoldersOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.RenameWork(ctx, dir, "Sito nuovo"); err != nil {
+	if err := l.RenameWork(ctx, FolderID(dir), "Sito nuovo"); err != nil {
 		t.Fatalf("renamed: %v", err)
 	}
 	keptWhileListed(t, l, a, dir)
@@ -295,16 +298,16 @@ func keptWhileListed(t *testing.T, l *Local, a Artifact, dir string) {
 	if err := os.RemoveAll(dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.RenameWork(ctx, dir, "Sito"); err != nil {
+	if err := l.RenameWork(ctx, FolderID(dir), "Sito"); err != nil {
 		t.Fatalf("kept while its file is listed: %v", err)
 	}
-	if w, _ := l.Works(ctx); w[dir] != "Sito" {
+	if w, _ := l.Works(ctx); w.Folders()[dir] != "Sito" {
 		t.Fatalf("%v", w)
 	}
 	if err := l.Remove(ctx, a.ID); err != nil {
 		t.Fatal(err)
 	}
-	if w, _ := l.Works(ctx); len(w) != 0 {
+	if w, _ := l.Works(ctx); len(w.Folders()) != 0 {
 		t.Fatalf("kept after its last file: %v", w)
 	}
 }

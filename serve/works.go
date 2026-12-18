@@ -16,51 +16,51 @@ import (
 )
 
 // Work is a work as the app shows it (13/12, Antonio: the artifact is the
-// folder; its files, its tabs, keep their names): its title, given when
+// work; its files, its tabs, keep their names): its title, given when
 // it was started or renamed; how many files it has; its main page, the
 // one it opens on (mainPage).
 type Work struct {
-	// Dir is the work's folder: its files are in it or in folders of it
-	// (css/style.css), the app tells a work's files by it.
-	Dir   string `json:"dir"`
+	// ID is the work's (artifact.Work): the app tells a work's files by
+	// it, never by a folder (a set has none).
+	ID string `json:"id"`
+	// Dir is the work's folder, its files in it or in folders of it
+	// (css/style.css); none for a set of files kept together (18/12).
+	Dir   string `json:"dir,omitempty"`
 	Title string `json:"title"`
 	Files int    `json:"files"`
 	Main  string `json:"main,omitempty"`
 }
 
-// textual: a file an agent writes (a page, a document, code, a drawing in
-// SVG), a work's; a picture, a video, a sound are made, the gallery's.
-func textual(a artifact.Artifact) bool {
-	return a.Kind == artifact.SVG || !artifact.CategoryOf(a.Kind, a.Path).Media()
-}
-
-// workDir is the folder of a's work, "" when a is a file of none: a
-// text, in a folder a work was started in (artifact.Store.StartWork) or
-// a folder of it; any other folder holds files of their own (14/12,
-// Antonio: a project's folder of reports is not one work).
-func workDir[V any](a artifact.Artifact, works map[string]V) string {
-	if !textual(a) {
-		return ""
+// workIn is a's work among works, ok false for none: a text's, in a set
+// (artifact.Store.Gather) or in a folder a work was started in
+// (artifact.Store.StartWork) or a folder of it; any other folder holds
+// files of their own (14/12, Antonio: a project's folder of reports is
+// not one work).
+func workIn(a artifact.Artifact, works artifact.Works) (artifact.Work, bool) {
+	if !artifact.Written(a) {
+		return artifact.Work{}, false
 	}
-	return artifact.WorkOf(a.Path, works)
+	return works.Of(a.Path)
 }
 
-// isWork: a is a file of a work, by the works there are now.
-func (s *Server) isWork(ctx context.Context, a artifact.Artifact) bool {
-	return s.workOf(ctx, a) != ""
-}
-
-// workOf is the folder of a's work, by the works there are now; "" for
-// none.
-func (s *Server) workOf(ctx context.Context, a artifact.Artifact) string {
+// workOf is a's work, by the works there are now; ok false for none.
+func (s *Server) workOf(ctx context.Context, a artifact.Artifact) (artifact.Work, bool) {
 	if s.cfg.Artifacts == nil {
-		return ""
+		return artifact.Work{}, false
 	}
 	works, err := s.cfg.Artifacts.Works(ctx)
 	if err != nil {
-		return ""
+		return artifact.Work{}, false
 	}
-	return workDir(a, works)
+	return workIn(a, works)
+}
+
+// workDir is the folder of a's work, "" for none or a set's (a set has
+// no folder: what is done to a work's folder, a move, a page's files
+// read beside it, is never done to one).
+func (s *Server) workDir(ctx context.Context, a artifact.Artifact) string {
+	w, _ := s.workOf(ctx, a)
+	return w.Dir
 }
 
 // Named is what the app names it by: its work's title, else its own.
@@ -71,23 +71,44 @@ func (a Artifact) Named() string {
 	return a.Title
 }
 
-// works are the works of every chat, by their folder.
-func (s *Server) works(ctx context.Context) map[string]Work {
-	out := map[string]Work{}
+// listedWorks are the works of every chat as the app lists them, by
+// their IDs, and the works there are, each file's told by them.
+type listedWorks struct {
+	all  artifact.Works
+	byID map[string]Work
+}
+
+// of is a's work as listed, nil for none.
+func (l listedWorks) of(a artifact.Artifact) *Work {
+	w, ok := workIn(a, l.all)
+	if !ok {
+		return nil
+	}
+	if listed, ok := l.byID[w.ID]; ok {
+		return &listed
+	}
+	return &Work{ID: w.ID, Dir: w.Dir, Title: w.Title, Files: 1}
+}
+
+// works are the works of every chat.
+func (s *Server) works(ctx context.Context) listedWorks {
+	out := listedWorks{byID: map[string]Work{}}
 	all, err := s.cfg.Artifacts.List(ctx, "")
 	if err != nil {
 		return out
 	}
-	titles, _ := s.cfg.Artifacts.Works(ctx)
+	out.all, _ = s.cfg.Artifacts.Works(ctx)
+	works := map[string]artifact.Work{}
 	files := map[string][]artifact.Artifact{}
 	for _, a := range all {
-		dir := workDir(a, titles)
-		if dir != "" && !slices.ContainsFunc(files[dir], func(x artifact.Artifact) bool { return x.Path == a.Path }) {
-			files[dir] = append(files[dir], a)
+		w, ok := workIn(a, out.all)
+		if ok && !slices.ContainsFunc(files[w.ID], func(x artifact.Artifact) bool { return x.Path == a.Path }) {
+			works[w.ID], files[w.ID] = w, append(files[w.ID], a)
 		}
 	}
-	for dir, in := range files {
-		out[dir] = Work{Dir: dir, Title: titles[dir], Files: len(in), Main: mainPage(in, s.links.of)}
+	for id, in := range files {
+		w := works[id]
+		out.byID[id] = Work{ID: id, Dir: w.Dir, Title: w.Title, Files: len(in), Main: mainPage(in, s.links.of)}
 	}
 	return out
 }
@@ -109,19 +130,19 @@ func onePerWork(list []Artifact) []Artifact {
 		if a.Work == nil {
 			continue
 		}
-		dir := a.Work.Dir
-		if at, ok := head[dir]; !ok || headBefore(a, list[at]) {
-			head[dir] = i
+		id := a.Work.ID
+		if at, ok := head[id]; !ok || headBefore(a, list[at]) {
+			head[id] = i
 		}
-		latest[dir] = latestWork(latest[dir], a)
+		latest[id] = latestWork(latest[id], a)
 	}
 	out := make([]Artifact, 0, len(list))
 	for i, a := range list {
 		switch {
 		case a.Work == nil:
 			out = append(out, a)
-		case head[a.Work.Dir] == i:
-			a.Updated, a.Opened = latest[a.Work.Dir].Updated, latest[a.Work.Dir].Opened
+		case head[a.Work.ID] == i:
+			a.Updated, a.Opened = latest[a.Work.ID].Updated, latest[a.Work.ID].Opened
 			out = append(out, a)
 		}
 	}
@@ -148,28 +169,28 @@ func headBefore(a, b Artifact) bool {
 	return a.Created.Before(b.Created)
 }
 
-// renameWork gives a's work title: the work is renamed, never a file of
+// renameWork gives the work workID title: the work is renamed, never a file of
 // it (a page's style renamed would break it; 13/12, Antonio); a as it is
 // listed now, its work's new title in it.
-func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, a artifact.Artifact, title string) {
-	if err := s.cfg.Artifacts.RenameWork(r.Context(), s.workOf(r.Context(), a), title); err != nil {
+func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, workID, title string) {
+	if err := s.cfg.Artifacts.RenameWork(r.Context(), workID, title); err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	s.oneArtifact(w, r)
 }
 
-// forgetWork deletes a's work: each of its files (with del; none, they
+// forgetWork deletes the work workID: each of its files (with del; none, they
 // stay on disk), every chat's rows of them with it. A file that cannot be
 // deleted stops it there, said; the ones before it are gone.
-func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, a artifact.Artifact, del func(string) error) {
+func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, workID string, del func(string) error) {
 	all, err := s.cfg.Artifacts.List(r.Context(), "")
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	gone := map[string]bool{}
-	for _, x := range s.workFiles(r.Context(), all, s.workOf(r.Context(), a)) {
+	for _, x := range s.workFiles(r.Context(), all, workID) {
 		if del != nil && !gone[x.Path] && artifact.StateOf(x) != artifact.Missing {
 			if err := del(x.Path); err != nil {
 				failure(w, http.StatusConflict, fail(s.deleteCode(err), err.Error()))
@@ -183,11 +204,18 @@ func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, a artifact.A
 		}
 		s.forgetRevisions(x)
 	}
+	if err := s.cfg.Artifacts.ForgetWork(context.WithoutCancel(r.Context()), workID); err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// workFiles are the rows of the work in dir, every chat's.
-func (s *Server) workFiles(ctx context.Context, all []artifact.Artifact, dir string) []artifact.Artifact {
+// workFiles are the rows of the work id, every chat's.
+func (s *Server) workFiles(ctx context.Context, all []artifact.Artifact, id string) []artifact.Artifact {
 	works, _ := s.cfg.Artifacts.Works(ctx)
-	return slices.DeleteFunc(all, func(x artifact.Artifact) bool { return dir == "" || workDir(x, works) != dir })
+	return slices.DeleteFunc(all, func(x artifact.Artifact) bool {
+		w, ok := workIn(x, works)
+		return id == "" || !ok || w.ID != id
+	})
 }

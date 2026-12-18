@@ -202,6 +202,11 @@ type cli struct {
 	// serveStarter starts serve in the background for ringil (the app);
 	// nil, startServe. Tests replace it.
 	serveStarter func(ctx context.Context, addr, token string, given []string) error
+	// window opens the app in a window of its own (desktop, the desktop
+	// build's); nil, the terminal's ringil: the app in the browser. Tests
+	// of the terminal's set it nil (18/12: under -tags desktop they opened
+	// a window of the system's, which found the person's and exited).
+	window func(c *cli, ctx *orpheus.Context) error
 	// projectWork is what a run on a project changes in its folder,
 	// committed when it ends (projectwork.go); nil off a project.
 	projectWork *projectWork
@@ -353,6 +358,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		in: in, out: out, errOut: errOut, getenv: os.Getenv, newEmbedder: func(cfg openai.Config) (agent.Embedder, error) { return openai.NewEmbedder(cfg) },
 		newProvider:  openai.New,
 		newAnthropic: anthropic.New,
+		window:       desktop,
 		signIns:      &signIns{},
 		caps:         &savedCaps{},
 		keyMarks:     &keyChecks{},

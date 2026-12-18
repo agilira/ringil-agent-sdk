@@ -23,11 +23,11 @@ import (
 // when any of them was; a media stays its own row.
 func TestOnePerWork(t *testing.T) {
 	at := func(m int) time.Time { return time.Date(2026, 12, 13, 10, m, 0, 0, time.UTC) }
-	w := &Work{Dir: "/w/site", Title: "Sito", Files: 3, Main: "/w/site/index.html"}
+	w := &Work{ID: "d-site", Dir: "/w/site", Title: "Sito", Files: 3, Main: "/w/site/index.html"}
 	row := func(id, path string, work *Work, made, changed int) Artifact {
 		return Artifact{Artifact: artifact.Artifact{ID: id, Path: path, Created: at(made), Updated: at(changed)}, Work: work}
 	}
-	posts := &Work{Dir: "/w/posts", Title: "Post", Files: 2}
+	posts := &Work{ID: "d-posts", Dir: "/w/posts", Title: "Post", Files: 2}
 	list := []Artifact{
 		row("css", "/w/site/style.css", w, 1, 9),
 		row("about", "/w/site/about.html", w, 0, 5),
@@ -46,13 +46,6 @@ func TestOnePerWork(t *testing.T) {
 	}
 	if !got[0].Updated.Equal(at(9)) || got[0].Named() != "Sito" {
 		t.Fatalf("the work changed when its style did, named as the work: %+v", got[0])
-	}
-}
-
-// A picture is made, an SVG written.
-func TestTextual(t *testing.T) {
-	if textual(artifact.Artifact{Kind: artifact.Image, Path: "/w/a.png"}) || !textual(artifact.Artifact{Kind: artifact.SVG, Path: "/w/a.svg"}) {
-		t.Fatal("a picture is made, an SVG written")
 	}
 }
 

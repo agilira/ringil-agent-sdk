@@ -61,8 +61,10 @@ func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []by
 		return data
 	}
 	// a page of a work reads the work's files, a page in a folder of it
-	// too (blog/index.html's ../css/style.css; 16/12)
-	root := cmp.Or(s.workOf(context.Background(), a), filepath.Dir(a.Path))
+	// too (blog/index.html's ../css/style.css; 16/12); a page of a set,
+	// its own folder's alone (18/12: never a folder above its files, the
+	// home it may be)
+	root := cmp.Or(s.workDir(context.Background(), a), filepath.Dir(a.Path))
 	return append(inlineAssets(data, root, pageFolder(root, a.Path)), linkTeller...)
 }
 

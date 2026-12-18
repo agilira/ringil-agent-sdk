@@ -97,11 +97,17 @@ export interface Artifact {
   state?: "present" | "changed" | "missing";
   // version: the file as it is now; a view reads it again when it changes
   version?: string;
-  // work: the work it is a file of (a text's; 13/12): its title, how
-  // many files; what is named, renamed and deleted
-  // work: the work it is a file of: its folder (its files are in it or
-  // in folders of it: css/style.css), title, files, main page
-  work?: { dir: string; title: string; files: number; main?: string };
+  // work: the work it is a file of (a text's; 13/12), what is named,
+  // renamed and deleted: its ID, what tells a work's files (18/12); its
+  // folder, none for a set of files kept together; its title, how many
+  // files, its main page
+  work?: {
+    id: string;
+    dir?: string;
+    title: string;
+    files: number;
+    main?: string;
+  };
   // call: the tool call that added it, in its chat (14/12)
   call?: string;
   // moves: the projects its work can be moved into (one made for no

@@ -63,13 +63,9 @@ type Artifact struct {
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
 // gallery's item of each content (keptInGallery).
-func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]gallery.Item, works map[string]Work, folders map[string]ProjectFolder) Artifact {
+func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]gallery.Item, works listedWorks, folders map[string]ProjectFolder) Artifact {
 	version := artifact.VersionOf(a)
-	var work *Work
-	if dir := workDir(a, works); dir != "" {
-		w := works[dir]
-		work = &w
-	}
+	work := works.of(a)
 	return Artifact{
 		Work:              work,
 		Artifact:          a,
@@ -513,8 +509,8 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("forever") == "true" && s.cfg.Erase != nil {
 		del = s.cfg.Erase
 	}
-	if s.isWork(r.Context(), a) {
-		s.forgetWork(w, r, a, del)
+	if work, ok := s.workOf(r.Context(), a); ok {
+		s.forgetWork(w, r, work.ID, del)
 		return
 	}
 	if del != nil && artifact.StateOf(a) != artifact.Missing {
@@ -572,8 +568,8 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if s.isWork(r.Context(), a) {
-		s.renameWork(w, r, a, in.Title)
+	if work, ok := s.workOf(r.Context(), a); ok {
+		s.renameWork(w, r, work.ID, in.Title)
 		return
 	}
 	renamed, err := s.cfg.Artifacts.Rename(r.Context(), a.ID, in.Title)
@@ -659,7 +655,8 @@ func artifactStatus(err error) int {
 	return status(err)
 }
 
-// workFolder is the folder of the work w, "" for none.
+// workFolder is the folder of the work w, "" for none or a set (moved
+// nowhere, its page's files read beside it).
 func workFolder(w *Work) string {
 	if w == nil {
 		return ""

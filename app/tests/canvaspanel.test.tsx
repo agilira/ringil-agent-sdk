@@ -85,7 +85,12 @@ describe("a document's panel and its Canvas", () => {
   });
 
   it("names each document's tab by its own title, not its work's (audit 17/12)", () => {
-    const work = { dir: "/w", title: "Lancio", files: 2 } as Artifact["work"];
+    const work = {
+      id: "/w",
+      dir: "/w",
+      title: "Lancio",
+      files: 2,
+    } as Artifact["work"];
     const a = { ...doc, work };
     const b = {
       ...doc,
@@ -137,7 +142,7 @@ describe("a document's panel and its Canvas", () => {
   it("as a Canvas does not repeat the file name after the work title", () => {
     const multi = {
       ...doc,
-      work: { dir: "/w/report", title: "Report", files: 2 },
+      work: { id: "/w/report", dir: "/w/report", title: "Report", files: 2 },
     } as Artifact;
     expect(panel({ a: multi, canvas: true })).not.toContain(
       'class="artifact-what"',

@@ -6,6 +6,7 @@
 package serve
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/http"
@@ -146,29 +147,23 @@ func (s *Server) ownWorks(ctx context.Context, id string) (map[string]string, er
 	if err != nil {
 		return nil, err
 	}
-	titles, err := s.cfg.Artifacts.Works(ctx)
+	works, err := s.cfg.Artifacts.Works(ctx)
 	if err != nil {
 		return nil, err
 	}
 	out := map[string]string{}
 	for _, a := range list {
-		dir := workDir(a, titles)
+		// a set's files stay where they are (18/12): its Dir is ""
+		w, _ := workIn(a, works)
+		dir := w.Dir
 		if _, seen := out[dir]; seen || !s.generic(dir) {
 			continue
 		}
 		if info, err := os.Stat(dir); err == nil && info.IsDir() { // #nosec G703 -- a work's folder of the artifacts' rows, never a request's path
-			out[dir] = workTitle(titles, dir)
+			out[dir] = cmp.Or(w.Title, filepath.Base(dir))
 		}
 	}
 	return out, nil
-}
-
-// workTitle is the work's title, else its folder's name.
-func workTitle(titles map[string]string, dir string) string {
-	if t := titles[dir]; t != "" {
-		return t
-	}
-	return filepath.Base(dir)
 }
 
 // workPlace is where the work in dir goes in the place's folder, or why
