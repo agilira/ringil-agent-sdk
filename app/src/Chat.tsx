@@ -147,6 +147,7 @@ import {
   writesText,
 } from "./AgentPicker";
 import { modeKeys } from "./AppMenu";
+import { ChatMode } from "./chatmode";
 import {
   Composer,
   type ComposerHandle,
@@ -2469,32 +2470,38 @@ export function Chat({
             : [];
           if (own)
             return (
-              <ArtifactPanel
-                a={own}
-                open={arts.open}
-                canvas
-                docs={docs}
-                onDoc={(id) => {
-                  setShown(id);
-                  onCanvas?.(id);
-                }}
-                onChanged={changed}
-                onReference={reference}
-                // its X leaves the Canvas, not the document: the chat
-                // as it was, the document open beside it (17/12, Antonio)
-                onClose={() => {
-                  setShown(own.id);
-                  onCanvas?.("");
-                }}
-                onForget={() => {
-                  setShown("");
-                  close();
-                  if (conversation)
-                    loadArtifacts(conversation).catch((e) =>
-                      setError(message(e)),
-                    );
-                }}
-              />
+              <ChatMode.Provider
+                value={
+                  fixed ? null : { mode, keys: modeKeys(), choose: chooseMode }
+                }
+              >
+                <ArtifactPanel
+                  a={own}
+                  open={arts.open}
+                  canvas
+                  docs={docs}
+                  onDoc={(id) => {
+                    setShown(id);
+                    onCanvas?.(id);
+                  }}
+                  onChanged={changed}
+                  onReference={reference}
+                  // its X leaves the Canvas, not the document: the chat
+                  // as it was, the document open beside it (17/12, Antonio)
+                  onClose={() => {
+                    setShown(own.id);
+                    onCanvas?.("");
+                  }}
+                  onForget={() => {
+                    setShown("");
+                    close();
+                    if (conversation)
+                      loadArtifacts(conversation).catch((e) =>
+                        setError(message(e)),
+                      );
+                  }}
+                />
+              </ChatMode.Provider>
             );
           return (
             <ArtifactPanel

@@ -18,11 +18,24 @@ export const maxAsk = 16000;
 // sends (Shift+Enter a new line), Esc or a click anywhere else closes it,
 // the page too (13/12, Antonio: once open, nothing closed it).
 export function AskBar({
+  named = true,
+  toggle,
+  ready = true,
   onSend,
   onClose,
 }: {
+  // named: its name in it (not where the button that opened it says it,
+  // a Canvas's: 18/12, Antonio)
+  named?: boolean;
+  // toggle: the button that opens it, which closes it too (a click on it
+  // is not one away: 18/12, it closed and opened again)
+  toggle?: () => HTMLElement | null | undefined;
+  // ready: what is written can be sent (not yet: the send stays off)
+  ready?: boolean;
   onSend: (text: string) => Promise<void>;
-  onClose: () => void;
+  // onClose: by: "keys" (Esc), "away" (a click elsewhere, which takes the
+  // focus where it lands: never taken back from there, 18/12), "sent"
+  onClose: (by: "keys" | "away" | "sent") => void;
 }) {
   const { t } = useI18n();
   const [text, setText] = useState("");
@@ -32,15 +45,20 @@ export function AskBar({
   const bar = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
+  const toggleRef = useRef(toggle);
+  toggleRef.current = toggle;
   useEffect(() => {
     const away = (e: PointerEvent) => {
-      if (!bar.current?.contains(e.target as Node)) close.current();
+      const at = e.target as Node;
+      if (bar.current?.contains(at) || toggleRef.current?.()?.contains(at))
+        return;
+      close.current("away");
     };
     // a click in the page is its frame's: the window's focus goes there
     const framed = () =>
       setTimeout(() => {
         if (document.activeElement instanceof HTMLIFrameElement)
-          close.current();
+          close.current("away");
       });
     document.addEventListener("pointerdown", away, true);
     window.addEventListener("blur", framed);
@@ -56,11 +74,11 @@ export function AskBar({
     el.style.height = el.scrollHeight + "px";
   }, [text]);
   const send = async () => {
-    if (!text.trim() || sending) return;
+    if (!text.trim() || sending || !ready) return;
     setSending(true);
     try {
       await onSend(text);
-      onClose();
+      onClose("sent");
     } catch (e) {
       setError(message(e));
       setSending(false);
@@ -76,13 +94,15 @@ export function AskBar({
         if (e.key !== "Escape") return;
         e.stopPropagation();
         e.preventDefault();
-        onClose();
+        onClose("keys");
       }}
     >
-      <span className="ask-bar-name">
-        <MessagesIcon size={14} />
-        {t("askRingil")}
-      </span>
+      {named && (
+        <span className="ask-bar-name">
+          <MessagesIcon size={14} />
+          {t("askRingil")}
+        </span>
+      )}
       <textarea
         ref={field}
         autoFocus
@@ -103,7 +123,7 @@ export function AskBar({
         type="button"
         className="round"
         aria-label={t("sendToAgent")}
-        disabled={!text.trim() || sending}
+        disabled={!text.trim() || sending || !ready}
         onClick={() => void send()}
       >
         <ArrowUpIcon size={16} />

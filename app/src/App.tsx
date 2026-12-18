@@ -60,6 +60,7 @@ import {
   ClockIcon,
   PrinterIcon,
   MaximizeIcon,
+  MinimizeIcon,
   ComposioIcon,
   FolderIcon,
   MaximiseIcon,
@@ -91,7 +92,7 @@ import { Confirm, FadingTitle, TitlePending } from "./ui";
 import { Divider } from "./Divider";
 import { kept } from "./divider";
 import { sidebarBeside, sidebarWith } from "./canvas";
-import { ExportButton } from "./DocToolbar";
+import { ExportButton, ZoomMenu } from "./DocToolbar";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height, --bar-h and its line;
@@ -332,6 +333,36 @@ export function App() {
   const onCanvas = (id: string) => setCanvasOf({ of: conversation, id });
   // on the chat's page: Settings over it is no Canvas
   const inCanvas = panel && !!canvas && !narrow;
+  // whole: the Canvas's page alone, the chat and the sidebar hidden, all
+  // of it centred (18/12, Antonio); it ends with the Canvas, by its
+  // button again or Esc (one no menu, box or field took)
+  const [whole, setWhole] = useState(false);
+  const wholeNow = whole && inCanvas;
+  useEffect(() => {
+    if (!inCanvas) setWhole(false);
+  }, [inCanvas]);
+  useEffect(() => {
+    const root = document.documentElement;
+    if (wholeNow) root.dataset.docWhole = "";
+    else delete root.dataset.docWhole;
+    if (!wholeNow) return;
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      const el = e.target instanceof Element ? e.target : null;
+      if (
+        el?.closest(
+          ".menu, details[open], [role=dialog], .ask-bar, .sidebar-peek, input, textarea",
+        )
+      )
+        return;
+      setWhole(false);
+    };
+    window.addEventListener("keydown", key);
+    return () => {
+      window.removeEventListener("keydown", key);
+      delete root.dataset.docWhole;
+    };
+  }, [wholeNow]);
   // held: the person used the sidebar (its button, its divider) in this
   // Canvas: folded or not as they made it, until the Canvas ends; never
   // the app's own (collapsed, kept)
@@ -364,10 +395,11 @@ export function App() {
   });
   const toggleSidebar = () => {
     if (narrow) return setPhoneOpen((o) => !o);
+    if (wholeNow) setWhole(false);
     if (inCanvas) return setHeld(!folded);
     setCollapsed(!folded);
   };
-  const folded = narrow ? !phoneOpen : fold.folded;
+  const folded = narrow ? !phoneOpen : wholeNow || fold.folded;
   // The sidebar closed shows over the page while the pointer rests on its
   // toggle, moving nothing (16/12, Antonio: a Canvas wants the room, the
   // places now and then); it goes when the pointer leaves it and the bar
@@ -424,6 +456,7 @@ export function App() {
       // in the sidebar); the message box's Esc closes it as any other
       const t = e.target instanceof Element ? e.target : null;
       if (e.key === "Escape" && !typingInPeek(t)) {
+        e.preventDefault();
         window.clearTimeout(peekGo.current);
         setPeek(false);
       }
@@ -1264,6 +1297,7 @@ export function App() {
                     place of the chat's tools */}
                 {inCanvas ? (
                   <>
+                    <ZoomMenu />
                     <button
                       type="button"
                       className="frame-button"
@@ -1275,15 +1309,25 @@ export function App() {
                       <PrinterIcon size={18} />
                     </button>
                     <ExportButton />
-                    {/* not wired yet (F3): the page alone, centred */}
+                    {/* the page alone, centred: the chat and the sidebar
+                        hidden (18/12, Antonio); out again by it or Esc */}
                     <button
                       type="button"
                       className="frame-button"
-                      aria-label={t("docFullScreen")}
-                      data-tip={t("docFullScreen")}
-                      onClick={() => {}}
+                      aria-label={t(
+                        whole ? "docFullScreenExit" : "docFullScreen",
+                      )}
+                      aria-pressed={whole}
+                      data-tip={t(
+                        whole ? "docFullScreenExit" : "docFullScreen",
+                      )}
+                      onClick={() => setWhole((w) => !w)}
                     >
-                      <MaximizeIcon size={18} />
+                      {whole ? (
+                        <MinimizeIcon size={18} />
+                      ) : (
+                        <MaximizeIcon size={18} />
+                      )}
                     </button>
                   </>
                 ) : (

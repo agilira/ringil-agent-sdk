@@ -307,31 +307,45 @@ export function followNotes(go: (path: string) => void) {
 }
 
 // the language the person writes in, for the window's spell checker
-// ("ringil:spell:<lang>"), said when it changes; a password never read
+// ("ringil:spell:<lang>"), said when it changes; a password never read.
+// Read as the person writes, and as a place to write gets the focus: a
+// document opened is already in its language before a word is typed
+// (18/12, Antonio: «già», «mondi» marked wrong in an Italian note, the
+// window just started, only the app's English dictionary on)
 if (post && typeof document !== "undefined") {
   let said = "";
   let timer = 0;
-  document.addEventListener(
-    "input",
-    (e) => {
-      const el = e.target;
-      if (!(el instanceof HTMLElement)) return;
-      if (el instanceof HTMLInputElement && el.type === "password") return;
+  const heard = (e: Event) => {
+    const el = e.target;
+    if (!(el instanceof HTMLElement)) return;
+    if (el instanceof HTMLInputElement && el.type === "password") return;
+    // only where one writes: a focus elsewhere leaves a reading on its
+    // way as it is (audit 18/12)
+    if (
+      !(el instanceof HTMLTextAreaElement) &&
+      !(el instanceof HTMLInputElement) &&
+      !el.isContentEditable
+    )
+      return;
+    // a page's own place inside an editor: the editor's whole text
+    const box = el.isContentEditable
+      ? (el.closest<HTMLElement>("[contenteditable=true]") ?? el)
+      : el;
+    clearTimeout(timer);
+    timer = window.setTimeout(() => {
       const text =
-        el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement
-          ? el.value
-          : el.isContentEditable
-            ? el.innerText // its paragraphs apart
+        box instanceof HTMLTextAreaElement || box instanceof HTMLInputElement
+          ? box.value
+          : box.isContentEditable
+            ? box.innerText // its paragraphs apart
             : "";
-      clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const lang = writtenLanguage(text.slice(-600));
-        if (lang && lang !== said) {
-          said = lang;
-          send("ringil:spell:" + lang);
-        }
-      }, 400);
-    },
-    true,
-  );
+      const lang = writtenLanguage(text.slice(-600));
+      if (lang && lang !== said) {
+        said = lang;
+        send("ringil:spell:" + lang);
+      }
+    }, 400);
+  };
+  document.addEventListener("input", heard, true);
+  document.addEventListener("focusin", heard, true);
 }

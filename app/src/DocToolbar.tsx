@@ -40,6 +40,9 @@ import { palette } from "./docpalette";
 import { shortcutText } from "./AppMenu";
 import { useI18n, type Key } from "./i18n";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
+import { AskBar } from "./AskRingil";
+import { ModePicker, otherMode } from "./AgentPicker";
+import { ChatMode, type ChatModeOf } from "./chatmode";
 import {
   AlignCenterIcon,
   AlignJustifyIcon,
@@ -68,12 +71,14 @@ import {
   Heading4Icon,
   Heading5Icon,
   Heading6Icon,
+  MessagesIcon,
   MinusIcon,
   MoreIcon,
   PageBreakIcon,
   PlusIcon,
   QuoteIcon,
   RedoIcon,
+  SpacingIcon,
   StrikeIcon,
   TableIcon,
   TextColorIcon,
@@ -96,6 +101,7 @@ import {
 export function DocToolbar() {
   const { t } = useI18n();
   const bind = useContext(DocBind);
+  const chat = useContext(ChatMode);
   const at = useDocAt();
   const ok = can(at);
   // pop: the colours, the link's or the table's box open, under the tool
@@ -162,36 +168,46 @@ export function DocToolbar() {
     onClick: () => act(() => $setStyle(s.style)),
   }));
   const StyleSign = signOf[at.style];
-  const aligns: { align: DocAlign; label: Key; icon: ReactNode }[] = [
-    { align: "", label: "docAlignLeft", icon: <AlignLeftIcon size={16} /> },
-    {
-      align: "center",
-      label: "docAlignCenter",
-      icon: <AlignCenterIcon size={16} />,
-    },
-    {
-      align: "right",
-      label: "docAlignRight",
-      icon: <AlignRightIcon size={16} />,
-    },
-    {
-      align: "justify",
-      label: "docAlignJustify",
-      icon: <AlignJustifyIcon size={16} />,
-    },
+  const aligns: {
+    align: DocAlign;
+    label: Key;
+    Icon: (p: { size?: number }) => ReactNode;
+  }[] = [
+    { align: "", label: "docAlignLeft", Icon: AlignLeftIcon },
+    { align: "center", label: "docAlignCenter", Icon: AlignCenterIcon },
+    { align: "right", label: "docAlignRight", Icon: AlignRightIcon },
+    { align: "justify", label: "docAlignJustify", Icon: AlignJustifyIcon },
   ];
   const alignItems = aligns.map((a) => ({
-    ...item(a.label, a.icon),
+    ...item(a.label, <a.Icon size={16} />),
     checked: at.align === a.align,
     disabled: !ok.align,
     onClick: () => align(a.align),
   }));
-  const AlignFace = {
-    "": AlignLeftIcon,
-    center: AlignCenterIcon,
-    right: AlignRightIcon,
-    justify: AlignJustifyIcon,
-  }[at.align];
+  // the default style's: lines at 1.5, a paragraph's room after it
+  const spacingItems: CardMenuItem[] = [
+    ...(
+      [
+        "docSpacingSingle",
+        "docSpacing115",
+        "docSpacing15",
+        "docSpacingDouble",
+      ] as const
+    ).map((k, i): CardMenuItem => ({
+      ...item(k),
+      heading: i === 0 ? t("docLineSpacing") : undefined,
+      checked: k === "docSpacing15",
+    })),
+    {
+      ...item("docSpaceBefore"),
+      heading: t("docParagraphSpacing"),
+      checked: false,
+      toggle: true,
+    },
+    { ...item("docSpaceAfter"), checked: true, toggle: true },
+  ];
+  const AlignFace =
+    aligns.find((a) => a.align === at.align)?.Icon ?? AlignLeftIcon;
   const lists: { list: Exclude<DocList, "">; label: Key; icon: ReactNode }[] = [
     { list: "bullet", label: "docBullet", icon: <ListIcon size={16} /> },
     {
@@ -214,31 +230,6 @@ export function DocToolbar() {
       onClick: () => act(() => $setList(l.list, at.list)),
     })),
     item("docToggle", <ListCollapseIcon size={16} />),
-  ];
-  const insertItems = [
-    {
-      ...item("docQuote", <QuoteIcon size={16} />),
-      checked: at.quote,
-      toggle: true,
-      disabled: !ok.block,
-      onClick: () => act(() => $setQuote(at.quote)),
-    },
-    {
-      ...item("docCodeBlock", <CodeIcon size={16} />),
-      checked: at.codeBlock,
-      toggle: true,
-      disabled: !ok.block,
-      onClick: () => act(() => $setCodeBlock(at.codeBlock)),
-    },
-    {
-      ...item("docDivider", <MinusIcon size={16} />),
-      disabled: !ok.block,
-      onClick: () => act($insertRule),
-    },
-    item("docContents", <ContentsIcon size={16} />),
-    item("docDropdown", <DropdownIcon size={16} />),
-    item("docDate", <CalendarIcon size={16} />),
-    item("docFootnote", <FootnoteIcon size={16} />),
   ];
   const mark = (
     label: Key,
@@ -265,6 +256,8 @@ export function DocToolbar() {
   // joined: no line before it (the font's size, after the font)
   const groups: {
     tools: ReactNode;
+    // tight: its tools in less room, before the group goes into the ⋯
+    tight?: ReactNode;
     more: Section[];
     joined?: boolean;
   }[] = [
@@ -326,7 +319,7 @@ export function DocToolbar() {
           >
             <MinusIcon size={16} />
           </Tool>
-          <span className="doc-size-value">11</span>
+          <span className="doc-size-value">12</span>
           <Tool
             label={t("docSizeMore")}
             keys={shortcutText(".", true)}
@@ -432,57 +425,81 @@ export function DocToolbar() {
           >
             <LinkBarIcon size={18} />
           </Tool>
-          <Tool label={t("docMedia")} onClick={none}>
-            <ImageIcon size={18} />
-          </Tool>
         </>
       ),
       more: [
         {
-          heading: t("docInsert"),
+          heading: t("docLink"),
           items: [
             {
               ...item("docLink", <LinkBarIcon size={16} />),
               disabled: !ok.link,
               onClick: fromMore("link"),
             },
-            item("docMedia", <ImageIcon size={16} />),
           ],
         },
       ],
     },
     {
+      // the four alignments at hand as Docs' (18/12, Antonio), one menu
+      // when the room is short (tight)
       tools: (
         <>
-          <Menu
-            label={t("docAlign")}
-            disabled={!ok.align}
-            face={<AlignFace size={18} />}
-            items={alignItems}
-          />
-          <Menu
-            label={t("docLists")}
-            disabled={!ok.list}
-            face={<ListIcon size={18} />}
-            items={listItems}
-          />
-          <Menu
-            label={t("docInsert")}
-            face={<PlusIcon size={18} />}
-            items={insertItems}
-          />
+          {aligns.map((a) => (
+            <Tool
+              key={a.align}
+              label={t(a.label)}
+              on={ok.align && at.align === a.align}
+              disabled={!ok.align}
+              onClick={() => align(a.align)}
+            >
+              <a.Icon size={18} />
+            </Tool>
+          ))}
         </>
       ),
-      more: [
-        { heading: t("docAlign"), items: alignItems },
-        { heading: t("docLists"), items: listItems },
-        { heading: t("docInsert"), items: insertItems },
-      ],
+      tight: (
+        <Menu
+          label={t("docAlign")}
+          disabled={!ok.align}
+          face={<AlignFace size={18} />}
+          items={alignItems}
+        />
+      ),
+      more: [{ heading: t("docAlign"), items: alignItems }],
+    },
+    {
+      // the lines' and paragraphs' room, the whole document's as Docs'
+      // menu (18/12, Antonio): its style (F6), not wired yet
+      joined: true,
+      tools: (
+        <Menu
+          label={t("docSpacing")}
+          face={<SpacingIcon size={18} />}
+          items={spacingItems}
+        />
+      ),
+      more: [{ heading: t("docSpacing"), items: spacingItems }],
+    },
+    {
+      tools: (
+        <Menu
+          label={t("docLists")}
+          disabled={!ok.list}
+          face={<ListIcon size={18} />}
+          items={listItems}
+        />
+      ),
+      more: [{ heading: t("docLists"), items: listItems }],
     },
   ];
-  // shown: how many groups fit, from the first
+  // shown: how many groups fit, from the first; tight: the alignments
+  // in their menu, the room short for the four
   const tools = useRef<HTMLDivElement>(null);
-  const [shown, setShown] = useState(groups.length);
+  const [{ shown, tight }, setFit] = useState({
+    shown: groups.length,
+    tight: false,
+  });
   useLayoutEffect(() => {
     const box = tools.current;
     if (!box) return;
@@ -500,18 +517,33 @@ export function DocToolbar() {
             parseFloat(c.marginRight),
         );
       };
-      const widths = [...box.querySelectorAll(".doc-group")].map(width);
+      const widths = [
+        ...box.querySelectorAll(":scope > .doc-group:not(.doc-measure)"),
+      ].map(width);
       const moreWidth = width(box.querySelector(".doc-more"));
-      const room = Math.floor(box.getBoundingClientRect().width);
+      const room = Math.floor(box.getBoundingClientRect().width) - moreWidth;
+      // the tight group as it is in either form, measured apart
+      const k = groups.findIndex((g) => g.tight);
+      const form = (f: string) =>
+        width(box.querySelector(`.doc-measure[data-form="${f}"]`));
+      const wide = widths.map((w, i) => (i === k ? form("wide") : w));
       // the steps always; the ⋯ always reached (audit 17/12: three kept
       // put it past the edge in a narrow panel)
-      setShown(fitGroups(widths, room - moreWidth, 0, 1));
+      const all = fitGroups(wide, room, 0, 1);
+      if (k < 0 || all === groups.length)
+        return setFit({ shown: all, tight: false });
+      const less = widths.map((w, i) => (i === k ? form("tight") : w));
+      setFit({ shown: fitGroups(less, room, 0, 1), tight: true });
     };
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(box);
-    box.querySelectorAll(".doc-group").forEach((g) => watch.observe(g));
+    box
+      .querySelectorAll(":scope > .doc-group")
+      .forEach((g) => watch.observe(g));
     return () => watch.disconnect();
+    // the groups: the same for the bar's life
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const moreItems = [
     ...flat(groups.slice(shown).flatMap((g) => g.more)),
@@ -519,13 +551,6 @@ export function DocToolbar() {
       {
         heading: shown < groups.length ? t("docMore") : undefined,
         items: [
-          {
-            ...item("docTable", <TableIcon size={16} />),
-            disabled: !ok.block,
-            onClick: fromMore("table"),
-          },
-          item("docPageNumbers", <HashIcon size={16} />),
-          item("docPageBreak", <PageBreakIcon size={16} />),
           mark(
             "docStrike",
             "strikethrough",
@@ -542,27 +567,10 @@ export function DocToolbar() {
     setPop(null);
     if (back) was?.anchor.focus();
   };
-  // the sheet's middle: the page's scrollbar takes room at its right, so
-  // the bar takes as much (--doc-gutter) and its tools stand centred over
-  // the sheet (17/12, Antonio: at the left they looked lost, maximised)
   const bar = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const el = bar.current;
-    const body = el
-      ?.closest(".artifact-view")
-      ?.querySelector<HTMLElement>(".artifact-body");
-    if (!el || !body) return;
-    const gutter = () =>
-      el.style.setProperty(
-        "--doc-gutter",
-        body.offsetWidth - body.clientWidth + "px",
-      );
-    gutter();
-    const watch = new ResizeObserver(gutter);
-    watch.observe(body);
-    if (body.firstElementChild) watch.observe(body.firstElementChild);
-    return () => watch.disconnect();
-  }, []);
+  useGutter(bar);
+  // page: back to writing, where the person was
+  const page = () => bind?.editor()?.focus();
   // F10 from the page: the bar's first tool, as Word's (Alt+F10 is the
   // window's maximise on GNOME); in the bar the arrows go tool to tool,
   // Esc back to the page where the person was (17/12, Antonio)
@@ -578,36 +586,6 @@ export function DocToolbar() {
     window.addEventListener("keydown", key, true);
     return () => window.removeEventListener("keydown", key, true);
   }, []);
-  const toolKeys = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.defaultPrevented) return;
-    const target = e.target as HTMLElement;
-    const sideways = ["ArrowLeft", "ArrowRight", "Home", "End"];
-    // in a menu, a box: its keys theirs; but never WebKit's own move of
-    // the page's chosen text, which takes the focus there with it (audit
-    // 17/12: → in the Styles menu emptied the choice, the menu left open)
-    if (target.closest(".menu, details[open]")) {
-      if (sideways.includes(e.key)) e.preventDefault();
-      return;
-    }
-    if (e.key === "Escape" || e.key === "F10") {
-      e.preventDefault();
-      bind?.editor()?.focus();
-      return;
-    }
-    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-    if (!step && e.key !== "Home" && e.key !== "End") return;
-    const all = reachable(bar.current);
-    const at = all.indexOf(target);
-    if (at < 0) return;
-    e.preventDefault();
-    const to =
-      e.key === "Home"
-        ? 0
-        : e.key === "End"
-          ? all.length - 1
-          : (at + step! + all.length) % all.length;
-    all[to]?.focus();
-  };
   return (
     <div
       ref={bar}
@@ -615,7 +593,18 @@ export function DocToolbar() {
       role="toolbar"
       aria-label={t("docToolbar")}
       aria-keyshortcuts="F10"
-      onKeyDown={toolKeys}
+      onKeyDown={(e) =>
+        turnMode(e, chat) ||
+        barKeys(e, bar.current, page, () => {
+          // F10 again: the bar under the page, else the page
+          const under = bar.current
+            ?.closest(".artifact-view")
+            ?.querySelector<HTMLElement>(".doc-footer");
+          const first = reachable(under ?? null)[0];
+          if (first) first.focus();
+          else page();
+        })
+      }
     >
       <div ref={tools} className="doc-tools">
         {groups.map((g, i) => (
@@ -627,9 +616,35 @@ export function DocToolbar() {
             inert={i >= shown || undefined}
             data-off={i >= shown || undefined}
           >
-            {g.tools}
+            {g.tight && tight ? g.tight : g.tools}
           </span>
         ))}
+        {/* the tight group's two forms, out of the row, unseen: measured
+            whichever is shown */}
+        {groups
+          .filter((g) => g.tight)
+          .flatMap((g) => [
+            <span
+              key="wide"
+              className="doc-group doc-measure"
+              data-form="wide"
+              data-off
+              aria-hidden
+              inert
+            >
+              {g.tools}
+            </span>,
+            <span
+              key="tight"
+              className="doc-group doc-measure"
+              data-form="tight"
+              data-off
+              aria-hidden
+              inert
+            >
+              {g.tight}
+            </span>,
+          ])}
         <span ref={more} className="doc-more">
           <Menu
             label={t("docMore")}
@@ -665,26 +680,99 @@ export function DocToolbar() {
           />
         </Pop>
       )}
-      {pop?.kind === "table" && (
-        <Pop anchor={pop.anchor} label={t("docTable")} onClose={close}>
-          <TableGrid
-            onPick={(columns, rows) => {
-              setPop(null);
-              const editor = bind?.editor();
-              if (!editor) return;
-              editor.dispatchCommand(INSERT_TABLE_COMMAND, {
-                columns: String(columns),
-                rows: String(rows),
-                // GitHub's table has its first row for the heads
-                includeHeaders: { rows: true, columns: false },
-              });
-              editor.focus();
-            }}
-          />
-        </Pop>
-      )}
     </div>
   );
+}
+
+// useGutter keeps the sheet's middle for a bar of its Canvas: the page's
+// scrollbar takes room at its right, so the bar takes as much
+// (--doc-gutter) and its tools stand centred over the sheet (17/12,
+// Antonio: at the left they looked lost, maximised)
+function useGutter(bar: React.RefObject<HTMLDivElement | null>) {
+  useLayoutEffect(() => {
+    const el = bar.current;
+    const body = el
+      ?.closest(".artifact-view")
+      ?.querySelector<HTMLElement>(".artifact-body");
+    if (!el || !body) return;
+    const gutter = () =>
+      el.style.setProperty(
+        "--doc-gutter",
+        body.offsetWidth - body.clientWidth + "px",
+      );
+    gutter();
+    const watch = new ResizeObserver(gutter);
+    watch.observe(body);
+    if (body.firstElementChild) watch.observe(body.firstElementChild);
+    return () => watch.disconnect();
+  }, [bar]);
+}
+
+// barKeys are a bar's keys: the arrows, Home and End tool to tool, Esc
+// back to the page where the person was, F10 on (next: the other bar or
+// the page); in a menu, a box, their own keys
+function barKeys(
+  e: KeyboardEvent<HTMLDivElement>,
+  bar: HTMLElement | null,
+  back: () => void,
+  next: () => void,
+) {
+  if (e.defaultPrevented) return;
+  const target = e.target as HTMLElement;
+  const sideways = ["ArrowLeft", "ArrowRight", "Home", "End"];
+  // in a menu, a box: its keys theirs; but never WebKit's own move of
+  // the page's chosen text, which takes the focus there with it (audit
+  // 17/12: → in the Styles menu emptied the choice, the menu left open)
+  if (target.closest(".menu, details[open], .ask-bar")) {
+    if (sideways.includes(e.key) && target.closest(".menu, details[open]"))
+      e.preventDefault();
+    return;
+  }
+  if (e.key === "Escape") {
+    e.preventDefault();
+    back();
+    return;
+  }
+  if (e.key === "F10") {
+    e.preventDefault();
+    next();
+    return;
+  }
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step && e.key !== "Home" && e.key !== "End") return;
+  const all = reachable(bar);
+  const at = all.indexOf(target);
+  if (at < 0) return;
+  e.preventDefault();
+  const to =
+    e.key === "Home"
+      ? 0
+      : e.key === "End"
+        ? all.length - 1
+        : (at + step! + all.length) % all.length;
+  all[to]?.focus();
+}
+
+// turnMode: Shift+Tab on a bar of the Canvas turns the chat's mode, as
+// in the chat's box (18/12, Antonio); true when it did. By the key's
+// code, as the chat's box: WebKitGTK gives Shift+Tab no key
+// ("Unidentified": audit 18/12)
+function turnMode(e: KeyboardEvent<HTMLElement>, chat: ChatModeOf | null) {
+  if (
+    !chat ||
+    e.code !== "Tab" ||
+    !e.shiftKey ||
+    e.ctrlKey ||
+    e.altKey ||
+    e.metaKey ||
+    e.defaultPrevented
+  )
+    return false;
+  if ((e.target as HTMLElement).closest(".menu, details[open], .ask-bar"))
+    return false;
+  e.preventDefault();
+  chat.choose(otherMode(chat.mode));
+  return true;
 }
 
 type Pop = "colour" | "link" | "table";
@@ -694,7 +782,7 @@ function reachable(bar: HTMLElement | null): HTMLElement[] {
   if (!bar) return [];
   return [
     ...bar.querySelectorAll<HTMLElement>(
-      ".doc-group:not([data-off]) :is(button.doc-tool, .doc-menu > summary), .doc-more > .doc-menu > summary",
+      ".doc-group:not([data-off]) :is(button.doc-tool, .doc-menu > summary, .picker > summary), .doc-more > .doc-menu > summary",
     ),
   ].filter(
     (el) =>
@@ -1137,6 +1225,215 @@ function TableGrid({
 // Word (a CV); the Markdown, the raw text. No ODT.
 export const exportFormats = ["PDF", "DOCX", "Markdown"] as const;
 export type ExportFormat = (typeof exportFormats)[number];
+
+// DocFooter is a document's bar under its page (18/12, Antonio): what
+// goes into the page, besides the text the bar over it shapes (an image,
+// a table, a block), Ask Ringil, and the words counted; its tools
+// centred under the sheet as the top bar's over it. Image, contents,
+// dropdown, date, footnote, page numbers and breaks: shown, not wired
+// yet. Ask Ringil's form says how the agent works (Edit: it writes in
+// the document; Suggest: it answers in the chat), the chat's two modes;
+// sending: F5.
+export function DocFooter() {
+  const { t } = useI18n();
+  const bind = useContext(DocBind);
+  const at = useDocAt();
+  const ok = can(at);
+  const [table, setTable] = useState<HTMLElement | null>(null);
+  const [asking, setAsking] = useState(false);
+  const chat = useContext(ChatMode);
+  const bar = useRef<HTMLDivElement>(null);
+  useGutter(bar);
+  const page = () => bind?.editor()?.focus();
+  const act = (f: () => void) => {
+    const editor = bind?.editor();
+    if (!editor) return;
+    editor.update(f);
+    editor.focus();
+  };
+  const item = (label: Key, icon?: ReactNode): CardMenuItem => ({
+    label: t(label),
+    icon,
+    onClick: () => {},
+  });
+  const insertItems: CardMenuItem[] = [
+    {
+      ...item("docQuote", <QuoteIcon size={16} />),
+      checked: at.quote,
+      toggle: true,
+      disabled: !ok.block,
+      onClick: () => act(() => $setQuote(at.quote)),
+    },
+    {
+      ...item("docCodeBlock", <CodeIcon size={16} />),
+      checked: at.codeBlock,
+      toggle: true,
+      disabled: !ok.block,
+      onClick: () => act(() => $setCodeBlock(at.codeBlock)),
+    },
+    {
+      ...item("docDivider", <MinusIcon size={16} />),
+      disabled: !ok.block,
+      onClick: () => act($insertRule),
+    },
+    item("docContents", <ContentsIcon size={16} />),
+    item("docDropdown", <DropdownIcon size={16} />),
+    item("docDate", <CalendarIcon size={16} />),
+    item("docFootnote", <FootnoteIcon size={16} />),
+  ];
+  const moreItems = [
+    item("docPageNumbers", <HashIcon size={16} />),
+    item("docPageBreak", <PageBreakIcon size={16} />),
+  ];
+  const words =
+    at.chosenWords > 0
+      ? t("docWordsOf")
+          .replace("{m}", String(at.chosenWords))
+          .replace("{n}", String(at.words))
+      : t(at.words === 1 ? "docWord" : "docWords").replace(
+          "{n}",
+          String(at.words),
+        );
+  return (
+    <div
+      ref={bar}
+      className="doc-toolbar doc-footer"
+      role="toolbar"
+      aria-label={t("docFooter")}
+      onKeyDown={(e) => {
+        if (turnMode(e, chat)) return;
+        barKeys(e, bar.current, page, page);
+      }}
+    >
+      <div className="doc-tools">
+        <span className="doc-group">
+          <Tool label={t("docMedia")} onClick={() => {}}>
+            <ImageIcon size={18} />
+          </Tool>
+          <Tool
+            label={t("docTable")}
+            opens
+            open={!!table}
+            disabled={!ok.block}
+            onClick={(e) => {
+              const el = e.currentTarget;
+              setTable((was) => (was ? null : el));
+            }}
+          >
+            <TableIcon size={18} />
+          </Tool>
+          <Menu
+            label={t("docInsert")}
+            face={<PlusIcon size={18} />}
+            items={insertItems}
+          />
+          <Menu
+            label={t("docMore")}
+            bare
+            face={<MoreIcon size={18} />}
+            items={moreItems}
+          />
+        </span>
+        <span className="doc-group">
+          <button
+            type="button"
+            className="doc-tool doc-ask"
+            aria-label={t("askRingil")}
+            aria-expanded={asking}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setAsking((a) => !a)}
+          >
+            <MessagesIcon size={16} />
+            <span className="doc-ask-words">{t("askRingil")}</span>
+          </button>
+        </span>
+        {/* the chat's mode, the same one, by Ask Ringil (18/12,
+            Antonio): Auto writes in the document, Plan says what it
+            would do; Shift+Tab turns it from the bars as from the chat */}
+        {chat && (
+          <span className="doc-group doc-mode">
+            <ModePicker
+              value={chat.mode}
+              keys={chat.keys}
+              steady
+              onChange={chat.choose}
+            />
+          </span>
+        )}
+        <span className="doc-words">{words}</span>
+      </div>
+      {table && (
+        <Pop
+          anchor={table}
+          label={t("docTable")}
+          onClose={(back) => {
+            const was = table;
+            setTable(null);
+            if (back) was.focus();
+          }}
+        >
+          <TableGrid
+            onPick={(columns, rows) => {
+              setTable(null);
+              const editor = bind?.editor();
+              if (!editor) return;
+              editor.dispatchCommand(INSERT_TABLE_COMMAND, {
+                columns: String(columns),
+                rows: String(rows),
+                // GitHub's table has its first row for the heads
+                includeHeaders: { rows: true, columns: false },
+              });
+              editor.focus();
+            }}
+          />
+        </Pop>
+      )}
+      {asking && (
+        <AskBar
+          named={false}
+          toggle={() => bar.current?.querySelector<HTMLElement>(".doc-ask")}
+          ready={false}
+          onSend={async () => {}}
+          onClose={(by) => {
+            setAsking(false);
+            // Esc: back to its button; a click away keeps the focus where
+            // it went (taken back, the page put its old place in view:
+            // 18/12, Antonio, a jump up)
+            if (by === "keys")
+              bar.current?.querySelector<HTMLElement>(".doc-ask")?.focus();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+// ZoomMenu is a Canvas's zoom, by its print in the window's bar (18/12,
+// Antonio: people look for it at the top), as Docs': the size shown, a
+// chevron, the sizes in its menu. Not wired yet.
+const zooms = [50, 75, 90, 100, 125, 150, 200];
+export function ZoomMenu() {
+  const { t } = useI18n();
+  const now = 100;
+  return (
+    <CardMenu
+      label={t("docZoom")}
+      tip={false}
+      className="export-menu zoom-menu"
+      icon={
+        <>
+          <span className="export-face">{now}%</span>
+          <ChevronDownIcon size={14} />
+        </>
+      }
+      items={zooms.map((z) => ({
+        label: z + "%",
+        checked: z === now,
+        onClick: () => {},
+      }))}
+    />
+  );
+}
 
 // ExportButton is a Canvas's export (17/12, Antonio): «Export» and a
 // chevron, no select; the menu says the formats, one chosen is saved.

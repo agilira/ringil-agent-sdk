@@ -280,6 +280,27 @@ export const MaximizeIcon = (p: P) => (
     <path d="M9 21H3v-6" />
   </Svg>
 );
+// SpacingIcon: a document's lines and paragraphs apart, its bar's
+// Spacing (lucide list-chevrons-up-down)
+export const SpacingIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 5h8" />
+    <path d="M3 12h8" />
+    <path d="M3 19h8" />
+    <path d="m15 8 3-3 3 3" />
+    <path d="m15 16 3 3 3-3" />
+  </Svg>
+);
+// MinimizeIcon: a Canvas's full screen left, back beside the chat
+// (lucide minimize-2)
+export const MinimizeIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m14 10 7-7" />
+    <path d="M20 10h-6V4" />
+    <path d="m3 21 7-7" />
+    <path d="M4 14h6v6" />
+  </Svg>
+);
 // ExitCanvasIcon: a Canvas left for the chat beside it, at its left: a
 // half square open to it, an arrow going out (lucide log-out, mirrored)
 export const ExitCanvasIcon = (p: P) => (
@@ -658,11 +679,12 @@ export const PaletteIcon = (p: P) => (
     <circle cx="8.5" cy="7.5" r=".5" fill="currentColor" />
   </Svg>
 );
-// MessagesIcon: two bubbles, a talk (lucide messages-square)
+// MessagesIcon: two round bubbles, a talk: Ask Ringil (lucide
+// messages-circle; 18/12, Antonio)
 export const MessagesIcon = (p: P) => (
   <Svg {...p}>
-    <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2z" />
-    <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1" />
+    <path d="M19.95 10.05a7 7 0 0 1 1.412 7.872 1 1 0 0 0-.058.787l.675 2.089a1 1 0 0 1-1.236 1.168l-2.155-.631a1 1 0 0 0-.745.06 7 7 0 0 1-7.793-1.445" />
+    <path d="M2.696 12.708a1 1 0 0 0-.058-.785 7 7 0 1 1 3.518 3.473 1 1 0 0 0-.744-.061l-2.155.63a1 1 0 0 1-1.236-1.167z" />
   </Svg>
 );
 export const MessageIcon = (p: P) => (

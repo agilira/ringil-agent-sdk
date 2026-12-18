@@ -82,7 +82,7 @@ import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
 import { DocEditor } from "./DocEditor";
-import { DocToolbar } from "./DocToolbar";
+import { DocFooter, DocToolbar } from "./DocToolbar";
 import { DocBind, docBinding } from "./docbind";
 
 // An artifact is a file an agent made for the user, where the user
@@ -707,6 +707,8 @@ export function ArtifactPanel({
           onLink={onLink}
           // a document's Canvas: its bar under the panel's (F3)
           under={canvas && a.kind === "markdown" ? <DocToolbar /> : undefined}
+          // and its bar under the sheet (18/12)
+          below={canvas && a.kind === "markdown" ? <DocFooter /> : undefined}
           canvas={canvas}
           docName={docName(a)}
           docTabs={
@@ -1448,6 +1450,7 @@ function ArtifactView({
   lead,
   extra,
   under,
+  below,
   canvas = false,
   after,
   onChat,
@@ -1485,6 +1488,8 @@ function ArtifactView({
   extra?: ReactNode;
   // under: what goes between the bar and the page (a Canvas's own bar)
   under?: ReactNode;
+  // below: what goes under the page (a Canvas's bar under its sheet)
+  below?: ReactNode;
   // canvas: shown as a Canvas (16/12, Antonio): no view/code pill, its
   // page always; its kind's icon before the title, never said in words
   canvas?: boolean;
@@ -1724,6 +1729,7 @@ function ArtifactView({
           </>
         )}
       </div>
+      {below}
     </div>
   );
 }

@@ -128,7 +128,7 @@ const DefaultTypeface = "Google Sans"
 func Default() Style {
 	return Style{
 		Page:     Page{Size: "A4", Orientation: "portrait", Margins: Margins{Top: 20, Right: 20, Bottom: 20, Left: 20}},
-		Fonts:    Fonts{Body: DefaultTypeface, Headings: DefaultTypeface, Size: 11, LineHeight: 1.45},
+		Fonts:    Fonts{Body: DefaultTypeface, Headings: DefaultTypeface, Size: 12, LineHeight: 1.5},
 		Colors:   Colors{Text: "#1f2937", Muted: "#4b5563", Accent: "#3e5f8a", Page: "#ffffff"},
 		Footer:   Footer{Show: true, PageNumbers: true},
 		Headings: Headings{Rule: false},

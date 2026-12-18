@@ -132,8 +132,8 @@ export const defaultStyle: Style = {
   fonts: {
     body: "Google Sans",
     headings: "Google Sans",
-    size: 11,
-    line_height: 1.45,
+    size: 12,
+    line_height: 1.5,
   },
   colors: {
     text: "#1f2937",

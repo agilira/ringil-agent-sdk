@@ -1768,7 +1768,9 @@ span.picker {
   margin-left: 2px;
 }
 .doc-group + .doc-group:not(.joined)::before,
-.doc-more::before {
+.doc-more::before,
+.doc-measure::before,
+.doc-words::before {
   content: "";
   flex: none;
   width: 1px;
@@ -1820,6 +1822,107 @@ span.picker {
   margin-top: -2px;
   border-radius: 1px;
   background: currentColor;
+}
+/* a document's bar under its sheet (18/12, Antonio): the top bar's look,
+   its line over it; what goes into the page, Ask Ringil, the words */
+.doc-footer {
+  position: relative; /* Ask Ringil's form over it */
+  container: doc-footer / inline-size;
+  border-top: 1px solid var(--bar-line);
+  border-bottom: 0;
+}
+/* Ask Ringil in it: its words beside its icon, as the chat's buttons */
+.doc-tool.doc-ask {
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  font-weight: 400; /* not bold, as Exit Canvas (17/12, Antonio) */
+}
+.doc-tool.doc-ask[aria-expanded="true"] {
+  background: var(--nav-selected);
+}
+/* the words counted, after a thin line: said, not pressed */
+.doc-words {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding-right: 6px;
+  color: var(--nav-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.doc-words::before {
+  margin-right: 10px;
+}
+/* a narrow panel: the words counted go first, then Ask Ringil's words
+   (its icon stays), never a tool cut at the edge */
+@container doc-footer (max-width: 440px) {
+  .doc-words {
+    display: none;
+  }
+}
+@container doc-footer (max-width: 370px) {
+  .doc-tool.doc-ask {
+    padding: 0 6px;
+  }
+  .doc-ask-words {
+    display: none;
+  }
+}
+/* Ask Ringil's form over the bar, centred over the sheet as its tools */
+.doc-footer .ask-bar {
+  bottom: calc(100% + 12px);
+  left: calc((100% - var(--doc-gutter, 0px)) / 2);
+}
+/* its tools never cut (the narrow rules above make them fit): the mode's
+   menu opens over the page, out of the bar */
+.doc-footer .doc-tools {
+  overflow: visible;
+}
+/* words laid one over another, the one shown seen: as wide as the
+   longest (ModePicker's steady) */
+.steady-words {
+  display: inline-grid;
+  text-align: left;
+}
+.steady-words > span {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+.steady-words > span[data-on] {
+  visibility: visible;
+}
+/* the chat's mode in the bar under the sheet: a tool's size and hover,
+   its words and chevron as in the chat; its menu opens up from its left */
+.doc-mode .mode-picker > button {
+  gap: 4px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 8px 0 10px;
+  border-radius: 8px;
+  color: var(--nav-text);
+  font-size: 14px;
+}
+.doc-mode .mode-picker > button:hover,
+.doc-mode .mode-picker > button[aria-expanded="true"] {
+  background: var(--nav-hover);
+}
+.doc-mode .mode-picker .picker-menu {
+  left: 0;
+  right: auto;
+}
+/* a Canvas's full screen (18/12, Antonio): its page alone, the chat and
+   its divider hidden (the sidebar folded: App.tsx), the panel the whole
+   width, its bars and sheet centred in it */
+:root[data-doc-whole] .chat-layout > .chat,
+:root[data-doc-whole] .chat-layout > .divider-panel {
+  display: none;
+}
+:root[data-doc-whole] .artifacts.canvas {
+  flex: 1;
+  width: auto;
+  max-width: none;
+  border-left: 0;
 }
 /* the bar's ⋯ holds the groups that do not fit: never taller than the
    window, it scrolls (a narrow panel: audit 17/12) */
@@ -5398,8 +5501,13 @@ button.sent-card:hover {
   background: transparent;
   color: inherit;
   font: inherit;
-  font-size: 14px;
-  line-height: 1.45;
+  /* as the chat's box, its placeholder too (18/12, Antonio) */
+  font-size: 16px;
+  line-height: 20px;
+}
+.ask-bar textarea::placeholder {
+  color: var(--nav-muted);
+  opacity: 1;
 }
 .ask-bar .round {
   flex: none;
@@ -9011,8 +9119,8 @@ button.cap:disabled {
 }
 /* An A4 sheet (210 × 297 mm: 794 px at 96 dpi), as the document's
    style has it by default (docstyle: 20 mm margins, 9.52% of its
-   width, smaller with it in a narrow panel; the body at 11 pt, its
-   lines 1.45); taller as the text grows past it (the pages: F4) */
+   width, smaller with it in a narrow panel; the body at 12 pt, its
+   lines 1.5); taller as the text grows past it (the pages: F4) */
 .doc-page {
   box-sizing: border-box;
   width: 100%;
@@ -9038,11 +9146,12 @@ button.cap:disabled {
 }
 /* A document's type, as a good page sets it (17/12 night, Antonio: by
    default the typography is perfect). Its sizes and colours are the
-   document's default style's (docstyle: an 11 pt body on 1.45, ink
+   document's default style's (docstyle: a 12 pt body on 1.5, ink
    #1f2937, grey #4b5563, accent #3e5f8a), so the page is what goes out;
    the rest in em of the body, so a narrower panel keeps its proportion.
-   Body text untracked (tracking is for small capitals and big titles),
-   kerning and ligatures on; the space before a heading three times the
+   The body a touch apart (18/12, Antonio: Google Sans, a face for
+   titles, sits tight at a body's size), the headings not (their own
+   tracking, the big ones a touch closer as titles want); kerning and ligatures on; the space before a heading three times the
    one after it, so it belongs to what follows. */
 .doc-page.markdown {
   --doc-ink: #1f2937;
@@ -9052,9 +9161,9 @@ button.cap:disabled {
   --doc-tint: #f3f4f6;
   color: var(--doc-ink);
   caret-color: var(--doc-ink);
-  font-size: 11pt;
-  line-height: 1.45;
-  letter-spacing: 0;
+  font-size: 12pt;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
   text-rendering: optimizeLegibility;
@@ -9067,28 +9176,29 @@ button.cap:disabled {
 .doc-page.markdown :is(h1, h2, h3, h4, h5, h6) {
   color: var(--doc-ink);
   font-weight: 600;
+  letter-spacing: 0;
   text-wrap: balance;
 }
 .doc-page.markdown h1 {
-  font-size: 18pt;
+  font-size: 20pt;
   line-height: 1.25;
   letter-spacing: -0.01em;
   margin: 1.4em 0 0.45em;
 }
 .doc-page.markdown h2 {
-  font-size: 14pt;
+  font-size: 16pt;
   line-height: 1.3;
   letter-spacing: -0.005em;
   margin: 1.4em 0 0.45em;
 }
 .doc-page.markdown h3 {
-  font-size: 12pt;
+  font-size: 14pt;
   line-height: 1.35;
   margin: 1.3em 0 0.4em;
 }
 .doc-page.markdown :is(h4, h5, h6) {
-  font-size: 11pt;
-  line-height: 1.45;
+  font-size: 12pt;
+  line-height: 1.5;
   margin: 1.2em 0 0.35em;
 }
 /* a heading under a heading: close to it */
@@ -9153,7 +9263,7 @@ button.cap:disabled {
   display: table;
   width: 100%;
   table-layout: auto;
-  font-size: 10pt;
+  font-size: 11pt;
 }
 .doc-page.markdown :is(th, td),
 .doc-page.markdown :is(th, td):last-child,
@@ -9169,25 +9279,27 @@ button.cap:disabled {
   color: var(--doc-grey);
 }
 .doc-page.markdown .doc-inline-code {
+  letter-spacing: 0;
   background: var(--doc-tint);
   border-radius: 3px;
   padding: 0.05em 0.2em;
   font-size: 0.88em;
 }
 .doc-page.markdown .doc-code {
-  margin-bottom: 8.25pt; /* the body's 0.75em, not the code's */
+  margin-bottom: 9pt; /* the body's 0.75em, not the code's */
   padding: 0.9em 1.1em;
   background: var(--doc-tint);
   border-radius: 4px;
-  font-size: 9.5pt;
+  font-size: 10.5pt;
   line-height: 1.5;
+  letter-spacing: 0; /* code keeps its own grid */
 }
 /* a task's box on the middle of its first line, whatever the size */
 .doc-page.markdown .doc-check::before {
-  top: calc((1.45em - 16px) / 2);
+  top: calc((1.5em - 16px) / 2);
 }
 .doc-page.markdown .doc-check.on::after {
-  top: calc((1.45em - 16px) / 2 + 2.5px);
+  top: calc((1.5em - 16px) / 2 + 2.5px);
 }
 .doc-strike {
   text-decoration: line-through;

@@ -383,21 +383,33 @@ export function otherMode(mode: string) {
 export function ModePicker({
   value,
   keys,
+  steady = false,
   onChange,
 }: {
   value: string;
   // keys is the shortcut that turns it (Shift+Tab), beside its tip
   keys?: string;
+  // steady: as wide as its longest word, whichever is shown, so that
+  // what comes after it never moves (a document's bar: 18/12, Antonio)
+  steady?: boolean;
   onChange: (mode: string) => void;
 }) {
   const { t } = useI18n();
-  const word = value === modePlan ? t("modePlan") : t("modeAuto");
+  const plan = value === modePlan;
+  const word = plan ? t("modePlan") : t("modeAuto");
   return (
     <Picker
       className="mode-picker"
       label={
         <>
-          {word}
+          {steady ? (
+            <span className="steady-words">
+              <span data-on={!plan || undefined}>{t("modeAuto")}</span>
+              <span data-on={plan || undefined}>{t("modePlan")}</span>
+            </span>
+          ) : (
+            word
+          )}
           <ChevronDownIcon size={14} />
         </>
       }

@@ -20,6 +20,7 @@ import {
   $setQuote,
   $setStyle,
   can,
+  countWords,
   emptyAt,
   linkHref,
 } from "../src/docformat";
@@ -280,6 +281,16 @@ describe("docformat: what the bar does", () => {
     q.at("Vedi ", 0, true);
     q.run(() => $setLink("https://a.it", ""));
     expect(q.md()).toBe("Vedi <https://a.it>.\n");
+  });
+
+  it("counts the words as Docs does, the chosen ones apart", () => {
+    expect(countWords("L'agente scrive l'e-mail: 3 righe, 2026.")).toBe(6);
+    expect(countWords("  ")).toBe(0);
+    const p = page("Una parola qui.\n\nE due.\n");
+    p.at("parola", 6);
+    const at = p.read();
+    expect(at.words).toBe(5);
+    expect(at.chosenWords).toBe(1);
   });
 
   it("inserts a table with its header row, as GitHub's", () => {

@@ -9,6 +9,7 @@ import {
   $createParagraphNode,
   $createTextNode,
   $findMatchingParent,
+  $getRoot,
   $getSelection,
   $isElementNode,
   $isLineBreakNode,
@@ -91,6 +92,10 @@ export type DocAt = {
   // the document's (the agent's turn) to go to (DocEditor.tsx)
   canUndo: boolean;
   canRedo: boolean;
+  // words: the page's, as a counter says them; chosenWords, the chosen
+  // text's (0 with nothing chosen)
+  words: number;
+  chosenWords: number;
 };
 
 export const emptyAt: DocAt = {
@@ -112,7 +117,16 @@ export const emptyAt: DocAt = {
   inTable: false,
   canUndo: false,
   canRedo: false,
+  words: 0,
+  chosenWords: 0,
 };
+
+// countWords is how many words a text has, as Docs counts them: letters
+// and digits, one word across an apostrophe or a hyphen (l'agente,
+// e-mail)
+export function countWords(text: string): number {
+  return (text.match(/[\p{L}\p{N}]+(?:['’-][\p{L}\p{N}]+)*/gu) ?? []).length;
+}
 
 // Can is what the bar may do at a place: each tool off where the
 // Markdown would not keep what it does.
@@ -221,8 +235,15 @@ function $colourOf(
 // $readAt is DocAt of the page now (in a read or an update).
 export function $readAt(): Omit<DocAt, "canUndo" | "canRedo"> {
   const sel = $getSelection();
-  if ($isTableSelection(sel)) return { ...emptyAt, inTable: true };
-  if (!$isRangeSelection(sel)) return emptyAt;
+  const words = countWords($getRoot().getTextContent());
+  if ($isTableSelection(sel))
+    return {
+      ...emptyAt,
+      inTable: true,
+      words,
+      chosenWords: countWords(sel.getTextContent()),
+    };
+  if (!$isRangeSelection(sel)) return { ...emptyAt, words };
   const anchor = sel.anchor.getNode();
   const block = $block(anchor);
   const list = $findMatchingParent(anchor, $isListNode);
@@ -251,6 +272,8 @@ export function $readAt(): Omit<DocAt, "canUndo" | "canRedo"> {
     inTable:
       !!$findMatchingParent(anchor, $isTableCellNode) ||
       !!$findMatchingParent(sel.focus.getNode(), $isTableCellNode),
+    words,
+    chosenWords: sel.isCollapsed() ? 0 : countWords(sel.getTextContent()),
   };
 }
 
