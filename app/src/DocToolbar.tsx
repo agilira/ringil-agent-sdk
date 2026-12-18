@@ -47,6 +47,7 @@ import {
 } from "./docformat";
 import { hexIn, hexOf, hsvOf, palette, type Hsv } from "./docpalette";
 import { defaultStyle } from "./docstyle.gen";
+import { setZoom, useZoom, zooms } from "./doczoom";
 import { shortcutText } from "./AppMenu";
 import { useI18n, type Key } from "./i18n";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
@@ -1733,11 +1734,11 @@ export function DocFooter() {
 
 // ZoomMenu is a Canvas's zoom, by its print in the window's bar (18/12,
 // Antonio: people look for it at the top), as Docs': the size shown, a
-// chevron, the sizes in its menu. Not wired yet.
-const zooms = [50, 75, 90, 100, 125, 150, 200];
+// chevron, the sizes in its menu and the sheet as wide as the room
+// (doczoom.ts).
 export function ZoomMenu() {
   const { t } = useI18n();
-  const now = 100;
+  const { chosen, shown } = useZoom();
   return (
     <CardMenu
       label={t("docZoom")}
@@ -1745,15 +1746,22 @@ export function ZoomMenu() {
       className="export-menu zoom-menu"
       icon={
         <>
-          <span className="export-face">{now}%</span>
+          <span className="export-face">{shown}%</span>
           <ChevronDownIcon size={14} />
         </>
       }
-      items={zooms.map((z) => ({
-        label: z + "%",
-        checked: z === now,
-        onClick: () => {},
-      }))}
+      items={[
+        ...zooms.map((z): CardMenuItem => ({
+          label: z + "%",
+          checked: chosen === z,
+          onClick: () => setZoom(z),
+        })),
+        {
+          label: t("docZoomFit"),
+          checked: chosen === "fit",
+          onClick: () => setZoom("fit"),
+        },
+      ]}
     />
   );
 }

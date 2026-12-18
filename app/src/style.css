@@ -9555,19 +9555,19 @@ button.cap:disabled {
   --step: #676767;
 }
 /* An A4 sheet (210 × 297 mm: 794 px at 96 dpi), as the document's
-   style has it by default (docstyle: 20 mm margins, 9.52% of its
-   width, smaller with it in a narrow panel; the body at 12 pt, its
-   lines 1.5); taller as the text grows past it (the pages: F4) */
+   style has it by default (docstyle: 20 mm margins, the body at 12 pt,
+   its lines 1.5); taller as the text grows past it (the pages: F4).
+   Always laid out as an A4, as it goes out: the zoom (doczoom.ts) only
+   scales it, smaller in a narrow panel (18/12, Antonio: the sheet's
+   zoom, never the app's) */
 .doc-page {
   box-sizing: border-box;
-  width: 100%;
-  max-width: 794px;
+  width: 794px;
   aspect-ratio: 210 / 297;
   margin: 0 auto;
-  /* 20 mm of the sheet's 210: a % alone is of the panel's width, which
-     grew them past the sheet's (Antonio, 17/12 night: the top looked
-     enormous); min() is the sheet's own width */
-  padding: calc(min(100%, 794px) * 0.0952);
+  zoom: var(--doc-zoom, 1);
+  /* 20 mm of the sheet's 210 */
+  padding: calc(794px * 0.0952);
   background: #ffffff;
   color: var(--text);
   border-radius: 2px;

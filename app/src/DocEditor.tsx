@@ -7,11 +7,21 @@
 import {
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
+  type RefObject,
 } from "react";
+import {
+  scaleOf,
+  setZoom,
+  sheetWidth,
+  showZoom,
+  useZoom,
+  zoomBy,
+} from "./doczoom";
 import {
   $findMatchingParent,
   $getRoot,
@@ -277,6 +287,55 @@ export function DocEditor({ a }: { a: Artifact }) {
 // Sheet is the page itself, made once per document: the editor knows
 // GitHub's Markdown and keeps the rest (docmd.ts); typing "# " or "- "
 // makes a heading, a list, as in the Markdown.
+// useSheetZoom is the sheet's scale (doczoom.ts) in the room the panel
+// gives it, said to the zoom's menu; Ctrl and the wheel, Ctrl+= and
+// Ctrl+− on the sheet step it, Ctrl+0 puts it back to 100% (as Docs').
+function useSheetZoom(sheet: RefObject<HTMLDivElement | null>) {
+  const { chosen } = useZoom();
+  const [room, setRoom] = useState(sheetWidth);
+  useLayoutEffect(() => {
+    const el = sheet.current;
+    if (!el) return;
+    const measure = () => {
+      const c = getComputedStyle(el);
+      setRoom(
+        el.clientWidth - parseFloat(c.paddingLeft) - parseFloat(c.paddingRight),
+      );
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    // Ctrl and the wheel: the sheet's zoom, never the page scrolled
+    const wheel = (e: WheelEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.deltaY === 0) return;
+      e.preventDefault();
+      zoomBy(e.deltaY < 0);
+    };
+    // the keys, by their place too (WebKitGTK: Ctrl+= may say "+")
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const k = e.key;
+      const up = k === "=" || k === "+" || e.code === "NumpadAdd";
+      const down = k === "-" || k === "_" || e.code === "NumpadSubtract";
+      const reset = k === "0" || e.code === "Digit0" || e.code === "Numpad0";
+      if (!up && !down && !reset) return;
+      e.preventDefault();
+      if (reset) setZoom(100);
+      else zoomBy(up);
+    };
+    el.addEventListener("wheel", wheel, { passive: false });
+    el.addEventListener("keydown", keys);
+    return () => {
+      watch.disconnect();
+      el.removeEventListener("wheel", wheel);
+      el.removeEventListener("keydown", keys);
+    };
+  }, [sheet]);
+  const scale = scaleOf(chosen, room);
+  useEffect(() => showZoom(scale * 100), [scale]);
+  return scale;
+}
+
 function Sheet({ a, first }: { a: Artifact; first: Read }) {
   const extension = useMemo(
     () =>
@@ -316,6 +375,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
   // a typeface changed: the page keeps the one before until the new one
   // is in, then fades to it (18/12, Antonio: never a jump)
   const sheet = useRef<HTMLDivElement>(null);
+  const zoom = useSheetZoom(sheet);
   const fade = useRef<Animation | null>(null);
   const shown = useLoadedFonts(list, fonts, (put) => {
     fade.current?.cancel();
@@ -355,6 +415,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
     "--doc-h3": `${size.h3}pt`,
     "--doc-code-ratio": `${size.code / size.body}`,
     "--doc-line": `${fonts.line_height ?? 1.5}`,
+    "--doc-zoom": `${zoom}`,
     "--doc-before": space.before ? "0.75em" : "0",
     "--doc-after": space.after ? "0.75em" : "0",
   } as CSSProperties;
