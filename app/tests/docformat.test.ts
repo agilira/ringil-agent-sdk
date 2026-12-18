@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { buildEditorFromExtensions } from "@lexical/extension";
 import {
+  $createLineBreakNode,
+  $createParagraphNode,
+  $createTextNode,
   $getRoot,
+  FORMAT_ELEMENT_COMMAND,
   defineExtension,
   type LexicalNode,
   type TextNode,
 } from "lexical";
+import { $createLinkNode } from "@lexical/link";
 import { INSERT_TABLE_COMMAND } from "@lexical/table";
 import { $readMarkdown, $writeMarkdown, pageExtensions } from "../src/docmd";
 import {
@@ -18,6 +23,8 @@ import {
   $setLink,
   $setList,
   $setQuote,
+  $isolateLines,
+  $setChosenSpace,
   $setStyle,
   can,
   countWords,
@@ -457,5 +464,288 @@ describe("a link's field", () => {
   it("decodes heading anchors without throwing on malformed percent encoding", () => {
     expect(decodeAnchor("#perch%C3%A9-%C3%A8-buono")).toBe("perché-è-buono");
     expect(decodeAnchor("#100%")).toBe("100%");
+  });
+});
+
+// 18/12, Antonio: «Nasce una libreria…» chosen and aligned, the whole
+// note moved: its lines were one paragraph. The lines chosen go apart.
+describe("an alignment of lines chosen", () => {
+  const align = (p: ReturnType<typeof page>, a: "center" | "right") =>
+    p.run(() => {
+      $isolateLines();
+      p.editor.dispatchCommand(FORMAT_ELEMENT_COMMAND, a);
+    });
+  it("moves only the line chosen in a paragraph of lines", () => {
+    const p = page("Uno\nDue\nTre\n");
+    p.at("Due", 1);
+    align(p, "center");
+    expect(p.md()).toBe(
+      '<div style="margin-bottom: 0">\n\nUno\n\n</div>\n\n' +
+        '<div align="center" style="margin-top: 0; margin-bottom: 0">\n\nDue\n\n</div>\n\n' +
+        '<div style="margin-top: 0">\n\nTre\n\n</div>\n',
+    );
+  });
+  it("moves the lines a choice runs over, and the caret's alone", () => {
+    const p = page("Uno\nDue\nTre\nQuattro\n");
+    p.run(() => {
+      const t = $getRoot().getAllTextNodes();
+      const due = t.find((n) => n.getTextContent() === "Due")!;
+      const tre = t.find((n) => n.getTextContent() === "Tre")!;
+      const s = due.select(1, 1);
+      s.focus.set(tre.getKey(), 2, "text");
+    });
+    align(p, "right");
+    expect(p.md()).toBe(
+      '<div style="margin-bottom: 0">\n\nUno\n\n</div>\n\n' +
+        '<div align="right" style="margin-top: 0; margin-bottom: 0">\n\nDue\nTre\n\n</div>\n\n' +
+        '<div style="margin-top: 0">\n\nQuattro\n\n</div>\n',
+    );
+    const q = page("Uno\nDue\n");
+    q.at("Uno");
+    align(q, "center");
+    expect(q.md()).toBe(
+      '<div align="center" style="margin-bottom: 0">\n\nUno\n\n</div>\n\n' +
+        '<div style="margin-top: 0">\n\nDue\n\n</div>\n',
+    );
+  });
+  it("leaves out a line a drag only reaches the start of", () => {
+    const p = page("Uno\nDue\nTre\n");
+    p.run(() => {
+      const t = $getRoot().getAllTextNodes();
+      const uno = t.find((n) => n.getTextContent() === "Uno")!;
+      const due = t.find((n) => n.getTextContent() === "Due")!;
+      const s = uno.select(0, 0);
+      s.focus.set(due.getKey(), 0, "text");
+    });
+    align(p, "center");
+    expect(p.md()).toBe(
+      '<div align="center" style="margin-bottom: 0">\n\nUno\n\n</div>\n\n' +
+        '<div style="margin-top: 0">\n\nDue\nTre\n\n</div>\n',
+    );
+  });
+  it("keeps a paragraph whole when all its lines are chosen, and its marks", () => {
+    const p = page("**Uno**\nDue\n\nAltro\n");
+    p.run(() => {
+      const t = $getRoot().getAllTextNodes();
+      const s = t[0].select(0, 0);
+      s.focus.set(t[1].getKey(), 3, "text");
+    });
+    align(p, "center");
+    expect(p.md()).toBe(
+      '<div align="center">\n\n**Uno**\nDue\n\n</div>\n\nAltro\n',
+    );
+  });
+});
+
+// 18/12, Antonio: with text chosen the lines and the space before and
+// after are the chosen paragraphs' own; with none, the document's
+describe("a spacing of text chosen", () => {
+  const doc = { line: 1.5, before: false, after: true };
+  it("is the chosen paragraphs' own, kept in the file and read back", () => {
+    const p = page("Uno\n\nDue\n\nTre\n");
+    p.at("Due", 2);
+    p.run(() => $setChosenSpace({ line: 2 }, doc));
+    p.run(() => $setChosenSpace({ after: false }, doc));
+    const md =
+      '<div style="line-height: 2; margin-bottom: 0">\n\nDue\n\n</div>';
+    expect(p.md()).toBe(`Uno\n\n${md}\n\nTre\n`);
+    expect(page(p.md()).md()).toBe(p.md());
+    expect(p.read().space).toEqual({ line: 2, after: false });
+    expect(p.read().chosen).toBe(true);
+  });
+  it("comes back to the document's, unsaid, and runs over the blocks chosen", () => {
+    const p = page("Uno\n\nDue\n\nTre\n");
+    p.run(() => {
+      const t = $getRoot().getAllTextNodes();
+      const s = t[0].select(1, 1);
+      s.focus.set(t[1].getKey(), 1, "text");
+    });
+    p.run(() => $setChosenSpace({ line: 1.15 }, doc));
+    expect(p.md()).toBe(
+      '<div style="line-height: 1.15">\n\nUno\nDue\n\n</div>\n\nTre\n'.replace(
+        "Uno\nDue",
+        "Uno\n\nDue",
+      ),
+    );
+    p.run(() => $setChosenSpace({ line: 1.5 }, doc));
+    expect(p.md()).toBe("Uno\n\nDue\n\nTre\n");
+  });
+  it("does nothing with nothing chosen (the document's then)", () => {
+    const p = page("Uno\n\nDue\n");
+    p.at("Due");
+    p.run(() => $setChosenSpace({ line: 2 }, doc));
+    expect(p.md()).toBe("Uno\n\nDue\n");
+  });
+  it("reads a page's own <div> and leaves another as it is", () => {
+    const p = page(
+      '<div align="right" style="margin-top: 0.75em">\n\nA\n\n</div>\n\n<div class="x">\n\nB\n\n</div>\n',
+    );
+    expect(p.md()).toBe(
+      '<div align="right" style="margin-top: 0.75em">\n\nA\n\n</div>\n\n<div class="x">\n\nB\n\n</div>\n',
+    );
+    expect(
+      page('<div style="line-height: 9; color: red">\n\nA\n\n</div>\n').md(),
+    ).toBe('<div style="line-height: 9; color: red">\n\nA\n\n</div>\n');
+  });
+});
+
+// 18/12, Antonio: the commands that make a block of the text (a heading,
+// a list, a quote, a block of code, a divider) take the lines chosen
+// alone, not the whole paragraph; a spacing runs over a list or a table
+describe("a block made of lines chosen", () => {
+  const made = (f: () => void) => {
+    const p = page("Uno\nDue\nTre\n");
+    p.at("Due", 3);
+    p.run(f);
+    return p.md();
+  };
+  it("is the lines chosen alone, with its own space", () => {
+    expect(made(() => $setStyle("h2"))).toBe("Uno\n\n## Due\n\nTre\n");
+    expect(made(() => $setList("bullet", ""))).toBe("Uno\n\n- Due\n\nTre\n");
+    expect(made(() => $setList("number", ""))).toBe("Uno\n\n1. Due\n\nTre\n");
+    expect(made(() => $setQuote(false))).toBe("Uno\n\n> Due\n\nTre\n");
+    expect(made(() => $setCodeBlock(false))).toBe(
+      "Uno\n\n```\nDue\n```\n\nTre\n",
+    );
+  });
+  it("puts a divider after the caret's line, no break left", () => {
+    expect(made(() => $insertRule())).toBe("Uno\nDue\n\n***\n\nTre\n");
+  });
+  it("spaces a list or a table chosen, whole", () => {
+    const doc = { line: 1.5, before: false, after: true };
+    for (const md of [
+      "- uno\n- due\n\nFine\n",
+      "| a | b |\n| - | - |\n| c | d |\n\nFine\n",
+    ]) {
+      const p = page(md);
+      p.run(() => {
+        const t = $getRoot().getAllTextNodes();
+        // in a table, a choice in a cell (across cells, the cells')
+        if (md.startsWith("|")) t[0].select(0, 1);
+        else t[0].select(0, 0).focus.set(t[1].getKey(), 1, "text");
+      });
+      p.run(() => $setChosenSpace({ line: 2 }, doc));
+      expect(p.md()).toBe(
+        `<div style="line-height: 2">\n\n${md.replace("\n\nFine", "\n\n</div>\n\nFine")}`,
+      );
+      expect(page(p.md()).md()).toBe(p.md());
+    }
+  });
+});
+
+// audit 18/12: a block made anew keeps its own spacing; a divider in a
+// table goes after it, nothing left in the cell; the place after it is
+// in the text
+describe("a block made anew", () => {
+  const doc = { line: 1.5, before: false, after: true };
+  it("keeps its own spacing, a heading, a list and back", () => {
+    const p = page(
+      '<div align="center" style="line-height: 2">\n\nUno\n\n</div>\n',
+    );
+    p.at("Uno");
+    p.run(() => $setStyle("h2"));
+    expect(p.md()).toBe(
+      '<div align="center" style="line-height: 2">\n\n## Uno\n\n</div>\n',
+    );
+    const q = page("Uno\n\nDue\n");
+    q.at("Uno", 3);
+    q.run(() => $setChosenSpace({ line: 2 }, doc));
+    q.run(() => $setList("number", ""));
+    expect(q.md()).toBe(
+      '<div style="line-height: 2">\n\n1. Uno\n\n</div>\n\nDue\n',
+    );
+    q.at("Uno");
+    q.run(() => $setList("number", "number"));
+    expect(q.md()).toBe(
+      '<div style="line-height: 2">\n\nUno\n\n</div>\n\nDue\n',
+    );
+  });
+  it("puts a divider after a table, the place after it in the text", () => {
+    const p = page("| c | d |\n| - | - |\n| e | f |\n");
+    p.at("c", 0, true);
+    p.run(() => $insertRule());
+    expect(p.md()).toBe("| c | d |\n| - | - |\n| e | f |\n\n***\n");
+    p.run(() => $getRoot().getLastChild());
+    expect(p.read().there).toBe(true);
+    const q = page("Uno\n\n***\n");
+    q.at("Uno", 0, true);
+    q.run(() => $insertRule());
+    // an empty paragraph between the two, to write in, as Docs'
+    expect(q.md()).toBe("Uno\n\n***\n\n\n\n***\n");
+    expect(q.read().there).toBe(true);
+    const r = page("Uno\n\n| a | b |\n| - | - |\n| c | d |\n");
+    r.at("Uno", 0, true);
+    r.run(() => $insertRule());
+    expect(r.read().inTable).toBe(false);
+    expect(r.read().there).toBe(true);
+  });
+});
+
+// 18/12, Antonio: a block of code keeps the spacing too, made and undone
+describe("a block of code's own spacing", () => {
+  const doc = { line: 1.5, before: false, after: true };
+  it("is kept, one block, several, and back to paragraphs", () => {
+    const p = page("Uno\n\nDue\n");
+    p.at("Uno", 3);
+    p.run(() => $setChosenSpace({ line: 2 }, doc));
+    p.at("Uno");
+    p.run(() => $setCodeBlock(false));
+    const one =
+      '<div style="line-height: 2">\n\n```\nUno\n```\n\n</div>\n\nDue\n';
+    expect(p.md()).toBe(one);
+    expect(page(one).md()).toBe(one);
+    p.at("Uno");
+    p.run(() => $setCodeBlock(true));
+    expect(p.md()).toBe(
+      '<div style="line-height: 2">\n\nUno\n\n</div>\n\nDue\n',
+    );
+    const q = page('<div style="line-height: 2">\n\nUno\n\n</div>\n\nDue\n');
+    q.run(() => {
+      const t = $getRoot().getAllTextNodes();
+      t[0].select(0, 0).focus.set(t[1].getKey(), 3, "text");
+    });
+    q.run(() => $setCodeBlock(false));
+    expect(q.md()).toBe(
+      '<div style="line-height: 2">\n\n```\nUno\nDue\n```\n\n</div>\n',
+    );
+  });
+  it("spaces a chosen code block directly, and keeps multi-line table cells intact", () => {
+    const c = page("```\nUno\n```\n");
+    c.at("Uno", 3);
+    c.run(() => $setChosenSpace({ line: 2 }, doc));
+    expect(c.md()).toBe(
+      '<div style="line-height: 2">\n\n```\nUno\n```\n\n</div>\n',
+    );
+
+    const tbl = page("| a | b |\n| - | - |\n| c | d |\n");
+    tbl.run(() => {
+      const a = $getRoot().getAllTextNodes()[0];
+      const p = a.getParent()!;
+      const br = $createLineBreakNode();
+      const b2 = $createTextNode("e");
+      p.append(br, b2);
+      a.select(0, 1);
+    });
+    tbl.run(() => $setChosenSpace({ line: 2 }, doc));
+    expect(tbl.md()).toBe(
+      '<div style="line-height: 2">\n\n| a<br>e | b |\n| ------ | - |\n| c      | d |\n\n</div>\n',
+    );
+  });
+  it("leaves out the next line when selection ends at offset 0 of a link after a line break", () => {
+    const p = page("");
+    p.run(() => {
+      const para = $createParagraphNode();
+      const uno = $createTextNode("Uno");
+      const br = $createLineBreakNode();
+      const link = $createLinkNode("https://example.com");
+      const due = $createTextNode("Due");
+      link.append(due);
+      para.append(uno, br, link);
+      $getRoot().clear().append(para);
+      uno.select(0, 0).focus.set(due.getKey(), 0, "text");
+    });
+    p.run(() => $isolateLines(false));
+    p.run(() => $setStyle("h1"));
+    expect(p.md()).toBe("# Uno\n\n[Due](https://example.com)\n");
   });
 });

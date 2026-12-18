@@ -27,8 +27,11 @@ import {
 } from "./docstylestore";
 import { DocBind, useDocAt } from "./docbind";
 import { readableInk } from "./docmd";
+import type { BlockSpace } from "./docspace";
 import {
   $insertRule,
+  $isolateLines,
+  $setChosenSpace,
   $removeLink,
   $setCodeBlock,
   $setColour,
@@ -155,10 +158,14 @@ export function DocToolbar() {
   const align = (a: DocAlign) => {
     const editor = bind?.editor();
     if (!editor) return;
-    editor.dispatchCommand(
-      FORMAT_ELEMENT_COMMAND,
-      (a || "left") as ElementFormatType,
-    );
+    // the lines chosen apart first, in the same step (18/12, Antonio)
+    editor.update(() => {
+      $isolateLines();
+      editor.dispatchCommand(
+        FORMAT_ELEMENT_COMMAND,
+        (a || "left") as ElementFormatType,
+      );
+    });
     editor.focus();
   };
   const step = (back: boolean) => {
@@ -248,22 +255,54 @@ export function DocToolbar() {
   // the lines' and paragraphs' room: the whole document's style (F6),
   // as Docs' menu; each a step Ctrl+Z takes back
   const styleStore = useContext(DocStyleStore);
-  const lineHeight = fonts.line_height ?? 1.5;
-  const paras = spaceOf(fonts.paragraphs);
+  // the spacing shown and set: the chosen blocks' with text chosen, else
+  // the document's (18/12, Antonio)
+  const docParas = spaceOf(fonts.paragraphs);
+  const docSpace = {
+    line: fonts.line_height ?? 1.5,
+    before: docParas.before,
+    after: docParas.after,
+  };
+  const own = at.chosen;
+  const lineHeight = (own && at.space.line) || docSpace.line;
+  const paras = {
+    before: own ? (at.space.before ?? docSpace.before) : docSpace.before,
+    after: own ? (at.space.after ?? docSpace.after) : docSpace.after,
+  };
+  const setSpace = (change: BlockSpace) => {
+    const editor = bind?.editor();
+    if (own && editor) {
+      editor.update(() => $setChosenSpace(change, docSpace));
+      editor.focus();
+      return;
+    }
+    const all = { ...paras, ...change };
+    void styleStore?.set({
+      fonts:
+        change.line !== undefined
+          ? {
+              // the default's unsaid, as the paragraphs' (audit 18/12)
+              line_height:
+                change.line === defaultStyle.fonts?.line_height
+                  ? null
+                  : change.line,
+            }
+          : {
+              paragraphs: paragraphsOf({
+                before: !!all.before,
+                after: !!all.after,
+              }),
+            },
+    });
+  };
   const spacingItems: CardMenuItem[] = [
     ...lineHeights.map(({ label, value }, i): CardMenuItem => ({
       ...item(label),
       heading: i === 0 ? t("docLineSpacing") : undefined,
       checked: lineHeight === value,
-      // the default's unsaid, as the paragraphs' (audit 18/12)
       onClick: () => {
-        if (value === lineHeight) return;
-        void styleStore?.set({
-          fonts: {
-            line_height:
-              value === defaultStyle.fonts?.line_height ? null : value,
-          },
-        });
+        if (!own && value === lineHeight) return;
+        setSpace({ line: value });
       },
     })),
     ...(["before", "after"] as const).map((side, i): CardMenuItem => ({
@@ -271,12 +310,7 @@ export function DocToolbar() {
       heading: i === 0 ? t("docParagraphSpacing") : undefined,
       checked: paras[side],
       toggle: true,
-      onClick: () =>
-        void styleStore?.set({
-          fonts: {
-            paragraphs: paragraphsOf({ ...paras, [side]: !paras[side] }),
-          },
-        }),
+      onClick: () => setSpace({ [side]: !paras[side] }),
     })),
   ];
   const AlignFace =

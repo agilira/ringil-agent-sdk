@@ -9684,6 +9684,15 @@ button.cap:disabled {
 .doc-page.markdown > p {
   padding-top: var(--doc-before, 0);
 }
+/* a block's own space before and after it (docspace.ts, 18/12): a
+   heading's, a list's, a table's too, the space before added as a
+   paragraph's */
+.doc-sheet .doc-page.markdown > [style*="--doc-before"] {
+  padding-top: var(--doc-before);
+}
+.doc-sheet .doc-page.markdown > [style*="--doc-after"] {
+  margin-bottom: var(--doc-after);
+}
 .doc-page.markdown > p:first-child {
   padding-top: 0;
 }

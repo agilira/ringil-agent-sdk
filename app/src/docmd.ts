@@ -39,7 +39,8 @@ import {
 import { LinkExtension, LinkNode } from "@lexical/link";
 import { RichTextExtension } from "@lexical/rich-text";
 import { HistoryExtension } from "@lexical/history";
-import { TableExtension } from "@lexical/table";
+import { TableExtension, TableNode } from "@lexical/table";
+import { CodeNode } from "@lexical/code-core";
 import { mergeRegister } from "@lexical/utils";
 import { HeadingNode, QuoteNode } from "@lexical/rich-text";
 import {
@@ -74,10 +75,19 @@ import {
   type NodeKey,
   type SerializedLexicalNode,
   type Spread,
+  $getState,
+  $setState,
 } from "lexical";
 import type { ReactNode } from "react";
 import { matches } from "./docmerge";
 import { barTag } from "./docformat";
+import {
+  $spaceOf,
+  cssOfSpace,
+  drawSpace,
+  spaceOfCss,
+  spaceState,
+} from "./docspace";
 
 type SerializedRaw = Spread<
   { text: string; inline: boolean },
@@ -461,26 +471,48 @@ const TagExtension = defineExtension({
 // are kept, a page pasted in stays as it was): written as GitHub's
 // <div align="…"> around the block, its Markdown read inside it
 const aligns = new Set(["center", "right", "justify"]);
-const alignOpen = /^<div align="(left|center|right|justify)">$/i;
+
+// divOpen reads a <div> that aligns or spaces the blocks in it: its
+// align and its spacing; null for any other <div> (a class, an id: the
+// page's own HTML, kept as it is).
+function divOpen(html: string): { align: string; space: string } | null {
+  const m = /^<div((?:\s+[a-z-]+="[^"]*")+)\s*>$/i.exec(html.trim());
+  if (!m) return null;
+  let align = "";
+  let space = "";
+  for (const [, k, v] of m[1].matchAll(/([a-z-]+)="([^"]*)"/gi)) {
+    const key = k.toLowerCase();
+    if (key === "align" && /^(left|center|right|justify)$/i.test(v))
+      align = v.toLowerCase();
+    // a style of the spacing alone (a colour in it: the page's own)
+    else if (key === "style" && all(v)) space = cssOfSpace(spaceOfCss(v));
+    else return null;
+  }
+  return align || space ? { align, space } : null;
+}
+const all = (css: string) => {
+  const said = css.split(";").filter((d) => d.trim()).length;
+  return said > 0 && Object.keys(spaceOfCss(css)).length === said;
+};
+const isDivOpen = (x: Phrasing) =>
+  x.type === "html" && divOpen(x.value ?? "") !== null;
 
 function readAligns(tree: Phrasing) {
   const kids = tree.children;
   if (!kids) return;
   split(kids);
-  const isOpen = (x: Phrasing) =>
-    x.type === "html" && alignOpen.test((x.value ?? "").trim());
   const isClose = (x: Phrasing) =>
     x.type === "html" && /^<\/div>$/i.test((x.value ?? "").trim());
   for (let i = 0; i < kids.length; i++) {
     const k = kids[i];
-    const m = k.type === "html" ? alignOpen.exec((k.value ?? "").trim()) : null;
+    const m = k.type === "html" ? divOpen(k.value ?? "") : null;
     if (!m) continue;
-    const end = closing(kids, i, isOpen, isClose);
+    const end = closing(kids, i, isDivOpen, isClose);
     if (end < 0) continue;
     const close = kids[end];
     const node: Phrasing = {
       type: "ringilAlign",
-      data: { align: m[1].toLowerCase() },
+      data: { align: m.align, style: m.space },
       children: kids.slice(i + 1, end),
       position:
         k.position && close.position
@@ -500,13 +532,11 @@ function unaligned(tree: Phrasing) {
   const kids = tree.children;
   if (!kids || !["list", "listItem", "blockquote"].includes(tree.type)) return;
   split(kids);
-  const isOpen = (x: Phrasing) =>
-    x.type === "html" && alignOpen.test((x.value ?? "").trim());
   const isClose = (x: Phrasing) =>
     x.type === "html" && /^<\/div>$/i.test((x.value ?? "").trim());
   for (let i = 0; i < kids.length; i++) {
-    if (!isOpen(kids[i])) continue;
-    const end = closing(kids, i, isOpen, isClose);
+    if (!isDivOpen(kids[i])) continue;
+    const end = closing(kids, i, isDivOpen, isClose);
     if (end < 0) continue;
     kids.splice(end, 1);
     kids.splice(i, 1);
@@ -524,8 +554,7 @@ function split(kids: Phrasing[]) {
     if (k.type !== "html") continue;
     const lines = (k.value ?? "").split("\n").map((l) => l.trim());
     if (lines.length < 2) continue;
-    if (!lines.every((l) => alignOpen.test(l) || /^<\/div>$/i.test(l)))
-      continue;
+    if (!lines.every((l) => divOpen(l) || /^<\/div>$/i.test(l))) continue;
     kids.splice(i, 1, ...lines.map((value) => ({ type: "html", value })));
     i += lines.length - 1;
   }
@@ -550,31 +579,63 @@ function closing(
   return -1;
 }
 
-// $exportAligned writes an aligned block inside <div align>: one <div>
-// round blocks aligned the same one after another
+// aligned: the blocks an alignment is kept on; spaced: a spacing, a
+// list, a table, a block of code whole too (audit 18/12)
+const aligned = [ParagraphNode, HeadingNode, QuoteNode];
+const spaced = [...aligned, ListNode, TableNode, CodeNode];
+const isSpaced = (n: unknown): n is ElementNode =>
+  spaced.some((type) => n instanceof type);
+
+// $exportAligned writes an aligned or spaced block inside its <div>:
+// one <div> round blocks aligned and spaced the same one after another
 function $exportAligned(
   node: ElementNode,
   ctx: MdastExportContext,
 ): MdastNode[] {
   const out = ctx.next();
-  const align = node.getFormatType();
-  if (!aligns.has(align) || !$isRootNode(node.getParent())) return out;
-  const same = (n: LexicalNode | null) =>
-    (n instanceof ParagraphNode ||
-      n instanceof HeadingNode ||
-      n instanceof QuoteNode) &&
-    n.getFormatType() === align;
+  if (!$isRootNode(node.getParent())) return out;
+  const open = divOf(node);
+  if (!open) return out;
+  const same = (n: LexicalNode | null) => isSpaced(n) && divOf(n) === open;
   return [
-    ...(same(node.getPreviousSibling())
-      ? []
-      : [{ type: "html", value: `<div align="${align}">` }]),
+    ...(same(node.getPreviousSibling()) ? [] : [{ type: "html", value: open }]),
     ...out,
     ...(same(node.getNextSibling()) ? [] : [{ type: "html", value: "</div>" }]),
   ] as MdastNode[];
 }
 
+// divOf is the <div> a block is written in, "" none
+function divOf(node: ElementNode): string {
+  const align = aligned.some((type) => node instanceof type)
+    ? node.getFormatType()
+    : "";
+  const space = $getState(node, spaceState);
+  const attrs = [
+    aligns.has(align) ? ` align="${align}"` : "",
+    space ? ` style="${space}"` : "",
+  ].join("");
+  return attrs ? `<div${attrs}>` : "";
+}
+
 const AlignExtension = defineExtension({
   name: "ringil/align",
+  // a block's own spacing drawn on it: its lines, and the space before
+  // and after it as the sheet's own variables (style.css)
+  register: (editor) =>
+    mergeRegister(
+      ...spaced.map((type) =>
+        editor.registerMutationListener(type, (all) =>
+          editor.getEditorState().read(() => {
+            for (const [key, m] of all) {
+              if (m === "destroyed") continue;
+              const node = $getNodeByKey(key);
+              const el = editor.getElementByKey(key);
+              if (node && el) drawSpace(el, $spaceOf(node));
+            }
+          }),
+        ),
+      ),
+    ),
   dependencies: [
     configExtension(MdastExtension, {
       mdastExtensions: [
@@ -585,24 +646,24 @@ const AlignExtension = defineExtension({
           type: "ringilAlign",
           $import: (node: MdastNode, ctx: MdastImportContext) => {
             const align = (node as Phrasing).data?.align ?? "";
+            const style = (node as Phrasing).data?.style ?? "";
             const nodes = ctx.importChildren(
               node as Parameters<MdastImportContext["importChildren"]>[0],
             );
-            for (const n of nodes)
-              if (
-                (n instanceof ParagraphNode ||
-                  n instanceof HeadingNode ||
-                  n instanceof QuoteNode) &&
-                aligns.has(align) &&
-                n.getFormatType() === ""
-              )
+            for (const n of nodes) {
+              if (!isSpaced(n)) continue;
+              const alignable = aligned.some((type) => n instanceof type);
+              if (alignable && aligns.has(align) && n.getFormatType() === "")
                 n.setFormat(align as "center" | "right" | "justify");
+              if (style && !$getState(n, spaceState))
+                $setState(n, spaceState, style);
+            }
             return nodes;
           },
         },
       ],
       exportRules: [
-        ...[ParagraphNode, HeadingNode, QuoteNode].map((type) => ({
+        ...spaced.map((type) => ({
           type,
           $export: $exportAligned,
         })),

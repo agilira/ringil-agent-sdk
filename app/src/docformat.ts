@@ -5,10 +5,13 @@
 // does there, each only where the Markdown keeps it (F3, 17/12): no
 // heading in a table's cell, no alignment in a list, no bold in code.
 
+import { $setSpace, $spaceOf, spaceState, type BlockSpace } from "./docspace";
 import {
   $createParagraphNode,
   $createTextNode,
   $findMatchingParent,
+  $isParagraphNode,
+  type ParagraphNode,
   $getRoot,
   $getSelection,
   $isElementNode,
@@ -23,12 +26,17 @@ import {
   type TextNode,
   type TextFormatType,
   type LexicalEditor,
+  $isRootNode,
+  $getState,
+  type ElementNode,
 } from "lexical";
 import {
   $createHeadingNode,
   $createQuoteNode,
   $isHeadingNode,
   $isQuoteNode,
+  type HeadingNode,
+  type QuoteNode,
   type HeadingTagType,
 } from "@lexical/rich-text";
 import {
@@ -49,12 +57,17 @@ import {
   $toggleLink,
   type LinkNode,
 } from "@lexical/link";
-import { $isTableCellNode, $isTableSelection } from "@lexical/table";
+import {
+  $isTableCellNode,
+  $isTableNode,
+  $isTableSelection,
+} from "@lexical/table";
 import { $createHorizontalRuleNode } from "@lexical/extension";
 import { $insertNodeToNearestRoot } from "@lexical/utils";
 import {
   $getSelectionStyleValueForProperty,
   $patchStyleText,
+  $copyBlockFormatIndent,
   $setBlocksType,
   createDOMRange,
 } from "@lexical/selection";
@@ -89,6 +102,10 @@ export type DocAt = {
   // text: the text chosen (a link's own when the place is in one)
   text: string;
   align: DocAlign;
+  // space: the block's own spacing (docspace.ts), chosen: text is chosen
+  // (the spacing then the chosen blocks', else the document's)
+  space: BlockSpace;
+  chosen: boolean;
   list: DocList;
   quote: boolean;
   codeBlock: boolean;
@@ -118,6 +135,8 @@ export const emptyAt: DocAt = {
   link: "",
   text: "",
   align: "",
+  space: {},
+  chosen: false,
   list: "",
   quote: false,
   codeBlock: false,
@@ -275,6 +294,8 @@ export function $readAt(): Omit<DocAt, "canUndo" | "canRedo"> {
       align === "center" || align === "right" || align === "justify"
         ? align
         : "",
+    space: $spaceOf($pageBlock(anchor) ?? $getRoot()),
+    chosen: !sel.isCollapsed(),
     list: list ? (list.getListType() as DocList) : "",
     quote: $isQuoteNode(block),
     codeBlock: $isCodeNode(block),
@@ -294,11 +315,17 @@ function $range(): RangeSelection | null {
 
 // $setStyle makes the chosen blocks normal text or a heading.
 export function $setStyle(style: DocStyle) {
+  if (!$range()) return;
+  $addUpdateTag(barTag);
+  // the lines chosen alone (18/12, Antonio: the whole paragraph went)
+  $isolateLines(false);
   const sel = $range();
   if (!sel) return;
-  $addUpdateTag(barTag);
-  $setBlocksType(sel, () =>
-    style === "normal" ? $createParagraphNode() : $createHeadingNode(style),
+  $setBlocksType(
+    sel,
+    () =>
+      style === "normal" ? $createParagraphNode() : $createHeadingNode(style),
+    $keepSpace,
   );
 }
 
@@ -306,17 +333,37 @@ export function $setStyle(style: DocStyle) {
 // again (as Docs' list buttons).
 export function $setList(kind: Exclude<DocList, "">, now: DocList) {
   $addUpdateTag(barTag);
+  const at = $range()?.anchor.getNode();
+  const top = at && $pageBlock(at);
+  if (!top) return;
+  const space = $spaceOf(top);
+  // the blocks it is made of, between the ones before and after it
+  const before = top.getPreviousSibling();
+  const after = top.getNextSibling();
   if (kind === now) $removeList();
-  else $insertList(kind as ListType);
+  else {
+    $isolateLines(false);
+    $insertList(kind as ListType);
+  }
+  // the list's spacing on the paragraphs it gives back, a paragraph's on
+  // the list made of it (audit 18/12: lost)
+  if (!Object.keys(space).length) return;
+  let n = before ? before.getNextSibling() : $getRoot().getFirstChild();
+  for (; n && !n.is(after); n = n.getNextSibling())
+    if (!$getState(n, spaceState)) $setSpace(n, space);
 }
 
 // $setQuote makes the chosen blocks a quote, or a quote text again.
 export function $setQuote(now: boolean) {
+  if (!$range()) return;
+  $addUpdateTag(barTag);
+  if (!now) $isolateLines(false);
   const sel = $range();
   if (!sel) return;
-  $addUpdateTag(barTag);
-  $setBlocksType(sel, () =>
-    now ? $createParagraphNode() : $createQuoteNode(),
+  $setBlocksType(
+    sel,
+    () => (now ? $createParagraphNode() : $createQuoteNode()),
+    $keepSpace,
   );
 }
 
@@ -324,9 +371,11 @@ export function $setQuote(now: boolean) {
 // or a block of code text again, a paragraph a line, the person's place
 // kept on its line.
 export function $setCodeBlock(now: boolean) {
+  if (!$range()) return;
+  $addUpdateTag(barTag);
+  if (!now) $isolateLines(false);
   const sel = $range();
   if (!sel) return;
-  $addUpdateTag(barTag);
   if (now) {
     const code = $findMatchingParent(sel.anchor.getNode(), $isCodeNode);
     if (code) $uncode(code as CodeNode, sel);
@@ -336,13 +385,19 @@ export function $setCodeBlock(now: boolean) {
   // chosen took the rest of its line into the code)
   const one = $block(sel.anchor.getNode()).is($block(sel.focus.getNode()));
   if (sel.isCollapsed() || one) {
-    $setBlocksType(sel, () => $createCodeNode());
+    $setBlocksType(sel, () => $createCodeNode(), $keepSpace);
     return;
   }
+  // several blocks: the first one's spacing (18/12, Antonio: no debt)
+  const first = $pageBlock(
+    sel.isBackward() ? sel.focus.getNode() : sel.anchor.getNode(),
+  );
+  const space = first ? $spaceOf(first) : {};
   const text = sel.getTextContent();
   const code = $createCodeNode();
   sel.insertNodes([code]);
   $range()?.insertRawText(text);
+  $setSpace(code, space);
 }
 
 function $uncode(code: CodeNode, sel: RangeSelection) {
@@ -366,6 +421,8 @@ function $uncode(code: CodeNode, sel: RangeSelection) {
     if (l) p.append($createTextNode(l));
     return p;
   });
+  // the code's own spacing on each paragraph it gives back
+  for (const p of paragraphs) $keepSpace(code, p);
   code.insertBefore(paragraphs[0]);
   for (let i = 1; i < paragraphs.length; i++)
     paragraphs[i - 1].insertAfter(paragraphs[i]);
@@ -376,11 +433,225 @@ function $uncode(code: CodeNode, sel: RangeSelection) {
   else p.selectStart();
 }
 
+// $isolateLines makes the lines chosen a paragraph of their own when
+// their paragraph has more lines (a line break, Shift+Enter, or an
+// agent's text with one line under another), so that an alignment moves
+// them alone (18/12, Antonio: «Nasce una libreria…» chosen, the whole
+// note moved). The caret's line alone with nothing chosen. close: the
+// lines kept as close as they were (an alignment, a spacing), not for a
+// block made of them (a heading, a list: its own space, 18/12).
+export function $isolateLines(close = true) {
+  const sel = $range();
+  if (!sel) return;
+  const [start, end] = sel.isBackward()
+    ? [sel.focus, sel.anchor]
+    : [sel.anchor, sel.focus];
+  const first = lined(start.getNode());
+  const last = lined(end.getNode());
+  // a choice ending at a line's very start leaves that line out (a drag
+  // to the next line's start, as Docs reads it)
+  const endLine = (b: Lined) =>
+    lineOf(b, end) - (!sel.isCollapsed() && atLineStart(end) ? 1 : 0);
+  const short = !sel.isCollapsed() && atLineStart(end);
+  if (first && first.is(last)) {
+    const from = lineOf(first, start);
+    $splitLines(first, from, Math.max(from, endLine(first)), close);
+  } else {
+    if (first) $splitLines(first, lineOf(first, start), Infinity, close);
+    if (last) $splitLines(last, 0, Math.max(0, endLine(last)), close);
+  }
+  // the line left out is a paragraph now: the choice ends before it, so
+  // that what follows aligns the lines chosen alone
+  if (short) {
+    const before = $findMatchingParent(
+      end.getNode(),
+      (x) => $isElementNode(x) && !x.isInline(),
+    )?.getPreviousSibling();
+    if ($isElementNode(before)) {
+      const tail = before.getLastDescendant();
+      if ($isTextNode(tail))
+        end.set(tail.getKey(), tail.getTextContentSize(), "text");
+      else end.set(before.getKey(), before.getChildrenSize(), "element");
+    }
+  }
+}
+
+// atLineStart: the point is at the start of a line after a break
+function atLineStart(point: RangeSelection["anchor"]): boolean {
+  if (point.offset !== 0) return false;
+  let n: LexicalNode | null = point.getNode();
+  while (n.getIndexWithinParent() === 0 && n.getParent()?.isInline()) {
+    n = n.getParent();
+    if (!n) return false;
+  }
+  return $isLineBreakNode(n.getPreviousSibling());
+}
+
+type Lined = ParagraphNode | HeadingNode | QuoteNode;
+
+// lined is the root-level paragraph, heading or quote n is in, when it
+// has lines (table cells or list items are never split into blocks)
+function lined(n: LexicalNode): Lined | null {
+  const b = $findMatchingParent(
+    n,
+    (x) => $isParagraphNode(x) || $isHeadingNode(x) || $isQuoteNode(x),
+  ) as Lined | null;
+  return b &&
+    $isRootNode(b.getParent()) &&
+    b.getChildren().some($isLineBreakNode)
+    ? b
+    : null;
+}
+
+// lineOf is the line of block a point is on, counted from 0
+function lineOf(block: Lined, point: RangeSelection["anchor"]): number {
+  const kids = block.getChildren();
+  let at: number;
+  if (point.getNode().is(block)) at = Math.min(point.offset, kids.length - 1);
+  else {
+    const top = $findMatchingParent(point.getNode(), (x) =>
+      block.is(x.getParent()),
+    );
+    at = top ? top.getIndexWithinParent() : 0;
+  }
+  // a point on a line break is at its line's end
+  return kids.slice(0, Math.max(at, 0)).filter($isLineBreakNode).length;
+}
+
+// $splitLines makes lines from..to (counted from 0, to Infinity for the
+// last) of block one paragraph, the lines before and after theirs; the
+// breaks between them go, the blocks keep block's kind and look.
+function $splitLines(block: Lined, from: number, to: number, close: boolean) {
+  const lines: LexicalNode[][] = [[]];
+  for (const k of block.getChildren()) {
+    if ($isLineBreakNode(k)) lines.push([k]);
+    else lines[lines.length - 1].push(k);
+  }
+  const last = Math.min(to, lines.length - 1);
+  if (from <= 0 && last >= lines.length - 1) return;
+  $addUpdateTag(barTag);
+  const was = $spaceOf(block);
+  const like = (): Lined => {
+    const b = $isHeadingNode(block)
+      ? $createHeadingNode(block.getTag())
+      : $isQuoteNode(block)
+        ? $createQuoteNode()
+        : $createParagraphNode();
+    b.setFormat(block.getFormatType());
+    b.setIndent(block.getIndent());
+    $setSpace(b, was);
+    return b;
+  };
+  // the lines stay as close as they were: no space at a cut (18/12,
+  // Antonio: the line aligned came apart from its neighbours)
+  const cut = (above: Lined, below: Lined) => {
+    if (!close) return;
+    $setSpace(above, { ...$spaceOf(above), after: false });
+    $setSpace(below, { ...$spaceOf(below), before: false });
+  };
+  // each line after the first starts with its break: dropped at a cut
+  const take = (b: Lined, part: LexicalNode[][]) =>
+    part.forEach((line, i) => {
+      for (const [j, n] of line.entries()) {
+        if (i === 0 && j === 0 && $isLineBreakNode(n)) n.remove();
+        else b.append(n);
+      }
+    });
+  let after: Lined = block;
+  if (from > 0) {
+    const mid = like();
+    take(mid, lines.slice(from, last + 1));
+    block.insertAfter(mid);
+    cut(block, mid);
+    after = mid;
+  }
+  if (last < lines.length - 1) {
+    const rest = like();
+    take(rest, lines.slice(last + 1));
+    after.insertAfter(rest);
+    cut(after, rest);
+  }
+}
+
+// $setChosenSpace gives the blocks the choice runs over (paragraphs,
+// headings, quotes on the page) their own spacing, change over what they
+// have; what comes out as the document's (doc) is left unsaid. The lines
+// chosen apart first, as for an alignment.
+export function $setChosenSpace(change: BlockSpace, doc: BlockSpace) {
+  const sel = $range();
+  if (!sel || sel.isCollapsed()) return;
+  $isolateLines();
+  const now = $range();
+  if (!now) return;
+  $addUpdateTag(barTag);
+  // a list or a table: the whole of it (audit 18/12: nothing happened)
+  const blocks = new Map<string, ElementNode>();
+  for (const n of [now.anchor.getNode(), ...now.getNodes()]) {
+    // the page's own block (a table's cell is a root of its own to
+    // getTopLevelElement)
+    const top = $pageBlock(n);
+    if (
+      $isParagraphNode(top) ||
+      $isHeadingNode(top) ||
+      $isQuoteNode(top) ||
+      $isListNode(top) ||
+      $isTableNode(top) ||
+      $isCodeNode(top)
+    )
+      blocks.set(top.getKey(), top);
+  }
+  for (const b of blocks.values()) {
+    const next: BlockSpace = { ...$spaceOf(b), ...change };
+    for (const k of ["line", "before", "after"] as const)
+      if (next[k] === doc[k]) delete next[k];
+    $setSpace(b, next);
+  }
+}
+
 // $insertRule puts a divider after the block the person is in.
 export function $insertRule() {
   if (!$range()) return;
   $addUpdateTag(barTag);
-  $insertNodeToNearestRoot($createHorizontalRuleNode());
+  // after the caret's line (18/12: in a paragraph of lines it was put in
+  // the middle, a bare break left at the next line's start)
+  const at = $range()?.focus;
+  const block = at && lined(at.getNode());
+  if (at && block && $isRootNode(block.getParent()))
+    $splitLines(block, 0, lineOf(block, at), false);
+  // in a list or a table, after the whole of it (audit 18/12: in a cell
+  // a bare break was left behind)
+  const focus = $range()?.focus.getNode();
+  const top = focus && $pageBlock(focus);
+  if (!top) {
+    $insertNodeToNearestRoot($createHorizontalRuleNode());
+    return;
+  }
+  const rule = $createHorizontalRuleNode();
+  top.insertAfter(rule);
+  // the place in the text after it, a new paragraph when there is none
+  // (text, not a table's first cell: audit 18/12)
+  const next = rule.getNextSibling();
+  if ($isParagraphNode(next) || $isHeadingNode(next) || $isQuoteNode(next))
+    next.selectStart();
+  else {
+    const p = $createParagraphNode();
+    rule.insertAfter(p);
+    p.select();
+  }
+}
+
+// $pageBlock is the page's own block n is in (a table's cell is a root of
+// its own to getTopLevelElement)
+function $pageBlock(n: LexicalNode): LexicalNode | null {
+  return $findMatchingParent(n, (x) => $isRootNode(x.getParent()));
+}
+
+// $keepSpace: a block made anew of another (a heading of a paragraph…)
+// keeps its alignment, indent and own spacing (audit 18/12: the spacing
+// was lost)
+function $keepSpace(from: ElementNode, to: ElementNode) {
+  $copyBlockFormatIndent(from, to);
+  $setSpace(to, $spaceOf(from));
 }
 
 // $setFormat sets or clears one mark of the text (bold, a strike…), as
