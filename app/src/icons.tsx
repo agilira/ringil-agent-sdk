@@ -1320,6 +1320,37 @@ export const LetterIcon = (p: P) => (
     <path d="M8 11h8" />
   </Svg>
 );
+// HighlightIcon: Lucide's highlighter; HighlighterIcon the same smaller
+// and raised, its line drawn under it in the highlight's colour, as
+// LetterIcon's (DocToolbar)
+export const HighlightIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m9 11-6 6v3h9l3-3" />
+    <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+  </Svg>
+);
+export const HighlighterIcon = (p: P) => (
+  <Svg {...p}>
+    <g transform="translate(1.2 -1.6) scale(0.9)" strokeWidth={1.667}>
+      <path d="m9 11-6 6v3h9l3-3" />
+      <path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4" />
+    </g>
+  </Svg>
+);
+export const SuperscriptIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m4 19 8-8" />
+    <path d="m12 19-8-8" />
+    <path d="M20 12h-4c0-1.5.442-2 1.5-2.5S20 8.334 20 7.002c0-.472-.17-.93-.484-1.29a2.105 2.105 0 0 0-2.617-.436c-.42.239-.738.614-.899 1.06" />
+  </Svg>
+);
+export const SubscriptIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="m4 5 8 8" />
+    <path d="m12 5-8 8" />
+    <path d="M20 19h-4c0-1.5.44-2 1.5-2.5S20 15.33 20 14c0-.47-.17-.93-.48-1.29a2.11 2.11 0 0 0-2.62-.44c-.42.24-.74.62-.9 1.07" />
+  </Svg>
+);
 export const AlignLeftIcon = (p: P) => (
   <Svg {...p}>
     <path d="M15 12H3" />

@@ -40,6 +40,8 @@ export type CardMenuItem = {
   // toggle: checked says it is on, not the one of a choice (a document's
   // Bold in its bar's ⋯): a checkbox's item
   toggle?: boolean;
+  // keys: its shortcut, said at its end, muted (a document's Strikethrough)
+  keys?: string;
   // heading: a group's name, said above its first item (a list's
   // order, then its type)
   heading?: string;
@@ -253,6 +255,7 @@ export function CardMenu({
                 >
                   {it.icon}
                   {it.label}
+                  {it.keys && <span className="menu-keys">{it.keys}</span>}
                   {it.checked && (
                     <span className="menu-check">
                       <CheckIcon size={16} />

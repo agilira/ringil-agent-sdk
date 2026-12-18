@@ -1739,10 +1739,11 @@ span.picker {
   white-space: nowrap;
 }
 /* the font's face: a fixed box, a long name cut with its dots, as Docs'
-   (17/12, Antonio) */
+   (17/12, Antonio); as far as "Google Sa…", the name whole in its menu
+   (18/12, Antonio) */
 .doc-face-font {
   display: block;
-  width: 92px;
+  width: 78px;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
@@ -1753,11 +1754,12 @@ span.picker {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: 1px; /* as Docs': a 1280 window keeps the four alignments */
 }
 /* a group that does not fit: out of the row and unseen, still laid out
    so that it is measured as it is now (DocToolbar.tsx) */
-.doc-group[data-off] {
+.doc-group[data-off],
+.doc-more[data-off] {
   position: absolute;
   top: 0;
   left: 0;
@@ -1775,7 +1777,7 @@ span.picker {
   flex: none;
   width: 1px;
   height: 20px;
-  margin: 0 4px;
+  margin: 0 3px;
   background: var(--line-strong);
 }
 .doc-more {
@@ -1788,12 +1790,23 @@ span.picker {
   display: inline-flex;
   align-items: center;
 }
+/* the underline and its menu, one tool and its narrow chevron (18/12,
+   Antonio: as Docs') */
+.doc-split {
+  display: inline-flex;
+  align-items: center;
+}
+.doc-split .doc-menu > summary {
+  min-width: 14px;
+  padding: 0 1px;
+}
 /* a tool lit: what it does is so where the person writes (the chosen
-   text bold, the place in a link), the app's chosen grey as the
-   sidebar's (--nav-selected) */
+   text bold, the place in a link), in the hover's light grey: the
+   sidebar's chosen grey weighs too much on a tool this small (18/12,
+   Antonio) */
 .doc-tool[data-on],
 .doc-tool[data-on]:hover {
-  background: var(--nav-selected);
+  background: var(--nav-hover);
 }
 /* a tool off where the Markdown would not keep what it does (a heading
    in a table's cell): seen, faint, not pressed */
@@ -1823,6 +1836,11 @@ span.picker {
   border-radius: 1px;
   background: currentColor;
 }
+/* the highlighter's line: none without a highlight (a dark one would say
+   a dark highlight) */
+.doc-highlight-line {
+  background: transparent;
+}
 /* a document's bar under its sheet (18/12, Antonio): the top bar's look,
    its line over it; what goes into the page, Ask Ringil, the words */
 .doc-footer {
@@ -1838,7 +1856,7 @@ span.picker {
   font-weight: 400; /* not bold, as Exit Canvas (17/12, Antonio) */
 }
 .doc-tool.doc-ask[aria-expanded="true"] {
-  background: var(--nav-selected);
+  background: var(--nav-hover); /* as a tool lit */
 }
 /* the words counted, after a thin line: said, not pressed */
 .doc-words {
@@ -1938,46 +1956,161 @@ span.picker {
 .doc-pop .menu-heading {
   margin: 2px 4px 4px;
 }
-/* the colours: None and the ten in a row, the text's over the
-   highlight's (the project's swatches, their ring for the one chosen) */
-.doc-swatches {
+/* a colour's box, the text's or its highlight's (18/12, Antonio: as his
+   color-picker.png): two tabs over the list of colours by name, or over
+   a colour of one's own */
+.doc-colours {
   display: grid;
-  grid-template-columns: repeat(11, 28px);
-  gap: 2px;
+  gap: 6px;
+  width: 232px;
 }
-.doc-swatches + .menu-heading,
-.doc-colours > div + div .menu-heading {
-  margin-top: 8px;
+.doc-colour-tabs {
+  display: flex;
+  gap: 4px;
 }
-.doc-pop .doc-swatch {
-  width: 28px;
+.doc-pop .doc-colour-tabs button {
   height: 28px;
   min-height: 28px;
-  padding: 0;
+  padding: 0 10px;
   justify-content: center;
-  border: 0;
+  justify-self: start;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.doc-pop .doc-colour-tabs button:hover {
+  background: transparent;
+  color: var(--text);
+}
+/* the open tab: the bar's light grey (18/12, Antonio: the heavy one is
+   too heavy at this size) */
+.doc-pop .doc-colour-tabs button[aria-selected="true"] {
+  background: var(--nav-hover);
+  color: var(--text);
+}
+.doc-colour-list {
+  display: grid;
+}
+.doc-pop .doc-colour-row {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  gap: 10px;
+  color: var(--text);
+  font-size: 14px;
+}
+/* a colour's swatch: a small rounded square, its edge seen on white */
+.doc-colour-dot {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px #0000001f;
+}
+/* the text's own colour: the page's ink */
+.doc-colours.color .doc-colour-dot.none {
+  background: #1f2937;
+}
+/* a highlight's none: white, struck through */
+.doc-colours.background-color .doc-colour-dot.none {
+  background: linear-gradient(
+    to top right,
+    #fff calc(50% - 0.75px),
+    var(--danger) calc(50% - 0.75px),
+    var(--danger) calc(50% + 0.75px),
+    #fff calc(50% + 0.75px)
+  );
+}
+/* a colour of one's own: the shade's square (white to the hue across,
+   to black down), the hue's bar, the code beside its swatch */
+.doc-custom {
+  display: grid;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+.doc-shade {
+  position: relative;
+  height: 148px;
+  border-radius: 8px;
+  background-image:
+    linear-gradient(to top, #000, #0000), linear-gradient(to right, #fff, #fff0);
+  cursor: crosshair;
+  touch-action: none;
+}
+.doc-shade-thumb,
+.doc-hue-thumb {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
   border-radius: 50%;
-  background: none;
+  box-shadow:
+    0 0 0 1px #00000033,
+    0 1px 3px #00000040;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
 }
-.doc-pop .doc-swatch:hover,
-:root[data-keys] .doc-pop .doc-swatch:focus-visible {
-  background: var(--quiet-bg);
+/* the hue's bar: thin, its hold taller than it */
+.doc-hue {
+  position: relative;
+  height: 20px;
+  margin: 0 7px;
+  cursor: pointer;
+  touch-action: none;
 }
-:root[data-keys] .doc-pop .doc-swatch:focus-visible {
+.doc-hue::before {
+  content: "";
+  position: absolute;
+  inset: 5px -7px;
+  border-radius: 5px;
+  background: linear-gradient(
+    to right,
+    #f00,
+    #ff0 16.67%,
+    #0f0 33.33%,
+    #0ff 50%,
+    #00f 66.67%,
+    #f0f 83.33%,
+    #f00
+  );
+}
+.doc-hue-thumb {
+  top: 50%;
+  width: 16px;
+  height: 16px;
+}
+.doc-shade:focus-visible,
+.doc-hue:focus-visible {
   outline: none;
 }
-/* a highlight's soft colour, its edge seen on the menu's white */
-.doc-swatch.background-color .swatch-dot {
-  box-shadow: inset 0 0 0 1px #0000001a;
+:root[data-keys] .doc-shade:focus-visible,
+:root[data-keys] .doc-hue:focus-visible::before {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
 }
-.doc-swatch.background-color[aria-checked="true"] .swatch-dot {
-  box-shadow:
-    inset 0 0 0 1px #0000001a,
-    0 0 0 2px var(--surface),
-    0 0 0 4px currentColor;
+.doc-custom-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
-.doc-swatch .swatch-dot.pc-default {
-  color: var(--nav-muted);
+.doc-custom-code .doc-colour-dot {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.doc-custom-faint {
+  margin: -2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.doc-custom-code input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.4rem 0.6rem;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  color: var(--text);
 }
 /* a link's box: its text and address, as Docs' */
 .doc-link-form {
@@ -1999,11 +2132,16 @@ span.picker {
 /* opened with the pointer, the box's fields show no blue edge nor halo
    (17/12, Antonio: the ring is for who needs it, the keyboard's): the
    caret says where one writes; Tab brings the ring back (keys.ts) */
-:root:not([data-keys]) .doc-link-form input:focus-visible {
+:root:not([data-keys]) .doc-link-form input:focus-visible,
+:root:not([data-keys]) .doc-custom-code input:focus-visible {
   outline: none;
   box-shadow: none;
   border-color: var(--field-line);
 }
+.doc-custom-code input[aria-invalid="true"],
+:root:not([data-keys])
+  .doc-custom-code
+  input[aria-invalid="true"]:focus-visible,
 .doc-link-form input[aria-invalid="true"],
 :root:not([data-keys]) .doc-link-form input[aria-invalid="true"]:focus-visible {
   border-color: var(--danger);
@@ -8102,6 +8240,18 @@ button.cap:disabled {
   display: flex;
   margin-left: auto;
   color: var(--text);
+}
+/* a menu's item's shortcut, at its end, muted (a document's
+   Strikethrough: Ctrl+Shift+X) */
+.menu .menu-keys {
+  margin-left: auto;
+  padding-left: 24px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.menu .menu-keys + .menu-check {
+  margin-left: 8px;
 }
 /* a menu's group's name (a list's order, its type), as the pickers' */
 .menu .menu-heading {

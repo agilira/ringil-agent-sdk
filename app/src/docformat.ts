@@ -74,6 +74,9 @@ export type DocAt = {
   italic: boolean;
   underline: boolean;
   strike: boolean;
+  // sup, sub: raised or lowered (x², H₂O)
+  sup: boolean;
+  sub: boolean;
   code: boolean;
   // color, highlight: the text's, "" when none, mixed when not one for
   // all of it
@@ -105,6 +108,8 @@ export const emptyAt: DocAt = {
   italic: false,
   underline: false,
   strike: false,
+  sup: false,
+  sub: false,
   code: false,
   color: "",
   highlight: "",
@@ -256,6 +261,8 @@ export function $readAt(): Omit<DocAt, "canUndo" | "canRedo"> {
     italic: $marked(sel, "italic"),
     underline: $marked(sel, "underline"),
     strike: $marked(sel, "strikethrough"),
+    sup: $marked(sel, "superscript"),
+    sub: $marked(sel, "subscript"),
     code: $marked(sel, "code"),
     color: $colourOf(sel, "color"),
     highlight: $colourOf(sel, "background-color"),

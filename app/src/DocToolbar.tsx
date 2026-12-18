@@ -6,6 +6,7 @@ import {
   useState,
   type CSSProperties,
   type KeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -18,6 +19,7 @@ import {
 import { INSERT_TABLE_COMMAND } from "@lexical/table";
 import { fitGroups } from "./docbar";
 import { DocBind, useDocAt } from "./docbind";
+import { readableInk } from "./docmd";
 import {
   $insertRule,
   $removeLink,
@@ -36,7 +38,7 @@ import {
   type DocList,
   type DocStyle,
 } from "./docformat";
-import { palette } from "./docpalette";
+import { hexIn, hexOf, hsvOf, palette, type Hsv } from "./docpalette";
 import { shortcutText } from "./AppMenu";
 import { useI18n, type Key } from "./i18n";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
@@ -50,12 +52,15 @@ import {
   AlignRightIcon,
   BoldIcon,
   CalendarIcon,
+  CheckIcon,
   ChevronDownIcon,
   CodeIcon,
   ContentsIcon,
   DropdownIcon,
   FootnoteIcon,
   HashIcon,
+  HighlighterIcon,
+  HighlightIcon,
   ImageIcon,
   ItalicIcon,
   LetterIcon,
@@ -80,6 +85,8 @@ import {
   RedoIcon,
   SpacingIcon,
   StrikeIcon,
+  SubscriptIcon,
+  SuperscriptIcon,
   TableIcon,
   TextColorIcon,
   UnderlineIcon,
@@ -233,17 +240,86 @@ export function DocToolbar() {
   ];
   const mark = (
     label: Key,
-    format: "bold" | "italic" | "underline" | "strikethrough" | "code",
+    format:
+      | "bold"
+      | "italic"
+      | "underline"
+      | "strikethrough"
+      | "superscript"
+      | "subscript"
+      | "code",
     on: boolean,
     icon: ReactNode,
+    keys?: string,
   ): CardMenuItem => ({
     ...item(label, icon),
+    keys,
     disabled: !ok.marks,
     onClick: () => act(() => $setFormat(format)),
     // lit as on the bar
     checked: on,
     toggle: true,
   });
+  // the underline's kin, in its menu (18/12, Antonio: as Docs'): the
+  // underline, the strike, raised, lowered, each its keys where it has
+  // them (Ctrl+, and Ctrl+. are the app's: Settings, the side panel)
+  const lineItems = [
+    mark(
+      "docUnderline",
+      "underline",
+      at.underline,
+      <UnderlineIcon size={16} />,
+      shortcutText("U", false),
+    ),
+    mark(
+      "docStrike",
+      "strikethrough",
+      at.strike,
+      <StrikeIcon size={16} />,
+      shortcutText("X", true),
+    ),
+    mark(
+      "docSuperscript",
+      "superscript",
+      at.sup,
+      <SuperscriptIcon size={16} />,
+    ),
+    mark("docSubscript", "subscript", at.sub, <SubscriptIcon size={16} />),
+  ];
+  // the face of the underline's tool: the one of them the text has (a
+  // strike seen as such), the underline when none; a click puts or takes
+  // it, as the menu's item
+  const line = [
+    {
+      on: at.underline,
+      format: "underline" as const,
+      label: "docUnderline" as const,
+      Icon: UnderlineIcon,
+      keys: shortcutText("U", false),
+    },
+    {
+      on: at.strike,
+      format: "strikethrough" as const,
+      label: "docStrike" as const,
+      Icon: StrikeIcon,
+      keys: shortcutText("X", true),
+    },
+    {
+      on: at.sup,
+      format: "superscript" as const,
+      label: "docSuperscript" as const,
+      Icon: SuperscriptIcon,
+      keys: undefined,
+    },
+    {
+      on: at.sub,
+      format: "subscript" as const,
+      label: "docSubscript" as const,
+      Icon: SubscriptIcon,
+      keys: undefined,
+    },
+  ];
+  const face = line.find((l) => l.on) ?? line[0];
   const fontItems = [
     item("docFontAll"),
     item("docFontHeadings"),
@@ -360,14 +436,31 @@ export function DocToolbar() {
           >
             <ItalicIcon size={18} />
           </Tool>
+          <span className="doc-split">
+            <Tool
+              label={t(face.label)}
+              keys={face.keys}
+              on={face.on}
+              disabled={!ok.marks}
+              onClick={() => act(() => $setFormat(face.format))}
+            >
+              <face.Icon size={18} />
+            </Tool>
+            <Menu
+              label={t("docUnderlineMore")}
+              bare
+              disabled={!ok.marks}
+              face={<ChevronDownIcon size={12} />}
+              items={lineItems}
+            />
+          </span>
           <Tool
-            label={t("docUnderline")}
-            keys={shortcutText("U", false)}
-            on={at.underline}
+            label={t("docInlineCode")}
+            on={at.code}
             disabled={!ok.marks}
-            onClick={() => act(() => $setFormat("underline"))}
+            onClick={() => act(() => $setFormat("code"))}
           >
-            <UnderlineIcon size={18} />
+            <CodeIcon size={18} />
           </Tool>
           <Tool
             label={t("docColor")}
@@ -388,24 +481,56 @@ export function DocToolbar() {
               />
             </span>
           </Tool>
+          <Tool
+            label={t("docHighlight")}
+            opens
+            open={pop?.kind === "highlight"}
+            disabled={!ok.marks}
+            onClick={(e) => open("highlight", e.currentTarget)}
+          >
+            <span className="doc-colour-face">
+              <HighlighterIcon size={18} />
+              <span
+                className="doc-colour-line doc-highlight-line"
+                style={
+                  at.highlight && at.highlight !== mixed
+                    ? { background: at.highlight }
+                    : undefined
+                }
+              />
+            </span>
+          </Tool>
         </>
       ),
       more: [
         {
           heading: t("docColorText"),
           items: [
-            mark("docBold", "bold", at.bold, <BoldIcon size={16} />),
-            mark("docItalic", "italic", at.italic, <ItalicIcon size={16} />),
             mark(
-              "docUnderline",
-              "underline",
-              at.underline,
-              <UnderlineIcon size={16} />,
+              "docBold",
+              "bold",
+              at.bold,
+              <BoldIcon size={16} />,
+              shortcutText("B", false),
             ),
+            mark(
+              "docItalic",
+              "italic",
+              at.italic,
+              <ItalicIcon size={16} />,
+              shortcutText("I", false),
+            ),
+            ...lineItems,
+            mark("docInlineCode", "code", at.code, <CodeIcon size={16} />),
             {
               ...item("docColor", <TextColorIcon size={16} />),
               disabled: !ok.marks,
               onClick: fromMore("colour"),
+            },
+            {
+              ...item("docHighlight", <HighlightIcon size={16} />),
+              disabled: !ok.marks,
+              onClick: fromMore("highlight"),
             },
           ],
         },
@@ -521,18 +646,23 @@ export function DocToolbar() {
         ...box.querySelectorAll(":scope > .doc-group:not(.doc-measure)"),
       ].map(width);
       const moreWidth = width(box.querySelector(".doc-more"));
-      const room = Math.floor(box.getBoundingClientRect().width) - moreWidth;
+      const whole = Math.floor(box.getBoundingClientRect().width);
+      const room = whole - moreWidth;
       // the tight group as it is in either form, measured apart
       const k = groups.findIndex((g) => g.tight);
       const form = (f: string) =>
         width(box.querySelector(`.doc-measure[data-form="${f}"]`));
       const wide = widths.map((w, i) => (i === k ? form("wide") : w));
+      // all of them in the bar's whole width: no ⋯ at all
+      if (fitGroups(wide, whole, 0, 1) === groups.length)
+        return setFit({ shown: groups.length, tight: false });
       // the steps always; the ⋯ always reached (audit 17/12: three kept
       // put it past the edge in a narrow panel)
-      const all = fitGroups(wide, room, 0, 1);
-      if (k < 0 || all === groups.length)
-        return setFit({ shown: all, tight: false });
+      if (k < 0)
+        return setFit({ shown: fitGroups(wide, room, 0, 1), tight: false });
       const less = widths.map((w, i) => (i === k ? form("tight") : w));
+      if (fitGroups(less, whole, 0, 1) === groups.length)
+        return setFit({ shown: groups.length, tight: true });
       setFit({ shown: fitGroups(less, room, 0, 1), tight: true });
     };
     fit();
@@ -545,23 +675,10 @@ export function DocToolbar() {
     // the groups: the same for the bar's life
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const moreItems = [
-    ...flat(groups.slice(shown).flatMap((g) => g.more)),
-    ...flat([
-      {
-        heading: shown < groups.length ? t("docMore") : undefined,
-        items: [
-          mark(
-            "docStrike",
-            "strikethrough",
-            at.strike,
-            <StrikeIcon size={16} />,
-          ),
-          mark("docInlineCode", "code", at.code, <CodeIcon size={16} />),
-        ],
-      },
-    ]),
-  ];
+  // the ⋯: only the groups that do not fit; none when all do (18/12,
+  // Antonio: a ⋯ for the inline code alone, the code its own tool)
+  const moreItems = flat(groups.slice(shown).flatMap((g) => g.more));
+  const moreOff = shown >= groups.length;
   const close = (back: boolean) => {
     const was = pop;
     setPop(null);
@@ -645,7 +762,13 @@ export function DocToolbar() {
               {g.tight}
             </span>,
           ])}
-        <span ref={more} className="doc-more">
+        <span
+          ref={more}
+          className="doc-more"
+          data-off={moreOff || undefined}
+          aria-hidden={moreOff || undefined}
+          inert={moreOff || undefined}
+        >
           <Menu
             label={t("docMore")}
             bare
@@ -654,14 +777,30 @@ export function DocToolbar() {
           />
         </span>
       </div>
-      {pop?.kind === "colour" && (
-        <Pop anchor={pop.anchor} label={t("docColor")} onClose={close}>
+      {(pop?.kind === "colour" || pop?.kind === "highlight") && (
+        <Pop
+          anchor={pop.anchor}
+          label={t(pop.kind === "colour" ? "docColor" : "docHighlight")}
+          onClose={close}
+        >
           <Colours
-            at={at}
+            key={pop.kind}
+            what={pop.kind === "colour" ? "color" : "background-color"}
+            now={pop.kind === "colour" ? at.color : at.highlight}
+            ground={
+              pop.kind === "colour" && at.highlight && at.highlight !== mixed
+                ? at.highlight
+                : undefined
+            }
             onPick={(what, colour) => {
               setPop(null);
               act(() => $setColour(what, colour));
             }}
+            // a colour of one's own as it is chosen: on the text at once,
+            // the box open and its focus kept
+            onTry={(what, colour) =>
+              bind?.editor()?.update(() => $setColour(what, colour))
+            }
           />
         </Pop>
       )}
@@ -775,14 +914,14 @@ function turnMode(e: KeyboardEvent<HTMLElement>, chat: ChatModeOf | null) {
   return true;
 }
 
-type Pop = "colour" | "link" | "table";
+type Pop = "colour" | "highlight" | "link" | "table";
 
 // reachable are the bar's tools the keys go to: the ones shown and on
 function reachable(bar: HTMLElement | null): HTMLElement[] {
   if (!bar) return [];
   return [
     ...bar.querySelectorAll<HTMLElement>(
-      ".doc-group:not([data-off]) :is(button.doc-tool, .doc-menu > summary, .picker > summary), .doc-more > .doc-menu > summary",
+      ".doc-group:not([data-off]) :is(button.doc-tool, .doc-menu > summary, .picker > summary), .doc-more:not([data-off]) > .doc-menu > summary",
     ),
   ].filter(
     (el) =>
@@ -937,7 +1076,14 @@ function Pop({
       e.target instanceof Node &&
       (box.current?.contains(e.target) || anchor.contains(e.target));
     const away = (e: Event) => {
-      if (!inside(e)) closeRef.current(false);
+      if (!inside(e)) {
+        if (
+          document.activeElement instanceof HTMLElement &&
+          box.current?.contains(document.activeElement)
+        )
+          document.activeElement.blur();
+        closeRef.current(false);
+      }
     };
     const moved = (e: Event) => {
       if (!(e.target instanceof Node && box.current?.contains(e.target)))
@@ -960,6 +1106,28 @@ function Pop({
       className="menu placed doc-pop"
       style={place}
       onKeyDown={(e) => {
+        // Tab goes round its own controls: out of it, Esc would close
+        // it no more (audit 18/12)
+        if (e.key === "Tab" || e.code === "Tab") {
+          const all = [
+            ...(box.current?.querySelectorAll<HTMLElement>(
+              "button:not(:disabled), input, [tabindex='0']",
+            ) ?? []),
+          ].filter((el) => el.tabIndex >= 0 && el.offsetParent !== null);
+          const i = all.indexOf(document.activeElement as HTMLElement);
+          const to = e.shiftKey
+            ? i <= 0
+              ? all.length - 1
+              : i - 1
+            : i === all.length - 1
+              ? 0
+              : i + 1;
+          if (all.length) {
+            e.preventDefault();
+            all[to]?.focus();
+          }
+          return;
+        }
         if (e.key !== "Escape") return;
         e.preventDefault();
         e.stopPropagation();
@@ -985,84 +1153,313 @@ function arrows(e: KeyboardEvent<HTMLElement>) {
   all[(i + step + all.length) % all.length]?.focus();
 }
 
-// Colours are the text's colours and its highlights (17/12, Antonio: a
-// palette, as Docs'): None first, then the ten (docpalette.ts); the
-// one the chosen text has, ringed.
+// Paint is what a colour's box colours: the text, or its highlight
+type Paint = "color" | "background-color";
+
+// Colours is a colour's box, the text's or its highlight's (18/12,
+// Antonio: as his color-picker.png): two tabs. Colours: the page's own
+// first (Default for the text, None for a highlight), then the ten
+// (docpalette.ts), each its swatch and its name, the chosen text's
+// checked. Custom: a shade's square, a hue's bar, its code.
 function Colours({
-  at,
+  what,
+  now,
+  ground,
   onPick,
+  onTry,
 }: {
-  at: DocAt;
-  onPick: (what: "color" | "background-color", colour: string) => void;
+  what: Paint;
+  now: string;
+  ground?: string;
+  onPick: (what: Paint, colour: string) => void;
+  onTry: (what: Paint, colour: string) => void;
 }) {
   const { t } = useI18n();
+  const of = (c: (typeof palette)[number]) =>
+    what === "color" ? c.text : c.highlight;
   const rows = [
     {
-      what: "color" as const,
-      heading: t("docColorText"),
-      now: at.color,
-      of: (i: number) => palette[i].text,
+      key: "none",
+      label: t(what === "color" ? "docDefault" : "docNoColour"),
+      colour: "",
     },
-    {
-      what: "background-color" as const,
-      heading: t("docHighlight"),
-      now: at.highlight,
-      of: (i: number) => palette[i].highlight,
-    },
+    ...palette.map((c) => ({ key: c.name, label: t(c.name), colour: of(c) })),
   ];
+  const hit = rows.some((r) => r.colour === now);
+  // a colour of its own (not the list's): its tab open
+  const [tab, setTab] = useState<"list" | "custom">(
+    hit || now === mixed ? "list" : "custom",
+  );
+  const tabs = useRef<HTMLDivElement>(null);
+  // a tab's keys: the arrows to the other, open as it gets the focus
+  const turn = (e: KeyboardEvent<HTMLElement>) => {
+    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+    e.preventDefault();
+    const to = tab === "list" ? "custom" : "list";
+    setTab(e.key === "Home" ? "list" : e.key === "End" ? "custom" : to);
+    requestAnimationFrame(() =>
+      tabs.current
+        ?.querySelector<HTMLElement>("[aria-selected='true']")
+        ?.focus(),
+    );
+  };
+  const start =
+    /^#[0-9a-f]{6}$/i.test(now) && now !== mixed ? now : of(palette[6]);
   return (
-    <div className="doc-colours">
-      {rows.map((r) => {
-        const hit = palette.some((_, i) => r.now === r.of(i));
-        return (
-          <div key={r.what}>
-            <p className="menu-heading" id={"doc-colours-" + r.what}>
-              {r.heading}
-            </p>
-            <div
-              className="doc-swatches"
-              role="radiogroup"
-              aria-labelledby={"doc-colours-" + r.what}
-              onKeyDown={arrows}
-            >
+    <div className={"doc-colours " + what}>
+      <div
+        ref={tabs}
+        className="doc-colour-tabs"
+        role="tablist"
+        aria-label={t(what === "color" ? "docColor" : "docHighlight")}
+        onKeyDown={turn}
+      >
+        {(["list", "custom"] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            role="tab"
+            aria-selected={tab === k}
+            tabIndex={tab === k ? 0 : -1}
+            onClick={() => setTab(k)}
+          >
+            {t(k === "list" ? "docColours" : "docCustom")}
+          </button>
+        ))}
+      </div>
+      {tab === "list" ? (
+        <div
+          className="doc-colour-list"
+          role="radiogroup"
+          aria-label={t(what === "color" ? "docColor" : "docHighlight")}
+          onKeyDown={arrows}
+        >
+          {rows.map((r, i) => {
+            const on = r.colour === now;
+            const first = on || (!hit && i === 0);
+            return (
               <button
                 type="button"
                 role="radio"
-                aria-checked={r.now === ""}
-                aria-label={t("docNoColour")}
-                tabIndex={!hit ? 0 : -1}
-                data-first={(r.what === "color" && !hit) || undefined}
-                className="project-swatch doc-swatch"
-                onClick={() => onPick(r.what, "")}
+                key={r.key}
+                aria-checked={on}
+                tabIndex={first ? 0 : -1}
+                data-first={first || undefined}
+                className="doc-colour-row"
+                onClick={() => onPick(what, r.colour)}
               >
-                <span className="swatch-dot pc-default" />
+                <span
+                  className={"doc-colour-dot" + (r.colour ? "" : " none")}
+                  style={r.colour ? { background: r.colour } : undefined}
+                />
+                {r.label}
+                {on && (
+                  <span className="menu-check">
+                    <CheckIcon size={16} />
+                  </span>
+                )}
               </button>
-              {palette.map((c, i) => (
-                <button
-                  type="button"
-                  role="radio"
-                  key={c.name}
-                  aria-checked={r.now === r.of(i)}
-                  aria-label={t(c.name)}
-                  tabIndex={r.now === r.of(i) ? 0 : -1}
-                  data-first={
-                    (r.what === "color" && r.now === r.of(i)) || undefined
-                  }
-                  className={"project-swatch doc-swatch " + r.what}
-                  // the ring in the deep shade, a highlight's too
-                  style={{ color: c.text }}
-                  onClick={() => onPick(r.what, r.of(i))}
-                >
-                  <span
-                    className="swatch-dot"
-                    style={{ background: r.of(i) }}
-                  />
-                </button>
-              ))}
-            </div>
-          </div>
+            );
+          })}
+        </div>
+      ) : (
+        <CustomColour
+          start={start}
+          now={now}
+          // a text's colour its sheet or highlight would not show: said,
+          // not put
+          readable={
+            what === "color"
+              ? (c) => readableInk(c, ground ?? "#ffffff")
+              : () => true
+          }
+          onTry={(c) => onTry(what, c)}
+          onPick={(c) => onPick(what, c)}
+        />
+      )}
+    </div>
+  );
+}
+
+const clamp = (x: number) => Math.min(1, Math.max(0, x));
+
+// CustomColour is a colour of one's own: the shade's square (saturation
+// across, brightness up), the hue's bar, the code. On the text as one
+// lets go (a drag, a key) or leaves the code; Enter in the code puts it
+// and closes the box.
+function CustomColour({
+  start,
+  now,
+  readable,
+  onTry,
+  onPick,
+}: {
+  start: string;
+  now: string;
+  readable: (hex: string) => boolean;
+  onTry: (hex: string) => void;
+  onPick: (hex: string) => void;
+}) {
+  const { t } = useI18n();
+  const [hsv, setHsvNow] = useState<Hsv>(() => hsvOf(start));
+  const cur = useRef(hsv);
+  const setHsv = (n: Hsv) => {
+    cur.current = n;
+    setHsvNow(n);
+  };
+  const hex = hexOf(hsv);
+  // the code as it is being written, else the colour's
+  const [field, setField] = useState<string | null>(null);
+  const [bad, setBad] = useState(false);
+  const tried = useRef(now.toLowerCase());
+  const put = () => {
+    const h = hexOf(cur.current);
+    if (h === tried.current || !readable(h)) return;
+    tried.current = h;
+    onTry(h);
+  };
+  const [h, s, v] = hsv;
+  // drag: a press on the square or the bar, followed to its release
+  const drag =
+    (at: (now: Hsv, x: number, y: number) => Hsv) =>
+    (e: ReactPointerEvent<HTMLDivElement>) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      const el = e.currentTarget;
+      el.focus();
+      el.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        const r = el.getBoundingClientRect();
+        setHsv(
+          at(
+            cur.current,
+            clamp((ev.clientX - r.left) / r.width),
+            clamp((ev.clientY - r.top) / r.height),
+          ),
         );
-      })}
+        setField(null);
+        setBad(false);
+      };
+      move(e.nativeEvent);
+      const up = () => {
+        el.removeEventListener("pointermove", move);
+        el.removeEventListener("pointerup", up);
+        el.removeEventListener("pointercancel", up);
+        put();
+      };
+      el.addEventListener("pointermove", move);
+      el.addEventListener("pointerup", up);
+      el.addEventListener("pointercancel", up);
+    };
+  // keys: the arrows a step (with Shift ten), the colour put as they let go
+  const keys =
+    (by: (now: Hsv, dx: number, dy: number) => Hsv) =>
+    (e: KeyboardEvent<HTMLDivElement>) => {
+      const d = e.shiftKey ? 10 : 1;
+      const step = {
+        ArrowLeft: [-d, 0],
+        ArrowRight: [d, 0],
+        ArrowUp: [0, d],
+        ArrowDown: [0, -d],
+      }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      setHsv(by(cur.current, step[0], step[1]));
+      setField(null);
+      setBad(false);
+    };
+  const done = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key.startsWith("Arrow")) put();
+  };
+  const pct = (x: number) => Math.round(x * 100) + "%";
+  return (
+    <div className="doc-custom">
+      <div
+        data-first
+        className="doc-shade"
+        role="slider"
+        tabIndex={0}
+        aria-label={t("docShade")}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(s * 100)}
+        aria-valuetext={pct(s) + ", " + pct(v)}
+        style={{ backgroundColor: `hsl(${h} 100% 50%)` }}
+        onPointerDown={drag(([hh], x, y) => [hh, x, 1 - y])}
+        onKeyDown={keys(([hh, ss, vv], dx, dy) => [
+          hh,
+          clamp(ss + dx / 100),
+          clamp(vv + dy / 100),
+        ])}
+        onKeyUp={done}
+      >
+        <span
+          className="doc-shade-thumb"
+          style={{ left: pct(s), top: pct(1 - v), background: hex }}
+        />
+      </div>
+      <div
+        className="doc-hue"
+        role="slider"
+        tabIndex={0}
+        aria-label={t("docHue")}
+        aria-valuemin={0}
+        aria-valuemax={360}
+        aria-valuenow={Math.round(h)}
+        onPointerDown={drag(([, ss, vv], x) => [x * 360, ss, vv])}
+        onKeyDown={keys(([hh, ss, vv], dx, dy) => [
+          Math.min(360, Math.max(0, hh + dx * 2 + dy * 2)),
+          ss,
+          vv,
+        ])}
+        onKeyUp={done}
+      >
+        <span
+          className="doc-hue-thumb"
+          style={{
+            left: (h / 360) * 100 + "%",
+            background: `hsl(${h} 100% 50%)`,
+          }}
+        />
+      </div>
+      <div className="doc-custom-code">
+        <span className="doc-colour-dot" style={{ background: hex }} />
+        <input
+          type="text"
+          aria-label={t("docColourCode")}
+          aria-invalid={bad || undefined}
+          spellCheck={false}
+          autoComplete="off"
+          value={field ?? hex.toUpperCase()}
+          onChange={(e) => {
+            const typed = e.target.value;
+            setField(typed);
+            setBad(false);
+            const c = hexIn(typed);
+            if (c) setHsv(hsvOf(c));
+          }}
+          onBlur={() => {
+            if (field === null) return;
+            if (hexIn(field)) {
+              setField(null);
+              put();
+            } else setBad(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            const c = field === null ? hex : hexIn(field);
+            if (!c) return setBad(true);
+            if (!readable(c)) return;
+            onPick(c);
+          }}
+        />
+      </div>
+      {!readable(hex) && (
+        <p className="doc-custom-faint" role="status">
+          {t("docColourFaint")}
+        </p>
+      )}
     </div>
   );
 }

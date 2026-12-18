@@ -13,8 +13,11 @@ import {
   CLEAR_HISTORY_COMMAND,
   COMMAND_PRIORITY_CRITICAL,
   COMMAND_PRIORITY_EDITOR,
+  COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   defineExtension,
+  FORMAT_TEXT_COMMAND,
+  KEY_DOWN_COMMAND,
   INDENT_CONTENT_COMMAND,
   INSERT_TAB_COMMAND,
   KEY_TAB_COMMAND,
@@ -111,6 +114,27 @@ const TabExtension = defineExtension({
         return true;
       },
       COMMAND_PRIORITY_EDITOR,
+    ),
+});
+
+// StrikeExtension: Ctrl+Shift+X strikes the text through (⇧⌘X on a Mac),
+// as Word's and the bar's menu says it (18/12, Antonio); by the key's code,
+// whatever the keyboard's letters; before the page's own key handlers
+// (one of them takes the key first, the strike never seen)
+const StrikeExtension = defineExtension({
+  name: "ringil/strike",
+  register: (editor) =>
+    editor.registerCommand(
+      KEY_DOWN_COMMAND,
+      (e) => {
+        const mod = navigator.platform.startsWith("Mac")
+          ? e.metaKey
+          : e.ctrlKey;
+        if (e.code !== "KeyX" || !mod || !e.shiftKey || e.altKey) return false;
+        e.preventDefault();
+        return editor.dispatchCommand(FORMAT_TEXT_COMMAND, "strikethrough");
+      },
+      COMMAND_PRIORITY_HIGH,
     ),
 });
 
@@ -211,7 +235,12 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
         namespace: "ringil-doc",
         theme,
         $initialEditorState: () => $readMarkdown(first.text),
-        dependencies: [...pageExtensions, TabExtension, RowTabExtension],
+        dependencies: [
+          ...pageExtensions,
+          TabExtension,
+          RowTabExtension,
+          StrikeExtension,
+        ],
       }),
     // made once: the file's later text comes in through Saved
     // eslint-disable-next-line react-hooks/exhaustive-deps

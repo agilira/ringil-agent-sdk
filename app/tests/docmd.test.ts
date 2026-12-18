@@ -17,6 +17,7 @@ import {
   docExtensions,
   normalized,
   textStyle,
+  readableInk,
 } from "../src/docmd";
 
 // The Markdown is the document (16/12): the editor reads it and writes
@@ -297,6 +298,32 @@ describe("docmd: colours and alignments", () => {
     );
     // the last said wins, as in CSS
     expect(textStyle("color: red; color: #00f")).toBe("color: #0000ff");
+  });
+
+  it("gives a dark highlight white ink, the page's would not read (audit 18/12)", () => {
+    expect(textStyle("background-color: #000000")).toBe(
+      "color: #ffffff; background-color: #000000",
+    );
+    expect(textStyle("background-color: #1e3a8a")).toBe(
+      "color: #ffffff; background-color: #1e3a8a",
+    );
+    // dark ink on a dark highlight would not read either: white ink instead
+    expect(textStyle("color: #1e3a8a; background-color: #000000")).toBe(
+      "color: #ffffff; background-color: #000000",
+    );
+    // a soft one keeps the page's ink; gone, white on the sheet goes too
+    expect(textStyle("background-color: #fef08a")).toBe(
+      "background-color: #fef08a",
+    );
+    expect(textStyle("color: #ffffff")).toBe("");
+  });
+
+  it("says which text colours read on the white sheet or a highlight", () => {
+    expect(readableInk("#b91c1c")).toBe(true);
+    expect(readableInk("#ffff99")).toBe(false);
+    expect(readableInk("#aaaaaa")).toBe(false);
+    expect(readableInk("#ffffff", "#000000")).toBe(true);
+    expect(readableInk("#1e3a8a", "#000000")).toBe(false);
   });
 });
 

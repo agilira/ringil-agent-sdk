@@ -597,12 +597,30 @@ export function textStyle(style: string): string {
     out.push(`${prop}: ${c}`);
   }
   // ink that would not read on its ground (a dark page's light text on
-  // the white sheet): the page's own ink instead (audit 17/12 night)
-  const ink = out.find((d) => d.startsWith("color: "))?.slice(7);
+  // the white sheet, or dark ink on a dark highlight): dropped, and the
+  // dark highlight gets white ink below (audit 17/12 night, 18/12)
+  let ink = out.find((d) => d.startsWith("color: "))?.slice(7);
   const ground = out.find((d) => d.startsWith("background-color: "))?.slice(18);
-  if (ink && contrast(ink, ground ?? "#ffffff") < 3)
-    return out.filter((d) => !d.startsWith("color: ")).join("; ");
-  return out.join("; ");
+  let kept = out;
+  if (ink && contrast(ink, ground ?? "#ffffff") < 3) {
+    kept = out.filter((d) => !d.startsWith("color: "));
+    ink = undefined;
+  }
+  // a dark highlight under the page's ink: white ink on it, as it reads
+  // (audit 18/12: black on a black highlight); gone with the highlight,
+  // white on the white sheet is dropped above
+  if (!ink && ground && contrast(pageInk, ground) < 3)
+    return [`color: #ffffff`, ...kept].join("; ");
+  return kept.join("; ");
+}
+
+// pageInk is the ink of highlighted text on the sheet (style.css)
+const pageInk = "#1a1a1a";
+
+// readableInk: a text's colour reads on its ground (the white sheet or
+// an active highlight), as textStyle keeps it
+export function readableInk(c: string, ground = "#ffffff"): boolean {
+  return contrast(c, ground) >= 3;
 }
 
 // inkLike: black or a grey near it, a web page's ink (#212529, #333):

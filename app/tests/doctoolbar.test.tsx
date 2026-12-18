@@ -28,7 +28,13 @@ describe("a document's bar", () => {
       "Bold",
       "Italic",
       "Underline",
+      // its kin in a menu beside it (18/12, Antonio: as Docs')
+      "More text formats",
+      // the inline code its own tool, no ⋯ for it alone (18/12, Antonio)
+      "Inline code",
       "Text colour",
+      // the highlight its own tool, beside the colour (18/12, Antonio)
+      "Highlight",
       "Insert link",
       // the four alignments at hand (18/12, Antonio)
       "Align left",
