@@ -169,6 +169,7 @@ import {
 import { thumb } from "./Gallery";
 import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
+import { saved as docsSaved, useUnsaved } from "./docsaved";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -455,6 +456,7 @@ export function Chat({
   // right opens it again on it: 13/12, Antonio).
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
   const [shown, setShown] = useState("");
+  const docsUnsaved = useUnsaved("chat");
   const stream = useRef<AbortController | null>(null);
   // work: what the message being written asks to make (the +'s Create),
   // for that message only: a chip in the field, kept with the message
@@ -1343,6 +1345,16 @@ export function Chat({
       }),
     );
   }
+  // openDoc: the Canvas's document shown (its tab), told to the agent at
+  // each turn (serve.DocumentOf); "" none, or one no longer there (the
+  // server would refuse the run)
+  const openDoc = () =>
+    arts.artifacts.some(
+      (a) => a.id === canvas && a.kind === "markdown" && a.state !== "missing",
+    )
+      ? canvas
+      : "";
+  const docOf = (id: string) => (id ? { document: id } : {});
   async function send(event?: FormEvent) {
     stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
@@ -1351,6 +1363,8 @@ export function Chat({
     setSending(true);
     setError("");
     try {
+      // the document's last words saved: the agent reads the file (F0)
+      await docsSaved();
       const compact = mentions.find(
         (m) => m.kind === "command" && m.name === "compact",
       );
@@ -1419,6 +1433,7 @@ export function Chat({
         ...(sent.files.length ? { files: sent.files } : {}),
         ...(sent.links.length ? { links: sent.links } : {}),
         ...(named.length ? { mentions: named } : {}),
+        ...docOf(openDoc()),
       });
       const userMessage: Message = {
         role: "user",
@@ -1528,11 +1543,13 @@ export function Chat({
     setSending(true);
     setError("");
     try {
+      await docsSaved();
       const r = await api<Run>("/v1/runs", "POST", {
         profile,
         conversation,
         // the message the page shows: one changed since is not sent
         again: user.index,
+        ...docOf(openDoc()),
         ...(answering ? { model: answering } : {}),
         ...(thinkingNow ? { thinking: thinkingNow } : {}),
         ...(Object.keys(media).length ? { media } : {}),
@@ -2145,6 +2162,13 @@ export function Chat({
           )}
         </div>
         <div className="composer-wrap">
+          {/* a document's writing not saved, its page not shown (the
+              Canvas closed): said here, as on the page (audit 18/12) */}
+          {docsUnsaved && (
+            <p className="doc-unsaved" role="status">
+              {t("docUnsaved")}
+            </p>
+          )}
           {/* Over the box, one line: where the chat works (on the home a
               choice, then still: it stays there), and beside it how, Auto
               or Plan, changed at any time (14/12, Antonio). */}

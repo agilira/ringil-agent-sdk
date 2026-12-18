@@ -79,7 +79,8 @@ import {
 import { DocBind } from "./docbind";
 import { find, stack, useFontList, useLoadedFonts } from "./docfonts";
 import { DocStyle, sizesOf, useDocStyle, spaceOf } from "./docstylestore";
-import { sync, type Read, type Remote } from "./docsync";
+import { adopt, leftOf, opened, said, useUnsaved } from "./docsaved";
+import { Gone, sync, type Read, type Remote } from "./docsync";
 import { useI18n } from "./i18n";
 import type { Artifact } from "./types";
 import { ErrorBox } from "./ui";
@@ -244,8 +245,14 @@ function fileOf(id: string): Remote {
   const path = artifactContent(id);
   return {
     async load() {
-      const r = await response(path, { cache: "no-store" });
-      return { text: await r.text(), version: r.headers.get("ETag") ?? "" };
+      try {
+        const r = await response(path, { cache: "no-store" });
+        return { text: await r.text(), version: r.headers.get("ETag") ?? "" };
+      } catch (e) {
+        if (e instanceof ApiError && e.status === 404)
+          throw new Gone(e.message);
+        throw e;
+      }
     },
     async save(text, over) {
       try {
@@ -257,6 +264,8 @@ function fileOf(id: string): Remote {
         return ((await r.json()) as { version: string }).version;
       } catch (e) {
         if (e instanceof ApiError && e.status === 409) return null;
+        if (e instanceof ApiError && e.status === 404)
+          throw new Gone(e.message);
         throw e;
       }
     },
@@ -538,7 +547,7 @@ function Saved({
 }) {
   const { t } = useI18n();
   const [editor] = useLexicalComposerContext();
-  const [failed, setFailed] = useState(false);
+  const failed = useUnsaved("page");
   const history = () =>
     getExtensionDependencyFromEditor(
       editor,
@@ -554,7 +563,7 @@ function Saved({
       first,
       normal: normalized,
       delay,
-      failed: (e) => setFailed(e !== null),
+      failed: (e) => said(id, e),
       page: {
         text: () => editor.read($writeMarkdown),
         show: (text) => {
@@ -743,9 +752,20 @@ function Saved({
       window.removeEventListener("blur", leave);
       window.removeEventListener("pagehide", leave);
       document.removeEventListener("visibilitychange", hidden);
-      void s.close();
     };
   }, [s, styles]);
+  // the chat saves it before it sends; closed, what it could not save
+  // is tried again by itself, and taken back when it opens again
+  useEffect(() => {
+    // one saved meanwhile: the file read again, this page maybe opened
+    // on it as it was before (audit 18/12)
+    const was = leftOf(id);
+    const adopting = adopt(id).then((l) => {
+      if (l) return s.take(l);
+      if (was) return s.changed();
+    });
+    return opened(id, s, adopting);
+  }, [id, s]);
   return failed ? (
     <p className="doc-unsaved" role="status">
       {t("docUnsaved")}
