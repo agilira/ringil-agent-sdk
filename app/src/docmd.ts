@@ -39,8 +39,7 @@ import {
 import { LinkExtension, LinkNode } from "@lexical/link";
 import { RichTextExtension } from "@lexical/rich-text";
 import { HistoryExtension } from "@lexical/history";
-import { TableExtension, TableNode } from "@lexical/table";
-import { CodeNode } from "@lexical/code-core";
+import { TableExtension } from "@lexical/table";
 import { mergeRegister } from "@lexical/utils";
 import { HeadingNode, QuoteNode } from "@lexical/rich-text";
 import {
@@ -63,7 +62,6 @@ import {
   $hasUpdateTag,
   $isRangeSelection,
   $isElementNode,
-  $isRootNode,
   configExtension,
   DecoratorNode,
   defineExtension,
@@ -81,12 +79,15 @@ import {
 import type { ReactNode } from "react";
 import { matches } from "./docmerge";
 import { barTag } from "./docformat";
+import { $holdsBlocks, CollapsibleExtension } from "./doccollapse";
 import {
   $spaceOf,
   cssOfSpace,
   drawSpace,
+  isSpacedBlock,
   spaceOfCss,
   spaceState,
+  spacedBlocks,
 } from "./docspace";
 
 type SerializedRaw = Spread<
@@ -522,7 +523,9 @@ function readAligns(tree: Phrasing) {
     readAligns(node);
     kids.splice(i, end - i + 1, node);
   }
-  for (const k of kids) if (k.type !== "ringilAlign") unaligned(k);
+  for (const k of kids)
+    if (k.type === "ringilDetails") readAligns(k);
+    else if (k.type !== "ringilAlign") unaligned(k);
 }
 
 // unaligned: a <div align> inside a list or a quote, where Markdown has
@@ -579,12 +582,9 @@ function closing(
   return -1;
 }
 
-// aligned: the blocks an alignment is kept on; spaced: a spacing, a
-// list, a table, a block of code whole too (audit 18/12)
+// aligned: the blocks an alignment is kept on; spacedBlocks (docspace.ts)
+// adds lists, tables, and code blocks for block spacing (audit 18/12)
 const aligned = [ParagraphNode, HeadingNode, QuoteNode];
-const spaced = [...aligned, ListNode, TableNode, CodeNode];
-const isSpaced = (n: unknown): n is ElementNode =>
-  spaced.some((type) => n instanceof type);
 
 // $exportAligned writes an aligned or spaced block inside its <div>:
 // one <div> round blocks aligned and spaced the same one after another
@@ -593,10 +593,11 @@ function $exportAligned(
   ctx: MdastExportContext,
 ): MdastNode[] {
   const out = ctx.next();
-  if (!$isRootNode(node.getParent())) return out;
+  // on the page, or in a collapsible section (audit 18/12: lost there)
+  if (!$holdsBlocks(node.getParent())) return out;
   const open = divOf(node);
   if (!open) return out;
-  const same = (n: LexicalNode | null) => isSpaced(n) && divOf(n) === open;
+  const same = (n: LexicalNode | null) => isSpacedBlock(n) && divOf(n) === open;
   return [
     ...(same(node.getPreviousSibling()) ? [] : [{ type: "html", value: open }]),
     ...out,
@@ -623,7 +624,7 @@ const AlignExtension = defineExtension({
   // and after it as the sheet's own variables (style.css)
   register: (editor) =>
     mergeRegister(
-      ...spaced.map((type) =>
+      ...spacedBlocks.map((type) =>
         editor.registerMutationListener(type, (all) =>
           editor.getEditorState().read(() => {
             for (const [key, m] of all) {
@@ -651,7 +652,7 @@ const AlignExtension = defineExtension({
               node as Parameters<MdastImportContext["importChildren"]>[0],
             );
             for (const n of nodes) {
-              if (!isSpaced(n)) continue;
+              if (!isSpacedBlock(n)) continue;
               const alignable = aligned.some((type) => n instanceof type);
               if (alignable && aligns.has(align) && n.getFormatType() === "")
                 n.setFormat(align as "center" | "right" | "justify");
@@ -663,7 +664,7 @@ const AlignExtension = defineExtension({
         },
       ],
       exportRules: [
-        ...spaced.map((type) => ({
+        ...spacedBlocks.map((type) => ({
           type,
           $export: $exportAligned,
         })),
@@ -924,9 +925,10 @@ function $plainText(node: TextNode) {
 // of its own (Markdown has none)
 function $plainBlock(node: ElementNode) {
   const f = node.getFormatType();
-  // only the page's own blocks: in a table's cell or a quote Markdown
-  // has no room for it (audit 17/12 night: the tag showed in the cell)
-  const top = $isRootNode(node.getParent());
+  // only the page's own blocks, a collapsible section's too: in a
+  // table's cell or a quote Markdown has no room for it (audit 17/12
+  // night: the tag showed in the cell)
+  const top = $holdsBlocks(node.getParent());
   const to = !top ? "" : f === "end" ? "right" : aligns.has(f) ? f : "";
   if (f !== to) node.setFormat(to as "" | "center" | "right" | "justify");
   if (node.getIndent() !== 0) node.setIndent(0);
@@ -957,6 +959,7 @@ export const docExtensions = [
   MdastExtension,
   RawExtension,
   TagExtension,
+  CollapsibleExtension,
   AlignExtension,
   TaskExtension,
   PlainExtension,

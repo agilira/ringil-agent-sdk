@@ -5,7 +5,6 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
-  type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
 import {
@@ -16,7 +15,9 @@ import {
 } from "lexical";
 import { INSERT_TABLE_COMMAND } from "@lexical/table";
 import { fitGroups } from "./docbar";
-import { Pop, arrows } from "./DocPop";
+import { Pop } from "./DocPop";
+import { Colours } from "./DocColours";
+import { LinkForm, TableGrid } from "./DocInsertPop";
 import { FontBox, StyleList, targetOf } from "./DocTextStyle";
 import {
   DocStyle as DocStyleStore,
@@ -26,8 +27,8 @@ import {
   useDocStyle,
 } from "./docstylestore";
 import { DocBind, useDocAt } from "./docbind";
-import { readableInk } from "./docmd";
 import type { BlockSpace } from "./docspace";
+import { $insertCollapsible } from "./doccollapse";
 import {
   $insertRule,
   $isolateLines,
@@ -41,18 +42,13 @@ import {
   $setQuote,
   $setStyle,
   can,
-  addressOf,
-  decodeAnchor,
   $headings,
   $placeRect,
-  type Heading,
   mixed,
   type DocAlign,
-  type DocAt,
   type DocList,
   type DocStyle,
 } from "./docformat";
-import { hexIn, hexOf, hsvOf, palette, type Hsv } from "./docpalette";
 import { defaultStyle } from "./docstyle.gen";
 import { setZoom, useZoom, zooms } from "./doczoom";
 import { shortcutText } from "./AppMenu";
@@ -68,7 +64,6 @@ import {
   AlignRightIcon,
   BoldIcon,
   CalendarIcon,
-  CheckIcon,
   ChevronDownIcon,
   CodeIcon,
   ContentsIcon,
@@ -107,8 +102,6 @@ import {
   TextColorIcon,
   UnderlineIcon,
   UndoIcon,
-  UnlinkIcon,
-  LinkIcon,
 } from "./icons";
 
 // lineHeights are the bar's line spacings, as Docs' (docstyle:
@@ -336,7 +329,11 @@ export function DocToolbar() {
       disabled: !ok.list,
       onClick: () => act(() => $setList(l.list, at.list)),
     })),
-    item("docToggle", <ListCollapseIcon size={16} />),
+    {
+      ...item("docToggle", <ListCollapseIcon size={16} />),
+      disabled: !at.there,
+      onClick: () => act(() => $insertCollapsible(t("docToggle"))),
+    },
   ];
   const mark = (
     label: Key,
@@ -1132,532 +1129,6 @@ function Menu({
       }
       items={items}
     />
-  );
-}
-
-// Paint is what a colour's box colours: the text, or its highlight
-type Paint = "color" | "background-color";
-
-// Colours is a colour's box, the text's or its highlight's (18/12,
-// Antonio: as his color-picker.png): two tabs. Colours: the page's own
-// first (Default for the text, None for a highlight), then the ten
-// (docpalette.ts), each its swatch and its name, the chosen text's
-// checked. Custom: a shade's square, a hue's bar, its code.
-function Colours({
-  what,
-  now,
-  ground,
-  onPick,
-  onTry,
-}: {
-  what: Paint;
-  now: string;
-  ground?: string;
-  onPick: (what: Paint, colour: string) => void;
-  onTry: (what: Paint, colour: string) => void;
-}) {
-  const { t } = useI18n();
-  const of = (c: (typeof palette)[number]) =>
-    what === "color" ? c.text : c.highlight;
-  const rows = [
-    {
-      key: "none",
-      label: t(what === "color" ? "docDefault" : "docNoColour"),
-      colour: "",
-    },
-    ...palette.map((c) => ({ key: c.name, label: t(c.name), colour: of(c) })),
-  ];
-  const hit = rows.some((r) => r.colour === now);
-  // a colour of its own (not the list's): its tab open
-  const [tab, setTab] = useState<"list" | "custom">(
-    hit || now === mixed ? "list" : "custom",
-  );
-  const tabs = useRef<HTMLDivElement>(null);
-  // a tab's keys: the arrows to the other, open as it gets the focus
-  const turn = (e: KeyboardEvent<HTMLElement>) => {
-    if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
-    e.preventDefault();
-    const to = tab === "list" ? "custom" : "list";
-    setTab(e.key === "Home" ? "list" : e.key === "End" ? "custom" : to);
-    requestAnimationFrame(() =>
-      tabs.current
-        ?.querySelector<HTMLElement>("[aria-selected='true']")
-        ?.focus(),
-    );
-  };
-  const start =
-    /^#[0-9a-f]{6}$/i.test(now) && now !== mixed ? now : of(palette[6]);
-  return (
-    <div className={"doc-colours " + what}>
-      <div
-        ref={tabs}
-        className="doc-tabs"
-        role="tablist"
-        aria-label={t(what === "color" ? "docColor" : "docHighlight")}
-        onKeyDown={turn}
-      >
-        {(["list", "custom"] as const).map((k) => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            tabIndex={tab === k ? 0 : -1}
-            onClick={() => setTab(k)}
-          >
-            {t(k === "list" ? "docColours" : "docCustom")}
-          </button>
-        ))}
-      </div>
-      {tab === "list" ? (
-        <div
-          className="doc-colour-list"
-          role="radiogroup"
-          aria-label={t(what === "color" ? "docColor" : "docHighlight")}
-          onKeyDown={arrows}
-        >
-          {rows.map((r, i) => {
-            const on = r.colour === now;
-            const first = on || (!hit && i === 0);
-            return (
-              <button
-                type="button"
-                role="radio"
-                key={r.key}
-                aria-checked={on}
-                tabIndex={first ? 0 : -1}
-                data-first={first || undefined}
-                className="doc-colour-row"
-                onClick={() => onPick(what, r.colour)}
-              >
-                <span
-                  className={"doc-colour-dot" + (r.colour ? "" : " none")}
-                  style={r.colour ? { background: r.colour } : undefined}
-                />
-                {r.label}
-                {on && (
-                  <span className="menu-check">
-                    <CheckIcon size={16} />
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      ) : (
-        <CustomColour
-          start={start}
-          now={now}
-          // a text's colour its sheet or highlight would not show: said,
-          // not put
-          readable={
-            what === "color"
-              ? (c) => readableInk(c, ground ?? "#ffffff")
-              : () => true
-          }
-          onTry={(c) => onTry(what, c)}
-          onPick={(c) => onPick(what, c)}
-        />
-      )}
-    </div>
-  );
-}
-
-const clamp = (x: number) => Math.min(1, Math.max(0, x));
-
-// CustomColour is a colour of one's own: the shade's square (saturation
-// across, brightness up), the hue's bar, the code. On the text as one
-// lets go (a drag, a key) or leaves the code; Enter in the code puts it
-// and closes the box.
-function CustomColour({
-  start,
-  now,
-  readable,
-  onTry,
-  onPick,
-}: {
-  start: string;
-  now: string;
-  readable: (hex: string) => boolean;
-  onTry: (hex: string) => void;
-  onPick: (hex: string) => void;
-}) {
-  const { t } = useI18n();
-  const [hsv, setHsvNow] = useState<Hsv>(() => hsvOf(start));
-  const cur = useRef(hsv);
-  const setHsv = (n: Hsv) => {
-    cur.current = n;
-    setHsvNow(n);
-  };
-  const hex = hexOf(hsv);
-  // the code as it is being written, else the colour's
-  const [field, setField] = useState<string | null>(null);
-  const [bad, setBad] = useState(false);
-  const tried = useRef(now.toLowerCase());
-  const put = () => {
-    const h = hexOf(cur.current);
-    if (h === tried.current || !readable(h)) return;
-    tried.current = h;
-    onTry(h);
-  };
-  const [h, s, v] = hsv;
-  // drag: a press on the square or the bar, followed to its release
-  const drag =
-    (at: (now: Hsv, x: number, y: number) => Hsv) =>
-    (e: ReactPointerEvent<HTMLDivElement>) => {
-      if (e.button !== 0) return;
-      e.preventDefault();
-      const el = e.currentTarget;
-      el.focus();
-      el.setPointerCapture(e.pointerId);
-      const move = (ev: PointerEvent) => {
-        const r = el.getBoundingClientRect();
-        setHsv(
-          at(
-            cur.current,
-            clamp((ev.clientX - r.left) / r.width),
-            clamp((ev.clientY - r.top) / r.height),
-          ),
-        );
-        setField(null);
-        setBad(false);
-      };
-      move(e.nativeEvent);
-      const up = () => {
-        el.removeEventListener("pointermove", move);
-        el.removeEventListener("pointerup", up);
-        el.removeEventListener("pointercancel", up);
-        put();
-      };
-      el.addEventListener("pointermove", move);
-      el.addEventListener("pointerup", up);
-      el.addEventListener("pointercancel", up);
-    };
-  // keys: the arrows a step (with Shift ten), the colour put as they let go
-  const keys =
-    (by: (now: Hsv, dx: number, dy: number) => Hsv) =>
-    (e: KeyboardEvent<HTMLDivElement>) => {
-      const d = e.shiftKey ? 10 : 1;
-      const step = {
-        ArrowLeft: [-d, 0],
-        ArrowRight: [d, 0],
-        ArrowUp: [0, d],
-        ArrowDown: [0, -d],
-      }[e.key];
-      if (!step) return;
-      e.preventDefault();
-      setHsv(by(cur.current, step[0], step[1]));
-      setField(null);
-      setBad(false);
-    };
-  const done = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key.startsWith("Arrow")) put();
-  };
-  const pct = (x: number) => Math.round(x * 100) + "%";
-  return (
-    <div className="doc-custom">
-      <div
-        data-first
-        className="doc-shade"
-        role="slider"
-        tabIndex={0}
-        aria-label={t("docShade")}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={Math.round(s * 100)}
-        aria-valuetext={pct(s) + ", " + pct(v)}
-        style={{ backgroundColor: `hsl(${h} 100% 50%)` }}
-        onPointerDown={drag(([hh], x, y) => [hh, x, 1 - y])}
-        onKeyDown={keys(([hh, ss, vv], dx, dy) => [
-          hh,
-          clamp(ss + dx / 100),
-          clamp(vv + dy / 100),
-        ])}
-        onKeyUp={done}
-      >
-        <span
-          className="doc-shade-thumb"
-          style={{ left: pct(s), top: pct(1 - v), background: hex }}
-        />
-      </div>
-      <div
-        className="doc-hue"
-        role="slider"
-        tabIndex={0}
-        aria-label={t("docHue")}
-        aria-valuemin={0}
-        aria-valuemax={360}
-        aria-valuenow={Math.round(h)}
-        onPointerDown={drag(([, ss, vv], x) => [x * 360, ss, vv])}
-        onKeyDown={keys(([hh, ss, vv], dx, dy) => [
-          Math.min(360, Math.max(0, hh + dx * 2 + dy * 2)),
-          ss,
-          vv,
-        ])}
-        onKeyUp={done}
-      >
-        <span
-          className="doc-hue-thumb"
-          style={{
-            left: (h / 360) * 100 + "%",
-            background: `hsl(${h} 100% 50%)`,
-          }}
-        />
-      </div>
-      <div className="doc-custom-code">
-        <span className="doc-colour-dot" style={{ background: hex }} />
-        <input
-          type="text"
-          aria-label={t("docColourCode")}
-          aria-invalid={bad || undefined}
-          spellCheck={false}
-          autoComplete="off"
-          value={field ?? hex.toUpperCase()}
-          onChange={(e) => {
-            const typed = e.target.value;
-            setField(typed);
-            setBad(false);
-            const c = hexIn(typed);
-            if (c) setHsv(hsvOf(c));
-          }}
-          onBlur={() => {
-            if (field === null) return;
-            if (hexIn(field)) {
-              setField(null);
-              put();
-            } else setBad(true);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            e.preventDefault();
-            const c = field === null ? hex : hexIn(field);
-            if (!c) return setBad(true);
-            if (!readable(c)) return;
-            onPick(c);
-          }}
-        />
-      </div>
-      {!readable(hex) && (
-        <p className="doc-custom-faint" role="status">
-          {t("docColourFaint")}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// LinkForm is a link's box (18/12, Antonio: his link.png, one line):
-// a link pasted or a heading of the document looked for, in one field;
-// the ✓ lit only for an address that opens or a heading found. A link
-// written where nothing is chosen takes the words as written (the
-// heading's, the address's); in a link, its address shown and the
-// unlink beside the ✓.
-function LinkForm({
-  at,
-  headings,
-  onApply,
-  onRemove,
-}: {
-  at: DocAt;
-  headings: Heading[];
-  onApply: (href: string, text: string) => void;
-  onRemove: () => void;
-}) {
-  const { t } = useI18n();
-  const linked = at.link.startsWith("#")
-    ? headings.find((h) => h.slug === decodeAnchor(at.link))
-    : undefined;
-  const [query, setQuery] = useState(linked?.text ?? at.link);
-  // the heading linked to the one lit, among those of the same words
-  // (audit 18/12: the first of two «Prezzi» took the link)
-  const [active, setActive] = useState(() =>
-    linked
-      ? Math.max(
-          0,
-          headings
-            .filter((h) =>
-              h.text
-                .toLocaleLowerCase()
-                .includes(linked.text.toLocaleLowerCase()),
-            )
-            .indexOf(linked),
-        )
-      : -1,
-  );
-  const address = addressOf(query);
-  const q = query.trim().toLocaleLowerCase();
-  // the headings with the words written; none before a word (18/12,
-  // Antonio: a link is mostly pasted, the list only when one looks) and
-  // none for an address
-  const found =
-    address || !q
-      ? []
-      : headings.filter((h) => h.text.toLocaleLowerCase().includes(q));
-  // none lit till a word is written (audit 18/12: an empty field linked
-  // the first heading, the ✓ lit)
-  const pick =
-    active < 0 ? undefined : found[Math.min(active, found.length - 1)];
-  const ready = !!address || !!pick;
-  const apply = (h = pick) => {
-    // the words the person sees when nothing is chosen: the heading's,
-    // the address as written
-    if (address) return onApply(address, at.text ? "" : query.trim());
-    if (h) onApply("#" + h.slug, at.text ? "" : h.text);
-  };
-  const list = "doc-link-headings";
-  return (
-    <form
-      className="doc-link-bar"
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (ready) apply();
-      }}
-    >
-      <div className="doc-link-field">
-        <LinkIcon size={16} />
-        <input
-          data-first
-          value={query}
-          placeholder={t("docLinkHint")}
-          aria-label={t("docLinkHint")}
-          role="combobox"
-          aria-expanded={found.length > 0}
-          aria-controls={list}
-          aria-activedescendant={pick ? `${list}-${pick.slug}` : undefined}
-          aria-autocomplete="list"
-          spellCheck={false}
-          autoCapitalize="off"
-          autoCorrect="off"
-          onChange={(e) => {
-            setQuery(e.target.value);
-            setActive(e.target.value.trim() ? 0 : -1);
-          }}
-          onKeyDown={(e) => {
-            const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
-            if (!step || !found.length) return;
-            e.preventDefault();
-            setActive((i) =>
-              Math.max(0, Math.min(found.length - 1, i < 0 ? 0 : i + step)),
-            );
-          }}
-        />
-        {at.link && (
-          <button
-            type="button"
-            className="doc-link-icon"
-            aria-label={t("docLinkRemove")}
-            onClick={onRemove}
-          >
-            <UnlinkIcon size={16} />
-          </button>
-        )}
-        <button
-          className="doc-link-icon doc-link-ok"
-          aria-label={t("docLinkApply")}
-          disabled={!ready}
-        >
-          <CheckIcon size={16} />
-        </button>
-      </div>
-      {found.length > 0 && (
-        <div className="doc-link-found">
-          <div className="menu-heading" aria-hidden>
-            {t("docLinkHeadings")}
-          </div>
-          <ul id={list} role="listbox" aria-label={t("docLinkHeadings")}>
-            {found.map((h, i) => (
-              <li
-                key={h.slug}
-                id={`${list}-${h.slug}`}
-                role="option"
-                aria-selected={h === pick}
-                className="doc-link-heading"
-                data-level={h.level}
-                onPointerDown={(e) => e.preventDefault()}
-                onPointerMove={() => setActive(i)}
-                onClick={() => apply(h)}
-              >
-                {h.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {!address && q && !found.length && (
-        <p className="doc-link-none" role="status">
-          {t("docLinkNone")}
-        </p>
-      )}
-    </form>
-  );
-}
-
-// tableMost is the largest table the grid offers (columns, rows): a
-// document's, not a spreadsheet's
-const tableMost = { columns: 8, rows: 8 };
-
-// TableGrid is a table's size, chosen on a grid as Docs': under the
-// pointer or with the arrows, then a click or Enter; its first row the
-// heads (GitHub's table).
-function TableGrid({
-  onPick,
-}: {
-  onPick: (columns: number, rows: number) => void;
-}) {
-  const { t } = useI18n();
-  const [size, setSize] = useState({ columns: 3, rows: 3 });
-  const said = t("docTableSize")
-    .replace("{columns}", String(size.columns))
-    .replace("{rows}", String(size.rows));
-  const cells = [];
-  for (let r = 1; r <= tableMost.rows; r++)
-    for (let c = 1; c <= tableMost.columns; c++)
-      cells.push(
-        <span
-          key={r + "-" + c}
-          className="doc-table-cell"
-          data-on={(c <= size.columns && r <= size.rows) || undefined}
-          onPointerEnter={() => setSize({ columns: c, rows: r })}
-          onClick={() => onPick(c, r)}
-        />,
-      );
-  return (
-    <div className="doc-table-pick">
-      <div
-        data-first
-        className="doc-table-grid"
-        role="slider"
-        tabIndex={0}
-        aria-label={t("docTable")}
-        aria-valuetext={said}
-        aria-valuenow={size.columns * 100 + size.rows}
-        onKeyDown={(e) => {
-          const d: Record<string, [number, number]> = {
-            ArrowRight: [1, 0],
-            ArrowLeft: [-1, 0],
-            ArrowDown: [0, 1],
-            ArrowUp: [0, -1],
-          };
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            onPick(size.columns, size.rows);
-            return;
-          }
-          const m = d[e.key];
-          if (!m) return;
-          e.preventDefault();
-          setSize((s) => ({
-            columns: Math.min(tableMost.columns, Math.max(1, s.columns + m[0])),
-            rows: Math.min(tableMost.rows, Math.max(1, s.rows + m[1])),
-          }));
-        }}
-      >
-        {cells}
-      </div>
-      <p className="doc-table-size" aria-hidden="true">
-        {said}
-      </p>
-    </div>
   );
 }
 

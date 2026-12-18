@@ -5,7 +5,19 @@
 // does there, each only where the Markdown keeps it (F3, 17/12): no
 // heading in a table's cell, no alignment in a list, no bold in code.
 
-import { $setSpace, $spaceOf, spaceState, type BlockSpace } from "./docspace";
+import {
+  $holdsBlocks,
+  $isCollapsibleContentNode,
+  $isCollapsibleNode,
+  $isCollapsibleTitleNode,
+} from "./doccollapse";
+import {
+  $setSpace,
+  $spaceOf,
+  isSpacedBlock,
+  spaceState,
+  type BlockSpace,
+} from "./docspace";
 import {
   $createParagraphNode,
   $createTextNode,
@@ -26,7 +38,6 @@ import {
   type TextNode,
   type TextFormatType,
   type LexicalEditor,
-  $isRootNode,
   $getState,
   type ElementNode,
 } from "lexical";
@@ -57,11 +68,7 @@ import {
   $toggleLink,
   type LinkNode,
 } from "@lexical/link";
-import {
-  $isTableCellNode,
-  $isTableNode,
-  $isTableSelection,
-} from "@lexical/table";
+import { $isTableCellNode, $isTableSelection } from "@lexical/table";
 import { $createHorizontalRuleNode } from "@lexical/extension";
 import { $insertNodeToNearestRoot } from "@lexical/utils";
 import {
@@ -110,6 +117,9 @@ export type DocAt = {
   quote: boolean;
   codeBlock: boolean;
   inTable: boolean;
+  // inTitle: in a collapsible section's title (doccollapse.ts): a line
+  // of text, no heading, list or block made of it
+  inTitle: boolean;
   // canUndo, canRedo: the person's writing to undo or redo, or a step of
   // the document's (the agent's turn) to go to (DocEditor.tsx)
   canUndo: boolean;
@@ -141,6 +151,7 @@ export const emptyAt: DocAt = {
   quote: false,
   codeBlock: false,
   inTable: false,
+  inTitle: false,
   canUndo: false,
   canRedo: false,
   words: 0,
@@ -170,13 +181,13 @@ export function can(at: DocAt): Can {
   const prose = there && !at.codeBlock;
   return {
     // a cell holds a line of text, no heading, list or block
-    style: there && !at.inTable,
+    style: there && !at.inTable && !at.inTitle,
     marks: prose,
-    link: prose,
+    link: prose && !at.inTitle,
     // alignment is the page's own paragraphs', headings', quotes'
-    align: prose && !at.inTable && at.list === "",
-    list: there && !at.inTable,
-    block: there && !at.inTable,
+    align: prose && !at.inTable && !at.inTitle && at.list === "",
+    list: there && !at.inTable && !at.inTitle,
+    block: there && !at.inTable && !at.inTitle,
   };
 }
 
@@ -299,6 +310,9 @@ export function $readAt(): Omit<DocAt, "canUndo" | "canRedo"> {
     list: list ? (list.getListType() as DocList) : "",
     quote: $isQuoteNode(block),
     codeBlock: $isCodeNode(block),
+    inTitle:
+      !!$findMatchingParent(anchor, $isCollapsibleTitleNode) ||
+      !!$findMatchingParent(sel.focus.getNode(), $isCollapsibleTitleNode),
     inTable:
       !!$findMatchingParent(anchor, $isTableCellNode) ||
       !!$findMatchingParent(sel.focus.getNode(), $isTableCellNode),
@@ -489,15 +503,15 @@ function atLineStart(point: RangeSelection["anchor"]): boolean {
 
 type Lined = ParagraphNode | HeadingNode | QuoteNode;
 
-// lined is the root-level paragraph, heading or quote n is in, when it
-// has lines (table cells or list items are never split into blocks)
+// lined is the block-holder's paragraph, heading or quote n is in, when
+// it has lines (table cells or list items are never split into blocks)
 function lined(n: LexicalNode): Lined | null {
   const b = $findMatchingParent(
     n,
     (x) => $isParagraphNode(x) || $isHeadingNode(x) || $isQuoteNode(x),
   ) as Lined | null;
   return b &&
-    $isRootNode(b.getParent()) &&
+    $holdsBlocks(b.getParent()) &&
     b.getChildren().some($isLineBreakNode)
     ? b
     : null;
@@ -590,15 +604,7 @@ export function $setChosenSpace(change: BlockSpace, doc: BlockSpace) {
     // the page's own block (a table's cell is a root of its own to
     // getTopLevelElement)
     const top = $pageBlock(n);
-    if (
-      $isParagraphNode(top) ||
-      $isHeadingNode(top) ||
-      $isQuoteNode(top) ||
-      $isListNode(top) ||
-      $isTableNode(top) ||
-      $isCodeNode(top)
-    )
-      blocks.set(top.getKey(), top);
+    if (isSpacedBlock(top)) blocks.set(top.getKey(), top);
   }
   for (const b of blocks.values()) {
     const next: BlockSpace = { ...$spaceOf(b), ...change };
@@ -616,7 +622,7 @@ export function $insertRule() {
   // the middle, a bare break left at the next line's start)
   const at = $range()?.focus;
   const block = at && lined(at.getNode());
-  if (at && block && $isRootNode(block.getParent()))
+  if (at && block && $holdsBlocks(block.getParent()))
     $splitLines(block, 0, lineOf(block, at), false);
   // in a list or a table, after the whole of it (audit 18/12: in a cell
   // a bare break was left behind)
@@ -643,7 +649,7 @@ export function $insertRule() {
 // $pageBlock is the page's own block n is in (a table's cell is a root of
 // its own to getTopLevelElement)
 function $pageBlock(n: LexicalNode): LexicalNode | null {
-  return $findMatchingParent(n, (x) => $isRootNode(x.getParent()));
+  return $findMatchingParent(n, (x) => $holdsBlocks(x.getParent()));
 }
 
 // $keepSpace: a block made anew of another (a heading of a paragraph…)
@@ -781,12 +787,27 @@ export function headingsOf(titles: { text: string; level: number }[]) {
   });
 }
 
+// $headingNodes are the page's headings in document order, including
+// those inside collapsible sections.
+export function $headingNodes(): HeadingNode[] {
+  const out: HeadingNode[] = [];
+  const walk = (nodes: LexicalNode[]) => {
+    for (const n of nodes) {
+      if ($isHeadingNode(n)) out.push(n);
+      else if ($isCollapsibleNode(n)) {
+        const body = n.getChildren().find($isCollapsibleContentNode);
+        if (body) walk(body.getChildren());
+      }
+    }
+  };
+  walk($getRoot().getChildren());
+  return out;
+}
+
 // $headings are the page's titles with words, in their order.
 export function $headings(): Heading[] {
   return headingsOf(
-    $getRoot()
-      .getChildren()
-      .filter($isHeadingNode)
+    $headingNodes()
       .map((h) => ({
         text: h.getTextContent(),
         level: Number(h.getTag().slice(1)),

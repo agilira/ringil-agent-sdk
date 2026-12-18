@@ -715,6 +715,7 @@
   "docNumbered": "Numbered list",
   "docChecklist": "Checklist",
   "docToggle": "Collapsible list",
+  "docToggleEmpty": "Empty collapsible section. Select to add something.",
   "docInsert": "Insert",
   "docQuote": "Quote",
   "docCodeBlock": "Code block",

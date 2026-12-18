@@ -1,4 +1,29 @@
-import { $getState, $setState, createState, type LexicalNode } from "lexical";
+import {
+  $getState,
+  $setState,
+  createState,
+  ParagraphNode,
+  type ElementNode,
+  type LexicalNode,
+} from "lexical";
+import { HeadingNode, QuoteNode } from "@lexical/rich-text";
+import { ListNode } from "@lexical/list";
+import { TableNode } from "@lexical/table";
+import { CodeNode } from "@lexical/code-core";
+
+// spacedBlocks are the root-level document blocks that carry their own
+// spacing (docmd.ts alignment/style serialization and docformat.ts's
+// $setChosenSpace share this list so neither drifts).
+export const spacedBlocks = [
+  ParagraphNode,
+  HeadingNode,
+  QuoteNode,
+  ListNode,
+  TableNode,
+  CodeNode,
+];
+export const isSpacedBlock = (n: unknown): n is ElementNode =>
+  spacedBlocks.some((type) => n instanceof type);
 
 // A block's own spacing (18/12, Antonio: with text chosen, the lines
 // and the space before and after are the chosen paragraphs' own; with

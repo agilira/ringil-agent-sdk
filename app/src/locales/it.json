@@ -715,6 +715,7 @@
   "docNumbered": "Elenco numerato",
   "docChecklist": "Elenco di controllo",
   "docToggle": "Elenco comprimibile",
+  "docToggleEmpty": "Sezione comprimibile vuota. Seleziona per aggiungere qualcosa.",
   "docInsert": "Inserisci",
   "docQuote": "Citazione",
   "docCodeBlock": "Blocco di codice",

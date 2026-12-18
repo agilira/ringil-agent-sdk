@@ -14,6 +14,9 @@
   -webkit-font-smoothing: antialiased;
   /* Neutral greys, and one accent for the primary buttons only: the
      colour is in the content, not in the chrome. */
+  /* the selection, the same on every system (18/12, Antonio:
+     select.png, Docs' light blue under the text's own ink) */
+  --selection: #b5d1f4;
   --bg: #ffffff;
   --sidebar: #fafafa;
   --panel: #f4f4f4;
@@ -118,6 +121,9 @@
 }
 :root[data-theme="dark"] {
   --tab-shadow: rgba(0, 0, 0, 0.55);
+  /* GNOME's purple, #9141ac (18/12, Antonio: the blue looked like
+     Windows 98); a touch see-through, as WebKit darkens an opaque one */
+  --selection: rgba(145, 65, 172, 0.99);
   --ok: #3fb950;
   --ok-soft: #12351f;
   --bg: #191919;
@@ -1734,8 +1740,11 @@ span.picker {
 }
 /* the typeface's name: a fixed box, a long one cut with its dots, as
    Docs' (17/12, Antonio: the bar never moves with the name) */
+/* the size a fixed box too, «10.5» as wide as «9» (18/12, Antonio: in a
+   block of code its size changed and the bar moved) */
 .doc-face-size {
-  min-width: 18px;
+  flex: none;
+  width: 4ch;
   font-variant-numeric: tabular-nums;
   text-align: right;
 }
@@ -9538,6 +9547,7 @@ button.cap:disabled {
   background: var(--panel);
 }
 :root[data-theme="dark"] .doc-page {
+  --selection: #b5d1f4;
   --ok: #1a7f37;
   --ok-soft: #dcf5e3;
   --bg: #ffffff;
@@ -9933,6 +9943,69 @@ button.cap:disabled {
   white-space: pre-wrap;
 }
 
+/* A collapsible section (doccollapse.ts, 18/12, Antonio: collapse.png,
+   as Docs'): a grey chevron before its title, down when open, to the
+   right when closed; the section under the title's words; an empty one
+   says so in grey (the words the sheet's --doc-collapse-empty). */
+.doc-page.markdown .doc-collapse {
+  margin: 0 0 var(--doc-after, 0.75em);
+}
+.doc-collapse-title {
+  position: relative;
+  padding-left: 1.75em;
+}
+.doc-collapse-toggle {
+  position: absolute;
+  left: 0;
+  top: calc((1lh - 1.5em) / 2);
+  width: 1.5em;
+  height: 1.5em;
+  border-radius: 4px;
+  color: var(--doc-grey);
+  cursor: pointer;
+}
+.doc-collapse-toggle::before {
+  content: "";
+  position: absolute;
+  inset: 0.25em;
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='m6 9 6 6 6-6'/></svg>")
+    center / contain no-repeat;
+  transition: transform 0.15s ease;
+}
+.doc-collapse[data-open="false"]
+  > .doc-collapse-title
+  .doc-collapse-toggle::before {
+  transform: rotate(-90deg);
+}
+.doc-collapse-toggle:hover {
+  background: var(--doc-tint);
+  color: var(--doc-ink);
+}
+.doc-collapse-body {
+  padding-left: 1.75em;
+}
+.doc-collapse[data-open="false"] > .doc-collapse-body {
+  display: none;
+}
+.doc-collapse-body > :last-child {
+  margin-bottom: 0;
+}
+.doc-collapse-body > p:only-child:has(> br:only-child) {
+  position: relative;
+}
+.doc-collapse-body > p:only-child:has(> br:only-child)::before {
+  content: var(--doc-collapse-empty, "");
+  position: absolute;
+  inset: 0 auto auto 0;
+  color: var(--doc-grey);
+  opacity: 0.8;
+  pointer-events: none;
+  user-select: none;
+}
+
 /* A Canvas printed (18/12, Antonio: the system's own dialog): its copy
    alone (docprint.ts), as it goes out: an A4 with its own 20 mm
    margins, at its size whatever the zoom, no shadow nor the app round
@@ -9958,6 +10031,16 @@ button.cap:disabled {
     display: block;
     padding: 0;
   }
+  /* a collapsible section always open on paper, no empty one's words */
+  #print-sheet .doc-collapse-body {
+    display: block !important;
+  }
+  #print-sheet .doc-collapse-toggle::before {
+    transform: none !important;
+  }
+  #print-sheet .doc-collapse-body > p:only-child::before {
+    content: none;
+  }
   #print-sheet .doc-page {
     width: auto;
     max-width: none;
@@ -9968,4 +10051,11 @@ button.cap:disabled {
     border-radius: 0;
     box-shadow: none;
   }
+}
+
+/* the selection, not the system's accent: the theme's (--selection),
+   the page's light blue on a document's sheet in either theme */
+::selection {
+  background: var(--selection);
+  color: inherit;
 }

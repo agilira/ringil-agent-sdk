@@ -24,6 +24,7 @@ import {
 } from "./doczoom";
 import {
   $findMatchingParent,
+  $getNearestNodeFromDOMNode,
   $getRoot,
   $getSelection,
   $isRangeSelection,
@@ -47,7 +48,6 @@ import { LexicalExtensionComposer } from "@lexical/react/LexicalExtensionCompose
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryExtension } from "@lexical/history";
-import { $isHeadingNode } from "@lexical/rich-text";
 import { getExtensionDependencyFromEditor } from "@lexical/extension";
 import { $isListItemNode } from "@lexical/list";
 import { $isCodeNode } from "@lexical/code-core";
@@ -65,7 +65,9 @@ import {
   normalized,
   pageExtensions,
 } from "./docmd";
+import { $isCollapsibleNode } from "./doccollapse";
 import {
+  $headingNodes,
   $readAt,
   $setStyle,
   can,
@@ -341,6 +343,7 @@ function useSheetZoom(sheet: RefObject<HTMLDivElement | null>) {
 }
 
 function Sheet({ a, first }: { a: Artifact; first: Read }) {
+  const { t } = useI18n();
   const extension = useMemo(
     () =>
       defineExtension({
@@ -420,6 +423,8 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
     "--doc-code-ratio": `${size.code / size.body}`,
     "--doc-line": `${fonts.line_height ?? 1.5}`,
     "--doc-zoom": `${zoom}`,
+    // an empty collapsible section's words (style.css)
+    "--doc-collapse-empty": JSON.stringify(t("docToggleEmpty")),
     "--doc-before": space.before ? "0.75em" : "0",
     "--doc-after": space.after ? "0.75em" : "0",
   } as CSSProperties;
@@ -445,7 +450,7 @@ function Anchors() {
   useEffect(() => {
     const mark = () =>
       editor.getEditorState().read(() => {
-        const all = $getRoot().getChildren().filter($isHeadingNode);
+        const all = $headingNodes();
         const named = all.filter((h) => slugOf(h.getTextContent()));
         const titles = headingsOf(
           named.map((h) => ({
@@ -478,6 +483,18 @@ function Anchors() {
       ].find((el) => el.dataset.anchor === slug);
       if (!to) return;
       e.preventDefault();
+      if (to.closest(".doc-collapse[data-open='false']")) {
+        editor.update(
+          () => {
+            let n = $getNearestNodeFromDOMNode(to);
+            while (n) {
+              if ($isCollapsibleNode(n) && !n.isOpen()) n.setOpen(true);
+              n = n.getParent();
+            }
+          },
+          { discrete: true },
+        );
+      }
       to.scrollIntoView({ block: "start", behavior: "smooth" });
     };
     mark();
@@ -522,6 +539,15 @@ function Saved({
   const { t } = useI18n();
   const [editor] = useLexicalComposerContext();
   const [failed, setFailed] = useState(false);
+  const history = () =>
+    getExtensionDependencyFromEditor(
+      editor,
+      HistoryExtension,
+    ).output.historyState.peek();
+  const resetHistory = () => {
+    editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+    history().current = { editor, editorState: editor.getEditorState() };
+  };
   const [s] = useState(() =>
     sync({
       remote: fileOf(id),
@@ -540,12 +566,7 @@ function Saved({
           // Back does, a turn at a time. The page as it is now is where
           // undo starts (else the next key typed could not be undone:
           // audit 17/12)
-          editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
-          const history = getExtensionDependencyFromEditor(
-            editor,
-            HistoryExtension,
-          ).output.historyState.peek();
-          history.current = { editor, editorState: editor.getEditorState() };
+          resetHistory();
         },
       },
     }),
@@ -567,11 +588,6 @@ function Saved({
   const bind = useContext(DocBind);
   const steps = useRef({ back: false, forward: false });
   const gone = useRef(false);
-  const history = () =>
-    getExtensionDependencyFromEditor(
-      editor,
-      HistoryExtension,
-    ).output.historyState.peek();
   // tell: the bar told what is at the person's place, and what Undo and
   // Redo would do
   const tell = useRef(() => {});
@@ -627,8 +643,7 @@ function Saved({
       before: () => s.flush(),
       after: () => {
         if (gone.current) return;
-        editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
-        history().current = { editor, editorState: editor.getEditorState() };
+        resetHistory();
         steps.current.forward = false;
         void readSteps.current();
       },
