@@ -9602,16 +9602,27 @@ button.cap:disabled {
      size; the headings' and code's sizes follow in proportion */
   font-family: var(--doc-body-font, "Google Sans", sans-serif);
   font-size: var(--doc-size, 12pt);
-  line-height: 1.5;
+  line-height: var(--doc-line, 1.5);
   letter-spacing: 0.01em;
   font-kerning: normal;
   font-variant-ligatures: common-ligatures;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
 }
+/* a block's space after it, the document's (fonts.paragraphs: after by
+   default, three quarters of a line); a paragraph's space before it
+   added to the one above it as in Docs, not merged with it: so padding,
+   on the page's own paragraphs only (audit 18/12: a table's cells grew
+   with it); the page's first, at its top, none */
 .doc-page.markdown
   :where(p, ul, ol, blockquote, table, .doc-code, .doc-raw-block) {
-  margin: 0 0 0.75em;
+  margin: 0 0 var(--doc-after, 0.75em);
+}
+.doc-page.markdown > p {
+  padding-top: var(--doc-before, 0);
+}
+.doc-page.markdown > p:first-child {
+  padding-top: 0;
 }
 .doc-page.markdown :is(h1, h2, h3, h4, h5, h6) {
   font-family: var(--doc-head-font, "Google Sans", sans-serif);

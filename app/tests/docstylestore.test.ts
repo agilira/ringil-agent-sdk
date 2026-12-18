@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { docStyleStore, merged, sizesOf } from "../src/docstylestore";
+import {
+  docStyleStore,
+  merged,
+  paragraphsOf,
+  sizesOf,
+  spaceOf,
+} from "../src/docstylestore";
 import { defaultStyle } from "../src/docstyle.gen";
 
 // a style on the server, as serve/docstyle.go: a version per file, a
@@ -175,5 +181,16 @@ describe("a main title", () => {
       h2: 24,
       h3: 24,
     });
+  });
+});
+
+// A paragraph's space, as the bar's two ticks: after it when unsaid,
+// and back to the same word (the default unsaid).
+describe("spaceOf", () => {
+  it("reads and writes each of the four", () => {
+    expect(spaceOf(undefined)).toEqual({ before: false, after: true });
+    for (const p of ["before", "both", "none"] as const)
+      expect(paragraphsOf(spaceOf(p))).toBe(p);
+    expect(paragraphsOf(spaceOf("after"))).toBeNull();
   });
 });

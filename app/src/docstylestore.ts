@@ -164,3 +164,23 @@ export function sizesOf(fonts: Fonts | undefined): TypeSizes {
     code: round(fonts?.code_size || body * 0.875),
   };
 }
+
+export type Space = { before: boolean; after: boolean };
+
+// spaceOf is where a paragraph has its space (docstyle: fonts.paragraphs,
+// after it when unsaid).
+export function spaceOf(p: string | undefined): Space {
+  const at = p || "after";
+  return {
+    before: at === "before" || at === "both",
+    after: at === "after" || at === "both",
+  };
+}
+
+// paragraphsOf is spaceOf's way back; the default, after, unsaid (null).
+export function paragraphsOf({ before, after }: Space) {
+  if (before && after) return "both";
+  if (before) return "before";
+  if (after) return null;
+  return "none";
+}

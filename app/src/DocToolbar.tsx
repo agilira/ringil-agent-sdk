@@ -18,7 +18,13 @@ import { INSERT_TABLE_COMMAND } from "@lexical/table";
 import { fitGroups } from "./docbar";
 import { Pop, arrows } from "./DocPop";
 import { FontBox, StyleList, targetOf } from "./DocTextStyle";
-import { sizesOf, useDocStyle } from "./docstylestore";
+import {
+  DocStyle as DocStyleStore,
+  paragraphsOf,
+  sizesOf,
+  spaceOf,
+  useDocStyle,
+} from "./docstylestore";
 import { DocBind, useDocAt } from "./docbind";
 import { readableInk } from "./docmd";
 import {
@@ -40,6 +46,7 @@ import {
   type DocStyle,
 } from "./docformat";
 import { hexIn, hexOf, hsvOf, palette, type Hsv } from "./docpalette";
+import { defaultStyle } from "./docstyle.gen";
 import { shortcutText } from "./AppMenu";
 import { useI18n, type Key } from "./i18n";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
@@ -94,6 +101,15 @@ import {
   UndoIcon,
   UnlinkIcon,
 } from "./icons";
+
+// lineHeights are the bar's line spacings, as Docs' (docstyle:
+// fonts.line_height, 1 to 2).
+const lineHeights: { label: Key; value: number }[] = [
+  { label: "docSpacingSingle", value: 1 },
+  { label: "docSpacing115", value: 1.15 },
+  { label: "docSpacing15", value: 1.5 },
+  { label: "docSpacingDouble", value: 2 },
+];
 
 // DocToolbar is a document's bar in its Canvas (F3, 16/12, Antonio): at
 // the top as Google Docs', in our look; the person makes the skeleton,
@@ -213,27 +229,39 @@ export function DocToolbar() {
     disabled: !ok.align,
     onClick: () => align(a.align),
   }));
-  // the default style's: lines at 1.5, a paragraph's room after it
+  // the lines' and paragraphs' room: the whole document's style (F6),
+  // as Docs' menu; each a step Ctrl+Z takes back
+  const styleStore = useContext(DocStyleStore);
+  const lineHeight = fonts.line_height ?? 1.5;
+  const paras = spaceOf(fonts.paragraphs);
   const spacingItems: CardMenuItem[] = [
-    ...(
-      [
-        "docSpacingSingle",
-        "docSpacing115",
-        "docSpacing15",
-        "docSpacingDouble",
-      ] as const
-    ).map((k, i): CardMenuItem => ({
-      ...item(k),
+    ...lineHeights.map(({ label, value }, i): CardMenuItem => ({
+      ...item(label),
       heading: i === 0 ? t("docLineSpacing") : undefined,
-      checked: k === "docSpacing15",
+      checked: lineHeight === value,
+      // the default's unsaid, as the paragraphs' (audit 18/12)
+      onClick: () => {
+        if (value === lineHeight) return;
+        void styleStore?.set({
+          fonts: {
+            line_height:
+              value === defaultStyle.fonts?.line_height ? null : value,
+          },
+        });
+      },
     })),
-    {
-      ...item("docSpaceBefore"),
-      heading: t("docParagraphSpacing"),
-      checked: false,
+    ...(["before", "after"] as const).map((side, i): CardMenuItem => ({
+      ...item(side === "before" ? "docSpaceBefore" : "docSpaceAfter"),
+      heading: i === 0 ? t("docParagraphSpacing") : undefined,
+      checked: paras[side],
       toggle: true,
-    },
-    { ...item("docSpaceAfter"), checked: true, toggle: true },
+      onClick: () =>
+        void styleStore?.set({
+          fonts: {
+            paragraphs: paragraphsOf({ ...paras, [side]: !paras[side] }),
+          },
+        }),
+    })),
   ];
   const AlignFace =
     aligns.find((a) => a.align === at.align)?.Icon ?? AlignLeftIcon;
@@ -607,7 +635,7 @@ export function DocToolbar() {
     },
     {
       // the lines' and paragraphs' room, the whole document's as Docs'
-      // menu (18/12, Antonio): its style (F6), not wired yet
+      // menu (18/12, Antonio): its style (F6)
       joined: true,
       tools: (
         <Menu

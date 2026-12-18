@@ -50,6 +50,17 @@ func TestAStyleChangesOnlyWhatItSays(t *testing.T) {
 	}
 }
 
+// The bar's spacing is the document's: single lines (1) and a
+// paragraph's space before, after, both or none are kept.
+func TestTheSpacingIsTheDocuments(t *testing.T) {
+	for _, p := range []string{"after", "before", "both", "none"} {
+		s, ps := Parse([]byte(`{"fonts":{"line_height":1,"paragraphs":"` + p + `"}}`))
+		if len(ps) > 0 || s.Fonts.LineHeight != 1 || s.Fonts.Paragraphs != p {
+			t.Fatal(p, ps, s.Fonts)
+		}
+	}
+}
+
 // Each wrong value is named by its place, with what it may be.
 func TestAWrongValueIsNamed(t *testing.T) {
 	cases := map[string]string{
@@ -61,6 +72,8 @@ func TestAWrongValueIsNamed(t *testing.T) {
 		`{"fonts":{"heading_size":60}}`:                "fonts.heading_size",
 		`{"fonts":{"code_size":7}}`:                    "fonts.code_size",
 		`{"fonts":{"line_height":4}}`:                  "fonts.line_height",
+		`{"fonts":{"line_height":0.9}}`:                "fonts.line_height",
+		`{"fonts":{"paragraphs":"middle"}}`:            "fonts.paragraphs",
 		`{"colors":{"accent":"red"}}`:                  "colors.accent",
 		`{"watermark":{"text":"BOZZA","opacity":0.9}}`: "watermark.opacity",
 		`{"header":{"logo":"../../etc/passwd"}}`:       "header.logo",

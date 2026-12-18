@@ -33,8 +33,10 @@ export interface Fonts {
   heading_size?: number;
   /** Code's size in points. Without it, 7/8 of the body's. From 8 to 18. */
   code_size?: number;
-  /** The space between lines, as a multiple of the size. From 1.15 to 2. */
+  /** The space between lines, as a multiple of the size: 1 single, 1.15, 1.5, 2 double. From 1 to 2. */
   line_height?: number;
+  /** Where a paragraph has its space, three quarters of a line: after it by default, before it, both or none. */
+  paragraphs?: "after" | "before" | "both" | "none";
 }
 
 export interface Colors {

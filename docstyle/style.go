@@ -70,7 +70,8 @@ type Fonts struct {
 	Size        float64 `json:"size,omitzero" min:"8" max:"24" desc:"The body text's size in points."`
 	HeadingSize float64 `json:"heading_size,omitzero" min:"12" max:"48" desc:"The main title's size in points; the other titles follow in proportion (80%, 70%), never under the body's. Without it, 5/3 of the body's."`
 	CodeSize    float64 `json:"code_size,omitzero" min:"8" max:"18" desc:"Code's size in points. Without it, 7/8 of the body's."`
-	LineHeight  float64 `json:"line_height,omitzero" min:"1.15" max:"2" desc:"The space between lines, as a multiple of the size."`
+	LineHeight  float64 `json:"line_height,omitzero" min:"1" max:"2" desc:"The space between lines, as a multiple of the size: 1 single, 1.15, 1.5, 2 double."`
+	Paragraphs  string  `json:"paragraphs,omitzero" enum:"after,before,both,none" desc:"Where a paragraph has its space, three quarters of a line: after it by default, before it, both or none."`
 }
 
 // Colors are #rrggbb.

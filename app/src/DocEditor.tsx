@@ -62,7 +62,7 @@ import {
 } from "./docformat";
 import { DocBind } from "./docbind";
 import { find, stack, useFontList, useLoadedFonts } from "./docfonts";
-import { DocStyle, sizesOf, useDocStyle } from "./docstylestore";
+import { DocStyle, sizesOf, useDocStyle, spaceOf } from "./docstylestore";
 import { sync, type Read, type Remote } from "./docsync";
 import { useI18n } from "./i18n";
 import type { Artifact } from "./types";
@@ -344,6 +344,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
   // proportion to the text it is in (a word of code in a title, a
   // title's)
   const size = sizesOf(fonts);
+  const space = spaceOf(fonts.paragraphs);
   const laid = {
     "--doc-body-font": typeface(shown.body),
     "--doc-head-font": typeface(shown.headings),
@@ -353,6 +354,9 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
     "--doc-h2": `${size.h2}pt`,
     "--doc-h3": `${size.h3}pt`,
     "--doc-code-ratio": `${size.code / size.body}`,
+    "--doc-line": `${fonts.line_height ?? 1.5}`,
+    "--doc-before": space.before ? "0.75em" : "0",
+    "--doc-after": space.after ? "0.75em" : "0",
   } as CSSProperties;
   return (
     <div ref={sheet} className="doc-sheet" style={laid}>
