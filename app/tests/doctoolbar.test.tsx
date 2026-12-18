@@ -21,10 +21,10 @@ describe("a document's bar", () => {
     const order = [
       "Undo",
       "Redo",
+      // the paragraph's style, then the typeface by its name (18/12,
+      // Antonio: the one in use seen on the bar, as Docs')
       "Styles",
       "Font",
-      "Decrease font size",
-      "Increase font size",
       "Bold",
       "Italic",
       "Underline",
@@ -50,9 +50,12 @@ describe("a document's bar", () => {
     expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
 
-  it("signs the paragraph's style (¶, H1…: 17/12), says the font in words", () => {
+  it("signs the paragraph's style (¶, H1…: 17/12) and names the typeface at the cursor (18/12)", () => {
     expect(html).not.toContain(">Normal text<");
-    expect(html).toContain("Google Sans");
+    expect(html).toContain('<span class="doc-face-font">Google Sans</span>');
+    expect(html).toContain('<span class="doc-face-size">12</span>');
+    for (const l of ["Decrease font size", "Increase font size"])
+      expect(html).not.toContain(`aria-label="${l}"`);
   });
 
   it("leaves what goes into the page to the bar under it (18/12)", () => {
@@ -69,15 +72,12 @@ describe("a document's bar", () => {
       `data-tip="${label}"` + (keys ? ` data-tip-keys="${keys}"` : "");
     expect(html).toContain(tip("Undo", "Ctrl+Z"));
     expect(html).toContain(tip("Redo", "Ctrl+Shift+Z"));
-    expect(html).toContain(tip("Decrease font size", "Ctrl+Shift ,"));
-    expect(html).toContain(tip("Increase font size", "Ctrl+Shift ."));
     expect(html).toContain(tip("Bold", "Ctrl+B"));
     expect(html).toContain(tip("Italic", "Ctrl+I"));
     expect(html).toContain(tip("Underline", "Ctrl+U"));
     // Ctrl+K is the app's search: the link has no keys
     expect(html).toContain(tip("Insert link"));
     expect(html).not.toContain(tip("Insert link", "Ctrl+K"));
-    expect(html).toContain('data-tip="Styles"');
     expect(html).toContain('data-tip="Font"');
     expect(html).toContain('data-tip="Text colour"');
     expect(html).not.toContain("title=");

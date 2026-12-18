@@ -416,3 +416,38 @@ func TestReachSaysWhereBackAndForwardGo(t *testing.T) {
 	record(t, s, person, files("one"), files("one"))
 	reach("a write after back", true, false)
 }
+
+// A change made at once (the bar's style, 18/12) is a step of its own:
+// never joined to the writing before it, nor to what comes after, so
+// that Back takes it alone away.
+func TestAChangeAtOnceIsAStepOfItsOwn(t *testing.T) {
+	s := shelf(t)
+	style := Author{By: Person, Alone: true}
+	record(t, s, person, nil, files("me"))
+	record(t, s, style, files("me"), Files{"documento.md": "me", "documento.style.json": "a"})
+	record(t, s, style, Files{"documento.md": "me", "documento.style.json": "a"}, Files{"documento.md": "me", "documento.style.json": "b"})
+	record(t, s, person, Files{"documento.md": "me", "documento.style.json": "b"}, Files{"documento.md": "me, more", "documento.style.json": "b"})
+	all, _ := steps(t, s)
+	var got []string
+	for _, st := range all {
+		got = append(got, st.Files["documento.md"]+"|"+st.Files["documento.style.json"])
+	}
+	want := []string{"me|", "me|a", "me|b", "me, more|b"}
+	if len(got) != len(want) {
+		t.Fatalf("steps %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("steps %v, want %v", got, want)
+		}
+	}
+	// kept as it is when read again
+	again, err := Open(s.dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reread, _, _ := again.Steps("doc")
+	if !reread[1].Alone || reread[0].Alone {
+		t.Fatalf("%+v", reread)
+	}
+}

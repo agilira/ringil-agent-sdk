@@ -44,6 +44,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/fonts"
 	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/revision"
 	"github.com/agilira/ringil-agent-sdk/session/file"
@@ -174,6 +175,10 @@ type Config struct {
 	// with it, the app writes a document's text (PUT content) and walks
 	// its steps back and forward; nil, documents are read only.
 	Revisions *revision.Shelf
+	// Fonts keeps Google Fonts' families on the computer for the
+	// documents (GET /v1/fonts/css, /v1/fonts/file); nil, the picker
+	// lists the computer's typefaces only. Its Route is set by New.
+	Fonts *fonts.Cache
 	// Gallery keeps a person's media, copies of their own (/v1/gallery):
 	// every media a run makes, kept as it is made, and those sent to it;
 	// nil, the server keeps none.
@@ -269,6 +274,9 @@ func New(cfg Config) (*Server, error) {
 		return nil, err
 	}
 	cfg.Peers = slices.Clone(cfg.Peers)
+	if cfg.Fonts != nil {
+		cfg.Fonts.Route = fontRoute
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	s := &Server{cfg: cfg, profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
 	s.app = newAppAuth(cfg.Sessions, func() time.Time { return s.now() })

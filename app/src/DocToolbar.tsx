@@ -4,12 +4,10 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import {
   FORMAT_ELEMENT_COMMAND,
   REDO_COMMAND,
@@ -18,6 +16,9 @@ import {
 } from "lexical";
 import { INSERT_TABLE_COMMAND } from "@lexical/table";
 import { fitGroups } from "./docbar";
+import { Pop, arrows } from "./DocPop";
+import { FontBox, StyleList, targetOf } from "./DocTextStyle";
+import { sizesOf, useDocStyle } from "./docstylestore";
 import { DocBind, useDocAt } from "./docbind";
 import { readableInk } from "./docmd";
 import {
@@ -106,7 +107,7 @@ import {
 // contents, the footnote, the date and the chips theirs to come: shown,
 // not wired yet (17/12, Antonio: not taken away to be put back).
 export function DocToolbar() {
-  const { t } = useI18n();
+  const { t, language } = useI18n();
   const bind = useContext(DocBind);
   const chat = useContext(ChatMode);
   const at = useDocAt();
@@ -175,6 +176,27 @@ export function DocToolbar() {
     onClick: () => act(() => $setStyle(s.style)),
   }));
   const StyleSign = signOf[at.style];
+  // the typeface of the text at the cursor: the body's, the headings',
+  // code's (18/12, Antonio: the one in use seen on the bar)
+  const fonts = useDocStyle().fonts ?? {};
+  const target = targetOf(at);
+  const fontName = fonts[target] ?? "";
+  // and its size, the text's at the cursor: a title's own (18/12,
+  // Antonio: the size seen beside the name)
+  const sized = sizesOf(fonts);
+  const fontSize = new Intl.NumberFormat(language, {
+    maximumFractionDigits: 1,
+  }).format(
+    target === "code"
+      ? sized.code
+      : at.style === "h1"
+        ? sized.h1
+        : at.style === "h2"
+          ? sized.h2
+          : at.style === "normal"
+            ? sized.body
+            : sized.h3,
+  );
   const aligns: {
     align: DocAlign;
     label: Key;
@@ -320,11 +342,6 @@ export function DocToolbar() {
     },
   ];
   const face = line.find((l) => l.on) ?? line[0];
-  const fontItems = [
-    item("docFontAll"),
-    item("docFontHeadings"),
-    item("docFontBody"),
-  ];
   // the groups, in the order people know from Google Docs and Word (17/12,
   // Antonio): style, font, size; bold, italic, underline, colour; link,
   // image; alignment, lists, insert; the rest in the ⋯. What does not fit
@@ -361,56 +378,51 @@ export function DocToolbar() {
       more: [],
     },
     {
+      // the paragraph's style by its sign, then the typeface of the text
+      // at the cursor by its name and size, one group: the typeface shown
+      // is the style's (18/12, Antonio: a line between them read as two
+      // things apart). The name in a fixed box, a long one cut with its
+      // dots (17/12: the bar never moves with the name). Their boxes:
+      // each style as it looks (DocTextStyle.tsx); the body's, the
+      // headings' and code's typefaces
       tools: (
-        <Menu
-          label={t("docParagraph")}
-          disabled={!ok.style}
-          face={<StyleSign size={18} />}
-          items={styleItems}
-        />
-      ),
-      more: [{ heading: t("docParagraph"), items: styleItems }],
-    },
-    {
-      tools: (
-        <Menu
-          label={t("docFonts")}
-          wide
-          // a fixed box, a long name cut with its dots, as Docs' (17/12,
-          // Antonio): the bar never moves with the name
-          face={<span className="doc-face doc-face-font">Google Sans</span>}
-          items={fontItems}
-        />
-      ),
-      more: [{ heading: t("docFonts"), items: fontItems }],
-    },
-    {
-      joined: true,
-      tools: (
-        <span className="doc-size" role="group" aria-label={t("docSize")}>
+        <>
           <Tool
-            label={t("docSizeLess")}
-            keys={shortcutText(",", true)}
-            onClick={none}
+            label={t("docParagraph")}
+            opens
+            open={pop?.kind === "style"}
+            disabled={!ok.style}
+            onClick={(e) => open("style", e.currentTarget)}
           >
-            <MinusIcon size={16} />
+            <span className="doc-face">
+              <StyleSign size={18} />
+            </span>
+            <ChevronDownIcon size={12} />
           </Tool>
-          <span className="doc-size-value">12</span>
           <Tool
-            label={t("docSizeMore")}
-            keys={shortcutText(".", true)}
-            onClick={none}
+            label={t("docFonts")}
+            opens
+            open={pop?.kind === "font"}
+            onClick={(e) => open("font", e.currentTarget)}
           >
-            <PlusIcon size={16} />
+            <span className="doc-face">
+              <span className="doc-face-font">{fontName}</span>
+              <span className="doc-face-size">{fontSize}</span>
+            </span>
+            <ChevronDownIcon size={12} />
           </Tool>
-        </span>
+        </>
       ),
       more: [
+        { heading: t("docParagraph"), items: styleItems },
         {
-          heading: t("docSize"),
+          heading: t("docFonts"),
           items: [
-            item("docSizeLess", <MinusIcon size={16} />),
-            item("docSizeMore", <PlusIcon size={16} />),
+            {
+              ...item("docFonts"),
+              label: fontName,
+              onClick: fromMore("font"),
+            },
           ],
         },
       ],
@@ -804,6 +816,23 @@ export function DocToolbar() {
           />
         </Pop>
       )}
+      {pop?.kind === "style" && (
+        <Pop anchor={pop.anchor} label={t("docParagraph")} onClose={close}>
+          <StyleList
+            now={at.style}
+            canStyle={ok.style}
+            onStyle={(s) => {
+              setPop(null);
+              act(() => $setStyle(s));
+            }}
+          />
+        </Pop>
+      )}
+      {pop?.kind === "font" && (
+        <Pop anchor={pop.anchor} label={t("docFonts")} onClose={close}>
+          <FontBox first={target} />
+        </Pop>
+      )}
       {pop?.kind === "link" && (
         <Pop anchor={pop.anchor} label={t("docLink")} onClose={close}>
           <LinkForm
@@ -914,7 +943,7 @@ function turnMode(e: KeyboardEvent<HTMLElement>, chat: ChatModeOf | null) {
   return true;
 }
 
-type Pop = "colour" | "highlight" | "link" | "table";
+type Pop = "style" | "font" | "colour" | "highlight" | "link" | "table";
 
 // reachable are the bar's tools the keys go to: the ones shown and on
 function reachable(bar: HTMLElement | null): HTMLElement[] {
@@ -997,14 +1026,12 @@ function Menu({
   label,
   face,
   items,
-  wide = false,
   bare = false,
   disabled = false,
 }: {
   label: string;
   face: ReactNode;
   items: CardMenuItem[];
-  wide?: boolean;
   bare?: boolean;
   disabled?: boolean;
 }) {
@@ -1012,7 +1039,7 @@ function Menu({
     <CardMenu
       label={label}
       disabled={disabled}
-      className={"doc-menu" + (wide ? " wide" : "")}
+      className="doc-menu"
       icon={
         <>
           {face}
@@ -1022,135 +1049,6 @@ function Menu({
       items={items}
     />
   );
-}
-
-// Pop is a box under a tool (the colours, a link's, a table's size), as
-// the app's menus: placed where it is seen whole, closed by a click
-// elsewhere, a scroll or Esc (the focus back on its tool then).
-function Pop({
-  anchor,
-  label,
-  onClose,
-  children,
-}: {
-  anchor: HTMLElement;
-  label: string;
-  onClose: (back: boolean) => void;
-  children: ReactNode;
-}) {
-  const box = useRef<HTMLDivElement>(null);
-  const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  useLayoutEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    const a = anchor.getBoundingClientRect();
-    const w = el.offsetWidth;
-    const h = el.offsetHeight;
-    const gap = 6;
-    const edge = 8;
-    // under the tool, its left with the tool's, as Docs'
-    const left = a.left + w <= window.innerWidth - edge ? a.left : a.right - w;
-    const below = a.bottom + gap + h <= window.innerHeight - edge;
-    const top =
-      below || a.top - gap - h < edge ? a.bottom + gap : a.top - gap - h;
-    setPlace({
-      top: Math.max(edge, Math.min(top, window.innerHeight - edge - h)),
-      left: Math.max(edge, Math.min(left, window.innerWidth - edge - w)),
-    });
-  }, [anchor]);
-  // the focus in it once it is placed (hidden until then: a hidden field
-  // takes no focus), on what it marks data-first, else its first control
-  const placed = place.visibility !== "hidden";
-  useEffect(() => {
-    if (!placed) return;
-    const el = box.current;
-    (
-      el?.querySelector<HTMLElement>("[data-first]") ??
-      el?.querySelector<HTMLElement>("input, button, [tabindex='0']")
-    )?.focus();
-  }, [placed]);
-  useEffect(() => {
-    const inside = (e: Event) =>
-      e.target instanceof Node &&
-      (box.current?.contains(e.target) || anchor.contains(e.target));
-    const away = (e: Event) => {
-      if (!inside(e)) {
-        if (
-          document.activeElement instanceof HTMLElement &&
-          box.current?.contains(document.activeElement)
-        )
-          document.activeElement.blur();
-        closeRef.current(false);
-      }
-    };
-    const moved = (e: Event) => {
-      if (!(e.target instanceof Node && box.current?.contains(e.target)))
-        closeRef.current(false);
-    };
-    document.addEventListener("pointerdown", away, true);
-    window.addEventListener("scroll", moved, true);
-    window.addEventListener("resize", moved);
-    return () => {
-      document.removeEventListener("pointerdown", away, true);
-      window.removeEventListener("scroll", moved, true);
-      window.removeEventListener("resize", moved);
-    };
-  }, [anchor]);
-  return createPortal(
-    <div
-      ref={box}
-      role="dialog"
-      aria-label={label}
-      className="menu placed doc-pop"
-      style={place}
-      onKeyDown={(e) => {
-        // Tab goes round its own controls: out of it, Esc would close
-        // it no more (audit 18/12)
-        if (e.key === "Tab" || e.code === "Tab") {
-          const all = [
-            ...(box.current?.querySelectorAll<HTMLElement>(
-              "button:not(:disabled), input, [tabindex='0']",
-            ) ?? []),
-          ].filter((el) => el.tabIndex >= 0 && el.offsetParent !== null);
-          const i = all.indexOf(document.activeElement as HTMLElement);
-          const to = e.shiftKey
-            ? i <= 0
-              ? all.length - 1
-              : i - 1
-            : i === all.length - 1
-              ? 0
-              : i + 1;
-          if (all.length) {
-            e.preventDefault();
-            all[to]?.focus();
-          }
-          return;
-        }
-        if (e.key !== "Escape") return;
-        e.preventDefault();
-        e.stopPropagation();
-        closeRef.current(true);
-      }}
-    >
-      {children}
-    </div>,
-    document.body,
-  );
-}
-
-// arrows moves the focus among a row of swatches with the arrow keys, the
-// row's ends joined (a radio group's keys)
-function arrows(e: KeyboardEvent<HTMLElement>) {
-  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[
-    e.key
-  ];
-  if (!step) return;
-  e.preventDefault();
-  const all = [...e.currentTarget.querySelectorAll<HTMLElement>("button")];
-  const i = all.indexOf(document.activeElement as HTMLElement);
-  all[(i + step + all.length) % all.length]?.focus();
 }
 
 // Paint is what a colour's box colours: the text, or its highlight
@@ -1209,7 +1107,7 @@ function Colours({
     <div className={"doc-colours " + what}>
       <div
         ref={tabs}
-        className="doc-colour-tabs"
+        className="doc-tabs"
         role="tablist"
         aria-label={t(what === "color" ? "docColor" : "docHighlight")}
         onKeyDown={turn}

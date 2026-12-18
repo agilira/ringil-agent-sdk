@@ -17,6 +17,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/docstyle"
+	"github.com/agilira/ringil-agent-sdk/fonts"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/revision"
 )
@@ -111,4 +112,18 @@ func realDocument(doc string) string {
 		return ""
 	}
 	return pathsec.Real(doc)
+}
+
+// appFonts keeps the Google Fonts' families the documents take, in the
+// user's cache folder: fetched once, read from there after (18/12).
+// Nil when there is no such folder: the picker lists the computer's.
+func (c *cli) appFonts() *fonts.Cache {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		if c.log != nil {
+			c.log.Warn("Google Fonts are not offered", "error", err.Error())
+		}
+		return nil
+	}
+	return &fonts.Cache{Dir: filepath.Join(dir, "ringil", "fonts")}
 }

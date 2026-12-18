@@ -57,6 +57,9 @@ func TestAWrongValueIsNamed(t *testing.T) {
 		`{"page":{"orientation":"sideways"}}`:          "page.orientation",
 		`{"page":{"margins":{"top":2}}}`:               "page.margins.top",
 		`{"fonts":{"size":5}}`:                         "fonts.size",
+		`{"fonts":{"size":30}}`:                        "fonts.size",
+		`{"fonts":{"heading_size":60}}`:                "fonts.heading_size",
+		`{"fonts":{"code_size":7}}`:                    "fonts.code_size",
 		`{"fonts":{"line_height":4}}`:                  "fonts.line_height",
 		`{"colors":{"accent":"red"}}`:                  "colors.accent",
 		`{"watermark":{"text":"BOZZA","opacity":0.9}}`: "watermark.opacity",
@@ -161,8 +164,11 @@ func TestASystemTypefaceAndAnImageBeside(t *testing.T) {
 	if s, ps := Parse([]byte(data)); len(ps) > 0 || s.Fonts.Body != "Noto Serif CJK JP" {
 		t.Fatalf("%+v %v", s.Fonts, ps)
 	}
-	if Default().Fonts.Body != DefaultTypeface {
-		t.Fatal("a document does not start with Ringil's own typeface")
+	if d := Default().Fonts; d.Body != DefaultTypeface || d.Code != CodeTypeface {
+		t.Fatal("a document does not start with Ringil's own typefaces")
+	}
+	if ps := problems(t, `{"fonts":{"code":"<script>"}}`); !mentions(ps, "fonts.code") {
+		t.Fatalf("code's typeface not checked: %v", ps)
 	}
 }
 

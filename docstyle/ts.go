@@ -22,7 +22,8 @@ func TypeScript() string {
 	writeInterface(&b, reflect.TypeFor[Style](), map[reflect.Type]bool{})
 	def, _ := json.MarshalIndent(Default(), "", "  ")
 	fmt.Fprintf(&b, "export const defaultStyle: Style = %s;\n\n", tsObject(string(def)))
-	fmt.Fprintf(&b, "export const defaultTypeface = %q;\n\n", DefaultTypeface)
+	fmt.Fprintf(&b, "export const defaultTypeface = %q;\n", DefaultTypeface)
+	fmt.Fprintf(&b, "export const codeTypeface = %q;\n\n", CodeTypeface)
 	fmt.Fprintf(&b, "export const minContrast = %v;\nexport const minLargeContrast = %v;\nexport const minColumnMM = %v;\n", minContrast, minLarge, minColumn)
 	return b.String()
 }

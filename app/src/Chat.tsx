@@ -47,6 +47,7 @@ import type {
   Media,
 } from "./types";
 import { PlacePicker, pickWorkspace, useFolderDialog } from "./PlacePicker";
+import { turnEnded } from "./docstylestore";
 import { useI18n } from "./i18n";
 import { GalleryChooser } from "./GalleryChooser";
 import {
@@ -858,6 +859,7 @@ export function Chat({
         }
         if (e.kind === "run_end") {
           ended = true;
+          window.dispatchEvent(new Event(turnEnded));
           api<Run>(`/v1/runs/${snapshot.id}`)
             .then(async (r) => {
               if (controller.signal.aborted) return;

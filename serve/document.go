@@ -108,18 +108,29 @@ func documentText(w http.ResponseWriter, r *http.Request) (string, bool) {
 // writeStep writes after over the document, keeps the step, and answers
 // the version written.
 func (s *Server) writeStep(w http.ResponseWriter, r *http.Request, a artifact.Artifact, by revision.Author, before, after revision.Files) {
+	if s.applyStep(w, r, a, by, before, after) {
+		respond(w, http.StatusOK, written{etag(after[filepath.Base(a.Path)])})
+	}
+}
+
+// written answers a write: the version written.
+type written struct {
+	Version string `json:"version"`
+}
+
+// applyStep writes after over the document and keeps the step; false,
+// the failure answered.
+func (s *Server) applyStep(w http.ResponseWriter, r *http.Request, a artifact.Artifact, by revision.Author, before, after revision.Files) bool {
 	if err := revision.Apply(a.Path, after); err != nil {
 		failure(w, revisionStatus(err), err)
-		return
+		return false
 	}
 	s.edited(r.Context(), a, after[filepath.Base(a.Path)])
 	if err := s.cfg.Revisions.Record(revision.KeyOf(a.Path), by, before, after); err != nil {
 		failure(w, revisionStatus(err), err)
-		return
+		return false
 	}
-	respond(w, http.StatusOK, struct {
-		Version string `json:"version"`
-	}{etag(after[filepath.Base(a.Path)])})
+	return true
 }
 
 // edited says the document's text is now text: Ringil wrote it, so it is

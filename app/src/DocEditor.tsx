@@ -4,7 +4,14 @@
 // the person writes, the agent writes in its turn, and each sees the
 // other's writing as it comes.
 
-import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from "react";
 import {
   $findMatchingParent,
   $getRoot,
@@ -47,8 +54,15 @@ import {
   normalized,
   pageExtensions,
 } from "./docmd";
-import { $readAt } from "./docformat";
+import {
+  $readAt,
+  $setStyle,
+  can,
+  type DocStyle as BlockStyle,
+} from "./docformat";
 import { DocBind } from "./docbind";
+import { find, stack, useFontList, useLoadedFonts } from "./docfonts";
+import { DocStyle, sizesOf, useDocStyle } from "./docstylestore";
 import { sync, type Read, type Remote } from "./docsync";
 import { useI18n } from "./i18n";
 import type { Artifact } from "./types";
@@ -137,6 +151,42 @@ const StrikeExtension = defineExtension({
       COMMAND_PRIORITY_HIGH,
     ),
 });
+
+// StyleKeysExtension: Ctrl+Alt+0 makes normal text, Ctrl+Alt+1 to 3 a
+// heading (⌥⌘ on a Mac), as Docs' and the bar's Styles say it (18/12,
+// Antonio); by the key's code, whatever the keyboard; not where the
+// Markdown would not keep it (a code block's lines: docformat.can).
+const StyleKeysExtension = defineExtension({
+  name: "ringil/style-keys",
+  register: (editor) =>
+    editor.registerCommand(
+      KEY_DOWN_COMMAND,
+      (e) => {
+        const mod = navigator.platform.startsWith("Mac")
+          ? e.metaKey
+          : e.ctrlKey;
+        const style = styleKeys[e.code];
+        if (!style || !mod || !e.altKey || e.shiftKey) return false;
+        e.preventDefault();
+        const at = { ...editor.read($readAt), canUndo: false, canRedo: false };
+        if (!can(at).style) return true;
+        editor.update(() => $setStyle(style));
+        return true;
+      },
+      COMMAND_PRIORITY_HIGH,
+    ),
+});
+
+const styleKeys: Record<string, BlockStyle> = {
+  Digit0: "normal",
+  Digit1: "h1",
+  Digit2: "h2",
+  Digit3: "h3",
+  Numpad0: "normal",
+  Numpad1: "h1",
+  Numpad2: "h2",
+  Numpad3: "h3",
+};
 
 // RowTabExtension: Tab in a table's last cell makes a row more under it,
 // as Docs' (the table's own Tab has nothing after its last cell); Tab
@@ -240,6 +290,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
           TabExtension,
           RowTabExtension,
           StrikeExtension,
+          StyleKeysExtension,
         ],
       }),
     // made once: the file's later text comes in through Saved
@@ -259,8 +310,52 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
     ),
     [],
   );
+  // the document's style: its fonts loaded, the page laid out with them
+  const fonts = useDocStyle().fonts ?? {};
+  const list = useFontList();
+  // a typeface changed: the page keeps the one before until the new one
+  // is in, then fades to it (18/12, Antonio: never a jump)
+  const sheet = useRef<HTMLDivElement>(null);
+  const fade = useRef<Animation | null>(null);
+  const shown = useLoadedFonts(list, fonts, (put) => {
+    fade.current?.cancel();
+    fade.current = null;
+    const page = sheet.current?.querySelector(".doc-page");
+    if (!page || matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return put();
+    // the one before fades out, the new one in (audit 18/12: dropped at
+    // once to faint, it read as a flash)
+    const out = page.animate([{ opacity: 1 }, { opacity: 0.4 }], {
+      duration: 120,
+      easing: "ease-out",
+    });
+    fade.current = out;
+    out.onfinish = () => {
+      if (fade.current !== out) return;
+      put();
+      fade.current = page.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+        duration: 200,
+        easing: "ease-in",
+      });
+    };
+  });
+  const typeface = (name = "") => stack(name, find(list, name)?.kind);
+  // the sizes, in points: the titles' from the main one's, code's in
+  // proportion to the text it is in (a word of code in a title, a
+  // title's)
+  const size = sizesOf(fonts);
+  const laid = {
+    "--doc-body-font": typeface(shown.body),
+    "--doc-head-font": typeface(shown.headings),
+    "--doc-code-font": stack(shown.code ?? "", "mono"),
+    "--doc-size": `${size.body}pt`,
+    "--doc-h1": `${size.h1}pt`,
+    "--doc-h2": `${size.h2}pt`,
+    "--doc-h3": `${size.h3}pt`,
+    "--doc-code-ratio": `${size.code / size.body}`,
+  } as CSSProperties;
   return (
-    <div className="doc-sheet">
+    <div ref={sheet} className="doc-sheet" style={laid}>
       <LexicalExtensionComposer extension={extension} contentEditable={page}>
         <Saved id={a.id} version={a.version} first={first} />
         <Named title={a.title} />
@@ -393,6 +488,24 @@ function Saved({
       bind.bind(null);
     };
   }, [bind, editor]);
+  // a change of the style from the bar: the writing saved first, its own
+  // step; then undo walks the steps, the style's first (Ctrl+Z takes the
+  // font back, as in Docs)
+  const styles = useContext(DocStyle);
+  useEffect(() => {
+    if (!styles) return;
+    styles.hook({
+      before: () => s.flush(),
+      after: () => {
+        if (gone.current) return;
+        editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+        history().current = { editor, editorState: editor.getEditorState() };
+        steps.current.forward = false;
+        void readSteps.current();
+      },
+    });
+    return () => styles.hook(null);
+  }, [styles, s, editor]);
   // Undo and Redo, by the keys or the bar: the person's writing first,
   // a word at a time; with none left, the document's step before (the
   // agent's turn, as a whole), its writing saved first (17/12)
@@ -415,6 +528,7 @@ function Saved({
             await api(`/v1/artifacts/${enc(id)}/${next}`, "POST");
             if (gone.current) break;
             await s.changed();
+            await styles?.reload();
           } catch {
             // no step there any more (another window went there): the
             // bar says so as the steps are read again
@@ -457,7 +571,7 @@ function Saved({
     );
     // history: the editor's, the same for its life
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editor, s, id]);
+  }, [editor, s, id, styles]);
   // the file changed (the agent, or the page's own save): read again,
   // and its steps
   const seenVersion = useRef(version);
@@ -465,12 +579,16 @@ function Saved({
     if (seenVersion.current === version) return;
     seenVersion.current = version;
     void s.changed().then(() => readSteps.current());
-  }, [s, version]);
+    void styles?.reload();
+  }, [s, version, styles]);
   // leaving the page, or the window: what is not saved yet, saved now;
   // back to it: the file read again (another program may have written)
   useEffect(() => {
     const leave = () => void s.flush();
-    const back = () => void s.changed();
+    const back = () => {
+      void s.changed();
+      void styles?.reload();
+    };
     const hidden = () => (document.hidden ? leave() : back());
     window.addEventListener("focus", back);
     window.addEventListener("blur", leave);
@@ -483,7 +601,7 @@ function Saved({
       document.removeEventListener("visibilitychange", hidden);
       void s.close();
     };
-  }, [s]);
+  }, [s, styles]);
   return failed ? (
     <p className="doc-unsaved" role="status">
       {t("docUnsaved")}

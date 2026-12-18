@@ -21,12 +21,18 @@ export interface Page {
 }
 
 export interface Fonts {
-  /** The body text's typeface: a family installed on this computer. At most 64. */
+  /** The body text's typeface: a family of Google Fonts or one installed on this computer. At most 64. */
   body?: string;
-  /** The titles' typeface: a family installed on this computer. At most 64. */
+  /** The titles' typeface: a family of Google Fonts or one installed on this computer. At most 64. */
   headings?: string;
-  /** The body text's size in points. From 9 to 14. */
+  /** Code's typeface, monospaced: a family of Google Fonts or one installed on this computer. At most 64. */
+  code?: string;
+  /** The body text's size in points. From 8 to 24. */
   size?: number;
+  /** The main title's size in points; the other titles follow in proportion (80%, 70%), never under the body's. Without it, 5/3 of the body's. From 12 to 48. */
+  heading_size?: number;
+  /** Code's size in points. Without it, 7/8 of the body's. From 8 to 18. */
+  code_size?: number;
   /** The space between lines, as a multiple of the size. From 1.15 to 2. */
   line_height?: number;
 }
@@ -132,6 +138,7 @@ export const defaultStyle: Style = {
   fonts: {
     body: "Google Sans",
     headings: "Google Sans",
+    code: "Google Sans Code",
     size: 12,
     line_height: 1.5,
   },
@@ -160,6 +167,7 @@ export const defaultStyle: Style = {
 };
 
 export const defaultTypeface = "Google Sans";
+export const codeTypeface = "Google Sans Code";
 
 export const minContrast = 4.5;
 export const minLargeContrast = 3;

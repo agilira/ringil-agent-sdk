@@ -1725,12 +1725,6 @@ span.picker {
 .doc-menu {
   flex: none;
 }
-/* a menu that says its choice (the paragraph's style, the font) */
-.doc-menu.wide > summary {
-  justify-content: space-between;
-  gap: 6px;
-  padding: 0 8px 0 10px;
-}
 .doc-face {
   display: inline-flex;
   align-items: center;
@@ -1738,12 +1732,16 @@ span.picker {
   color: var(--nav-text);
   white-space: nowrap;
 }
-/* the font's face: a fixed box, a long name cut with its dots, as Docs'
-   (17/12, Antonio); as far as "Google Sa…", the name whole in its menu
-   (18/12, Antonio) */
+/* the typeface's name: a fixed box, a long one cut with its dots, as
+   Docs' (17/12, Antonio: the bar never moves with the name) */
+.doc-face-size {
+  min-width: 18px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
 .doc-face-font {
   display: block;
-  width: 78px;
+  width: 96px;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: left;
@@ -1781,11 +1779,6 @@ span.picker {
   background: var(--line-strong);
 }
 .doc-more {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-}
-.doc-size {
   flex: none;
   display: inline-flex;
   align-items: center;
@@ -1964,11 +1957,11 @@ span.picker {
   gap: 6px;
   width: 232px;
 }
-.doc-colour-tabs {
+.doc-tabs {
   display: flex;
   gap: 4px;
 }
-.doc-pop .doc-colour-tabs button {
+.doc-pop .doc-tabs button {
   height: 28px;
   min-height: 28px;
   padding: 0 10px;
@@ -1978,13 +1971,13 @@ span.picker {
   color: var(--muted);
   font-size: 14px;
 }
-.doc-pop .doc-colour-tabs button:hover {
+.doc-pop .doc-tabs button:hover {
   background: transparent;
   color: var(--text);
 }
 /* the open tab: the bar's light grey (18/12, Antonio: the heavy one is
    too heavy at this size) */
-.doc-pop .doc-colour-tabs button[aria-selected="true"] {
+.doc-pop .doc-tabs button[aria-selected="true"] {
   background: var(--nav-hover);
   color: var(--text);
 }
@@ -2020,6 +2013,312 @@ span.picker {
     var(--danger) calc(50% + 0.75px),
     #fff calc(50% + 0.75px)
   );
+}
+/* the styles' box (DocTextStyle.tsx): each style as it looks, its keys
+   at the end */
+.doc-style-list {
+  display: grid;
+  width: 248px;
+}
+.doc-pop .doc-style-row {
+  min-height: 36px;
+  padding: 2px 8px;
+  gap: 10px;
+  color: var(--text);
+}
+.doc-style-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+  line-height: 1.25;
+}
+.doc-style-keys {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.doc-style-row .menu-check + .doc-style-keys {
+  margin-left: 6px;
+}
+/* the typeface's box: the body's, the headings' and code's tabs; in
+   each a typeface's field and a size's, their lists under them; light,
+   as text-6 (18/12, Antonio) */
+.doc-font-box {
+  position: relative;
+  display: grid;
+  gap: 6px;
+  width: 264px;
+}
+.doc-type-tab {
+  display: grid;
+  gap: 3px;
+  padding-bottom: 2px;
+}
+.doc-type-label {
+  margin: 6px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.doc-pop .doc-field {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 6px 0 10px;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}
+.doc-pop .doc-field[data-on] {
+  border-color: var(--field-line);
+}
+.doc-field svg {
+  flex: none;
+  margin-left: auto;
+  color: var(--muted);
+}
+.doc-field-font {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+/* a typeface just chosen: in, faded in */
+.doc-field-font[data-new] {
+  animation: doc-fade-in 200ms ease-in;
+}
+@keyframes doc-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+/* and on its way: a bar that shimmers where its name will be */
+.doc-field-wait {
+  width: 96px;
+  height: 10px;
+  border-radius: 4px;
+  background: linear-gradient(
+      90deg,
+      transparent 25%,
+      color-mix(in srgb, var(--bg) 60%, transparent) 50%,
+      transparent 75%
+    )
+    color-mix(in srgb, var(--text) 12%, transparent);
+  background-size: 200% 100%;
+  animation: shimmer 1.2s ease-in-out infinite;
+}
+.doc-field-size {
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+/* a field's list: under it, over what follows, the box's width */
+.doc-drop {
+  position: absolute;
+  left: -1px;
+  right: -1px;
+  z-index: 3;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+.doc-size-list {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.doc-drop-row,
+.doc-font-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  color: var(--text);
+  cursor: pointer;
+}
+.doc-drop-row {
+  height: 30px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.doc-drop-row .menu-check,
+.doc-font-row .menu-check {
+  display: flex;
+  margin-left: auto;
+  color: var(--text);
+}
+.doc-drop-row[data-active],
+.doc-font-row[data-active] {
+  background: var(--quiet-bg);
+}
+.doc-font-picker {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: 4px;
+}
+.doc-font-search {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--muted);
+}
+.doc-font-search input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+}
+/* no clear of the browser's own beside the filter */
+.doc-font-search input::-webkit-search-cancel-button {
+  display: none;
+}
+/* the field's edge says where one writes: the box's, never its own */
+.doc-font-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+.doc-font-search:focus-within {
+  border-color: var(--accent);
+}
+:root:not([data-keys]) .doc-font-search:focus-within {
+  border-color: var(--line);
+}
+/* the kinds' filter: an icon in the search, its menu under it */
+.doc-pop .doc-font-filter {
+  flex: none;
+  justify-self: auto;
+  width: 26px;
+  height: 26px;
+  min-height: 26px;
+  padding: 0;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--muted);
+}
+.doc-pop .doc-font-filter[data-on] {
+  background: var(--nav-hover);
+  color: var(--text);
+}
+.doc-font-kinds {
+  position: absolute;
+  top: 40px;
+  right: 4px;
+  z-index: 4;
+  display: grid;
+  min-width: 168px;
+  padding: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+}
+.doc-pop .doc-font-kinds button {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  gap: 8px;
+  color: var(--text);
+  font-size: 14px;
+}
+/* the list draws the lines in view alone, each at its place */
+.doc-font-list {
+  position: relative;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.doc-font-lines {
+  position: relative;
+}
+.doc-font-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 32px;
+}
+/* a section's name, its left with the rows'; a thin line over it but
+   the first's */
+.doc-pop .doc-font-line .menu-heading {
+  margin: 0;
+  padding: 12px 8px 0;
+  line-height: 18px;
+}
+.doc-pop .doc-font-line .menu-heading[data-rule] {
+  border-top: 1px solid var(--line);
+  margin: 0 8px;
+  padding: 11px 0 0;
+}
+.doc-font-row {
+  height: 32px;
+  overflow: hidden;
+}
+/* a name in the app's type, faint, until its own face is in; then in
+   itself, faded in (18/12, Antonio) */
+.doc-font-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  opacity: 0.4;
+  transition: opacity 160ms ease-in;
+}
+.doc-font-row[data-shown] .doc-font-name {
+  opacity: 1;
+}
+.doc-font-none {
+  margin: 12px 8px;
+  color: var(--muted);
+  font-size: 14px;
+}
+/* the list on its way: bars where its rows will be */
+.doc-font-skeleton {
+  display: block;
+  height: 14px;
+  margin: 10px 8px;
+  border-radius: 4px;
+  background: linear-gradient(
+      90deg,
+      transparent 25%,
+      color-mix(in srgb, var(--bg) 60%, transparent) 50%,
+      transparent 75%
+    )
+    color-mix(in srgb, var(--text) 10%, transparent);
+  background-size: 200% 100%;
+  animation: shimmer 1.6s ease-in-out infinite;
+}
+.doc-font-skeleton:nth-child(3n + 2) {
+  width: 62%;
+}
+.doc-font-skeleton:nth-child(3n) {
+  width: 78%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .doc-font-skeleton {
+    animation: none;
+  }
+  .doc-font-name {
+    transition: none;
+  }
+  .doc-field-font[data-new],
+  .doc-field-wait {
+    animation: none;
+  }
 }
 /* a colour of one's own: the shade's square (white to the hue across,
    to black down), the hue's bar, the code beside its swatch */
@@ -2207,18 +2506,6 @@ span.picker {
   text-align: center;
   font-size: 13px;
   color: var(--nav-text);
-  font-variant-numeric: tabular-nums;
-}
-.doc-size-value {
-  min-width: 32px;
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--field-line);
-  border-radius: 6px;
-  color: var(--nav-text);
-  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 .artifact-body {
@@ -9311,7 +9598,10 @@ button.cap:disabled {
   --doc-tint: #f3f4f6;
   color: var(--doc-ink);
   caret-color: var(--doc-ink);
-  font-size: 12pt;
+  /* the document's style (docstylestore.ts, 18/12): its body's font and
+     size; the headings' and code's sizes follow in proportion */
+  font-family: var(--doc-body-font, "Google Sans", sans-serif);
+  font-size: var(--doc-size, 12pt);
   line-height: 1.5;
   letter-spacing: 0.01em;
   font-kerning: normal;
@@ -9324,30 +9614,33 @@ button.cap:disabled {
   margin: 0 0 0.75em;
 }
 .doc-page.markdown :is(h1, h2, h3, h4, h5, h6) {
+  font-family: var(--doc-head-font, "Google Sans", sans-serif);
   color: var(--doc-ink);
   font-weight: 600;
   letter-spacing: 0;
   text-wrap: balance;
 }
+/* the titles' sizes from the main one's (DocEditor: sizesOf); 20, 16
+   and 14 pt over a 12 pt body by default */
 .doc-page.markdown h1 {
-  font-size: 20pt;
+  font-size: var(--doc-h1, 1.6667em);
   line-height: 1.25;
   letter-spacing: -0.01em;
   margin: 1.4em 0 0.45em;
 }
 .doc-page.markdown h2 {
-  font-size: 16pt;
+  font-size: var(--doc-h2, 1.3333em);
   line-height: 1.3;
   letter-spacing: -0.005em;
   margin: 1.4em 0 0.45em;
 }
 .doc-page.markdown h3 {
-  font-size: 14pt;
+  font-size: var(--doc-h3, 1.1667em);
   line-height: 1.35;
   margin: 1.3em 0 0.4em;
 }
 .doc-page.markdown :is(h4, h5, h6) {
-  font-size: 12pt;
+  font-size: var(--doc-h3, 1em);
   line-height: 1.5;
   margin: 1.2em 0 0.35em;
 }
@@ -9413,7 +9706,7 @@ button.cap:disabled {
   display: table;
   width: 100%;
   table-layout: auto;
-  font-size: 11pt;
+  font-size: 0.9167em; /* 11 pt over 12 */
 }
 .doc-page.markdown :is(th, td),
 .doc-page.markdown :is(th, td):last-child,
@@ -9429,18 +9722,22 @@ button.cap:disabled {
   color: var(--doc-grey);
 }
 .doc-page.markdown .doc-inline-code {
+  font-family: var(--doc-code-font, "Google Sans Code", monospace);
   letter-spacing: 0;
   background: var(--doc-tint);
   border-radius: 3px;
   padding: 0.05em 0.2em;
-  font-size: 0.88em;
+  font-size: calc(var(--doc-code-ratio, 0.875) * 1em);
 }
 .doc-page.markdown .doc-code {
-  margin-bottom: 9pt; /* the body's 0.75em, not the code's */
+  margin-bottom: calc(
+    0.75em / var(--doc-code-ratio, 0.875)
+  ); /* the body's 0.75em, not the code's */
   padding: 0.9em 1.1em;
   background: var(--doc-tint);
   border-radius: 4px;
-  font-size: 10.5pt;
+  font-family: var(--doc-code-font, "Google Sans Code", monospace);
+  font-size: calc(var(--doc-code-ratio, 0.875) * 1em); /* code's size */
   line-height: 1.5;
   letter-spacing: 0; /* code keeps its own grid */
 }

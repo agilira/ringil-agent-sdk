@@ -68,6 +68,11 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	PUT    /v1/artifacts/{id}/content            a document's text from the app (its autosave), with If-Match the version read (the ETag of GET content: its text's digest, never the list's version, a stamp for caches): 409 {"error","version"} if the document changed since (the agent, another program: never overwritten), 428 without If-Match; a step of the person's; {"version"} (with Config.Revisions)
+//	GET    /v1/fonts                             {"system","google"}: the typefaces a document may take, [{"name","kind"?,"source"}] each: the computer's (kind mono or none), then Google Fonts' (sans, serif, mono, display, handwriting; most used first; none without Config.Fonts)
+//	GET    /v1/fonts/css?family=[&preview]       a Google family's CSS, its files served here (fetched once, then kept: Config.Fonts); preview: its name alone, under "<family> preview"; 404 not Google's, 502 Google not answering
+//	GET    /v1/fonts/file/{family}/{name}        a file of a family's, as its CSS names it: fetched the first time
+//	GET    /v1/artifacts/{id}/style             a document's style as its page is laid out, {"style","problems"?,"version"}: its .style.json over the default (the default alone when it has problems), version its file's digest
+//	PUT    /v1/artifacts/{id}/style             change it from the app: a JSON merge patch (null: the default's again) over what the file says, with If-Match the version read: 409 {"error","version"} if it changed since, 428 without; 400 {"error","problems"} when the style made has some; a step of the person's; {"version"}
 //	GET    /v1/artifacts/{id}/steps              a document's steps, {"at","steps":[{"by","run","at"}]}: by person (the writing between two turns), agent (one turn, its run) or outside (as found)
 //	POST   /v1/artifacts/{id}/back               the step before, its files written over the document (a change not yet a step becomes one first): {"version","at","by"}; 409 when there is none
 //	POST   /v1/artifacts/{id}/forward            the step after again, the same way
@@ -127,6 +132,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("PUT /v1/artifacts/{id}/content", s.writeDocument)
+	mux.HandleFunc("GET /v1/fonts", s.listFonts)
+	mux.HandleFunc("GET /v1/fonts/css", s.fontCSS)
+	mux.HandleFunc("GET "+fontRoute+"/{family}/{name}", s.fontFile)
+	mux.HandleFunc("GET /v1/artifacts/{id}/style", s.styleOf)
+	mux.HandleFunc("PUT /v1/artifacts/{id}/style", s.writeStyle)
 	mux.HandleFunc("GET /v1/artifacts/{id}/steps", s.documentSteps)
 	mux.HandleFunc("POST /v1/artifacts/{id}/back", s.documentBack)
 	mux.HandleFunc("POST /v1/artifacts/{id}/forward", s.documentForward)

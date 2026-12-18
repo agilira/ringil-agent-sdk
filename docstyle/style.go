@@ -56,16 +56,21 @@ type Margins struct {
 	Left   float64 `json:"left,omitzero" min:"8" max:"50"`
 }
 
-// Fonts are the typefaces: Ringil's own (DefaultTypeface), carried
-// everywhere, or any installed on the computer (the system's picker,
-// 16/12); one missing where the document is opened falls back to a
-// close one, as in Word and Google Docs, and the exports embed it when
-// its licence lets them.
+// Fonts are the typefaces: Ringil's own (DefaultTypeface, CodeTypeface),
+// carried everywhere, any of Google Fonts' (fetched and kept on the
+// computer, 18/12) or any installed on it; one missing where the
+// document is opened falls back to a close one, as in Word and Google
+// Docs, and the exports embed it when its licence lets them. The main
+// title's size sets the other titles' (Headings), in proportion; without
+// one, the titles and code follow the body's size.
 type Fonts struct {
-	Body       string  `json:"body,omitzero" max:"64" desc:"The body text's typeface: a family installed on this computer."`
-	Headings   string  `json:"headings,omitzero" max:"64" desc:"The titles' typeface: a family installed on this computer."`
-	Size       float64 `json:"size,omitzero" min:"9" max:"14" desc:"The body text's size in points."`
-	LineHeight float64 `json:"line_height,omitzero" min:"1.15" max:"2" desc:"The space between lines, as a multiple of the size."`
+	Body        string  `json:"body,omitzero" max:"64" desc:"The body text's typeface: a family of Google Fonts or one installed on this computer."`
+	Headings    string  `json:"headings,omitzero" max:"64" desc:"The titles' typeface: a family of Google Fonts or one installed on this computer."`
+	Code        string  `json:"code,omitzero" max:"64" desc:"Code's typeface, monospaced: a family of Google Fonts or one installed on this computer."`
+	Size        float64 `json:"size,omitzero" min:"8" max:"24" desc:"The body text's size in points."`
+	HeadingSize float64 `json:"heading_size,omitzero" min:"12" max:"48" desc:"The main title's size in points; the other titles follow in proportion (80%, 70%), never under the body's. Without it, 5/3 of the body's."`
+	CodeSize    float64 `json:"code_size,omitzero" min:"8" max:"18" desc:"Code's size in points. Without it, 7/8 of the body's."`
+	LineHeight  float64 `json:"line_height,omitzero" min:"1.15" max:"2" desc:"The space between lines, as a multiple of the size."`
 }
 
 // Colors are #rrggbb.
@@ -124,11 +129,15 @@ type Watermark struct {
 // embedded in every export): a document starts with it.
 const DefaultTypeface = "Google Sans"
 
+// CodeTypeface is the monospaced typeface Ringil carries, Google Sans's
+// own (SIL OFL): code starts with it.
+const CodeTypeface = "Google Sans Code"
+
 // Default is the layout of a document with no style: an A4, readable.
 func Default() Style {
 	return Style{
 		Page:     Page{Size: "A4", Orientation: "portrait", Margins: Margins{Top: 20, Right: 20, Bottom: 20, Left: 20}},
-		Fonts:    Fonts{Body: DefaultTypeface, Headings: DefaultTypeface, Size: 12, LineHeight: 1.5},
+		Fonts:    Fonts{Body: DefaultTypeface, Headings: DefaultTypeface, Code: CodeTypeface, Size: 12, LineHeight: 1.5},
 		Colors:   Colors{Text: "#1f2937", Muted: "#4b5563", Accent: "#3e5f8a", Page: "#ffffff"},
 		Footer:   Footer{Show: true, PageNumbers: true},
 		Headings: Headings{Rule: false},
@@ -322,9 +331,13 @@ func (s Style) checkContrast() []Problem {
 // family is a typeface's family name as the system's picker gives it.
 var family = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{M}\p{N} ._'&+-]{0,63}$`)
 
+// IsFamily: name may be a style's typeface (the computer's pickers list
+// only those: fonts/system.go).
+func IsFamily(name string) bool { return family.MatchString(name) }
+
 func (s Style) checkFonts() []Problem {
 	var ps []Problem
-	for at, f := range map[string]string{"fonts.body": s.Fonts.Body, "fonts.headings": s.Fonts.Headings} {
+	for at, f := range map[string]string{"fonts.body": s.Fonts.Body, "fonts.headings": s.Fonts.Headings, "fonts.code": s.Fonts.Code} {
 		if !family.MatchString(f) {
 			ps = append(ps, Problem{at, "a typeface's family name, such as " + DefaultTypeface})
 		}

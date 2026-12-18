@@ -57,15 +57,19 @@ var ErrNoStep = errors.New(ErrNone, "there is no step there")
 type Files map[string]string
 
 // Author is who writes: By (Person, Agent) and, for an agent, its Run.
+// Alone: a change made at once (the app's style, 18/12), a step of its
+// own, never joined to the writing before or after it.
 type Author struct {
-	By  string
-	Run string
+	By    string
+	Run   string
+	Alone bool
 }
 
 // Step is one state of the document.
 type Step struct {
 	By    string    `json:"by"`
 	Run   string    `json:"run,omitempty"`
+	Alone bool      `json:"alone,omitempty"`
 	At    time.Time `json:"at"`
 	Files Files     `json:"-"`
 }
@@ -132,7 +136,7 @@ func (s *Shelf) Record(id string, author Author, before, after Files) error {
 	if b.same(author) {
 		b.top().Files, b.top().At = after, s.now()
 	} else {
-		b.push(Step{By: author.By, Run: author.Run, At: s.now(), Files: after})
+		b.push(Step{By: author.By, Run: author.Run, Alone: author.Alone, At: s.now(), Files: after})
 	}
 	b.Moved = false
 	b.keep(s.max())
@@ -372,7 +376,7 @@ func (b *book) same(a Author) bool {
 		return false
 	}
 	t := b.top()
-	return t.By == a.By && t.Run == a.Run && a.By != Outside
+	return t.By == a.By && t.Run == a.Run && a.By != Outside && !a.Alone && !t.Alone
 }
 
 // keep drops the oldest steps past max.

@@ -20,6 +20,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
+	"github.com/agilira/ringil-agent-sdk/fonts"
 )
 
 // State is where a run is.
@@ -460,6 +461,9 @@ var byCode = []struct {
 	{agent.ErrProviderUnavailable, "The provider did not answer."},
 	{agent.ErrProviderResponse, "The provider's answer could not be read."},
 	{agent.ErrProviderInterrupted, "The provider's answer stopped before its end."},
+	{fonts.ErrFont, "There is no such font."},
+	{fonts.ErrFetch, "Google Fonts could not be reached."},
+	{fonts.ErrFontsIO, "The font could not be kept on this computer."},
 }
 
 // safeJSON is raw when it is valid JSON, else raw as a JSON string: a

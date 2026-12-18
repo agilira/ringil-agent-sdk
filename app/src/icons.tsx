@@ -410,6 +410,13 @@ export const CheckIcon = (p: P) => (
     <path d="M20 6 9 17l-5-5" />
   </Svg>
 );
+// FilterIcon: a list's filter, its lines shorter down (a typefaces'
+// list's kinds, 18/12)
+export const FilterIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M3 6h18M7 12h10M10 18h4" />
+  </Svg>
+);
 export const ChevronDownIcon = (p: P) => (
   <Svg {...p}>
     <path d="m6 9 6 6 6-6" />
