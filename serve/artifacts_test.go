@@ -215,9 +215,9 @@ func TestArtifactForgotten(t *testing.T) {
 	}
 }
 
-// An artifact is renamed in place: its title changes (alone, in the
-// working folder itself: no work), its file keeps its name; an empty
-// title is refused.
+// An artifact renamed (alone, in the working folder itself: no work)
+// renames its file (Antonio 18/12: a title is its file's name), in its
+// folder, its extension kept; an empty title is refused.
 func TestArtifactRenamed(t *testing.T) {
 	s := artifactAPI(t, false)
 	s.ran("chat1", "make a page")
@@ -225,10 +225,14 @@ func TestArtifactRenamed(t *testing.T) {
 	if code, body := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"Menu di Natale"}`); code != http.StatusOK || !strings.Contains(body, `"title":"Menu di Natale"`) {
 		t.Fatalf("%d %s", code, body)
 	}
-	if got := s.list("/v1/artifacts").Artifacts[0]; got.Title != "Menu di Natale" || got.Path != a.Path {
+	got := s.list("/v1/artifacts").Artifacts[0]
+	if got.Title != "Menu di Natale" || got.Path != filepath.Join(filepath.Dir(a.Path), "Menu di Natale.html") {
 		t.Fatalf("%+v", got)
 	}
-	if code, _ := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"  "}`); code != http.StatusBadRequest {
+	if _, err := os.Stat(a.Path); !os.IsNotExist(err) {
+		t.Fatalf("the old name: %v", err)
+	}
+	if code, _ := s.do("PATCH", "/v1/artifacts/"+got.ID, `{"title":"  "}`); code != http.StatusBadRequest {
 		t.Errorf("empty title: %d", code)
 	}
 	if code, _ := s.do("PATCH", "/v1/artifacts/nope", `{"title":"x"}`); code != http.StatusNotFound {

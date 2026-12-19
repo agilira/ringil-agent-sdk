@@ -72,15 +72,19 @@ func (l *Local) RenameWork(ctx context.Context, id, title string) error {
 }
 
 // ForgetWork implements Store: the work id, a folder's title or a set,
-// is gone; one already gone is nothing to do. A folder's whose files are
-// listed again (an agent wrote one meanwhile: audit 18/12) stays.
+// is gone when no file of it is listed; one already gone is nothing to
+// do. One whose files are listed (an agent wrote one meanwhile: audit
+// 18/12; a tab deleted, not its last: T2) stays.
 func (l *Local) ForgetWork(ctx context.Context, id string) error {
 	return l.locked(ctx, func(idx *index) (bool, error) {
+		if idx.holds(id) {
+			return false, nil
+		}
 		n := len(idx.Sets)
 		idx.Sets = slices.DeleteFunc(idx.Sets, func(s Set) bool { return s.ID == id })
 		changed := len(idx.Sets) != n
 		for dir := range idx.Works {
-			if FolderID(dir) == id && !idx.holdsFiles(dir) {
+			if FolderID(dir) == id {
 				delete(idx.Works, dir)
 				changed = true
 			}
@@ -89,14 +93,17 @@ func (l *Local) ForgetWork(ctx context.Context, id string) error {
 	})
 }
 
-// holdsFiles: a written file of the work in dir is listed, its own by
-// Of (a set's file in it is the set's, a work's in a folder of it that
+// holdsFiles: a written file of the work in dir is listed (holds).
+func (idx *index) holdsFiles(dir string) bool { return idx.holds(FolderID(dir)) }
+
+// holds: a written file of the work id is listed, its own by Of (a set's
+// file in a folder is the set's, a work's in a folder of another that
 // work's: audit 18/12; a picture is the gallery's).
-func (idx *index) holdsFiles(dir string) bool {
+func (idx *index) holds(id string) bool {
 	works := NewWorks(idx.Works, idx.Sets)
 	return slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool {
 		w, ok := works.Of(a.Path)
-		return ok && w.Dir == dir && Written(a)
+		return ok && w.ID == id && Written(a)
 	})
 }
 

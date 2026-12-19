@@ -108,6 +108,10 @@ export interface Artifact {
     files: number;
     main?: string;
   };
+  // moved, in the answer of a rename or a move that moved files (a file
+  // renamed, a work's folder renamed or moved: an ID is its place's):
+  // each moved row's new ID by its old (T2)
+  moved?: Record<string, string>;
   // call: the tool call that added it, in its chat (14/12)
   call?: string;
   // moves: the projects its work can be moved into (one made for no

@@ -138,6 +138,17 @@ type Store interface {
 	// 18/12: a folder's title kept while the folder stayed, a file
 	// written there later was the deleted work's again).
 	ForgetWork(ctx context.Context, id string) error
+	// AddBeside adds a, a written file, to the work of the artifact
+	// anchor, at once (T2: the «+» of a tab): in its folder's, a in that
+	// folder; in its set, a last; of none, the two a new set of anchor's
+	// title. Refused whole, nothing added, when it cannot join.
+	AddBeside(ctx context.Context, a Artifact, anchor string) (Artifact, error)
+	// MoveFile says the file at from is now at to (renamed: Antonio
+	// 18/12, a title changed renames the file): every chat's artifact of
+	// it, each its new ID, titled title ("" keeps theirs); its set's path
+	// follows. It returns each new ID by its old one; to listed already
+	// is refused.
+	MoveFile(ctx context.Context, from, to, title string) (map[string]string, error)
 	// MoveWork says the work in folder from is now in folder to (its
 	// files moved there): every artifact in from, or under it, is at its
 	// place under to (its ID, its place's, a new one); the work's title

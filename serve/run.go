@@ -461,6 +461,8 @@ var byCode = []struct {
 	{agent.ErrProviderUnavailable, "The provider did not answer."},
 	{agent.ErrProviderResponse, "The provider's answer could not be read."},
 	{agent.ErrProviderInterrupted, "The provider's answer stopped before its end."},
+	{artifact.ErrNotFound, "The file is not there: it was moved or deleted."},
+	{artifact.ErrMissing, "The file is no longer on this computer."},
 	{fonts.ErrFont, "There is no such font."},
 	{fonts.ErrFetch, "Google Fonts could not be reached."},
 	{fonts.ErrFontsIO, "The font could not be kept on this computer."},

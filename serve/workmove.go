@@ -124,25 +124,35 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	folders := s.projectFolders(r.Context())
+	s.places.Lock()
+	defer s.places.Unlock()
+	ctx := context.WithoutCancel(r.Context())
+	now, err := s.cfg.Artifacts.Get(ctx, a.ID)
+	if err != nil || artifact.StateOf(now) == artifact.Missing {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the file is not there"))
+		return
+	}
+	a = now
+	folders := s.projectFolders(ctx)
 	// a work's folder; a set has none and moves nowhere (18/12): moves
 	// says none for ""
-	from := s.workDir(r.Context(), a)
+	from := s.workDir(ctx, a)
 	if !slices.Contains(s.moves(from, folders), in.Project) {
 		failure(w, http.StatusConflict, fail(ErrInput, "this artifact cannot be moved into that project"))
 		return
 	}
-	if s.workBusy(r.Context(), from) {
+	if s.workBusy(ctx, from) {
 		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this artifact: move it when it is done"))
 		return
 	}
 	to := freeFolder(filepath.Join(folders[in.Project].Dir, filepath.Base(from)))
-	if _, code, err := s.relocate(context.WithoutCancel(r.Context()), from, to); err != nil {
+	ids, code, err := s.relocateLocked(ctx, from, to)
+	if err != nil {
 		failure(w, code, err)
 		return
 	}
 	rel, _ := filepath.Rel(from, a.Path) // a is in from: its work's
-	s.movedArtifact(w, r, a, filepath.Join(to, rel))
+	s.movedArtifact(w, r, a, filepath.Join(to, rel), ids)
 }
 
 // relocate moves the work in folder from to folder to, not taken: its
@@ -150,6 +160,13 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 // gallery's items saved from them (16/12: they follow the file) and its
 // own history away in a repository. Failing, it says the answer's code.
 func (s *Server) relocate(ctx context.Context, from, to string) (map[string]string, int, error) {
+	s.places.Lock()
+	defer s.places.Unlock()
+	return s.relocateLocked(ctx, from, to)
+}
+
+// relocateLocked is relocate with s.places held.
+func (s *Server) relocateLocked(ctx context.Context, from, to string) (map[string]string, int, error) {
 	// from is a work's folder of the artifacts' rows, to a project's
 	// folder of the host's: never a path a request gave
 	if err := os.Rename(from, to); err != nil { // #nosec G703 -- folders of the server's own stores
@@ -193,6 +210,15 @@ func (s *Server) ownHistoryAway(dir string) {
 // workBusy: a chat with a file in dir is running (its agent may write
 // there still: the work would be split, audit 13/12).
 func (s *Server) workBusy(ctx context.Context, dir string) bool {
+	return s.busy(ctx, func(path string) bool {
+		_, in := placeIn(path, dir)
+		return in
+	})
+}
+
+// busy: a chat with a file at a path of them is running; not knowing is
+// busy.
+func (s *Server) busy(ctx context.Context, of func(path string) bool) bool {
 	convs, err := s.Conversations(ctx)
 	if err != nil {
 		return true
@@ -205,14 +231,12 @@ func (s *Server) workBusy(ctx context.Context, dir string) bool {
 	if err != nil {
 		return true
 	}
-	return slices.ContainsFunc(all, func(x artifact.Artifact) bool {
-		_, in := placeIn(x.Path, dir)
-		return in && running[x.Scope]
-	})
+	return slices.ContainsFunc(all, func(x artifact.Artifact) bool { return of(x.Path) && running[x.Scope] })
 }
 
-// movedArtifact answers a, of its chat, now at path.
-func (s *Server) movedArtifact(w http.ResponseWriter, r *http.Request, a artifact.Artifact, path string) {
+// movedArtifact answers a, of its chat, now at path, with ids, each
+// moved row's new ID by its old (Artifact.Moved).
+func (s *Server) movedArtifact(w http.ResponseWriter, r *http.Request, a artifact.Artifact, path string, ids map[string]string) {
 	list, err := s.ListArtifacts(r.Context(), a.Scope)
 	if err != nil {
 		failure(w, artifactStatus(err), err)
@@ -223,7 +247,9 @@ func (s *Server) movedArtifact(w http.ResponseWriter, r *http.Request, a artifac
 		failure(w, http.StatusNotFound, fail(ErrNotFound, "the artifact is no longer there"))
 		return
 	}
-	respond(w, http.StatusOK, list.Artifacts[at])
+	moved := list.Artifacts[at]
+	moved.Moved = ids
+	respond(w, http.StatusOK, moved)
 }
 
 // freeFolder is dir, else dir-2, dir-3... the first not taken.

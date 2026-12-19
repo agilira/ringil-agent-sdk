@@ -365,8 +365,10 @@ func TestRenameAlike(t *testing.T) {
 	s := galleryAPI(t)
 	a := s.made("v.mp4", []byte("a video"), "video/mp4")
 	_, it := s.save(`{"artifact":"` + a.ID + `"}`)
-	if code, _ := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"Spot Natale"}`); code != http.StatusOK {
-		t.Fatalf("rename: %d", code)
+	code, body := s.do("PATCH", "/v1/artifacts/"+a.ID, `{"title":"Spot Natale"}`)
+	var renamed Artifact
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &renamed) != nil {
+		t.Fatalf("rename: %d %s", code, body)
 	}
 	if got, _ := s.gal.Get(context.Background(), it.ID); got.Title != "Spot Natale" {
 		t.Errorf("the gallery's: %q", got.Title)
@@ -374,7 +376,8 @@ func TestRenameAlike(t *testing.T) {
 	if code, _ := s.do("PATCH", "/v1/gallery/"+it.ID, `{"title":"Spot Capodanno"}`); code != http.StatusOK {
 		t.Fatalf("rename: %d", code)
 	}
-	if got, _ := s.arts.Get(context.Background(), a.ID); got.Title != "Spot Capodanno" {
+	// its file renamed, its row has a new ID (a title is its file's name)
+	if got, _ := s.arts.Get(context.Background(), renamed.ID); got.Title != "Spot Capodanno" {
 		t.Errorf("the chat's: %q", got.Title)
 	}
 }

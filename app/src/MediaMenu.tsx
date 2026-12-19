@@ -1,4 +1,5 @@
 import { api, artifactContent, enc, message } from "./api";
+import { renameArtifact } from "./renamed";
 import { seen } from "./opened";
 import { useI18n, type Key } from "./i18n";
 import type { Artifact } from "./types";
@@ -161,11 +162,7 @@ export function MediaMenu({
         <MediaEdit
           label={t("edit")}
           words={{ title: a.title }}
-          onSave={(w) =>
-            api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
-              title: w.title,
-            }).then((x) => onChanged?.(x))
-          }
+          onSave={(w) => renameArtifact(a, w.title).then((x) => onChanged?.(x))}
           onClose={() => setEditing(false)}
         />
       )}

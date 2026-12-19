@@ -48,24 +48,27 @@ func TestArtifactsOneRowPerFile(t *testing.T) {
 }
 
 // Renamed or deleted from one chat, the file is renamed or gone in
-// every chat that anchors it: never a row left with its old name.
+// every chat that anchors it: never a row left with its old name (nor
+// its old place: a title is its file's name, Antonio 18/12).
 func TestArtifactsSameFileRenamedAndDeleted(t *testing.T) {
 	s := artifactAPI(t, false)
 	both := s.sameFile("brief.md", "Brief", "chat1", "chat2")
 	if code, _ := s.do("PATCH", "/v1/artifacts/"+both[0].ID, `{"title":"Brief Natale"}`); code != http.StatusOK {
 		t.Fatalf("rename: %d", code)
 	}
-	for _, a := range both {
-		var one Artifact
-		s.json("GET", "/v1/artifacts/"+a.ID, http.StatusOK, &one)
-		if one.Named() != "Brief Natale" {
-			t.Errorf("%s: %q", a.Scope, one.Named())
+	all, _ := s.arts.List(context.Background(), "")
+	if len(all) != 2 {
+		t.Fatalf("%+v", all)
+	}
+	for _, a := range all {
+		if a.Title != "Brief Natale" || filepath.Base(a.Path) != "Brief Natale.md" {
+			t.Errorf("%s: %q %s", a.Scope, a.Title, a.Path)
 		}
 	}
-	if code, _ := s.do("DELETE", "/v1/artifacts/"+both[1].ID, ""); code != http.StatusNoContent {
+	if code, _ := s.do("DELETE", "/v1/artifacts/"+all[1].ID, ""); code != http.StatusNoContent {
 		t.Fatalf("delete: %d", code)
 	}
-	if code, _ := s.do("GET", "/v1/artifacts/"+both[0].ID, ""); code != http.StatusNotFound {
+	if code, _ := s.do("GET", "/v1/artifacts/"+all[0].ID, ""); code != http.StatusNotFound {
 		t.Errorf("the other chat's: %d", code)
 	}
 }

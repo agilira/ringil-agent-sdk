@@ -55,16 +55,14 @@ func TestWorkMovedIntoAProject(t *testing.T) {
 	s, folders := projectsAPI(t)
 	files := s.site("cafe")
 	checkMovable(t, s, files[0])
-	if code, _ := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK {
-		t.Fatalf("rename: %d", code)
-	}
+	files = s.renamedWork(files, 1, "Café des Amis")
 	for _, to := range []string{"repo", "nope", ""} {
 		if code, _ := s.do("POST", "/v1/artifacts/"+files[0].ID+"/move", `{"project":"`+to+`"}`); code != http.StatusConflict {
 			t.Errorf("into %q: %d", to, code)
 		}
 	}
 	// a folder of the same name there already: beside it, never into it
-	if err := os.MkdirAll(filepath.Join(folders["natale"], "cafe"), 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Join(folders["natale"], "Café des Amis"), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var moved Artifact
@@ -72,7 +70,7 @@ func TestWorkMovedIntoAProject(t *testing.T) {
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &moved) != nil {
 		t.Fatalf("move: %d %s", code, body)
 	}
-	to := filepath.Join(folders["natale"], "cafe-2")
+	to := filepath.Join(folders["natale"], "Café des Amis-2")
 	assertWorkMoved(t, s, files, to, moved)
 }
 
@@ -96,6 +94,7 @@ func assertWorkMoved(t *testing.T, s *artifactServer, files []artifact.Artifact,
 		len(moved.Moves) != 0 || moved.ID == files[1].ID {
 		t.Fatalf("moved: %+v", moved)
 	}
+	assertMovedIDs(t, files, moved)
 	for _, f := range files {
 		if _, err := os.Stat(filepath.Join(to, filepath.Base(f.Path))); err != nil {
 			t.Errorf("%s not moved: %v", f.Path, err)
@@ -108,6 +107,15 @@ func assertWorkMoved(t *testing.T, s *artifactServer, files []artifact.Artifact,
 		if got := s.listedArtifacts(want[0]); got != want[1] {
 			t.Errorf("%s: %s", want[0], got)
 		}
+	}
+}
+
+// assertMovedIDs: the move said each of files' rows' new ID (the app
+// follows its open tabs by it).
+func assertMovedIDs(t *testing.T, files []artifact.Artifact, moved Artifact) {
+	t.Helper()
+	if moved.Moved[files[1].ID] != moved.ID || len(moved.Moved) != len(files) {
+		t.Fatalf("each moved row's new ID: %v", moved.Moved)
 	}
 }
 

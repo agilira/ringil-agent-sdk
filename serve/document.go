@@ -68,7 +68,10 @@ func (s *Server) writeDocument(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	release := s.cfg.Revisions.Hold(revision.KeyOf(a.Path))
+	release, ok := s.holdDocument(w, a)
+	if !ok {
+		return
+	}
 	defer release()
 	before, err := revision.Read(a.Path)
 	if err != nil {
@@ -82,6 +85,20 @@ func (s *Server) writeDocument(w http.ResponseWriter, r *http.Request) {
 	after := maps.Clone(before)
 	after[filepath.Base(a.Path)] = text
 	s.writeStep(w, r, a, revision.Author{By: revision.Person}, before, after)
+}
+
+// holdDocument holds the document a against another write (a save, a
+// step walked, a rename): as it is still, at its place; renamed or
+// deleted while this waited, it is gone (404: the app reads it again by
+// its new ID; audit 19/12, a save after a rename failed as the disk's).
+func (s *Server) holdDocument(w http.ResponseWriter, a artifact.Artifact) (func(), bool) {
+	release := s.cfg.Revisions.Hold(revision.KeyOf(a.Path))
+	if now, err := s.cfg.Artifacts.Get(context.Background(), a.ID); err != nil || now.Path != a.Path {
+		release()
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the document was moved or deleted meanwhile: read it again"))
+		return nil, false
+	}
+	return release, true
 }
 
 // conflict answers a save over a version gone: the error and the version now.
@@ -197,7 +214,10 @@ func (s *Server) walkDocument(w http.ResponseWriter, r *http.Request, walk func(
 	if !ok {
 		return
 	}
-	release := s.cfg.Revisions.Hold(revision.KeyOf(a.Path))
+	release, ok := s.holdDocument(w, a)
+	if !ok {
+		return
+	}
 	defer release()
 	if err := s.keepOutside(a); err != nil {
 		failure(w, revisionStatus(err), err)

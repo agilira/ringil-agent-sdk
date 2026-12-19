@@ -59,6 +59,11 @@ type Artifact struct {
 	// Moves are the projects its work can be moved into (a work of the
 	// working folder itself; 13/12): none, it stays where it is.
 	Moves []string `json:"moves,omitempty"`
+	// Moved, in the answer of a rename or a move that moved files (a
+	// file renamed, a work's folder renamed or moved: an ID is its
+	// place's), is each moved row's new ID by its old, every chat's: the
+	// app follows its open tabs by it (T2).
+	Moved map[string]string `json:"moved,omitempty"`
 }
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
@@ -269,17 +274,9 @@ func sortArtifacts(list []Artifact, by string) {
 // oneArtifact is an artifact as the list has it: the app's page on one
 // that is not among the list's page.
 func (s *Server) oneArtifact(w http.ResponseWriter, r *http.Request) {
-	a, ok := s.anchored(w, r)
-	if !ok {
-		return
+	if a, ok := s.anchored(w, r); ok {
+		s.answer(w, r, a, http.StatusOK, nil)
 	}
-	var conv ConversationInfo
-	if convs, err := s.Conversations(r.Context()); err == nil {
-		if at := slices.IndexFunc(convs, func(c ConversationInfo) bool { return c.ID == a.Scope }); at >= 0 {
-			conv = convs[at]
-		}
-	}
-	respond(w, http.StatusOK, s.listedArtifact(a, conv, s.keptInGallery(r.Context()), s.works(r.Context()), s.projectFolders(r.Context())))
 }
 
 func (s *Server) conversationArtifacts(w http.ResponseWriter, r *http.Request) {
@@ -509,24 +506,28 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("forever") == "true" && s.cfg.Erase != nil {
 		del = s.cfg.Erase
 	}
-	if work, ok := s.workOf(r.Context(), a); ok {
+	file, ok := onlyFile(w, r)
+	if !ok {
+		return
+	}
+	if work, ok := s.workOf(r.Context(), a); ok && !file {
 		s.forgetWork(w, r, work.ID, del)
 		return
 	}
-	if del != nil && artifact.StateOf(a) != artifact.Missing {
-		if err := del(a.Path); err != nil {
-			failure(w, http.StatusConflict, fail(s.deleteCode(err), err.Error()))
-			return
-		}
+	s.forgetFile(w, r, a, del)
+}
+
+// onlyFile: the request is for the file alone, never its work (?only=file:
+// a tab's ⋯, T2); another value of only is refused.
+func onlyFile(w http.ResponseWriter, r *http.Request) (bool, bool) {
+	switch r.URL.Query().Get("only") {
+	case "":
+		return false, true
+	case "file":
+		return true, true
 	}
-	if err := s.cfg.Artifacts.Remove(r.Context(), a.ID); err != nil {
-		failure(w, artifactStatus(err), err)
-		return
-	}
-	// the file is one, the other chats' rows of it go with it
-	s.sameFile(r.Context(), a, func(x artifact.Artifact) { _ = s.cfg.Artifacts.Remove(r.Context(), x.ID) })
-	s.forgetRevisions(a)
-	w.WriteHeader(http.StatusNoContent)
+	failure(w, http.StatusBadRequest, fail(ErrInput, "only=file, or none"))
+	return false, false
 }
 
 // sameFile calls fn with each other artifact anchoring a's file (other
@@ -556,7 +557,10 @@ func (s *Server) deleteCode(err error) errors.ErrorCode {
 	return ErrInput
 }
 
-// renameArtifact gives the artifact a new title; its file keeps its name.
+// renameArtifact gives the artifact a new title (Antonio 18/12: a title
+// changed renames the file): its work's, its folder renamed with it (a
+// set's, its title alone), or with ?only=file, or of no work, its file's
+// (renameFile).
 func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.anchored(w, r)
 	if !ok {
@@ -568,24 +572,15 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if work, ok := s.workOf(r.Context(), a); ok {
-		s.renameWork(w, r, work.ID, in.Title)
+	file, ok := onlyFile(w, r)
+	if !ok {
 		return
 	}
-	renamed, err := s.cfg.Artifacts.Rename(r.Context(), a.ID, in.Title)
-	if err != nil {
-		failure(w, artifactStatus(err), err)
+	if work, ok := s.workOf(r.Context(), a); ok && !file {
+		s.renameWork(w, r, a, work, in.Title)
 		return
 	}
-	s.sameFile(r.Context(), renamed, func(x artifact.Artifact) {
-		if x.Title != renamed.Title {
-			_, _ = s.cfg.Artifacts.Rename(context.WithoutCancel(r.Context()), x.ID, renamed.Title)
-		}
-	})
-	if renamed.Title != a.Title && gallery.Kept(renamed.Kind) {
-		s.renameAlike(r.Context(), renamed.SHA256, renamed.Title)
-	}
-	respond(w, http.StatusOK, renamed)
+	s.renameFile(w, r, a, in.Title)
 }
 
 // renameAlike gives title to every media of content sha, the chats' and

@@ -170,6 +170,7 @@ import { thumb } from "./Gallery";
 import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
+import { followed } from "./renamed";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -645,6 +646,25 @@ export function Chat({
   // changed: a media renamed from its ⋯; the server renamed those of
   // the same content too (renameAlike)
   function changed(a: Artifact) {
+    // files moved (a rename: a title is its file's name, an ID its
+    // place's): the list is read again, then the tabs open follow them,
+    // never before (audit 19/12: a Canvas on an ID its list did not have
+    // yet was left)
+    if (a.moved) {
+      const moved = a.moved;
+      const follow = () => {
+        setShown((s) => followed(s, moved));
+        setViewing((v) => followed(v, moved));
+        const c = canvasNow.current;
+        if (c && moved[c]) onCanvas?.(moved[c]);
+      };
+      if (!conversation) return follow();
+      loadArtifacts(conversation).then(
+        (ok) => ok && follow(),
+        (e) => setError(message(e)),
+      );
+      return;
+    }
     setArts((x) => ({
       ...x,
       artifacts: x.artifacts.map((y) =>

@@ -17,6 +17,24 @@ import (
 
 // Audit 18/11: the temporary name of "dir/x" was ".dir/x-...", in a
 // directory that does not exist, so nested files could not be written.
+// Audit 19/12: the temporary name was the file's own and 18 bytes more,
+// so a file of a name near the systems' bound (255 bytes) could not be
+// written: the temporary name is short, whatever the file's.
+func TestWriteALongName(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = root.Close() }()
+	name := strings.Repeat("c", 252) + ".md"
+	if err := Write(root, name, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := root.ReadFile(name); err != nil || string(got) != "x" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
 func TestWriteInSubdirectory(t *testing.T) {
 	root, err := os.OpenRoot(t.TempDir())
 	if err != nil {

@@ -207,3 +207,18 @@ func TestDocumentOfMarkdownAndUppercaseExtensions(t *testing.T) {
 		t.Fatalf("fallback: got %q", got)
 	}
 }
+
+// T2 #22: a document's style is told by its name, StyleOf's: never a
+// tab of its own, counted, nor a file of the work alone.
+func TestIsStyle(t *testing.T) {
+	for _, md := range []string{"/w/doc.md", "/w/Senza titolo.md", "/w/NOTES.MD", "/w/a.markdown"} {
+		if !IsStyle(StyleOf(md)) {
+			t.Errorf("%s's style not one", md)
+		}
+	}
+	for _, p := range []string{"/w/doc.md", "/w/style.json", "/w/doc.json", "/w/.style.json", "/w/style.css", "/w/doc.style.json/x.md"} {
+		if IsStyle(p) {
+			t.Errorf("%s a style", p)
+		}
+	}
+}

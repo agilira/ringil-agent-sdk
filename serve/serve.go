@@ -249,6 +249,10 @@ type Server struct {
 	looks     lookCache     // the documents' (allArtifacts: its page only)
 	links     linkCache     // the pages' links, for a work's main page
 	notices   *noticeQueue  // to Config.Notice, in order; nil without one
+	// places: a file made or renamed in a folder, a folder moved or
+	// renamed, one at a time (T2 #10: never a document made in a folder
+	// moving away)
+	places sync.Mutex
 }
 
 // fail is an error whose message the API's caller sees.

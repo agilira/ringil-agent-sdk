@@ -7,6 +7,7 @@ package serve
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,6 +61,42 @@ func (s *artifactServer) site(under string) []artifact.Artifact {
 	return files
 }
 
+// renamedWork renames the work of files from the file at, by the app:
+// its folder renamed with it (Antonio 18/12), its files' rows each a new
+// ID; files as they are listed now.
+func (s *artifactServer) renamedWork(files []artifact.Artifact, at int, title string) []artifact.Artifact {
+	s.t.Helper()
+	from := filepath.Dir(files[0].Path)
+	code, body := s.do("PATCH", "/v1/artifacts/"+files[at].ID, `{"title":"`+title+`"}`)
+	var got Artifact
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.Work == nil {
+		s.t.Fatalf("rename: %d %s", code, body)
+	}
+	if got.Work.Title != title || filepath.Base(got.Work.Dir) != title || !strings.Contains(body, `"title":"`+title+`","files":3`) {
+		s.t.Fatalf("renamed: %+v", got.Work)
+	}
+	out := make([]artifact.Artifact, len(files))
+	for i, f := range files {
+		rel, _ := filepath.Rel(from, f.Path)
+		out[i] = s.rowAt(f.Scope, filepath.Join(got.Work.Dir, rel))
+	}
+	if _, err := os.Stat(from); !os.IsNotExist(err) {
+		s.t.Fatalf("its old folder: %v", err)
+	}
+	return out
+}
+
+// rowAt is chat's row of the file at path.
+func (s *artifactServer) rowAt(chat, path string) artifact.Artifact {
+	s.t.Helper()
+	all, _ := s.arts.List(context.Background(), chat)
+	at := slices.IndexFunc(all, func(a artifact.Artifact) bool { return a.Path == path })
+	if at < 0 {
+		s.t.Fatalf("%s is not listed in %s", path, chat)
+	}
+	return all[at]
+}
+
 // loose adds site's files in a folder no work was started in.
 func (s *artifactServer) loose(under string) []artifact.Artifact {
 	return s.files(under, "index.html", "style.css", "script.js")
@@ -98,17 +135,16 @@ func (s *artifactServer) files(under, page, style, script string) []artifact.Art
 }
 
 // 13/12, Antonio: the work is renamed, from any file of it, never the
-// file (a page's style renamed would break it); deleted, its texts go,
-// every one, the picture stays the gallery's.
+// file (a page's style renamed would break it), its folder with it
+// (18/12); deleted, its texts go, every one, the picture stays the
+// gallery's.
 func TestWorkRenamedAndDeleted(t *testing.T) {
 	s := artifactAPI(t, true)
 	files := s.site("cafe")
 	if got := s.listedArtifacts(""); got != "1 Café:web" {
 		t.Fatalf("one row: %s", got)
 	}
-	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"title":"Café des Amis","files":3,`) {
-		t.Fatalf("rename: %d %s", code, body)
-	}
+	files = s.renamedWork(files, 1, "Café des Amis")
 	var css Artifact
 	s.json("GET", "/v1/artifacts/"+files[1].ID, http.StatusOK, &css)
 	if css.Title != "Stile" || css.Named() != "Café des Amis" {
@@ -176,14 +212,24 @@ func TestAWorkOfFolders(t *testing.T) {
 	if css.Work == nil || css.Work.Dir != filepath.Dir(files[0].Path) || css.Work.Files != 3 {
 		t.Fatalf("the style is the work's: %+v", css.Work)
 	}
-	if code, body := s.do("PATCH", "/v1/artifacts/"+files[1].ID, `{"title":"Café des Amis"}`); code != http.StatusOK || !strings.Contains(body, `"title":"Café des Amis","files":3`) {
-		t.Fatalf("renamed from its style: %d %s", code, body)
-	}
+	files = s.renamedWork(files, 1, "Café des Amis") // from its style
 	s.json("DELETE", "/v1/artifacts/"+files[2].ID, http.StatusNoContent, nil)
 	for i, a := range files {
 		_, err := os.Stat(a.Path)
 		if gone := os.IsNotExist(err); gone != (i < 3) {
 			t.Errorf("%s: gone %v", a.Path, gone)
 		}
+	}
+}
+
+// T2: a .style.json at index 0 whose work has no other file in list must
+// not slip through onePerWork via the map's zero value (0 == i).
+func TestOnePerWorkDropsLoneStyleAtIndexZero(t *testing.T) {
+	style := Artifact{
+		Artifact: artifact.Artifact{ID: "st", Path: "/w/doc.style.json"},
+		Work:     &Work{ID: "w1", Title: "Doc", Files: 1},
+	}
+	if got := onePerWork([]Artifact{style}); len(got) != 0 {
+		t.Fatalf("expected empty, got %+v", got)
 	}
 }

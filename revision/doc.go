@@ -203,3 +203,10 @@ func Version(text string) string {
 	sum := sha256.Sum256([]byte(text))
 	return hex.EncodeToString(sum[:16])
 }
+
+// IsStyle: path is a document's style, by its name (StyleOf's): it is
+// the document's, never a tab of its own nor a file of its work (T2).
+func IsStyle(path string) bool {
+	base := filepath.Base(path)
+	return len(base) > len(styleExt) && strings.HasSuffix(base, styleExt)
+}

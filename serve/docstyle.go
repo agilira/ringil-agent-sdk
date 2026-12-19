@@ -64,7 +64,10 @@ func (s *Server) writeStyle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	release := s.cfg.Revisions.Hold(revision.KeyOf(a.Path))
+	release, ok := s.holdDocument(w, a)
+	if !ok {
+		return
+	}
 	defer release()
 	before, err := revision.Read(a.Path)
 	if err != nil {

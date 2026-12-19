@@ -99,29 +99,36 @@ func (l *Local) Add(ctx context.Context, a Artifact) (Artifact, error) {
 	a.Updated = l.now().UTC()
 	a.Created = a.Updated
 	err := l.locked(ctx, func(idx *index) (bool, error) {
-		at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == a.ID })
-		if at >= 0 {
-			a.Created, a.Opened, a.Before = idx.Artifacts[at].Created, idx.Artifacts[at].Opened, idx.Artifacts[at].Before
-			// its chat shows it where it was made (audit 14/12: an
-			// add_artifact after took its card away)
-			a.Call = cmp.Or(idx.Artifacts[at].Call, a.Call)
-			if !titled {
-				a.Title = idx.Artifacts[at].Title
-			}
-			idx.Artifacts = slices.Delete(idx.Artifacts, at, at+1)
-		}
-		idx.Artifacts = append(idx.Artifacts, a)
-		if over := len(idx.Artifacts) - l.maxArtifacts(); over > 0 {
-			slices.SortStableFunc(idx.Artifacts, func(x, y Artifact) int { return x.Updated.Compare(y.Updated) })
-			idx.Artifacts = idx.Artifacts[over:]
-			idx.keepWorks()
-		}
+		l.put(idx, &a, titled)
 		return true, nil
 	})
 	if err != nil {
 		return Artifact{}, err
 	}
 	return a, nil
+}
+
+// put lists a, made (its ID, its dates) and checked, in idx: in place of
+// the same file added before in its chat, its dates and card kept (and
+// its title, a not titled); the oldest dropped past the bound.
+func (l *Local) put(idx *index, a *Artifact, titled bool) {
+	at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == a.ID })
+	if at >= 0 {
+		a.Created, a.Opened, a.Before = idx.Artifacts[at].Created, idx.Artifacts[at].Opened, idx.Artifacts[at].Before
+		// its chat shows it where it was made (audit 14/12: an
+		// add_artifact after took its card away)
+		a.Call = cmp.Or(idx.Artifacts[at].Call, a.Call)
+		if !titled {
+			a.Title = idx.Artifacts[at].Title
+		}
+		idx.Artifacts = slices.Delete(idx.Artifacts, at, at+1)
+	}
+	idx.Artifacts = append(idx.Artifacts, *a)
+	if over := len(idx.Artifacts) - l.maxArtifacts(); over > 0 {
+		slices.SortStableFunc(idx.Artifacts, func(x, y Artifact) int { return x.Updated.Compare(y.Updated) })
+		idx.Artifacts = idx.Artifacts[over:]
+		idx.keepWorks()
+	}
 }
 
 // check refuses an artifact the index cannot keep.

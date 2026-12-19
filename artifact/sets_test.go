@@ -433,24 +433,24 @@ func TestGatherRefusesAPicture(t *testing.T) {
 	}
 }
 
-// A work forgotten is gone, a folder's (its folder still there) or a
-// set; one gone already is nothing to do.
+// A work forgotten is gone when no file of it is listed: a folder's
+// started, none written yet (its folder there or not); one gone, one of
+// no ID, is nothing to do. A set's with a file listed stays (T2 #21:
+// TestForgetWorkKeepsASetWithFiles).
 func TestForgetWork(t *testing.T) {
 	ctx := context.Background()
-	l, top, a := setUp(t, "cv.md")
+	l, top, _ := setUp(t, "cv.md")
 	dir := filepath.Join(top, "sito") // started, no file of it listed
 	if err := l.StartWork(ctx, dir, "Sito"); err != nil {
 		t.Fatal(err)
 	}
-	w, _ := l.Gather(ctx, "CV", a[0].Path)
-	for _, id := range []string{FolderID(dir), w.ID, w.ID, newSetID()} {
+	for _, id := range []string{FolderID(dir), FolderID(dir), newSetID(), ""} {
 		if err := l.ForgetWork(ctx, id); err != nil {
 			t.Fatalf("%s: %v", id, err)
 		}
 	}
-	all, _ := l.Works(ctx)
-	if len(all.Folders()) != 0 || len(all.Sets()) != 0 {
-		t.Errorf("kept: %v %+v", all.Folders(), all.Sets())
+	if all, _ := l.Works(ctx); len(all.Folders()) != 0 {
+		t.Errorf("kept: %v", all.Folders())
 	}
 	if list, _ := l.List(ctx, ""); len(list) != 1 {
 		t.Errorf("its files are the caller's to delete: %d", len(list))

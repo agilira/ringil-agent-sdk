@@ -44,9 +44,10 @@ func write(root *os.Root, name string, data []byte, perm os.FileMode, chmod bool
 
 func writeFrom(root *os.Root, name string, r io.Reader, perm os.FileMode, chmod bool) error {
 	// Beside the file, in its own directory: a rename stays within one
-	// directory, and the temporary name is hidden.
+	// directory, and the temporary name is hidden; short, whatever the
+	// file's (audit 19/12: a name near the bound had none that fit).
 	// filepath, not path: a name joined with filepath has \ on Windows.
-	tmp := filepath.Join(filepath.Dir(name), "."+filepath.Base(name)+"-"+strings.ToLower(rand.Text()[:12])+".tmp")
+	tmp := filepath.Join(filepath.Dir(name), ".ringil-"+strings.ToLower(rand.Text()[:12])+".tmp")
 	f, err := root.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL|lockfile.NoFollow, perm)
 	if err != nil {
 		return err

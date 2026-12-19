@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
+import { renameArtifact } from "./renamed";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, openedOrders, useKept } from "./ListTools";
 import { dateOf, seen, seenSaid } from "./opened";
@@ -327,8 +328,9 @@ export function ArtifactCard({
   );
 }
 
-// ArtifactRename is an artifact's title as a field: saved, its file
-// keeps its name (the same file in other chats is renamed with it).
+// ArtifactRename is an artifact's title as a field: saved, its work's
+// (its folder renamed with it) or, of no work, its file's (renamed: a
+// title is its file's name, Antonio 18/12), in every chat.
 function ArtifactRename({
   a,
   className,
@@ -350,11 +352,7 @@ function ArtifactRename({
       value={value ?? named(a)}
       className={className}
       max={200}
-      onSave={(title) =>
-        api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", { title }).then(
-          onChanged,
-        )
-      }
+      onSave={(title) => renameArtifact(a, title).then(onChanged)}
       onDone={onDone}
       onError={onError}
     />
@@ -1010,6 +1008,7 @@ export function ArtifactsPage({
     onReference(file, { project: a.project, text });
   };
   const [renaming, setRenaming] = useState("");
+  const renamedTo = useRef("");
   const [confirmDialog, ask, , erase] = useConfirm();
   // trash deletes an artifact and its file, asked first: on one's own
   // computer the file goes to the trash (09/12: Delete deletes, as in
@@ -1037,7 +1036,10 @@ export function ArtifactsPage({
   // replace puts an artifact changed (renamed) in the page at once, then
   // reads the page again: by name it may move
   const replace = (x: Artifact) => {
-    const next = list.artifacts.map((y) => (y.id === x.id ? x : y));
+    renamedTo.current = x.id;
+    const next = list.artifacts.map((y) =>
+      y.id === x.id || x.moved?.[y.id] === x.id ? x : y,
+    );
     setList({ ...list, artifacts: next });
     reload();
   };
@@ -1146,11 +1148,13 @@ export function ArtifactsPage({
       : undefined;
   // doneRenaming: back to the work's card or row, as a chat's rename does
   function doneRenaming(a: Artifact) {
+    const target = renamedTo.current || a.id;
+    renamedTo.current = "";
     setRenaming("");
     requestAnimationFrame(() =>
       document
         .querySelector<HTMLElement>(
-          `[data-artifact="${CSS.escape(a.id)}"] > button`,
+          `[data-artifact="${CSS.escape(target)}"] > button`,
         )
         ?.focus(),
     );
@@ -1227,8 +1231,10 @@ export function ArtifactsPage({
                   a={x}
                   open={list.open || opens}
                   onAsk={() => onChat(x.scope)}
-                  // the work renamed: its files carry its new title
+                  // the work renamed: its files carry its new title;
+                  // files moved (renamed: new IDs), the address follows
                   onChanged={(y) => {
+                    if (y.moved) return void moved(y);
                     setShown(y);
                     replace(y);
                     setChat((l) =>
@@ -1352,9 +1358,7 @@ export function ArtifactsPage({
                   value={named(a)}
                   max={200}
                   onSave={(title) =>
-                    api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
-                      title,
-                    }).then((x) => replace(x))
+                    renameArtifact(a, title).then((x) => replace(x))
                   }
                   onDone={() => doneRenaming(a)}
                   onError={setError}
@@ -1394,9 +1398,7 @@ export function ArtifactsPage({
                   value={named(a)}
                   max={200}
                   onSave={(title) =>
-                    api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", {
-                      title,
-                    }).then((x) => replace(x))
+                    renameArtifact(a, title).then((x) => replace(x))
                   }
                   onDone={() => doneRenaming(a)}
                   onError={setError}

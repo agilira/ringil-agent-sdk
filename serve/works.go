@@ -7,12 +7,16 @@ package serve
 
 import (
 	"context"
+	goerrors "errors"
 	"net/http"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/agilira/go-errors"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/revision"
 )
 
 // Work is a work as the app shows it (13/12, Antonio: the artifact is the
@@ -102,7 +106,7 @@ func (s *Server) works(ctx context.Context) listedWorks {
 	files := map[string][]artifact.Artifact{}
 	for _, a := range all {
 		w, ok := workIn(a, out.all)
-		if ok && !slices.ContainsFunc(files[w.ID], func(x artifact.Artifact) bool { return x.Path == a.Path }) {
+		if ok && !revision.IsStyle(a.Path) && !slices.ContainsFunc(files[w.ID], func(x artifact.Artifact) bool { return x.Path == a.Path }) {
 			works[w.ID], files[w.ID] = w, append(files[w.ID], a)
 		}
 	}
@@ -124,10 +128,28 @@ func home(path string) bool {
 // else the one made first, changed and opened when any of them was; a
 // media stays its own row. The order is list's.
 func onePerWork(list []Artifact) []Artifact {
-	head := map[string]int{} // a work's row, by its index in list
-	latest := map[string]Artifact{}
+	head, latest := workHeads(list)
+	out := make([]Artifact, 0, len(list))
 	for i, a := range list {
 		if a.Work == nil {
+			out = append(out, a)
+			continue
+		}
+		if at, ok := head[a.Work.ID]; ok && at == i {
+			a.Updated, a.Opened = latest[a.Work.ID].Updated, latest[a.Work.ID].Opened
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// workHeads is, by work, its row's index in list (never a document's
+// style: T2 #22) and its files' latest Updated and Opened.
+func workHeads(list []Artifact) (map[string]int, map[string]Artifact) {
+	head := map[string]int{}
+	latest := map[string]Artifact{}
+	for i, a := range list {
+		if a.Work == nil || revision.IsStyle(a.Path) {
 			continue
 		}
 		id := a.Work.ID
@@ -136,17 +158,7 @@ func onePerWork(list []Artifact) []Artifact {
 		}
 		latest[id] = latestWork(latest[id], a)
 	}
-	out := make([]Artifact, 0, len(list))
-	for i, a := range list {
-		switch {
-		case a.Work == nil:
-			out = append(out, a)
-		case head[a.Work.ID] == i:
-			a.Updated, a.Opened = latest[a.Work.ID].Updated, latest[a.Work.ID].Opened
-			out = append(out, a)
-		}
-	}
-	return out
+	return head, latest
 }
 
 // latestWork keeps the latest Updated and Opened across a work's files.
@@ -169,15 +181,120 @@ func headBefore(a, b Artifact) bool {
 	return a.Created.Before(b.Created)
 }
 
-// renameWork gives the work workID title: the work is renamed, never a file of
-// it (a page's style renamed would break it; 13/12, Antonio); a as it is
-// listed now, its work's new title in it.
-func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, workID, title string) {
-	if err := s.cfg.Artifacts.RenameWork(r.Context(), workID, title); err != nil {
+// renameWork gives work, a's, title: the work is renamed, never a file of
+// it (a page's style renamed would break it; 13/12, Antonio). A folder's
+// folder is renamed with it (Antonio 18/12: a title changed renames
+// what it names), its name its title's, the next free when taken, its
+// title that name; refused while a chat with a file in it works. A set
+// has no folder: its title alone. It answers a as it is listed now.
+func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, a artifact.Artifact, work artifact.Work, title string) {
+	name := artifact.FileName(title, "", 0)
+	switch {
+	case work.Dir == "":
+		name = title // a set's title is only a title
+	case name == "":
+		failure(w, http.StatusBadRequest, fail(ErrInput, "a work's title is its folder's name: one is needed"))
+		return
+	case name != filepath.Base(work.Dir):
+		s.renameFolder(w, r, a, work, name)
+		return
+	}
+	if err := s.cfg.Artifacts.RenameWork(r.Context(), work.ID, name); err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	s.oneArtifact(w, r)
+}
+
+// renameFolder gives the folder of work, a's, the name name in its
+// folder, the next free when taken (same folder by another case on a
+// disk that tells none is renamed in place): its files, rows, steps,
+// gallery's items follow (relocateLocked, as a move); the work titled
+// as it is named.
+func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request, a artifact.Artifact, work artifact.Work, name string) {
+	s.places.Lock()
+	defer s.places.Unlock()
+	ctx := context.WithoutCancel(r.Context())
+	a, work, err := s.folderNow(ctx, a)
+	if err != nil {
+		failure(w, http.StatusNotFound, err)
+		return
+	}
+	if name == filepath.Base(work.Dir) {
+		if err := s.cfg.Artifacts.RenameWork(ctx, work.ID, name); err != nil {
+			failure(w, artifactStatus(err), err)
+			return
+		}
+		s.oneArtifact(w, r)
+		return
+	}
+	if s.workBusy(ctx, work.Dir) {
+		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this artifact: rename it when it is done"))
+		return
+	}
+	to, err := folderTo(work.Dir, name)
+	if err != nil {
+		failure(w, http.StatusConflict, fail(ErrInput, "the folder could not be renamed: "+err.Error()))
+		return
+	}
+	ids, code, err := s.relocateLocked(ctx, work.Dir, to)
+	if err != nil {
+		failure(w, code, err)
+		return
+	}
+	if err := s.cfg.Artifacts.RenameWork(ctx, artifact.FolderID(to), filepath.Base(to)); err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	rel, _ := filepath.Rel(work.Dir, a.Path) // a is in its work's folder
+	s.movedArtifact(w, r, a, filepath.Join(to, rel), ids)
+}
+
+// folderNow is a and its folder work as they are now (a move or rename
+// done meanwhile took its ID): an error when either is gone.
+func (s *Server) folderNow(ctx context.Context, a artifact.Artifact) (artifact.Artifact, artifact.Work, error) {
+	now, err := s.cfg.Artifacts.Get(ctx, a.ID)
+	if err != nil || artifact.StateOf(now) == artifact.Missing {
+		return now, artifact.Work{}, fail(ErrNotFound, "the file is not there")
+	}
+	work, ok := s.workOf(ctx, now)
+	if !ok || work.Dir == "" {
+		return now, work, fail(ErrNotFound, "the work is no longer there")
+	}
+	return now, work, nil
+}
+
+// folderTo is where the folder dir renamed name goes: beside it, the
+// next free name when taken; the same folder by another case (a disk
+// that tells none) in place.
+func folderTo(dir, name string) (string, error) {
+	to := filepath.Join(filepath.Dir(dir), name)
+	if strings.EqualFold(name, filepath.Base(dir)) && samePath(dir, to) {
+		return to, nil
+	}
+	return freeName(filepath.Dir(dir), name)
+}
+
+// samePath: a and b are one file or folder on disk.
+func samePath(a, b string) bool {
+	x, errA := os.Lstat(a)
+	y, errB := os.Lstat(b)
+	return errA == nil && errB == nil && os.SameFile(x, y)
+}
+
+// freeName is name in dir, else name 2, name 3... the first nothing is
+// at.
+func freeName(dir, name string) (string, error) {
+	for n := 1; n <= maxNumbered; n++ {
+		at := name
+		if n > 1 {
+			at = artifact.Numbered(name, n, 0)
+		}
+		if !exists(filepath.Join(dir, at)) {
+			return filepath.Join(dir, at), nil
+		}
+	}
+	return "", goerrors.New("every name is taken")
 }
 
 // forgetWork deletes the work workID: each of its files (with del; none, they
@@ -190,25 +307,39 @@ func (s *Server) forgetWork(w http.ResponseWriter, r *http.Request, workID strin
 		return
 	}
 	gone := map[string]bool{}
+	ctx := context.WithoutCancel(r.Context())
 	for _, x := range s.workFiles(r.Context(), all, workID) {
-		if del != nil && !gone[x.Path] && artifact.StateOf(x) != artifact.Missing {
-			if err := del(x.Path); err != nil {
-				failure(w, http.StatusConflict, fail(s.deleteCode(err), err.Error()))
-				return
-			}
-		}
-		gone[x.Path] = true
-		if err := s.cfg.Artifacts.Remove(context.WithoutCancel(r.Context()), x.ID); err != nil {
-			failure(w, artifactStatus(err), err)
+		if code, err := s.dropWorkFile(ctx, x, del, gone); err != nil {
+			failure(w, code, err)
 			return
 		}
-		s.forgetRevisions(x)
 	}
-	if err := s.cfg.Artifacts.ForgetWork(context.WithoutCancel(r.Context()), workID); err != nil {
+	if err := s.cfg.Artifacts.ForgetWork(ctx, workID); err != nil {
 		failure(w, artifactStatus(err), err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// dropWorkFile deletes the row x of a work deleted and its file (with
+// del, once: gone are the paths deleted), a document's style with it;
+// its steps forgotten. Failing, it says the answer's code.
+func (s *Server) dropWorkFile(ctx context.Context, x artifact.Artifact, del func(string) error, gone map[string]bool) (int, error) {
+	if del != nil && !gone[x.Path] && artifact.StateOf(x) != artifact.Missing {
+		if err := del(x.Path); err != nil {
+			return http.StatusConflict, fail(s.deleteCode(err), err.Error())
+		}
+	}
+	gone[x.Path] = true
+	if style := s.dropStyle(ctx, x, del); style != "" { // its document's: its rows too
+		gone[style] = true
+	}
+	// a style's row dropStyle took is gone already: nothing to do
+	if err := s.cfg.Artifacts.Remove(ctx, x.ID); err != nil && !errors.HasCode(err, artifact.ErrNotFound) {
+		return artifactStatus(err), err
+	}
+	s.forgetRevisions(x)
+	return http.StatusOK, nil
 }
 
 // workFiles are the rows of the work id, every chat's.
