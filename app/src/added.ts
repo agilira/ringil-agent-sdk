@@ -51,3 +51,34 @@ function namedBy(tool: string, content: string, artifacts: Artifact[]) {
   };
   return artifacts.filter((a) => at(a) >= 0).sort((a, b) => at(a) - at(b));
 }
+
+// Gone is a file a call added, no longer among the chat's artifacts
+// (deleted): its card stays where it was, saying so (19/12, Antonio:
+// the chat never jumps; it is its story).
+export type Gone = { path: string; title: string };
+
+// goneBy is what add_artifact's call added that is gone: its answer says
+// what it added (Added "title" (path)); none when it is still there, by
+// its call or its path, now or had (a work moved).
+export function goneBy(
+  call: { id: string; name: string },
+  answer: { content: string; is_error?: boolean } | undefined,
+  artifacts: Artifact[],
+): Gone[] {
+  if (call.name !== "add_artifact" || !answer || answer.is_error) return [];
+  const said = /^Added ("(?:[^"\\]|\\.)*") \((.+?)\): /.exec(answer.content);
+  if (!said) return [];
+  const path = said[2];
+  const there = artifacts.some(
+    (a) =>
+      a.call === call.id || a.path === path || (a.before ?? []).includes(path),
+  );
+  if (there) return [];
+  let title = path;
+  try {
+    title = JSON.parse(said[1]) as string;
+  } catch {
+    // a title Go quoted otherwise than JSON would: its path says it
+  }
+  return [{ path, title }];
+}

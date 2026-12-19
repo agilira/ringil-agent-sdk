@@ -36,6 +36,7 @@ import {
   defineExtension,
   FORMAT_TEXT_COMMAND,
   KEY_DOWN_COMMAND,
+  $isParagraphNode,
   INDENT_CONTENT_COMMAND,
   INSERT_TAB_COMMAND,
   KEY_TAB_COMMAND,
@@ -57,6 +58,8 @@ import {
   $isTableRowNode,
 } from "@lexical/table";
 import { mergeRegister } from "@lexical/utils";
+import { $isHeadingNode } from "@lexical/rich-text";
+import { placeholdersOf, stillShown, type Block } from "./docfresh";
 import { ApiError, api, artifactContent, enc, message, response } from "./api";
 import {
   $readMarkdown,
@@ -273,6 +276,11 @@ function fileOf(id: string): Remote {
 }
 
 // DocEditor is a's page, written on: read once, then kept as the file.
+
+// last is the page last shown, as it looked as it went: the next one
+// shows it while it loads (no "Loading" between two pages)
+let last: { html: string; at: number } | null = null;
+
 export function DocEditor({ a }: { a: Artifact }) {
   const { t } = useI18n();
   const [first, setFirst] = useState<Read | null>(null);
@@ -289,11 +297,29 @@ export function DocEditor({ a }: { a: Artifact }) {
       gone = true;
     };
   }, [a.id]);
+  // read as the page before has gone (its unmount runs after this
+  // render, before this effect), still before anything is painted
+  const [stand, setStand] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    const left = last;
+    setStand(left && stillShown(left.at, performance.now()) ? left.html : null);
+  }, [a.id]);
   if (error)
     return (
       <div className="artifact-note">
         <ErrorBox error={error} />
       </div>
+    );
+  // the page gone just now stands, still, while this one loads (T3,
+  // Antonio 19/12: a title's Enter, a tab deleted, flashed "Loading")
+  if (!first && stand)
+    return (
+      <div
+        className="doc-left"
+        inert
+        aria-hidden
+        dangerouslySetInnerHTML={{ __html: stand }}
+      />
     );
   if (!first) return <p className="muted artifact-note">{t("loading")}</p>;
   return <Sheet key={a.id} a={a} first={first} />;
@@ -392,6 +418,14 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
   // is in, then fades to it (18/12, Antonio: never a jump)
   const sheet = useRef<HTMLDivElement>(null);
   const zoom = useSheetZoom(sheet);
+  // as it goes, the page as it looks is kept (DocEditor's last)
+  useLayoutEffect(
+    () => () => {
+      const el = sheet.current;
+      if (el) last = { html: el.outerHTML, at: performance.now() };
+    },
+    [],
+  );
   const fade = useRef<Animation | null>(null);
   const shown = useLoadedFonts(list, fonts, (put) => {
     fade.current?.cancel();
@@ -443,6 +477,7 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
         <Saved id={a.id} version={a.version} first={first} />
         <Named title={a.title} />
         <Anchors />
+        <Placeholders />
       </LexicalExtensionComposer>
     </div>
   );
@@ -518,6 +553,37 @@ function Anchors() {
       editor.getRootElement()?.removeEventListener("click", click);
     };
   }, [editor]);
+  return null;
+}
+
+// Placeholders writes each line's placeholder (docfresh.ts) on its
+// element, data-placeholder, drawn by the style: never text, never saved.
+function Placeholders() {
+  const { t } = useI18n();
+  const [editor] = useLexicalComposerContext();
+  useEffect(() => {
+    const said = { title: t("docTitleHere"), start: t("docStartWriting") };
+    const mark = () =>
+      editor.getEditorState().read(() => {
+        const lines = $getRoot().getChildren();
+        const blocks: Block[] = lines.map((n) => ({
+          kind: $isHeadingNode(n)
+            ? "heading"
+            : $isParagraphNode(n)
+              ? "paragraph"
+              : "other",
+          empty: n.getTextContentSize() === 0,
+        }));
+        placeholdersOf(blocks).forEach((p, i) => {
+          const el = editor.getElementByKey(lines[i].getKey());
+          if (!el) return;
+          if (p) el.dataset.placeholder = said[p];
+          else if ("placeholder" in el.dataset) delete el.dataset.placeholder;
+        });
+      });
+    mark();
+    return editor.registerUpdateListener(mark);
+  }, [editor, t]);
   return null;
 }
 

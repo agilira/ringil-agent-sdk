@@ -48,6 +48,10 @@ export type Sync = {
   // read with it): this one tries no more (audit 17/12: two pages saving
   // the same writing, the old one's over the new). null, nothing left.
   adopt: () => Promise<Left | null>;
+  // hand: the page gone, its file moved (renamed: a new ID): no save of
+  // its own at all, its text as it was handed to the page at the new ID
+  // (T3, 19/12: the words typed as the title named the file, lost)
+  hand: () => Promise<Left>;
   // take: a closed page's text (adopt) written into this one, merged with
   // what is on it now, and saved
   take: (left: Left) => Promise<void>;
@@ -222,7 +226,15 @@ export function sync(o: {
       closed = true;
       return last;
     },
-    unsaved: () => dirty || saving || timer !== undefined,
+    unsaved: () => !adopted && (dirty || saving || timer !== undefined),
+    async hand() {
+      finalText = page.text();
+      closed = true;
+      adopted = true;
+      stop();
+      await chain;
+      return { text: finalText, base };
+    },
     async adopt() {
       adopted = true;
       stop();

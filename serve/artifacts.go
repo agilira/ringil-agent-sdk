@@ -560,7 +560,8 @@ func (s *Server) deleteCode(err error) errors.ErrorCode {
 // renameArtifact gives the artifact a new title (Antonio 18/12: a title
 // changed renames the file): its work's, its folder renamed with it (a
 // set's, its title alone), or with ?only=file, or of no work, its file's
-// (renameFile).
+// (renameFile): with ?only=file a work's document alone, never a page's
+// file, its links naming it.
 func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.anchored(w, r)
 	if !ok {
@@ -576,11 +577,16 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if work, ok := s.workOf(r.Context(), a); ok && !file {
+	work, ok := s.workOf(r.Context(), a)
+	switch {
+	case ok && !file:
 		s.renameWork(w, r, a, work, in.Title)
-		return
+	case ok && a.Kind != artifact.Markdown:
+		// a page's file: its links name it (Antonio 19/12)
+		failure(w, http.StatusConflict, fail(ErrInput, "a page's file is named by its links: rename its work"))
+	default:
+		s.renameFile(w, r, a, in.Title)
 	}
-	s.renameFile(w, r, a, in.Title)
 }
 
 // renameAlike gives title to every media of content sha, the chats' and

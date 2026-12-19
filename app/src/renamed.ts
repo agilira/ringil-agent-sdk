@@ -2,17 +2,29 @@
 // a title changed renames the file), and the tabs open following it
 
 import { api, enc } from "./api";
-import { saved } from "./docsaved";
+import { follow, saved } from "./docsaved";
 import type { Artifact } from "./types";
 
 // renameArtifact gives a title: its work's (its folder renamed with it),
-// or, of no work, its file's. The documents being written are saved
-// first: a file renamed has a new ID, and what was still to save would
-// go to one gone.
-export async function renameArtifact(a: Artifact, title: string) {
+// or, of no work or file alone (a Canvas's tab), its file's. The
+// documents being written are saved first: a file renamed has a new ID,
+// and what was still to save would go to one gone.
+export async function renameArtifact(a: Artifact, title: string, file = false) {
   await saved();
-  return api<Artifact>(`/v1/artifacts/${enc(a.id)}`, "PATCH", { title });
+  const y = await api<Artifact>(
+    `/v1/artifacts/${enc(a.id)}${file ? "?only=file" : ""}`,
+    "PATCH",
+    { title },
+  );
+  // its pages open hand what is written meanwhile to its new ID
+  follow(y.moved ?? {});
+  return y;
 }
+
+// deleteFile is the path that deletes a's file alone (a Canvas's tab),
+// its work kept with its others.
+export const deleteFile = (a: Artifact) =>
+  `/v1/artifacts/${enc(a.id)}?only=file`;
 
 // followed is id, an open tab's, once a rename or a move moved files
 // (moved: each new ID by its old): its new ID, else itself.

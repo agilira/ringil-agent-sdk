@@ -4,8 +4,15 @@
 // page). A work is text: a page, its CSS, its script, its SVG, documents;
 // a picture is made, seen in the page, kept in the gallery. Many tabs
 // narrow, then the row scrolls, the one shown always in sight.
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type HTMLAttributes,
+  type ReactNode,
+} from "react";
 import { CategoryIcon, categoryOf } from "./category";
+import { XIcon } from "./icons";
 import type { Artifact } from "./types";
 
 // folder is the folder a path is in, on any system.
@@ -16,6 +23,11 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 // named is what an artifact is called: its work's title, else its own.
 export const named = (a: Artifact) => a.work?.title ?? a.title;
+
+// byFile says whether a is renamed by its own file, alone in its work: a
+// document, each its file (19/12, Antonio); a page's file never, its
+// links name it (index.html, style.css): its work is renamed instead
+export const byFile = (a: Artifact) => a.kind === "markdown";
 
 // sameWork: y is a file of a's work (the server says which files are
 // a work's: a file in css/ is the work's too, 16/12; a set's files have
@@ -54,20 +66,6 @@ export function worksOf(cards: Artifact[]): Artifact[] {
   );
 }
 
-// groupsOf are a turn's cards in their works (14/12, Antonio): a work of
-// many files one group, its main file first, where its first file came;
-// work says it is headed by its title, its files by their names. A
-// work of one file is its card alone, titled.
-export function groupsOf(
-  cards: Artifact[],
-): { work: boolean; files: Artifact[] }[] {
-  return worksOf(cards).map((w) =>
-    (w.work?.files ?? 1) > 1
-      ? { work: true, files: tabsOf(cards, w) }
-      : { work: false, files: [w] },
-  );
-}
-
 // linked is the artifact a page's link names, among its chat's: the
 // link from the page's folder (13/12: a site of pages, its links went
 // nowhere in the preview); none, undefined.
@@ -94,19 +92,34 @@ export function linked(
 
 // tabsOf are the files of the work shown, among its chat's: its main
 // page first (the server's: index.html, else the one the others link to),
-// the other pages, then the rest as the chat lists them; one of no work
-// alone.
+// the other pages, then the rest, the order its work keeps (tabs dragged)
+// before all; of one rank, the one made first first
+// (T3, Antonio 19/12: a new tab never opens on the left; renamed, a file
+// keeps its place), else as the chat lists them; one of no work alone.
 export function tabsOf(chat: Artifact[], shown: Artifact): Artifact[] {
   if (!shown.work) return [shown];
   const files = chat.filter((a) => a.id === shown.id || sameWork(shown, a));
   if (!files.some((a) => a.id === shown.id)) files.unshift(shown);
   const rank = (a: Artifact) =>
     a.path === shown.work?.main ? 0 : categoryOf(a) === "web" ? 1 : 2;
-  return files.sort((x, y) => rank(x) - rank(y));
+  // the order a person dragged them in first (T3), the others after
+  const order = shown.work.order ?? [];
+  const placed = (a: Artifact) => {
+    const at = order.indexOf(a.path);
+    return at < 0 ? order.length : at;
+  };
+  const made = (a: Artifact) => a.created ?? "";
+  return files.sort(
+    (x, y) =>
+      placed(x) - placed(y) ||
+      rank(x) - rank(y) ||
+      made(x).localeCompare(made(y)),
+  );
 }
 
 // Tab is a file of the work: its kind's icon and its name (13/12,
-// Antonio: told apart from the work's title); the one shown marked.
+// Antonio: told apart from the work's title); the one shown marked; a
+// Canvas's, its X after its ⋯, always (T3, Antonio 19/12).
 export function Tab({
   a,
   active,
@@ -114,7 +127,9 @@ export function Tab({
   name,
   menu,
   field,
-  room,
+  onClose,
+  closeLabel,
+  drag,
 }: {
   a: Artifact;
   active?: boolean;
@@ -125,9 +140,11 @@ export function Tab({
   menu?: ReactNode;
   // field: its name being renamed, in its place
   field?: ReactNode;
-  // room: its ⋯'s room kept when it has none, so the tabs never move
-  // as another is chosen (a Canvas's)
-  room?: boolean;
+  // onClose, closeLabel: its X, which closes it (never deletes it)
+  onClose?: () => void;
+  closeLabel?: string;
+  // drag: its handlers when it can be dragged (a Canvas's: tabdrag.ts)
+  drag?: HTMLAttributes<HTMLElement>;
 }) {
   const icon = (
     <span
@@ -151,6 +168,7 @@ export function Tab({
         className="artifact-tab-title"
         aria-current={active ? "page" : undefined}
         onClick={onOpen}
+        {...drag}
         data-tip={name}
         data-tip-cut={name ? "" : undefined}
       >
@@ -159,9 +177,28 @@ export function Tab({
           {name ?? workName(a)}
         </span>
       </button>
-      {menu ?? (room && <span className="artifact-tab-room" />)}
+      {menu}
+      {onClose && (
+        <button
+          type="button"
+          className="frame-button artifact-tab-close"
+          aria-label={closeLabel}
+          onClick={onClose}
+        >
+          <XIcon size={14} />
+        </button>
+      )}
     </span>
   );
+}
+
+// cutNames marks each tab's name cut short, faded at its end then (T3,
+// Antonio 19/12: never "…", read as the ⋯ beside it).
+function cutNames(row: Element) {
+  for (const f of row.querySelectorAll<HTMLElement>(
+    ".artifact-tab-title .artifact-file",
+  ))
+    f.classList.toggle("cut", f.scrollWidth > f.clientWidth + 1);
 }
 
 // TabStrip is the row of tabs: past its width it scrolls (the wheel
@@ -182,7 +219,12 @@ export function TabStrip({
       left: el.scrollLeft > 1,
       right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
     });
+    cutNames(el);
   };
+  // a name renamed, a tab added: its fade said again
+  useEffect(() => {
+    if (row.current) cutNames(row.current);
+  });
   useEffect(() => {
     row.current
       ?.querySelector(".artifact-tab.active")

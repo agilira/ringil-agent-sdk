@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -46,7 +47,9 @@ func TestASetIsOneWork(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &script); err != nil {
 		t.Fatal(err)
 	}
-	if script.Work == nil || *script.Work != (Work{ID: w.ID, Title: "Insieme", Files: 2, Main: files[0].Path}) || script.Named() != "Insieme" {
+	// its order its files' (T3: a set's is kept in it)
+	want := Work{ID: w.ID, Title: "Insieme", Files: 2, Main: files[0].Path, Order: []string{files[0].Path, files[2].Path}}
+	if script.Work == nil || !reflect.DeepEqual(*script.Work, want) || script.Named() != "Insieme" {
 		t.Fatalf("%+v", script.Work)
 	}
 }

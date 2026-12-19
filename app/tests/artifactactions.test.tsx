@@ -39,6 +39,19 @@ describe("an artifact's menu", () => {
     ]);
     expect(artifactActions({ ...o, missing: true })).not.toContain("move");
   });
+  // T3 #12: a Canvas's tab deletes its file alone, last (what cannot be
+  // undone at the end); a file gone has none
+  it("deletes a Canvas's file last", () => {
+    const o = { rename: true, reference: true, open: true, remove: true };
+    expect(artifactActions({ ...o, missing: false })).toEqual([
+      "rename",
+      "reference",
+      "open",
+      "folder",
+      "delete",
+    ]);
+    expect(artifactActions({ ...o, missing: true })).not.toContain("delete");
+  });
   it("brings the file down from a server, never opens it there", () => {
     expect(
       artifactActions({
@@ -155,5 +168,56 @@ describe("an artifact's card in the chat", () => {
     expect(html).toContain("Newsletter Natale");
     expect(html).toContain('aria-label="Menu"');
     expect(html).not.toContain('data-tip="Menu"');
+  });
+  // 19/12, Antonio: no heading over a work's cards (the chat jumped as a
+  // Canvas's tab made a file a work); each card its own file's name,
+  // the same whatever its work has
+  it("says its own file's name, never its work's", () => {
+    const html = renderToStaticMarkup(
+      <ArtifactCard
+        a={art({
+          title: "Capitolo 1",
+          work: { id: "d-1", dir: "/w", title: "Libro", files: 3 },
+        })}
+        onOpen={() => {}}
+        onChanged={() => {}}
+        onReference={() => {}}
+      />,
+    );
+    expect(html).toContain("Capitolo 1");
+    expect(html).not.toContain("Libro");
+    expect(html).not.toContain("work-heading");
+  });
+  it("says the name it is given (two of one title told apart)", () => {
+    const html = renderToStaticMarkup(
+      <ArtifactCard
+        a={art({ title: "note" })}
+        name="note · bozze"
+        onOpen={() => {}}
+        onChanged={() => {}}
+        onReference={() => {}}
+      />,
+    );
+    expect(html).toContain("note · bozze");
+  });
+});
+
+// 19/12, Antonio: a file deleted keeps its place in the chat
+describe("a file deleted, in the chat", () => {
+  it("says its name and that it was deleted, nothing to open", () => {
+    const html = renderToStaticMarkup(
+      <ArtifactCard
+        a={art({ path: "/w/nota.md", title: "Nota lancio" })}
+        gone
+        onOpen={() => {}}
+        onChanged={() => {}}
+        onReference={() => {}}
+      />,
+    );
+    expect(html).toContain("Nota lancio");
+    expect(html).toContain("This file was deleted");
+    // the same button as before, never another element in its place
+    expect(html).toContain('<button class="artifact-card gone" disabled=""');
+    expect(html).not.toContain('aria-label="Menu"');
   });
 });

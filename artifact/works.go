@@ -30,7 +30,7 @@ func (l *Local) Works(ctx context.Context) (Works, error) {
 	for i, s := range idx.Sets {
 		sets[i] = Set{ID: s.ID, Title: s.Title, Paths: slices.Clone(s.Paths)}
 	}
-	return NewWorks(folders, sets), nil
+	return NewWorks(folders, sets, cloneOrders(idx.Orders)), nil
 }
 
 // StartWork implements Store: the title as an artifact's (cleanTitle).
@@ -100,7 +100,7 @@ func (idx *index) holdsFiles(dir string) bool { return idx.holds(FolderID(dir)) 
 // file in a folder is the set's, a work's in a folder of another that
 // work's: audit 18/12; a picture is the gallery's).
 func (idx *index) holds(id string) bool {
-	works := NewWorks(idx.Works, idx.Sets)
+	works := NewWorks(idx.Works, idx.Sets, idx.Orders)
 	return slices.ContainsFunc(idx.Artifacts, func(a Artifact) bool {
 		w, ok := works.Of(a.Path)
 		return ok && w.ID == id && Written(a)
@@ -130,6 +130,7 @@ func (l *Local) MoveWork(ctx context.Context, from, to string) (map[string]strin
 		}
 		idx.Works = moveWorkTitles(idx.Works, from, to)
 		idx.moveSetPaths(from, to)
+		idx.moveOrders(from, to)
 		return true, nil
 	})
 	if err != nil {
@@ -206,6 +207,7 @@ func (idx *index) keepWorks() {
 			delete(idx.Works, dir)
 		}
 	}
+	idx.keepOrders(listed)
 }
 
 // readWorks are the works' titles the index has: ones it cannot read are

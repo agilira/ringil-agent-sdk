@@ -7,6 +7,9 @@ vi.mock("../src/docsaved", () => ({
     await Promise.resolve();
     done.push("saved");
   }),
+  follow: vi.fn((moved: Record<string, string>) =>
+    done.push(`follow ${JSON.stringify(moved)}`),
+  ),
 }));
 vi.mock("../src/api", () => ({
   enc: encodeURIComponent,
@@ -16,7 +19,7 @@ vi.mock("../src/api", () => ({
   }),
 }));
 
-import { followed, renameArtifact } from "../src/renamed";
+import { deleteFile, followed, renameArtifact } from "../src/renamed";
 import type { Artifact } from "../src/types";
 
 beforeEach(() => {
@@ -31,8 +34,30 @@ describe("a rename", () => {
     expect(done).toEqual([
       "saved",
       'PATCH /v1/artifacts/a%20b {"title":"Inizio"}',
+      'follow {"old":"new"}',
     ]);
     expect(got.moved).toEqual({ old: "new" });
+  });
+});
+
+// T3 #11: a Canvas's tab renamed, its file alone (never its work)
+describe("a tab renamed", () => {
+  it("saves first, then renames its file alone", async () => {
+    await renameArtifact({ id: "a" } as Artifact, "Inizio", true);
+    expect(done).toEqual([
+      "saved",
+      'PATCH /v1/artifacts/a?only=file {"title":"Inizio"}',
+      'follow {"old":"new"}',
+    ]);
+  });
+});
+
+// T3 #12: a tab's file deleted alone
+describe("deleteFile", () => {
+  it("is its file's path, alone", () => {
+    expect(deleteFile({ id: "a b" } as Artifact)).toBe(
+      "/v1/artifacts/a%20b?only=file",
+    );
   });
 });
 

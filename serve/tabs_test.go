@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -173,7 +174,7 @@ func TestPlusMakesADocumentInTheWork(t *testing.T) {
 	if code != http.StatusCreated || !slices.Equal([]string{got.Path, got.Title, got.Scope, got.Kind}, []string{want, "Senza titolo", "chat1", artifact.Markdown}) {
 		t.Fatalf("%d %+v", code, got.Artifact)
 	}
-	if got.Work == nil || *got.Work != (Work{ID: artifact.FolderID(s.dir), Dir: s.dir, Title: "Libro", Files: 3}) {
+	if got.Work == nil || !reflect.DeepEqual(*got.Work, Work{ID: artifact.FolderID(s.dir), Dir: s.dir, Title: "Libro", Files: 3}) {
 		t.Fatalf("%+v", got.Work)
 	}
 	if data, err := os.ReadFile(want); err != nil || len(data) != 0 {
@@ -489,7 +490,7 @@ func TestRenameAWorkRenamesItsFolder(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 	to := filepath.Join(filepath.Dir(s.dir), "Romanzo")
-	if got.Path != filepath.Join(to, "Capitolo 2.md") || *got.Work != (Work{ID: artifact.FolderID(to), Dir: to, Title: "Romanzo", Files: 2}) {
+	if got.Path != filepath.Join(to, "Capitolo 2.md") || !reflect.DeepEqual(*got.Work, Work{ID: artifact.FolderID(to), Dir: to, Title: "Romanzo", Files: 2}) {
 		t.Fatalf("%+v %+v", got.Artifact, got.Work)
 	}
 	if _, err := os.Stat(s.dir); !os.IsNotExist(err) {
@@ -709,9 +710,13 @@ func TestAStyleIsNeverTheWorksRow(t *testing.T) {
 // Audit 19/12: a file renamed is never given a document's style's name
 // (a JSON renamed "Capitolo 1.style" became Capitolo 1's style, its tab
 // gone): refused, nothing changed.
+// (A file of no work: one of a work's is never renamed alone, 19/12.)
 func TestRenameToAStylesNameRefused(t *testing.T) {
 	s := tabAPI(t, nil)
-	path := filepath.Join(s.dir, "dati.json")
+	if err := os.WriteFile(filepath.Join(s.artifactServer.dir, "Capitolo 1.md"), []byte("# Uno\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.artifactServer.dir, "dati.json")
 	if err := os.WriteFile(path, []byte(`{}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -719,14 +724,17 @@ func TestRenameToAStylesNameRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := s.names()
+	before, _ := os.ReadDir(s.artifactServer.dir)
 	for _, title := range []string{"Capitolo 1.style", "Capitolo 1.STYLE", "Capitolo 1.Style.JSON"} {
 		if code, _ := s.renameTab(data.ID, title); code != http.StatusBadRequest {
 			t.Fatalf("%q: %d", title, code)
 		}
 	}
-	if !slices.Equal(s.names(), before) {
-		t.Fatalf("%v", s.names())
+	if after, _ := os.ReadDir(s.artifactServer.dir); len(after) != len(before) {
+		t.Fatalf("%v", after)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -858,5 +866,34 @@ func TestConcurrentFolderRenamesDoNotCollide(t *testing.T) {
 	slices.Sort(titles)
 	if !slices.Equal(titles, []string{"Raccolta", "Raccolta 2"}) {
 		t.Fatalf("titles %v", titles)
+	}
+}
+
+// 19/12 (Antonio): a work's file other than a document is never renamed
+// alone: a page's links name it (index.html, style.css); its work is
+// renamed instead, and the file stays as it was.
+func TestRenameAPageFileAloneRefused(t *testing.T) {
+	s := tabAPI(t, nil)
+	for _, f := range []struct{ name, kind string }{{"index.html", artifact.HTML}, {"style.css", artifact.Code}} {
+		path := filepath.Join(s.dir, f.name)
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte("x"))
+		a, err := s.arts.Add(context.Background(), artifact.Artifact{
+			Path: path, Title: f.name, Kind: f.kind, Scope: "chat1", Size: 1, SHA256: hex.EncodeToString(sum[:]),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if code, _ := s.renameTab(a.ID, "altro"); code != http.StatusConflict {
+			t.Fatalf("%s: %d", f.name, code)
+		}
+		if _, err := os.Stat(path); err != nil {
+			t.Fatalf("%s moved: %v", f.name, err)
+		}
+	}
+	if code, _ := s.renameTab(s.book[0].ID, "Inizio"); code != http.StatusOK {
+		t.Fatalf("a document of the same work: %d", code)
 	}
 }

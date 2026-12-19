@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addedBy } from "../src/added";
+import { addedBy, goneBy } from "../src/added";
 import type { Artifact } from "../src/types";
 
 const art = (path: string) => ({ id: path, title: path, path }) as Artifact;
@@ -80,5 +80,44 @@ describe("artifacts a call added", () => {
         art("/w/P/x/a.html"),
       ]),
     ).toEqual([]);
+  });
+});
+
+// 19/12, Antonio: a file deleted keeps its place in the chat, a card
+// that says it was deleted (the chat never jumps, it is its story)
+describe("a file a call added, deleted since", () => {
+  const call = { id: "c1", name: "add_artifact" };
+  const answer = {
+    content:
+      'Added "Nota lancio" (/w/nota/nota.md): the user finds it among their artifacts.',
+  };
+  it("is said gone, by its title and path", () => {
+    expect(goneBy(call, answer, [])).toEqual([
+      { path: "/w/nota/nota.md", title: "Nota lancio" },
+    ]);
+  });
+  it("is not gone while it is there, by its call or its path", () => {
+    // renamed since, by its call: there (its path another now)
+    const there = { ...art("/w/nota/Nota due.md"), call: "c1" };
+    expect(goneBy(call, answer, [there])).toEqual([]);
+    expect(goneBy(call, answer, [art("/w/nota/nota.md")])).toEqual([]);
+  });
+  it("is not gone when moved: a path it had", () => {
+    const moved = { ...art("/w/n2/nota.md"), before: ["/w/nota/nota.md"] };
+    expect(goneBy(call, answer, [moved])).toEqual([]);
+  });
+  it("only add_artifact's, a call that did not fail", () => {
+    expect(goneBy({ id: "c2", name: "write_file" }, answer, [])).toEqual([]);
+    expect(goneBy(call, { ...answer, is_error: true }, [])).toEqual([]);
+    expect(goneBy(call, undefined, [])).toEqual([]);
+    expect(goneBy(call, { content: "something else" }, [])).toEqual([]);
+  });
+  it("reads a title with quotes in it", () => {
+    const q = {
+      content: 'Added "Il \\"mio\\" testo" (/w/a.md): the user finds it.',
+    };
+    expect(goneBy(call, q, [])).toEqual([
+      { path: "/w/a.md", title: 'Il "mio" testo' },
+    ]);
   });
 });

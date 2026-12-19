@@ -61,7 +61,7 @@ func (l *Local) AddBeside(ctx context.Context, a Artifact, anchor string) (Artif
 // only when in that folder; in its set, last; of none, a new set of
 // by's title, the two in it.
 func (idx *index) join(path string, by Artifact) error {
-	works := NewWorks(idx.Works, idx.Sets)
+	works := NewWorks(idx.Works, idx.Sets, idx.Orders)
 	w, ok := works.Of(by.Path)
 	switch {
 	case ok && w.Dir != "":
@@ -126,6 +126,7 @@ func (idx *index) moveFile(from, to, title string) map[string]string {
 			idx.Sets[i].Paths[at] = to
 		}
 	}
+	idx.moveOrders(from, to)
 	return ids
 }
 

@@ -76,6 +76,9 @@ type index struct {
 	// Sets are the works of files kept together (18/12), a field of
 	// their own for that reason.
 	Sets []Set `json:"sets,omitempty"`
+	// Orders are the orders a person gave a folder's work's files (T3:
+	// tabs dragged), by its folder; a set's is its files'.
+	Orders map[string][]string `json:"orders,omitempty"`
 }
 
 // idOf is the ID of the file at path in scope: the same file added again
@@ -335,11 +338,13 @@ func readIndex(root *os.Root) (*index, error) {
 		Artifacts []Artifact      `json:"artifacts"`
 		Works     json.RawMessage `json:"works"`
 		Sets      json.RawMessage `json:"sets"`
+		Orders    json.RawMessage `json:"orders"`
 	}
 	if json.Unmarshal(data, &read) != nil || read.Version != 1 {
 		return nil, errors.New(ErrDamaged, "the artifact index is damaged")
 	}
 	idx.Artifacts, idx.Works, idx.Sets = read.Artifacts, readWorks(read.Works), readSets(read.Sets)
+	idx.Orders = readOrders(read.Orders)
 	// An entry the index could not have written is left out (and gone at
 	// the next write), so that one never blocks the others.
 	idx.Artifacts = slices.DeleteFunc(idx.Artifacts, func(a Artifact) bool {

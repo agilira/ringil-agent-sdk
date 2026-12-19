@@ -51,12 +51,13 @@ type Works struct {
 	folders map[string]string
 	sets    []Set
 	member  map[string]int // a set's file, its set's index in sets
+	orders  map[string][]string
 }
 
 // NewWorks are the works of folders (titles by folder) and sets, as an
-// index keeps them.
-func NewWorks(folders map[string]string, sets []Set) Works {
-	w := Works{folders: folders, sets: sets, member: map[string]int{}}
+// index keeps them, with the orders given folders' works (by folder).
+func NewWorks(folders map[string]string, sets []Set, orders map[string][]string) Works {
+	w := Works{folders: folders, sets: sets, member: map[string]int{}, orders: orders}
 	for i, s := range sets {
 		for _, p := range s.Paths {
 			w.member[p] = i
@@ -124,7 +125,7 @@ func (l *Local) Gather(ctx context.Context, title string, paths ...string) (Work
 	}
 	var got Work
 	err := l.locked(ctx, func(idx *index) (bool, error) {
-		works := NewWorks(idx.Works, idx.Sets)
+		works := NewWorks(idx.Works, idx.Sets, idx.Orders)
 		at, err := idx.gatherable(works, paths)
 		if err != nil {
 			return false, err

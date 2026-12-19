@@ -3,7 +3,17 @@ import { Divider } from "./Divider";
 import { kept as keptWidth } from "./divider";
 import { canvasShare, chatMin } from "./canvas";
 import { renamedWith } from "./artifactActions";
-import { addedBy } from "./added";
+import { addedBy, goneBy, type Gone } from "./added";
+
+// goneCard is a file deleted since, as its card says it (its name, its
+// kind by its path)
+const goneCard = (g: Gone) =>
+  ({
+    id: "gone:" + g.path,
+    path: g.path,
+    title: g.title,
+    kind: "",
+  }) as Artifact;
 import { listWrite, openTodos, TodoPanel } from "./Todos";
 import {
   NoticeLine,
@@ -104,7 +114,6 @@ import {
 } from "./Turns";
 import {
   ArtifactCard,
-  WorkCards,
   ArtifactPanel,
   EmptyPanel,
   ImageViewer,
@@ -114,14 +123,7 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
-import {
-  besides,
-  groupsOf,
-  linked,
-  sameWork,
-  tabsOf,
-  worksOf,
-} from "./ArtifactTabs";
+import { besides, linked, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
 import { categoryOf } from "./category";
 import {
   PlusMenu,
@@ -171,6 +173,7 @@ import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
 import { followed } from "./renamed";
+import { afterClose, openDocs, tabNames } from "./canvastabs";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -457,6 +460,22 @@ export function Chat({
   // right opens it again on it: 13/12, Antonio).
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
   const [shown, setShown] = useState("");
+  // closed: a Canvas's tabs closed by their X (T3, Antonio 19/12: never
+  // deleted), this chat's, while it is open; naming: the document the +
+  // made, named as it opens
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const [naming, setNaming] = useState("");
+  useEffect(() => setClosed(new Set()), [conversation]);
+  // one opened in the Canvas again is open again (T3 #8)
+  useEffect(() => {
+    if (canvas)
+      setClosed((s) => {
+        if (!s.has(canvas)) return s;
+        const next = new Set(s);
+        next.delete(canvas);
+        return next;
+      });
+  }, [canvas]);
   const docsUnsaved = useUnsaved("chat");
   const stream = useRef<AbortController | null>(null);
   // work: what the message being written asks to make (the +'s Create),
@@ -655,6 +674,7 @@ export function Chat({
       const follow = () => {
         setShown((s) => followed(s, moved));
         setViewing((v) => followed(v, moved));
+        setClosed((s) => new Set([...s].map((id) => followed(id, moved))));
         const c = canvasNow.current;
         if (c && moved[c]) onCanvas?.(moved[c]);
       };
@@ -1938,6 +1958,38 @@ export function Chat({
                     ),
                   ).values(),
                 ];
+                // its files' cards, each its own (two of one title told
+                // apart by their folders, as the Canvas's tabs)
+                // and where a file was, deleted since, a card saying so
+                // (19/12, Antonio: the chat never jumps), once the
+                // chat's artifacts are read (else all would seem gone)
+                const listed = listOf.current === conversation;
+                // key: the call's and its place in it, the same for a
+                // card and, deleted since, what stands in its place
+                const rows: { key: string; a: Artifact; gone?: boolean }[] = [];
+                const put = new Set<string>();
+                for (const st of turn.steps) {
+                  if (st.kind !== "call" || st.worker) continue;
+                  artifactsOf(st.call, st.result).forEach((a, i) => {
+                    if (
+                      put.has(a.id) ||
+                      a.kind === "image" ||
+                      played.has(a.kind)
+                    )
+                      return;
+                    put.add(a.id);
+                    rows.push({ key: st.call.id + ":" + i, a });
+                  });
+                  if (listed)
+                    goneBy(st.call, st.result, arts.artifacts).forEach((g, i) =>
+                      rows.push({
+                        key: st.call.id + ":" + i,
+                        a: goneCard(g),
+                        gone: true,
+                      }),
+                    );
+                }
+                const cardNames = tabNames(rows.map((r) => r.a));
                 // the images being made, in their shape (a call still
                 // asked about is not making them yet)
                 const coming = turn.steps.flatMap((st) =>
@@ -2129,37 +2181,25 @@ export function Chat({
                         onChanged={changed}
                       />
                     )}
-                    {groupsOf(
-                      made.filter(
-                        (a) => a.kind !== "image" && !played.has(a.kind),
-                      ),
-                    ).map((g) => {
-                      const show = (a: Artifact) => {
-                        if (deferred.current.id) chose.current = true;
-                        // another one: out of the Canvas, into the panel
-                        if (canvas && a.id !== canvas) onCanvas?.("");
-                        setShown(a.id);
-                        onSide(true);
-                      };
-                      // the run still making it: said, not its kind
-                      const busy = last && active;
-                      return g.work ? (
-                        <WorkCards
-                          key={g.files[0].id}
-                          files={g.files}
-                          busy={busy}
-                          open={arts.open}
-                          onOpen={show}
-                          onChanged={changed}
-                          onReference={reference}
-                        />
-                      ) : (
+                    {rows.map((r) => {
+                      const a = r.a;
+                      // each file its own card, a work's too (19/12)
+                      return (
                         <ArtifactCard
-                          key={g.files[0].id}
-                          a={g.files[0]}
-                          busy={busy}
+                          key={r.key}
+                          a={a}
+                          gone={r.gone}
+                          name={cardNames.get(a.id)}
+                          // the run still making it: said, not its kind
+                          busy={last && active}
                           open={arts.open}
-                          onOpen={() => show(g.files[0])}
+                          onOpen={() => {
+                            if (deferred.current.id) chose.current = true;
+                            // another one: out of the Canvas, into the panel
+                            if (canvas && a.id !== canvas) onCanvas?.("");
+                            setShown(a.id);
+                            onSide(true);
+                          }}
                           onChanged={changed}
                           onReference={reference}
                         />
@@ -2511,9 +2551,47 @@ export function Chat({
           // another work, no arrows, no menu; left with its panel
           // its work's documents, one tab each, always (an appendix;
           // 17/12, Antonio): each its own Canvas
-          const docs = own
+          // but those closed by their X (T3)
+          const all = own
             ? tabsOf(arts.artifacts, own).filter((x) => x.kind === "markdown")
             : [];
+          const docs = own ? openDocs(all, closed, own.id) : [];
+          // leave: the Canvas left, the document beside the chat
+          const leave = () => {
+            setShown(own?.id ?? "");
+            onCanvas?.("");
+          };
+          // closeTab: a tab's X, or its file deleted (gone: the panel
+          // closed when it was the last)
+          const closeTab = (id: string, gone = false) => {
+            const next = afterClose(
+              docs.map((d) => d.id),
+              id,
+              own?.id ?? "",
+            );
+            if ("exit" in next) {
+              if (!gone) return leave();
+              // the last tab shown deleted: a closed one of the work
+              // opened again, else the panel closed (audit 19/12)
+              const left = all.find((d) => d.id !== id);
+              if (left) {
+                setShown(left.id);
+                return onCanvas?.(left.id);
+              }
+              onCanvas?.("");
+              setShown("");
+              return close();
+            }
+            setClosed((s) => new Set(s).add(id));
+            if (next.show !== own?.id) {
+              setShown(next.show);
+              onCanvas?.(next.show);
+            }
+          };
+          const reload = () =>
+            conversation
+              ? loadArtifacts(conversation)
+              : Promise.resolve(false as const);
           if (own)
             return (
               <ChatMode.Provider
@@ -2530,14 +2608,33 @@ export function Chat({
                     setShown(id);
                     onCanvas?.(id);
                   }}
+                  onCloseDoc={(id) => closeTab(id)}
+                  onDeleted={(id) => {
+                    closeTab(id, true);
+                    reload().catch((e) => setError(message(e)));
+                  }}
+                  // tabs dragged: the work keeps their order (T3)
+                  onReorder={(ids) =>
+                    api(`/v1/artifacts/${enc(own.id)}/order`, "PUT", { ids })
+                      .then(reload)
+                      .catch((e) => {
+                        setError(message(e));
+                        return reload();
+                      })
+                  }
+                  // a tab not shown renamed from its ⋯: shown, named
+                  onRenameDoc={(id) => {
+                    setNaming(id);
+                    setShown(id);
+                    onCanvas?.(id);
+                  }}
+                  naming={naming}
+                  onNamed={() => setNaming("")}
                   onChanged={changed}
                   onReference={reference}
                   // its X leaves the Canvas, not the document: the chat
                   // as it was, the document open beside it (17/12, Antonio)
-                  onClose={() => {
-                    setShown(own.id);
-                    onCanvas?.("");
-                  }}
+                  onClose={leave}
                   onForget={() => {
                     setShown("");
                     close();

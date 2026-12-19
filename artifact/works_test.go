@@ -249,7 +249,7 @@ func TestAddedAgainKeepsItsCall(t *testing.T) {
 // audit 14/12, 16/12: a file in a folder of a work is the work's, at any
 // depth; a folder beside it of a like name is not.
 func TestWorkOf(t *testing.T) {
-	works := NewWorks(map[string]string{filepath.FromSlash("/w/sito"): "Sito"}, nil)
+	works := NewWorks(map[string]string{filepath.FromSlash("/w/sito"): "Sito"}, nil, nil)
 	for path, want := range map[string]string{
 		"/w/sito/index.html":            "/w/sito",
 		"/w/sito/img/logo.svg":          "/w/sito",

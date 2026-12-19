@@ -16,6 +16,10 @@ import type { Left, Sync } from "./docsync";
 const open = new Map<Sync, string>();
 const left = new Map<string, Sync>();
 const failing = new Set<string>();
+// moves: the open pages' documents renamed (old ID: new), till they
+// close; handed: what each left for the page at its new ID
+const moves = new Map<string, string>();
+const handed = new Map<string, Promise<Left>>();
 const listeners = new Set<() => void>();
 const tell = () => listeners.forEach((l) => l());
 
@@ -30,6 +34,13 @@ export function opened(
   tell();
   return () => {
     open.delete(s);
+    const to = moves.get(id);
+    if (to !== undefined) {
+      moves.delete(id);
+      handed.set(to, s.hand());
+      tell();
+      return;
+    }
     // left at once, before its last save: a page opened again at once
     // takes it (adopt waits for that save)
     left.set(id, s);
@@ -42,11 +53,25 @@ export function opened(
 
 // leftOf: whether a page closed before may still have the document's
 // writing to save (adopt then takes it, or finds it saved meanwhile).
-export const leftOf = (id: string) => left.has(id);
+export const leftOf = (id: string) => left.has(id) || handed.has(id);
+
+// follow: documents renamed or moved (moved: each new ID by its old):
+// the open pages of each hand what they have to the page at its new ID
+// as they close, the old file never saved again.
+export function follow(moved: Record<string, string>) {
+  const shown = new Set(open.values());
+  for (const [from, to] of Object.entries(moved))
+    if (shown.has(from)) moves.set(from, to);
+}
 
 // adopt: what a page closed before left of the document's, taken back
 // (that page tries no more); null, nothing.
 export async function adopt(id: string): Promise<Left | null> {
+  const h = handed.get(id);
+  if (h) {
+    handed.delete(id);
+    return h;
+  }
   const s = left.get(id);
   if (!s) return null;
   left.delete(id);

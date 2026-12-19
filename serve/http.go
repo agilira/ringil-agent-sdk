@@ -79,6 +79,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open); the file opened is its last opened
 //	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
 //	POST   /v1/artifacts/{id}/documents          {"title"} the «+» of its tab: an empty document named as its title (the next free name), of its chat, in its work (its folder's folder; else beside it, in its set, one made of the two for none): 201 with it as the list has it
+//	PUT    /v1/artifacts/{id}/order             {"ids"} the tabs of its work in that order (T3: dragged), its files' IDs; a work's other files after; 204
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename its work, its folder renamed with it (a set's, its title alone); with ?only=file, or of no work, its file (a title is its file's name: its style, steps, rows in every chat follow, each a new ID): it as the list has it at its place, "moved" each moved row's new ID by its old; 409 while a chat with it works
 //	POST   /v1/artifacts/{id}/move               {"project"} move its work (one of the working folder itself) into that project's folder, one of its "moves": the work as it is there, a new ID, "moved" each moved row's new ID by its old
 //	DELETE /v1/artifacts/{id}                    take its work off the list (a media, itself), its files away with it, its documents' styles too (with Config.Delete; ?forever=true with Config.Erase); with ?only=file, its file alone (its tab's ⋯), its work forgotten when it was its last
@@ -144,6 +145,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/artifacts/{id}/open", s.openArtifact)
 	mux.HandleFunc("POST /v1/artifacts/{id}/viewed", s.viewedArtifact)
 	mux.HandleFunc("POST /v1/artifacts/{id}/documents", s.createDocument)
+	mux.HandleFunc("PUT /v1/artifacts/{id}/order", s.orderTabs)
 	mux.HandleFunc("PATCH /v1/artifacts/{id}", s.renameArtifact)
 	mux.HandleFunc("DELETE /v1/artifacts/{id}", s.forgetArtifact)
 	mux.HandleFunc("POST /v1/artifacts/{id}/move", s.moveArtifact)

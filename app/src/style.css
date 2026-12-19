@@ -4036,9 +4036,13 @@ span.picker {
 }
 /* the card and its ⋯ (12/12: renamed from the chat), the menu at the
    right, seen under the pointer or the keyboard, as the list's */
+/* min-height: its card's, kept as the card turns field and back (audit
+   19/12: the card taken away and the field put in, the chat at its
+   bottom moved up by its height in between) */
 .artifact-card-row {
   position: relative;
   width: 75%;
+  min-height: 64px;
   margin: 16px 0 0;
 }
 .artifact-card-row + .artifact-card-row {
@@ -4067,83 +4071,8 @@ span.picker {
   min-width: 28px;
   height: 28px;
 }
-/* a work of many files (14/12, Antonio): its folder and title over its
-   files' cards, its ⋯ beside the title as a chat's; each file's @ where
-   a card's ⋯ is */
-.work-cards {
-  margin: 16px 0 0;
-}
-.work-heading {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 75%;
-  height: 28px;
-  color: var(--nav-muted);
-  font-size: 13px;
-}
-.work-heading > .ico {
-  flex: none;
-}
-.work-heading-title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text);
-  font-weight: 500;
-}
-.work-heading-field {
-  flex: 1;
-  min-width: 0;
-}
-.work-heading-menu {
-  flex: none;
-  opacity: 0;
-}
-.work-heading:hover > .work-heading-menu,
-.work-heading:focus-within > .work-heading-menu,
-.work-heading-menu[open] {
-  opacity: 1;
-}
-.work-heading-menu summary {
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--nav-muted);
-}
-.work-heading-menu summary:hover,
-.work-heading-menu[open] > summary {
-  background: var(--nav-selected);
-  color: var(--nav-text);
-}
-.work-cards > .artifact-card-row:first-of-type {
-  margin-top: 6px;
-}
-.artifact-card-at {
-  top: 50% !important;
-  bottom: auto !important;
-  transform: translateY(-50%);
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  justify-content: center;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--nav-muted);
-}
-.artifact-card-at:hover {
-  background: var(--nav-selected);
-  color: var(--nav-text);
-}
 /* no pointer to hover with: always there (audit 12/12) */
 @media (hover: none) {
-  .work-heading-menu,
   .artifact-card-row > .artifact-card-menu {
     opacity: 1;
   }
@@ -5812,6 +5741,12 @@ button.sent-card:hover {
     transparent
   );
 }
+/* a tab's ⋯ open: no fade over the row, which would hide its menu (a
+   mask hides what is drawn in the row, the menu too: 19/12) */
+.artifact-tabs.artifact-tabs:has(details[open]) {
+  mask-image: none;
+  -webkit-mask-image: none;
+}
 .artifact-tab {
   flex: 0 1 auto;
   min-width: 120px;
@@ -5835,6 +5770,11 @@ button.sent-card:hover {
   background: var(--title-hover);
 }
 .artifact-tab-title {
+  /* dragged (T3), never its text selected or taken as the system's drag */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+  touch-action: none;
   min-width: 0;
   width: 100%;
   height: 28px;
@@ -5866,17 +5806,24 @@ button.sent-card:hover {
   padding-inline: 4px;
   border-left: 0;
 }
+/* wide enough for a name to read beside its ⋯ and its X (audit 19/12:
+   at 1280 five tabs said "App", "Un"); more scroll */
 .artifacts.canvas .artifact-tab {
   align-items: center;
   padding-right: 2px;
+  min-width: 184px;
 }
 /* the + right after the tabs, as a browser's (17/12 night, Antonio) */
 .artifacts.canvas .artifact-tabs + .bar-button {
   margin-left: -10px;
 }
-.artifacts.canvas .artifact-tab-room {
+/* its X after its ⋯, always (T3, Antonio 19/12), the ⋯'s size */
+.artifacts.canvas .artifact-tab-close {
   flex: none;
   width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
 }
 .artifacts.canvas .artifact-tab.renaming {
   gap: 8px;
@@ -5894,11 +5841,15 @@ button.sent-card:hover {
 .artifact-tab-title {
   gap: 8px;
 }
+/* a name cut short fades at its end, never "…" (T3, Antonio 19/12:
+   read as the ⋯ beside it) */
 .artifact-tab-title .artifact-file {
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.artifact-tab-title .artifact-file.cut {
+  mask-image: linear-gradient(to right, #000 calc(100% - 12px), transparent);
 }
 .artifact-tab-title:hover {
   background: transparent;
@@ -9543,7 +9494,7 @@ button.cap:disabled {
 .doc-sheet {
   padding: 24px 24px 96px;
 }
-.artifact-body:has(> .doc-sheet) {
+.artifact-body:has(> .doc-sheet, > .doc-left) {
   background: var(--panel);
 }
 :root[data-theme="dark"] .doc-page {
@@ -10058,4 +10009,41 @@ button.cap:disabled {
 ::selection {
   background: var(--selection);
   color: inherit;
+}
+
+/* a document new or empty says what goes where, as a form (T3, Antonio
+   19/12): its placeholders the chat's colour, never text; each in its
+   line's own type (the title's, the text's) */
+.doc-page [data-placeholder] {
+  position: relative;
+}
+.doc-page [data-placeholder]::before {
+  content: attr(data-placeholder);
+  position: absolute;
+  inset: 0 auto auto 0;
+  color: var(--nav-muted);
+  pointer-events: none;
+  user-select: none;
+  white-space: nowrap;
+}
+
+/* the page gone just now, standing still while the next one loads */
+.doc-left {
+  display: contents;
+}
+
+/* a file deleted since, its card in its place (19/12, Antonio): faint,
+   nothing to open */
+.artifact-card.gone,
+.artifact-card.gone:hover {
+  cursor: default;
+  opacity: 1;
+  background: var(--bubble);
+  color: var(--nav-muted);
+}
+.artifact-card.gone .artifact-card-title {
+  color: var(--nav-muted);
+}
+.artifact-card.gone .kind-tile {
+  opacity: 0.5;
 }

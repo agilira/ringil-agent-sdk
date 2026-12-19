@@ -9,13 +9,16 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { renameArtifact } from "./renamed";
+import { deleteFile, renameArtifact } from "./renamed";
+import { tabNames } from "./canvastabs";
+import { useTabDrag } from "./tabdrag";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, openedOrders, useKept } from "./ListTools";
 import { dateOf, seen, seenSaid } from "./opened";
 import { Glimpse } from "./Glimpse";
 import {
   XIcon,
+  LayersIcon,
   ExitCanvasIcon,
   EyeIcon,
   CodeIcon,
@@ -29,7 +32,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   MessagePlusIcon,
-  PlusIcon,
   CopyIcon,
   CheckIcon,
   TrashIcon,
@@ -53,6 +55,7 @@ import { AskBar, AskRingilButton } from "./AskRingil";
 import {
   fileName,
   linked,
+  byFile,
   named,
   sameWork,
   workName,
@@ -107,107 +110,12 @@ const previewed = new Set(["markdown", "html", "svg", "mermaid", "email"]);
 
 // ArtifactCard is an artifact in the chat, where the agent made it: it
 // opens the panel beside the chat. An image shows itself (MadeImages).
-// WorkCards are a work of many files in a chat (14/12, Antonio): its
-// folder and title over its files' cards, its ⋯ (its name, its folder)
-// the work's; each file by its own name, an @ to name it in the message.
-export function WorkCards({
-  files,
-  busy = false,
-  open = false,
-  onOpen,
-  onChanged,
-  onReference,
-}: {
-  files: Artifact[];
-  busy?: boolean;
-  open?: boolean;
-  onOpen: (a: Artifact) => void;
-  onChanged: (a: Artifact) => void;
-  onReference: (a: Artifact) => void;
-}) {
-  const { t } = useI18n();
-  const [, setError] = useErrorNote();
-  const [renaming, setRenaming] = useState(false);
-  const head = useRef<HTMLDivElement>(null);
-  const main = files[0];
-  return (
-    <div className="work-cards">
-      <div ref={head} className="work-heading">
-        <FolderIcon size={16} />
-        {renaming ? (
-          <ArtifactRename
-            a={main}
-            className="work-heading-field"
-            onChanged={onChanged}
-            onDone={() => {
-              setRenaming(false);
-              requestAnimationFrame(() => {
-                if (
-                  !focusBack(
-                    document.activeElement,
-                    head.current,
-                    document.body,
-                  )
-                )
-                  return;
-                head.current
-                  ?.querySelector<HTMLElement>(".work-heading-menu summary")
-                  ?.focus();
-              });
-            }}
-            onError={setError}
-          />
-        ) : (
-          <span className="work-heading-title">{named(main)}</span>
-        )}
-        {!renaming && (
-          <CardMenu
-            label={t("menu")}
-            className="work-heading-menu"
-            tip={false}
-            items={artifactActions({
-              rename: true,
-              reference: false,
-              open,
-              missing: main.state === "missing",
-            }).flatMap((x) => {
-              const item = {
-                rename: {
-                  icon: <PenLineIcon size={16} />,
-                  label: t("rename"),
-                  onClick: () => setRenaming(true),
-                },
-                ...fileItems(
-                  `/v1/artifacts/${enc(main.id)}`,
-                  content(main),
-                  t,
-                  setError,
-                ),
-              }[x as "rename" | "open" | "folder" | "download"];
-              return item ? [item] : [];
-            })}
-          />
-        )}
-      </div>
-      {files.map((a) => (
-        <ArtifactCard
-          key={a.id}
-          a={a}
-          file
-          busy={busy}
-          open={open}
-          onOpen={() => onOpen(a)}
-          onChanged={onChanged}
-          onReference={onReference}
-        />
-      ))}
-    </div>
-  );
-}
-
+// Each file its own card, by its own name, a work's too: no heading over
+// them (19/12, Antonio: the chat jumped as a Canvas's tab made one).
 export function ArtifactCard({
   a,
-  file = false,
+  gone = false,
+  name = a.title,
   busy = false,
   open = false,
   onOpen,
@@ -215,9 +123,14 @@ export function ArtifactCard({
   onReference,
 }: {
   a: Artifact;
-  // file: one of a work's files, under its heading: by its own name,
-  // only its @ (its name and its folder are the work's)
-  file?: boolean;
+  // gone: its file deleted since: in its place still, saying so, nothing
+  // to open (19/12, Antonio: the chat never jumps; it is its story). The
+  // same button, never another element (audit 19/12: one taken away and
+  // another put in its place, the chat moved by its height in between)
+  gone?: boolean;
+  // name: what it says (its title; two of one title in a turn, each with
+  // its folder: canvastabs' tabNames)
+  name?: string;
   // busy: the run making it goes on (14/12): it may change still
   busy?: boolean;
   // open: this computer opens its file (else it is downloaded)
@@ -240,6 +153,10 @@ export function ArtifactCard({
           <KindTile category={categoryOf(a)} />
           <ArtifactRename
             a={a}
+            // a document of a work: its own file's name, its file alone;
+            // a page's file: its work (byFile)
+            value={byFile(a) ? a.title : named(a)}
+            file={byFile(a) && (a.work?.files ?? 1) > 1}
             onChanged={onChanged}
             onDone={() => {
               setRenaming(false);
@@ -263,31 +180,25 @@ export function ArtifactCard({
           />
         </div>
       ) : (
-        <button className="artifact-card" onClick={onOpen}>
+        <button
+          className={gone ? "artifact-card gone" : "artifact-card"}
+          onClick={gone ? undefined : onOpen}
+          disabled={gone}
+        >
           <KindTile category={categoryOf(a)} />
           <span className="artifact-card-text">
-            <span className="artifact-card-title">
-              {file ? workName(a) : named(a)}
-            </span>
+            <span className="artifact-card-title">{name}</span>
             <span className="artifact-card-kind">
-              {busy ? t("artifactBusy") : kindLine(a, t)}
+              {gone
+                ? t("artifactDeleted")
+                : busy
+                  ? t("artifactBusy")
+                  : kindLine(a, t)}
             </span>
           </span>
         </button>
       )}
-      {file && a.state !== "missing" && (
-        <button
-          type="button"
-          className="artifact-card-menu artifact-card-at"
-          // each file its own name read (audit 14/12: two the same)
-          aria-label={t("mention") + " " + fileName(a.path)}
-          title={t("mention")}
-          onClick={() => onReference(a)}
-        >
-          <AtSignIcon size={16} />
-        </button>
-      )}
-      {!renaming && !file && (
+      {!renaming && !gone && (
         <CardMenu
           label={t("menu")}
           className="artifact-card-menu"
@@ -338,6 +249,7 @@ function ArtifactRename({
   onDone,
   onError,
   value,
+  file,
 }: {
   a: Artifact;
   className?: string;
@@ -346,13 +258,15 @@ function ArtifactRename({
   onError: (why: string) => void;
   // value: the name it starts from, its named() else (a Canvas's tab)
   value?: string;
+  // file: its file alone renamed, never its work (a Canvas's tab of many)
+  file?: boolean;
 }) {
   return (
     <TitleField
       value={value ?? named(a)}
       className={className}
       max={200}
-      onSave={(title) => renameArtifact(a, title).then(onChanged)}
+      onSave={(title) => renameArtifact(a, title, file).then(onChanged)}
       onDone={onDone}
       onError={onError}
     />
@@ -632,9 +546,17 @@ export function ArtifactPanel({
   onCanvas,
   docs,
   onDoc,
+  onCloseDoc,
+  onDeleted,
+  onRenameDoc,
+  onReorder,
+  naming,
+  onNamed,
 }: {
   a: Artifact;
   open: boolean;
+  // onReorder: a Canvas's tabs dragged into another order, their IDs
+  onReorder?: (ids: string[]) => void;
   // canvas: shown as a Canvas (16/12, Antonio): its own place, no arrows
   // to another work, and Esc is the page's (an editor's, soon), never a
   // way out of it
@@ -646,6 +568,16 @@ export function ArtifactPanel({
   // on a tab's click; none, its own alone
   docs?: Artifact[];
   onDoc?: (id: string) => void;
+  // onCloseDoc: a tab's X (T3, Antonio 19/12: closing, never deleting)
+  onCloseDoc?: (id: string) => void;
+  // onDeleted: a tab's file deleted from its ⋯, alone; onRenameDoc: a
+  // tab not shown renamed from its ⋯ (it is shown, its name's field open)
+  onDeleted?: (id: string) => void;
+  onRenameDoc?: (id: string) => void;
+  // naming, onNamed: the document to name as it opens (renamed from its
+  // tab's ⋯, not shown), said once its field is open
+  naming?: string;
+  onNamed?: () => void;
   onLink?: (href: string) => void;
   // works, onWork: the chat's works, each at its main file, chosen in a
   // menu by its title when more than one (14/12, Antonio); the arrows go
@@ -666,7 +598,15 @@ export function ArtifactPanel({
   // a Canvas's documents, its own alone else; each tab says its own
   // title when there are more, its work's when alone (audit 17/12: every
   // tab of a work said the work's title)
-  const tabbed = docs?.length ? docs : [a];
+  const listed = docs?.length ? docs : [a];
+  // dragged, the tabs in the order shown until the server's comes (T3)
+  const drag = useTabDrag(
+    listed.map((d) => d.id),
+    listed.length > 1 ? onReorder : undefined,
+  );
+  const tabbed = drag.order.flatMap(
+    (id) => listed.find((d) => d.id === id) ?? [],
+  );
   // a document's bar and its page, bound (docbind.ts): one per document
   const doc = useMemo(() => docBinding(), [a.id]);
   // the document's style, for its bar and its page (Canvas only)
@@ -680,7 +620,62 @@ export function ArtifactPanel({
     window.addEventListener(turnEnded, again);
     return () => window.removeEventListener(turnEnded, again);
   }, [docStyle]);
-  const docName = (d: Artifact) => (tabbed.length > 1 ? d.title : named(d));
+  // each tab its file's title, always (19/12: each file its own name, as
+  // its card in the chat; audit: one left said its work's, "Libro"), two
+  // of one told apart by their folders (T3)
+  const names = tabNames(tabbed);
+  const docName = (d: Artifact) => names.get(d.id) ?? d.title;
+  // tabMenu is the ⋯ of a tab not shown: as the shown one's, in its
+  // order (artifactActions), for its own file
+  const [deleteDialog, removeFile] = useDeleteFile(open);
+  const [, setError] = useErrorNote();
+  const tabMenu = (d: Artifact) => {
+    const path = `/v1/artifacts/${enc(d.id)}`;
+    const items: Partial<Record<ArtifactAction, CardMenuItem>> = {
+      rename: {
+        icon: <PenLineIcon size={16} />,
+        label: t("rename"),
+        onClick: () => onRenameDoc?.(d.id),
+      },
+      reference: {
+        icon: <AtSignIcon size={16} />,
+        label: t("mention"),
+        onClick: () => onReference(d),
+      },
+      ...fileItems(path, content(d), t, setError),
+      delete: {
+        icon: <TrashIcon size={16} />,
+        label: t("delete"),
+        danger: true,
+        onClick: () =>
+          void removeFile(d).then((gone) => gone && onDeleted?.(d.id)),
+      },
+    };
+    return (
+      <CardMenu
+        label={t("menu")}
+        className="page-menu artifact-bar-menu"
+        tip={false}
+        icon={<MoreIcon size={16} />}
+        items={artifactActions({
+          rename: !!onRenameDoc,
+          reference: true,
+          open,
+          missing: d.state === "missing",
+          remove: !!onDeleted,
+        }).flatMap((x) => items[x] ?? [])}
+      />
+    );
+  };
+  // closeDoc: a tab's X; the focus to the tab shown, its X gone
+  const closeDoc = (id: string) => {
+    onCloseDoc?.(id);
+    requestAnimationFrame(() =>
+      panel.current
+        ?.querySelector<HTMLElement>(".artifact-tab.active .artifact-tab-title")
+        ?.focus(),
+    );
+  };
   // the panel takes the focus when an artifact opens in it (over the chat
   // on a narrow screen): once, not when the file changes under a run
   // (the person may be writing)
@@ -694,6 +689,8 @@ export function ArtifactPanel({
         canvas ? ".artifact-tab.active .artifact-tab-title" : ".bar-close",
       )
       ?.focus();
+    // the focus as a page opens, not as it stops being new
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.id, canvas]);
   return (
     <aside
@@ -704,6 +701,7 @@ export function ArtifactPanel({
         if (e.key === "Escape" && !canvas) onClose();
       }}
     >
+      {deleteDialog}
       <DocBind.Provider value={doc}>
         <DocStyle.Provider value={docStyle}>
           <ArtifactView
@@ -721,7 +719,12 @@ export function ArtifactPanel({
             // and its bar under the sheet (18/12)
             below={canvas && a.kind === "markdown" ? <DocFooter /> : undefined}
             canvas={canvas}
-            docName={docName(a)}
+            docName={canvas && byFile(a) ? a.title : named(a)}
+            // a document's tab renamed: its file alone, never its work (T3);
+            // a page's file: its work (byFile)
+            fileAlone={canvas && byFile(a)}
+            onDeleted={canvas && onDeleted ? () => onDeleted(a.id) : undefined}
+            naming={naming === a.id ? onNamed : undefined}
             docTabs={
               canvas
                 ? (menu, field) =>
@@ -731,20 +734,17 @@ export function ArtifactPanel({
                         a={d}
                         name={docName(d)}
                         active={d.id === a.id}
-                        menu={d.id === a.id ? menu : undefined}
+                        // every tab its ⋯, always (Antonio 19/12: without
+                        // it a tab looks empty); the shown one's the view's
+                        menu={d.id === a.id ? menu : tabMenu(d)}
                         field={d.id === a.id ? field : undefined}
-                        room
                         onOpen={() => onDoc?.(d.id)}
+                        onClose={onCloseDoc && (() => closeDoc(d.id))}
+                        closeLabel={t("docCloseTab")}
+                        drag={drag.handlers(d.id)}
                       />
                     ))
                 : undefined
-            }
-            after={
-              // adds something new to the work, a tab of its own (an
-              // appendix, a slide, a sheet: 17/12, Antonio): not wired yet
-              <BarButton label={t("docAddNew")} onClick={() => {}}>
-                <PlusIcon size={16} />
-              </BarButton>
             }
             switcher={
               works.length > 1 && onWork && !canvas ? (
@@ -1451,6 +1451,34 @@ export function moveItem(
   ];
 }
 
+// WorkIcon is a work's icon: a folder's, a folder; a set's, its files
+// together (T3: a set is no folder, audit 19/12: the chat's said one).
+function WorkIcon({ a }: { a: Artifact }) {
+  return a.work?.dir ? <FolderIcon size={16} /> : <LayersIcon size={16} />;
+}
+
+// useDeleteFile deletes a file alone (a Canvas's tab), asked first: to
+// the trash on one's own computer (open), as the page's Delete does;
+// its dialog, and the deletion, true once done.
+function useDeleteFile(open: boolean) {
+  const { t } = useI18n();
+  const [, setError] = useErrorNote();
+  const [dialog, ask, , erase] = useConfirm();
+  const remove = async (a: Artifact) => {
+    const asked = open
+      ? ask(t("trashConfirm"), t("moveToTrash"))
+      : ask(t("deleteFileConfirm"));
+    if (!(await asked)) return false;
+    try {
+      return await erase(deleteFile(a));
+    } catch (e) {
+      setError(message(e));
+      return false;
+    }
+  };
+  return [dialog, remove] as const;
+}
+
 // ArtifactView is an artifact with its bar (reference 08 and 15): at the
 // left preview or code, the file's name and what it is; at the right
 // icons only, its folder and open it (on one's own computer) or download
@@ -1468,7 +1496,6 @@ function ArtifactView({
   under,
   below,
   canvas = false,
-  after,
   onChat,
   onAsk,
   copyInMenu,
@@ -1482,9 +1509,21 @@ function ArtifactView({
   projects,
   onMove,
   switcher,
+  fileAlone,
+  onDeleted,
+  naming,
 }: {
   a: Artifact;
   open: boolean;
+  // fileAlone: renamed, its file alone, never its work (a Canvas's tab of
+  // many: T3)
+  fileAlone?: boolean;
+  // onDeleted: its ⋯ deletes its file alone, asked first; then this (a
+  // Canvas's)
+  onDeleted?: () => void;
+  // naming: its name's field open as it opens (renamed from its
+  // tab's ⋯, not shown), then this said
+  naming?: () => void;
   // switcher: in place of its kind after its title, the chat's works
   // to choose from (the panel's)
   switcher?: ReactNode;
@@ -1509,8 +1548,6 @@ function ArtifactView({
   // canvas: shown as a Canvas (16/12, Antonio): no view/code pill, its
   // page always; its kind's icon before the title, never said in words
   canvas?: boolean;
-  // after: what follows a Canvas's title, its ⋯ and its tabs (its +)
-  after?: ReactNode;
   // the chat it was made in (the page's; the panel is in it)
   onChat?: () => void;
   // onAsk: lines were handed to the agent (where no composer is on
@@ -1546,6 +1583,13 @@ function ArtifactView({
   const [copied, setCopied] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const view = useRef<HTMLDivElement>(null);
+  const [confirmDialog, removeFile] = useDeleteFile(open);
+  // renamed from its tab's ⋯, not shown: named as it opens, once
+  useEffect(() => {
+    if (!naming) return;
+    setRenaming(true);
+    naming();
+  }, [naming]);
   // shown: looked at (12/12, the last opened first); not again as its
   // file changes under a run
   useEffect(() => seen(`/v1/artifacts/${enc(a.id)}`), [a.id]);
@@ -1583,6 +1627,12 @@ function ArtifactView({
       onClick: () => void copy(),
     },
     ...fileItems(`/v1/artifacts/${enc(a.id)}`, content(a), t, setError),
+    delete: {
+      icon: <TrashIcon size={16} />,
+      label: t("delete"),
+      danger: true,
+      onClick: () => void removeFile(a).then((gone) => gone && onDeleted?.()),
+    },
   };
   const items = artifactActions({
     rename: !!onChanged,
@@ -1592,12 +1642,14 @@ function ArtifactView({
     copy: copyable && !!copyInMenu,
     open,
     missing,
+    remove: !!onDeleted,
   }).map((x) => bar[x]);
   // rename: its name's field, in the bar in its name's place
   const rename = onChanged && (
     <ArtifactRename
       a={a}
       value={canvas ? docName : undefined}
+      file={fileAlone}
       className="artifact-name-field"
       onChanged={onChanged}
       onDone={() => {
@@ -1654,7 +1706,7 @@ function ArtifactView({
         // apart from the tabs (13/12, Antonio)
         <>
           <span className="artifact-title">
-            {a.work && <FolderIcon size={16} />}
+            {a.work && <WorkIcon a={a} />}
             <span className="artifact-file">{named(a)}</span>
           </span>
           <CardMenu
@@ -1685,8 +1737,6 @@ function ArtifactView({
       )}
       {!renaming && !plain && switcher}
       {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
-      {/* a Canvas: the + after its tabs, adding one (an appendix) */}
-      {canvas && after}
       <span className="bar-tools">
         {copyable && !copyInMenu && (
           <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
@@ -1710,6 +1760,7 @@ function ArtifactView({
   );
   return (
     <div ref={view} className="artifact-view">
+      {confirmDialog}
       {barTo === undefined ? barNode : barTo && createPortal(barNode, barTo)}
       {under}
       <div className="artifact-body">

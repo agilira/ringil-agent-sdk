@@ -107,6 +107,9 @@ export interface Artifact {
     title: string;
     files: number;
     main?: string;
+    // order: its files in the order a person dragged them (T3), by
+    // paths; one not in it after
+    order?: string[];
   };
   // moved, in the answer of a rename or a move that moved files (a file
   // renamed, a work's folder renamed or moved: an ID is its place's):

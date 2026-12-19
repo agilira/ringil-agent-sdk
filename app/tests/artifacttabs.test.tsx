@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
   besides,
-  groupsOf,
+  byFile,
   linked,
   named,
   Tab,
@@ -69,6 +69,45 @@ describe("a work's tabs", () => {
       "css",
     ]);
   });
+  // T3 (Antonio 19/12: a new tab never opens on the left): of one rank,
+  // the one made first first, the chat's order (newest first) whatever;
+  // renamed, a file keeps its place (its Created kept)
+  it("put the one made last at the end, whatever the chat's order", () => {
+    const at = (id: string, created: string) => ({
+      ...made(id, `/w/libro/${id}.md`),
+      kind: "markdown",
+      created,
+    });
+    const uno = at("uno", "2026-12-19T10:00:00Z");
+    const due = at("due", "2026-12-19T11:00:00Z");
+    const nuovo = at("nuovo", "2026-12-19T12:00:00Z");
+    expect(tabsOf([nuovo, due, uno], uno).map((a) => a.id)).toEqual([
+      "uno",
+      "due",
+      "nuovo",
+    ]);
+  });
+  // T3 #20-#22 (Antonio 19/12: tabs are dragged): the order its work
+  // says first, the others after as made
+  it("follow the order its work keeps, the others after as made", () => {
+    const at = (id: string, created: string) => ({
+      ...made(id, `/w/libro/${id}.md`),
+      kind: "markdown",
+      created,
+    });
+    const order = ["/w/libro/tre.md", "/w/libro/uno.md"];
+    const work = (a: Artifact) => ({ ...a, work: { ...a.work!, order } });
+    const uno = work(at("uno", "2026-12-19T10:00:00Z"));
+    const due = work(at("due", "2026-12-19T11:00:00Z"));
+    const tre = work(at("tre", "2026-12-19T12:00:00Z"));
+    const quattro = work(at("quattro", "2026-12-19T13:00:00Z"));
+    expect(tabsOf([quattro, tre, due, uno], uno).map((a) => a.id)).toEqual([
+      "tre",
+      "uno",
+      "due",
+      "quattro",
+    ]);
+  });
   it("leave a picture alone, and have the one opened, read or not", () => {
     expect(tabsOf(chat, pic).map((a) => a.id)).toEqual(["pic"]);
     expect(tabsOf([], page).map((a) => a.id)).toEqual(["page"]);
@@ -96,6 +135,13 @@ describe("a work's tabs", () => {
       }),
     ).toBe("Café");
     expect(named(pic)).toBe("pic");
+  });
+  // 19/12, Antonio: a document is renamed by its file; a page's file never
+  // alone, its links name it
+  it("rename a document by its file, a page's file never", () => {
+    expect(byFile({ ...page, kind: "markdown" })).toBe(true);
+    for (const kind of ["html", "code", "svg", "text"])
+      expect(byFile({ ...page, kind })).toBe(false);
   });
   // 16/12, Antonio: an HTML5 boilerplate's css/ and js/ were artifacts
   // of their own: a file in a folder of the work is its tab, by its path
@@ -189,30 +235,6 @@ describe("a chat's works", () => {
     const works = worksOf([page, css, page, notes]);
     expect(works.map((a) => a.id)).toEqual(["page", "notes"]);
     expect(worksOf([])).toEqual([]);
-  });
-});
-
-// 14/12, Antonio: a work of many files is a heading over its files' cards,
-// each by its own name; a work of one file is its card alone
-describe("a turn's cards in their works", () => {
-  const many = (a: Artifact) => ({
-    ...a,
-    work: { id: "/w/site", dir: "/w/site", title: "Site", files: 2 },
-  });
-  const css = many(made("css", "/w/site/style.css", "code"));
-  const page = many(made("page", "/w/site/index.html", "html"));
-  const doc = made("doc", "/w/notes/a.md", "markdown");
-  it("groups a work's files, its main one first, where it first came", () => {
-    expect(groupsOf([css, doc, page])).toEqual([
-      { work: true, files: [page, css] },
-      { work: false, files: [doc] },
-    ]);
-  });
-  it("keeps a work of one file a card alone", () => {
-    expect(groupsOf([doc])).toEqual([{ work: false, files: [doc] }]);
-  });
-  it("heads a work of many files even with one of them in the turn", () => {
-    expect(groupsOf([css])).toEqual([{ work: true, files: [css] }]);
   });
 });
 

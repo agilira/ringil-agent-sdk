@@ -149,6 +149,10 @@ type Store interface {
 	// follows. It returns each new ID by its old one; to listed already
 	// is refused.
 	MoveFile(ctx context.Context, from, to, title string) (map[string]string, error)
+	// OrderWork orders the work id's files (T3: tabs dragged): paths,
+	// files of it the index has, each once, first in that order (Works'
+	// Order says it); ErrInput for any other.
+	OrderWork(ctx context.Context, id string, paths []string) error
 	// MoveWork says the work in folder from is now in folder to (its
 	// files moved there): every artifact in from, or under it, is at its
 	// place under to (its ID, its place's, a new one); the work's title

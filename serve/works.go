@@ -33,6 +33,9 @@ type Work struct {
 	Title string `json:"title"`
 	Files int    `json:"files"`
 	Main  string `json:"main,omitempty"`
+	// Order is the order of its files a person gave (T3: tabs dragged),
+	// by paths; a file not in it comes after.
+	Order []string `json:"order,omitempty"`
 }
 
 // workIn is a's work among works, ok false for none: a text's, in a set
@@ -112,7 +115,7 @@ func (s *Server) works(ctx context.Context) listedWorks {
 	}
 	for id, in := range files {
 		w := works[id]
-		out.byID[id] = Work{ID: id, Dir: w.Dir, Title: w.Title, Files: len(in), Main: mainPage(in, s.links.of)}
+		out.byID[id] = Work{ID: id, Dir: w.Dir, Title: w.Title, Files: len(in), Main: mainPage(in, s.links.of), Order: out.all.Order(w)}
 	}
 	return out
 }

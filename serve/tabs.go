@@ -369,3 +369,41 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, a artifact.Artif
 	out.Moved = moved
 	respond(w, status, out)
 }
+
+// orderTabs is a work's tabs dragged (T3, Antonio 19/12): the IDs of
+// its files in the order given, a's work's; held as a rename is, so no
+// path moves meanwhile.
+func (s *Server) orderTabs(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.anchored(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	s.places.Lock()
+	defer s.places.Unlock()
+	ctx := context.WithoutCancel(r.Context())
+	work, ok := s.workOf(ctx, a)
+	if !ok {
+		failure(w, http.StatusBadRequest, fail(ErrInput, "a file of no work has no order"))
+		return
+	}
+	paths := make([]string, 0, len(in.IDs))
+	for _, id := range in.IDs {
+		x, err := s.cfg.Artifacts.Get(ctx, id)
+		if err != nil {
+			failure(w, artifactStatus(err), err)
+			return
+		}
+		paths = append(paths, x.Path)
+	}
+	if err := s.cfg.Artifacts.OrderWork(ctx, work.ID, paths); err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
