@@ -1,8 +1,27 @@
 // canvastabs.ts: a Canvas's tabs (T3; Antonio 19/12: an X beside each
 // tab's ⋯, always shown; closing is not deleting): which are open, what
 // follows one closed, what each says.
-import { fileName, folder } from "./ArtifactTabs";
+import { fileName, folder, tabsOf } from "./ArtifactTabs";
+import { categoryOf } from "./category";
 import type { Artifact } from "./types";
+
+// workTabs are the panel's tabs for a shown, of the chat's artifacts: its
+// work's files, a document's work its documents. What it is edited as is
+// its work's, never its file's (S, Antonio 19/12 night: a site's README or
+// .gitignore are the site's, in its Canvas): document, a work of no page
+// whose file shown is a document.
+export function workTabs(
+  chat: Artifact[],
+  a: Artifact,
+): { tabs: Artifact[]; document: boolean } {
+  const files = tabsOf(chat, a);
+  const document =
+    a.kind === "markdown" && !files.some((x) => categoryOf(x) === "web");
+  return {
+    tabs: document ? files.filter((x) => x.kind === "markdown") : files,
+    document,
+  };
+}
 
 // openDocs are a Canvas's tabs: its work's documents but those closed,
 // the one it shows always among them (a closed one opened again).

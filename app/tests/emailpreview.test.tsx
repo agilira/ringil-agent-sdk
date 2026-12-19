@@ -13,8 +13,8 @@ const email = (size: number) =>
     size,
     version: "v 1",
   }) as Artifact;
-const render = (a: Artifact, code = false) =>
-  renderToStaticMarkup(<Preview a={a} code={code} onText={() => {}} />);
+const render = (a: Artifact) =>
+  renderToStaticMarkup(<Preview a={a} onText={() => {}} />);
 
 describe("an email artifact", () => {
   it("shows as its page, of its version, in a sandbox that runs nothing", () => {
@@ -27,9 +27,6 @@ describe("an email artifact", () => {
     const html = render(email(50 << 20));
     expect(html).toContain("<iframe");
     expect(html).toContain("?view");
-  });
-  it("with code, is its source, not the page", () => {
-    expect(render(email(1000), true)).not.toContain("<iframe");
   });
 });
 

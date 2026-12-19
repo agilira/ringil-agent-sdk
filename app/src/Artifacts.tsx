@@ -20,18 +20,16 @@ import { Glimpse } from "./Glimpse";
 import {
   XIcon,
   LayersIcon,
-  ExitCanvasIcon,
-  EyeIcon,
-  CodeIcon,
   FolderOpenIcon,
   LayoutGridIcon,
   LayoutListIcon,
   MessageIcon,
   AtSignIcon,
   FolderIcon,
-  ChevronDownIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
+  MaximizeIcon,
+  MinimizeIcon,
+  PencilSparklesIcon,
   MessagePlusIcon,
   CopyIcon,
   CheckIcon,
@@ -54,10 +52,10 @@ import {
   linked,
   named,
   sameWork,
-  workName,
   Tab,
   TabStrip,
   tabsOf,
+  workName,
 } from "./ArtifactTabs";
 import {
   KindTile,
@@ -69,7 +67,6 @@ import {
 import { useI18n, type Key } from "./i18n";
 import type { Artifact, Artifacts, Project } from "./types";
 import {
-  IconPill,
   Markdown,
   Mermaid,
   ErrorBox,
@@ -101,7 +98,7 @@ const media = (a: Artifact) =>
 // maxPreview bounds a text shown in the app, in bytes.
 const maxPreview = 2 << 20;
 
-// previewed are the kinds shown as themselves, with their code beside.
+// previewed are the kinds shown as themselves, never as their code.
 const previewed = new Set(["markdown", "html", "svg", "mermaid", "email"]);
 
 // ArtifactCard is an artifact in the chat, where the agent made it: it
@@ -516,12 +513,11 @@ export function ArtifactPanel({
   onChanged,
   onReference,
   onLink,
-  onPrev,
-  onNext,
-  works = [],
-  onWork,
   canvas = false,
+  document = a.kind === "markdown",
   onCanvas,
+  whole = false,
+  onWhole,
   docs,
   onDoc,
   onCloseDoc,
@@ -530,43 +526,39 @@ export function ArtifactPanel({
 }: {
   a: Artifact;
   open: boolean;
-  // onReorder: a Canvas's tabs dragged into another order, their IDs
+  // onReorder: its tabs dragged into another order, their IDs
   onReorder?: (ids: string[]) => void;
-  // canvas: shown as a Canvas (16/12, Antonio): its own place, no arrows
-  // to another work, and Esc is the page's (an editor's, soon), never a
-  // way out of it
+  // canvas: edited (its pen, S, 19/12 night, Antonio): its bars, the
+  // sidebar hidden; else read, nothing but the artifact. One panel, one
+  // place: Esc is the page's (an editor's) there, never a way out
   canvas?: boolean;
-  // onCanvas: its Edit, which opens it as a Canvas (a document)
+  // document: edited as a document (its work's: a site's Markdown is the
+  // site's, canvastabs.workTabs); a document file else
+  document?: boolean;
+  // onCanvas: its pen, which edits it
   onCanvas?: () => void;
-  // docs, onDoc: a Canvas's documents, one tab each, always (17/12,
-  // Antonio: an editor's, as a browser's, its + beside them), one shown
-  // on a tab's click; none, its own alone
+  // whole, onWhole: edited alone, the chat hidden (its button, in the
+  // pen's place once edited)
+  whole?: boolean;
+  onWhole?: (whole: boolean) => void;
+  // docs, onDoc: its tabs, read or edited (a document's: its work's
+  // documents; 17/12, Antonio), one shown on a tab's click; none, its
+  // own alone
   docs?: Artifact[];
   onDoc?: (id: string) => void;
   // onCloseDoc: a tab's X (T3, Antonio 19/12: closing, never deleting)
   onCloseDoc?: (id: string) => void;
-  // onDeleted: a tab's file deleted from its ⋯, alone
+  // onDeleted: its file deleted from the bar's ⋯, alone
   onDeleted?: (id: string) => void;
   onLink?: (href: string) => void;
-  // works, onWork: the chat's works, each at its main file, chosen in a
-  // menu by its title when more than one (14/12, Antonio); the arrows go
-  // through the files of the one open
-  works?: Artifact[];
-  onWork?: (w: Artifact) => void;
-  // onPrev, onNext: the chat's work before, after it, between its title
-  // and its ⋯; none, its arrow is there, off, as the sidebar's (13/12,
-  // Antonio)
-  onPrev?: () => void;
-  onNext?: () => void;
   onClose: () => void;
   onForget: () => void;
   onChanged: (a: Artifact) => void;
   onReference: (a: Artifact) => void;
 }) {
   const { t } = useI18n();
-  // a Canvas's documents, its own alone else; each tab says its own
-  // title when there are more, its work's when alone (audit 17/12: every
-  // tab of a work said the work's title)
+  // its tabs, its own alone else; each tab says its own title, two of
+  // one told apart by their folders (T3)
   const listed = docs?.length ? docs : [a];
   // dragged, the tabs in the order shown until the server's comes (T3)
   const drag = useTabDrag(
@@ -576,12 +568,13 @@ export function ArtifactPanel({
   const tabbed = drag.order.flatMap(
     (id) => listed.find((d) => d.id === id) ?? [],
   );
-  // a document's bar and its page, bound (docbind.ts): one per document
   const doc = useMemo(() => docBinding(), [a.id]);
-  // the document's style, for its bar and its page (Canvas only)
+  // a document edited: its bars and its sheet (F3)
+  const editing = canvas && document;
+  // the document's style, for its bar and its page (edited only)
   const docStyle = useMemo(
-    () => (canvas && a.kind === "markdown" ? docStyleStore(a.id) : null),
-    [a.id, a.kind, canvas],
+    () => (editing ? docStyleStore(a.id) : null),
+    [a.id, editing],
   );
   useEffect(() => {
     if (!docStyle) return;
@@ -589,11 +582,25 @@ export function ArtifactPanel({
     window.addEventListener(turnEnded, again);
     return () => window.removeEventListener(turnEnded, again);
   }, [docStyle]);
-  // each tab its file's title, always (19/12: each file its own name, as
-  // its card in the chat; audit: one left said its work's, "Libro"), two
-  // of one told apart by their folders (T3)
+  // mainOf: a work's main file (a site's page), its ⋯ the work's; the
+  // others of a work that is no document have none (19/12, Antonio: a
+  // site's style renamed alone breaks the site)
+  const mainOf = (d: Artifact) =>
+    d.work?.main ? d.path === d.work.main : !d.work || listed[0]?.id === d.id;
+  // a document's tabs say their titles (T3), a file of no work its own (as
+  // its card in the chat); a site's page its site's,
+  // which its ⋯ renames (20/12, Antonio: as a browser's tab, never
+  // index.html); its other files their names, as in its folder
+  // (style.css, js/app.js)
   const names = tabNames(tabbed);
-  const docName = (d: Artifact) => names.get(d.id) ?? d.title;
+  const docName = (d: Artifact) =>
+    document
+      ? (names.get(d.id) ?? d.title)
+      : !d.work
+        ? d.title
+        : mainOf(d)
+          ? d.work.title
+          : workName(d);
   // tabMenu is the ⋯ of a tab not shown: as the shown one's, in its
   // order (artifactActions), for its own file
   const [deleteDialog, removeFile] = useDeleteFile(open);
@@ -632,7 +639,7 @@ export function ArtifactPanel({
           reference: true,
           open,
           missing: d.state === "missing",
-          remove: !!onDeleted,
+          remove: !!onDeleted && document,
         }).flatMap((x) => items[x] ?? [])}
       />
     );
@@ -646,27 +653,31 @@ export function ArtifactPanel({
         ?.focus({ preventScroll: true }),
     );
   };
-  // the panel takes the focus when an artifact opens in it (over the chat
-  // on a narrow screen): once, not when the file changes under a run
-  // (the person may be writing)
+  // The panel takes the focus when an artifact opens in it (over the chat
+  // on a narrow screen): on its tab, a keyboard's place (audit 17/12; no
+  // ring to the mouse's people: style.css); once, not when the file
+  // changes under a run (the person may be writing). Its pen puts it in
+  // the document (S). A document renamed is on a new ID, the same
+  // document: the focus stays where it is (19/12: the chat moved); never
+  // a scroll for it either.
   const panel = useRef<HTMLElement>(null);
-  // In a Canvas, its document's tab (audit 17/12: the focus fell to the
-  // page as it opened, a keyboard's place lost); no ring to the mouse's
-  // people (style.css, the rings are the keyboard's)
-  // A document renamed is on a new ID, the same document: the focus
-  // stays where it is (19/12: it went to its tab, the chat moved); never
-  // a scroll for it either
-  const focusedFor = useRef("");
+  const focusedFor = useRef({ id: "", canvas });
   useEffect(() => {
     const was = focusedFor.current;
-    focusedFor.current = a.id;
-    if (was && renamedFrom(was, a.id)) return;
-    panel.current
-      ?.querySelector<HTMLElement>(
-        canvas ? ".artifact-tab.active .artifact-tab-title" : ".bar-close",
-      )
-      ?.focus({ preventScroll: true });
-    // the focus as a page opens, not as it stops being new
+    focusedFor.current = { id: a.id, canvas };
+    if (was.id && renamedFrom(was.id, a.id)) return;
+    const penned = canvas && !was.canvas && was.id === a.id;
+    if (!penned && was.id === a.id && was.canvas === canvas) return;
+    const root = panel.current;
+    if (!root) return;
+    // the page comes once its file is read: focused as it comes
+    return focusOnceThere(
+      root,
+      penned && editing
+        ? ".doc-page"
+        : ".artifact-tab.active .artifact-tab-title",
+    );
+    // the focus as a page opens or is edited, not as it stops being new
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.id, canvas]);
   return (
@@ -683,117 +694,118 @@ export function ArtifactPanel({
       <DocBind.Provider value={doc}>
         <DocStyle.Provider value={docStyle}>
           <ArtifactView
-            // a Canvas's page is written on: the same page as its file changes
-            // (its own saves, the agent's), never made again under the cursor
-            key={canvas ? a.id : a.id + a.updated}
+            // a document edited is written on: the same page as its file
+            // changes (its own saves, the agent's), never made again under
+            // the cursor
+            key={editing ? a.id : a.id + a.updated}
             a={a}
             open={open}
             onForget={onForget}
             onChanged={onChanged}
             onReference={onReference}
             onLink={onLink}
-            // a document's Canvas: its bar under the panel's (F3)
-            under={canvas && a.kind === "markdown" ? <DocToolbar /> : undefined}
-            // and its bar under the sheet (18/12)
-            below={canvas && a.kind === "markdown" ? <DocFooter /> : undefined}
-            canvas={canvas}
-            onDeleted={canvas && onDeleted ? () => onDeleted(a.id) : undefined}
-            docTabs={
-              canvas
-                ? (menu) =>
-                    tabbed.map((d) => (
-                      <Tab
-                        key={d.id}
-                        a={d}
-                        name={docName(d)}
-                        active={d.id === a.id}
-                        // every tab its ⋯, always (Antonio 19/12: without
-                        // it a tab looks empty); the shown one's the view's
-                        menu={d.id === a.id ? menu : tabMenu(d)}
-                        onOpen={() => onDoc?.(d.id)}
-                        onClose={onCloseDoc && (() => closeDoc(d.id))}
-                        closeLabel={t("docCloseTab")}
-                        drag={drag.handlers(d.id)}
-                      />
-                    ))
-                : undefined
-            }
-            switcher={
-              works.length > 1 && onWork && !canvas ? (
-                <CardMenu
-                  label={t("chatWorks")}
-                  // a select by the title: it says itself (17/12, Antonio)
-                  tip={false}
-                  className="work-switch"
-                  icon={<ChevronDownIcon size={16} />}
-                  items={works.map((w) => ({
-                    icon: <KindTile category={categoryOf(w)} />,
-                    label: named(w),
-                    checked: w.id === a.id || sameWork(w, a),
-                    onClick: () => onWork(w),
-                  }))}
-                />
+            // a document edited: its bar under the panel's (F3), and its
+            // bar under the sheet (18/12); another kind edited, the same
+            // places empty, as tall: nothing moves from one to the other
+            // (S, 19/12 night, Antonio: its own tools when its Canvas comes)
+            under={
+              editing ? (
+                <DocToolbar />
+              ) : canvas ? (
+                <div className="doc-toolbar" aria-hidden="true" />
               ) : undefined
             }
-            lead={
-              canvas ? undefined : (
-                <span className="bar-steps">
-                  <button
-                    type="button"
-                    className="frame-button"
-                    aria-label={t("previousMedia")}
-                    disabled={!onPrev}
-                    onClick={onPrev}
-                  >
-                    <ChevronLeftIcon size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    className="frame-button frame-forward"
-                    aria-label={t("nextMedia")}
-                    disabled={!onNext}
-                    onClick={onNext}
-                  >
-                    <ChevronRightIcon size={16} />
-                  </button>
-                </span>
-              )
+            below={
+              editing ? (
+                <DocFooter />
+              ) : canvas ? (
+                <div className="doc-toolbar doc-footer" aria-hidden="true" />
+              ) : undefined
+            }
+            canvas={editing}
+            // a work's file is deleted alone only in a document's work: a
+            // site's page or style, deleted alone, breaks the site
+            onDeleted={
+              onDeleted && document ? () => onDeleted(a.id) : undefined
+            }
+            docTabs={(menu) =>
+              tabbed.map((d) => (
+                <Tab
+                  key={d.id}
+                  a={d}
+                  name={docName(d)}
+                  active={d.id === a.id}
+                  // a document's every tab its ⋯, always (Antonio 19/12:
+                  // without it a tab looks empty; S: never the panel bar's,
+                  // which repeated the card's in the chat), a site's on its
+                  // page alone; the shown one's the view's
+                  menu={
+                    !document && !mainOf(d)
+                      ? undefined
+                      : d.id === a.id
+                        ? menu
+                        : tabMenu(d)
+                  }
+                  onOpen={() => onDoc?.(d.id)}
+                  onClose={onCloseDoc && (() => closeDoc(d.id))}
+                  closeLabel={t("docCloseTab")}
+                  drag={drag.handlers(d.id)}
+                />
+              ))
             }
             extra={
-              <>
-                {onCanvas && !canvas && (
-                  <BarButton label={t("edit")} onClick={onCanvas}>
-                    <PenLineIcon size={16} />
-                  </BarButton>
-                )}
-                {canvas ? (
-                  // a Canvas left in words, its way out drawn (17/12,
-                  // Antonio: an X under the window's read as closing the
-                  // window; the words say the screen changes)
-                  <button
-                    type="button"
-                    className="bar-button bar-close canvas-close"
-                    onClick={onClose}
-                  >
-                    <ExitCanvasIcon size={16} />
-                    <span>{t("docExitCanvas")}</span>
-                  </button>
-                ) : (
-                  <BarButton
-                    label={t("close")}
-                    onClick={onClose}
-                    className="bar-close"
-                  >
-                    <XIcon size={16} />
-                  </BarButton>
-                )}
-              </>
+              canvas
+                ? // where its pen was: edited alone, the chat hidden, and
+                  // back (S; Esc too: App.tsx)
+                  onWhole && (
+                    <BarButton
+                      label={t(whole ? "docFullScreenExit" : "docFullScreen")}
+                      onClick={() => onWhole(!whole)}
+                      pressed={whole}
+                    >
+                      {whole ? (
+                        <MinimizeIcon size={16} />
+                      ) : (
+                        <MaximizeIcon size={16} />
+                      )}
+                    </BarButton>
+                  )
+                : onCanvas && (
+                    <BarButton label={t("editInCanvas")} onClick={onCanvas}>
+                      <PencilSparklesIcon size={16} />
+                    </BarButton>
+                  )
             }
           />
         </DocStyle.Provider>
       </DocBind.Provider>
     </aside>
   );
+}
+
+// focusOnceThere focuses what selector finds in root as soon as it is
+// there (a page shows once its file is read), never scrolling for it;
+// given up after 3 s, or by the function it returns.
+function focusOnceThere(root: HTMLElement, selector: string): () => void {
+  const stop = () => {
+    cancelAnimationFrame(frame);
+    watch.disconnect();
+    clearTimeout(late);
+  };
+  const now = () => {
+    const el = root.querySelector<HTMLElement>(selector);
+    el?.focus({ preventScroll: true });
+    return !!el;
+  };
+  const frame = requestAnimationFrame(() => {
+    if (now()) stop();
+  });
+  const watch = new MutationObserver(() => {
+    if (now()) stop();
+  });
+  watch.observe(root, { childList: true, subtree: true });
+  const late = setTimeout(stop, 3000);
+  return stop;
 }
 
 // EmptyPanel is the panel beside a chat with no artifact yet: what it
@@ -838,12 +850,15 @@ function BarButton({
   keys,
   onClick,
   className = "",
+  pressed,
   children,
 }: {
   label: string;
   keys?: string;
   onClick: () => void;
   className?: string;
+  // pressed: a button that stays on (the full screen's)
+  pressed?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -851,6 +866,7 @@ function BarButton({
       type="button"
       className={"bar-button " + className}
       aria-label={label}
+      aria-pressed={pressed}
       data-tip={label}
       data-tip-keys={keys}
       onClick={onClick}
@@ -1420,7 +1436,6 @@ function ArtifactView({
   onForget,
   onChanged,
   onReference,
-  lead,
   extra,
   under,
   below,
@@ -1436,7 +1451,6 @@ function ArtifactView({
   onLink,
   projects,
   onMove,
-  switcher,
   onDeleted,
 }: {
   a: Artifact;
@@ -1444,9 +1458,6 @@ function ArtifactView({
   // onDeleted: its ⋯ deletes its file alone, asked first; then this (a
   // Canvas's)
   onDeleted?: () => void;
-  // switcher: in place of its kind after its title, the chat's works
-  // to choose from (the panel's)
-  switcher?: ReactNode;
   // projects, onMove: its work moved into one of its moves (the page's)
   projects?: Project[];
   onMove?: (project: string) => void;
@@ -1459,14 +1470,12 @@ function ArtifactView({
   // onReference: used as a reference (a chat's, or a new one); none, not
   // offered there
   onReference?: (a: Artifact) => void;
-  lead?: ReactNode;
   extra?: ReactNode;
   // under: what goes between the bar and the page (a Canvas's own bar)
   under?: ReactNode;
   // below: what goes under the page (a Canvas's bar under its sheet)
   below?: ReactNode;
-  // canvas: shown as a Canvas (16/12, Antonio): no view/code pill, its
-  // page always; its kind's icon before the title, never said in words
+  // canvas: edited (its pen, S), a document's page written on
   canvas?: boolean;
   // the chat it was made in (the page's; the panel is in it)
   onChat?: () => void;
@@ -1487,16 +1496,14 @@ function ArtifactView({
   barTo?: HTMLElement | null;
   // tabs: the work's files, after its title (the page's)
   tabs?: ReactNode;
-  // docTabs: a Canvas's documents in tabs, in place of its title, the
-  // one shown with its ⋯ (17/12, Antonio: an editor, not a viewer)
+  // docTabs: the panel's tabs, in place of its title, the one shown with
+  // its ⋯ (17/12, Antonio: an editor's; S: read or edited, one panel)
   docTabs?: (menu: ReactNode) => ReactNode;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
-  const [codeOn, setCode] = useState(false);
-  // a Canvas has no view/code pill (16/12, Antonio): its page always
-  const code = codeOn && !canvas;
-  // text is the file's, once read: Copy in the bar while its code is shown
+  // text is the file's, once read: Copy in the bar for a file shown as
+  // its code
   const [text, setText] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const view = useRef<HTMLDivElement>(null);
@@ -1506,7 +1513,7 @@ function ArtifactView({
   // file changes under a run
   useEffect(() => seen(`/v1/artifacts/${enc(a.id)}`), [a.id]);
   const missing = a.state === "missing";
-  const copyable = (code || !previewed.has(a.kind)) && text !== null;
+  const copyable = !previewed.has(a.kind) && text !== null;
   const copy = () =>
     navigator.clipboard
       .writeText(text ?? "")
@@ -1560,24 +1567,9 @@ function ArtifactView({
   const barNode = (
     <div className="artifact-bar">
       {before}
-      {previewed.has(a.kind) && !missing && !plain && !canvas && (
-        <IconPill
-          label={t("view")}
-          value={code ? "code" : "preview"}
-          options={[
-            {
-              value: "preview",
-              label: t("preview"),
-              icon: <EyeIcon size={16} />,
-            },
-            { value: "code", label: t("code"), icon: <CodeIcon size={16} /> },
-          ]}
-          onChange={(v) => setCode(v === "code")}
-        />
-      )}
       {/* its title, as its card's */}
-      {canvas && docTabs ? (
-        // a Canvas's tabs, the shown one with the view's ⋯
+      {docTabs ? (
+        // the panel's tabs, read or edited (S)
         <TabStrip shown={a.id}>
           {docTabs(
             <CardMenu
@@ -1605,25 +1597,7 @@ function ArtifactView({
             items={items}
           />
         </>
-      ) : (
-        // its title whole in our tooltip, only when it is cut (17/12,
-        // Antonio: never the browser's, never when it shows whole)
-        <span className="artifact-name" data-tip={named(a)} data-tip-cut>
-          <span className="artifact-file">{named(a)}</span>
-          {/* a work of many files: the one shown after its title (14/12,
-            Antonio: the arrows go through them) */}
-          {!plain && !canvas && (a.work?.files ?? 1) > 1 && (
-            <span className="artifact-what"> › {workName(a)}</span>
-          )}
-          {!plain && !switcher && !canvas && (a.work?.files ?? 1) < 2 && (
-            <span className="artifact-what">
-              {" "}
-              · {t(("cat_" + categoryOf(a)) as Key)}
-            </span>
-          )}
-        </span>
-      )}
-      {!plain && switcher}
+      ) : null}
       {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
       <span className="bar-tools">
         {copyable && !copyInMenu && (
@@ -1631,9 +1605,9 @@ function ArtifactView({
             {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
           </BarButton>
         )}
-        {lead}
-        {/* the rest in a ⋯ (12/12, Antonio: the icons were many) */}
-        {!plain && !canvas && (
+        {/* the rest in a ⋯ (12/12, Antonio: the icons were many); the
+            panel's on its tabs */}
+        {!plain && !docTabs && (
           <CardMenu
             label={t("menu")}
             className="page-menu artifact-bar-menu"
@@ -1674,13 +1648,7 @@ function ArtifactView({
             {canvas && a.kind === "markdown" ? (
               <DocEditor a={a} />
             ) : (
-              <Preview
-                a={a}
-                code={code}
-                onText={setText}
-                onAsk={onAsk}
-                onLink={onLink}
-              />
+              <Preview a={a} onText={setText} onAsk={onAsk} onLink={onLink} />
             )}
           </>
         )}
@@ -1697,17 +1665,15 @@ const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
 // Preview shows the file: a page in a sandbox of no origin, an email as
 // the email it is (the server's page of it, in a sandbox that runs
 // nothing), an image, a video, a sound or a PDF as itself, Markdown,
-// Mermaid and SVG drawn, any other text as code; with code, the text of
-// what is drawn.
+// Mermaid and SVG drawn, any other text as code (S, 19/12 night,
+// Antonio: what is drawn is never shown as its code; its Canvas will).
 export function Preview({
   a,
-  code,
   onText,
   onAsk,
   onLink,
 }: {
   a: Artifact;
-  code: boolean;
   // onText hands the text read to the view (its Copy)
   onText: (text: string) => void;
   onAsk?: () => void;
@@ -1747,7 +1713,7 @@ export function Preview({
       });
     return () => abort.abort();
     // the file edited under the view (the agent at work): read again,
-    // the view kept as it is (its code shown, 07/12)
+    // the view kept as it is (07/12)
   }, [a.id, a.version, textual]);
   if (error)
     return (
@@ -1811,7 +1777,7 @@ export function Preview({
   // pictures in it make it large; 11/12: it said "No preview"); its head
   // is the app's, out of its reach. The page is kept while the file is
   // the same (v: its version).
-  if (a.kind === "email" && !code)
+  if (a.kind === "email")
     return (
       <div className="email-view">
         <EmailHeader key={rev} a={a} />
@@ -1826,7 +1792,7 @@ export function Preview({
     );
   if (large)
     return <p className="muted artifact-note">{t("tooLargeToShow")}</p>;
-  if (a.kind === "html" && !code)
+  if (a.kind === "html")
     return (
       <iframe
         key={rev}
@@ -1839,7 +1805,7 @@ export function Preview({
     );
   if (text === null)
     return <p className="muted artifact-note">{t("loading")}</p>;
-  if (code || !previewed.has(a.kind))
+  if (!previewed.has(a.kind))
     return (
       <NumberedCode
         a={a}

@@ -301,13 +301,16 @@ export const MinimizeIcon = (p: P) => (
     <path d="M4 14h6v6" />
   </Svg>
 );
-// ExitCanvasIcon: a Canvas left for the chat beside it, at its left: a
-// half square open to it, an arrow going out (lucide log-out, mirrored)
-export const ExitCanvasIcon = (p: P) => (
+// PencilSparklesIcon: an artifact edited in its Canvas, the wand's
+// sparkles beside the pencil (S, Antonio 19/12 night: as the Create)
+export const PencilSparklesIcon = (p: P) => (
   <Svg {...p}>
-    <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-    <path d="m8 17-5-5 5-5" />
-    <path d="M3 12h12" />
+    <path d="M17.17 3.83a2.83 2.83 0 1 1 4 4L8 21l-5 1 1-5z" />
+    <path d="m14.5 6.5 3 3" />
+    <path d="M19 14v4" />
+    <path d="M17 16h4" />
+    <path d="M5 3v2" />
+    <path d="M4 4h2" />
   </Svg>
 );
 // PenLineIcon: a pen writing a line, for working notes (lucide pen-line)

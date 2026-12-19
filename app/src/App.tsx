@@ -59,8 +59,6 @@ import {
   PlugIcon,
   ClockIcon,
   PrinterIcon,
-  MaximizeIcon,
-  MinimizeIcon,
   ComposioIcon,
   FolderIcon,
   MaximiseIcon,
@@ -91,7 +89,7 @@ import { Workflows } from "./Workflows";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
 import { Divider } from "./Divider";
 import { kept } from "./divider";
-import { sidebarBeside, sidebarWith } from "./canvas";
+import { sidebarFolded } from "./canvas";
 import { ExportButton, ZoomMenu } from "./DocToolbar";
 import { printSheet } from "./docprint";
 import { shortTitle, titleWaits } from "./titles";
@@ -107,10 +105,6 @@ const FONTS = ["", "system", "atkinson", "opendyslexic"];
 // needs): what its divider left is kept as the difference from it.
 const sidebarLess = 24;
 const sidebarMore = 20;
-// its own width (style.css): on the Mac, and in a window up to 900 px
-const sidebarBase = 280;
-const sidebarMac = 304;
-const sidebarNarrow = 256;
 
 // how long the pointer rests on the closed sidebar's toggle before the
 // sidebar shows: passing by, to the arrows or the pill, opens nothing
@@ -334,6 +328,11 @@ export function App() {
   const onCanvas = (id: string) => setCanvasOf({ of: conversation, id });
   // on the chat's page: Settings over it is no Canvas
   const inCanvas = panel && !!canvas && !narrow;
+  // canvasDoc: what is edited is a document (the chat says it, its
+  // list's): its print, zoom and Export in the top bar, none for another
+  // kind (S: only what works for it)
+  const [canvasDoc, setCanvasDoc] = useState(false);
+  const docCanvas = inCanvas && canvasDoc;
   // whole: the Canvas's page alone, the chat and the sidebar hidden, all
   // of it centred (18/12, Antonio); it ends with the Canvas, by its
   // button again or Esc (one no menu, box or field took)
@@ -341,7 +340,7 @@ export function App() {
   const wholeNow = whole && inCanvas;
   // Ctrl+P in a Canvas prints its sheet, as Docs' (the system's dialog)
   useEffect(() => {
-    if (!inCanvas) return;
+    if (!docCanvas) return;
     const key = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() !== "p" && e.code !== "KeyP") return;
@@ -350,7 +349,7 @@ export function App() {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
-  }, [inCanvas]);
+  }, [docCanvas]);
   useEffect(() => {
     if (!inCanvas) setWhole(false);
   }, [inCanvas]);
@@ -383,36 +382,15 @@ export function App() {
   useEffect(() => {
     if (!inCanvas) setHeld(null);
   }, [inCanvas]);
-  // the window's width: the room beside a Canvas
-  const [win, setWin] = useState(() => window.innerWidth);
-  useEffect(() => {
-    const on = () => setWin(window.innerWidth);
-    window.addEventListener("resize", on);
-    return () => window.removeEventListener("resize", on);
-  }, []);
-  // the sidebar's widths as the page gives them (style.css): fixed on
-  // the Mac and in a narrow window, else its own and the least its
-  // divider allows
-  const room =
-    ownFrame && macFrame
-      ? { own: sidebarMac, least: sidebarMac }
-      : win <= 900
-        ? { own: sidebarNarrow, least: sidebarNarrow }
-        : { own: sidebarBase + sidebarDelta, least: sidebarBase - sidebarLess };
-  const fold = sidebarWith({
-    canvas: inCanvas,
-    held,
-    collapsed,
-    beside: sidebarBeside(win, room),
-    own: room.own,
-  });
   const toggleSidebar = () => {
     if (narrow) return setPhoneOpen((o) => !o);
     if (wholeNow) setWhole(false);
     if (inCanvas) return setHeld(!folded);
     setCollapsed(!folded);
   };
-  const folded = narrow ? !phoneOpen : wholeNow || fold.folded;
+  const folded = narrow
+    ? !phoneOpen
+    : wholeNow || sidebarFolded({ canvas: inCanvas, held, collapsed });
   // The sidebar closed shows over the page while the pointer rests on its
   // toggle, moving nothing (16/12, Antonio: a Canvas wants the room, the
   // places now and then); it goes when the pointer leaves it and the bar
@@ -1037,13 +1015,7 @@ export function App() {
       ) : (
         <div
           ref={shell}
-          style={
-            {
-              // at its least beside a Canvas: for the moment, never kept
-              "--sidebar-delta":
-                (fold.least ? -sidebarLess : sidebarDelta) + "px",
-            } as CSSProperties
-          }
+          style={{ "--sidebar-delta": sidebarDelta + "px" } as CSSProperties}
           className={
             "shell " +
             (folded ? "collapsed" : "") +
@@ -1203,7 +1175,7 @@ export function App() {
               />
             </div>
           )}
-          {!folded && !fold.least && !narrow && !(ownFrame && macFrame) && (
+          {!folded && !narrow && !(ownFrame && macFrame) && (
             // not on the Mac: its sidebar is fixed (16/12, Antonio), wider
             // for the system's buttons
             <Divider
@@ -1234,10 +1206,10 @@ export function App() {
               }
             >
               {screen === "newChat" ? (
-                // in a Canvas no title here: the document's is in it, two
-                // would confuse (17/12, Antonio); the chat's menu stays in
-                // the sidebar
-                inCanvas ? null : !open ? (
+                // in a Canvas too (20/12, Antonio: what was wrong was its
+                // place, in the middle with the sidebar closed, not the
+                // title: style.css, .collapsed .topbar)
+                !open ? (
                   chatRoom && (
                     <div className="topbar-chat-title">
                       <span className="topbar-title">{t("newChat")}</span>
@@ -1306,43 +1278,26 @@ export function App() {
                   chat's once it is one, never the home's (14/12) */}
               <div className="topbar-tools">
                 {/* in a Canvas, the document's own (17/12, Antonio): what
-                    makes it leave the app, and its full screen, in the
-                    place of the chat's tools */}
+                    makes it leave the app, in the place of the chat's
+                    tools; for another kind none yet (S: only what works
+                    for it); its full screen is the panel's (S) */}
                 {inCanvas ? (
-                  <>
-                    <ZoomMenu />
-                    <button
-                      type="button"
-                      className="frame-button"
-                      aria-label={t("docPrint")}
-                      data-tip={t("docPrint")}
-                      data-tip-keys={shortcutText("P", false)}
-                      onClick={printSheet}
-                    >
-                      <PrinterIcon size={18} />
-                    </button>
-                    <ExportButton />
-                    {/* the page alone, centred: the chat and the sidebar
-                        hidden (18/12, Antonio); out again by it or Esc */}
-                    <button
-                      type="button"
-                      className="frame-button"
-                      aria-label={t(
-                        whole ? "docFullScreenExit" : "docFullScreen",
-                      )}
-                      aria-pressed={whole}
-                      data-tip={t(
-                        whole ? "docFullScreenExit" : "docFullScreen",
-                      )}
-                      onClick={() => setWhole((w) => !w)}
-                    >
-                      {whole ? (
-                        <MinimizeIcon size={18} />
-                      ) : (
-                        <MaximizeIcon size={18} />
-                      )}
-                    </button>
-                  </>
+                  docCanvas && (
+                    <>
+                      <ZoomMenu />
+                      <button
+                        type="button"
+                        className="frame-button"
+                        aria-label={t("docPrint")}
+                        data-tip={t("docPrint")}
+                        data-tip-keys={shortcutText("P", false)}
+                        onClick={printSheet}
+                      >
+                        <PrinterIcon size={18} />
+                      </button>
+                      <ExportButton />
+                    </>
+                  )
                 ) : (
                   <>
                     {/* the Plugins, the services' connectors, on every page,
@@ -1529,8 +1484,11 @@ export function App() {
                   media={media}
                   side={side}
                   onSide={setSide}
-                  canvas={canvas}
-                  onCanvas={onCanvas}
+                  canvas={inCanvas ? canvas : ""}
+                  onCanvas={narrow ? undefined : onCanvas}
+                  onCanvasDoc={setCanvasDoc}
+                  whole={wholeNow}
+                  onWhole={narrow ? undefined : setWhole}
                   onWorks={onWorks}
                   onLimits={() => {
                     setBack(screen);

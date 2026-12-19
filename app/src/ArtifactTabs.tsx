@@ -53,18 +53,6 @@ export function workName(a: Artifact): string {
   return a.path.slice(dir.length + 1).replace(/\\/g, "/");
 }
 
-// besides are the files before and after the one shown in its work, in
-// its tabs' order, its main one first (14/12, Antonio: the arrows go
-// through the work open; the chat's works are the panel's menu).
-export function besides(
-  chat: Artifact[],
-  shown: Artifact,
-): { prev?: Artifact; next?: Artifact } {
-  const files = tabsOf(chat, shown);
-  const at = files.findIndex((x) => x.id === shown.id);
-  return { prev: files[at - 1], next: files[at + 1] };
-}
-
 // worksOf are a chat's cards, each work once (the first of its files):
 // what the panel's arrows go through, and its button's badge counts
 // (audit 14/12: it counted a work's files)
@@ -126,8 +114,8 @@ export function tabsOf(chat: Artifact[], shown: Artifact): Artifact[] {
 }
 
 // Tab is a file of the work: its kind's icon and its name (13/12,
-// Antonio: told apart from the work's title); the one shown marked; a
-// Canvas's, its X after its ⋯, always (T3, Antonio 19/12).
+// Antonio: told apart from the work's title); the one shown marked; the
+// panel's, its X after its ⋯, always (T3, Antonio 19/12).
 export function Tab({
   a,
   active,
@@ -143,7 +131,7 @@ export function Tab({
   onOpen: () => void;
   // name: what it says, its file's name else (a Canvas's: its title)
   name?: string;
-  // menu: its own ⋯, in it after its name (a Canvas's document shown)
+  // menu: its own ⋯, in it after its name (the panel's)
   menu?: ReactNode;
   // onClose, closeLabel: its X, which closes it (never deletes it)
   onClose?: () => void;

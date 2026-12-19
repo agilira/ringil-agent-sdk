@@ -24,67 +24,92 @@ const panel = (p: Partial<Parameters<typeof ArtifactPanel>[0]>) =>
     />,
   );
 
-// 16/12, Antonio: a document opens in the chat's panel; its Edit opens
-// it as a Canvas, its own place: no way from it to another work.
-describe("a document's panel and its Canvas", () => {
-  it("has an Edit when it may open as a Canvas", () => {
-    expect(panel({ onCanvas: noop })).toContain('aria-label="Edit"');
+const other = {
+  ...doc,
+  id: "e",
+  path: "/w/appendice.md",
+  title: "Appendice",
+};
+const tabsOf = (html: string) =>
+  html.slice(html.indexOf("artifact-tabs"), html.indexOf('class="bar-tools"'));
+
+// S (19/12 night, Antonio): one screen. The panel beside the chat is
+// read (its pen at the right) or edited (its full screen there): the same
+// tabs, an icon, a name and an X each, and one ⋯ in its bar.
+describe("the panel, read or edited", () => {
+  it("read: its pen, where the Canvas's way out was", () => {
+    const html = panel({ onCanvas: noop });
+    expect(html).toContain('aria-label="Edit in Canvas"');
+    expect(html).not.toContain('class="artifacts canvas"');
+    expect(html).not.toContain('aria-label="Full screen"');
   });
 
-  it("has no Edit when it may not (not a document)", () => {
-    expect(panel({})).not.toContain('aria-label="Edit"');
+  it("has no pen where it may not be edited", () => {
+    expect(panel({})).not.toContain('aria-label="Edit in Canvas"');
   });
 
-  it("as a Canvas: marked, no Edit, no arrows, no works' menu", () => {
-    const html = panel({
-      canvas: true,
-      onCanvas: noop,
-      onPrev: noop,
-      onNext: noop,
-      works: [doc, { ...doc, id: "e", title: "Altro" }],
-      onWork: noop,
-    });
+  it("edited: marked, its full screen in the pen's place", () => {
+    const html = panel({ canvas: true, onCanvas: noop, onWhole: noop });
     expect(html).toContain('class="artifacts canvas"');
-    expect(html).not.toContain('aria-label="Edit"');
-    expect(html).not.toContain("bar-steps");
-    expect(html).not.toContain("work-switch");
+    expect(html).not.toContain('aria-label="Edit in Canvas"');
+    expect(html).toMatch(/aria-label="Full screen" aria-pressed="false"/);
+    expect(panel({ canvas: true, onWhole: noop, whole: true })).toMatch(
+      /aria-label="Exit full screen" aria-pressed="true"/,
+    );
   });
 
-  it("as a Canvas has no view/code pill: its page (16/12, Antonio)", () => {
-    expect(panel({ canvas: true })).not.toContain('aria-label="View"');
-    expect(panel({})).toContain('aria-label="View"');
+  it("has no way out, no X under the window's: nothing to leave", () => {
+    for (const html of [panel({ onCanvas: noop }), panel({ canvas: true })]) {
+      expect(html).not.toContain("Exit Canvas");
+      expect(html).not.toContain("canvas-close");
+      expect(html).not.toContain('aria-label="Close"');
+    }
   });
 
-  it("as a Canvas: its title a tab, the kind's icon in it, never in words", () => {
-    const html = panel({ canvas: true });
+  it("has no view/code pill, no arrows, no works' menu", () => {
+    for (const html of [panel({}), panel({ canvas: true })]) {
+      expect(html).not.toContain('aria-label="View"');
+      expect(html).not.toContain("bar-steps");
+      expect(html).not.toContain("work-switch");
+    }
+  });
+
+  it("shows the same tabs read and edited", () => {
+    const read = panel({ docs: [doc, other], onCloseDoc: noop });
+    const edited = panel({
+      canvas: true,
+      docs: [doc, other],
+      onCloseDoc: noop,
+    });
+    expect(tabsOf(read)).toBe(tabsOf(edited));
+    expect(read.match(/class="artifact-tab[ "]/g)?.length).toBe(2);
+  });
+
+  it("its title a tab, the kind's icon in it, never in words", () => {
+    const html = panel({});
     expect(html).toContain("artifact-tab active");
     expect(html).toContain("artifact-tab-icon kind-document");
     expect(html).not.toContain("· Document");
-    expect(panel({})).toContain("· Document");
   });
 
-  it("as a Canvas: a tab for each document, each its ⋯, no + (17/12; 19/12)", () => {
-    const other = {
-      ...doc,
-      id: "e",
-      path: "/w/appendice.md",
-      title: "Appendice",
-    };
-    const html = panel({ canvas: true, docs: [doc, other] });
-    expect(html.match(/class="artifact-tab[ "]/g)?.length).toBe(2);
+  it("gives every tab its ⋯, then its X; none in the bar (S, 20/12)", () => {
+    const html = panel({ docs: [doc, other], onCloseDoc: noop });
+    expect(html.match(/aria-label="Close tab"/g)?.length).toBe(2);
+    expect(tabsOf(html).match(/aria-label="Menu"/g)?.length).toBe(2);
     expect(html.match(/aria-label="Menu"/g)?.length).toBe(2);
-    const nota = html.indexOf(">Nota<");
-    const menu = html.indexOf('aria-label="Menu"');
     const appendix = html.indexOf(">Appendice<");
     const menu2 = html.indexOf('aria-label="Menu"', appendix);
-    expect(nota).toBeGreaterThan(0);
-    expect(menu).toBeGreaterThan(nota);
-    expect(appendix).toBeGreaterThan(menu);
-    expect(menu2).toBeGreaterThan(appendix);
-    // 19/12, Antonio: no + for now (one document of many pages done well
-    // first); back once the views are one (docs/documenti/reintegrare)
+    expect(html.indexOf('aria-label="Close tab"', appendix)).toBeGreaterThan(
+      menu2,
+    );
+    // 19/12, Antonio: no + yet (S first, then the +: docs/documenti/PIANO.md)
     expect(html).not.toContain('aria-label="Add new"');
-    expect(html.indexOf('class="bar-tools"')).toBeGreaterThan(menu2);
+  });
+
+  it("its pen says what it does, in our tooltip (20/12, Antonio)", () => {
+    expect(panel({ onCanvas: noop })).toMatch(
+      /aria-label="Edit in Canvas" data-tip="Edit in Canvas"/,
+    );
   });
 
   it("names each document's tab by its own title, not its work's (audit 17/12)", () => {
@@ -95,78 +120,106 @@ describe("a document's panel and its Canvas", () => {
       files: 2,
     } as Artifact["work"];
     const a = { ...doc, work };
-    const b = {
-      ...doc,
-      id: "e",
-      path: "/w/appendice.md",
-      title: "Appendice",
-      work,
-    };
-    const html = panel({ a, canvas: true, docs: [a, b] });
+    const b = { ...other, work };
+    const html = panel({ a, docs: [a, b] });
     expect(html).toContain(">Nota<");
     expect(html).toContain(">Appendice<");
     expect(html).not.toContain(">Lancio<");
     // one tab left, of a work of more or of that one file alone: its
-    // file's title, always (19/12: each file its own name, as its card in
-    // the chat; audit: one left said "Libro")
-    expect(panel({ a, canvas: true })).toContain(">Nota<");
+    // file's title, always (19/12; audit: one left said "Libro")
+    expect(panel({ a })).toContain(">Nota<");
     const alone = { ...a, work: { ...work!, files: 1 } };
-    expect(panel({ a: alone, canvas: true })).toContain(">Nota<");
-    expect(panel({ a: alone, canvas: true })).not.toContain(">Lancio<");
+    expect(panel({ a: alone })).toContain(">Nota<");
+    expect(panel({ a: alone })).not.toContain(">Lancio<");
   });
 
-  // T3 (Antonio 19/12): every tab its ⋯ and its X after it, always
-  // (without the ⋯ a tab looks empty); the X said, never a tooltip
-  it("gives every tab its ⋯, then its X", () => {
-    const other = {
-      ...doc,
-      id: "e",
-      path: "/w/appendice.md",
-      title: "Appendice",
-    };
-    const html = panel({ canvas: true, docs: [doc, other], onCloseDoc: noop });
-    expect(html.match(/aria-label="Close tab"/g)?.length).toBe(2);
-    const appendix = html.indexOf(">Appendice<");
-    const menu2 = html.indexOf('aria-label="Menu"', appendix);
-    const x2 = html.indexOf('aria-label="Close tab"', appendix);
-    expect(x2).toBeGreaterThan(menu2);
-    expect(html).not.toContain("artifact-tab-room");
-  });
-
-  it("says its title whole in our tooltip, only when cut (17/12)", () => {
-    expect(panel({ canvas: true })).toMatch(/data-tip="Nota" data-tip-cut=""/);
-    expect(panel({})).toMatch(
-      /class="artifact-name" data-tip="Nota" data-tip-cut="true"/,
-    );
-    for (const html of [panel({ canvas: true }), panel({})])
+  it("says a tab's title whole in our tooltip, only when cut (17/12)", () => {
+    for (const html of [panel({}), panel({ canvas: true })]) {
+      expect(html).toMatch(/data-tip="Nota" data-tip-cut=""/);
       expect(html).not.toContain("title=");
+    }
   });
 
-  it("as a Canvas is left in words: no X under the window's (17/12)", () => {
-    const html = panel({ canvas: true });
-    expect(html).toContain("Exit Canvas");
-    expect(html).toContain("canvas-close");
-    expect(html).not.toContain('aria-label="Close"');
+  it("edited, another kind keeps its bars' places, empty (S)", () => {
+    const site = { ...doc, kind: "html", path: "/w/index.html" } as Artifact;
+    const html = panel({ a: site, canvas: true });
+    expect(html.match(/class="doc-toolbar[ "]/g)?.length).toBe(2);
+    expect(html).toContain('class="doc-toolbar doc-footer" aria-hidden="true"');
+    expect(panel({ a: site })).not.toContain("doc-toolbar");
   });
 
-  it("as a Canvas leaves print, Export and full screen to the top bar (17/12)", () => {
-    const html = panel({ canvas: true });
-    for (const x of ["Print", "Export", "Full screen"])
-      expect(html).not.toContain(`aria-label="${x}"`);
-  });
-
-  it("as a Canvas does not repeat the file name after the work title", () => {
-    const multi = {
+  // Regression: a web work's README.md edited with document=false stays in
+  // Preview with empty toolbar placeholders instead of mounting DocEditor.
+  it("keeps a web work's markdown out of DocEditor when document is false", () => {
+    const readme = {
       ...doc,
-      work: { id: "/w/report", dir: "/w/report", title: "Report", files: 2 },
+      path: "/w/README.md",
+      title: "README",
     } as Artifact;
-    expect(panel({ a: multi, canvas: true })).not.toContain(
-      'class="artifact-what"',
-    );
-    expect(panel({ a: multi })).toContain('class="artifact-what"');
+    const html = panel({ a: readme, canvas: true, document: false });
+    expect(html.match(/class="doc-toolbar[ "]/g)?.length).toBe(2);
+    expect(html).toContain('class="doc-toolbar doc-footer" aria-hidden="true"');
+    expect(html).not.toContain("doc-page");
+    expect(html).not.toContain("doc-sheet");
+    expect(html).toContain("Loading");
   });
 
-  it("outside a Canvas, the panel keeps its arrows", () => {
-    expect(panel({ onPrev: noop })).toContain("bar-steps");
+  it("names a work's other files by their names, not as a document", () => {
+    const w = {
+      id: "/w",
+      dir: "/w",
+      title: "Sito Web",
+      files: 2,
+      main: "/w/index.html",
+    } as Artifact["work"];
+    const page = {
+      ...doc,
+      kind: "html",
+      path: "/w/index.html",
+      title: "Sito",
+      work: w,
+    } as Artifact;
+    const css = {
+      ...doc,
+      id: "c",
+      kind: "code",
+      path: "/w/css/style.css",
+      title: "Stile",
+      work: w,
+    } as Artifact;
+    const html = panel({
+      a: page,
+      docs: [page, css],
+      document: false,
+      canvas: true,
+    });
+    expect(html).toContain(">Sito Web<");
+    expect(html).not.toContain(">index.html<");
+    expect(html).toContain(">css/style.css<");
+    // its page's ⋯ alone, never Delete: a style renamed or deleted alone
+    // breaks the site (19/12, Antonio)
+    expect(html.match(/aria-label="Menu"/g)?.length).toBe(1);
+    expect(html.indexOf('aria-label="Menu"')).toBeLessThan(
+      html.indexOf(">css/style.css<"),
+    );
+    expect(html).not.toContain("doc-tools");
+  });
+
+  it("names a page of no work by its title, as its card (audit 20/12)", () => {
+    const page = {
+      ...doc,
+      kind: "html",
+      path: "/w/Pagina.html",
+      title: "Pagina sola",
+    } as Artifact;
+    const html = panel({ a: page, document: false });
+    expect(html).toContain(">Pagina sola<");
+    expect(html).not.toContain(">Pagina.html<");
+  });
+
+  it("edited, leaves print and Export to the top bar (17/12)", () => {
+    const html = panel({ canvas: true, onWhole: noop });
+    for (const x of ["Print", "Export"])
+      expect(html).not.toContain(`aria-label="${x}"`);
   });
 });

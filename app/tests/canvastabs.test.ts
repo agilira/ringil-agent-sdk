@@ -5,6 +5,7 @@ import {
   moveTab,
   openDocs,
   tabNames,
+  workTabs,
 } from "../src/canvastabs";
 import type { Artifact } from "../src/types";
 
@@ -116,5 +117,43 @@ describe("moveTab", () => {
       "c",
     ]);
     expect(moveTab(["a", "b"], "x", 0)).toEqual(["a", "b"]);
+  });
+});
+
+// S (20/12, Antonio: a site showed the file clicked alone, its CSS and
+// script gone): the panel's tabs are the work's files; what it is edited
+// as is the work's, never its file's (a site's README is the site's)
+describe("a work's tabs", () => {
+  const work = (dir: string, main?: string) =>
+    ({ id: dir, dir, title: dir, files: 3, main }) as Artifact["work"];
+  const file = (id: string, path: string, kind: string, w?: Artifact["work"]) =>
+    ({ id, path, kind, title: id, work: w }) as Artifact;
+  const site = work("/w/site", "/w/site/index.html");
+  const page = file("page", "/w/site/index.html", "html", site);
+  const css = file("css", "/w/site/style.css", "code", site);
+  const readme = file("readme", "/w/site/README.md", "markdown", site);
+  const book = work("/w/book");
+  const ch1 = file("ch1", "/w/book/uno.md", "markdown", book);
+  const data = file("data", "/w/book/dati.csv", "data", book);
+  const chat = [css, readme, page, ch1, data];
+
+  it("are a site's files, whichever is clicked, never a document", () => {
+    for (const a of [page, css, readme]) {
+      const { tabs, document } = workTabs(chat, a);
+      expect(tabs.map((x) => x.id).sort()).toEqual(["css", "page", "readme"]);
+      expect(document).toBe(false);
+    }
+  });
+
+  it("are a document's work's documents, edited as one", () => {
+    expect(workTabs(chat, ch1)).toEqual({ tabs: [ch1], document: true });
+  });
+
+  it("are a file alone, of no work", () => {
+    const loose = file("loose", "/w/a.css", "code");
+    expect(workTabs([loose], loose)).toEqual({
+      tabs: [loose],
+      document: false,
+    });
   });
 });

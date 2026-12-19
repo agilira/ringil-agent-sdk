@@ -625,48 +625,6 @@ summary {
 .frame-forward {
   margin-left: -2px;
 }
-/* the chat's works, one to the next, between the panel's title and its ⋯ (13/12) */
-/* the panel's works, after its title: a bare chevron as the bar's other
-   icons, a ground only under the pointer or open (14/12, Antonio) */
-.work-switch {
-  flex: none;
-  margin-left: -6px; /* 4px after its title, as a chat's ⋯ after its own */
-}
-/* in its menu a work's kind small, the size of a menu's icon: whole,
-   the tiles touched (14/12, Antonio) */
-.work-switch .menu .kind-tile {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-}
-.work-switch .menu .kind-tile svg {
-  width: 13px;
-  height: 13px;
-}
-.work-switch > summary {
-  width: 28px;
-  height: 28px;
-  min-height: 28px;
-  padding: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--nav-muted);
-}
-/* over a menu's own (.conversation-menu), later in the sheet */
-.artifact-bar .work-switch > summary:hover,
-.artifact-bar .work-switch[open] > summary {
-  background: var(--nav-hover); /* as the arrows' (.frame-button) */
-  color: var(--nav-text);
-}
-.bar-steps {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--nav-muted);
-}
 .sidebar {
   background: var(--sidebar);
   border-right: 1px solid var(--frame-line);
@@ -1360,9 +1318,25 @@ summary {
 .topbar {
   padding-right: 8px;
 }
+/* the sidebar closed: the title right after the arrows (20/12, Antonio:
+   left in the middle, where the sidebar was, it read as lost), as far
+   from the arrow's drawing as the toggle's from the arrow's (20 px; the
+   Mac's 21); the pill, unseen while closed, comes back with the sidebar
+   shown over it */
 .collapsed .topbar {
-  /* after the pill, which ends 12 inside the sidebar's edge */
-  padding-left: calc(var(--sidebar-w) + 12px);
+  padding-left: 144px;
+}
+.shell.mac.collapsed .topbar {
+  padding-left: 231px; /* after the Mac's three buttons */
+}
+/* its controls' strip, as wide as the sidebar, is over the title then:
+   clicks go through it to the title and its ⋯, but on its buttons
+   (audit 20/12) */
+.shell.collapsed:not(.peeking) .frame-controls {
+  pointer-events: none;
+}
+.shell.collapsed:not(.peeking) .frame-controls > :not(.frame-mode) {
+  pointer-events: auto;
 }
 /* the title and its chevron, one button: its ground on the page's */
 /* a chat's title, still, and its ⋯ after it: as an artifact's page
@@ -1579,18 +1553,8 @@ span.picker {
   font-size: 14px;
   min-width: 0;
 }
-.artifact-name {
-  flex: 0 1 auto; /* the page's chevron right after it */
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .artifact-file {
   color: var(--text);
-}
-.artifact-what {
-  color: var(--step);
 }
 .bar-tools {
   margin-left: auto;
@@ -1649,19 +1613,10 @@ span.picker {
 .topbar-tools .export-menu[open] > summary {
   background: var(--nav-hover);
 }
-/* a Canvas's way out: its icon and its words, not bold (17/12, Antonio) */
-.bar-button.canvas-close {
-  width: auto;
-  gap: 6px;
-  padding: 0 10px 0 8px;
-  font-size: 14px; /* as the title beside it */
-  font-weight: 400;
-  white-space: nowrap;
-}
-/* a Canvas's bar: its icons dark as its document's bar under it, the
-   hover said by the ground alone (17/12, Antonio) */
-.artifacts.canvas .artifact-bar .bar-button,
-.artifacts.canvas .artifact-bar .artifact-bar-menu summary {
+/* the panel's bar: its icons dark as a document's bar under it, the
+   hover said by the ground alone (17/12, Antonio), read or edited (S) */
+.artifacts .artifact-bar .bar-button,
+.artifacts .artifact-bar .artifact-bar-menu summary {
   color: var(--nav-text);
 }
 .artifact-bar .artifact-bar-menu summary:hover,
@@ -1670,6 +1625,16 @@ span.picker {
 .topbar-chat-title .conversation-menu[open] > summary {
   background: var(--nav-hover); /* as the frame's (.frame-button) */
   color: var(--nav-text);
+}
+/* a document edited (its pen, S): its bars come in, faded, never a jump
+   (the chat beside them does not move: its width is its own) */
+.artifacts.canvas .doc-toolbar {
+  animation: doc-fade-in 200ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .artifacts.canvas .doc-toolbar {
+    animation: none;
+  }
 }
 /* A document's bar in its Canvas (F3, 16/12, Antonio): one row as
    Google Docs', a second bar under the panel's: white, as tall, its line
@@ -5630,21 +5595,18 @@ button.sent-card:hover {
   flex-wrap: wrap;
   gap: 0.4rem;
 }
-/* The panel beside the chat: half the main area (reference 08), or the
-   share its divider left; the chat keeps its least (Chat.tsx). */
+/* The panel beside the chat: what the chat leaves, its width in px
+   (--chat-w, Chat.tsx; S, 19/12 night, Antonio), the chat never under
+   its least (canvas.ts). */
 .artifacts {
-  width: var(--panel-w, 50%);
+  width: calc(100% - var(--chat-w, 420px));
   min-width: 320px;
-  max-width: min(61.8%, calc(100% - 420px));
+  max-width: calc(100% - 420px);
   border-left: 1px solid var(--frame-line);
   background: var(--bg);
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-/* A Canvas: its own share, 70% at most (canvas.ts) */
-.artifacts.canvas {
-  max-width: min(70%, calc(100% - 420px));
 }
 /* On the Artifacts page: the artifact edge to edge, its bar on top as
    the chat's panel; Ask Ringil beside it as the chat's panel, narrower
@@ -5816,39 +5778,37 @@ button.sent-card:hover {
   display: inline-flex;
   color: var(--nav-muted);
 }
-/* a Canvas's tabs: its documents, the kind's icon in its colour, never
-   in words; the first at the bar's start, its ⋯ in the one shown (17/12,
-   Antonio: an editor's tabs, the + after them) */
-.artifacts.canvas .artifact-tab-icon {
+/* the panel's tabs, read or edited (S): the kind's icon in its colour,
+   never in words; the first at the bar's start (17/12, Antonio: an
+   editor's tabs) */
+.artifacts .artifact-tab-icon {
   color: var(--tile-fg);
 }
-.artifacts.canvas .artifact-tabs {
+.artifacts .artifact-tabs {
   /* room for the shown tab's line at its sides, which the scroll would
      cut; the tabs where they were */
   margin-left: -4px;
   padding-inline: 4px;
   border-left: 0;
 }
-/* wide enough for a name to read beside its ⋯ and its X (audit 19/12:
-   at 1280 five tabs said "App", "Un"); more scroll */
-.artifacts.canvas .artifact-tab {
+/* as wide as its name, its ⋯ and its X (S, Antonio 19/12 night: a short
+   title, a short tab), up to 240 px, the name fading past it; never
+   narrower: more tabs, the row scrolls */
+.artifacts .artifact-tab {
+  flex: none;
   align-items: center;
+  min-width: 0;
   padding-right: 2px;
-  min-width: 184px;
-}
-/* the + right after the tabs, as a browser's (17/12 night, Antonio) */
-.artifacts.canvas .artifact-tabs + .bar-button {
-  margin-left: -10px;
 }
 /* its X after its ⋯, always (T3, Antonio 19/12), the ⋯'s size */
-.artifacts.canvas .artifact-tab-close {
-  flex: none;
+.artifacts .artifact-tab .artifact-bar-menu summary {
   width: 24px;
   min-width: 24px;
   height: 24px;
   min-height: 24px;
 }
-.artifacts.canvas .artifact-tab .artifact-bar-menu summary {
+.artifacts .artifact-tab-close {
+  flex: none;
   width: 24px;
   min-width: 24px;
   height: 24px;
@@ -6786,14 +6746,15 @@ button.search-result:hover,
   .shell {
     --sidebar-w: min(280px, 85vw);
   }
-  /* the pill is not there, closed: the title starts after the arrows */
+  /* the pill is not there, closed: the title starts after the arrows,
+     as far as the toggle from them (.collapsed .topbar) */
   .topbar,
   .collapsed .topbar {
-    padding-left: 158px;
+    padding-left: 144px;
   }
   .shell.mac .topbar,
   .shell.mac.collapsed .topbar {
-    padding-left: 238px; /* after the Mac's three buttons */
+    padding-left: 231px; /* after the Mac's three buttons */
   }
   .artifact-card-row {
     width: 100%;

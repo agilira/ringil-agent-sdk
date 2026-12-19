@@ -1,7 +1,7 @@
 import { CreateIcon, createOf, creates } from "./create";
 import { Divider } from "./Divider";
 import { kept as keptWidth } from "./divider";
-import { canvasShare, chatMin } from "./canvas";
+import { chatMin, chatStart } from "./canvas";
 import { renamedWith } from "./artifactActions";
 import { addedBy, goneBy, type Gone } from "./added";
 
@@ -123,7 +123,7 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
-import { besides, linked, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
+import { linked, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
 import { categoryOf } from "./category";
 import {
   PlusMenu,
@@ -173,7 +173,7 @@ import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
 import { followed } from "./renamed";
-import { afterClose, openDocs, tabNames } from "./canvastabs";
+import { afterClose, openDocs, tabNames, workTabs } from "./canvastabs";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -239,12 +239,8 @@ const lastSaid: {
   memoryOff?: boolean;
 } = {};
 
-// The panel beside the chat: half the room at first (reference 08), never
-// under what its bar needs, never over the golden share (16/12, Antonio:
-// past it everything breaks; a Canvas, no panel of the chat's, has its
-// own, canvasShare), and the chat never under what its column needs.
-const panelShare = 0.5;
-const panelMost = 0.618;
+// The panel beside the chat never under what its bar needs; the chat
+// never under what its column needs (canvas.ts).
 const panelMin = 320;
 
 // scrollKeys: the keys that move the chat up (not a space: it opens a
@@ -275,6 +271,9 @@ export function Chat({
   onSide,
   canvas = "",
   onCanvas,
+  onCanvasDoc,
+  whole = false,
+  onWhole,
   onWorks,
   title,
   initialFiles,
@@ -326,6 +325,13 @@ export function Chat({
   // makes room for it
   canvas?: string;
   onCanvas?: (id: string) => void;
+  // onCanvasDoc says whether what is edited is a document (App's top
+  // bar: its print, zoom and Export)
+  onCanvasDoc?: (doc: boolean) => void;
+  // whole: the artifact edited alone, the chat hidden (its panel's
+  // button, S); App's, which hides the sidebar and keeps Esc
+  whole?: boolean;
+  onWhole?: (whole: boolean) => void;
   // onWorks says how many works the chat shows (the panel's badge), of
   // which chat: a count is never shown on another's
   onWorks: (conversation: string, n: number) => void;
@@ -349,35 +355,25 @@ export function Chat({
   title?: string;
 }) {
   const { t } = useI18n();
-  // The panel's share of the chat's room, as its divider leaves it
-  // (16/12, Antonio): a share, so that a wider window keeps the
-  // proportion; kept for every chat, as the sidebar's width is.
+  // The chat's width beside the panel, as its divider leaves it, kept
+  // for every chat as the sidebar's is: a width in px (S, 19/12 night,
+  // Antonio), the panel the rest, so that the sidebar going (the pen) or
+  // coming back moves nothing in the chat.
   const layout = useRef<HTMLDivElement>(null);
-  const [panelF, setPanelF] = useState(() =>
-    keptWidth(localStorage.getItem("ringil.panelW"), panelShare, 0, panelMost),
-  );
-  // a Canvas has its own (16/12, Antonio: it is no panel of the chat's),
-  // canvasShare at first (kept under its own name since 17/12: the widths
-  // kept before were the golden share's)
-  const [canvasF, setCanvasF] = useState(() =>
+  const [chatW, setChatW] = useState(() =>
     keptWidth(
-      localStorage.getItem("ringil.canvasShare"),
-      canvasShare,
-      0,
-      canvasShare,
+      localStorage.getItem("ringil.chatW"),
+      chatStart(window.innerWidth),
+      chatMin,
+      Infinity,
     ),
   );
-  const shareF = canvas ? canvasF : panelF;
   const sizePanel = (w: number, box: number, done: boolean) => {
-    const f = box > 0 ? w / box : shareF;
-    layout.current?.style.setProperty("--panel-w", f * 100 + "%");
+    const c = Math.max(chatMin, Math.round(box - w));
+    layout.current?.style.setProperty("--chat-w", c + "px");
     if (!done) return;
-    if (canvas) setCanvasF(f);
-    else setPanelF(f);
-    localStorage.setItem(
-      canvas ? "ringil.canvasShare" : "ringil.panelW",
-      f.toFixed(4),
-    );
+    setChatW(c);
+    localStorage.setItem("ringil.chatW", String(c));
   };
   const [messages, setMessages] = useState<Message[]>([]);
   const [from, setFrom] = useState(0);
@@ -464,16 +460,17 @@ export function Chat({
   // deleted), this chat's, while it is open
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => setClosed(new Set()), [conversation]);
-  // one opened in the Canvas again is open again (T3 #8)
+  // one shown again is open again (T3 #8), read or edited (S)
+  const current = canvas || shown;
   useEffect(() => {
-    if (canvas)
+    if (current)
       setClosed((s) => {
-        if (!s.has(canvas)) return s;
+        if (!s.has(current)) return s;
         const next = new Set(s);
-        next.delete(canvas);
+        next.delete(current);
         return next;
       });
-  }, [canvas]);
+  }, [current]);
   const docsUnsaved = useUnsaved("chat");
   const stream = useRef<AbortController | null>(null);
   // work: what the message being written asks to make (the +'s Create),
@@ -1398,15 +1395,15 @@ export function Chat({
       }),
     );
   }
+  // what is edited a document: App's top bar has its tools (S)
+  const edited = arts.artifacts.find((a) => a.id === canvas);
+  const canvasDoc = !!edited && workTabs(arts.artifacts, edited).document;
+  useEffect(() => onCanvasDoc?.(canvasDoc), [canvasDoc, onCanvasDoc]);
   // openDoc: the Canvas's document shown (its tab), told to the agent at
-  // each turn (serve.DocumentOf); "" none, or one no longer there (the
-  // server would refuse the run)
+  // each turn (serve.DocumentOf); "" none, a web work's Markdown, or one
+  // no longer there (the server would refuse the run)
   const openDoc = () =>
-    arts.artifacts.some(
-      (a) => a.id === canvas && a.kind === "markdown" && a.state !== "missing",
-    )
-      ? canvas
-      : "";
+    canvasDoc && edited?.state !== "missing" ? canvas : "";
   const docOf = (id: string) => (id ? { document: id } : {});
   async function send(event?: FormEvent) {
     stick.current = true; // what one sends, one wants to see answered
@@ -1884,7 +1881,7 @@ export function Chat({
     <div
       className="chat-layout"
       ref={layout}
-      style={{ "--panel-w": shareF * 100 + "%" } as CSSProperties}
+      style={{ "--chat-w": chatW + "px" } as CSSProperties}
     >
       <section className={"chat" + (home ? " home" : "")}>
         <p className="sr-only" role="status">
@@ -2212,8 +2209,8 @@ export function Chat({
                           open={arts.open}
                           onOpen={() => {
                             if (deferred.current.id) chose.current = true;
-                            // another one: out of the Canvas, into the panel
-                            if (canvas && a.id !== canvas) onCanvas?.("");
+                            // shown in the mode the panel is in (S)
+                            if (canvas) onCanvas?.(a.id);
                             setShown(a.id);
                             onSide(true);
                           }}
@@ -2537,11 +2534,8 @@ export function Chat({
           column={() => layout.current?.querySelector(".divider-panel + *")}
           className="divider-panel"
           within={() => layout.current}
-          bounds={(box) => [
-            panelMin,
-            Math.min(box * (canvas ? canvasShare : panelMost), box - chatMin),
-          ]}
-          fallback={(box) => box * (canvas ? canvasShare : panelShare)}
+          bounds={(box) => [panelMin, box - chatMin]}
+          fallback={(box) => box - chatStart(window.innerWidth)}
           onSize={sizePanel}
         />
       )}
@@ -2554,145 +2548,107 @@ export function Chat({
             (x) => x.id === cards.at(-1)?.id,
           );
           // a Canvas shows its own, whatever else is opened
-          const own = canvas
-            ? arts.artifacts.find((x) => x.id === canvas)
-            : undefined;
           const a =
-            own ??
+            (canvas
+              ? arts.artifacts.find((x) => x.id === canvas)
+              : undefined) ??
             arts.artifacts.find((x) => x.id === shown) ??
             (lastMade && tabsOf(arts.artifacts, lastMade)[0]);
+          // close: the panel closed, read again when it opens (S: one
+          // screen, nothing to leave), back to the message being written
           const close = () => {
+            onCanvas?.("");
             onSide(false);
-            input.current?.focus(); // back to the message being written
+            input.current?.focus();
           };
           if (!a) return <EmptyPanel onClose={close} />;
-          const near = besides(arts.artifacts, a);
-          // the chat's works, each at its main file: the panel's menu
-          const works = worksOf(cards).map((w) => tabsOf(arts.artifacts, w)[0]);
-          // a Canvas is its own place (16/12, Antonio): no way from it to
-          // another work, no arrows, no menu; left with its panel
-          // its work's documents, one tab each, always (an appendix;
-          // 17/12, Antonio): each its own Canvas
-          // but those closed by their X (T3)
-          const all = own
-            ? tabsOf(arts.artifacts, own).filter((x) => x.kind === "markdown")
-            : [];
-          const docs = own ? openDocs(all, closed, own.id) : [];
-          // leave: the Canvas left, the document beside the chat
-          const leave = () => {
-            setShown(own?.id ?? "");
-            onCanvas?.("");
+          // its tabs, read or edited (S): its work's files, a document's
+          // its work's documents (an appendix; 17/12, Antonio), but those
+          // closed by their X (T3)
+          const { tabs: all, document } = workTabs(arts.artifacts, a);
+          const docs = openDocs(all, closed, a.id);
+          // show: a tab shown, in the mode it is in
+          const show = (id: string) => {
+            setShown(id);
+            if (canvas) onCanvas?.(id);
           };
-          // closeTab: a tab's X, or its file deleted (gone: the panel
-          // closed when it was the last)
+          // closeTab: a tab's X, or its file deleted; the last one closes
+          // the panel (S), but a closed one of the work opened again when
+          // the last was deleted (audit 19/12)
           const closeTab = (id: string, gone = false) => {
             const next = afterClose(
               docs.map((d) => d.id),
               id,
-              own?.id ?? "",
+              a.id,
             );
             if ("exit" in next) {
-              if (!gone) return leave();
-              // the last tab shown deleted: a closed one of the work
-              // opened again, else the panel closed (audit 19/12)
-              const left = all.find((d) => d.id !== id);
-              if (left) {
-                setShown(left.id);
-                return onCanvas?.(left.id);
-              }
-              onCanvas?.("");
+              const left = gone && all.find((d) => d.id !== id);
+              if (left) return show(left.id);
               setShown("");
+              setClosed(new Set());
               return close();
             }
             setClosed((s) => new Set(s).add(id));
-            if (next.show !== own?.id) {
-              setShown(next.show);
-              onCanvas?.(next.show);
-            }
+            if (next.show !== a.id) show(next.show);
           };
           const reload = () =>
             conversation
               ? loadArtifacts(conversation)
               : Promise.resolve(false as const);
-          if (own)
-            return (
-              <ChatMode.Provider
-                value={
-                  fixed ? null : { mode, keys: modeKeys(), choose: chooseMode }
-                }
-              >
-                <ArtifactPanel
-                  a={own}
-                  open={arts.open}
-                  canvas
-                  docs={docs}
-                  onDoc={(id) => {
-                    setShown(id);
-                    onCanvas?.(id);
-                  }}
-                  onCloseDoc={(id) => closeTab(id)}
-                  onDeleted={(id) => {
-                    closeTab(id, true);
-                    reload().catch((e) => setError(message(e)));
-                  }}
-                  // tabs dragged: the work keeps their order (T3)
-                  onReorder={(ids) =>
-                    api(`/v1/artifacts/${enc(own.id)}/order`, "PUT", { ids })
-                      .then(reload)
-                      .catch((e) => {
-                        setError(message(e));
-                        return reload();
-                      })
-                  }
-                  onChanged={changed}
-                  onReference={reference}
-                  // its X leaves the Canvas, not the document: the chat
-                  // as it was, the document open beside it (17/12, Antonio)
-                  onClose={leave}
-                  onForget={() => {
-                    setShown("");
-                    close();
-                    if (conversation)
-                      loadArtifacts(conversation).catch((e) =>
-                        setError(message(e)),
-                      );
-                  }}
-                />
-              </ChatMode.Provider>
-            );
           return (
-            <ArtifactPanel
-              a={a}
-              open={arts.open}
-              works={works}
-              onWork={(w) => setShown(w.id)}
-              onPrev={near.prev && (() => setShown(near.prev!.id))}
-              onNext={near.next && (() => setShown(near.next!.id))}
-              // a document: its Edit opens it as a Canvas
-              onCanvas={
-                a.kind === "markdown" && onCanvas
-                  ? () => {
-                      setShown(a.id);
-                      onCanvas(a.id);
-                    }
-                  : undefined
+            <ChatMode.Provider
+              value={
+                fixed ? null : { mode, keys: modeKeys(), choose: chooseMode }
               }
-              onChanged={changed}
-              onReference={reference}
-              onLink={(href) => {
-                const to = linked(arts.artifacts, a, href);
-                if (to) setShown(to.id);
-              }}
-              onClose={close}
-              onForget={() => {
-                setShown("");
-                close(); // gone: the panel closes, as before (audit 14/12)
-                if (conversation)
-                  loadArtifacts(conversation).catch((e) =>
-                    setError(message(e)),
-                  );
-              }}
-            />
+            >
+              <ArtifactPanel
+                a={a}
+                open={arts.open}
+                canvas={!!canvas}
+                document={document}
+                // its pen: edited, the sidebar hidden (S)
+                onCanvas={
+                  onCanvas &&
+                  (() => {
+                    setShown(a.id);
+                    onCanvas(a.id);
+                  })
+                }
+                whole={whole}
+                onWhole={onWhole}
+                docs={docs}
+                onDoc={show}
+                onCloseDoc={(id) => closeTab(id)}
+                onDeleted={(id) => {
+                  closeTab(id, true);
+                  reload().catch((e) => setError(message(e)));
+                }}
+                // tabs dragged: the work keeps their order (T3)
+                onReorder={(ids) =>
+                  api(`/v1/artifacts/${enc(a.id)}/order`, "PUT", { ids })
+                    .then(reload)
+                    .catch((e) => {
+                      setError(message(e));
+                      return reload();
+                    })
+                }
+                onChanged={changed}
+                onReference={reference}
+                onLink={(href) => {
+                  const to = linked(arts.artifacts, a, href);
+                  if (to) show(to.id);
+                }}
+                onClose={close}
+                onForget={() => {
+                  setShown("");
+                  close(); // gone: the panel closes, as before (audit 14/12)
+                  if (conversation)
+                    loadArtifacts(conversation).catch((e) =>
+                      setError(message(e)),
+                    );
+                }}
+              />
+            </ChatMode.Provider>
           );
         })()}
     </div>

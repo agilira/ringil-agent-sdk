@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import {
-  besides,
   byFile,
   linked,
   named,
@@ -207,26 +206,8 @@ describe("a page's link", () => {
 
 // 13/12: a work counts as one artifact in the chat's panel, as the list
 
-// 14/12, Antonio: arrows go through the files of the work shown only,
-// its main one first as its tabs; the chat's works are its menu's
-describe("the files beside the one shown", () => {
-  const page = made("page", "/w/site/index.html", "html");
-  const css = made("css", "/w/site/style.css", "code");
-  const js = made("js", "/w/site/app.js", "code");
-  const doc = made("doc", "/w/notes/a.md", "markdown");
-  const chat = [css, page, js, doc];
-  it("are its work's files, in its tabs' order", () => {
-    expect(besides(chat, page)).toEqual({ prev: undefined, next: css });
-    expect(besides(chat, css)).toEqual({ prev: page, next: js });
-    expect(besides(chat, js)).toEqual({ prev: css, next: undefined });
-  });
-  it("are none for a work of one file", () => {
-    expect(besides(chat, doc)).toEqual({ prev: undefined, next: undefined });
-  });
-});
-
-// the panel's badge counts the works its arrows go through: a work's
-// files once (audit 14/12: it counted each file)
+// the panel's badge counts the works: a work's files once (audit 14/12:
+// it counted each file)
 describe("a chat's works", () => {
   it("counts a work once, whatever its files", () => {
     const page = made("page", "/w/site/index.html", "html");
