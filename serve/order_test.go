@@ -8,6 +8,7 @@ package serve
 import (
 	"encoding/json"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -48,7 +49,7 @@ func TestDragATab(t *testing.T) {
 // file of no work has none; one gone is not found.
 func TestDragRefuses(t *testing.T) {
 	s := tabAPI(t, nil)
-	loose := s.docAt("chat1", s.artifactServer.dir+"/sciolto.md", "# x\n")
+	loose := s.docAt("chat1", filepath.Join(s.artifactServer.dir, "sciolto.md"), "# x\n")
 	for name, c := range map[string]struct {
 		id   string
 		ids  []string
