@@ -127,6 +127,7 @@ func (idx *index) moveFile(from, to, title string) map[string]string {
 		}
 	}
 	idx.moveOrders(from, to)
+	idx.moveDetails(from, to)
 	return ids
 }
 

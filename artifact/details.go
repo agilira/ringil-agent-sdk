@@ -1,0 +1,359 @@
+// details.go: what a person says of a work, kept with it (T3b)
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package artifact
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"slices"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/agilira/go-errors"
+	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
+)
+
+// Details are what a person says of a work (Antonio 19/12, the Canvas's
+// «Edit details»): its description, and the files of its context, their
+// text told to the agent with the document. A folder's work keeps them
+// by its folder, a set by its ID, a file of no work by its path: they
+// follow a rename or a move as the work does.
+type Details struct {
+	Description string    `json:"description,omitempty"`
+	Context     []Context `json:"context,omitempty"`
+}
+
+// Context is a file of a work's context: its name as it was given, its
+// size, and its ID, the name of its copy and of its text in the store's
+// folder of contexts (never in the work's folder: there it would be one
+// of its files).
+type Context struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// NewContext is a file given to a work's context: its name, its bytes,
+// and its text (the caller reads it: a PDF's, a sheet's).
+type NewContext struct {
+	Name string
+	Data []byte
+	Text string
+}
+
+// Bounds of a work's details.
+const (
+	// MaxDescription bounds a description, in characters (runes).
+	MaxDescription = 4000
+	// MaxContext bounds the files of a context.
+	MaxContext = 20
+	// MaxContextText bounds a context file's text kept, in bytes.
+	MaxContextText = 1 << 20
+)
+
+// contextDir is the store's folder of the contexts' files.
+const contextDir = "context"
+
+// detailsKey is where the details of the artifact at path are kept: its
+// folder's work's folder, its set's ID, else its own path.
+func detailsKey(works Works, path string) string {
+	if w, ok := works.Of(path); ok {
+		if w.Dir != "" {
+			return w.Dir
+		}
+		return w.ID
+	}
+	return path
+}
+
+// DetailsOf returns the details of the work of the artifact id, none
+// said empty.
+func (l *Local) DetailsOf(ctx context.Context, id string) (Details, error) {
+	idx, err := l.snapshot(ctx)
+	if err != nil {
+		return Details{}, err
+	}
+	a, ok := idx.artifact(id)
+	if !ok {
+		return Details{}, errors.New(ErrNotFound, "no such artifact")
+	}
+	d := idx.Details[detailsKey(NewWorks(idx.Works, idx.Sets, idx.Orders), a.Path)]
+	d.Context = slices.Clone(d.Context)
+	return d, nil
+}
+
+// SetDetails gives the work of the artifact id its details, whole: the
+// description, the files of its context kept (keep, by their IDs, in
+// that order), then add. Everything runs under the index lock so a
+// concurrent sweep never removes newly written files; a refusal writes
+// nothing, and files no longer kept are swept once the new index lands.
+func (l *Local) SetDetails(ctx context.Context, id, description string, keep []string, add []NewContext) (Details, error) {
+	if err := checkDetails(description, keep, add); err != nil {
+		return Details{}, err
+	}
+	var out Details
+	var added []Context
+	err := l.lockedRoot(ctx, func(root *os.Root, idx *index) (bool, error) {
+		a, ok := idx.artifact(id)
+		if !ok {
+			return false, errors.New(ErrNotFound, "no such artifact")
+		}
+		key := detailsKey(NewWorks(idx.Works, idx.Sets, idx.Orders), a.Path)
+		was := idx.Details[key]
+		next := Details{Description: description}
+		for _, k := range keep {
+			at := slices.IndexFunc(was.Context, func(c Context) bool { return c.ID == k })
+			if at < 0 {
+				return false, errors.New(ErrInput, "a context's file kept is not of this work")
+			}
+			next.Context = append(next.Context, was.Context[at])
+		}
+		var err error
+		added, err = writeContextRoot(root, add)
+		if err != nil {
+			return false, err
+		}
+		next.Context = append(next.Context, added...)
+		idx.setDetails(key, next)
+		out = next
+		return true, nil
+	})
+	if err != nil {
+		if len(added) > 0 {
+			l.removeContext(added)
+		}
+		return Details{}, err
+	}
+	return out, nil
+}
+
+// ContextText returns the text kept of the context's file id.
+func (l *Local) ContextText(id string) (string, error) {
+	if !contextID(id) {
+		return "", errors.New(ErrInput, "no such context file")
+	}
+	root, err := os.OpenRoot(l.dir)
+	if err != nil {
+		return "", errors.Wrap(err, ErrIO, "cannot open the artifact directory")
+	}
+	defer closeRoot(root)
+	data, err := atomicfile.Read(root, contextDir+"/"+id+".txt", MaxContextText)
+	if err != nil {
+		return "", errors.Wrap(err, ErrIO, "cannot read a context's text")
+	}
+	return string(data), nil
+}
+
+// checkDetails checks what SetDetails is given.
+func checkDetails(description string, keep []string, add []NewContext) error {
+	switch {
+	case utf8.RuneCountInString(description) > MaxDescription || !utf8.ValidString(description):
+		return errors.New(ErrInput, "a description is text of at most 4000 characters")
+	case len(keep)+len(add) > MaxContext:
+		return errors.New(ErrInput, "a context is of at most 20 files")
+	}
+	for i, k := range keep {
+		if !contextID(k) || slices.Contains(keep[:i], k) {
+			return errors.New(ErrInput, "a context's file is kept once")
+		}
+	}
+	for _, c := range add {
+		if contextName(c.Name) == "" {
+			return errors.New(ErrInput, "a context's file has a name")
+		}
+	}
+	return nil
+}
+
+// contextName is a context file's name as kept: its last part, one line.
+func contextName(name string) string {
+	name = name[strings.LastIndexAny(name, `/\`)+1:]
+	return cleanTitle(name)
+}
+
+// contextID says id is one of the IDs writeContext gives.
+func contextID(id string) bool {
+	_, err := hex.DecodeString(id)
+	return len(id) == 24 && err == nil && strings.ToLower(id) == id
+}
+
+// writeContextRoot writes the files of add into root, each its copy and
+// its text (bounded), under a new ID; on a failure, none.
+func writeContextRoot(root *os.Root, add []NewContext) ([]Context, error) {
+	if len(add) == 0 {
+		return nil, nil
+	}
+	if err := root.Mkdir(contextDir, 0o700); err != nil && !os.IsExist(err) {
+		return nil, errors.Wrap(err, ErrIO, "cannot make the folder of contexts")
+	}
+	var out []Context
+	for _, c := range add {
+		var b [12]byte
+		_, _ = rand.Read(b[:]) // crypto/rand never fails (Go 1.24)
+		k := Context{ID: hex.EncodeToString(b[:]), Name: contextName(c.Name), Size: int64(len(c.Data))}
+		out = append(out, k)
+		if err := writeContextFile(root, k.ID, c); err != nil {
+			removeContextRoot(root, out)
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// writeContextFile writes one context file's copy and text, the text cut
+// at MaxContextText on a rune's edge.
+func writeContextFile(root *os.Root, id string, c NewContext) error {
+	text := c.Text
+	if len(text) > MaxContextText {
+		cut := MaxContextText
+		for cut > 0 && !utf8.RuneStart(text[cut]) {
+			cut--
+		}
+		text = text[:cut]
+	}
+	if err := atomicfile.Write(root, contextDir+"/"+id, c.Data); err != nil {
+		return errors.Wrap(err, ErrIO, "cannot write a context's file")
+	}
+	if err := atomicfile.Write(root, contextDir+"/"+id+".txt", []byte(text)); err != nil {
+		return errors.Wrap(err, ErrIO, "cannot write a context's text")
+	}
+	return nil
+}
+
+// removeContextRoot takes away the files of cs from root.
+func removeContextRoot(root *os.Root, cs []Context) {
+	for _, c := range cs {
+		_ = root.Remove(contextDir + "/" + c.ID)
+		_ = root.Remove(contextDir + "/" + c.ID + ".txt")
+	}
+}
+
+// removeContext takes away the files of cs.
+func (l *Local) removeContext(cs []Context) {
+	root, err := os.OpenRoot(l.dir)
+	if err != nil {
+		return
+	}
+	defer closeRoot(root)
+	removeContextRoot(root, cs)
+}
+
+// contextIDs are the IDs of all context files held by idx.Details.
+func (idx *index) contextIDs() map[string]bool {
+	var held map[string]bool
+	for _, d := range idx.Details {
+		for _, c := range d.Context {
+			if held == nil {
+				held = map[string]bool{}
+			}
+			held[c.ID] = true
+		}
+	}
+	return held
+}
+
+// droppedContext says whether any ID in had is no longer held by idx.
+func droppedContext(had map[string]bool, idx *index) bool {
+	if len(had) == 0 {
+		return false
+	}
+	now := idx.contextIDs()
+	for id := range had {
+		if !now[id] {
+			return true
+		}
+	}
+	return false
+}
+
+// sweepContextRoot takes away the contexts' files in root no details in
+// idx hold (dropped, or of a work gone). Must be called under lock.
+func sweepContextRoot(root *os.Root, idx *index) {
+	held := idx.contextIDs()
+	dir, err := root.Open(contextDir)
+	if err != nil {
+		return
+	}
+	names, _ := dir.Readdirnames(-1)
+	_ = dir.Close()
+	for _, n := range names {
+		if !held[strings.TrimSuffix(n, ".txt")] {
+			_ = root.Remove(contextDir + "/" + n)
+		}
+	}
+}
+
+// setDetails keeps d at key; empty, none.
+func (idx *index) setDetails(key string, d Details) {
+	if d.Description == "" && len(d.Context) == 0 {
+		delete(idx.Details, key)
+		return
+	}
+	if idx.Details == nil {
+		idx.Details = map[string]Details{}
+	}
+	idx.Details[key] = d
+}
+
+// artifact is the artifact id, if the index has it.
+func (idx *index) artifact(id string) (Artifact, bool) {
+	at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == id })
+	if at < 0 {
+		return Artifact{}, false
+	}
+	return idx.Artifacts[at], true
+}
+
+// moveDetails follows a file or a folder moved from from to to in the
+// details kept by a path (a folder's, a file's of no work).
+func (idx *index) moveDetails(from, to string) {
+	if len(idx.Details) == 0 {
+		return
+	}
+	next := make(map[string]Details, len(idx.Details))
+	for key, d := range idx.Details {
+		if p, ok := under(key, from, to); ok {
+			key = p
+		}
+		next[key] = d
+	}
+	idx.Details = next
+}
+
+// keepDetails drops the details of works gone: a folder's no longer a
+// work, a set's no longer kept, a file's of no work no longer listed
+// (listed: the written ones' paths) or in a work now.
+func (idx *index) keepDetails(listed map[string]bool) {
+	works := NewWorks(idx.Works, idx.Sets, idx.Orders)
+	for key := range idx.Details {
+		_, folder := idx.Works[key]
+		set := slices.ContainsFunc(idx.Sets, func(s Set) bool { return s.ID == key })
+		_, inWork := works.Of(key)
+		if !folder && !set && (!listed[key] || inWork) {
+			delete(idx.Details, key)
+		}
+	}
+	if len(idx.Details) == 0 {
+		idx.Details = nil
+	}
+}
+
+// readDetails are the details the index has: one it cannot read is
+// none, each context's file of a valid ID.
+func readDetails(raw json.RawMessage) map[string]Details {
+	var read map[string]Details
+	if len(raw) == 0 || json.Unmarshal(raw, &read) != nil {
+		return nil
+	}
+	for key, d := range read {
+		d.Context = slices.DeleteFunc(d.Context, func(c Context) bool { return !contextID(c.ID) })
+		read[key] = d
+	}
+	return read
+}

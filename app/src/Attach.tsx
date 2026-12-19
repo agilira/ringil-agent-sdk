@@ -32,7 +32,13 @@ export type Pending =
   | { kind: "link"; url: string }
   // local: a file or a folder of this computer, by its path (dropped on
   // the desktop window, chosen in the system's dialog): the server copies it
-  | { kind: "local"; path: string; name: string; folder: boolean };
+  | {
+      kind: "local";
+      path: string;
+      name: string;
+      folder: boolean;
+      bytes?: number;
+    };
 
 const images = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
@@ -378,6 +384,7 @@ async function fromPath(from: string): Promise<Pending> {
       path: got.path,
       name: got.name,
       folder: !!got.folder,
+      bytes: got.bytes,
     };
   }
 }

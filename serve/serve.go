@@ -65,7 +65,16 @@ const (
 	// ErrCancelled: the person said no in the system's own dialog; the
 	// file stays, and nothing is to say.
 	ErrCancelled errors.ErrorCode = "SERVE_CANCELLED"
+	// ErrTaken: a rename's name is another file's or folder's in the
+	// same folder: nothing renamed, the app says it by the name's field
+	// (19/12, Antonio: never a « 2» unasked).
+	ErrTaken errors.ErrorCode = "SERVE_TAKEN"
 )
+
+// taken is the refusal of a name taken in its folder.
+func taken() error {
+	return fail(ErrTaken, "the name is taken in its folder: choose another")
+}
 
 // Profile is an agent the API can run: a role, its provider, its tools,
 // as the host builds it.
@@ -198,6 +207,12 @@ type Config struct {
 	// it (?forever=true) after Delete could not take it to the trash
 	// (trash.ErrNoTrash: answered as ErrNoTrash). Nil, never asked.
 	Erase func(path string) error
+	// ReadDocument is the text of a document given to a work's context
+	// (T3b, «Edit details»): a Word file's, a sheet's, a PDF's, by its
+	// name's extension; ok false for a kind it does not read. The host
+	// gives it (document.Read): the server keeps no reader of its own.
+	// Nil, a context takes text files alone.
+	ReadDocument func(name string, data []byte) (text string, ok bool, err error)
 	// Workdir is the folder, absolute and real, the chats work in: a
 	// folder in it an agent writes texts in is a work, one artifact
 	// (Projects/<project>/<work> too); a file anywhere else (the

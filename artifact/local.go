@@ -79,6 +79,8 @@ type index struct {
 	// Orders are the orders a person gave a folder's work's files (T3:
 	// tabs dragged), by its folder; a set's is its files'.
 	Orders map[string][]string `json:"orders,omitempty"`
+	// Details are what a person said of works (T3b), by detailsKey.
+	Details map[string]Details `json:"details,omitempty"`
 }
 
 // idOf is the ID of the file at path in scope: the same file added again
@@ -293,6 +295,15 @@ func (l *Local) RemoveScope(ctx context.Context, scope string) error {
 // locked runs fn on the index under the directory's lock, saving the
 // index when fn reports a change.
 func (l *Local) locked(ctx context.Context, fn func(*index) (bool, error)) error {
+	return l.lockedRoot(ctx, func(_ *os.Root, idx *index) (bool, error) {
+		return fn(idx)
+	})
+}
+
+// lockedRoot runs fn on the open root and index under the directory's
+// lock, saving the index when fn reports a change and sweeping any
+// context files no longer referenced afterward (still under the lock).
+func (l *Local) lockedRoot(ctx context.Context, fn func(*os.Root, *index) (bool, error)) error {
 	root, err := os.OpenRoot(l.dir)
 	if err != nil {
 		return errors.Wrap(err, ErrIO, "cannot open the artifact directory")
@@ -310,10 +321,22 @@ func (l *Local) locked(ctx context.Context, fn func(*index) (bool, error)) error
 	if err != nil {
 		return err
 	}
-	changed, err := fn(idx)
+	had := idx.contextIDs()
+	changed, err := fn(root, idx)
 	if err != nil || !changed {
 		return err
 	}
+	if err := writeIndex(root, idx); err != nil {
+		return err
+	}
+	if droppedContext(had, idx) {
+		sweepContextRoot(root, idx)
+	}
+	return nil
+}
+
+// writeIndex saves idx in root, whole or not at all.
+func writeIndex(root *os.Root, idx *index) error {
 	data, err := json.Marshal(idx)
 	if err != nil {
 		return errors.Wrap(err, ErrIO, "cannot encode the index")
@@ -339,12 +362,13 @@ func readIndex(root *os.Root) (*index, error) {
 		Works     json.RawMessage `json:"works"`
 		Sets      json.RawMessage `json:"sets"`
 		Orders    json.RawMessage `json:"orders"`
+		Details   json.RawMessage `json:"details"`
 	}
 	if json.Unmarshal(data, &read) != nil || read.Version != 1 {
 		return nil, errors.New(ErrDamaged, "the artifact index is damaged")
 	}
 	idx.Artifacts, idx.Works, idx.Sets = read.Artifacts, readWorks(read.Works), readSets(read.Sets)
-	idx.Orders = readOrders(read.Orders)
+	idx.Orders, idx.Details = readOrders(read.Orders), readDetails(read.Details)
 	// An entry the index could not have written is left out (and gone at
 	// the next write), so that one never blocks the others.
 	idx.Artifacts = slices.DeleteFunc(idx.Artifacts, func(a Artifact) bool {

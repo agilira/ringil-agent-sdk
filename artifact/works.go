@@ -86,6 +86,7 @@ func (l *Local) ForgetWork(ctx context.Context, id string) error {
 		for dir := range idx.Works {
 			if FolderID(dir) == id {
 				delete(idx.Works, dir)
+				delete(idx.Details, dir)
 				changed = true
 			}
 		}
@@ -131,6 +132,7 @@ func (l *Local) MoveWork(ctx context.Context, from, to string) (map[string]strin
 		idx.Works = moveWorkTitles(idx.Works, from, to)
 		idx.moveSetPaths(from, to)
 		idx.moveOrders(from, to)
+		idx.moveDetails(from, to)
 		return true, nil
 	})
 	if err != nil {
@@ -208,6 +210,7 @@ func (idx *index) keepWorks() {
 		}
 	}
 	idx.keepOrders(listed)
+	idx.keepDetails(listed)
 }
 
 // readWorks are the works' titles the index has: ones it cannot read are

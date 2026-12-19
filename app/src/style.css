@@ -1589,11 +1589,6 @@ span.picker {
 .artifact-file {
   color: var(--text);
 }
-/* the title renamed in the bar, in the name's place */
-.artifact-name-field {
-  flex: 1;
-  min-width: 0;
-}
 .artifact-what {
   color: var(--step);
 }
@@ -4036,9 +4031,9 @@ span.picker {
 }
 /* the card and its ⋯ (12/12: renamed from the chat), the menu at the
    right, seen under the pointer or the keyboard, as the list's */
-/* min-height: its card's, kept as the card turns field and back (audit
-   19/12: the card taken away and the field put in, the chat at its
-   bottom moved up by its height in between) */
+/* min-height: its card's, kept whatever it holds (audit 19/12: a card
+   taken away and another put in, the chat at its bottom moved up by its
+   height in between) */
 .artifact-card-row {
   position: relative;
   width: 75%;
@@ -4077,12 +4072,40 @@ span.picker {
     opacity: 1;
   }
 }
-.artifact-card.renaming:hover {
-  background: var(--bubble);
+/* a card renamed: the old name fades out over the new one fading in,
+   in one place (T3b #4; 19/12, Antonio: no blank between, no flash) */
+.artifact-card-title {
+  position: relative;
 }
-.artifact-card.renaming input {
-  flex: 1;
-  min-width: 0;
+.artifact-card-title .title-in,
+.artifact-card-title .title-out {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.artifact-card-title .title-in {
+  animation: title-in 260ms ease-in-out;
+}
+.artifact-card-title .title-out {
+  position: absolute;
+  inset: 0;
+  animation: title-out 260ms ease-in-out forwards;
+}
+@keyframes title-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes title-out {
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .artifact-card-title .title-in,
+  .artifact-card-title .title-out {
+    animation-duration: 1ms;
+  }
 }
 .artifact-card-text {
   display: flex;
@@ -5825,13 +5848,6 @@ button.sent-card:hover {
   height: 24px;
   min-height: 24px;
 }
-.artifacts.canvas .artifact-tab.renaming {
-  gap: 8px;
-  padding: 0 4px 0 8px;
-}
-.artifacts.canvas .artifact-tab.renaming .artifact-name-field {
-  min-width: 160px;
-}
 .artifacts.canvas .artifact-tab .artifact-bar-menu summary {
   width: 24px;
   min-width: 24px;
@@ -6063,14 +6079,48 @@ form.stack,
   flex-direction: column;
   gap: 10px;
 }
-/* a new project (08/12): the search's box, taller, its menus over it */
+/* a new project, a medium's details, an artifact's (19/12, Antonio: as
+   quiet as a page): narrow, as tall as what is in it (a modal dialog is
+   held at the top and at the bottom: its bottom freed), its menus over
+   it; a head, then each field under its name */
 .new-project {
-  height: auto;
+  width: min(520px, 92vw);
+  height: fit-content;
+  bottom: auto;
   max-height: none;
   overflow: visible;
 }
 .new-project .search-box {
-  gap: 12px;
+  gap: 16px;
+  padding: 18px 22px 20px;
+}
+.dialog-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-right: -8px;
+}
+.dialog-head h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--text);
+}
+.new-project input.filled-input {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 14px;
+}
+/* the name's field: the input bare inside it, as low as the others */
+.new-project .project-name-field input {
+  min-height: 28px;
+  padding: 0 6px;
+  border: 0;
+  background: transparent;
+  font-size: 14px;
+  outline: none;
+  box-shadow: none;
 }
 /* a project's icon, in its colour (light theme, then dark) */
 .project-icon {
@@ -6132,9 +6182,6 @@ form.stack,
 :root[data-theme="dark"] .pc-pink {
   color: #f472b6;
 }
-.project-head {
-  gap: 10px;
-}
 /* the name in a grey field, the icon at its left and the folder at its
    right, inside it; its focus the blue edge inside, as a filled field's */
 .project-name-field {
@@ -6181,6 +6228,10 @@ form.stack,
   width: 288px;
   gap: 8px;
   padding: 10px;
+  /* within the window when it is low (1280x600: its last row was cut,
+     19/12): the dialog sits at 12vh, the picker ~140px under its top */
+  max-height: calc(88vh - 140px);
+  overflow-y: auto;
 }
 /* the search over the icons, first: a grey field, its focus the blue edge
    inside, as a filled field's */
@@ -6348,22 +6399,45 @@ textarea.filled-input {
   background: #16a34a;
   box-shadow: 0 0 0 1.5px var(--quiet-bg);
 }
-/* every row on the same edges as the name's */
-.new-project .filled-field,
+/* a name refused (taken in its folder, 19/12): a red ring at the field's
+   right and its edge red, a line under it saying why */
+.name-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.name-field.taken input.filled-input {
+  padding-right: 34px;
+  box-shadow: inset 0 0 0 1px var(--danger);
+}
+.name-field .ico {
+  position: absolute;
+  right: 10px;
+  color: var(--danger);
+  pointer-events: none;
+}
+.field-note {
+  font-size: 12px;
+  color: var(--danger);
+}
+/* each field's name, over it, in the text's colour */
 .new-project .project-brief,
-.new-project .project-context,
-.new-project .danger,
-.new-project .actions {
-  margin: 0 6px;
+.new-project .project-context-head {
+  font-size: 14px;
+  color: var(--text);
 }
-/* the buttons apart from the context's area above them */
-.new-project .actions {
-  margin-top: 8px;
+.new-project .project-brief textarea {
+  min-height: 72px;
 }
-/* the brief apart from the folder's field above it and the context */
-.new-project .project-brief {
-  margin-top: 12px;
-  margin-bottom: 12px;
+.new-project .danger {
+  margin: 0;
+}
+/* the context: its name, its + and its area in one frame */
+.new-project .project-context {
+  gap: 10px;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--menu-line);
+  border-radius: 12px;
 }
 .project-brief {
   display: flex;
@@ -6390,6 +6464,17 @@ textarea.filled-input {
   justify-content: space-between;
   font-size: 13px;
   color: var(--nav-muted);
+}
+/* its name, and what comes after it (a document's (i): T3b), its bubble
+   opening rightwards from it, inside the window */
+.project-context-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.project-context-label .info-tip .tip-bubble {
+  right: auto;
+  left: 0;
 }
 .project-context .picker-menu {
   top: calc(100% + 6px);
@@ -7018,9 +7103,6 @@ select {
 .artifact-tile > .item-card-menu summary:hover,
 .artifact-tile > .item-card-menu[open] > summary {
   background: var(--hover);
-}
-.artifact-tile.renaming .title-field {
-  margin: 8px 10px 10px;
 }
 
 /* the drawing: a sheet on its kind's pastel, its top margin showing the

@@ -5,7 +5,7 @@ import type { Artifact } from "./types";
 
 // ArtifactAction is a choice of an artifact's ⋯.
 export type ArtifactAction =
-  | "rename"
+  | "details"
   | "move"
   | "reference"
   | "chat"
@@ -15,8 +15,8 @@ export type ArtifactAction =
   | "download"
   | "delete";
 
-// artifactActions are an artifact's ⋯, in its order: its name first (what
-// is done most from a list), then where it is (into a project, a work
+// artifactActions are an artifact's ⋯, in its order: its details first
+// (its name: what is done most from a list; «Edit details», T3b), then where it is (into a project, a work
 // made for none: 13/12), then the chats (a new one from it, the one
 // it was made in), then its text copied (the page's ⋯, 13/12), then its
 // file: opened by this computer's program, or
@@ -24,7 +24,7 @@ export type ArtifactAction =
 // cannot be undone at the end: T3). A file gone has its name and its
 // chat.
 export function artifactActions(o: {
-  rename: boolean;
+  details: boolean;
   move?: boolean;
   reference: boolean;
   chat?: boolean;
@@ -34,7 +34,7 @@ export function artifactActions(o: {
   remove?: boolean;
 }): ArtifactAction[] {
   const out: ArtifactAction[] = [];
-  if (o.rename) out.push("rename");
+  if (o.details) out.push("details");
   if (o.move && !o.missing) out.push("move");
   if (o.reference && !o.missing) out.push("reference");
   if (o.chat) out.push("chat");
@@ -55,15 +55,4 @@ export function renamedWith(a: Artifact, y: Artifact): boolean {
   return (
     mediaCategory(a) && mediaCategory(y) && !!a.sha256 && y.sha256 === a.sha256
   );
-}
-
-// focusBack says whether the focus goes back to where a rename started
-// once it is done: unless the person went on elsewhere (a click in the
-// composer saved it), so nothing they type is taken.
-export function focusBack(
-  at: Element | null,
-  here: Element | null,
-  body: Element | null,
-): boolean {
-  return !at || at === body || !!here?.contains(at);
 }

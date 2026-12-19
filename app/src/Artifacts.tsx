@@ -9,7 +9,8 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { deleteFile, renameArtifact } from "./renamed";
+import { deleteFile, renamedFrom } from "./renamed";
+import { ArtifactDetails } from "./ArtifactDetails";
 import { tabNames } from "./canvastabs";
 import { useTabDrag } from "./tabdrag";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
@@ -39,14 +40,10 @@ import {
   ImagePlusIcon,
   MoreIcon,
 } from "./icons";
-import { CardMenu, TitleField, type CardMenuItem } from "./ConversationMenu";
+import { CardMenu, type CardMenuItem } from "./ConversationMenu";
 import { Media } from "./Media";
 import { MediaMenu, fileItems } from "./MediaMenu";
-import {
-  artifactActions,
-  focusBack,
-  type ArtifactAction,
-} from "./artifactActions";
+import { artifactActions, type ArtifactAction } from "./artifactActions";
 import { MediaViewer } from "./MediaViewer";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioRow } from "./AudioCover";
@@ -55,7 +52,6 @@ import { AskBar, AskRingilButton } from "./AskRingil";
 import {
   fileName,
   linked,
-  byFile,
   named,
   sameWork,
   workName,
@@ -143,43 +139,16 @@ export function ArtifactCard({
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
-  const [renaming, setRenaming] = useState(false);
-  const card = useRef<HTMLDivElement>(null);
+  const [details, openDetails] = useDetails();
+  // renamed: its old name fades out as the new one fades in, in its
+  // place (T3b #4: nothing else moves; 19/12, Antonio: never a blank
+  // between, a flash); never as it first shows
+  const [names, setNames] = useState({ now: name, old: "" });
+  if (names.now !== name) setNames({ now: name, old: names.now });
   return (
-    <div ref={card} className="artifact-card-row">
-      {renaming ? (
-        // the title made a field where it shows, as the artifacts' page
-        <div className="artifact-card renaming">
-          <KindTile category={categoryOf(a)} />
-          <ArtifactRename
-            a={a}
-            // a document of a work: its own file's name, its file alone;
-            // a page's file: its work (byFile)
-            value={byFile(a) ? a.title : named(a)}
-            file={byFile(a) && (a.work?.files ?? 1) > 1}
-            onChanged={onChanged}
-            onDone={() => {
-              setRenaming(false);
-              // back to the card, unless saved by going elsewhere (the
-              // composer keeps its cursor: audit 12/12)
-              requestAnimationFrame(() => {
-                if (
-                  !focusBack(
-                    document.activeElement,
-                    card.current,
-                    document.body,
-                  )
-                )
-                  return;
-                card.current
-                  ?.querySelector<HTMLElement>(".artifact-card")
-                  ?.focus();
-              });
-            }}
-            onError={setError}
-          />
-        </div>
-      ) : (
+    <div className="artifact-card-row">
+      {details}
+      {
         <button
           className={gone ? "artifact-card gone" : "artifact-card"}
           onClick={gone ? undefined : onOpen}
@@ -187,7 +156,27 @@ export function ArtifactCard({
         >
           <KindTile category={categoryOf(a)} />
           <span className="artifact-card-text">
-            <span className="artifact-card-title">{name}</span>
+            <span className="artifact-card-title">
+              {names.old ? (
+                <>
+                  <span key={name} className="title-in">
+                    {name}
+                  </span>
+                  <span
+                    key={"was" + names.old}
+                    className="title-out"
+                    aria-hidden="true"
+                    onAnimationEnd={() =>
+                      setNames((n) => ({ now: n.now, old: "" }))
+                    }
+                  >
+                    {names.old}
+                  </span>
+                </>
+              ) : (
+                name
+              )}
+            </span>
             <span className="artifact-card-kind">
               {gone
                 ? t("artifactDeleted")
@@ -197,8 +186,8 @@ export function ArtifactCard({
             </span>
           </span>
         </button>
-      )}
-      {!renaming && !gone && (
+      }
+      {!gone && (
         <CardMenu
           label={t("menu")}
           className="artifact-card-menu"
@@ -206,16 +195,16 @@ export function ArtifactCard({
           // the panel's own, as its ⋯ (13/12): the card opens the panel,
           // the menu its file (a file gone, no reference: audit 12/12)
           items={artifactActions({
-            rename: true,
+            details: true,
             reference: true,
             open,
             missing: a.state === "missing",
           }).flatMap((x) => {
             const item = {
-              rename: {
+              details: {
                 icon: <PenLineIcon size={16} />,
-                label: t("rename"),
-                onClick: () => setRenaming(true),
+                label: t("editDetails"),
+                onClick: () => openDetails(a, onChanged),
               },
               reference: {
                 // in the chat it is named in: a mention (14/12, Antonio);
@@ -230,7 +219,7 @@ export function ArtifactCard({
                 t,
                 setError,
               ),
-            }[x as "rename" | "reference" | "open" | "folder" | "download"];
+            }[x as "details" | "reference" | "open" | "folder" | "download"];
             return item ? [item] : [];
           })}
         />
@@ -239,38 +228,27 @@ export function ArtifactCard({
   );
 }
 
-// ArtifactRename is an artifact's title as a field: saved, its work's
-// (its folder renamed with it) or, of no work, its file's (renamed: a
-// title is its file's name, Antonio 18/12), in every chat.
-function ArtifactRename({
-  a,
-  className,
-  onChanged,
-  onDone,
-  onError,
-  value,
-  file,
-}: {
-  a: Artifact;
-  className?: string;
-  onChanged: (a: Artifact) => void;
-  onDone: () => void;
-  onError: (why: string) => void;
-  // value: the name it starts from, its named() else (a Canvas's tab)
-  value?: string;
-  // file: its file alone renamed, never its work (a Canvas's tab of many)
-  file?: boolean;
-}) {
-  return (
-    <TitleField
-      value={value ?? named(a)}
-      className={className}
-      max={200}
-      onSave={(title) => renameArtifact(a, title, file).then(onChanged)}
-      onDone={onDone}
-      onError={onError}
+// useDetails is «Edit details» (T3b, in place of Rename: Antonio 19/12):
+// its window, and how it opens for an artifact; renamed, onSaved has it
+// as the server keeps it (its moved). whole: its work's title (the
+// artifacts' page, a row a work).
+export function useDetails() {
+  const [at, setAt] = useState<{
+    a: Artifact;
+    whole: boolean;
+    onSaved: (y: Artifact) => void;
+  }>();
+  const node = at && (
+    <ArtifactDetails
+      a={at.a}
+      whole={at.whole}
+      onSaved={(y: Artifact | undefined) => y && at.onSaved(y)}
+      onClose={() => setAt(undefined)}
     />
   );
+  const open = (a: Artifact, onSaved: (y: Artifact) => void, whole = false) =>
+    setAt({ a, onSaved, whole });
+  return [node, open] as const;
 }
 
 // MadeImages are the images a turn made, in the chat as ChatGPT and
@@ -548,10 +526,7 @@ export function ArtifactPanel({
   onDoc,
   onCloseDoc,
   onDeleted,
-  onRenameDoc,
   onReorder,
-  naming,
-  onNamed,
 }: {
   a: Artifact;
   open: boolean;
@@ -570,14 +545,8 @@ export function ArtifactPanel({
   onDoc?: (id: string) => void;
   // onCloseDoc: a tab's X (T3, Antonio 19/12: closing, never deleting)
   onCloseDoc?: (id: string) => void;
-  // onDeleted: a tab's file deleted from its ⋯, alone; onRenameDoc: a
-  // tab not shown renamed from its ⋯ (it is shown, its name's field open)
+  // onDeleted: a tab's file deleted from its ⋯, alone
   onDeleted?: (id: string) => void;
-  onRenameDoc?: (id: string) => void;
-  // naming, onNamed: the document to name as it opens (renamed from its
-  // tab's ⋯, not shown), said once its field is open
-  naming?: string;
-  onNamed?: () => void;
   onLink?: (href: string) => void;
   // works, onWork: the chat's works, each at its main file, chosen in a
   // menu by its title when more than one (14/12, Antonio); the arrows go
@@ -628,14 +597,15 @@ export function ArtifactPanel({
   // tabMenu is the ⋯ of a tab not shown: as the shown one's, in its
   // order (artifactActions), for its own file
   const [deleteDialog, removeFile] = useDeleteFile(open);
+  const [details, openDetails] = useDetails();
   const [, setError] = useErrorNote();
   const tabMenu = (d: Artifact) => {
     const path = `/v1/artifacts/${enc(d.id)}`;
     const items: Partial<Record<ArtifactAction, CardMenuItem>> = {
-      rename: {
+      details: {
         icon: <PenLineIcon size={16} />,
-        label: t("rename"),
-        onClick: () => onRenameDoc?.(d.id),
+        label: t("editDetails"),
+        onClick: () => onChanged && openDetails(d, onChanged),
       },
       reference: {
         icon: <AtSignIcon size={16} />,
@@ -658,7 +628,7 @@ export function ArtifactPanel({
         tip={false}
         icon={<MoreIcon size={16} />}
         items={artifactActions({
-          rename: !!onRenameDoc,
+          details: !!onChanged,
           reference: true,
           open,
           missing: d.state === "missing",
@@ -673,7 +643,7 @@ export function ArtifactPanel({
     requestAnimationFrame(() =>
       panel.current
         ?.querySelector<HTMLElement>(".artifact-tab.active .artifact-tab-title")
-        ?.focus(),
+        ?.focus({ preventScroll: true }),
     );
   };
   // the panel takes the focus when an artifact opens in it (over the chat
@@ -683,12 +653,19 @@ export function ArtifactPanel({
   // In a Canvas, its document's tab (audit 17/12: the focus fell to the
   // page as it opened, a keyboard's place lost); no ring to the mouse's
   // people (style.css, the rings are the keyboard's)
+  // A document renamed is on a new ID, the same document: the focus
+  // stays where it is (19/12: it went to its tab, the chat moved); never
+  // a scroll for it either
+  const focusedFor = useRef("");
   useEffect(() => {
+    const was = focusedFor.current;
+    focusedFor.current = a.id;
+    if (was && renamedFrom(was, a.id)) return;
     panel.current
       ?.querySelector<HTMLElement>(
         canvas ? ".artifact-tab.active .artifact-tab-title" : ".bar-close",
       )
-      ?.focus();
+      ?.focus({ preventScroll: true });
     // the focus as a page opens, not as it stops being new
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [a.id, canvas]);
@@ -702,6 +679,7 @@ export function ArtifactPanel({
       }}
     >
       {deleteDialog}
+      {details}
       <DocBind.Provider value={doc}>
         <DocStyle.Provider value={docStyle}>
           <ArtifactView
@@ -719,15 +697,10 @@ export function ArtifactPanel({
             // and its bar under the sheet (18/12)
             below={canvas && a.kind === "markdown" ? <DocFooter /> : undefined}
             canvas={canvas}
-            docName={canvas && byFile(a) ? a.title : named(a)}
-            // a document's tab renamed: its file alone, never its work (T3);
-            // a page's file: its work (byFile)
-            fileAlone={canvas && byFile(a)}
             onDeleted={canvas && onDeleted ? () => onDeleted(a.id) : undefined}
-            naming={naming === a.id ? onNamed : undefined}
             docTabs={
               canvas
-                ? (menu, field) =>
+                ? (menu) =>
                     tabbed.map((d) => (
                       <Tab
                         key={d.id}
@@ -737,7 +710,6 @@ export function ArtifactPanel({
                         // every tab its ⋯, always (Antonio 19/12: without
                         // it a tab looks empty); the shown one's the view's
                         menu={d.id === a.id ? menu : tabMenu(d)}
-                        field={d.id === a.id ? field : undefined}
                         onOpen={() => onDoc?.(d.id)}
                         onClose={onCloseDoc && (() => closeDoc(d.id))}
                         closeLabel={t("docCloseTab")}
@@ -1007,8 +979,7 @@ export function ArtifactsPage({
     const file = await artifactFile(a);
     onReference(file, { project: a.project, text });
   };
-  const [renaming, setRenaming] = useState("");
-  const renamedTo = useRef("");
+  const [details, openDetails] = useDetails();
   const [confirmDialog, ask, , erase] = useConfirm();
   // trash deletes an artifact and its file, asked first: on one's own
   // computer the file goes to the trash (09/12: Delete deletes, as in
@@ -1036,7 +1007,6 @@ export function ArtifactsPage({
   // replace puts an artifact changed (renamed) in the page at once, then
   // reads the page again: by name it may move
   const replace = (x: Artifact) => {
-    renamedTo.current = x.id;
     const next = list.artifacts.map((y) =>
       y.id === x.id || x.moved?.[y.id] === x.id ? x : y,
     );
@@ -1146,27 +1116,15 @@ export function ArtifactsPage({
           />
         ))
       : undefined;
-  // doneRenaming: back to the work's card or row, as a chat's rename does
-  function doneRenaming(a: Artifact) {
-    const target = renamedTo.current || a.id;
-    renamedTo.current = "";
-    setRenaming("");
-    requestAnimationFrame(() =>
-      document
-        .querySelector<HTMLElement>(
-          `[data-artifact="${CSS.escape(target)}"] > button`,
-        )
-        ?.focus(),
-    );
-  }
   // menuOf is a work's ⋯, the same in the grid and in the list
   function menuOf(a: Artifact): CardMenuItem[] {
     return [
-      // rename first, what is done most from a list (12/12)
+      // its details first, its name what is done most from a list (12/12;
+      // «Edit details», T3b): its work's, a row a work
       {
         icon: <PenLineIcon size={16} />,
-        label: t("rename"),
-        onClick: () => setRenaming(a.id),
+        label: t("editDetails"),
+        onClick: () => openDetails(a, replace, true),
       },
       ...moveItem(a, projects, t, (p) =>
         moveTo(a, p)
@@ -1346,6 +1304,7 @@ export function ArtifactsPage({
         </p>
       )}
       {confirmDialog}
+      {details}
       {view === "list" && (
         // a row each, as the gallery's and the chats' lists (14/12,
         // Antonio): its kind, its title, what it is, its date, its ⋯
@@ -1353,25 +1312,13 @@ export function ArtifactsPage({
           {list.artifacts.map((a) => (
             <li key={a.id} className="gallery-row" data-artifact={a.id}>
               <KindTile category={categoryOf(a)} />
-              {renaming === a.id ? (
-                <TitleField
-                  value={named(a)}
-                  max={200}
-                  onSave={(title) =>
-                    renameArtifact(a, title).then((x) => replace(x))
-                  }
-                  onDone={() => doneRenaming(a)}
-                  onError={setError}
-                />
-              ) : (
-                <button
-                  type="button"
-                  className="gallery-row-main"
-                  onClick={() => onPath([a.id])}
-                >
-                  <span className="row-title">{named(a)}</span>
-                </button>
-              )}
+              <button
+                type="button"
+                className="gallery-row-main"
+                onClick={() => onPath([a.id])}
+              >
+                <span className="row-title">{named(a)}</span>
+              </button>
               <span className="gallery-row-kind artifact-row-kind">
                 {t(("cat_" + categoryOf(a)) as Key)}
               </span>
@@ -1379,9 +1326,7 @@ export function ArtifactsPage({
                 <Dated at={dateOf(a, order)} />
               </span>
               <span className="gallery-row-tools">
-                {renaming !== a.id && (
-                  <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
-                )}
+                <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
               </span>
             </li>
           ))}
@@ -1389,41 +1334,25 @@ export function ArtifactsPage({
       )}
       {view === "grid" && (
         <div className="artifact-grid">
-          {list.artifacts.map((a) =>
-            renaming === a.id ? (
-              // the title made a field where it shows, as a chat's (05/12)
-              <div key={a.id} className="artifact-tile renaming">
+          {list.artifacts.map((a) => (
+            // a card as Drive's (14/12, Antonio): the file drawn small,
+            // under it its title and its date, its ⋯ at the top right
+            <div key={a.id} className="artifact-tile" data-artifact={a.id}>
+              <button
+                className="artifact-tile-open"
+                onClick={() => onPath([a.id])}
+              >
                 <Glimpse a={a} />
-                <TitleField
-                  value={named(a)}
-                  max={200}
-                  onSave={(title) =>
-                    renameArtifact(a, title).then((x) => replace(x))
-                  }
-                  onDone={() => doneRenaming(a)}
-                  onError={setError}
-                />
-              </div>
-            ) : (
-              // a card as Drive's (14/12, Antonio): the file drawn small,
-              // under it its title and its date, its ⋯ at the top right
-              <div key={a.id} className="artifact-tile" data-artifact={a.id}>
-                <button
-                  className="artifact-tile-open"
-                  onClick={() => onPath([a.id])}
-                >
-                  <Glimpse a={a} />
-                  <span className="artifact-tile-text">
-                    <strong>{named(a)}</strong>
-                    <span className="artifact-tile-line">
-                      <Dated at={dateOf(a, order)} />
-                    </span>
+                <span className="artifact-tile-text">
+                  <strong>{named(a)}</strong>
+                  <span className="artifact-tile-line">
+                    <Dated at={dateOf(a, order)} />
                   </span>
-                </button>
-                <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
-              </div>
-            ),
-          )}
+                </span>
+              </button>
+              <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
+            </div>
+          ))}
         </div>
       )}
       <Pages page={page} last={pageCount(total)} onPage={setPage} />
@@ -1504,26 +1433,17 @@ function ArtifactView({
   barTo,
   tabs,
   docTabs,
-  docName,
   onLink,
   projects,
   onMove,
   switcher,
-  fileAlone,
   onDeleted,
-  naming,
 }: {
   a: Artifact;
   open: boolean;
-  // fileAlone: renamed, its file alone, never its work (a Canvas's tab of
-  // many: T3)
-  fileAlone?: boolean;
   // onDeleted: its ⋯ deletes its file alone, asked first; then this (a
   // Canvas's)
   onDeleted?: () => void;
-  // naming: its name's field open as it opens (renamed from its
-  // tab's ⋯, not shown), then this said
-  naming?: () => void;
   // switcher: in place of its kind after its title, the chat's works
   // to choose from (the panel's)
   switcher?: ReactNode;
@@ -1533,8 +1453,8 @@ function ArtifactView({
   onForget: () => void;
   // onLink: a link in its page, to a file beside it (its href)
   onLink?: (href: string) => void;
-  // onChanged: renamed in the bar, as the server keeps it; none, no
-  // rename there
+  // onChanged: renamed from its «Edit details», as the server keeps it;
+  // none, no details there
   onChanged?: (a: Artifact) => void;
   // onReference: used as a reference (a chat's, or a new one); none, not
   // offered there
@@ -1569,9 +1489,7 @@ function ArtifactView({
   tabs?: ReactNode;
   // docTabs: a Canvas's documents in tabs, in place of its title, the
   // one shown with its ⋯ (17/12, Antonio: an editor, not a viewer)
-  docTabs?: (menu: ReactNode, field?: ReactNode) => ReactNode;
-  // docName: what its tab says, its rename starts from (a Canvas's)
-  docName?: string;
+  docTabs?: (menu: ReactNode) => ReactNode;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
@@ -1581,15 +1499,9 @@ function ArtifactView({
   // text is the file's, once read: Copy in the bar while its code is shown
   const [text, setText] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const [renaming, setRenaming] = useState(false);
   const view = useRef<HTMLDivElement>(null);
   const [confirmDialog, removeFile] = useDeleteFile(open);
-  // renamed from its tab's ⋯, not shown: named as it opens, once
-  useEffect(() => {
-    if (!naming) return;
-    setRenaming(true);
-    naming();
-  }, [naming]);
+  const [details, openDetails] = useDetails();
   // shown: looked at (12/12, the last opened first); not again as its
   // file changes under a run
   useEffect(() => seen(`/v1/artifacts/${enc(a.id)}`), [a.id]);
@@ -1605,10 +1517,10 @@ function ArtifactView({
       .catch((e) => setError(message(e)));
   const move = onMove ? moveItem(a, projects ?? [], t, onMove) : [];
   const bar: Record<ArtifactAction, CardMenuItem> = {
-    rename: {
+    details: {
       icon: <PenLineIcon size={16} />,
-      label: t("rename"),
-      onClick: () => setRenaming(true),
+      label: t("editDetails"),
+      onClick: () => onChanged && openDetails(a, onChanged),
     },
     move: move[0] ?? { label: "", onClick: () => {} },
     reference: {
@@ -1635,7 +1547,7 @@ function ArtifactView({
     },
   };
   const items = artifactActions({
-    rename: !!onChanged,
+    details: !!onChanged,
     move: move.length > 0,
     reference: !!onReference,
     chat: !!onChat,
@@ -1644,27 +1556,6 @@ function ArtifactView({
     missing,
     remove: !!onDeleted,
   }).map((x) => bar[x]);
-  // rename: its name's field, in the bar in its name's place
-  const rename = onChanged && (
-    <ArtifactRename
-      a={a}
-      value={canvas ? docName : undefined}
-      file={fileAlone}
-      className="artifact-name-field"
-      onChanged={onChanged}
-      onDone={() => {
-        setRenaming(false);
-        // back to the ⋯: the panel's Esc still closes it
-        requestAnimationFrame(() => {
-          if (!focusBack(document.activeElement, null, document.body)) return;
-          (barTo ?? view.current)
-            ?.querySelector<HTMLElement>(".artifact-bar-menu summary")
-            ?.focus();
-        });
-      }}
-      onError={setError}
-    />
-  );
   // the bar: on top of the view, or where the place puts it
   const barNode = (
     <div className="artifact-bar">
@@ -1684,9 +1575,9 @@ function ArtifactView({
           onChange={(v) => setCode(v === "code")}
         />
       )}
-      {/* its title, as its card's (renamed here: 12/12) */}
+      {/* its title, as its card's */}
       {canvas && docTabs ? (
-        // a Canvas's tabs: renamed in its own tab, the others kept
+        // a Canvas's tabs, the shown one with the view's ⋯
         <TabStrip shown={a.id}>
           {docTabs(
             <CardMenu
@@ -1696,11 +1587,8 @@ function ArtifactView({
               icon={<MoreIcon size={16} />}
               items={items}
             />,
-            renaming && onChanged ? rename : undefined,
           )}
         </TabStrip>
-      ) : renaming && onChanged ? (
-        rename
       ) : plain ? (
         // the work's folder and title, still; its menu the ⋯ after it,
         // apart from the tabs (13/12, Antonio)
@@ -1735,7 +1623,7 @@ function ArtifactView({
           )}
         </span>
       )}
-      {!renaming && !plain && switcher}
+      {!plain && switcher}
       {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
       <span className="bar-tools">
         {copyable && !copyInMenu && (
@@ -1745,7 +1633,7 @@ function ArtifactView({
         )}
         {lead}
         {/* the rest in a ⋯ (12/12, Antonio: the icons were many) */}
-        {!renaming && !plain && !canvas && (
+        {!plain && !canvas && (
           <CardMenu
             label={t("menu")}
             className="page-menu artifact-bar-menu"
@@ -1761,6 +1649,7 @@ function ArtifactView({
   return (
     <div ref={view} className="artifact-view">
       {confirmDialog}
+      {details}
       {barTo === undefined ? barNode : barTo && createPortal(barNode, barTo)}
       {under}
       <div className="artifact-body">

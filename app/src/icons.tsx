@@ -833,6 +833,14 @@ export const CircleCheckIcon = (p: P) => (
   </Svg>
 );
 
+// a field refused (a name taken): a ringed ×
+export const CircleXIcon = (p: P) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="10" />
+    <path d="m15 9-6 6M9 9l6 6" />
+  </Svg>
+);
+
 // the marks of a task list: to do, going on (turning while the run goes),
 // done (CircleCheckIcon)
 export const CircleIcon = (p: P) => (

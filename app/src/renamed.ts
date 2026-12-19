@@ -9,6 +9,16 @@ import type { Artifact } from "./types";
 // or, of no work or file alone (a Canvas's tab), its file's. The
 // documents being written are saved first: a file renamed has a new ID,
 // and what was still to save would go to one gone.
+// renamedAs: each file's new ID by its old, its renames' in this page:
+// a page on its new ID is the same page, never one opened (19/12: the
+// Canvas took the focus to its tab as for a document opened, and the
+// chat beside it moved in the desktop's window)
+const renamedAs = new Map<string, string>();
+
+// renamedFrom: to is from renamed (renameArtifact).
+export const renamedFrom = (from: string, to: string) =>
+  renamedAs.get(from) === to;
+
 export async function renameArtifact(a: Artifact, title: string, file = false) {
   await saved();
   const y = await api<Artifact>(
@@ -18,6 +28,8 @@ export async function renameArtifact(a: Artifact, title: string, file = false) {
   );
   // its pages open hand what is written meanwhile to its new ID
   follow(y.moved ?? {});
+  for (const [from, to] of Object.entries(y.moved ?? {}))
+    renamedAs.set(from, to);
   return y;
 }
 

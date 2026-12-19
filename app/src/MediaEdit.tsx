@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { message } from "./api";
 import { useI18n } from "./i18n";
-import { XIcon } from "./icons";
+import { DialogHead } from "./DialogHead";
 import { projectColors } from "./projectIcons";
 import type { Key } from "./i18n";
 import { lastInputPointer } from "./ui";
@@ -118,30 +118,19 @@ export function MediaEdit({
           void save();
         }}
       >
-        <div className="search-field project-head">
-          <div className="project-name-field">
-            <input
-              ref={name}
-              required
-              maxLength={200}
-              value={title}
-              aria-label={t("name")}
-              placeholder={t("name")}
-              disabled={busy}
-              onChange={(e) => setTitle(e.target.value)}
-            />
-          </div>
-          <button
-            type="button"
-            className="quiet search-close"
-            aria-label={t("close")}
-            title={t("close")}
+        <DialogHead title={label} disabled={busy} onClose={onClose} />
+        <label className="project-brief">
+          {t("name")}
+          <input
+            ref={name}
+            className="filled-input"
+            required
+            maxLength={200}
+            value={title}
             disabled={busy}
-            onClick={onClose}
-          >
-            <XIcon size={18} />
-          </button>
-        </div>
+            onChange={(e) => setTitle(e.target.value)}
+          />
+        </label>
         {details && (
           <>
             <label className="project-brief">

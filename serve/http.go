@@ -79,8 +79,10 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/artifacts/{id}/open               {"folder"?} open the file with the computer's program, or its folder (with Config.Open); the file opened is its last opened
 //	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
 //	POST   /v1/artifacts/{id}/documents          {"title"} the «+» of its tab: an empty document named as its title (the next free name), of its chat, in its work (its folder's folder; else beside it, in its set, one made of the two for none): 201 with it as the list has it
+//	GET    /v1/artifacts/{id}/details           what a person said of its work (T3b, «Edit details»): {"description","context":[{"id","name","size"}]}
+//	PUT    /v1/artifacts/{id}/details           {"description","keep":[ids],"add":[{"name","data"(base64)}]} its work's details, whole: the context's files kept, then the ones added, each its text read (a document, a PDF, text in UTF-8; at most 20 files of 20 MB): all or nothing; the details as GET says them
 //	PUT    /v1/artifacts/{id}/order             {"ids"} the tabs of its work in that order (T3: dragged), its files' IDs; a work's other files after; 204
-//	PATCH  /v1/artifacts/{id}                    {"title"} rename its work, its folder renamed with it (a set's, its title alone); with ?only=file, or of no work, its file (a title is its file's name: its style, steps, rows in every chat follow, each a new ID): it as the list has it at its place, "moved" each moved row's new ID by its old; 409 while a chat with it works
+//	PATCH  /v1/artifacts/{id}                    {"title"} rename its work, its folder renamed with it (a set's, its title alone); with ?only=file, or of no work, its file (a title is its file's name: its style, steps, rows in every chat follow, each a new ID): it as the list has it at its place, "moved" each moved row's new ID by its old; 409 while a chat with it works, 409 SERVE_TAKEN when its name is another's in its folder
 //	POST   /v1/artifacts/{id}/move               {"project"} move its work (one of the working folder itself) into that project's folder, one of its "moves": the work as it is there, a new ID, "moved" each moved row's new ID by its old
 //	DELETE /v1/artifacts/{id}                    take its work off the list (a media, itself), its files away with it, its documents' styles too (with Config.Delete; ?forever=true with Config.Erase); with ?only=file, its file alone (its tab's ⋯), its work forgotten when it was its last
 //	GET    /v1/gallery                           {"open","items"}: the media made (each kept as it is made) and those sent to it, the bookmarked first ("saved"), then the latest kept first (?sort=changed|name|opened: the last opened, else changed), of one type (?type=image|video|audio), of a project (?project=), the bookmarked only (?saved=1), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count); each with its shape (width, height, duration)
@@ -137,6 +139,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/fonts", s.listFonts)
 	mux.HandleFunc("GET /v1/fonts/css", s.fontCSS)
 	mux.HandleFunc("GET "+fontRoute+"/{family}/{name}", s.fontFile)
+	mux.HandleFunc("GET /v1/artifacts/{id}/details", s.detailsOf)
+	mux.HandleFunc("PUT /v1/artifacts/{id}/details", s.writeDetails)
 	mux.HandleFunc("GET /v1/artifacts/{id}/style", s.styleOf)
 	mux.HandleFunc("PUT /v1/artifacts/{id}/style", s.writeStyle)
 	mux.HandleFunc("GET /v1/artifacts/{id}/steps", s.documentSteps)

@@ -7,7 +7,6 @@ package serve
 
 import (
 	"context"
-	goerrors "errors"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -187,7 +186,7 @@ func headBefore(a, b Artifact) bool {
 // renameWork gives work, a's, title: the work is renamed, never a file of
 // it (a page's style renamed would break it; 13/12, Antonio). A folder's
 // folder is renamed with it (Antonio 18/12: a title changed renames
-// what it names), its name its title's, the next free when taken, its
+// what it names), its name its title's, refused when taken, its
 // title that name; refused while a chat with a file in it works. A set
 // has no folder: its title alone. It answers a as it is listed now.
 func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, a artifact.Artifact, work artifact.Work, title string) {
@@ -210,7 +209,7 @@ func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, a artifact.A
 }
 
 // renameFolder gives the folder of work, a's, the name name in its
-// folder, the next free when taken (same folder by another case on a
+// folder, refused when taken (same folder by another case on a
 // disk that tells none is renamed in place): its files, rows, steps,
 // gallery's items follow (relocateLocked, as a move); the work titled
 // as it is named.
@@ -237,7 +236,7 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request, a artifact
 	}
 	to, err := folderTo(work.Dir, name)
 	if err != nil {
-		failure(w, http.StatusConflict, fail(ErrInput, "the folder could not be renamed: "+err.Error()))
+		failure(w, http.StatusConflict, renameFailed("folder", err))
 		return
 	}
 	ids, code, err := s.relocateLocked(ctx, work.Dir, to)
@@ -267,15 +266,18 @@ func (s *Server) folderNow(ctx context.Context, a artifact.Artifact) (artifact.A
 	return now, work, nil
 }
 
-// folderTo is where the folder dir renamed name goes: beside it, the
-// next free name when taken; the same folder by another case (a disk
+// folderTo is where the folder dir renamed name goes: beside it,
+// refused when taken (ErrTaken); the same folder by another case (a disk
 // that tells none) in place.
 func folderTo(dir, name string) (string, error) {
 	to := filepath.Join(filepath.Dir(dir), name)
 	if strings.EqualFold(name, filepath.Base(dir)) && samePath(dir, to) {
 		return to, nil
 	}
-	return freeName(filepath.Dir(dir), name)
+	if exists(to) {
+		return "", taken()
+	}
+	return to, nil
 }
 
 // samePath: a and b are one file or folder on disk.
@@ -283,21 +285,6 @@ func samePath(a, b string) bool {
 	x, errA := os.Lstat(a)
 	y, errB := os.Lstat(b)
 	return errA == nil && errB == nil && os.SameFile(x, y)
-}
-
-// freeName is name in dir, else name 2, name 3... the first nothing is
-// at.
-func freeName(dir, name string) (string, error) {
-	for n := 1; n <= maxNumbered; n++ {
-		at := name
-		if n > 1 {
-			at = artifact.Numbered(name, n, 0)
-		}
-		if !exists(filepath.Join(dir, at)) {
-			return filepath.Join(dir, at), nil
-		}
-	}
-	return "", goerrors.New("every name is taken")
 }
 
 // forgetWork deletes the work workID: each of its files (with del; none, they

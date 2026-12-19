@@ -434,14 +434,17 @@ func TestRenameATabMovesItsRowsAndSteps(t *testing.T) {
 	}
 }
 
-// T2 #13b: renamed as another file of the folder is named, it takes the
-// next free name, its title that name (a title is its file's name: two
-// tabs are never named alike).
+// T2 #13b, 19/12 (Antonio): renamed as another file of its folder is
+// named, it is refused (ErrTaken, said by the name's field), both files
+// as they were: never a « 2» unasked.
 func TestRenameATabTakesNoName(t *testing.T) {
 	s := tabAPI(t, nil)
-	code, got := s.renameTab(s.book[0].ID, "Capitolo 2")
-	if code != http.StatusOK || filepath.Base(got.Path) != "Capitolo 2 2.md" || got.Title != "Capitolo 2 2" {
-		t.Fatalf("%d %+v", code, got.Artifact)
+	code, body := s.do("PATCH", "/v1/artifacts/"+s.book[0].ID+"?only=file", `{"title":"Capitolo 2"}`)
+	if code != http.StatusConflict || !strings.Contains(body, string(ErrTaken)) {
+		t.Fatalf("%d %s", code, body)
+	}
+	if !slices.Equal(s.names(), []string{"Capitolo 1.md", "Capitolo 2.md"}) {
+		t.Fatalf("%v", s.names())
 	}
 	if data, _ := os.ReadFile(s.book[1].Path); string(data) != "# Due\n" {
 		t.Fatalf("written over: %q", data)
@@ -751,7 +754,7 @@ func TestALongTitleIsWritten(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(s.dir, "Capitolo 1.style.json"), []byte(`{"page":{}}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	code, got := s.renameTab(s.book[0].ID, title+"x")
+	code, got := s.renameTab(s.book[0].ID, strings.Repeat("d", 300)) // cut as long, never the made one's name
 	if code != http.StatusOK || !exists(revision.StyleOf(got.Path)) {
 		t.Fatalf("rename: %d %s", code, got.Path)
 	}
@@ -840,8 +843,9 @@ func (s *tabServer) workRenamed(id, title string) (int, string) {
 	return code, got.Work.Title
 }
 
-// T2: two folder renames to the same name at once serialize under
-// s.places and get distinct folder names instead of colliding with 409.
+// T2, 19/12: two folder renames to the same name at once serialize
+// under s.places: the first takes it, the second is refused (ErrTaken),
+// never one folder over the other.
 func TestConcurrentFolderRenamesDoNotCollide(t *testing.T) {
 	s := tabAPI(t, nil)
 	dir2 := filepath.Join(s.dir, "..", "rivista")
@@ -860,12 +864,10 @@ func TestConcurrentFolderRenamesDoNotCollide(t *testing.T) {
 		wg.Go(func() { codes[i], titles[i] = s.workRenamed(id, "Raccolta") })
 	}
 	wg.Wait()
-	if codes[0] != http.StatusOK || codes[1] != http.StatusOK {
-		t.Fatalf("codes %v, titles %v", codes, titles)
-	}
+	slices.Sort(codes)
 	slices.Sort(titles)
-	if !slices.Equal(titles, []string{"Raccolta", "Raccolta 2"}) {
-		t.Fatalf("titles %v", titles)
+	if !slices.Equal(codes, []int{http.StatusOK, http.StatusConflict}) || !slices.Equal(titles, []string{"", "Raccolta"}) {
+		t.Fatalf("codes %v, titles %v", codes, titles)
 	}
 }
 

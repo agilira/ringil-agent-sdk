@@ -1,0 +1,149 @@
+// details.ts: an artifact's details, from «Edit details» (T3b, 19/12)
+//
+// «Rename» is gone (Antonio 19/12: a field put in a card's place moved
+// the chat, and a title changed in one place was not in the others):
+// one window says a work's title and, for a document, its description
+// and its context, saved once; the views then read the list again.
+
+import { api, enc } from "./api";
+import type { Key } from "./i18n";
+import type { Pending } from "./Attach";
+import { renameArtifact } from "./renamed";
+import { byFile, named, oneDocument } from "./ArtifactTabs";
+import type { Artifact } from "./types";
+
+// Context is a context's file the server keeps, by its ID.
+export type Context = { id: string; name: string; size: number };
+export type Details = { description: string; context: Context[] };
+
+// Fields are what a Canvas's details ask (each type its own: Antonio
+// 19/12): a document, its description and its context; any other, its
+// title alone until its Canvas has its own.
+export type Fields = { description: boolean; context: boolean };
+export const fieldsOf = (a: Artifact): Fields =>
+  a.kind === "markdown"
+    ? { description: true, context: true }
+    : { description: false, context: false };
+
+// hasDetails says whether a Canvas has any detail fields besides its title.
+export const hasDetails = (a: Artifact): boolean => {
+  const f = fieldsOf(a);
+  return f.description || f.context;
+};
+
+// maxContextFile bounds a context's file, as the server does (20 MB).
+export const maxContextFile = 20 << 20;
+// maxContext bounds the files of a context, as the server does.
+export const maxContext = 20;
+// maxContextBatch bounds the raw bytes uploaded in one save (stays under
+// the server's 64 MB JSON body limit after base64 expansion).
+export const maxContextBatch = 45 << 20;
+
+// batchTooLarge says whether files exceed maxContextBatch together.
+export const batchTooLarge = (files: File[]): boolean =>
+  files.reduce((sum, f) => sum + f.size, 0) > maxContextBatch;
+
+// contextKinds are the files a context reads: notes and drafts as text,
+// documents, PDFs, sheets (the server reads their text).
+const contextKinds = new Set(
+  ".txt .md .markdown .csv .tsv .json .docx .docm .xlsx .xlsm .pptx .pptm .odt .ods .odp .pdf".split(
+    " ",
+  ),
+);
+
+// refusedFile says why p cannot be in a context, by its words; null when
+// it can. A folder, a link, a file of a kind not read or too large.
+export function refusedFile(p: Pending): Key | null {
+  if (p.kind === "local" && !p.folder) {
+    const dot = p.name.lastIndexOf(".");
+    if (dot >= 0 && contextKinds.has(p.name.slice(dot).toLowerCase())) {
+      if ((p.bytes ?? 0) > maxContextFile) return "contextTooLarge";
+    }
+    return "contextKindRefused";
+  }
+  if (p.kind !== "file") return "contextKindRefused";
+  const dot = p.file.name.lastIndexOf(".");
+  if (dot < 0 || !contextKinds.has(p.file.name.slice(dot).toLowerCase()))
+    return "contextKindRefused";
+  if (p.file.size > maxContextFile) return "contextTooLarge";
+  return null;
+}
+
+// titleOf is the title the window starts from: a document's own, a page's
+// file's work's (byFile).
+// whole (the artifacts' page, a row a work): its work's always
+export const titleOf = (a: Artifact, whole = false) =>
+  byFile(a) && (!whole || oneDocument(a)) ? a.title : named(a);
+
+// addedTo is added with files after it: each once, one kept already of
+// its name and size too (a file dropped twice is one: T3b #14), within
+// the room the kept ones leave.
+export function addedTo(added: File[], files: File[], kept: Context[]): File[] {
+  const next = [...added];
+  for (const f of files)
+    if (![...next, ...kept].some((x) => x.name === f.name && x.size === f.size))
+      next.push(f);
+  return next.slice(0, Math.max(0, maxContext - kept.length));
+}
+
+// detailsOf reads a's work's details.
+export const detailsOf = (a: Artifact) =>
+  api<Details>(`/v1/artifacts/${enc(a.id)}/details`);
+
+// base64 is file's bytes in base64, as JSON sends them (read in pieces:
+// a call takes so many arguments only).
+async function base64(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+// Changes are what the window saves: its title, and for a document its
+// description, the context's files kept (by ID) and added.
+export type Changes = {
+  title: string;
+  description: string;
+  keep: string[];
+  add: File[];
+};
+
+// detailsChanged says the description or the context changed from was.
+export const detailsChanged = (was: Details, c: Changes) =>
+  c.description.trim() !== was.description ||
+  c.add.length > 0 ||
+  c.keep.length !== was.context.length ||
+  c.keep.some((id, i) => was.context[i]?.id !== id);
+
+// saveDetails saves c for a: the title first (a document by its own
+// file, a page's file by its work: byFile), so a title refused (taken,
+// a chat at work) saves nothing; then the details, on its new ID. It
+// notifies onRenamed immediately after a rename succeeds so a failed
+// details PUT never leaves the caller holding a stale artifact ID.
+export async function saveDetails(
+  a: Artifact,
+  was: Details,
+  c: Changes,
+  // whole: its work renamed, never its file alone (titleOf)
+  whole = false,
+  onRenamed?: (y: Artifact) => void,
+): Promise<Artifact | undefined> {
+  const title = c.title.trim();
+  const y =
+    title !== titleOf(a, whole)
+      ? await renameArtifact(a, title, byFile(a) && (!whole || oneDocument(a)))
+      : undefined;
+  if (y) onRenamed?.(y);
+  if (hasDetails(a) && detailsChanged(was, c)) {
+    const add = await Promise.all(
+      c.add.map(async (f) => ({ name: f.name, data: await base64(f) })),
+    );
+    await api<Details>(`/v1/artifacts/${enc((y ?? a).id)}/details`, "PUT", {
+      description: c.description.trim(),
+      keep: c.keep,
+      add,
+    });
+  }
+  return y;
+}

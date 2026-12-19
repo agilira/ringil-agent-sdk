@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agilira/go-errors"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/revision"
@@ -134,7 +135,7 @@ func styled(root *os.Root, name string) bool {
 
 // renameFile renames the file a is (Antonio 18/12: a title changed
 // renames the file): its name its title's (artifact.FileName, its
-// extension kept), the next free when taken; a document's style with
+// extension kept), refused when taken (ErrTaken); a document's style with
 // it, its steps, every chat's row of it (each its new ID), the gallery's
 // items saved from it; refused while a chat with it works. It answers
 // a as the list has it at its new place. The same name is a title only.
@@ -193,7 +194,7 @@ func nameOf(a artifact.Artifact, title string) (string, error) {
 	return name, nil
 }
 
-// moveFile gives the file a the name name in its folder (the next free),
+// moveFile gives the file a the name name in its folder (refused taken),
 // and a document's style the same; the rows, the steps, the gallery
 // follow. The rows not moved, the files are put back. Failing, it says
 // the answer's code.
@@ -204,7 +205,7 @@ func (s *Server) moveFile(ctx context.Context, a artifact.Artifact, name string)
 	}
 	to, err := s.renameOnDisk(a.Path, name)
 	if err != nil {
-		return nil, http.StatusConflict, fail(ErrInput, "the file could not be renamed: "+err.Error())
+		return nil, http.StatusConflict, renameFailed("file", err)
 	}
 	back := func() { _ = os.Rename(to, a.Path) } // #nosec G703 -- the file, back where it was
 	styleBack, err := moveStyle(a, to)
@@ -244,10 +245,11 @@ func moveStyle(a artifact.Artifact, to string) (func(), error) {
 	return func() { _ = os.Rename(at, from) }, nil // #nosec G703 -- back where it was
 }
 
-// renameOnDisk renames the file at from to name in its folder, the next
-// free name when it is taken (newFile holds it, empty, until the file
-// takes its place: never one written over); the same file by another
-// case (a disk that tells none) is renamed in place. Within its folder
+// renameOnDisk renames the file at from to name in its folder, refused
+// when it is taken, a document's style's name too (ErrTaken: claimName
+// holds it, empty, until the file takes its place: never one written
+// over); the same file by another case (a disk that tells none) is
+// renamed in place. Within its folder
 // alone (os.Root): name has no separator (artifact.FileName).
 func (s *Server) renameOnDisk(from, name string) (string, error) {
 	dir, old := filepath.Split(from)
@@ -259,15 +261,39 @@ func (s *Server) renameOnDisk(from, name string) (string, error) {
 	if strings.EqualFold(name, old) && sameFile(root, old, name) {
 		return filepath.Join(dir, name), root.Rename(old, name)
 	}
-	to, err := newFile(dir, name)
+	if err := claimName(root, name); err != nil {
+		return "", err
+	}
+	if err := root.Rename(old, name); err != nil { // over the empty file claimName made for it
+		_ = root.Remove(name)
+		return "", err
+	}
+	return filepath.Join(dir, name), nil
+}
+
+// claimName makes name in root, empty, when nothing is at it nor at its
+// style's name (a document's): else ErrTaken.
+func claimName(root *os.Root, name string) error {
+	if styled(root, name) {
+		return taken()
+	}
+	f, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if goerrors.Is(err, fs.ErrExist) {
+		return taken()
+	}
 	if err != nil {
-		return "", err
+		return err
 	}
-	if err := root.Rename(old, filepath.Base(to)); err != nil { // over the empty file newFile made for it
-		_ = root.Remove(filepath.Base(to))
-		return "", err
+	return f.Close()
+}
+
+// renameFailed is a rename of a file or folder (what) that failed: a
+// name taken said as it is (ErrTaken), any other failure with it.
+func renameFailed(what string, err error) error {
+	if errors.HasCode(err, ErrTaken) {
+		return err
 	}
-	return to, nil
+	return fail(ErrInput, "the "+what+" could not be renamed: "+err.Error())
 }
 
 // sameFile: a and b, in root, are one file.

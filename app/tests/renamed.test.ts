@@ -19,7 +19,12 @@ vi.mock("../src/api", () => ({
   }),
 }));
 
-import { deleteFile, followed, renameArtifact } from "../src/renamed";
+import {
+  deleteFile,
+  followed,
+  renameArtifact,
+  renamedFrom,
+} from "../src/renamed";
 import type { Artifact } from "../src/types";
 
 beforeEach(() => {
@@ -37,6 +42,18 @@ describe("a rename", () => {
       'follow {"old":"new"}',
     ]);
     expect(got.moved).toEqual({ old: "new" });
+  });
+});
+
+// 19/12: a page on its new ID is the same page: the Canvas keeps the
+// focus where it is (the chat beside it moved as for a page opened)
+describe("renamedFrom", () => {
+  it("knows a renamed file's new ID by its old, and nothing else", async () => {
+    // the module is the page's: renames of the tests before are in it
+    await renameArtifact({ id: "old" } as Artifact, "Inizio");
+    expect(renamedFrom("old", "new")).toBe(true);
+    expect(renamedFrom("new", "old")).toBe(false);
+    expect(renamedFrom("other", "new")).toBe(false);
   });
 });
 

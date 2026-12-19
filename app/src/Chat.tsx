@@ -461,10 +461,8 @@ export function Chat({
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
   const [shown, setShown] = useState("");
   // closed: a Canvas's tabs closed by their X (T3, Antonio 19/12: never
-  // deleted), this chat's, while it is open; naming: the document the +
-  // made, named as it opens
+  // deleted), this chat's, while it is open
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const [naming, setNaming] = useState("");
   useEffect(() => setClosed(new Set()), [conversation]);
   // one opened in the Canvas again is open again (T3 #8)
   useEffect(() => {
@@ -1170,6 +1168,21 @@ export function Chat({
   const moved = useRef(0);
   const holding = useRef(false);
   const byPerson = () => holding.current || Date.now() - moved.current < 600;
+  // the keys that move it, wherever the focus is (the page's, a card's:
+  // the browser scrolls the chat for them too), never typed in a field
+  // (audit 19/12: PageUp outside it was taken back to the end)
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null;
+      if (
+        scrollKeys.has(e.key) &&
+        !at?.closest("input, textarea, select, [contenteditable=true]")
+      )
+        moved.current = Date.now();
+    };
+    window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
   // It follows the list growing and the view shrinking too (the box
   // taller with a file or a longer draft): watching the list alone, the
   // line under the last message went under the box (02/12, an image).
@@ -1883,10 +1896,6 @@ export function Chat({
           ref={scroller}
           onWheel={() => (moved.current = Date.now())}
           onTouchMove={() => (moved.current = Date.now())}
-          onKeyDown={(e) => {
-            // the keys that move it, not a card's Enter
-            if (scrollKeys.has(e.key)) moved.current = Date.now();
-          }}
           onPointerDown={(e) => {
             // its bar held (the scroller itself, never a card in it: a
             // card clicked opens the panel, which narrows the chat); let
@@ -1915,6 +1924,14 @@ export function Chat({
             if (left < 8) stick.current = true;
             else if (el.scrollTop < lastTop.current - 1 && byPerson())
               stick.current = false;
+            else if (stick.current) {
+              // held at the end, moved by no one: a box shrunk and back
+              // between two frames (a layout read in between clamped it,
+              // and no size changed for followList to see): back at the
+              // end before it is painted (19/12, Antonio: 26 px up after
+              // a rename)
+              el.scrollTop = el.scrollHeight;
+            }
             lastTop.current = el.scrollTop;
             setBelow(left > 250);
           }}
@@ -2299,6 +2316,11 @@ export function Chat({
               className="to-end"
               aria-label={t("toEnd")}
               title={t("toEnd")}
+              // the wheel over it moves the chat under it (audit 19/12)
+              onWheel={(e) => {
+                moved.current = Date.now();
+                scroller.current?.scrollBy({ top: e.deltaY });
+              }}
               onClick={() => {
                 stick.current = true;
                 setBelow(false);
@@ -2622,14 +2644,6 @@ export function Chat({
                         return reload();
                       })
                   }
-                  // a tab not shown renamed from its ⋯: shown, named
-                  onRenameDoc={(id) => {
-                    setNaming(id);
-                    setShown(id);
-                    onCanvas?.(id);
-                  }}
-                  naming={naming}
-                  onNamed={() => setNaming("")}
                   onChanged={changed}
                   onReference={reference}
                   // its X leaves the Canvas, not the document: the chat

@@ -1,0 +1,321 @@
+// ArtifactDetails.tsx: «Edit details», an artifact's window (T3b)
+//
+// In place of «Rename» everywhere (Antonio 19/12): its title and, for a
+// document, its description and its context (notes, a draft, a PDF, a
+// CSV), each Canvas type its own fields. Saved once, all or nothing:
+// nothing in a card or a tab turns into a field, so the chat never moves.
+// The same window as a media's (MediaEdit): its focus, its way back.
+
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { ApiError, message } from "./api";
+import { useI18n } from "./i18n";
+import { DialogHead } from "./DialogHead";
+import { CircleXIcon, XIcon } from "./icons";
+import { CategoryIcon, pendingCategory } from "./Attach";
+import { ContextBox } from "./ContextBox";
+import { InfoTip, lastInputPointer } from "./ui";
+import {
+  detailsOf,
+  fieldsOf,
+  hasDetails,
+  addedTo,
+  batchTooLarge,
+  maxContext,
+  maxContextBatch,
+  refusedFile,
+  saveDetails,
+  titleOf,
+  type Details,
+} from "./details";
+import type { Artifact } from "./types";
+
+const none: Details = { description: "", context: [] };
+
+export function ArtifactDetails({
+  a,
+  whole = false,
+  onSaved,
+  onClose,
+}: {
+  a: Artifact;
+  // whole: its work's title, never its file's (the artifacts' page, a
+  // row a work)
+  whole?: boolean;
+  // onSaved: renamed, a as the server has it now (its moved, if any)
+  onSaved: (y: Artifact | undefined) => void;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const name = useRef<HTMLInputElement>(null);
+  const fields = fieldsOf(a);
+  const withDetails = hasDetails(a);
+  const [cur, setCur] = useState(a);
+  const [title, setTitle] = useState(titleOf(a, whole));
+  // was: the details as the server has them; none read yet, undefined
+  const [was, setWas] = useState<Details | undefined>(
+    withDetails ? undefined : none,
+  );
+  const [description, setDescription] = useState("");
+  const [keep, setKeep] = useState<Details["context"]>([]);
+  const [add, setAdd] = useState<File[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [loadErr, setLoadErr] = useState(false);
+  const [loadTry, setLoadTry] = useState(0);
+  // the title another file's or folder's in its folder: said by its field
+  const [taken, setTaken] = useState(false);
+  useEffect(() => {
+    const d = dialog.current;
+    const back = document.activeElement as HTMLElement | null;
+    // opened by a pointer or a key: how it closes is not the question
+    // (as a media's window, 12/12)
+    const byPointer = lastInputPointer();
+    d?.showModal();
+    name.current?.select();
+    return () => {
+      d?.close();
+      if (byPointer) {
+        back?.blur();
+        (document.activeElement as HTMLElement | null)?.blur();
+      } else back?.focus({ preventScroll: true });
+    };
+  }, []);
+  useEffect(() => {
+    if (!withDetails) return;
+    let live = true;
+    detailsOf(a).then(
+      (d) => {
+        if (!live) return;
+        setLoadErr(false);
+        setWas(d);
+        setDescription(d.description);
+        setKeep(d.context);
+      },
+      (e) => {
+        if (!live) return;
+        setLoadErr(true);
+        setError(message(e));
+      },
+    );
+    return () => {
+      live = false;
+    };
+    // a's ID alone (plus explicit retry): never re-fetch after a mid-dialog rename
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a.id, loadTry]);
+  const loading = was === undefined;
+  async function save() {
+    if (!title.trim() || busy || !was) return;
+    setBusy(true);
+    setError("");
+    try {
+      let renamed = false;
+      const y = await saveDetails(
+        cur,
+        was,
+        { title, description, keep: keep.map((k) => k.id), add },
+        whole,
+        (moved) => {
+          renamed = true;
+          setCur(moved);
+          onSaved(moved);
+        },
+      );
+      if (!renamed) onSaved(y);
+      onClose();
+    } catch (e) {
+      if (e instanceof ApiError && e.code === "SERVE_TAKEN") setTaken(true);
+      else setError(message(e));
+      setBusy(false);
+    }
+  }
+  const chip = (
+    key: string,
+    label: string,
+    icon: ReactNode,
+    drop: () => void,
+  ) => (
+    <span className="chip" key={key}>
+      {icon}
+      <span className="chip-name">{label}</span>
+      <button
+        type="button"
+        disabled={busy}
+        aria-label={`${t("remove")} ${label}`}
+        onClick={drop}
+      >
+        <XIcon size={14} />
+      </button>
+    </span>
+  );
+  return createPortal(
+    <dialog
+      ref={dialog}
+      className="search-dialog new-project media-edit artifact-details"
+      aria-label={t("editDetails")}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!busy) onClose();
+      }}
+      onClick={(e) => {
+        if (e.target === dialog.current && !busy) onClose();
+      }}
+    >
+      <form
+        className="search-box"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save();
+        }}
+      >
+        <DialogHead
+          title={t("editDetails")}
+          disabled={busy}
+          onClose={onClose}
+        />
+        <label className="project-brief">
+          {t("title")}
+          <span className={"name-field" + (taken ? " taken" : "")}>
+            <input
+              ref={name}
+              className="filled-input"
+              required
+              maxLength={200}
+              value={title}
+              disabled={busy}
+              aria-invalid={taken || undefined}
+              aria-describedby={taken ? "details-taken" : undefined}
+              onChange={(e) => {
+                setTitle(e.target.value);
+                setTaken(false);
+              }}
+            />
+            {taken && <CircleXIcon size={16} />}
+          </span>
+          {taken && (
+            <span id="details-taken" className="field-note" role="alert">
+              {t("nameTakenHere")}
+            </span>
+          )}
+        </label>
+        {fields.description && (
+          <label className="project-brief">
+            {t("description")}
+            <textarea
+              className="filled-input"
+              maxLength={4000}
+              value={description}
+              placeholder={t("descriptionExample")}
+              disabled={busy || loading}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+        )}
+        {fields.context && (
+          <ContextBox
+            label={t("context")}
+            head={<InfoTip text={t("contextHint")} />}
+            empty={t("contextDropFiles")}
+            disabled={busy || loading}
+            onError={setError}
+            onFiles={(got) => {
+              setError("");
+              const files: File[] = [];
+              for (const p of got) {
+                const why = refusedFile(p);
+                if (why) {
+                  const n =
+                    p.kind === "file" ? p.file.name : "name" in p ? p.name : "";
+                  setError(t(why).replace("{name}", n));
+                } else if (p.kind === "file") files.push(p.file);
+              }
+              const next = addedTo(add, files, keep);
+              if (batchTooLarge(next)) {
+                const kept: File[] = [];
+                let total = 0;
+                for (const f of next) {
+                  if (total + f.size <= maxContextBatch) {
+                    kept.push(f);
+                    total += f.size;
+                  }
+                }
+                setError(t("contextBatchTooLarge"));
+                setAdd(kept);
+                return;
+              }
+              if (
+                next.length < add.length + files.length &&
+                next.length + keep.length === maxContext
+              )
+                setError(t("contextTooMany"));
+              setAdd(next);
+            }}
+            chips={[
+              ...keep.map((k) =>
+                chip(
+                  "k" + k.id,
+                  k.name,
+                  <CategoryIcon
+                    category={pendingCategory({
+                      kind: "local",
+                      path: k.name,
+                      name: k.name,
+                      folder: false,
+                    })}
+                  />,
+                  () => setKeep((ks) => ks.filter((x) => x.id !== k.id)),
+                ),
+              ),
+              ...add.map((f, i) =>
+                chip(
+                  "a" + i + f.name,
+                  f.name,
+                  <CategoryIcon
+                    category={pendingCategory({ kind: "file", file: f })}
+                  />,
+                  () => setAdd((fs) => fs.filter((_, j) => j !== i)),
+                ),
+              ),
+            ]}
+          />
+        )}
+        {error && (
+          <p className="danger" role="alert">
+            {error}
+            {loadErr && (
+              <>
+                {" "}
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => {
+                    setLoadErr(false);
+                    setError("");
+                    setLoadTry((n) => n + 1);
+                  }}
+                >
+                  {t("tryAgain")}
+                </button>
+              </>
+            )}
+          </p>
+        )}
+        <div className="actions dialog-actions">
+          <button type="button" disabled={busy} onClick={onClose}>
+            {t("cancel")}
+          </button>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy || loading || !title.trim()}
+          >
+            {t("save")}
+          </button>
+        </div>
+      </form>
+    </dialog>,
+    document.body,
+  );
+}

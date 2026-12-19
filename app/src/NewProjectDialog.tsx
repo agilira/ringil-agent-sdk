@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, enc, message, response } from "./api";
+import { DialogHead } from "./DialogHead";
 import { useI18n, type Key } from "./i18n";
 import { FilledField } from "./ui";
 import {
-  FileIcon,
   FolderIcon,
   FolderOpenIcon,
   GitBranchIcon,
@@ -15,16 +15,14 @@ import {
 import { projectColors } from "./projectIcons";
 import { IconSearch } from "./IconSearch";
 import {
-  PlusMenu,
   CategoryIcon,
-  dropped,
   fromPaths,
   fromPicker,
   pendingCategory,
-  useNativeDrop,
   pendingName,
   type Pending,
 } from "./Attach";
+import { ContextBox } from "./ContextBox";
 import type { Project } from "./types";
 
 // Chosen is the folder picked for the project: its path, whether it is a
@@ -72,7 +70,6 @@ export function NewProjectDialog({
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project?.name ?? "");
   const [icon, setIcon] = useState(project?.icon || "lightbulb");
@@ -106,24 +103,10 @@ export function NewProjectDialog({
     setSources(now.current.sources);
     setName(next);
   };
-  const [over, setOver] = useState(false);
   const [busy, setBusy] = useState("");
   const busyRef = useRef("");
   busyRef.current = busy;
   const [error, setError] = useState("");
-  const context = useRef<HTMLElement>(null);
-  // the window's drop (desktop, Linux): the paths of what was dropped
-  useNativeDrop(
-    context,
-    (paths) => {
-      if (busyRef.current) return;
-      void fromPaths(paths).then(
-        (got) => setFiles((fs) => [...fs, ...got]),
-        (e) => setError(message(e)),
-      );
-    },
-    setOver,
-  );
   // canPick: the system has a folder dialog
   const [canPick, setCanPick] = useState(false);
   // made: the project once made, and the files copied into it: a copy
@@ -314,9 +297,15 @@ export function NewProjectDialog({
           void create();
         }}
       >
-        <div className="search-field project-head">
-          {/* the name, the one field required, in a grey field with the
-              icon and the folder inside: it has the focus at the opening */}
+        <DialogHead
+          title={t(project ? "editProject" : "newProject")}
+          disabled={!!busy}
+          onClose={close}
+        />
+        {/* the name, the one field required, in a grey field with the
+            icon and the folder inside: it has the focus at the opening */}
+        <div className="project-brief">
+          {t("name")}
           <div className="project-name-field">
             <div className="project-icon-picker" ref={pickerBox}>
               <button
@@ -416,16 +405,6 @@ export function NewProjectDialog({
               )}
             </button>
           </div>
-          <button
-            type="button"
-            className="quiet search-close"
-            aria-label={t("close")}
-            title={t("close")}
-            disabled={!!busy}
-            onClick={close}
-          >
-            <XIcon size={18} />
-          </button>
         </div>
         {path !== null && (
           <FilledField
@@ -472,149 +451,91 @@ export function NewProjectDialog({
             onChange={(e) => setBrief(e.target.value)}
           />
         </label>
-        <section
-          ref={context}
-          className={"project-context" + (over && !busy ? " over" : "")}
-          aria-label={t("projectContext")}
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (!busy) setOver(true);
+        <ContextBox
+          label={t("projectContext")}
+          disabled={!!busy}
+          empty={t("contextDrop")}
+          onFiles={(got) => setFiles((fs) => [...fs, ...got])}
+          onError={setError}
+          adds={[
+            [
+              "uploadFolder",
+              <FolderIcon size={16} />,
+              // the system's dialog where there is one: the desktop
+              // window on Linux gives the page no folder (08/12)
+              () =>
+                canPick && nativeUpload
+                  ? void pick("upload")
+                  : folderInput.current?.click(),
+            ],
+            ...(canPick && !made.current
+              ? [
+                  [
+                    "linkFolder",
+                    <LinkIcon size={16} />,
+                    () => void pick("link"),
+                  ] satisfies [Key, ReactNode, () => void],
+                ]
+              : []),
+          ]}
+          chips={[
+            ...sources.map((s) => (
+              <span className="chip" key={"s" + s} title={t("inTheFolder")}>
+                <FolderOpenIcon size={14} />
+                <span className="chip-name">{s}</span>
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label={`${t("remove")} ${s}`}
+                  onClick={() => setSources((ss) => ss.filter((x) => x !== s))}
+                >
+                  <XIcon size={14} />
+                </button>
+              </span>
+            )),
+            ...files.map((f, i) => (
+              <span className="chip" key={"f" + i}>
+                <CategoryIcon category={pendingCategory(f)} />
+                <span className="chip-name">{pendingName(f)}</span>
+                <button
+                  type="button"
+                  // one already in the project's folder (a copy after
+                  // it failed) stays: taken off here, it would stay there
+                  disabled={!!busy || wasCopied(f)}
+                  aria-label={`${t("remove")} ${pendingName(f)}`}
+                  onClick={() => setFiles((fs) => fs.filter((_, j) => i !== j))}
+                >
+                  <XIcon size={14} />
+                </button>
+              </span>
+            )),
+            ...links.map((l) => (
+              <span className="chip" key={"l" + l} title={l}>
+                <LinkIcon size={14} />
+                <span className="chip-name">{l.split(/[\\/]/).pop()}</span>
+                <button
+                  type="button"
+                  disabled={locked}
+                  aria-label={`${t("remove")} ${l}`}
+                  onClick={() => setLinks((ls) => ls.filter((x) => x !== l))}
+                >
+                  <XIcon size={14} />
+                </button>
+              </span>
+            )),
+          ]}
+        />
+        <input
+          ref={folderInput}
+          type="file"
+          hidden
+          {...{ webkitdirectory: "" }}
+          onChange={(e) => {
+            const got = fromPicker(Array.from(e.target.files ?? []));
+            setFiles((fs) => [...fs, ...got]);
+            e.target.value = "";
           }}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-              setOver(false);
-            }
-          }}
-          onDrop={(e) => {
-            e.preventDefault();
-            setOver(false);
-            if (busy) return;
-            void dropped(e.dataTransfer).then((got) =>
-              setFiles((fs) => [
-                ...fs,
-                ...got.filter((p) => p.kind !== "link"),
-              ]),
-            );
-          }}
-        >
-          <div className="project-context-head">
-            <span>{t("projectContext")}</span>
-            <PlusMenu
-              label="addToContext"
-              disabled={!!busy}
-              adds={[
-                [
-                  "uploadFiles",
-                  <FileIcon size={16} />,
-                  () => fileInput.current?.click(),
-                ],
-                [
-                  "uploadFolder",
-                  <FolderIcon size={16} />,
-                  // the system's dialog where there is one: the desktop
-                  // window on Linux gives the page no folder (08/12)
-                  () =>
-                    canPick && nativeUpload
-                      ? void pick("upload")
-                      : folderInput.current?.click(),
-                ],
-                ...(canPick && !made.current
-                  ? [
-                      [
-                        "linkFolder",
-                        <LinkIcon size={16} />,
-                        () => void pick("link"),
-                      ] satisfies [Key, ReactNode, () => void],
-                    ]
-                  : []),
-              ]}
-            />
-          </div>
-          <div className="project-drop">
-            {files.length + links.length + sources.length === 0 ? (
-              <p className="muted">{t("contextDrop")}</p>
-            ) : (
-              <div className="attachments">
-                {/* the folder's own files: read there, not copied */}
-                {sources.map((s) => (
-                  <span className="chip" key={"s" + s} title={t("inTheFolder")}>
-                    <FolderOpenIcon size={14} />
-                    <span className="chip-name">{s}</span>
-                    <button
-                      type="button"
-                      disabled={locked}
-                      aria-label={`${t("remove")} ${s}`}
-                      onClick={() =>
-                        setSources((ss) => ss.filter((x) => x !== s))
-                      }
-                    >
-                      <XIcon size={14} />
-                    </button>
-                  </span>
-                ))}
-                {files.map((f, i) => (
-                  <span className="chip" key={"f" + i}>
-                    <CategoryIcon category={pendingCategory(f)} />
-                    <span className="chip-name">{pendingName(f)}</span>
-                    <button
-                      type="button"
-                      // one already in the project's folder (a copy after
-                      // it failed) stays: taken off here, it would stay there
-                      disabled={!!busy || wasCopied(f)}
-                      aria-label={`${t("remove")} ${pendingName(f)}`}
-                      onClick={() =>
-                        setFiles((fs) => fs.filter((_, j) => i !== j))
-                      }
-                    >
-                      <XIcon size={14} />
-                    </button>
-                  </span>
-                ))}
-                {links.map((l) => (
-                  <span className="chip" key={"l" + l} title={l}>
-                    <LinkIcon size={14} />
-                    <span className="chip-name">{l.split(/[\\/]/).pop()}</span>
-                    <button
-                      type="button"
-                      disabled={locked}
-                      aria-label={`${t("remove")} ${l}`}
-                      onClick={() =>
-                        setLinks((ls) => ls.filter((x) => x !== l))
-                      }
-                    >
-                      <XIcon size={14} />
-                    </button>
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-          <input
-            ref={fileInput}
-            type="file"
-            multiple
-            hidden
-            onChange={(e) => {
-              const got = Array.from(e.target.files ?? []).map((file) => ({
-                kind: "file" as const,
-                file,
-              }));
-              setFiles((fs) => [...fs, ...got]);
-              e.target.value = "";
-            }}
-          />
-          <input
-            ref={folderInput}
-            type="file"
-            hidden
-            {...{ webkitdirectory: "" }}
-            onChange={(e) => {
-              const got = fromPicker(Array.from(e.target.files ?? []));
-              setFiles((fs) => [...fs, ...got]);
-              e.target.value = "";
-            }}
-          />
-        </section>
+        />
         {error && (
           <p className="danger" role="alert">
             {error}

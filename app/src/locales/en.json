@@ -807,5 +807,15 @@
   "docSpacingDouble": "Double",
   "docParagraphSpacing": "Paragraph",
   "docSpaceBefore": "Space before paragraph",
-  "docSpaceAfter": "Space after paragraph"
+  "docSpaceAfter": "Space after paragraph",
+  "editDetails": "Edit details",
+  "context": "Context",
+  "descriptionExample": "A letter introducing Acme's new product to its customers: a formal tone, one page, ending with an invitation to the launch",
+  "nameTakenHere": "This name is already taken in its folder",
+  "contextHint": "Start with your files: notes, a draft, a PDF or a CSV.",
+  "contextDropFiles": "Drop files here, or use the +",
+  "contextKindRefused": "{name}: the context reads notes, drafts, PDFs, sheets and CSVs",
+  "contextTooLarge": "{name} is too large: 20 MB at most",
+  "contextTooMany": "The context holds 20 files at most",
+  "contextBatchTooLarge": "Too many bytes to upload at once: 45 MB at most per save"
 }

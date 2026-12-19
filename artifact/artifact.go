@@ -159,6 +159,15 @@ type Store interface {
 	// goes with it. It returns each moved artifact's new ID by its old
 	// one (a gallery's item saved from it follows it).
 	MoveWork(ctx context.Context, from, to string) (map[string]string, error)
+	// DetailsOf returns what a person said of the work of the artifact
+	// id (T3b: its description, its context's files).
+	DetailsOf(ctx context.Context, id string) (Details, error)
+	// SetDetails gives the work of the artifact id its details, whole:
+	// description, the context's files kept (by ID, in that order), then
+	// add; all or nothing.
+	SetDetails(ctx context.Context, id, description string, keep []string, add []NewContext) (Details, error)
+	// ContextText returns the text kept of the context's file id.
+	ContextText(id string) (string, error)
 }
 
 // kinds are the kinds known by extension.

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import {
-  artifactActions,
-  focusBack,
-  renamedWith,
-} from "../src/artifactActions";
+import { artifactActions, renamedWith } from "../src/artifactActions";
 import { ArtifactCard } from "../src/Artifacts";
 import type { Artifact } from "../src/types";
 
@@ -20,20 +16,20 @@ const art = (x: Partial<Artifact>) =>
 // 12/12: an artifact's ⋯, in the chat's card, the panel's bar and the
 // artifacts' page.
 describe("an artifact's menu", () => {
-  it("puts its name first, then a reference, then its file", () => {
+  it("puts its details first, then a reference, then its file", () => {
     expect(
       artifactActions({
-        rename: true,
+        details: true,
         reference: true,
         open: true,
         missing: false,
       }),
-    ).toEqual(["rename", "reference", "open", "folder"]);
+    ).toEqual(["details", "reference", "open", "folder"]);
   });
-  it("moves a work after its name, never one gone (13/12)", () => {
-    const o = { rename: true, move: true, reference: true, open: true };
+  it("moves a work after its details, never one gone (13/12)", () => {
+    const o = { details: true, move: true, reference: true, open: true };
     expect(artifactActions({ ...o, missing: false }).slice(0, 3)).toEqual([
-      "rename",
+      "details",
       "move",
       "reference",
     ]);
@@ -42,9 +38,9 @@ describe("an artifact's menu", () => {
   // T3 #12: a Canvas's tab deletes its file alone, last (what cannot be
   // undone at the end); a file gone has none
   it("deletes a Canvas's file last", () => {
-    const o = { rename: true, reference: true, open: true, remove: true };
+    const o = { details: true, reference: true, open: true, remove: true };
     expect(artifactActions({ ...o, missing: false })).toEqual([
-      "rename",
+      "details",
       "reference",
       "open",
       "folder",
@@ -55,36 +51,36 @@ describe("an artifact's menu", () => {
   it("brings the file down from a server, never opens it there", () => {
     expect(
       artifactActions({
-        rename: true,
+        details: true,
         reference: true,
         open: false,
         missing: false,
       }),
-    ).toEqual(["rename", "reference", "download"]);
+    ).toEqual(["details", "reference", "download"]);
   });
-  it("offers a file gone only its name", () => {
+  it("offers a file gone only its details", () => {
     expect(
       artifactActions({
-        rename: true,
+        details: true,
         reference: true,
         open: true,
         missing: true,
       }),
-    ).toEqual(["rename"]);
+    ).toEqual(["details"]);
   });
   // 13/12, Antonio: "open in chat" in the ⋯ of the page, after the
   // reference (both go to a chat); a file gone still has its chat
   it("puts its chat after the reference, a file gone too", () => {
-    const o = { rename: true, reference: true, chat: true, open: true };
+    const o = { details: true, reference: true, chat: true, open: true };
     expect(artifactActions({ ...o, missing: false })).toEqual([
-      "rename",
+      "details",
       "reference",
       "chat",
       "open",
       "folder",
     ]);
     expect(artifactActions({ ...o, missing: true })).toEqual([
-      "rename",
+      "details",
       "chat",
     ]);
   });
@@ -92,14 +88,14 @@ describe("an artifact's menu", () => {
   // gone has no text to copy
   it("puts its Copy after the chats, before its file", () => {
     const o = {
-      rename: true,
+      details: true,
       reference: true,
       chat: true,
       copy: true,
       open: true,
     };
     expect(artifactActions({ ...o, missing: false })).toEqual([
-      "rename",
+      "details",
       "reference",
       "chat",
       "copy",
@@ -107,14 +103,14 @@ describe("an artifact's menu", () => {
       "folder",
     ]);
     expect(artifactActions({ ...o, missing: true })).toEqual([
-      "rename",
+      "details",
       "chat",
     ]);
   });
   it("leaves out what its place does not do", () => {
     expect(
       artifactActions({
-        rename: false,
+        details: false,
         reference: false,
         open: true,
         missing: false,
@@ -139,18 +135,6 @@ describe("a rename", () => {
         art({ id: "c", kind: "image", path: "/w/b.png", sha256: "s" }),
       ),
     ).toBe(true);
-  });
-  it("gives the focus back only where nobody went on elsewhere", () => {
-    const body = { contains: () => false } as unknown as Element;
-    const row = {
-      contains: (e: Element) => e === inside,
-    } as unknown as Element;
-    const inside = {} as Element;
-    const composer = {} as Element;
-    expect(focusBack(null, row, body)).toBe(true);
-    expect(focusBack(body, row, body)).toBe(true);
-    expect(focusBack(inside, row, body)).toBe(true);
-    expect(focusBack(composer, row, body)).toBe(false);
   });
 });
 

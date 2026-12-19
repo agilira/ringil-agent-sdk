@@ -20,3 +20,6 @@ CODE_OF_CONDUCT.md
 /cmd/ringil/appdist/
 /ringil-desktop
 /.vscode/
+
+# proto skills for the Canvas tools (T4): kept local until then
+/app/.skills-props/

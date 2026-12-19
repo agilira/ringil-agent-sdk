@@ -21,8 +21,16 @@ export const folder = (path: string) => path.replace(/[\\/][^\\/]*$/, "");
 // fileName is a path's last part, on any system.
 export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
-// named is what an artifact is called: its work's title, else its own.
-export const named = (a: Artifact) => a.work?.title ?? a.title;
+// oneDocument: a's work is a document alone (a folder of one text): to
+// a reader a document, called and renamed as its file (19/12, Antonio:
+// a site is its work, a lone note its own name)
+export const oneDocument = (a: Artifact) =>
+  a.kind === "markdown" && (a.work?.files ?? 1) <= 1;
+
+// named is what an artifact is called: its work's title, else its own
+// (a work of one document, the document's: oneDocument).
+export const named = (a: Artifact) =>
+  oneDocument(a) ? a.title : (a.work?.title ?? a.title);
 
 // byFile says whether a is renamed by its own file, alone in its work: a
 // document, each its file (19/12, Antonio); a page's file never, its
@@ -126,7 +134,6 @@ export function Tab({
   onOpen,
   name,
   menu,
-  field,
   onClose,
   closeLabel,
   drag,
@@ -138,8 +145,6 @@ export function Tab({
   name?: string;
   // menu: its own ⋯, in it after its name (a Canvas's document shown)
   menu?: ReactNode;
-  // field: its name being renamed, in its place
-  field?: ReactNode;
   // onClose, closeLabel: its X, which closes it (never deletes it)
   onClose?: () => void;
   closeLabel?: string;
@@ -154,13 +159,6 @@ export function Tab({
       <CategoryIcon category={categoryOf(a)} />
     </span>
   );
-  if (field)
-    return (
-      <span className={"artifact-tab renaming" + (active ? " active" : "")}>
-        {icon}
-        {field}
-      </span>
-    );
   return (
     <span className={"artifact-tab" + (active ? " active" : "")}>
       <button
@@ -226,9 +224,7 @@ export function TabStrip({
     if (row.current) cutNames(row.current);
   });
   useEffect(() => {
-    row.current
-      ?.querySelector(".artifact-tab.active")
-      ?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    if (row.current) showActive(row.current);
     measure();
     const el = row.current;
     if (!el) return;
@@ -253,4 +249,18 @@ export function TabStrip({
       {children}
     </div>
   );
+}
+
+// showActive scrolls the row of tabs, alone, to its active tab: never
+// the chat or the window around it (scrollIntoView moves every box it
+// is in: 19/12, the chat beside a Canvas moved in the desktop's window)
+function showActive(row: HTMLElement) {
+  const tab = row.querySelector<HTMLElement>(".artifact-tab.active");
+  if (!tab) return;
+  const box = tab.getBoundingClientRect();
+  const from = box.left - row.getBoundingClientRect().left + row.scrollLeft;
+  const to = from + box.width;
+  if (from < row.scrollLeft) row.scrollLeft = from;
+  else if (to > row.scrollLeft + row.clientWidth)
+    row.scrollLeft = to - row.clientWidth;
 }
