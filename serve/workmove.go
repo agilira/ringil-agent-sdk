@@ -127,9 +127,9 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 	s.places.Lock()
 	defer s.places.Unlock()
 	ctx := context.WithoutCancel(r.Context())
-	now, err := s.cfg.Artifacts.Get(ctx, a.ID)
-	if err != nil || artifact.StateOf(now) == artifact.Missing {
-		failure(w, http.StatusNotFound, fail(ErrNotFound, "the file is not there"))
+	now, err := s.cfg.Artifacts.Get(ctx, a.ID) // as it is now: a rename or move done meanwhile took its ID
+	if err != nil {
+		failure(w, artifactStatus(err), err)
 		return
 	}
 	a = now
