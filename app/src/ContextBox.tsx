@@ -3,26 +3,28 @@
 // A project's context (08/12) and a document's, from its «Edit details»
 // (T3b, 19/12): one box, never two copies. What is dropped on it (the
 // page's drop, or the desktop window's by its paths) or chosen with its
-// + comes back as files to send; what it holds is said by its owner, as
-// chips.
+// paperclip (files, a folder: 20/12, Antonio, the same in both) comes
+// back as files to send; what it holds is said by its owner, as chips.
+// Its (i) says what a context reads, the same in both.
 
-import { useRef, useState, type ReactNode } from "react";
-import { message } from "./api";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { api, message } from "./api";
 import { useI18n, type Key } from "./i18n";
-import { FileIcon } from "./icons";
+import { FileIcon, FolderIcon, PaperclipIcon } from "./icons";
+import { native } from "./desktop";
+import { InfoTip } from "./ui";
 import {
   PlusMenu,
   dropped,
   fromPaths,
+  fromPicker,
   useNativeDrop,
   type Pending,
 } from "./Attach";
 
 export function ContextBox({
   label,
-  head,
   chips,
-  empty,
   disabled = false,
   adds = [],
   onFiles,
@@ -30,14 +32,11 @@ export function ContextBox({
 }: {
   // label: the box's name, said to a reader and shown at its head
   label: string;
-  // head: what comes after its name at its head (a document's (i))
-  head?: ReactNode;
-  // chips: what it holds; none, empty says how to fill it
+  // chips: what it holds; none, the box says how to fill it
   chips: ReactNode[];
-  empty: string;
   disabled?: boolean;
-  // adds: more of its +, after «Upload files» (a project's folder, its
-  // linked folders)
+  // adds: more of its paperclip, after its files and its folder (a
+  // project's linked folders)
   adds?: [Key, ReactNode, () => void][];
   onFiles: (got: Pending[]) => void;
   onError: (e: string) => void;
@@ -45,13 +44,37 @@ export function ContextBox({
   const { t } = useI18n();
   const box = useRef<HTMLElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const folderInput = useRef<HTMLInputElement>(null);
   const [over, setOver] = useState(false);
+  // canPick: the desktop window's system has a folder dialog
+  const [canPick, setCanPick] = useState(false);
+  useEffect(() => {
+    if (!native) return;
+    let live = true;
+    api<{ pick?: boolean }>("/v1/settings/workdir")
+      .then((w) => live && setCanPick(!!w.pick))
+      .catch(() => {}); // no dialog: the page's own picker
+    return () => {
+      live = false;
+    };
+  }, []);
+  const took = (got: Promise<Pending[]>) =>
+    void got.then(
+      (list) => list.length > 0 && onFiles(list),
+      (e) => onError(message(e)),
+    );
+  // a folder: the system's dialog where the window gives the page none
+  async function pickFolder(): Promise<Pending[]> {
+    const got = await api<{ dir: string }>("/v1/projects/pick", "POST", {
+      for: "upload",
+    });
+    return got.dir ? fromPaths([got.dir]) : [];
+  }
   // the window's drop (desktop, Linux): the paths of what was dropped
   useNativeDrop(
     box,
     (paths) => {
-      if (disabled) return;
-      void fromPaths(paths).then(onFiles, (e) => onError(message(e)));
+      if (!disabled) took(fromPaths(paths));
     },
     setOver,
   );
@@ -71,25 +94,37 @@ export function ContextBox({
         e.preventDefault();
         setOver(false);
         if (disabled) return;
-        void dropped(e.dataTransfer).then(
-          (got) => onFiles(got.filter((p) => p.kind !== "link")),
-          (err) => onError(message(err)),
+        // files and folders, never a link (20/12, Antonio)
+        took(
+          dropped(e.dataTransfer).then((got) =>
+            got.filter((p) => p.kind !== "link"),
+          ),
         );
       }}
     >
       <div className="project-context-head">
         <span className="project-context-label">
           {label}
-          {head}
+          <InfoTip text={t("contextHint")} />
         </span>
         <PlusMenu
           label="addToContext"
           disabled={disabled}
+          icon={<PaperclipIcon size={18} />}
+          kind="attach-button"
           adds={[
             [
               "uploadFiles",
               <FileIcon size={16} />,
               () => fileInput.current?.click(),
+            ],
+            [
+              "uploadFolder",
+              <FolderIcon size={16} />,
+              () =>
+                native && canPick
+                  ? took(pickFolder())
+                  : folderInput.current?.click(),
             ],
             ...adds,
           ]}
@@ -97,7 +132,7 @@ export function ContextBox({
       </div>
       <div className="project-drop">
         {chips.length === 0 ? (
-          <p className="muted">{empty}</p>
+          <p className="muted">{t("contextDrop")}</p>
         ) : (
           <div className="attachments">{chips}</div>
         )}
@@ -115,6 +150,17 @@ export function ContextBox({
               file,
             })),
           );
+          e.target.value = "";
+        }}
+      />
+      <input
+        ref={folderInput}
+        type="file"
+        hidden
+        aria-label={t("uploadFolder")}
+        {...{ webkitdirectory: "" }}
+        onChange={(e) => {
+          onFiles(fromPicker(Array.from(e.target.files ?? [])));
           e.target.value = "";
         }}
       />

@@ -12,18 +12,19 @@ import { ApiError, message } from "./api";
 import { useI18n } from "./i18n";
 import { DialogHead } from "./DialogHead";
 import { CircleXIcon, XIcon } from "./icons";
-import { CategoryIcon, pendingCategory } from "./Attach";
+import { CategoryIcon, pendingCategory, type Pending } from "./Attach";
 import { ContextBox } from "./ContextBox";
-import { InfoTip, lastInputPointer } from "./ui";
+import { lastInputPointer } from "./ui";
 import {
   detailsOf,
   fieldsOf,
   hasDetails,
   addedTo,
   batchTooLarge,
+  contextFiles,
   maxContext,
   maxContextBatch,
-  refusedFile,
+  refusedText,
   saveDetails,
   titleOf,
   type Details,
@@ -61,6 +62,15 @@ export function ArtifactDetails({
   const [keep, setKeep] = useState<Details["context"]>([]);
   const [add, setAdd] = useState<File[]>([]);
   const [busy, setBusy] = useState(false);
+  // reading: a folder of this computer read into the context, file by file
+  const [reading, setReading] = useState(false);
+  const live = useRef(true);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
   const [error, setError] = useState("");
   const [loadErr, setLoadErr] = useState(false);
   const [loadTry, setLoadTry] = useState(0);
@@ -131,6 +141,52 @@ export function ArtifactDetails({
       setBusy(false);
     }
   }
+  // take adds what was given to the context: the files it reads, within
+  // its 20 and the bytes of one save; what it leaves is said
+  async function take(got: Pending[]) {
+    if (!got.length) return;
+    setError("");
+    setReading(true);
+    try {
+      const room = maxContext - keep.length - add.length;
+      const bytesRoom = Math.max(
+        0,
+        maxContextBatch - add.reduce((n, f) => n + f.size, 0),
+      );
+      const { files, refused, over, batchOver } = await contextFiles(
+        got,
+        Math.max(0, room),
+        undefined,
+        bytesRoom,
+      );
+      if (!live.current) return;
+      const said = [refusedText(refused, t)];
+      let next = addedTo(add, files, keep);
+      if (
+        over > 0 ||
+        (next.length < add.length + files.length &&
+          next.length + keep.length === maxContext)
+      )
+        said.push(t("contextTooMany"));
+      if (batchOver || batchTooLarge(next)) {
+        const kept: File[] = [];
+        let total = 0;
+        for (const f of next)
+          if (total + f.size <= maxContextBatch) {
+            kept.push(f);
+            total += f.size;
+          }
+        said.push(t("contextBatchTooLarge"));
+        next = kept;
+      }
+      setAdd(next);
+      setError(said.filter(Boolean).join(" · "));
+    } catch (e) {
+      if (live.current) setError(message(e));
+    } finally {
+      if (live.current) setReading(false);
+    }
+  }
   const chip = (
     key: string,
     label: string,
@@ -142,7 +198,7 @@ export function ArtifactDetails({
       <span className="chip-name">{label}</span>
       <button
         type="button"
-        disabled={busy}
+        disabled={busy || reading}
         aria-label={`${t("remove")} ${label}`}
         onClick={drop}
       >
@@ -202,7 +258,7 @@ export function ArtifactDetails({
         </label>
         {fields.description && (
           <label className="project-brief">
-            {t("description")}
+            {t("descriptionOptional")}
             <textarea
               className="filled-input"
               maxLength={4000}
@@ -215,43 +271,10 @@ export function ArtifactDetails({
         )}
         {fields.context && (
           <ContextBox
-            label={t("context")}
-            head={<InfoTip text={t("contextHint")} />}
-            empty={t("contextDropFiles")}
-            disabled={busy || loading}
+            label={t("contextOptional")}
+            disabled={busy || loading || reading}
             onError={setError}
-            onFiles={(got) => {
-              setError("");
-              const files: File[] = [];
-              for (const p of got) {
-                const why = refusedFile(p);
-                if (why) {
-                  const n =
-                    p.kind === "file" ? p.file.name : "name" in p ? p.name : "";
-                  setError(t(why).replace("{name}", n));
-                } else if (p.kind === "file") files.push(p.file);
-              }
-              const next = addedTo(add, files, keep);
-              if (batchTooLarge(next)) {
-                const kept: File[] = [];
-                let total = 0;
-                for (const f of next) {
-                  if (total + f.size <= maxContextBatch) {
-                    kept.push(f);
-                    total += f.size;
-                  }
-                }
-                setError(t("contextBatchTooLarge"));
-                setAdd(kept);
-                return;
-              }
-              if (
-                next.length < add.length + files.length &&
-                next.length + keep.length === maxContext
-              )
-                setError(t("contextTooMany"));
-              setAdd(next);
-            }}
+            onFiles={(got) => void take(got)}
             chips={[
               ...keep.map((k) =>
                 chip(
@@ -309,7 +332,7 @@ export function ArtifactDetails({
           <button
             type="submit"
             className="primary"
-            disabled={busy || loading || !title.trim()}
+            disabled={busy || loading || reading || !title.trim()}
           >
             {t("save")}
           </button>

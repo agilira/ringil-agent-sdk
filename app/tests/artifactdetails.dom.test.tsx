@@ -110,15 +110,23 @@ describe("«Edit details» of a document", () => {
         .value,
     ).toBe("Uno");
     expect(dialog.querySelector("textarea")!.value).toBe("Un libro di ricette");
-    expect(dialog.querySelector('section[aria-label="Context"]')).toBeTruthy();
+    expect(
+      dialog.querySelector('section[aria-label="Context (optional)"]'),
+    ).toBeTruthy();
+    // optional, as a project's are (20/12, Antonio)
+    expect(dialog.textContent).toContain("Description (optional)");
     expect(dialog.textContent).toContain("appunti.txt");
     // its (i): a button said, its words in the bubble
     expect(
       dialog.querySelector('button[aria-label="More information"]'),
     ).toBeTruthy();
     expect(dialog.textContent).toContain(
-      "Start with your files: notes, a draft, a PDF or a CSV.",
+      "The context reads text and notes (TXT, Markdown, CSV, JSON), PDFs and Word, Excel, PowerPoint and OpenDocument files.",
     );
+    // its paperclip: files and a folder, never a link (20/12, Antonio)
+    expect(
+      dialog.querySelector('button[aria-label="Add to the context"]'),
+    ).toBeTruthy();
     expect(sent).toEqual(["GET /v1/artifacts/a/details"]);
   });
   // T3b #3, #5: Save, one: its file renamed alone, then its details
@@ -263,7 +271,9 @@ describe("«Edit details» of a page's file", () => {
         .value,
     ).toBe("Sito");
     expect(dialog.querySelector("textarea")).toBeNull();
-    expect(dialog.querySelector('section[aria-label="Context"]')).toBeNull();
+    expect(
+      dialog.querySelector('section[aria-label="Context (optional)"]'),
+    ).toBeNull();
     expect(sent).toEqual([]);
   });
 });

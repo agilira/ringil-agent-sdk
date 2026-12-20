@@ -16,8 +16,6 @@ import { projectColors } from "./projectIcons";
 import { IconSearch } from "./IconSearch";
 import {
   CategoryIcon,
-  fromPaths,
-  fromPicker,
   pendingCategory,
   pendingName,
   type Pending,
@@ -55,7 +53,6 @@ export function nameFor(name: string, auto: string, dir: string): string {
 export function NewProjectDialog({
   project,
   byKey,
-  nativeUpload = false,
   onClose,
   onMade,
 }: {
@@ -63,14 +60,12 @@ export function NewProjectDialog({
   // byKey: opened from the keyboard, the focus goes back where it was;
   // with a click, nothing is left marked (the + of the sidebar, 08/12)
   byKey: boolean;
-  nativeUpload?: boolean;
   onClose: () => void;
   onMade: (p: Project) => void;
 }) {
   const { t } = useI18n();
   const dialog = useRef<HTMLDialogElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
-  const folderInput = useRef<HTMLInputElement>(null);
   const [name, setName] = useState(project?.name ?? "");
   const [icon, setIcon] = useState(project?.icon || "lightbulb");
   const [color, setColor] = useState(project?.color || "default");
@@ -144,7 +139,7 @@ export function NewProjectDialog({
     document.addEventListener("pointerdown", away);
     return () => document.removeEventListener("pointerdown", away);
   }, [picking]);
-  async function pick(kind: "folder" | "link" | "upload") {
+  async function pick(kind: "folder" | "link") {
     setError("");
     try {
       // the dialog opens on the folder chosen (or written) already
@@ -154,10 +149,7 @@ export function NewProjectDialog({
         ...(start ? { start } : {}),
       });
       if (!got.dir) return; // the dialog closed
-      if (kind === "upload") {
-        const more = await fromPaths([got.dir]);
-        setFiles((fs) => [...fs, ...more]);
-      } else if (kind === "folder") {
+      if (kind === "folder") {
         chosen(got);
         setGit(false);
       } else if (!links.includes(got.dir)) setLinks([...links, got.dir]);
@@ -281,7 +273,7 @@ export function NewProjectDialog({
     <dialog
       ref={dialog}
       className="search-dialog new-project"
-      aria-label={t(project ? "editProject" : "newProject")}
+      aria-label={t(project ? "editDetails" : "newProject")}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -298,7 +290,7 @@ export function NewProjectDialog({
         }}
       >
         <DialogHead
-          title={t(project ? "editProject" : "newProject")}
+          title={t(project ? "editDetails" : "newProject")}
           disabled={!!busy}
           onClose={close}
         />
@@ -452,22 +444,11 @@ export function NewProjectDialog({
           />
         </label>
         <ContextBox
-          label={t("projectContext")}
+          label={t("contextOptional")}
           disabled={!!busy}
-          empty={t("contextDrop")}
           onFiles={(got) => setFiles((fs) => [...fs, ...got])}
           onError={setError}
           adds={[
-            [
-              "uploadFolder",
-              <FolderIcon size={16} />,
-              // the system's dialog where there is one: the desktop
-              // window on Linux gives the page no folder (08/12)
-              () =>
-                canPick && nativeUpload
-                  ? void pick("upload")
-                  : folderInput.current?.click(),
-            ],
             ...(canPick && !made.current
               ? [
                   [
@@ -524,17 +505,6 @@ export function NewProjectDialog({
               </span>
             )),
           ]}
-        />
-        <input
-          ref={folderInput}
-          type="file"
-          hidden
-          {...{ webkitdirectory: "" }}
-          onChange={(e) => {
-            const got = fromPicker(Array.from(e.target.files ?? []));
-            setFiles((fs) => [...fs, ...got]);
-            e.target.value = "";
-          }}
         />
         {error && (
           <p className="danger" role="alert">

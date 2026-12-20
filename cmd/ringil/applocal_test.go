@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -65,6 +66,33 @@ func TestLocalCheck(t *testing.T) {
 		for _, bad := range []string{"menu.txt", filepath.Join(dir, "missing"), filepath.Join(dir, ".env"), filepath.Join(home, ".ssh"), data, ""} {
 			must(t, call, "POST", "/v1/local/check", fromJSON(map[string]string{"from": bad}), http.StatusBadRequest)
 		}
+	})
+}
+
+// A folder given to a document's context is listed, its files by their
+// paths, each readable then; links and keys left; a file is no folder
+// (20/12, Antonio: a folder in a document's context).
+func TestLocalList(t *testing.T) {
+	appAPIDesktop(t, func(_ *harness, _ *serve.Server, call appCall) {
+		dir := localTree(t)
+		var got struct {
+			Files []localOut `json:"files"`
+		}
+		if err := json.Unmarshal([]byte(must(t, call, "POST", "/v1/local/list", fromJSON(map[string]string{"from": dir}), http.StatusOK)), &got); err != nil {
+			t.Fatal(err)
+		}
+		real := absReal(dir)
+		want := []localOut{
+			{Path: filepath.Join(real, "menu.txt"), Name: "menu.txt", Bytes: 4},
+			{Path: filepath.Join(real, "piatti", "primo.jpg"), Name: "piatti/primo.jpg", Bytes: 3},
+		}
+		if !reflect.DeepEqual(got.Files, want) {
+			t.Fatalf("%+v", got.Files)
+		}
+		if b := must(t, call, "POST", "/v1/local/read", fromJSON(map[string]string{"from": got.Files[1].Path}), http.StatusOK); b != "jpg" {
+			t.Fatalf("a file listed, read: %q", b)
+		}
+		must(t, call, "POST", "/v1/local/list", fromJSON(map[string]string{"from": filepath.Join(dir, "menu.txt")}), http.StatusBadRequest)
 	})
 }
 

@@ -684,7 +684,6 @@ function Details({
           ))}
         </ul>
       )}
-      {it.description && <p className="gc-description">{it.description}</p>}
     </div>
   );
 }

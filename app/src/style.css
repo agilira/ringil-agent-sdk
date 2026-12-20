@@ -9433,12 +9433,6 @@ button.cap:disabled {
   background: var(--quiet-bg);
   font-size: 12px;
 }
-.gc-description {
-  margin: 12px 0 0;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.5;
-}
 .gc-foot {
   display: flex;
   align-items: center;

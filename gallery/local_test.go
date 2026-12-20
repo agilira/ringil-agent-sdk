@@ -216,7 +216,7 @@ func TestRepoint(t *testing.T) {
 	}
 }
 
-// Written about: the title, the tags, the description, each kept as it
+// Written about: the title, the tags, each kept as it
 // was when not given; the latest saved first.
 func TestUpdateAndList(t *testing.T) {
 	g := newGallery(t)
@@ -226,9 +226,9 @@ func TestUpdateAndList(t *testing.T) {
 	if b.Kind != artifact.Audio {
 		t.Fatalf("%+v", b)
 	}
-	up, err := g.Update(ctx, a.ID, Meta{Description: new("Per il post\r\ndi Natale\x07"), Tags: &[]string{"x"}})
+	up, err := g.Update(ctx, a.ID, Meta{Tags: &[]string{"x", " natale\x07 "}})
 	want := a
-	want.Description, want.Tags, want.Updated = "Per il post\ndi Natale", []string{"x"}, up.Updated
+	want.Tags, want.Updated = []string{"x", "natale"}, up.Updated
 	if err != nil || !reflect.DeepEqual(up, want) {
 		t.Fatalf("%+v %v", up, err)
 	}
@@ -311,9 +311,9 @@ func TestLeftoversRemoved(t *testing.T) {
 	}
 }
 
-// Found by every word, in its title, tags, description or name.
+// Found by every word, in its title, tags or name.
 func TestMatches(t *testing.T) {
-	it := Item{Title: "Panettone classico", Tags: []string{"Natale"}, Description: "post 4:5", Name: "pane.png"}
+	it := Item{Title: "Panettone classico", Tags: []string{"Natale", "post"}, Name: "pane.png"}
 	for q, want := range map[string]bool{
 		"": true, "panettone": true, "natale post": true, "PANE.PNG": true, "natale video": false,
 	} {

@@ -390,7 +390,7 @@ export function GalleryPage({
           // its words first, what is done most with one (12/12)
           {
             icon: <PenLineIcon size={16} />,
-            label: t("edit"),
+            label: t("editDetails"),
             onClick: () => setEditing(it),
           },
           // saved: brought up, among the saved (15/12, Antonio)
@@ -726,11 +726,10 @@ export function GalleryPage({
       )}
       {editing && (
         <MediaEdit
-          label={t("edit")}
+          label={t("editDetails")}
           words={{
             title: editing.title,
             tags: editing.tags ?? [],
-            description: editing.description ?? "",
             // a colour for a video or a sound: a picture shows itself
             ...(editing.kind === "video" || editing.kind === "audio"
               ? { color: editing.color ?? "" }

@@ -132,7 +132,6 @@ export interface GalleryItem {
   id: string;
   title: string;
   tags: string[];
-  description?: string;
   kind: string;
   media_type: string;
   name: string;

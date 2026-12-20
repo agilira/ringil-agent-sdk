@@ -953,7 +953,6 @@ export function App() {
         onSearch={() => search("click", "projects")}
         onChat={openChat}
         onRefresh={refresh}
-        nativeUpload={nativeUpload}
         projects={projects}
         onGallerySearch={() => search("click", "gallery")}
         onGalleryList={(list) =>
@@ -1124,7 +1123,6 @@ export function App() {
           {newProject && (
             <NewProjectDialog
               byKey={newProject === "key"}
-              nativeUpload={nativeUpload}
               onClose={() => setNewProject("")}
               onMade={(p) => {
                 setNewProject("");

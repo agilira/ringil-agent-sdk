@@ -43,6 +43,10 @@ export const preview =
   typeof localStorage !== "undefined" &&
   localStorage.getItem("ringil.desktopPreview") === "1";
 
+// native: the page is the desktop window's, whose host gives the system's
+// dialogs (a folder chosen there: the window gives the page none, 08/12).
+export const native = post !== undefined;
+
 // desktop: the app draws the window's title bar.
 export const desktop = post !== undefined || preview;
 

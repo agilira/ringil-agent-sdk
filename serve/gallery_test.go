@@ -585,9 +585,13 @@ func TestGalleryBatchRefused(t *testing.T) {
 func TestGalleryUpdate(t *testing.T) {
 	s := galleryAPI(t)
 	_, it := s.save(`{"artifact":"` + s.made("a.png", pngBytes(t, 1, 1), "image/png").ID + `"}`)
-	code, out := s.do("PATCH", "/v1/gallery/"+it.ID, `{"title":"Copertina","description":"per il blog"}`)
-	if code != http.StatusOK || !strings.Contains(out, `"Copertina"`) || !strings.Contains(out, "per il blog") {
+	code, out := s.do("PATCH", "/v1/gallery/"+it.ID, `{"title":"Copertina","tags":["blog"]}`)
+	if code != http.StatusOK || !strings.Contains(out, `"Copertina"`) || !strings.Contains(out, `"blog"`) {
 		t.Fatalf("%d %s", code, out)
+	}
+	// the description is gone (20/12, Antonio): asked, refused as unknown
+	if code, _ := s.do("PATCH", "/v1/gallery/"+it.ID, `{"description":"per il blog"}`); code != http.StatusBadRequest {
+		t.Errorf("a description taken: %d", code)
 	}
 	if code, _ := s.do("PATCH", "/v1/gallery/"+it.ID, `{"title":""}`); code != http.StatusBadRequest {
 		t.Errorf("empty title: %d", code)

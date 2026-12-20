@@ -72,11 +72,13 @@ type localOut struct {
 //
 //	POST /v1/local/check {from}                 {path,name,folder?,bytes?}: what it is, if the app may take it
 //	POST /v1/local/read {from}                  the file itself, at most maxLocalRead: one the app sends as itself (an image to the model)
+//	POST /v1/local/list {from}                  {files:[{path,name,bytes}]}: a folder's files, as a copy would take them (a document's context reads them one by one)
 //	POST /v1/uploads/local {from,as,batch?}     {path,batch,folder?}: copied into the files sent, as POST /v1/uploads would
 //	POST /v1/projects/{id}/import {from}        {path}: copied into the project's folder
 func (c *cli) mountLocal(srv *serve.Server) {
 	srv.Mount("POST /v1/local/check", http.HandlerFunc(c.checkLocalPath))
 	srv.Mount("POST /v1/local/read", http.HandlerFunc(c.readLocal))
+	srv.Mount("POST /v1/local/list", http.HandlerFunc(c.listLocalPath))
 	srv.Mount("POST /v1/uploads/local", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { c.uploadLocal(srv, w, r) }))
 	srv.Mount("POST /v1/projects/{id}/import", http.HandlerFunc(c.importLocal))
 }
@@ -141,6 +143,34 @@ func (c *cli) checkLocalPath(w http.ResponseWriter, r *http.Request) {
 		out.Bytes = info.Size()
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// listLocalPath answers POST /v1/local/list: the files of a folder, as
+// localFiles would take them, each by its path (to read) and by its
+// slash path in the folder (its name), with its bytes.
+func (c *cli) listLocalPath(w http.ResponseWriter, r *http.Request) {
+	_, from, info, ok := c.readLocalIn(w, r)
+	if !ok {
+		return
+	}
+	if !info.IsDir() {
+		fail(w, http.StatusBadRequest, "LOCAL", "not a folder: "+from)
+		return
+	}
+	dir := absReal(from)
+	found, err := listLocal(dir)
+	if err != nil {
+		fail(w, http.StatusBadRequest, "LOCAL", describe(err))
+		return
+	}
+	out := make([]localOut, 0, len(found))
+	for _, rel := range found {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if fi, err := os.Lstat(p); err == nil && fi.Mode().IsRegular() {
+			out = append(out, localOut{Path: p, Name: rel, Bytes: fi.Size()})
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string][]localOut{"files": out})
 }
 
 // localFiles calls fn on each file of the folder dir, by its slash path

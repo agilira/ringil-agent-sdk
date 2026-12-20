@@ -212,12 +212,7 @@ export function SearchDialog({
           detail: a.conversation_title,
         })),
       gallery: lists.gallery
-        .filter((g) =>
-          matches(
-            [g.title, g.name, g.description ?? "", ...g.tags].join(" "),
-            q,
-          ),
-        )
+        .filter((g) => matches([g.title, g.name, ...g.tags].join(" "), q))
         .map((g) => ({
           kind: "gallery",
           id: g.id,

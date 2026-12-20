@@ -21,9 +21,11 @@ vi.mock("../src/api", () => ({
 import {
   addedTo,
   batchTooLarge,
+  contextFiles,
   detailsChanged,
   fieldsOf,
   refusedFile,
+  refusedText,
   saveDetails,
   titleOf,
   type Details,
@@ -92,6 +94,24 @@ describe("a context's file", () => {
   it("is one the server reads", () => {
     for (const n of ["a.txt", "b.MD", "c.csv", "d.pdf", "e.docx", "f.xlsx"])
       expect(refusedFile({ kind: "file", file: file(n) })).toBeNull();
+  });
+  it("is taken at 20 MB exactly, refused a byte past", () => {
+    expect(
+      refusedFile({ kind: "file", file: file("a.pdf", 20 << 20) }),
+    ).toBeNull();
+    expect(
+      refusedFile({ kind: "file", file: file("a.pdf", (20 << 20) + 1) }),
+    ).toBe("contextTooLarge");
+  });
+  it("is too large, of this computer and of a kind read, whatever its size said", () => {
+    expect(
+      refusedFile({
+        kind: "local",
+        path: "/x/a.md",
+        name: "a.md",
+        folder: false,
+      }),
+    ).toBe("contextTooLarge");
   });
   it("is refused otherwise, said why", () => {
     expect(refusedFile({ kind: "file", file: file("x.exe") })).toBe(
@@ -249,5 +269,148 @@ describe("a save", () => {
       }),
     ).rejects.toThrow("taken");
     expect(sent.filter((x) => x.startsWith("PUT"))).toEqual([]);
+  });
+});
+
+// 20/12, Antonio: files and folders, never a link; a folder by its files,
+// each read or said; of this computer, no more read than there is room
+describe("a context's files given", () => {
+  const io = (names: [string, number][]) => {
+    const read: string[] = [];
+    return {
+      read,
+      io: {
+        list: async (path: string) =>
+          names.map(([name, bytes]) => ({
+            path: path + "/" + name,
+            name,
+            bytes,
+          })),
+        read: async (path: string, name: string) => {
+          read.push(path);
+          const found = names.find(([n]) => n.endsWith(name));
+          return file(name, found ? found[1] : 3);
+        },
+      },
+    };
+  };
+  it("takes files and a folder's files, says the others", async () => {
+    const got = await contextFiles(
+      [
+        { kind: "file", file: file("a.md") },
+        { kind: "file", file: file("x.exe") },
+        {
+          kind: "folder",
+          name: "Ricette",
+          files: [
+            { file: file("b.pdf"), path: "b.pdf" },
+            { file: file("foto.heic"), path: "sub/foto.heic" },
+            { file: file("big.docx", (20 << 20) + 1), path: "big.docx" },
+          ],
+        },
+        { kind: "link", url: "https://x" },
+      ],
+      20,
+      io([]).io,
+    );
+    expect(got.files.map((f) => f.name)).toEqual(["a.md", "b.pdf"]);
+    expect(got.refused).toEqual([
+      { key: "contextKindRefused", name: "x.exe" },
+      { key: "contextKindRefused", name: "foto.heic" },
+      { key: "contextTooLarge", name: "big.docx" },
+      { key: "contextKindRefused", name: "https://x" },
+    ]);
+  });
+  it("reads a folder of this computer file by file, within the room", async () => {
+    const { io: fake, read } = io([
+      ["note.txt", 4],
+      ["sub/tabella.csv", 9],
+      ["film.mkv", 9],
+      ["sub/terzo.md", 3],
+    ]);
+    const got = await contextFiles(
+      [{ kind: "local", path: "/home/x/Libro", name: "Libro", folder: true }],
+      2,
+      fake,
+    );
+    expect(got.files.map((f) => f.name)).toEqual(["note.txt", "tabella.csv"]);
+    expect(read).toEqual([
+      "/home/x/Libro/note.txt",
+      "/home/x/Libro/sub/tabella.csv",
+    ]);
+    expect(got.refused).toEqual([
+      { key: "contextKindRefused", name: "film.mkv" },
+    ]);
+    // the one past the room counted, never lost without a word (audit 20/12)
+    expect(got.over).toBe(1);
+  });
+  it("takes the others when one cannot be read, and says it", async () => {
+    const got = await contextFiles(
+      [{ kind: "local", path: "/x", name: "x", folder: true }],
+      20,
+      {
+        list: async () => [
+          { path: "/x/a.md", name: "a.md", bytes: 3 },
+          { path: "/x/b.md", name: "b.md", bytes: 3 },
+        ],
+        read: async (_path: string, name: string) => {
+          if (name === "a.md") throw new Error("EACCES");
+          return file(name);
+        },
+      },
+    );
+    expect(got.files.map((f) => f.name)).toEqual(["b.md"]);
+    expect(got.refused).toEqual([{ key: "contextUnreadable", name: "a.md" }]);
+  });
+  it("counts all past a full context", async () => {
+    const { io: fake, read } = io([
+      ["a.md", 3],
+      ["b.md", 3],
+    ]);
+    const got = await contextFiles(
+      [{ kind: "local", path: "/x", name: "x", folder: true }],
+      0,
+      fake,
+    );
+    expect([got.files.length, got.over, read.length]).toEqual([0, 2, 0]);
+  });
+  it("skips reading local files that exceed the batch byte budget", async () => {
+    const { io: fake, read } = io([
+      ["one.pdf", 10 << 20],
+      ["two.pdf", 10 << 20],
+      ["three.pdf", 4 << 20],
+    ]);
+    const got = await contextFiles(
+      [{ kind: "local", path: "/x", name: "x", folder: true }],
+      20,
+      fake,
+      15 << 20,
+    );
+    expect(read).toEqual(["/x/one.pdf", "/x/three.pdf"]);
+    expect(got.batchOver).toBe(true);
+    expect(got.files.map((f) => f.name)).toEqual(["one.pdf", "three.pdf"]);
+  });
+  it("is said in a line a kind: by name alone, counted when more", () => {
+    const t = (k: string) =>
+      ({
+        contextKindRefused: "{name}: no",
+        contextSkipped: "{n} left out",
+        contextTooLarge: "{name} too large",
+        contextTooLargeMany: "{n} too large",
+      })[k]!;
+    expect(refusedText([], t as never)).toBe("");
+    expect(
+      refusedText([{ key: "contextKindRefused", name: "a.exe" }], t as never),
+    ).toBe("a.exe: no");
+    expect(
+      refusedText(
+        [
+          { key: "contextKindRefused", name: "a.exe" },
+          { key: "contextKindRefused", name: "b.exe" },
+          { key: "contextTooLarge", name: "c.pdf" },
+        ],
+        t as never,
+      ),
+    ).toBe("2 left out · c.pdf too large");
   });
 });

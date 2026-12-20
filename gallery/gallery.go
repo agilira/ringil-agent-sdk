@@ -10,7 +10,7 @@
 // artifact is an anchor to a file where the agent wrote it, which goes
 // with its chat; an item of the gallery is a copy of its own, in the
 // gallery's private directory, so it outlives the chat and the folder it
-// was made in. Each has a title, tags and a description to find it by,
+// was made in. Each has a title and tags to find it by,
 // and its shape (width, height, length) read from the file when saved,
 // so an app lays the gallery out before the media load.
 //
@@ -45,10 +45,9 @@ const (
 type Item struct {
 	// ID names it: from its content, the same content saved again has
 	// the same.
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Tags        []string `json:"tags"`
-	Description string   `json:"description,omitzero"`
+	ID    string   `json:"id"`
+	Title string   `json:"title"`
+	Tags  []string `json:"tags"`
 	// Kind is the artifact's: image, svg, video or audio.
 	Kind      string `json:"kind"`
 	MediaType string `json:"media_type"`
@@ -82,10 +81,9 @@ type Item struct {
 
 // Meta is what a person writes of an item; nil keeps what it has.
 type Meta struct {
-	Title       *string   `json:"title"`
-	Tags        *[]string `json:"tags"`
-	Description *string   `json:"description"`
-	Projects    *[]string `json:"projects"`
+	Title    *string   `json:"title"`
+	Tags     *[]string `json:"tags"`
+	Projects *[]string `json:"projects"`
 	// Color: one of Colors, "" (or "default") none.
 	Color *string `json:"color"`
 	// Saved bookmarks it (true) or not (false): a choice of the person's,
@@ -166,12 +164,11 @@ func Kept(kind string) bool {
 
 // Bounds of what a person writes.
 const (
-	maxTitle       = 200
-	maxTag         = 50
-	maxTags        = 20
-	maxDescription = 2000
-	maxProjects    = 100
-	maxProjectID   = 200
+	maxTitle     = 200
+	maxTag       = 50
+	maxTags      = 20
+	maxProjects  = 100
+	maxProjectID = 200
 )
 
 // apply writes m over it, cleaned; a title left empty, a colour not one
@@ -222,9 +219,6 @@ func applyWords(it *Item, m Meta) error {
 	if m.Tags != nil {
 		it.Tags = cleanTags(*m.Tags)
 	}
-	if m.Description != nil {
-		it.Description = cleanText(*m.Description, maxDescription)
-	}
 	return nil
 }
 
@@ -269,18 +263,6 @@ func oneLine(s string, max int) string {
 	return cut(strings.Join(strings.Fields(s), " "), max)
 }
 
-// cleanText is s without control characters but its lines, at most max
-// bytes.
-func cleanText(s string, max int) string {
-	s = strings.Map(func(r rune) rune {
-		if r == '\n' || !unicode.IsControl(r) {
-			return r
-		}
-		return -1
-	}, strings.ToValidUTF8(strings.ReplaceAll(s, "\r\n", "\n"), ""))
-	return cut(strings.TrimSpace(s), max)
-}
-
 // cut is s at most max bytes, never in a character.
 func cut(s string, max int) string {
 	if len(s) <= max {
@@ -293,10 +275,10 @@ func cut(s string, max int) string {
 	return strings.TrimSpace(s[:at])
 }
 
-// Matches says whether it holds every word of q in its title, tags,
-// description or file's name, case aside.
+// Matches says whether it holds every word of q in its title, tags or
+// file's name, case aside.
 func Matches(it Item, q string) bool {
-	hay := strings.ToLower(strings.Join(append([]string{it.Title, it.Description, it.Name}, it.Tags...), "\n"))
+	hay := strings.ToLower(strings.Join(append([]string{it.Title, it.Name}, it.Tags...), "\n"))
 	for w := range strings.FieldsSeq(strings.ToLower(q)) {
 		if !strings.Contains(hay, w) {
 			return false

@@ -1,9 +1,10 @@
 // MediaEdit.tsx: a media's words, written in a window of their own
 //
-// From a media's ⋯, Edit (12/12, Antonio): renaming is what is done most
-// with a media. Its name first, with the focus; a gallery's item has its
-// tags and its description too (the gallery's search reads them). A
-// media made in a chat has its name alone.
+// From a media's ⋯, «Edit details» (12/12, Antonio; one name everywhere,
+// 20/12): renaming is what is done most with a media. Its name first,
+// with the focus, then its tags (the gallery's search reads them) and,
+// for a video or a sound, its colour: the same window in the gallery and
+// in a chat (20/12, Antonio: no description, which nothing read).
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -14,13 +15,11 @@ import { projectColors } from "./projectIcons";
 import type { Key } from "./i18n";
 import { lastInputPointer } from "./ui";
 
-// Words are what is written of a media: tags and description only where
-// it has them (a gallery's item).
-// color only where it can have one (a gallery's video or sound, 12/12).
+// Words are what is written of a media: its name, its tags; color only
+// where it can have one (a video or a sound, 12/12).
 export type Words = {
   title: string;
-  tags?: string[];
-  description?: string;
+  tags: string[];
   color?: string;
 };
 
@@ -50,13 +49,11 @@ export function MediaEdit({
   const dialog = useRef<HTMLDialogElement>(null);
   const name = useRef<HTMLInputElement>(null);
   const [title, setTitle] = useState(words.title);
-  const [tags, setTags] = useState((words.tags ?? []).join(", "));
-  const [description, setDescription] = useState(words.description ?? "");
+  const [tags, setTags] = useState(words.tags.join(", "));
   const [color, setColor] = useState(words.color || "default");
   const colored = words.color !== undefined;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const details = words.tags !== undefined;
   useEffect(() => {
     const d = dialog.current;
     const back = document.activeElement as HTMLElement | null;
@@ -81,16 +78,11 @@ export function MediaEdit({
     setBusy(true);
     setError("");
     try {
-      await onSave(
-        details
-          ? {
-              title: named,
-              tags: tagsOf(tags),
-              description: description.trim(),
-              ...(colored ? { color: color === "default" ? "" : color } : {}),
-            }
-          : { title: named },
-      );
+      await onSave({
+        title: named,
+        tags: tagsOf(tags),
+        ...(colored ? { color: color === "default" ? "" : color } : {}),
+      });
       onClose();
     } catch (e) {
       setError(message(e));
@@ -131,30 +123,16 @@ export function MediaEdit({
             onChange={(e) => setTitle(e.target.value)}
           />
         </label>
-        {details && (
-          <>
-            <label className="project-brief">
-              {t("tags")}
-              <input
-                className="filled-input"
-                value={tags}
-                placeholder={t("tagsHint")}
-                disabled={busy}
-                onChange={(e) => setTags(e.target.value)}
-              />
-            </label>
-            <label className="project-brief">
-              {t("description")}
-              <textarea
-                className="filled-input"
-                maxLength={2000}
-                value={description}
-                disabled={busy}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </label>
-          </>
-        )}
+        <label className="project-brief">
+          {t("tags")}
+          <input
+            className="filled-input"
+            value={tags}
+            placeholder={t("tagsHint")}
+            disabled={busy}
+            onChange={(e) => setTags(e.target.value)}
+          />
+        </label>
         {colored && (
           <div className="project-brief">
             {t("projectColor")}

@@ -43,7 +43,7 @@ var galleryTypes = map[string][]string{
 
 // galleryList is the gallery, of one type (?type=image|video|audio) or
 // all, the bookmarked only (?saved=1), with words (?q=, in its title,
-// tags, description or name), the bookmarked first and then the
+// tags or name), the bookmarked first and then the
 // latest kept first, the latest written about, or by name (?sort=
 // created|changed|name, as the app's other lists), a page at a time
 // (?offset=&limit=, X-Total-Count): the app scrolls it without end.
@@ -131,7 +131,7 @@ func readGalleryQuery(v url.Values) (galleryQuery, error) {
 }
 
 // gallerySave keeps an artifact's file in the gallery ({"artifact", and
-// "title", "tags", "description" if written}): 201 with the item, or 200
+// "title", "tags" if written}): 201 with the item, or 200
 // with the one the same content already is.
 func (s *Server) gallerySave(w http.ResponseWriter, r *http.Request) {
 	if !s.keepsGallery(w) {
@@ -175,7 +175,8 @@ func (s *Server) galleryOne(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// galleryUpdate writes the title, the tags or the description given.
+// galleryUpdate writes the title, the tags, the projects, the colour or
+// the bookmark given.
 func (s *Server) galleryUpdate(w http.ResponseWriter, r *http.Request) {
 	if !s.keepsGallery(w) {
 		return

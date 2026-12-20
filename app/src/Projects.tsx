@@ -18,7 +18,6 @@ export function Projects({
   onSearch,
   onChat,
   onRefresh,
-  nativeUpload = false,
   projects,
   onGallerySearch,
   onGalleryList,
@@ -37,7 +36,6 @@ export function Projects({
   onSearch: () => void;
   onChat: (id?: string, project?: string, files?: File[]) => void;
   onRefresh: () => void;
-  nativeUpload?: boolean;
   // projects: every one, where a media of this one can go too;
   // onGallerySearch opens the app's search on the gallery
   projects: Project[];
@@ -89,7 +87,6 @@ export function Projects({
         onNew={onNew}
         onSearch={onSearch}
         onRefresh={onRefresh}
-        nativeUpload={nativeUpload}
       />
     );
   return (

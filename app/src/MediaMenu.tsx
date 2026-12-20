@@ -1,11 +1,11 @@
-import { api, artifactContent, enc, message } from "./api";
+import { ApiError, api, artifactContent, enc, message } from "./api";
 import { renameArtifact } from "./renamed";
 import { seen } from "./opened";
 import { useI18n, type Key } from "./i18n";
-import type { Artifact } from "./types";
+import type { Artifact, GalleryItem } from "./types";
 import { useErrorNote } from "./notify";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
-import { MediaEdit } from "./MediaEdit";
+import { MediaEdit, type Words } from "./MediaEdit";
 import { useState } from "react";
 import {
   BookmarkCheckIcon,
@@ -77,15 +77,80 @@ export function fileItems(
   };
 }
 
-// bookmark saves a's item in the gallery, or unsaves it; an a the gallery
-// has not (it could not keep it when made) is kept first. It gives the
+// kept is a's item in the gallery: the one it has, else one kept now (it
+// could not be kept when made). It gives the item's id.
+async function kept(a: Artifact): Promise<string> {
+  return (
+    a.gallery ??
+    (await api<{ id: string }>("/v1/gallery", "POST", { artifact: a.id })).id
+  );
+}
+
+// bookmark saves a's item in the gallery, or unsaves it. It gives the
 // item's id.
 async function bookmark(a: Artifact, saved: boolean): Promise<string> {
-  const id =
-    a.gallery ??
-    (await api<{ id: string }>("/v1/gallery", "POST", { artifact: a.id })).id;
+  const id = await kept(a);
   await api(`/v1/gallery/${enc(id)}`, "PATCH", { saved });
   return id;
+}
+
+// colored: a media that has a colour, a video or a sound (a picture
+// shows itself), as the gallery's.
+const colored = (kind: string) => kind === "video" || kind === "audio";
+
+// wordsOf are a's words for «Edit details»: its name, and its gallery
+// item's tags and colour (20/12, Antonio: the window the gallery's). An
+// item deleted since (the gallery's page) is none: of is a without it, its
+// window opens all the same, its name alone.
+export async function wordsOf(
+  a: Artifact,
+): Promise<{ words: Words; of: Artifact }> {
+  let it: GalleryItem | undefined;
+  let of = a;
+  if (a.gallery)
+    try {
+      it = await api<GalleryItem>(`/v1/gallery/${enc(a.gallery)}`);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 404)) throw e;
+      of = { ...a, gallery: undefined };
+    }
+  return {
+    words: {
+      title: a.title,
+      tags: it?.tags ?? [],
+      ...(colored(a.kind) ? { color: it?.color ?? "" } : {}),
+    },
+    of,
+  };
+}
+
+// saveWords writes w of a: its name renamed (the gallery's item follows),
+// said at once by onRenamed (a later step failing leaves no stale ID), then
+// its tags and colour on its item; one the gallery has not is kept, from
+// a as renamed, only when there is something to write there. It gives the
+// item's id kept now, if one was.
+export async function saveWords(
+  a: Artifact,
+  was: Words,
+  w: Words,
+  rename: (a: Artifact, title: string) => Promise<Artifact>,
+  onRenamed: (y: Artifact) => void,
+): Promise<string | undefined> {
+  let now = a;
+  if (w.title !== was.title) {
+    now = await rename(a, w.title);
+    onRenamed(now);
+  }
+  const same =
+    w.tags.join("\n") === was.tags.join("\n") &&
+    (w.color ?? "") === (was.color ?? "");
+  if (same) return undefined;
+  const id = await kept({ ...now, gallery: a.gallery });
+  await api(`/v1/gallery/${enc(id)}`, "PATCH", {
+    tags: w.tags,
+    ...(w.color !== undefined ? { color: w.color } : {}),
+  });
+  return a.gallery ? undefined : id;
 }
 
 // MediaMenu is a media's ⋯ (11/12), one for every media wherever it is
@@ -110,7 +175,12 @@ export function MediaMenu({
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
-  const [editing, setEditing] = useState(false);
+  // editing: the words in the window, and the media they are of (its
+  // gallery item gone since, none)
+  const [editing, setEditing] = useState<{
+    words: Words;
+    of: Artifact;
+  } | null>(null);
   const item: Record<MediaAction, CardMenuItem> = {
     reference: {
       // a chat's media: named in its message, a mention (14/12)
@@ -120,8 +190,9 @@ export function MediaMenu({
     },
     edit: {
       icon: <PenLineIcon size={16} />,
-      label: t("edit"),
-      onClick: () => setEditing(true),
+      label: t("editDetails"),
+      onClick: () =>
+        void wordsOf(a).then(setEditing, (e) => setError(message(e))),
     },
     // every media made is in the gallery (15/12, Antonio): the ⋯ saves
     // it there, the bookmark that brings it up, and unsaves it. One the
@@ -158,12 +229,32 @@ export function MediaMenu({
         tip={false} // a media's ⋯ says itself (15/12, Antonio)
       />
       {editing && (
-        // a chat's media: its name alone (its tags are the gallery's)
+        // a chat's media: the gallery's window, its tags its item's
         <MediaEdit
-          label={t("edit")}
-          words={{ title: a.title }}
-          onSave={(w) => renameArtifact(a, w.title).then((x) => onChanged?.(x))}
-          onClose={() => setEditing(false)}
+          label={t("editDetails")}
+          words={editing.words}
+          onSave={async (w) => {
+            let now = editing.of;
+            const item = await saveWords(
+              editing.of,
+              editing.words,
+              w,
+              renameArtifact,
+              (y) => {
+                now = y;
+                onChanged?.(y);
+                setEditing(
+                  (cur) =>
+                    cur && {
+                      of: y,
+                      words: { ...cur.words, title: y.title },
+                    },
+                );
+              },
+            );
+            if (item) onSaved(now, item, false);
+          }}
+          onClose={() => setEditing(null)}
         />
       )}
     </>

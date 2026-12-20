@@ -38,13 +38,11 @@ export function ProjectList({
   onNew,
   onSearch,
   onRefresh,
-  nativeUpload = false,
 }: {
   onOpen: (id: string) => void;
   onNew: () => void;
   onSearch: () => void;
   onRefresh: () => void;
-  nativeUpload?: boolean;
 }) {
   const { t } = useI18n();
   // items: the page shown, of the projects or of the archived ones (the
@@ -212,7 +210,7 @@ export function ProjectList({
                 },
                 {
                   icon: <PenLineIcon size={16} />,
-                  label: t("edit"),
+                  label: t("editDetails"),
                   onClick: () => setEditing(p),
                 },
                 // an archived one is pinned by restoring it first, as a chat
@@ -258,7 +256,6 @@ export function ProjectList({
         <NewProjectDialog
           project={editing}
           byKey={false}
-          nativeUpload={nativeUpload}
           onClose={() => setEditing(undefined)}
           onMade={() => {
             setEditing(undefined);

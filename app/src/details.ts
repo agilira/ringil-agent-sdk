@@ -5,7 +5,7 @@
 // one window says a work's title and, for a document, its description
 // and its context, saved once; the views then read the list again.
 
-import { api, enc } from "./api";
+import { api, enc, response } from "./api";
 import type { Key } from "./i18n";
 import type { Pending } from "./Attach";
 import { renameArtifact } from "./renamed";
@@ -51,22 +51,133 @@ const contextKinds = new Set(
   ),
 );
 
+// refusedName says why a file of name and bytes cannot be in a context,
+// by its words; null when it can: a kind not read, or too large.
+export function refusedName(name: string, bytes: number): Key | null {
+  const dot = name.lastIndexOf(".");
+  if (dot < 0 || !contextKinds.has(name.slice(dot).toLowerCase()))
+    return "contextKindRefused";
+  return bytes > maxContextFile ? "contextTooLarge" : null;
+}
+
 // refusedFile says why p cannot be in a context, by its words; null when
-// it can. A folder, a link, a file of a kind not read or too large.
+// it can. A folder (taken by its files: contextFiles), a link, a file of a
+// kind not read or too large; one of this computer not read here (larger
+// than the app reads itself) is too large when of a kind read.
 export function refusedFile(p: Pending): Key | null {
-  if (p.kind === "local" && !p.folder) {
-    const dot = p.name.lastIndexOf(".");
-    if (dot >= 0 && contextKinds.has(p.name.slice(dot).toLowerCase())) {
-      if ((p.bytes ?? 0) > maxContextFile) return "contextTooLarge";
+  if (p.kind === "file") return refusedName(p.file.name, p.file.size);
+  if (p.kind === "local" && !p.folder)
+    return refusedName(p.name, Math.max(p.bytes ?? 0, maxContextFile + 1));
+  return "contextKindRefused";
+}
+
+// Refused is a file a context did not take, and why, by its words.
+export type Refused = { key: Key; name: string };
+
+// LocalIO reads a folder of this computer given by its path (the desktop
+// window's drop, its dialog): its files listed, one read.
+export type LocalIO = {
+  list: (
+    path: string,
+  ) => Promise<{ path: string; name: string; bytes?: number }[]>;
+  read: (path: string, name: string) => Promise<File>;
+};
+
+const localIO: LocalIO = {
+  list: (path) =>
+    api<{ files: { path: string; name: string; bytes?: number }[] }>(
+      "/v1/local/list",
+      "POST",
+      { from: path },
+    ).then((r) => r.files),
+  read: async (path, name) => {
+    const r = await response("/v1/local/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from: path }),
+    });
+    const blob = await r.blob();
+    return new File([blob], name, { type: blob.type });
+  },
+};
+
+// baseName is a slash path's last name.
+const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
+// contextFiles are the files of got a context takes: a file as it is, a
+// folder's files (20/12, Antonio: files and folders, no links), each of a
+// kind it reads and not too large; of a folder of this computer, at most
+// room read and within bytesRoom (never reading gigabytes into RAM just to
+// drop them), over counting the others it would have taken (audit 20/12:
+// never left without a word). The others are said, each by its name; one
+// that cannot be read too, the rest taken all the same.
+export async function contextFiles(
+  got: Pending[],
+  room: number,
+  io: LocalIO = localIO,
+  bytesRoom = maxContextBatch,
+): Promise<{
+  files: File[];
+  refused: Refused[];
+  over: number;
+  batchOver: boolean;
+}> {
+  const files: File[] = [];
+  const refused: Refused[] = [];
+  let over = 0;
+  let usedBytes = 0;
+  let batchOver = false;
+  const take = (f: File) => {
+    const key = refusedName(f.name, f.size);
+    if (key) refused.push({ key, name: f.name });
+    else {
+      files.push(f);
+      usedBytes += f.size;
     }
-    return "contextKindRefused";
+  };
+  for (const p of got) {
+    if (p.kind === "file") take(p.file);
+    else if (p.kind === "folder") p.files.forEach((f) => take(f.file));
+    else if (p.kind === "local" && p.folder) {
+      for (const f of await io.list(p.path)) {
+        const name = baseName(f.name);
+        const key = refusedName(name, f.bytes ?? 0);
+        if (key) refused.push({ key, name });
+        else if (files.length >= room) over++;
+        else if (usedBytes + (f.bytes ?? 0) > bytesRoom) batchOver = true;
+        else
+          try {
+            const read = await io.read(f.path, name);
+            files.push(read);
+            usedBytes += read.size;
+          } catch {
+            refused.push({ key: "contextUnreadable", name });
+          }
+      }
+    } else
+      refused.push({
+        key: refusedFile(p) ?? "contextKindRefused",
+        name: p.kind === "link" ? p.url : p.name,
+      });
   }
-  if (p.kind !== "file") return "contextKindRefused";
-  const dot = p.file.name.lastIndexOf(".");
-  if (dot < 0 || !contextKinds.has(p.file.name.slice(dot).toLowerCase()))
-    return "contextKindRefused";
-  if (p.file.size > maxContextFile) return "contextTooLarge";
-  return null;
+  return { files, refused, over, batchOver };
+}
+
+// refusedText says what a context did not take, in one line a kind:
+// each by its name when it is one, counted when more (a folder's).
+export function refusedText(refused: Refused[], t: (k: Key) => string) {
+  const said: string[] = [];
+  for (const [one, many] of [
+    ["contextKindRefused", "contextSkipped"],
+    ["contextTooLarge", "contextTooLargeMany"],
+    ["contextUnreadable", "contextUnreadableMany"],
+  ] as const) {
+    const these = refused.filter((r) => r.key === one);
+    if (these.length === 1) said.push(t(one).replace("{name}", these[0].name));
+    else if (these.length > 1)
+      said.push(t(many).replace("{n}", String(these.length)));
+  }
+  return said.join(" · ");
 }
 
 // titleOf is the title the window starts from: a document's own, a page's

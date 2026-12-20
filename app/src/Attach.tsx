@@ -476,10 +476,13 @@ export function PlusMenu({
   label = "plusMenu",
   disabled = false,
   icon,
+  kind = "create-button",
 }: {
   // icon: the button's, a + by default (one that turns into × open); the
-  // Create's its wand (16/12)
+  // Create's its wand (16/12), a context's its paperclip (20/12)
   icon?: ReactNode;
+  // kind: the class of a button with its own icon
+  kind?: string;
   // adds: what the menu adds, each its words, icon and action
   adds: [Key, ReactNode, () => void][];
   // toggles: an on/off of the message's chat, each its words, icon and
@@ -569,7 +572,7 @@ export function PlusMenu({
         type="button"
         className={
           "composer-icon " +
-          (icon ? "create-button" : "plus-button") +
+          (icon ? kind : "plus-button") +
           (open ? " open" : "")
         }
         aria-label={t(open ? "close" : label)}
