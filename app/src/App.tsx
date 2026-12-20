@@ -329,26 +329,24 @@ export function App() {
   const onCanvas = (id: string) => setCanvasOf({ of: conversation, id });
   // on the chat's page: Settings over it is no Canvas
   const inChatCanvas = panel && !!canvas && !narrow;
-  // pageEdit: the Artifacts page's artifact edited (its pen, S2), and
-  // whether as a document; the sidebar hidden as in a chat's Canvas
-  const [pageEdit, setPageEdit] = useState({ on: false, doc: false });
-  const onPageEdit = useCallback(
-    (on: boolean, doc: boolean) => setPageEdit({ on, doc }),
-    [],
-  );
-  const pageCanvas = screen === "artifacts" && pageEdit.on && !narrow;
-  // inCanvas: an artifact edited, a chat's or the page's
-  const inCanvas = inChatCanvas || pageCanvas;
+  // inCanvas: an artifact edited, only ever in its chat (20/12, Antonio:
+  // the Artifacts page finds and shows, never edits; kinds of Canvas to
+  // come, some only commented)
+  const inCanvas = inChatCanvas;
   // canvasDoc: what is edited is a document (the chat says it, its
   // list's): its print, zoom and Export in the top bar, none for another
   // kind (S: only what works for it)
   const [canvasDoc, setCanvasDoc] = useState(false);
-  const docCanvas = inChatCanvas ? canvasDoc : pageCanvas && pageEdit.doc;
-  // whole: the Canvas's page alone, the chat and the sidebar hidden, all
-  // of it centred (18/12, Antonio); it ends with the Canvas, by its
-  // button again or Esc (one no menu, box or field took)
+  const docCanvas = inChatCanvas && canvasDoc;
+  // whole: the chat's panel alone, the chat and the sidebar hidden, all
+  // of it centred (18/12, Antonio), read or edited (20/12: still the
+  // chat, its title on top, back where it was; never the Artifacts
+  // page, where people lost the chat they were in); kept from one to
+  // the other, it ends with the panel, by its button again or Esc (one
+  // no menu, box or field took)
   const [whole, setWhole] = useState(false);
-  const wholeNow = whole && inChatCanvas;
+  const inChatPanel = panel && side && !narrow;
+  const wholeNow = whole && inChatPanel;
   // Ctrl+P in a Canvas prints its sheet, as Docs' (the system's dialog)
   useEffect(() => {
     if (!docCanvas) return;
@@ -362,8 +360,8 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [docCanvas]);
   useEffect(() => {
-    if (!inChatCanvas) setWhole(false);
-  }, [inChatCanvas]);
+    if (!inChatPanel) setWhole(false);
+  }, [inChatPanel]);
   useEffect(() => {
     const root = document.documentElement;
     if (wholeNow) root.dataset.docWhole = "";
@@ -919,11 +917,12 @@ export function App() {
     show?: ChatShow,
   ) {
     if (!id && project) opened(project);
-    // an artifact shown in its panel as it opens (S2), edited or read
+    // an artifact shown in its panel as it opens (S2), read: edited by
+    // its pen there
     setShowIn(id && show ? { of: id, ...show } : undefined);
     if (id && show) {
       setSideOf(id);
-      setCanvasOf(show.edit ? { of: id, id: show.id } : { of: "", id: "" });
+      setCanvasOf({ of: "", id: "" });
     }
     // a new session's place, said: its first message is not a second
     // opening; any other chat opened, none
@@ -973,7 +972,6 @@ export function App() {
         onChat={(id, show) =>
           openChat(id, "", undefined, undefined, undefined, show)
         }
-        onEdit={narrow ? undefined : onPageEdit}
         onReference={(f, also) =>
           openChat("", also?.project ?? "", [f], also?.text)
         }

@@ -236,3 +236,49 @@ describe("the panel, read or edited", () => {
       expect(html).not.toContain(`aria-label="${x}"`);
   });
 });
+
+// 20/12, Antonio: full screen, pen, share; read or edited beside the
+// chat, still the chat (the Artifacts page lost which chat it was).
+describe("the panel's full screen, read or edited", () => {
+  const at = (html: string, label: string) =>
+    html.indexOf(`aria-label="${label}"`);
+
+  it("comes first, then the pen, then Share", () => {
+    const html = panel({ onCanvas: noop, onWhole: noop });
+    const full = at(html, "Full screen");
+    expect(full).toBeGreaterThan(-1);
+    expect(full).toBeLessThan(at(html, "Edit in Canvas"));
+    expect(at(html, "Edit in Canvas")).toBeLessThan(at(html, "Share"));
+  });
+
+  it("read beside the chat: a toggle, pressed when alone", () => {
+    expect(panel({ onWhole: noop })).toMatch(
+      /aria-label="Full screen" aria-pressed="false"/,
+    );
+    expect(panel({ onWhole: noop, whole: true })).toMatch(
+      /aria-label="Exit full screen" aria-pressed="true"/,
+    );
+  });
+
+  it("has none on the Artifacts page, alone already", () => {
+    expect(panel({ onShowChat: noop })).not.toMatch(/ull screen/);
+  });
+});
+
+// 20/12, Antonio: read and edit, one panel's two modes beside the chat:
+// edited, the pen's place takes the way back to chat mode.
+describe("the way back from editing", () => {
+  it("beside the chat: its chat mode, between full screen and Share", () => {
+    const html = panel({ canvas: true, onWhole: noop, onRead: noop });
+    const back = html.indexOf('aria-label="Chat mode"');
+    expect(back).toBeGreaterThan(html.indexOf('aria-label="Full screen"'));
+    expect(back).toBeLessThan(html.indexOf('aria-label="Share"'));
+    expect(html).not.toContain('aria-label="Edit in Canvas"');
+  });
+
+  it("read: the pen, never the way back", () => {
+    const html = panel({ onCanvas: noop, onRead: noop });
+    expect(html).toContain('aria-label="Edit in Canvas"');
+    expect(html).not.toContain('aria-label="Chat mode"');
+  });
+});

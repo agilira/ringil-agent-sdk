@@ -1898,7 +1898,11 @@ span.picker {
 :root[data-doc-whole] .chat-layout > .divider-panel {
   display: none;
 }
-:root[data-doc-whole] .artifacts.canvas {
+:root[data-doc-whole] .chat-layout {
+  position: relative; /* Ask Ringil over the panel read */
+  --ask-top: calc(45px + 20px); /* under the panel's bar, as the page's */
+}
+:root[data-doc-whole] .chat-layout > .artifacts {
   flex: 1;
   width: auto;
   max-width: none;

@@ -512,6 +512,7 @@ export function ArtifactPanel({
   canvas = false,
   document = a.kind === "markdown",
   onCanvas,
+  onRead,
   whole = false,
   onWhole,
   docs,
@@ -545,8 +546,11 @@ export function ArtifactPanel({
   document?: boolean;
   // onCanvas: its pen, which edits it
   onCanvas?: () => void;
-  // whole, onWhole: edited alone, the chat hidden (its button, in the
-  // pen's place once edited)
+  // onRead: edited, back to reading it (20/12, Antonio: read and edit,
+  // one panel's two modes, a switch both ways where its pen was)
+  onRead?: () => void;
+  // whole, onWhole: alone, the chat hidden, read or edited (its button,
+  // first in its bar)
   whole?: boolean;
   onWhole?: (whole: boolean) => void;
   // docs, onDoc: its tabs, read or edited (a document's: its work's
@@ -695,7 +699,7 @@ export function ArtifactPanel({
       className={"artifacts" + (canvas ? " canvas" : "")}
       aria-label={a.title}
       onKeyDown={(e) => {
-        if (e.key !== "Escape" || canvas || e.defaultPrevented) return;
+        if (e.key !== "Escape" || canvas || whole || e.defaultPrevented) return;
         if (escTaken(e.target as HTMLElement | null)) return;
         e.preventDefault(); // taken: no other way back for it (the page's)
         onClose();
@@ -783,32 +787,42 @@ export function ArtifactPanel({
                     <span>{t("showChat")}</span>
                   </button>
                 )}
-                {canvas
-                  ? // where its pen was: edited alone, the chat hidden,
-                    // and back (S; Esc too: App.tsx)
-                    onWhole && (
-                      <BarButton
-                        label={t(whole ? "docFullScreenExit" : "docFullScreen")}
-                        onClick={() => onWhole(!whole)}
-                        pressed={whole}
-                      >
-                        {whole ? (
-                          <MinimizeIcon size={16} />
-                        ) : (
-                          <MaximizeIcon size={16} />
-                        )}
-                      </BarButton>
-                    )
-                  : onCanvas && (
-                      <BarButton label={t("editInCanvas")} onClick={onCanvas}>
-                        <PencilSparklesIcon size={16} />
-                      </BarButton>
+                {/* its full screen, read or edited beside the chat
+                    (20/12, Antonio: full screen, pen, share): the chat
+                    hidden, still the chat, and back (Esc too: App.tsx);
+                    none on the Artifacts page, alone already */}
+                {onWhole && (
+                  <BarButton
+                    label={t(whole ? "docFullScreenExit" : "docFullScreen")}
+                    onClick={() => onWhole(!whole)}
+                    pressed={whole}
+                  >
+                    {whole ? (
+                      <MinimizeIcon size={16} />
+                    ) : (
+                      <MaximizeIcon size={16} />
                     )}
+                  </BarButton>
+                )}
+                {/* its pen, out of the Canvas; in it, its chat mode
+                    (20/12, Antonio: two ways of changing it, by asking
+                    or by hand; one look everywhere, the Artifacts
+                    page's too, where Ask Ringil asks its chat) */}
+                {!canvas && onCanvas && (
+                  <BarButton label={t("editInCanvas")} onClick={onCanvas}>
+                    <PencilSparklesIcon size={16} />
+                  </BarButton>
+                )}
+                {canvas && onRead && (
+                  <BarButton label={t("chatMode")} onClick={onRead}>
+                    <MessageIcon size={16} />
+                  </BarButton>
+                )}
                 {/* a copy sent to others (20/12, Antonio: mail first,
                     then Drive, Notion, the socials; through Ringil's
-                    server, with the account), at the pen's right, its
-                    word on hover: read or edited, any kind. Its window
-                    comes with the account */}
+                    server, with the account), last, its word on hover:
+                    read or edited, any kind. Its window comes with the
+                    account */}
                 <BarButton label={t("share")} onClick={() => {}}>
                   <ShareIcon size={16} />
                 </BarButton>
@@ -931,7 +945,6 @@ export function ArtifactsPage({
   path,
   onPath,
   onChat,
-  onEdit,
   onReference,
   onSearch,
   onList,
@@ -947,12 +960,9 @@ export function ArtifactsPage({
   // projects: those a work is moved into (13/12)
   projects: Project[];
   // onChat opens the chat a work was made in, with it shown in its panel
-  // (edited, as it was here; ask: a question sent there at once, Ask
-  // Ringil's: S2, 20/12, Antonio)
+  // (ask: a question sent there at once, Ask Ringil's: S2, 20/12,
+  // Antonio); edited only there
   onChat: (conversation: string, show?: ChatShow) => void;
-  // onEdit says whether the one shown is edited (its pen: the sidebar
-  // hidden, App's) and whether as a document (the top bar's tools)
-  onEdit?: (edit: boolean, doc: boolean) => void;
   // onReference starts a new chat with the file attached (in a project,
   // with a message sent at once: the notes, 13/12), as the
   // gallery's
@@ -1042,28 +1052,21 @@ export function ArtifactsPage({
   // agent knows it, shown in its panel (S2, 20/12, Antonio: a new chat
   // knew nothing of it); one made in none, a new chat with its file
   const askAgent = async (a: Artifact, text: string) => {
-    if (a.scope) return onChat(a.scope, { id: a.id, edit: false, ask: text });
+    if (a.scope) return onChat(a.scope, { id: a.id, ask: text });
     const file = await artifactFile(a);
     onReference(file, { project: a.project, text });
   };
-  // editing: the one shown edited, by its pen (S2): what it is edited as
-  // is its work's (canvastabs.workTabs)
-  const [editing, setEditing] = useState(false);
+  // what the one shown is shown as is its work's (canvastabs.workTabs)
   const shownTabs = shown
     ? workTabs(chat.some((x) => x.id === shown.id) ? chat : [shown], shown)
     : null;
   const asDoc = !!shownTabs?.document;
-  useEffect(() => {
-    if (!shown || !onEdit) setEditing(false);
-  }, [shown, onEdit]);
   // another one shown: Ask Ringil's bar, open on the one before, closed
   // (audit 20/12: its question went to the one shown now)
   useEffect(() => {
     setAsking(null);
     setAskBack(false);
   }, [shown?.id]);
-  useEffect(() => onEdit?.(editing, asDoc), [editing, asDoc, onEdit]);
-  useEffect(() => () => onEdit?.(false, false), [onEdit]);
   // closed: its tabs closed by their X, while it is open (T3)
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
@@ -1172,7 +1175,7 @@ export function ArtifactsPage({
   // itself, never while something else is open (a dialog, a menu, the
   // sidebar: Esc is theirs; audit 02/12) or a field has it
   useEffect(() => {
-    if (!shown || editing) return;
+    if (!shown) return;
     const back = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
@@ -1183,7 +1186,7 @@ export function ArtifactsPage({
     };
     document.addEventListener("keydown", back);
     return () => document.removeEventListener("keydown", back);
-  }, [shown, editing, onPath]);
+  }, [shown, onPath]);
   // menuOf is a work's ⋯, the same in the grid and in the list
   function menuOf(a: Artifact): CardMenuItem[] {
     return [
@@ -1213,7 +1216,7 @@ export function ArtifactsPage({
         // after the reference as the ⋯ of the one open
         icon: <MessageIcon size={16} />,
         label: t("openChat"),
-        onClick: () => onChat(a.scope, { id: a.id, edit: false }),
+        onClick: () => onChat(a.scope, { id: a.id }),
       },
       // its own folder (the common one, a project's), on this
       // computer and while the file is there, as the bar's
@@ -1241,7 +1244,8 @@ export function ArtifactsPage({
   if (id && !shown) return <div className="artifact-page" />;
   if (shown && shownTabs) {
     // one open: the chat's panel, alone (S2, 19/12 night, Antonio: one
-    // screen): read, its pen and Show chat; edited, its bars
+    // screen), read: Show chat and Share, never a pen (20/12, Antonio:
+    // edited only in its chat, kinds of Canvas to come)
     const docs = openDocs(shownTabs.tabs, closed, shown.id);
     // closeTab: a tab's X, or its file deleted; the last one back to the
     // list (but a closed one of the work opened again when deleted)
@@ -1264,12 +1268,10 @@ export function ArtifactsPage({
         <ArtifactPanel
           a={shown}
           open={list.open || opens}
-          canvas={!!onEdit && editing}
           document={asDoc}
-          onCanvas={onEdit ? () => setEditing(true) : undefined}
           onShowChat={() =>
             shown.scope
-              ? onChat(shown.scope, { id: shown.id, edit: editing })
+              ? onChat(shown.scope, { id: shown.id })
               : startFrom(shown)
           }
           docs={docs}
@@ -1311,7 +1313,7 @@ export function ArtifactsPage({
           }
           onAsk={() =>
             shown.scope
-              ? onChat(shown.scope, { id: shown.id, edit: false })
+              ? onChat(shown.scope, { id: shown.id })
               : startFrom(shown)
           }
           onLink={(href) => {
@@ -1322,10 +1324,9 @@ export function ArtifactsPage({
           // the list shown is read again
           onForget={() => onPath([], { replace: true })}
         />
-        {/* Ask Ringil over it, read: edited, its bar under the sheet asks;
-            not on code: there one asks from its lines */}
-        {!editing &&
-          categoryOf(shown) !== "code" &&
+        {/* Ask Ringil over it; not on code: there one asks from its
+            lines */}
+        {categoryOf(shown) !== "code" &&
           (asking ? (
             <AskBar
               from={asking}

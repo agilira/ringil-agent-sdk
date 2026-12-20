@@ -424,6 +424,6 @@ export type Look = {
 };
 
 // ChatShow is an artifact to show in a chat's panel as the chat opens (the
-// Artifacts page's Show chat and Ask Ringil, S2): edited or read, and a
-// question to send there at once.
-export type ChatShow = { id: string; edit: boolean; ask?: string };
+// Artifacts page's Show chat and Ask Ringil, S2): read, and a question to
+// send there at once.
+export type ChatShow = { id: string; ask?: string };

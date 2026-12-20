@@ -126,6 +126,7 @@ import {
 } from "./Artifacts";
 import { linked, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
 import { categoryOf } from "./category";
+import { AskBar, AskRingilButton, type Corner } from "./AskRingil";
 import {
   PlusMenu,
   CategoryIcon,
@@ -463,6 +464,17 @@ export function Chat({
   // right opens it again on it: 13/12, Antonio).
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
   const [shown, setShown] = useState("");
+  // asking: Ask Ringil's bar open over the panel read alone (whole), from
+  // that corner; askBack: closed by Esc, the focus back on its button
+  const [asking, setAsking] = useState<Corner | null>(null);
+  const [askBack, setAskBack] = useState(false);
+  const askable = whole && !canvas;
+  // out of it, or another tab shown: its bar closed, its focus never
+  // taken again as it comes back (audit 20/12)
+  useEffect(() => {
+    setAsking(null);
+    setAskBack(false);
+  }, [askable, shown, conversation]);
   // closed: a Canvas's tabs closed by their X (T3, Antonio 19/12: never
   // deleted), this chat's, while it is open
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
@@ -2660,6 +2672,16 @@ export function Chat({
                     onCanvas(a.id);
                   })
                 }
+                // edited, back to the chat: read beside it, the same tab
+                // shown, the chat seen again (out of its full screen)
+                onRead={
+                  onCanvas &&
+                  (() => {
+                    setShown(a.id);
+                    onWhole?.(false);
+                    onCanvas("");
+                  })
+                }
                 whole={whole}
                 onWhole={onWhole}
                 docs={docs}
@@ -2680,6 +2702,7 @@ export function Chat({
                 }
                 onChanged={changed}
                 onReference={reference}
+                onAsk={whole ? () => onWhole?.(false) : undefined}
                 onLink={(href) => {
                   const to = linked(arts.artifacts, a, href);
                   if (to) show(to.id);
@@ -2694,6 +2717,34 @@ export function Chat({
                     );
                 }}
               />
+              {/* Ask Ringil over the panel read alone, as the Artifacts
+                  page's (20/12, Antonio): asked in this chat, which comes
+                  back to show the answer; not on code, asked from its
+                  lines */}
+              {askable &&
+                categoryOf(a) !== "code" &&
+                (asking ? (
+                  <AskBar
+                    from={asking}
+                    ready={!active && !sending}
+                    onSend={async (text) => {
+                      const asDoc =
+                        a.state !== "missing" &&
+                        workTabs(arts.artifacts, a).document;
+                      await send(undefined, {
+                        text,
+                        document: asDoc ? a.id : "",
+                      });
+                      onWhole?.(false);
+                    }}
+                    onClose={(by) => {
+                      setAsking(null);
+                      setAskBack(by === "keys");
+                    }}
+                  />
+                ) : (
+                  <AskRingilButton onOpen={setAsking} focused={askBack} />
+                ))}
             </ChatMode.Provider>
           );
         })()}
