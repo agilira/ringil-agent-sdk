@@ -21,6 +21,7 @@ import {
   LayoutGridIcon,
   LayoutListIcon,
   MessageIcon,
+  ShareIcon,
   AtSignIcon,
   FolderIcon,
   MaximizeIcon,
@@ -73,7 +74,7 @@ import {
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
-import { DocEditor } from "./DocEditor";
+import { DocEditor, DocReader } from "./DocEditor";
 import { DocFooter, DocToolbar } from "./DocToolbar";
 import { DocBind, docBinding } from "./docbind";
 import { DocStyle, docStyleStore, turnEnded } from "./docstylestore";
@@ -578,10 +579,11 @@ export function ArtifactPanel({
   const doc = useMemo(() => docBinding(), [a.id]);
   // a document edited: its bars and its sheet (F3)
   const editing = canvas && document;
-  // the document's style, for its bar and its page (edited only)
+  // the document's style, for its bar and its page, edited or read (S:
+  // its styles in either, its sheet only edited)
   const docStyle = useMemo(
-    () => (editing ? docStyleStore(a.id) : null),
-    [a.id, editing],
+    () => (document ? docStyleStore(a.id) : null),
+    [a.id, document],
   );
   useEffect(() => {
     if (!docStyle) return;
@@ -736,6 +738,7 @@ export function ArtifactPanel({
               ) : undefined
             }
             canvas={editing}
+            document={document}
             // a work's file is deleted alone only in a document's work: a
             // site's page or style, deleted alone, breaks the site
             onDeleted={
@@ -801,6 +804,14 @@ export function ArtifactPanel({
                         <PencilSparklesIcon size={16} />
                       </BarButton>
                     )}
+                {/* a copy sent to others (20/12, Antonio: mail first,
+                    then Drive, Notion, the socials; through Ringil's
+                    server, with the account), at the pen's right, its
+                    word on hover: read or edited, any kind. Its window
+                    comes with the account */}
+                <BarButton label={t("share")} onClick={() => {}}>
+                  <ShareIcon size={16} />
+                </BarButton>
               </>
             }
           />
@@ -1502,6 +1513,7 @@ function ArtifactView({
   under,
   below,
   canvas = false,
+  document = false,
   onAsk,
   docTabs,
   onLink,
@@ -1533,6 +1545,8 @@ function ArtifactView({
   below?: ReactNode;
   // canvas: edited (its pen, S), a document's page written on
   canvas?: boolean;
+  // document: a document's file, read with its styles (S)
+  document?: boolean;
   // onAsk: lines were handed to the agent (where no composer is on
   // screen, the chat is opened)
   onAsk?: () => void;
@@ -1644,7 +1658,13 @@ function ArtifactView({
             {canvas && a.kind === "markdown" ? (
               <DocEditor a={a} />
             ) : (
-              <Preview a={a} onText={setText} onAsk={onAsk} onLink={onLink} />
+              <Preview
+                a={a}
+                document={document}
+                onText={setText}
+                onAsk={onAsk}
+                onLink={onLink}
+              />
             )}
           </>
         )}
@@ -1665,11 +1685,14 @@ const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
 // Antonio: what is drawn is never shown as its code; its Canvas will).
 export function Preview({
   a,
+  document = false,
   onText,
   onAsk,
   onLink,
 }: {
   a: Artifact;
+  // document: a document's Markdown, read with its styles (S)
+  document?: boolean;
   // onText hands the text read to the view (its Copy)
   onText: (text: string) => void;
   onAsk?: () => void;
@@ -1810,7 +1833,12 @@ export function Preview({
         onAsk={onAsk}
       />
     );
-  if (a.kind === "markdown") return <Markdown text={text} />;
+  if (a.kind === "markdown")
+    return document ? (
+      <DocReader a={a} text={text} onLink={onLink} />
+    ) : (
+      <Markdown text={text} />
+    );
   if (a.kind === "mermaid") return <Mermaid text={text} />;
   return (
     <img

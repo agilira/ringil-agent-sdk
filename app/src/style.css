@@ -7166,6 +7166,16 @@ select {
 .artifact-tile > .item-card-menu[open] > summary {
   background: var(--hover);
 }
+/* dark: the drawing under it keeps the light's pastels, so its round is
+   the light's too (21/12, Antonio: a black ⋯ on a light card) */
+:root[data-theme="dark"] .artifact-tile > .item-card-menu summary {
+  background: #ffffff;
+  color: #656565;
+}
+:root[data-theme="dark"] .artifact-tile > .item-card-menu summary:hover,
+:root[data-theme="dark"] .artifact-tile > .item-card-menu[open] > summary {
+  background: #ececec;
+}
 
 /* the drawing: a sheet on its kind's pastel, its top margin showing the
    pastel, its foot cut by the card's text as a page under it */
@@ -9641,7 +9651,7 @@ button.cap:disabled {
 .artifact-body:has(> .doc-sheet, > .doc-left) {
   background: var(--panel);
 }
-:root[data-theme="dark"] .doc-page {
+:root[data-theme="dark"] .doc-page:not(.doc-read) {
   --selection: #b5d1f4;
   --ok: #1a7f37;
   --ok-soft: #dcf5e3;
@@ -9744,6 +9754,31 @@ button.cap:disabled {
   caret-color: var(--text);
   overflow-wrap: break-word;
 }
+/* A document read (DocReader, S 20/12, Antonio: its styles, never its
+   sheet): its fonts, sizes, spacing, alignment and colours as edited, on
+   the panel's own ground, as wide as the panel; its lines never longer
+   than a reader's measure, centred. Its ink the theme's, so it reads in
+   the dark too; a colour of its own stays as written. */
+.doc-reading {
+  padding: 32px 40px 96px;
+}
+.doc-page.doc-read {
+  width: auto;
+  max-width: 720px;
+  aspect-ratio: auto;
+  padding: 0;
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  zoom: 1;
+}
+.doc-page.markdown.doc-read {
+  --doc-ink: var(--text);
+  --doc-grey: var(--muted);
+  --doc-accent: var(--accent);
+  --doc-rule: var(--line);
+  --doc-tint: var(--bubble);
+}
 /* a highlight keeps dark ink on it in either theme (light ink on a
    yellow highlight is unreadable); a text's own colour still wins */
 .doc-page [style*="background-color"] {
@@ -9792,10 +9827,10 @@ button.cap:disabled {
 /* a block's own space before and after it (docspace.ts, 18/12): a
    heading's, a list's, a table's too, the space before added as a
    paragraph's */
-.doc-sheet .doc-page.markdown > [style*="--doc-before"] {
+:is(.doc-sheet, .doc-reading) .doc-page.markdown > [style*="--doc-before"] {
   padding-top: var(--doc-before);
 }
-.doc-sheet .doc-page.markdown > [style*="--doc-after"] {
+:is(.doc-sheet, .doc-reading) .doc-page.markdown > [style*="--doc-after"] {
   margin-bottom: var(--doc-after);
 }
 .doc-page.markdown > p:first-child {

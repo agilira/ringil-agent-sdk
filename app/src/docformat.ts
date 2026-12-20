@@ -705,6 +705,13 @@ export function linkHref(input: string): string | null {
   return "https://" + v;
 }
 
+// opensOut says whether a link of a page read opens, out of the app: a
+// site's, a mail's, a phone's; never a script's, nor a file's name (no
+// site to take it to).
+export function opensOut(url: string): boolean {
+  return /^(https?:\/\/|mailto:|tel:)/i.test(url.trim());
+}
+
 // $placeRect is where the person's place is on the page (in a read), for
 // a box to open under it, as Docs': the link the place is in, else the
 // chosen text, else the caret. Read from the editor's selection, not the

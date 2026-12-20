@@ -680,6 +680,14 @@ export const UploadIcon = (p: P) => (
     <path d="m17 8-5-5-5 5" />
   </Svg>
 );
+// ShareIcon: a copy sent to others (Lucide's share)
+export const ShareIcon = (p: P) => (
+  <Svg {...p}>
+    <path d="M12 2v13" />
+    <path d="m16 6-4-4-4 4" />
+    <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+  </Svg>
+);
 export const PaletteIcon = (p: P) => (
   <Svg {...p}>
     <path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z" />

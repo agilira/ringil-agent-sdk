@@ -30,6 +30,7 @@ import {
   countWords,
   emptyAt,
   linkHref,
+  opensOut,
   addressOf,
   decodeAnchor,
   headingsOf,
@@ -747,5 +748,30 @@ describe("a block of code's own spacing", () => {
     p.run(() => $isolateLines(false));
     p.run(() => $setStyle("h1"));
     expect(p.md()).toBe("# Uno\n\n[Due](https://example.com)\n");
+  });
+});
+
+// audit 20/12: a document read opens a site, a mail, a phone; a file's
+// name is no site, a script nothing
+describe("docformat: what a link of a page read opens", () => {
+  it("opens a site, a mail, a phone", () => {
+    for (const u of [
+      "https://ringil.ai",
+      "http://x.it/a",
+      "mailto:a@b.c",
+      "tel:+39123",
+    ])
+      expect(opensOut(u)).toBe(true);
+  });
+  it("never a file's name, a script, an empty page", () => {
+    for (const u of [
+      "altro.md",
+      "./a/b.md",
+      "javascript:alert(1)",
+      "about:blank",
+      "",
+      "#t",
+    ])
+      expect(opensOut(u)).toBe(false);
   });
 });

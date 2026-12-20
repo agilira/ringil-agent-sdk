@@ -51,6 +51,7 @@ import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryExtension } from "@lexical/history";
 import { getExtensionDependencyFromEditor } from "@lexical/extension";
 import { $isListItemNode } from "@lexical/list";
+import { $isLinkNode } from "@lexical/link";
 import { $isCodeNode } from "@lexical/code-core";
 import {
   $insertTableRowAtSelection,
@@ -76,6 +77,7 @@ import {
   can,
   decodeAnchor,
   headingsOf,
+  opensOut,
   slugOf,
   type DocStyle as BlockStyle,
 } from "./docformat";
@@ -378,7 +380,6 @@ function useSheetZoom(sheet: RefObject<HTMLDivElement | null>) {
 }
 
 function Sheet({ a, first }: { a: Artifact; first: Read }) {
-  const { t } = useI18n();
   const extension = useMemo(
     () =>
       defineExtension({
@@ -411,9 +412,6 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
     ),
     [],
   );
-  // the document's style: its fonts loaded, the page laid out with them
-  const fonts = useDocStyle().fonts ?? {};
-  const list = useFontList();
   // a typeface changed: the page keeps the one before until the new one
   // is in, then fades to it (18/12, Antonio: never a jump)
   const sheet = useRef<HTMLDivElement>(null);
@@ -427,49 +425,31 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
     [],
   );
   const fade = useRef<Animation | null>(null);
-  const shown = useLoadedFonts(list, fonts, (put) => {
-    fade.current?.cancel();
-    fade.current = null;
-    const page = sheet.current?.querySelector(".doc-page");
-    if (!page || matchMedia("(prefers-reduced-motion: reduce)").matches)
-      return put();
-    // the one before fades out, the new one in (audit 18/12: dropped at
-    // once to faint, it read as a flash)
-    const out = page.animate([{ opacity: 1 }, { opacity: 0.4 }], {
-      duration: 120,
-      easing: "ease-out",
-    });
-    fade.current = out;
-    out.onfinish = () => {
-      if (fade.current !== out) return;
-      put();
-      fade.current = page.animate([{ opacity: 0.4 }, { opacity: 1 }], {
-        duration: 200,
-        easing: "ease-in",
-      });
-    };
-  });
-  const typeface = (name = "") => stack(name, find(list, name)?.kind);
-  // the sizes, in points: the titles' from the main one's, code's in
-  // proportion to the text it is in (a word of code in a title, a
-  // title's)
-  const size = sizesOf(fonts);
-  const space = spaceOf(fonts.paragraphs);
+  // the document's style: its fonts loaded, the page laid out with them
   const laid = {
-    "--doc-body-font": typeface(shown.body),
-    "--doc-head-font": typeface(shown.headings),
-    "--doc-code-font": stack(shown.code ?? "", "mono"),
-    "--doc-size": `${size.body}pt`,
-    "--doc-h1": `${size.h1}pt`,
-    "--doc-h2": `${size.h2}pt`,
-    "--doc-h3": `${size.h3}pt`,
-    "--doc-code-ratio": `${size.code / size.body}`,
-    "--doc-line": `${fonts.line_height ?? 1.5}`,
+    ...useLaid((put) => {
+      fade.current?.cancel();
+      fade.current = null;
+      const page = sheet.current?.querySelector(".doc-page");
+      if (!page || matchMedia("(prefers-reduced-motion: reduce)").matches)
+        return put();
+      // the one before fades out, the new one in (audit 18/12: dropped at
+      // once to faint, it read as a flash)
+      const out = page.animate([{ opacity: 1 }, { opacity: 0.4 }], {
+        duration: 120,
+        easing: "ease-out",
+      });
+      fade.current = out;
+      out.onfinish = () => {
+        if (fade.current !== out) return;
+        put();
+        fade.current = page.animate([{ opacity: 0.4 }, { opacity: 1 }], {
+          duration: 200,
+          easing: "ease-in",
+        });
+      };
+    }),
     "--doc-zoom": `${zoom}`,
-    // an empty collapsible section's words (style.css)
-    "--doc-collapse-empty": JSON.stringify(t("docToggleEmpty")),
-    "--doc-before": space.before ? "0.75em" : "0",
-    "--doc-after": space.after ? "0.75em" : "0",
   } as CSSProperties;
   return (
     <div ref={sheet} className="doc-sheet" style={laid}>
@@ -483,13 +463,168 @@ function Sheet({ a, first }: { a: Artifact; first: Read }) {
   );
 }
 
+// useLaid is the document's style as the page's variables (style.css),
+// its fonts loaded first: the sheet's and the page read alike. onSwap
+// puts a typeface changed in (the sheet fades to it).
+function useLaid(onSwap: (put: () => void) => void) {
+  const { t } = useI18n();
+  const fonts = useDocStyle().fonts ?? {};
+  const list = useFontList();
+  const shown = useLoadedFonts(list, fonts, onSwap);
+  const typeface = (name = "") => stack(name, find(list, name)?.kind);
+  // the sizes, in points: the titles' from the main one's, code's in
+  // proportion to the text it is in (a word of code in a title, a
+  // title's)
+  const size = sizesOf(fonts);
+  const space = spaceOf(fonts.paragraphs);
+  return {
+    "--doc-body-font": typeface(shown.body),
+    "--doc-head-font": typeface(shown.headings),
+    "--doc-code-font": stack(shown.code ?? "", "mono"),
+    "--doc-size": `${size.body}pt`,
+    "--doc-h1": `${size.h1}pt`,
+    "--doc-h2": `${size.h2}pt`,
+    "--doc-h3": `${size.h3}pt`,
+    "--doc-code-ratio": `${size.code / size.body}`,
+    "--doc-line": `${fonts.line_height ?? 1.5}`,
+    // an empty collapsible section's words (style.css)
+    "--doc-collapse-empty": JSON.stringify(t("docToggleEmpty")),
+    "--doc-before": space.before ? "0.75em" : "0",
+    "--doc-after": space.after ? "0.75em" : "0",
+  } as CSSProperties;
+}
+
+// DocReader is a document read (S, 20/12, Antonio: its styles, never
+// its sheet): the editor's own drawing of its text, nothing written on
+// it, its fonts, colours, titles, spacing and alignment as edited; as
+// wide as the panel, its lines no longer than a reader's measure. A
+// link opens: a title's in the page, a file's beside it via onLink,
+// any other (site, mail, phone) in the browser.
+export function DocReader({
+  a,
+  text,
+  onLink,
+}: {
+  a: Artifact;
+  text: string;
+  onLink?: (href: string) => void;
+}) {
+  const laid = useLaid((put) => put());
+  const page = useMemo(
+    () => <ContentEditable className="doc-page markdown doc-read" />,
+    [],
+  );
+  const initial = useRef(text);
+  initial.current = text;
+  const extension = useMemo(
+    () =>
+      defineExtension({
+        name: "[root]",
+        namespace: "ringil-doc",
+        theme,
+        editable: false,
+        $initialEditorState: () => $readMarkdown(initial.current),
+        dependencies: pageExtensions,
+      }),
+    [],
+  );
+  return (
+    <div className="doc-reading" style={laid}>
+      <LexicalExtensionComposer
+        key={a.id}
+        extension={extension}
+        contentEditable={page}
+      >
+        <ReadText text={text} />
+        <Named title={a.title} />
+        <Anchors read />
+        <Links onLink={onLink} />
+      </LexicalExtensionComposer>
+    </div>
+  );
+}
+
+// ReadText keeps DocReader's editor in sync when text changes without
+// remounting the editor (preserving open/closed collapsible sections).
+function ReadText({ text }: { text: string }) {
+  const [editor] = useLexicalComposerContext();
+  const last = useRef(text);
+  useEffect(() => {
+    if (last.current === text) return;
+    last.current = text;
+    editor.update(() => $showMarkdown(text), { discrete: true });
+  }, [editor, text]);
+  return null;
+}
+
+// closestLink finds the enclosing <a> for an event target, handling both
+// Element and Text nodes.
+function closestLink(target: EventTarget | null): HTMLAnchorElement | null {
+  const el =
+    target instanceof Element ? target : (target as Node | null)?.parentElement;
+  return el?.closest("a") ?? null;
+}
+
+// hasScheme reports whether url starts with a URI scheme (e.g. javascript:, data:).
+const hasScheme = (url: string) => /^[a-z][a-z0-9+.-]*:/i.test(url.trim());
+
+// Links opens a link of a page read: a site's, mail's or phone's in the
+// browser, a relative path via onLink (another file of the work), never
+// a script or other unknown scheme; a title's (#) is Anchors'.
+function Links({ onLink }: { onLink?: (href: string) => void }) {
+  const [editor] = useLexicalComposerContext();
+  const linkRef = useRef(onLink);
+  linkRef.current = onLink;
+  useEffect(() => {
+    const urlOf = (a: HTMLAnchorElement) =>
+      editor.read(() => {
+        const n = $findMatchingParent(
+          $getNearestNodeFromDOMNode(a) ?? $getRoot(),
+          $isLinkNode,
+        );
+        return $isLinkNode(n) ? n.getURL() : "";
+      });
+    const click = (e: MouseEvent) => {
+      const a = closestLink(e.target);
+      if (!a || a.getAttribute("href")?.startsWith("#")) return;
+      e.preventDefault();
+      const url = urlOf(a);
+      if (opensOut(url)) window.open(url, "_blank", "noreferrer");
+      else if (url && !hasScheme(url)) linkRef.current?.(url);
+    };
+    const auxclick = (e: MouseEvent) => {
+      const a = closestLink(e.target);
+      if (!a || a.getAttribute("href")?.startsWith("#")) return;
+      e.preventDefault();
+      if (e.button === 1) {
+        const url = urlOf(a);
+        if (opensOut(url)) window.open(url, "_blank", "noreferrer");
+      }
+    };
+    const off = editor.registerRootListener((root, prev) => {
+      prev?.removeEventListener("click", click);
+      prev?.removeEventListener("auxclick", auxclick);
+      root?.addEventListener("click", click);
+      root?.addEventListener("auxclick", auxclick);
+    });
+    return () => {
+      off();
+      const root = editor.getRootElement();
+      root?.removeEventListener("click", click);
+      root?.removeEventListener("auxclick", auxclick);
+    };
+  }, [editor]);
+  return null;
+}
+
 // Named names the page by its document's title, renamed or not (its
 // element made once: a new one would make a new editor).
 // Anchors gives the page's titles their anchors (data-anchor, the
 // link box's #slug: never an id, the app's own are ids), and takes Ctrl
 // (⌘) and a click on a link to a title there, as Docs' (18/12, Antonio:
 // a link in the text).
-function Anchors() {
+// read: a page read, where a click alone follows it (nothing to write)
+function Anchors({ read = false }: { read?: boolean }) {
   const [editor] = useLexicalComposerContext();
   useEffect(() => {
     const mark = () =>
@@ -515,8 +650,8 @@ function Anchors() {
         }
       });
     const click = (e: MouseEvent) => {
-      if (!(e.ctrlKey || e.metaKey)) return;
-      const a = (e.target as Element).closest?.("a");
+      if (!read && !(e.ctrlKey || e.metaKey)) return;
+      const a = closestLink(e.target);
       const href = a?.getAttribute("href") ?? "";
       if (!href.startsWith("#")) return;
       const slug = decodeAnchor(href);
@@ -552,7 +687,7 @@ function Anchors() {
       offRoot();
       editor.getRootElement()?.removeEventListener("click", click);
     };
-  }, [editor]);
+  }, [editor, read]);
   return null;
 }
 
