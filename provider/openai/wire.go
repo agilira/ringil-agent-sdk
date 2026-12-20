@@ -9,7 +9,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"strconv"
 	"strings"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -223,10 +222,12 @@ func (p *provider) toolImages(parts []agent.Part) wireMessage {
 }
 
 // reads is what the model reads beside text.
-func (p *provider) reads() reads { return reads{images: p.cfg.Images, documents: p.cfg.Documents} }
+func (p *provider) reads() reads {
+	return reads{images: p.cfg.Images, documents: p.cfg.Documents, videos: p.cfg.Videos}
+}
 
 // reads is what a model reads beside text.
-type reads struct{ images, documents bool }
+type reads struct{ images, documents, videos bool }
 
 // currentRound is where the current round of tool calls starts: after the
 // last message the user wrote.
@@ -271,6 +272,7 @@ type wirePart struct {
 	Type     string    `json:"type"`
 	Text     string    `json:"text,omitempty"`
 	ImageURL *wireURL  `json:"image_url,omitempty"`
+	VideoURL *wireURL  `json:"video_url,omitempty"`
 	File     *wireFile `json:"file,omitempty"`
 }
 
@@ -291,7 +293,7 @@ func encodeUser(msg agent.Message, can reads) wireMessage {
 		return wireMessage{Role: "user", Content: text(msg.ModelText())}
 	}
 	parts := make([]wirePart, 0, len(msg.Parts))
-	unseen, unread := 0, 0
+	unseen, unread, unwatched := 0, 0, 0
 	for _, p := range msg.Parts {
 		w, ok := can.part(p)
 		switch {
@@ -301,12 +303,14 @@ func encodeUser(msg agent.Message, can reads) wireMessage {
 			unseen++
 		case p.Type == agent.PartDocument:
 			unread++
+		case p.Type == agent.PartVideo:
+			unwatched++
 		}
 	}
-	if note := cannotRead(unseen, unread); note != "" {
+	if note := agent.UnseenNote(unseen, unread, unwatched); note != "" {
 		parts = append(parts, wirePart{Type: "text", Text: note})
 	}
-	if unseen+unread == msg.Images() { // nothing but text: as a string, for any server
+	if unseen+unread+unwatched == msg.Images() { // nothing but text: as a string, for any server
 		return wireMessage{Role: "user", Content: text(joinText(parts))}
 	}
 	return wireMessage{Role: "user", Content: parts}
@@ -333,23 +337,11 @@ func (can reads) part(p agent.Part) (wirePart, bool) {
 	case p.Type == agent.PartDocument && can.documents:
 		data := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(p.Data)
 		return wirePart{Type: "file", File: &wireFile{Filename: "document.pdf", FileData: data}}, true
+	case p.Type == agent.PartVideo && can.videos:
+		url := "data:" + agent.ModelVideoMIME(p.MIME) + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
+		return wirePart{Type: "video_url", VideoURL: &wireURL{URL: url}}, true
 	}
 	return wirePart{}, false
-}
-
-// cannotRead tells the model what is here that it cannot read.
-func cannotRead(images, documents int) string {
-	var what []string
-	if images > 0 {
-		what = append(what, strconv.Itoa(images)+" images")
-	}
-	if documents > 0 {
-		what = append(what, strconv.Itoa(documents)+" PDF documents")
-	}
-	if len(what) == 0 {
-		return ""
-	}
-	return "[" + strings.Join(what, " and ") + " here, which this model cannot see: say so.]"
 }
 
 func encodeResult(result *agent.ToolResult) wireMessage {

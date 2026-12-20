@@ -496,9 +496,9 @@ func messageBytes(msg Message) int {
 	return len(data) + 1 + attachmentTokens(msg)*bytesPerToken
 }
 
-// attachmentTokens estimates what msg's images and documents cost: an
-// image a fixed amount, a PDF by its size (a page is a few thousand
-// tokens, as text and as an image).
+// attachmentTokens estimates what msg's attachments cost: an image a
+// fixed amount, a PDF by its pages (a page is a few thousand tokens, as
+// text and as an image), a video by its size.
 func attachmentTokens(msg Message) int {
 	n := 0
 	count := func(p Part) {
@@ -507,6 +507,8 @@ func attachmentTokens(msg Message) int {
 			n += imageTokens
 		case PartDocument:
 			n += documentTokens(p.Data)
+		case PartVideo:
+			n += videoTokens(p.Data)
 		}
 	}
 	for _, p := range msg.Parts {
@@ -527,6 +529,20 @@ const (
 	documentPageTokens   = 2500
 	documentBytesPerPage = 64 << 10
 )
+
+// A video's tokens, by its size: its frames are what it costs, and its
+// bytes grow with them (GLM: 4 s at 720×1280, 1.6 MB, were 4,856 tokens;
+// Gemini counts fewer: estimated high, compaction comes early, never
+// late).
+const (
+	videoBytesPerToken = 330
+	videoLeastTokens   = 300
+)
+
+// videoTokens estimates what a video costs, by its size.
+func videoTokens(data []byte) int {
+	return max(videoLeastTokens, len(data)/videoBytesPerToken)
+}
 
 // documentTokens estimates what a PDF costs, by its pages.
 func documentTokens(data []byte) int {

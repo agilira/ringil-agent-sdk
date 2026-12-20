@@ -73,6 +73,11 @@ type Config struct {
 	// model is told there is a PDF it cannot read; a tool's text of it
 	// still goes.
 	Documents bool
+	// Videos sends videos (of user messages) inline, as video_url data
+	// URLs, for an API that takes them so and a model that sees them
+	// (OpenRouter: 20/12, GLM saw a video sent so). Without it, the model
+	// is told there is a video it cannot see.
+	Videos bool
 	// Headers are added to every request (e.g. OpenRouter's HTTP-Referer).
 	// They cannot replace Authorization, Content-Type, Accept or Host.
 	Headers map[string]string

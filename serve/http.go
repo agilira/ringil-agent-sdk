@@ -475,8 +475,11 @@ func (in startIn) message() (agent.Message, error) {
 	parts := make([]agent.Part, 0, len(in.Attachments))
 	for _, a := range in.Attachments {
 		t := agent.PartImage
-		if a.MIME == "application/pdf" {
+		switch {
+		case a.MIME == "application/pdf":
 			t = agent.PartDocument
+		case strings.HasPrefix(a.MIME, "video/"):
+			t = agent.PartVideo
 		}
 		parts = append(parts, agent.Part{Type: t, MIME: a.MIME, Data: a.Data})
 	}

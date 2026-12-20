@@ -51,6 +51,12 @@ func fitImages(msgs []agent.Message) []agent.Message {
 	return out
 }
 
+// isClaudeMedia reports whether Claude receives p inline. Videos are never
+// sent to Claude, so they must not consume the attachment budget or be evicted.
+func isClaudeMedia(p agent.Part) bool {
+	return p.Type == agent.PartImage || p.Type == agent.PartDocument
+}
+
 // attached are the bytes and PDF pages of each image and document of
 // msgs, oldest first, in the order withoutImages takes them.
 func attached(msgs []agent.Message) (sizes, pages []int) {
@@ -65,11 +71,13 @@ func attached(msgs []agent.Message) (sizes, pages []int) {
 	for _, m := range msgs {
 		if m.Result != nil {
 			for _, p := range m.Result.Images {
-				add(p)
+				if isClaudeMedia(p) {
+					add(p)
+				}
 			}
 		}
 		for _, p := range m.Parts {
-			if p.Type == agent.PartImage || p.Type == agent.PartDocument {
+			if isClaudeMedia(p) {
 				add(p)
 			}
 		}
@@ -92,29 +100,39 @@ func overBudget(sizes, pages []int) int {
 	return drop
 }
 
-// withoutImages takes up to n images out of m, oldest first, leaving a
-// note; it returns how many it took.
+// withoutImages takes up to n images or documents out of m, oldest first,
+// leaving a note; videos are left untouched because Claude never receives them.
 func withoutImages(m agent.Message, n int) (agent.Message, int) {
 	taken := 0
 	if m.Result != nil && len(m.Result.Images) > 0 {
-		res := *m.Result
-		taken = min(n, len(res.Images))
-		res.Images = res.Images[taken:]
-		res.Content += "\n[" + plural(taken) + " the tool returned here no longer shown]"
-		m.Result = &res
-	}
-	parts, gone := make([]agent.Part, 0, len(m.Parts)+1), 0
-	for _, part := range m.Parts {
-		if (part.Type == agent.PartImage || part.Type == agent.PartDocument) && taken < n {
-			taken, gone = taken+1, gone+1
-			continue
+		kept, dropped := dropMedia(m.Result.Images, n)
+		if dropped > 0 {
+			res := *m.Result
+			res.Images = kept
+			res.Content += "\n[" + plural(dropped) + " the tool returned here no longer shown]"
+			m.Result = &res
 		}
-		parts = append(parts, part)
+		taken = dropped
 	}
+	parts, gone := dropMedia(m.Parts, n-taken)
 	if gone > 0 {
 		m.Parts = append(parts, agent.Part{Type: agent.PartText, Text: "\n[" + plural(gone) + " sent here no longer shown]"})
 	}
-	return m, taken
+	return m, taken + gone
+}
+
+// dropMedia is parts without their first n images and documents (Claude's
+// media), in a new slice with room for a note, and how many went.
+func dropMedia(parts []agent.Part, n int) ([]agent.Part, int) {
+	kept, gone := make([]agent.Part, 0, len(parts)+1), 0
+	for _, part := range parts {
+		if isClaudeMedia(part) && gone < n {
+			gone++
+			continue
+		}
+		kept = append(kept, part)
+	}
+	return kept, gone
 }
 
 func plural(n int) string {

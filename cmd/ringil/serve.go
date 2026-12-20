@@ -309,20 +309,44 @@ func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
 			return false
 		}
 		r.role = role
-		return r.seesImages(ctx)
+		return r.sees(ctx).images
 	}
 }
 
-// seesImages: one of the run's models reads images (the router sends an
-// image to it).
-func (c *cli) seesImages(ctx *orpheus.Context) bool {
+// sees is what one of the run's models at least sees beside text, as
+// ringil serves it (the router sends an image, a video, to one that sees
+// it).
+func (c *cli) sees(ctx *orpheus.Context) seeing {
 	var list []modelRef
 	if res, err := c.resolver(ctx); err == nil {
 		list, _ = c.runModels(ctx, res)
 	} else {
 		list = c.capModels(catalog.Text)
 	}
-	return slices.ContainsFunc(list, func(m modelRef) bool { return c.capsOf(m).Has(catalog.Images) })
+	var out seeing
+	for _, m := range list {
+		ep, err := c.conf().endpointNamed(m.provider)
+		if err != nil {
+			continue
+		}
+		caps := c.servedCaps(m, ep)
+		out.images = out.images || caps.Has(catalog.Images)
+		out.videos = out.videos || caps.Has(catalog.Video)
+	}
+	return out
+}
+
+// seeing is what a run's models see beside text: images, videos.
+type seeing struct{ images, videos bool }
+
+// servedCaps are m's capabilities as ringil serves it at ep: video only
+// where its API takes a video sent inline (takesVideo).
+func (c *cli) servedCaps(m modelRef, ep endpoint) catalog.Set {
+	caps := c.capsOf(m)
+	if !takesVideo(ep) {
+		caps &^= catalog.SetOf(catalog.Video)
+	}
+	return caps
 }
 
 // serveProfiles gives serve the agents of a revision just applied: a new

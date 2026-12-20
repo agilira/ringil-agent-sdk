@@ -208,6 +208,21 @@ func readsPDF(base string) bool {
 	return u.Hostname() == "api.openai.com" || u.Hostname() == "openrouter.ai"
 }
 
+// takesVideo: ep's API takes a video sent inline, as ringil sends it:
+// Google's (its video block, inline data), and OpenRouter's video_url
+// data URL (20/12: GLM saw one). Z.ai's own API documents only links,
+// which a model cannot fetch from this computer.
+func takesVideo(ep endpoint) bool {
+	if ep.kind == providerGemini || ep.kind == providerVertex {
+		return true
+	}
+	if ep.kind != providerOpenAI {
+		return false
+	}
+	u, err := url.Parse(ep.base)
+	return err == nil && u.Scheme == "https" && u.Hostname() == "openrouter.ai"
+}
+
 // statesCost: OpenRouter puts each call's cost in its answer.
 func statesCost(base string) bool {
 	u, err := url.Parse(base)

@@ -256,6 +256,19 @@ func TestImagesAndResultsWithImages(t *testing.T) {
 	}
 }
 
+// A video goes as the API's video block, QuickTime named video/mov (C1a).
+func TestVideoBlock(t *testing.T) {
+	s := newServer(t, answer{body: textStream})
+	mov := agent.Part{Type: agent.PartVideo, MIME: "video/quicktime", Data: []byte{1, 2, 3}}
+	if _, err := newProvider(t, s).Generate(context.Background(), &agent.Request{Messages: []agent.Message{agent.UserMessage("watch", mov)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	user := s.bodies[0]["input"].([]any)[0].(map[string]any)["content"].([]any)
+	if v := user[1].(map[string]any); v["type"] != "video" || v["mime_type"] != "video/mov" || v["data"] != "AQID" {
+		t.Errorf("user video %v", user)
+	}
+}
+
 func TestFailures(t *testing.T) {
 	badKey := `{"error":{"code":400,"message":"API key not valid.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}`
 	for _, c := range []struct {

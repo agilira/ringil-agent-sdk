@@ -365,7 +365,7 @@ func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef,
 			_ = c.line("  * " + m.String() + ": " + describe(err) + ", left out")
 			continue
 		}
-		cands = append(cands, router.Candidate{Name: m.provider, Model: m.model, Provider: c.checked(p, res, ep), Caps: c.capsOf(m)})
+		cands = append(cands, router.Candidate{Name: m.provider, Model: m.model, Provider: c.checked(p, res, ep), Caps: c.servedCaps(m, ep)})
 	}
 	return router.New(cands, router.Config{Fallback: fallback.Config{OnSwitch: c.switched, Reason: describe}})
 }

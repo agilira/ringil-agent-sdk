@@ -49,6 +49,8 @@ func TestNeeds(t *testing.T) {
 	shot := agent.ToolMessage(agent.ToolResult{CallID: "1", Content: "a screenshot", Images: []agent.Part{image()}})
 	docMsg := agent.UserText("read it")
 	docMsg.Parts = append(docMsg.Parts, document())
+	vidMsg := agent.UserText("watch it")
+	vidMsg.Parts = append(vidMsg.Parts, agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("v")})
 	for _, c := range []struct {
 		name         string
 		msgs         []agent.Message
@@ -59,6 +61,7 @@ func TestNeeds(t *testing.T) {
 		{"a tool's image now", []agent.Message{agent.UserText("shoot"), {Role: agent.RoleAssistant, Calls: []agent.ToolCall{{ID: "1", Name: "shot"}}}, shot}, seeing, 0},
 		{"an image before", []agent.Message{withImage("look"), agent.AssistantText("a cat"), agent.UserText("thanks")}, text, 0},
 		{"a PDF now", []agent.Message{docMsg}, text, catalog.SetOf(catalog.PDF)},
+		{"a video now: rather, never only", []agent.Message{vidMsg}, text, catalog.SetOf(catalog.Video)},
 		{"nothing at all", nil, text, 0},
 	} {
 		need, prefer := Needs(&agent.Request{Messages: c.msgs})

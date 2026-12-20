@@ -326,6 +326,42 @@ func TestImages(t *testing.T) {
 	}
 }
 
+// Claude sees no video: one is named in a note, never sent (C1a).
+func TestVideoNamed(t *testing.T) {
+	f, url := newFake(t, text("non lo vedo"))
+	v := agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("mp4")}
+	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("guarda", v)}}
+	if _, err := open(t, url, Config{}).Generate(t.Context(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !has(f.sent(0), `"guarda"`, "1 videos here") || strings.Contains(f.sent(0), "bXA0") {
+		t.Fatalf("sent %s", f.sent(0))
+	}
+}
+
+// Regression: a video in a tool result emits UnseenNote and never consumes
+// Claude's attachment budget or evicts an earlier image within budget.
+func TestToolResultVideoNotedAndDoesNotEvictImages(t *testing.T) {
+	img := agent.Part{Type: agent.PartImage, MIME: "image/png", Data: []byte("img")}
+	bigVideo := agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: make([]byte, maxAttached+1)}
+	msgs := []agent.Message{
+		agent.UserMessage("look", img),
+		{Role: agent.RoleTool, Result: &agent.ToolResult{CallID: "c1", Content: "ok", Images: []agent.Part{bigVideo}}},
+	}
+	fitted := fitImages(msgs)
+	if fitted[0].Images() != 1 {
+		t.Fatalf("earlier image evicted by un-sent video: %+v", fitted[0])
+	}
+	f, url := newFake(t, text("ok"))
+	req := &agent.Request{Messages: msgs}
+	if _, err := open(t, url, Config{}).Generate(t.Context(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !has(f.sent(0), "1 videos here") {
+		t.Fatalf("missing UnseenNote for tool result video: %s", f.sent(0))
+	}
+}
+
 // Input that is not a JSON object is the model's mistake: BadInput.
 func TestBadInput(t *testing.T) {
 	_, url := newFake(t, thinkingThenCall("s", "toolu_1", "lookup", `[1,2]`))

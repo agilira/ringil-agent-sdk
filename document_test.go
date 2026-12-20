@@ -51,7 +51,7 @@ func TestToolDocuments(t *testing.T) {
 		t.Fatalf("counted %d, %d tokens", msg.Images(), attachmentTokens(msg))
 	}
 	noted := latestImages([]Message{msg, UserMessage("again", doc)}, 1)
-	if noted[0].Images() != 0 || !strings.Contains(noted[0].Result.Content, "images or documents") {
+	if noted[0].Images() != 0 || !strings.Contains(noted[0].Result.Content, "images, documents or videos") {
 		t.Fatalf("not noted: %q", noted[0].Result.Content)
 	}
 }

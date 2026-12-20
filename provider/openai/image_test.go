@@ -69,3 +69,34 @@ func TestDocuments(t *testing.T) {
 		}
 	}
 }
+
+// A video goes inline as video_url where the API takes it so (OpenRouter:
+// GLM saw one, 20/12), QuickTime named video/mov; else it is named, and a
+// message of nothing else stays a string.
+func TestVideos(t *testing.T) {
+	mov := agent.Part{Type: agent.PartVideo, MIME: "video/quicktime", Data: []byte{1, 2, 3}}
+	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("what happens?", mov)}}
+	for _, videos := range []bool{true, false} {
+		data, err := (&provider{cfg: Config{Model: "m", Images: true, Videos: videos}}).encode(req, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		got := string(wire.Messages[0].Content)
+		if videos {
+			want := `[{"type":"text","text":"what happens?"},{"type":"video_url","video_url":{"url":"data:video/mov;base64,AQID"}}]`
+			if got != want {
+				t.Fatalf("with videos: %s", got)
+			}
+		} else if !strings.HasPrefix(got, `"`) || !strings.Contains(got, "1 videos here") || strings.Contains(got, "AQID") {
+			t.Fatalf("without videos: %s", got)
+		}
+	}
+}

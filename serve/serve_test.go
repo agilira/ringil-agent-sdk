@@ -548,6 +548,8 @@ func TestStartMessageChecksTheInput(t *testing.T) {
 		agent.UserMessage("look", img),
 		agent.UserMessage("", agent.Part{Type: agent.PartDocument, MIME: "application/pdf", Data: []byte("not a pdf")}),
 		agent.UserMessage("read", agent.Part{Type: agent.PartDocument, MIME: "image/png", Data: []byte("%PDF-1.4")}),
+		agent.UserMessage("", agent.Part{Type: agent.PartVideo, MIME: "text/html", Data: []byte("<p>no</p>")}),
+		agent.UserMessage("watch", agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: make([]byte, agent.MaxVideoBytes+1)}),
 		{Role: agent.RoleUser},
 		agent.AssistantText("hi"),
 	}
@@ -562,6 +564,13 @@ func TestStartMessageChecksTheInput(t *testing.T) {
 	}
 	if _, err := a.srv.StartMessage("default", "", agent.UserMessage("", doc)); err != nil {
 		t.Fatalf("valid PDF rejected: %v", err)
+	}
+	video, err := agent.Video([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.srv.StartMessage("default", "", agent.UserMessage("", video)); err != nil {
+		t.Fatalf("valid video rejected: %v", err)
 	}
 }
 

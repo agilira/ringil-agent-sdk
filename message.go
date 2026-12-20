@@ -76,6 +76,11 @@ const (
 	// Adapters whose model reads PDFs send it; the others leave it out
 	// with a note.
 	PartDocument PartType = "document"
+	// PartVideo is a video: MIME and Data, checked by [CheckVideo]. It
+	// travels and counts as images and documents do; adapters whose model
+	// sees video send it inline (OpenRouter's video_url, Gemini's video),
+	// the others leave it out with a note ([UnseenNote]).
+	PartVideo PartType = "video"
 	// PartContext is text the host added to a user message, not the
 	// user's words: the memories recalled for it and the run's context
 	// (Config.Context). It goes to the model with the message and stays in
@@ -377,6 +382,11 @@ func oneLine(s string, n int) string {
 	return s
 }
 
+// Attached says p is an attachment: an image, a document or a video.
+func (p Part) Attached() bool {
+	return p.Type == PartImage || p.Type == PartDocument || p.Type == PartVideo
+}
+
 // Part is one piece of message content.
 type Part struct {
 	Type PartType `json:"type"`
@@ -459,6 +469,155 @@ func CheckDocument(mime string, data []byte) error {
 	return nil
 }
 
+// MaxVideoBytes bounds a video: in base64, with its request, under the
+// 20 MB Gemini takes inline, the room its adapter keeps for attachments
+// (OpenRouter states no bound of its own).
+const MaxVideoBytes = 13 << 20
+
+// isoVideoBrands are the major brands of an ISO media file (ftyp) that
+// are a video: MP4's and QuickTime's, never a sound (M4A) or a picture
+// (HEIC, AVIF) in the same box.
+var isoVideoBrands = map[string]string{
+	"isom": "video/mp4", "iso2": "video/mp4", "iso4": "video/mp4", "iso5": "video/mp4", "iso6": "video/mp4",
+	"mp41": "video/mp4", "mp42": "video/mp4", "mp71": "video/mp4", "avc1": "video/mp4", "M4V ": "video/mp4",
+	"M4VP": "video/mp4", "M4VH": "video/mp4", "mmp4": "video/mp4", "dash": "video/mp4", "MSNV": "video/mp4",
+	"XAVC": "video/mp4", "qt  ": "video/quicktime",
+}
+
+// videoType is the video format data is, by its bytes, or "": MP4 or
+// QuickTime by its ftyp box's major brand (a sound in an MP4 of a video
+// brand passes: its tracks are not parsed), WebM by its EBML header's
+// DocType element (never Matroska, which neither OpenRouter nor Gemini
+// take).
+func videoType(data []byte) string {
+	if len(data) >= 12 && string(data[4:8]) == "ftyp" {
+		return isoVideoBrands[string(data[8:12])]
+	}
+	if len(data) >= 5 && string(data[:4]) == "\x1a\x45\xdf\xa3" && ebmlDocType(data[:min(len(data), 256)]) == "webm" {
+		return "video/webm"
+	}
+	return ""
+}
+
+// ebmlVINT parses a 1-to-4-byte EBML variable-length integer at the start of b.
+// When stripMarker is true, the leading width bit is cleared (for sizes); when
+// false, it is preserved (for element IDs such as DocType 0x4282).
+func ebmlVINT(b []byte, stripMarker bool) (val, n int, ok bool) {
+	if len(b) == 0 || b[0] == 0 {
+		return 0, 0, false
+	}
+	mask := byte(0x80)
+	for n = 1; n <= 4; n++ {
+		if b[0]&mask != 0 {
+			break
+		}
+		mask >>= 1
+	}
+	if n > 4 || n > len(b) {
+		return 0, 0, false
+	}
+	first := b[0]
+	if stripMarker {
+		first &^= mask
+	}
+	val = int(first)
+	for i := 1; i < n; i++ {
+		val = val<<8 | int(b[i])
+	}
+	return val, n, true
+}
+
+// ebmlDocType walks the top-level TLV elements inside the EBML header (after
+// the 4-byte magic 0x1A45DFA3) and returns the DocType (ID 0x4282) string with
+// any trailing NUL bytes trimmed; "" when missing or malformed.
+func ebmlDocType(head []byte) string {
+	if len(head) < 5 {
+		return ""
+	}
+	hdrSize, n, ok := ebmlVINT(head[4:], true)
+	if !ok || hdrSize <= 0 {
+		return ""
+	}
+	pos := 4 + n
+	end := min(len(head), pos+hdrSize)
+	for pos < end {
+		id, data, next, ok := ebmlElement(head[:end], pos)
+		if !ok {
+			return ""
+		}
+		if id == 0x4282 {
+			return strings.TrimRight(string(data), "\x00")
+		}
+		pos = next
+	}
+	return ""
+}
+
+// ebmlElement is the EBML element of b at pos: its ID, its data and where
+// the next one starts; not ok when malformed or cut.
+func ebmlElement(b []byte, pos int) (id int, data []byte, next int, ok bool) {
+	id, idLen, ok := ebmlVINT(b[pos:], false)
+	if !ok {
+		return 0, nil, 0, false
+	}
+	sz, szLen, ok := ebmlVINT(b[pos+idLen:], true)
+	start := pos + idLen + szLen
+	if !ok || sz < 0 || start+sz > len(b) {
+		return 0, nil, 0, false
+	}
+	return id, b[start : start+sz], start + sz, true
+}
+
+// CheckVideo accepts a video the models that see video take: at most
+// MaxVideoBytes, MP4, QuickTime or WebM, of the format its bytes are,
+// whatever its label says.
+func CheckVideo(mime string, data []byte) error {
+	switch {
+	case len(data) == 0 || len(data) > MaxVideoBytes:
+		return errors.New(ErrImage, "a video must be 1 byte to 13 MiB")
+	case videoType(data) == "" || videoType(data) != mime:
+		return errors.New(ErrImage, "videos must be MP4, QuickTime or WebM, of the format they say")
+	}
+	return nil
+}
+
+// Video returns a video part, checked by CheckVideo; its MIME type is
+// taken from its bytes.
+func Video(data []byte) (Part, error) {
+	mime := videoType(data)
+	if err := CheckVideo(mime, data); err != nil {
+		return Part{}, err
+	}
+	return Part{Type: PartVideo, MIME: mime, Data: data}, nil
+}
+
+// ModelVideoMIME is a video's MIME as the model APIs name it: QuickTime
+// is video/mov to OpenRouter and Gemini.
+func ModelVideoMIME(mime string) string {
+	if mime == "video/quicktime" {
+		return "video/mov"
+	}
+	return mime
+}
+
+// UnseenNote tells a model what is here that it cannot see, each kind
+// counted; "" for nothing.
+func UnseenNote(images, documents, videos int) string {
+	var what []string
+	for _, k := range []struct {
+		n    int
+		what string
+	}{{images, " images"}, {documents, " PDF documents"}, {videos, " videos"}} {
+		if k.n > 0 {
+			what = append(what, strconv.Itoa(k.n)+k.what)
+		}
+	}
+	if len(what) == 0 {
+		return ""
+	}
+	return "[" + strings.Join(what, " and ") + " here, which this model cannot see: say so.]"
+}
+
 // Document returns a document part, checked by CheckDocument.
 func Document(data []byte) (Part, error) {
 	if err := CheckDocument("application/pdf", data); err != nil {
@@ -495,8 +654,9 @@ func Image(data []byte) (Part, error) {
 	return Part{Type: PartImage, MIME: mime, Data: data}, nil
 }
 
-// UserMessage returns a user message holding text and images (parts of
-// type PartImage or PartDocument); text may be empty when there are some.
+// UserMessage returns a user message holding text and attachments (parts
+// of type PartImage, PartDocument or PartVideo); text may be empty when
+// there are some.
 func UserMessage(text string, images ...Part) Message {
 	var parts []Part
 	if text != "" {
@@ -505,11 +665,11 @@ func UserMessage(text string, images ...Part) Message {
 	return Message{Role: RoleUser, Parts: append(parts, images...)}
 }
 
-// Images counts m's images.
+// Images counts m's attachments: its images, documents and videos.
 func (m Message) Images() int {
 	n := 0
 	for _, part := range m.Parts {
-		if part.Type == PartImage || part.Type == PartDocument {
+		if part.Attached() {
 			n++
 		}
 	}
@@ -798,19 +958,19 @@ func imagesAsNote(m Message, n int) Message {
 	if m.Result != nil && len(m.Result.Images) > 0 { // a tool's images
 		res := *m.Result
 		res.Images = nil
-		res.Content += "\n[" + strconv.Itoa(len(m.Result.Images)) + " images or documents the tool returned here are no longer shown]"
+		res.Content += "\n[" + strconv.Itoa(len(m.Result.Images)) + " images, documents or videos the tool returned here are no longer shown]"
 		m.Result = &res
 		return m
 	}
 	parts := make([]Part, 0, len(m.Parts)+1)
 	for _, p := range m.Parts {
-		if p.Type != PartImage && p.Type != PartDocument {
+		if !p.Attached() {
 			parts = append(parts, p)
 		}
 	}
-	note := "[an image or document sent here earlier is no longer shown]"
+	note := "[an image, document or video sent here earlier is no longer shown]"
 	if n > 1 {
-		note = "[" + strconv.Itoa(n) + " images or documents sent here earlier are no longer shown]"
+		note = "[" + strconv.Itoa(n) + " images, documents or videos sent here earlier are no longer shown]"
 	}
 	m.Parts = append(parts, Part{Type: PartText, Text: "\n" + note})
 	return m

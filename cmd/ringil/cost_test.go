@@ -199,6 +199,83 @@ func TestReadsPDF(t *testing.T) {
 	}
 }
 
+// A video goes inline only where the API takes it so: Google's, and
+// OpenRouter's over https (C1a); never Z.ai's own, which takes links.
+func TestTakesVideo(t *testing.T) {
+	for _, c := range []struct {
+		ep   endpoint
+		want bool
+	}{
+		{endpoint{kind: providerGemini}, true},
+		{endpoint{kind: providerVertex}, true},
+		{endpoint{kind: providerOpenAI, base: "https://openrouter.ai/api/v1"}, true},
+		{endpoint{kind: providerOpenAI, base: "http://openrouter.ai/api/v1"}, false},
+		{endpoint{kind: providerOpenAI, base: "https://api.z.ai/api/paas/v4"}, false},
+		{endpoint{kind: providerAnthropic, base: "https://openrouter.ai/api/v1"}, false},
+	} {
+		if takesVideo(c.ep) != c.want {
+			t.Errorf("%+v: %v", c.ep, !c.want)
+		}
+	}
+}
+
+// What a run sees: a video only from a model that sees video served
+// where its API takes it inline, never from its catalog alone (C1a).
+func TestSeesVideoWhereItIsTaken(t *testing.T) {
+	for conf, want := range map[string]seeing{
+		"providers:\n  - name: openrouter\n    models: [{id: z-ai/glm-x, caps: [text, images, video]}]\n": {images: true, videos: true},
+		"providers:\n  - name: zai\n    models: [{id: glm-x, caps: [text, images, video]}]\n":             {images: true},
+		"providers:\n  - name: openrouter\n    models: [{id: some/text, caps: [text]}]\n":                 {},
+	} {
+		h := newHarness(t, "")
+		env(h, map[string]string{"OPENROUTER_API_KEY": "k", "ZAI_API_KEY": "k"})
+		writeConfig(t, h.dir, conf)
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			if got := h.c.sees(ctx); got != want {
+				t.Errorf("%s: %+v", conf, got)
+			}
+			return nil
+		})
+	}
+}
+
+// A video turn goes to the model that takes it inline: GLM at OpenRouter,
+// not the same GLM at Z.ai's own API, first in the list; only the first
+// is built to send it (an audit, 20/12).
+func TestVideoGoesWhereItIsTaken(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENROUTER_API_KEY": "k", "ZAI_API_KEY": "k"})
+	writeConfig(t, h.dir, "providers:\n  - name: zai\n    models: [{id: glm-x, caps: [text, images, video]}]\n  - name: openrouter\n    models: [{id: z-ai/glm-x, caps: [text, images, video]}]\n")
+	asked := models(h, map[string]fake.Script{"glm-x": fake.New(fake.Reply("from zai")), "z-ai/glm-x": fake.New(fake.Reply("from openrouter"))})
+	video, err := agent.Video([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0})
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		res, err := h.c.resolver(ctx)
+		if err != nil {
+			return err
+		}
+		p, err := h.c.chain(ctx, res, []modelRef{{"zai", "glm-x"}, {"openrouter", "z-ai/glm-x"}}, "")
+		if err != nil {
+			return err
+		}
+		resp, err := p.Generate(ctx.Context(), &agent.Request{Messages: []agent.Message{agent.UserMessage("watch", video)}}, nil)
+		if err != nil {
+			return err
+		}
+		if got := resp.Message.Text(); got != "from openrouter" {
+			t.Errorf("the video turn went %q", got)
+		}
+		return nil
+	})
+	for _, cfg := range *asked {
+		if cfg.Videos != (cfg.Model == "z-ai/glm-x") {
+			t.Errorf("%s built with Videos %v", cfg.Model, cfg.Videos)
+		}
+	}
+}
+
 // Whether an agent reads images, for the app's warning: an
 // OpenAI-compatible model when images is set, Anthropic's always; a
 // profile with its own model by its own setting.

@@ -127,6 +127,10 @@ func TestHistoryNamesAttachments(t *testing.T) {
 	if len(m.Attachments) != 1 || m.Attachments[0].Bytes != int64(len(png)) || strings.Contains(string(b), "iVBOR") {
 		t.Fatalf("%s", b)
 	}
+	video := historyMessage(4, agent.UserMessage("watch", agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: make([]byte, 40)}))
+	if len(video.Attachments) != 1 || video.Attachments[0].Type != agent.PartVideo || video.Attachments[0].Bytes != 40 {
+		t.Fatalf("a video not named: %+v", video.Attachments)
+	}
 }
 
 func TestCleanTitle(t *testing.T) {
@@ -172,15 +176,44 @@ func TestRunAttachments(t *testing.T) {
 		many[i] = map[string]any{"mime": "image/png", "data": png}
 	}
 	for name, atts := range map[string][]map[string]any{
-		"fake png":  {{"mime": "image/png", "data": []byte("not a png")}},
-		"text file": {{"mime": "text/plain", "data": []byte("hello")}},
-		"fake pdf":  {{"mime": "application/pdf", "data": []byte("hello")}},
-		"too many":  many,
+		"fake png":   {{"mime": "image/png", "data": []byte("not a png")}},
+		"text file":  {{"mime": "text/plain", "data": []byte("hello")}},
+		"fake pdf":   {{"mime": "application/pdf", "data": []byte("hello")}},
+		"fake video": {{"mime": "video/mp4", "data": []byte("not a video")}},
+		"too many":   many,
 	} {
 		body, _ := json.Marshal(map[string]any{"profile": "default", "input": "x", "attachments": atts})
 		if code, out := a.do("POST", "/v1/runs", string(body)); code != http.StatusBadRequest {
 			t.Errorf("%s: %d %s", name, code, out)
 		}
+	}
+}
+
+// Regression: a video sent over HTTP POST /v1/runs is parsed as PartVideo,
+// titles the conversation "Video", and downloads with the matching extension.
+func TestVideoAttachmentOverHTTP(t *testing.T) {
+	mp4 := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0}, make([]byte, 32)...)
+	model := fake.New(fake.Reply("seen"))
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model})}, Store: store})
+	body, _ := json.Marshal(map[string]any{"profile": "default", "conversation": "cv1", "attachments": []map[string]any{
+		{"mime": "video/mp4", "data": mp4}}})
+	run := a.start(string(body))
+	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
+	reqs := model.Requests()
+	if len(reqs) != 1 || len(reqs[0].Messages[0].Parts) != 1 || reqs[0].Messages[0].Parts[0].Type != agent.PartVideo {
+		t.Fatalf("expected PartVideo, got %+v", reqs)
+	}
+	if got := first(t, a.conversations(), "cv1", false); got.Title != "Video" {
+		t.Fatalf("title %q, want Video", got.Title)
+	}
+	resp := a.raw("GET", "/v1/conversations/cv1/messages/0/attachments/0", "Authorization", "Bearer "+token)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Disposition"), "attachment-0.mp4") {
+		t.Fatalf("download status=%d disposition=%q", resp.StatusCode, resp.Header.Get("Content-Disposition"))
 	}
 }
 

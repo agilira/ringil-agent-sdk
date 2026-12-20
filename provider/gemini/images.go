@@ -11,7 +11,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 )
 
-// maxAttached bounds the bytes of the images and documents a request
+// maxAttached bounds the bytes of the images, documents and videos a request
 // carries: the API takes requests of 20 MB at most, prompt included, and
 // they travel in base64 (4/3 of their size).
 const maxAttached = 13 << 20
@@ -44,7 +44,7 @@ func fitImages(msgs []agent.Message) []agent.Message {
 	return out
 }
 
-// attachments are m's images and documents, a tool's first, in the order
+// attachments are m's images, documents and videos, a tool's first, in the order
 // withoutImages takes them.
 func attachments(m agent.Message) []agent.Part {
 	var out []agent.Part
@@ -52,7 +52,7 @@ func attachments(m agent.Message) []agent.Part {
 		out = append(out, m.Result.Images...)
 	}
 	for _, p := range m.Parts {
-		if p.Type == agent.PartImage || p.Type == agent.PartDocument {
+		if p.Attached() {
 			out = append(out, p)
 		}
 	}
@@ -72,7 +72,7 @@ func withoutImages(m agent.Message, n int) (agent.Message, int) {
 	}
 	parts, gone := make([]agent.Part, 0, len(m.Parts)+1), 0
 	for _, part := range m.Parts {
-		if (part.Type == agent.PartImage || part.Type == agent.PartDocument) && taken < n {
+		if part.Attached() && taken < n {
 			taken, gone = taken+1, gone+1
 			continue
 		}
@@ -86,7 +86,7 @@ func withoutImages(m agent.Message, n int) (agent.Message, int) {
 
 func plural(n int) string {
 	if n == 1 {
-		return "1 image or document"
+		return "1 image, document or video"
 	}
-	return strconv.Itoa(n) + " images or documents"
+	return strconv.Itoa(n) + " images, documents or videos"
 }

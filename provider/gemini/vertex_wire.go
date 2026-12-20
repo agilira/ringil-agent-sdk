@@ -201,22 +201,28 @@ func addUserParts(turns []content, parts []part) []content {
 	return append(turns, content{Role: roleUser, Parts: parts})
 }
 
-// userParts are text, images and documents in their order.
+// userParts are text, images, documents and videos in their order.
 func userParts(parts []agent.Part) []part {
 	out := make([]part, 0, len(parts))
 	for _, p := range parts {
 		switch {
 		case (p.Type == agent.PartText || p.Type == agent.PartContext) && p.Text != "":
 			out = append(out, part{Text: p.Text})
-		case p.Type == agent.PartImage || p.Type == agent.PartDocument:
+		case p.Attached():
 			out = append(out, inline(p))
 		}
 	}
 	return out
 }
 
+// inline is an attachment as inline data: a video's MIME as the API
+// names it (video/mov).
 func inline(p agent.Part) part {
-	return part{InlineData: &inlineData{MIMEType: p.MIME, Data: base64.StdEncoding.EncodeToString(p.Data)}}
+	mime := p.MIME
+	if p.Type == agent.PartVideo {
+		mime = agent.ModelVideoMIME(mime)
+	}
+	return part{InlineData: &inlineData{MIMEType: mime, Data: base64.StdEncoding.EncodeToString(p.Data)}}
 }
 
 // resultParts are a tool's result: its text as the function's response
@@ -228,7 +234,7 @@ func resultParts(res agent.ToolResult, name string) []part {
 	}
 	out := []part{{FunctionResponse: &functionResp{ID: res.CallID, Name: name, Response: map[string]any{key: res.Content}}}}
 	for _, p := range res.Images {
-		if p.Type == agent.PartImage || p.Type == agent.PartDocument {
+		if p.Attached() {
 			out = append(out, inline(p))
 		}
 	}

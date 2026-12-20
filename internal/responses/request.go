@@ -18,8 +18,6 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
-	"strconv"
-	"strings"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 )
@@ -229,7 +227,7 @@ func (o Options) userContent(text string, parts []agent.Part) []wireContent {
 	if text != "" {
 		c = append(c, wireContent{Type: "input_text", Text: text})
 	}
-	var unseen, unread int
+	var unseen, unread, unwatched int
 	for _, part := range parts {
 		sent, ok := o.part(part)
 		switch {
@@ -239,9 +237,11 @@ func (o Options) userContent(text string, parts []agent.Part) []wireContent {
 			unseen++
 		case part.Type == agent.PartDocument:
 			unread++
+		case part.Type == agent.PartVideo: // the Responses API takes no video
+			unwatched++
 		}
 	}
-	if note := cannotRead(unseen, unread); note != "" {
+	if note := agent.UnseenNote(unseen, unread, unwatched); note != "" {
 		c = append(c, wireContent{Type: "input_text", Text: note})
 	}
 	if len(c) == 0 {
@@ -260,21 +260,6 @@ func (o Options) part(p agent.Part) (wireContent, bool) {
 		return document(p), true
 	}
 	return wireContent{}, false
-}
-
-// cannotRead tells the model what is here that it cannot read.
-func cannotRead(images, documents int) string {
-	var what []string
-	if images > 0 {
-		what = append(what, strconv.Itoa(images)+" images")
-	}
-	if documents > 0 {
-		what = append(what, strconv.Itoa(documents)+" PDF documents")
-	}
-	if len(what) == 0 {
-		return ""
-	}
-	return "[" + strings.Join(what, " and ") + " here, which this model cannot see: say so.]"
 }
 
 func image(part agent.Part) wireContent {

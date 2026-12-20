@@ -565,7 +565,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		Hooks:         c.agentHooks(),
 		System:        system,
 		Instructions:  instructions,
-		Context:       c.runContext(nb, !c.restricted(), false, c.seesImages(ctx)),
+		Context:       c.runContext(nb, !c.restricted(), false, c.sees(ctx)),
 		MaxTurns:      c.maxTurns(ctx),
 		MaxCost:       c.maxCost,
 		ContextWindow: c.flagInt(ctx, "context-window"),
@@ -788,7 +788,7 @@ func (c *cli) withDelegate(ctx *orpheus.Context, model agent.Provider, tools age
 
 // runContext adds to every run the project's rules (AGENTS.md and the
 // other agents' files) and the notebooks' indexes.
-func (c *cli) runContext(nb *notes.Notes, withRules, worker, seesImages bool) func(context.Context) ([]agent.ContextBlock, error) {
+func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) func(context.Context) ([]agent.ContextBlock, error) {
 	cfg, ok := c.rulesConfig()
 	ok = ok && withRules
 	return func(ctx context.Context) ([]agent.ContextBlock, error) {
@@ -811,7 +811,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker, seesImages bool) fu
 			blocks = append(blocks, agent.ContextBlock{Name: "notes", Text: n})
 		}
 		if !worker {
-			blocks = append(blocks, c.openBlocks(ctx, seesImages)...)
+			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
 		return blocks, nil
 	}
@@ -1259,6 +1259,7 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		KeyFunc:      keyFunc(res, ep.keyName),
 		AllowHTTP:    c.flagBool(ctx, "allow-http"),
 		Images:       c.capsOf(modelRef{ep.name, model}).Has(catalog.Images),
+		Videos:       c.servedCaps(modelRef{ep.name, model}, ep).Has(catalog.Video),
 		StatesCost:   statesCost(ep.base),
 		Documents:    readsPDF(ep.base),
 		StallTimeout: stallFor(ep.base),

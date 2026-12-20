@@ -391,7 +391,7 @@ func attachments(parts []agent.Part) []Attachment {
 	var out []Attachment
 	for _, p := range parts {
 		switch {
-		case p.Type == agent.PartImage || p.Type == agent.PartDocument:
+		case p.Attached():
 			out = append(out, Attachment{Type: p.Type, MIME: p.MIME, Bytes: int64(len(p.Data))})
 		case isSent(p):
 			out = append(out, sentAttachment(p))
@@ -402,7 +402,7 @@ func attachments(parts []agent.Part) []Attachment {
 
 // shown says a part is one of a message's attachments, in its order.
 func shown(p agent.Part) bool {
-	return p.Type == agent.PartImage || p.Type == agent.PartDocument || isSent(p)
+	return p.Attached() || isSent(p)
 }
 
 // files are m's attachments, in their order (the message's own, then its
@@ -416,7 +416,7 @@ func files(m agent.Message) []agent.Part {
 	}
 	if m.Result != nil {
 		for _, p := range m.Result.Images {
-			if p.Type == agent.PartImage || p.Type == agent.PartDocument {
+			if p.Attached() {
 				out = append(out, p)
 			}
 		}
@@ -825,6 +825,8 @@ func firstTitle(input agent.Message) string {
 		return ""
 	case a[0].Type == agent.PartDocument:
 		return "PDF document"
+	case a[0].Type == agent.PartVideo:
+		return "Video"
 	case a[0].Type == "link":
 		return a[0].URL
 	case a[0].Name != "":

@@ -30,6 +30,7 @@ const (
 	blockImage   = "image"
 	blockDoc     = "document"
 	blockAudio   = "audio"
+	blockVideo   = "video"
 	reminderOpen = "<system-reminder>\n"
 	reminderEnd  = "\n</system-reminder>"
 )
@@ -186,26 +187,31 @@ func addUser(steps []step, blocks []block) []step {
 	return append(steps, step{Type: stepUser, Content: blocks})
 }
 
-// userBlocks are text, images and documents in their order.
+// userBlocks are text, images, documents and videos in their order.
 func userBlocks(parts []agent.Part) []block {
 	out := make([]block, 0, len(parts))
 	for _, part := range parts {
 		switch {
 		case (part.Type == agent.PartText || part.Type == agent.PartContext) && part.Text != "":
 			out = append(out, block{Type: blockText, Text: part.Text})
-		case part.Type == agent.PartImage || part.Type == agent.PartDocument:
+		case part.Attached():
 			out = append(out, media(part))
 		}
 	}
 	return out
 }
 
+// media is an attachment as its block: a video's MIME as the API names
+// it (video/mov).
 func media(part agent.Part) block {
-	kind := blockImage
-	if part.Type == agent.PartDocument {
+	kind, mime := blockImage, part.MIME
+	switch part.Type {
+	case agent.PartDocument:
 		kind = blockDoc
+	case agent.PartVideo:
+		kind, mime = blockVideo, agent.ModelVideoMIME(part.MIME)
 	}
-	return block{Type: kind, MIMEType: part.MIME, Data: base64.StdEncoding.EncodeToString(part.Data)}
+	return block{Type: kind, MIMEType: mime, Data: base64.StdEncoding.EncodeToString(part.Data)}
 }
 
 // toolResult is a tool's result: its text, and its images and documents
@@ -220,7 +226,7 @@ func toolResult(res agent.ToolResult, name string) step {
 		blocks = append(blocks, block{Type: blockText, Text: res.Content})
 	}
 	for _, part := range res.Images {
-		if part.Type == agent.PartImage || part.Type == agent.PartDocument {
+		if part.Attached() {
 			blocks = append(blocks, media(part))
 		}
 	}

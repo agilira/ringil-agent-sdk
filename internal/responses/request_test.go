@@ -70,6 +70,16 @@ func TestImagesNamedForABlindModel(t *testing.T) {
 	}
 }
 
+// The Responses API takes no video: one is named, never sent (C1a).
+func TestVideoNamed(t *testing.T) {
+	v := agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("mp4")}
+	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("watch", v)}}
+	sent, _ := json.Marshal(encoded(t, req, Options{Documents: true}))
+	if strings.Contains(string(sent), "bXA0") || !strings.Contains(string(sent), "1 videos here") {
+		t.Fatalf("%s", sent)
+	}
+}
+
 // A reasoning model is asked its thinking encrypted, with the effort and
 // a summary when set; a model that does not reason gets no reasoning
 // field, which it refuses.

@@ -59,6 +59,20 @@ func TestVertexTextStreamsAndThinks(t *testing.T) {
 	}
 }
 
+// A video goes inline, QuickTime named video/mov (C1a).
+func TestVertexVideoInline(t *testing.T) {
+	s := newServer(t, answer{body: vertexText})
+	mov := agent.Part{Type: agent.PartVideo, MIME: "video/quicktime", Data: []byte{1, 2, 3}}
+	if _, err := newVertex(t, s).Generate(context.Background(), &agent.Request{Messages: []agent.Message{agent.UserMessage("watch", mov)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	parts := s.bodies[0]["contents"].([]any)[0].(map[string]any)["parts"].([]any)
+	in, _ := parts[1].(map[string]any)["inlineData"].(map[string]any)
+	if in["mimeType"] != "video/mov" || in["data"] != "AQID" {
+		t.Errorf("parts %v", parts)
+	}
+}
+
 func thoughtAndUsage(t *testing.T, resp *agent.Response, source string) {
 	t.Helper()
 	r := resp.Message.Reasoning(source)

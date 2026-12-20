@@ -41,6 +41,9 @@ const (
 	maxOpenContext = 40 << 10
 	// maxOpenImage bounds an open image attached ephemerally for vision models.
 	maxOpenImage = agent.MaxImageBytes
+	// maxOpenVideo bounds an open video attached ephemerally for models
+	// that see video (C1a): what Gemini takes inline.
+	maxOpenVideo = agent.MaxVideoBytes
 	// maxWorkFiles bounds closed tabs and sibling assets listed for a work.
 	maxWorkFiles = 32
 	// maxWorkWalkEntries bounds filesystem traversal for a work's directory.
@@ -56,7 +59,7 @@ const (
 // mutating System or polluting conversation history, keeping the provider's
 // prompt cache intact), while the static Document Canvas <style-schema> is
 // sent once per conversation as a normal cached block.
-func (c *cli) openBlocks(ctx context.Context, seesImages bool) []agent.ContextBlock {
+func (c *cli) openBlocks(ctx context.Context, sees seeing) []agent.ContextBlock {
 	a, ok := c.openArtifact(ctx)
 	if !ok {
 		return nil
@@ -80,7 +83,7 @@ func (c *cli) openBlocks(ctx context.Context, seesImages bool) []agent.ContextBl
 	}
 	var parts []agent.Part
 	if !artifact.Textual(a.Kind) {
-		note, imgParts := describeNonTextual(a, seesImages)
+		note, imgParts := describeNonTextual(a, sees)
 		b.WriteString(note)
 		parts = imgParts
 	} else {
@@ -165,9 +168,9 @@ func (c *cli) openFiles(b *strings.Builder, a artifact.Artifact, isDoc bool) []s
 }
 
 // describeNonTextual summarizes a non-textual open artifact using probed
-// metadata and, for images on vision-capable models, attaches the image
-// ephemerally for this turn.
-func describeNonTextual(a artifact.Artifact, seesImages bool) (string, []agent.Part) {
+// metadata and, for an image or a video to a model that sees it, attaches
+// it ephemerally for this turn.
+func describeNonTextual(a artifact.Artifact, sees seeing) (string, []agent.Part) {
 	fi, err := os.Stat(a.Path) // #nosec G304 -- an artifact the store keeps
 	readable := a.Kind == artifact.PDF || document.Kind(a.Path) != ""
 	switch {
@@ -176,7 +179,9 @@ func describeNonTextual(a artifact.Artifact, seesImages bool) (string, []agent.P
 	case err != nil:
 		return " It is not text: its content is not said here.", nil
 	case a.Kind == artifact.Image:
-		return describeImage(a, fi.Size(), seesImages)
+		return describeImage(a, fi.Size(), sees.images)
+	case a.Kind == artifact.Video:
+		return describeVideo(a, fi.Size(), sees.videos)
 	case readable:
 		return " It is not plain text (" + fileMeta(a, fi.Size()) + "): read its content with read_document.", nil
 	}
@@ -235,6 +240,36 @@ func imagePart(a artifact.Artifact, size int64, seesImages bool) (agent.Part, bo
 		return agent.Part{}, false
 	}
 	return agent.Part{Type: agent.PartImage, MIME: mime, Data: data}, true
+}
+
+// describeVideo says an open video and, to a model that sees video and
+// within maxOpenVideo, attaches it ephemerally for this turn.
+func describeVideo(a artifact.Artifact, size int64, seesVideos bool) (string, []agent.Part) {
+	info := fileMeta(a, size)
+	if part, ok := videoPart(a, size, seesVideos); ok {
+		if a.MediaType == "" {
+			info = part.MIME + ", " + info
+		}
+		return " It is a video (" + info + "), attached for this turn.", []agent.Part{part}
+	}
+	if seesVideos && size > maxOpenVideo {
+		return " It is a video (" + info + "): too large to attach inline (over 13 MiB).", nil
+	}
+	return " It is a video (" + info + "): its frames are not shown here.", nil
+}
+
+// videoPart is an open video as a part of the turn, when the model sees
+// video, it is within maxOpenVideo and of a format models take.
+func videoPart(a artifact.Artifact, size int64, seesVideos bool) (agent.Part, bool) {
+	if !seesVideos || size <= 0 || size > maxOpenVideo {
+		return agent.Part{}, false
+	}
+	data, err := os.ReadFile(a.Path) // #nosec G304 -- an artifact the store keeps
+	if err != nil {
+		return agent.Part{}, false
+	}
+	part, err := agent.Video(data)
+	return part, err == nil
 }
 
 // humanBytes formats a byte size concisely for prompts.

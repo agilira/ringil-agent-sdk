@@ -617,8 +617,8 @@ func (s *Server) checkConversation(id string) error {
 	return nil
 }
 
-// checkInput accepts a user message with text, images, PDFs or what was
-// sent (files, folders, links), its
+// checkInput accepts a user message with text, images, PDFs, videos or
+// what was sent (files, folders, links), its
 // attachments as the model APIs would take them.
 func checkInput(input agent.Message) error {
 	switch {
@@ -630,7 +630,7 @@ func checkInput(input agent.Message) error {
 	return checkAttachments(input)
 }
 
-// checkAttachments checks the input's images and documents as the model APIs would.
+// checkAttachments checks the input's images, documents and videos as the model APIs would.
 func checkAttachments(m agent.Message) error {
 	for _, p := range m.Parts {
 		switch p.Type {
@@ -641,6 +641,10 @@ func checkAttachments(m agent.Message) error {
 		case agent.PartDocument:
 			if agent.CheckDocument(p.MIME, p.Data) != nil {
 				return fail(ErrInput, "a document must be a PDF up to 20 MiB")
+			}
+		case agent.PartVideo:
+			if agent.CheckVideo(p.MIME, p.Data) != nil {
+				return fail(ErrInput, "a video must be MP4, QuickTime or WebM up to 13 MiB")
 			}
 		}
 	}
