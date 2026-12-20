@@ -84,29 +84,6 @@ describe("an artifact's menu", () => {
       "chat",
     ]);
   });
-  // 13/12, Antonio: the page's Copy in its ⋯, after the chats; a file
-  // gone has no text to copy
-  it("puts its Copy after the chats, before its file", () => {
-    const o = {
-      details: true,
-      reference: true,
-      chat: true,
-      copy: true,
-      open: true,
-    };
-    expect(artifactActions({ ...o, missing: false })).toEqual([
-      "details",
-      "reference",
-      "chat",
-      "copy",
-      "open",
-      "folder",
-    ]);
-    expect(artifactActions({ ...o, missing: true })).toEqual([
-      "details",
-      "chat",
-    ]);
-  });
   it("leaves out what its place does not do", () => {
     expect(
       artifactActions({

@@ -9,10 +9,12 @@ import {
   useRef,
   useState,
   type HTMLAttributes,
+  type PointerEvent,
   type ReactNode,
 } from "react";
 import { CategoryIcon, categoryOf } from "./category";
-import { XIcon } from "./icons";
+import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "./icons";
+import { useI18n } from "./i18n";
 import type { Artifact } from "./types";
 
 // folder is the folder a path is in, on any system.
@@ -188,7 +190,10 @@ function cutNames(row: Element) {
 }
 
 // TabStrip is the row of tabs: past its width it scrolls (the wheel
-// too), a fade at a side with more; the one shown brought in sight.
+// too), a fade at a side with more, and after it two arrows side by
+// side, as wide as one icon (P1, 20/12, Antonio: as VS Code's; one at
+// each side went unseen), the one of a side with nothing more off, one
+// tab more each click; the one shown brought in sight.
 export function TabStrip({
   shown,
   children,
@@ -196,47 +201,283 @@ export function TabStrip({
   shown: string;
   children: ReactNode;
 }) {
+  const { t } = useI18n();
   const row = useRef<HTMLDivElement>(null);
   const [more, setMore] = useState({ left: false, right: false });
-  const measure = () => {
+  // slide: the row moved by an arrow, frame by frame (ours: WebKitGTK's
+  // smooth scroll may jump; 20/12, Antonio: never in jerks)
+  const slide = useRef<Slide | null>(null);
+  const measureEdges = () => {
     const el = row.current;
     if (!el) return;
-    setMore({
-      left: el.scrollLeft > 1,
-      right: el.scrollLeft + el.clientWidth < el.scrollWidth - 1,
-    });
+    const left = el.scrollLeft > 1;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+    setMore((m) =>
+      m.left === left && m.right === right ? m : { left, right },
+    );
+  };
+  const measureAll = () => {
+    const el = row.current;
+    if (!el) return;
+    measureEdges();
     cutNames(el);
   };
-  // a name renamed, a tab added: its fade said again
+  const stop = () => {
+    const s = slide.current;
+    if (!s) return;
+    cancelAnimationFrame(s.frame);
+    clearTimeout(s.hold);
+    slide.current = null;
+  };
+  useEffect(() => stop, []);
+  // frame: the row a frame further; taken by anything else (the
+  // person's wheel or swipe, the shown tab brought in, a drag), the
+  // slide is theirs and stops
+  const frame = (now: number) => {
+    const el = row.current;
+    const s = slide.current;
+    if (!el || !s) return;
+    if (Math.abs(el.scrollLeft - s.set) > 1.5) return stop();
+    const max = el.scrollWidth - el.clientWidth;
+    const x = s.held
+      ? heldAt(s.set, s.dir, Math.min(100, Math.max(0, now - s.last)), max)
+      : slideAt(s.from, s.to, now - s.start);
+    el.scrollLeft = x;
+    s.set = el.scrollLeft;
+    s.last = now;
+    const atEnd = x <= 0 || x >= max;
+    const done = s.held ? atEnd : now - s.start >= slideFor;
+    // at an end, during hold, or after a released click: clean up even if
+    // the button becomes disabled and swallows pointerup
+    if (done && (s.held || !s.pressed || atEnd)) return stop();
+    if (done) return void (s.frame = 0);
+    s.frame = requestAnimationFrame(frame);
+  };
+  // step: one tab more that way, slid to; clicked again on the way, on
+  // from where it was going, never back to the tab it was bringing in
+  const step = (dir: 1 | -1, keepForHold = false) => {
+    const el = row.current;
+    if (!el) return;
+    const left = el.getBoundingClientRect().left - el.scrollLeft;
+    const tabs = Array.from(
+      el.querySelectorAll<HTMLElement>(":scope > .artifact-tab"),
+      (x) => {
+        const r = x.getBoundingClientRect();
+        return { from: r.left - left, to: r.right - left };
+      },
+    );
+    const max = el.scrollWidth - el.clientWidth;
+    const going = slide.current && !slide.current.held ? slide.current : null;
+    const to = stepTo(
+      tabs,
+      going?.to ?? el.scrollLeft,
+      el.clientWidth,
+      max,
+      dir,
+      clear,
+    );
+    stop();
+    const reduced = still();
+    // less movement asked: there at once (held, it still goes on: the
+    // person moves it, audit 20/12; an instant click never leaves slide set)
+    const at = reduced ? to : el.scrollLeft;
+    el.scrollLeft = at;
+    if (!slides(reduced, keepForHold, to, max)) return;
+    const now = performance.now();
+    slide.current = {
+      dir,
+      from: at,
+      to,
+      start: now,
+      last: now,
+      set: el.scrollLeft,
+      held: false,
+      pressed: false,
+      frame: reduced ? 0 : requestAnimationFrame(frame),
+      hold: 0,
+    };
+  };
+  // press: a tab slid to at once; held, the row goes on, smoothly,
+  // until it is let go or at its end
+  const press = (dir: 1 | -1, e: PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    step(dir, true);
+    const s = slide.current;
+    if (!s) return;
+    s.pressed = true;
+    s.hold = window.setTimeout(() => {
+      const now = slide.current;
+      if (!now) return;
+      now.held = true;
+      now.last = performance.now();
+      if (!now.frame) now.frame = requestAnimationFrame(frame);
+    }, holdAfter);
+  };
+  // release: let go; a held row stops where it is, a click's slide
+  // goes on to its tab (over already: done)
+  const release = () => {
+    const s = slide.current;
+    if (!s) return;
+    clearTimeout(s.hold);
+    s.pressed = false;
+    if (s.held || !s.frame) stop();
+  };
+  // a name renamed, a tab added or removed: arrows, fade and cut names
+  // updated even when shown and container width are unchanged
   useEffect(() => {
-    if (row.current) cutNames(row.current);
+    measureAll();
   });
   useEffect(() => {
     if (row.current) showActive(row.current);
-    measure();
+    measureAll();
     const el = row.current;
     if (!el) return;
-    const sized = new ResizeObserver(measure);
+    const sized = new ResizeObserver(measureAll);
     sized.observe(el);
     return () => sized.disconnect();
   }, [shown]);
-  return (
-    <div
-      ref={row}
-      className={
-        "artifact-tabs" +
-        (more.left ? " more-left" : "") +
-        (more.right ? " more-right" : "")
-      }
-      onScroll={measure}
-      onWheel={(e) => {
-        if (!e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-        e.currentTarget.scrollLeft += e.deltaY;
-      }}
+  // arrow: a side's, off with nothing more there; the keyboard goes by
+  // the tabs themselves (a tab focused is scrolled to), so never a stop
+  // (a click with no pointer, a screen reader's: one tab)
+  const arrow = (dir: 1 | -1) => (
+    <button
+      type="button"
+      tabIndex={-1}
+      className="tab-arrow"
+      aria-label={t(dir < 0 ? "tabsLeft" : "tabsRight")}
+      disabled={dir < 0 ? !more.left : !more.right}
+      onPointerDown={(e) => press(dir, e)}
+      onPointerUp={release}
+      onPointerCancel={release}
+      onLostPointerCapture={release}
+      onClick={(e) => e.detail === 0 && step(dir)}
     >
-      {children}
+      {dir < 0 ? <ChevronLeftIcon size={12} /> : <ChevronRightIcon size={12} />}
+    </button>
+  );
+  return (
+    <div className="tab-strip">
+      <div
+        ref={row}
+        className={
+          "artifact-tabs" +
+          (more.left ? " more-left" : "") +
+          (more.right ? " more-right" : "")
+        }
+        onScroll={measureEdges}
+        onWheel={(e) => {
+          stop(); // the person scrolls: the row is theirs
+          if (!e.deltaY || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+          e.currentTarget.scrollLeft += e.deltaY;
+        }}
+      >
+        {children}
+      </div>
+      {(more.left || more.right) && (
+        // never the focus, an arrow or the room of one off: at the row's
+        // end it would leave it on nothing (audit 20/12)
+        <span className="tab-arrows" onMouseDown={(e) => e.preventDefault()}>
+          {arrow(-1)}
+          {arrow(1)}
+        </span>
+      )}
     </div>
   );
+}
+
+// Slide is the row moved by an arrow: its way (dir), a click's slide
+// from where to where since when, or held (on until let go), its arrow
+// pressed; where it was set last and when, its frame (0: none going)
+// and its timer to be held.
+type Slide = {
+  dir: 1 | -1;
+  from: number;
+  to: number;
+  start: number;
+  last: number;
+  set: number;
+  held: boolean;
+  pressed: boolean;
+  frame: number;
+  hold: number;
+};
+
+// slides says whether a step leaves the row sliding: always, as it
+// moves; there at once (less movement asked), only if pressed, to be
+// held, and not at an end (an instant click never leaves a slide set,
+// nor a press with nowhere to go; 20/12 night, a step to an end that
+// never moved: the end is still slid to).
+export function slides(
+  reduced: boolean,
+  pressed: boolean,
+  to: number,
+  max: number,
+): boolean {
+  return !reduced || (pressed && to > 0 && to < max);
+}
+
+// slideFor is how long a click's slide takes (ms); holdAfter how long a
+// press is before it is held; heldSpeed how fast a held row goes (px/s:
+// about three tabs a second, read as they pass).
+export const slideFor = 220;
+const holdAfter = 300;
+const heldSpeed = 480;
+
+// slideAt is where a click's slide from a to b is after ms: fast at
+// first, slowing to its place (ease out), there at slideFor.
+export function slideAt(a: number, b: number, ms: number): number {
+  const t = Math.min(1, Math.max(0, ms / slideFor));
+  return a + (b - a) * (1 - (1 - t) ** 3);
+}
+
+// heldAt is where a held row is ms after x, its way dir, never past its
+// ends (0, max).
+export function heldAt(x: number, dir: 1 | -1, ms: number, max: number) {
+  return Math.min(
+    max,
+    Math.max(0, x + (dir * heldSpeed * Math.max(0, ms)) / 1000),
+  );
+}
+
+// still: the person asked for less movement
+const still = () =>
+  typeof matchMedia === "function" &&
+  matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// clear is how far in from a side with more a tab is seen whole: past
+// its fade, as style.css draws it.
+const clear = 24;
+
+// stepTo is where an arrow scrolls the row: the first tab cut by its
+// edge that way (one only under the fade is seen: a click on it moved
+// the row a few pixels, nothing to the eye: 20/12) comes in whole, clear of it (its start first, then
+// its end, if it is wider than the clear room); none left but a few
+// pixels, the row's end. tabs are by their place in the row, at its scroll, width what is
+// seen of it, max its farthest scroll, fade how far in from a side a
+// tab is seen whole.
+export function stepTo(
+  tabs: { from: number; to: number }[],
+  at: number,
+  width: number,
+  max: number,
+  dir: 1 | -1,
+  fade: number,
+): number {
+  const room = width - 2 * fade;
+  const clamp = (x: number) => Math.min(max, Math.max(0, x));
+  if (dir > 0) {
+    const tab = tabs.find((x) => x.to > at + width + 1);
+    if (!tab) return max;
+    const end = tab.to - width + fade;
+    const start = tab.from - fade;
+    return clamp(tab.to - tab.from > room && start > at + 1 ? start : end);
+  }
+  const tab = [...tabs].reverse().find((x) => x.from < at - 1);
+  if (!tab) return 0;
+  const start = tab.from - fade;
+  const end = tab.to - width + fade;
+  return clamp(tab.to - tab.from > room && end < at - 1 ? end : start);
 }
 
 // showActive scrolls the row of tabs, alone, to its active tab: never

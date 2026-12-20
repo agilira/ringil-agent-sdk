@@ -3,7 +3,12 @@ import { renderToStaticMarkup } from "react-dom/server";
 import {
   byFile,
   linked,
+  heldAt,
   named,
+  slideAt,
+  slideFor,
+  slides,
+  stepTo,
   Tab,
   tabsOf,
   workName,
@@ -242,5 +247,119 @@ describe("a set's files", () => {
   });
   it("go by their own names", () => {
     expect(workName(letter)).toBe("lettera.md");
+  });
+});
+
+// P1 (20/12, Antonio): the row's arrows show one tab more each click,
+// whole, clear of the fade at the side that still has more
+describe("a row's arrows", () => {
+  // four tabs of 100 after the row's 4 of padding, 150 seen of 408, a
+  // tab whole 24 in from a side
+  const tabs = [0, 1, 2, 3].map((i) => ({
+    from: 4 + i * 100,
+    to: 104 + i * 100,
+  }));
+  const step = (at: number, dir: 1 | -1) => stepTo(tabs, at, 150, 258, dir, 24);
+  it("bring the next tab in whole, clear of the fade, then the end", () => {
+    expect(step(0, 1)).toBe(78);
+    expect(step(78, 1)).toBe(178);
+    expect(step(178, 1)).toBe(258);
+    expect(step(258, 1)).toBe(258);
+  });
+  it("bring the one before in whole, then the start", () => {
+    expect(step(258, -1)).toBe(180);
+    expect(step(180, -1)).toBe(80);
+    expect(step(80, -1)).toBe(0);
+    expect(step(0, -1)).toBe(0);
+  });
+  it("go on from a place between tabs", () => {
+    expect(step(100, 1)).toBe(178);
+    expect(step(100, -1)).toBe(0);
+  });
+  // 20/12, seen in WebKit: at the end, the first click back moved 4 px,
+  // then 16: a tab under the fade alone is seen
+  it("count a tab under the fade as seen, a click moves on", () => {
+    expect(step(184, -1)).toBe(80);
+    expect(step(194, -1)).toBe(80);
+    // cut by under a pixel: seen (audit 20/12)
+    expect(step(153.5, 1)).toBe(258);
+    expect(step(104.5, -1)).toBe(0);
+    expect(step(64, 1)).toBe(178);
+    expect(step(74, 1)).toBe(178);
+    // only the last few pixels left: the end, never a click for nothing
+    expect(step(250, 1)).toBe(258);
+    expect(step(6, -1)).toBe(0);
+  });
+  // audit 20/12: the threshold of a wide tab is the room clear of both
+  // fades, not of one
+  it("take a tab wider than the clear room for wide, if narrower than the row", () => {
+    const mid = [
+      { from: 4, to: 104 },
+      { from: 104, to: 214 },
+      { from: 214, to: 314 },
+    ];
+    expect(stepTo(mid, 0, 150, 168, 1, 24)).toBe(80);
+  });
+  it("go to the ends when nothing is left that way but room", () => {
+    expect(stepTo(tabs, 268, 150, 270, 1, 24)).toBe(270);
+    const late = tabs.map((x) => ({ from: x.from + 26, to: x.to + 26 }));
+    expect(stepTo(late, 10, 150, 284, -1, 24)).toBe(0);
+  });
+  it("show a tab wider than the clear room by its start, then its end", () => {
+    const wide = [
+      { from: 4, to: 104 },
+      { from: 104, to: 344 },
+      { from: 344, to: 444 },
+    ];
+    const go = (at: number, dir: 1 | -1) => stepTo(wide, at, 150, 298, dir, 24);
+    expect(go(0, 1)).toBe(80);
+    expect(go(80, 1)).toBe(218);
+    expect(go(218, 1)).toBe(298);
+    expect(go(298, -1)).toBe(218);
+    expect(go(218, -1)).toBe(80);
+    expect(go(80, -1)).toBe(0);
+  });
+});
+
+// 20/12, Antonio: never in jerks; the slide is ours (WebKitGTK's
+// smooth scroll may jump)
+describe("an arrow's slide", () => {
+  it("goes from its place to the tab's, fast then slowing, there at its end", () => {
+    expect(slideAt(0, 100, 0)).toBe(0);
+    expect(slideAt(0, 100, -16)).toBe(0); // a frame stamped before the click
+    expect(slideAt(0, 100, slideFor / 2)).toBe(87.5); // ease out, cubic
+    expect(slideAt(0, 100, slideFor)).toBe(100);
+    expect(slideAt(0, 100, slideFor * 2)).toBe(100);
+    expect(slideAt(180, 80, slideFor)).toBe(80);
+  });
+  it("moves at each frame, never back", () => {
+    let was = -1;
+    for (let ms = 0; ms <= slideFor; ms += 16) {
+      const x = slideAt(0, 100, ms);
+      expect(x).toBeGreaterThan(was);
+      was = x;
+    }
+  });
+  // 20/12 night: a step to the row's end left nothing sliding, and the
+  // row never got there
+  it("slides to the row's ends as to any tab", () => {
+    expect(slides(false, true, 270, 270)).toBe(true);
+    expect(slides(false, true, 0, 270)).toBe(true);
+    expect(slides(false, false, 163, 270)).toBe(true);
+  });
+  it("with less movement, is kept only for a press with somewhere to go", () => {
+    expect(slides(true, false, 163, 270)).toBe(false);
+    expect(slides(true, true, 163, 270)).toBe(true);
+    expect(slides(true, true, 270, 270)).toBe(false);
+    expect(slides(true, true, 0, 270)).toBe(false);
+  });
+  it("held, goes on evenly, never past the row's ends or backwards", () => {
+    expect(heldAt(100, 1, 1000, 500)).toBe(500);
+    expect(heldAt(100, 1, 100, 500)).toBeCloseTo(148);
+    expect(heldAt(100, -1, 100, 500)).toBeCloseTo(52);
+    expect(heldAt(10, -1, 100, 500)).toBe(0);
+    // a rAF timestamp stamped before performance.now() never scrolls back
+    expect(heldAt(100, 1, -16, 500)).toBe(100);
+    expect(heldAt(100, -1, -16, 500)).toBe(100);
   });
 });

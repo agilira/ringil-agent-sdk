@@ -28,8 +28,6 @@ import {
   MinimizeIcon,
   PencilSparklesIcon,
   MessagePlusIcon,
-  CopyIcon,
-  CheckIcon,
   TrashIcon,
   PenLineIcon,
   ImagePlusIcon,
@@ -1557,10 +1555,6 @@ function ArtifactView({
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
-  // text is the file's, once read: Copy in the bar for a file shown as
-  // its code
-  const [text, setText] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const view = useRef<HTMLDivElement>(null);
   const [confirmDialog, removeFile] = useDeleteFile(open);
   const [details, openDetails] = useDetails();
@@ -1568,15 +1562,6 @@ function ArtifactView({
   // file changes under a run
   useEffect(() => seen(`/v1/artifacts/${enc(a.id)}`), [a.id]);
   const missing = a.state === "missing";
-  const copyable = !previewed.has(a.kind) && text !== null;
-  const copy = () =>
-    navigator.clipboard
-      .writeText(text ?? "")
-      .then(() => {
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
-      })
-      .catch((e) => setError(message(e)));
   const move = onMove ? moveItem(a, projects ?? [], t, onMove) : [];
   const bar: Partial<Record<ArtifactAction, CardMenuItem>> = {
     details: {
@@ -1621,14 +1606,7 @@ function ArtifactView({
           />,
         )}
       </TabStrip>
-      <span className="bar-tools">
-        {copyable && (
-          <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
-            {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
-          </BarButton>
-        )}
-        {extra}
-      </span>
+      <span className="bar-tools">{extra}</span>
     </div>
   );
   return (
@@ -1662,7 +1640,6 @@ function ArtifactView({
               <Preview
                 a={a}
                 document={document}
-                onText={setText}
                 onAsk={onAsk}
                 onLink={onLink}
               />
@@ -1687,15 +1664,12 @@ const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
 export function Preview({
   a,
   document = false,
-  onText,
   onAsk,
   onLink,
 }: {
   a: Artifact;
   // document: a document's Markdown, read with its styles (S)
   document?: boolean;
-  // onText hands the text read to the view (its Copy)
-  onText: (text: string) => void;
   onAsk?: () => void;
   // onLink: a link clicked in the page, to a file beside it: the page
   // says it (the server's script in its view), this frame's only
@@ -1726,7 +1700,6 @@ export function Preview({
       .then((r) => r.text())
       .then((x) => {
         setText(x);
-        onText(x);
       })
       .catch((e) => {
         if (!abort.signal.aborted) setError(message(e));

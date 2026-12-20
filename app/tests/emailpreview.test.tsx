@@ -13,8 +13,7 @@ const email = (size: number) =>
     size,
     version: "v 1",
   }) as Artifact;
-const render = (a: Artifact) =>
-  renderToStaticMarkup(<Preview a={a} onText={() => {}} />);
+const render = (a: Artifact) => renderToStaticMarkup(<Preview a={a} />);
 
 describe("an email artifact", () => {
   it("shows as its page, of its version, in a sandbox that runs nothing", () => {

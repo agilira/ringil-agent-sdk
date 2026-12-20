@@ -2701,7 +2701,8 @@ span.picker {
   width: calc(100% - 32px);
   margin: 16px;
 }
-/* An artifact in the chat (reference 07): 75% of the column, 64 px, a
+/* An artifact in the chat (reference 07): 75% of the column (narrow,
+   all of it: .artifact-card-row), 64 px, a
    grey card with no border; its category's icon on a pastel square,
    the title, and what it is under it. */
 .artifact-card {
@@ -4009,6 +4010,13 @@ span.picker {
   min-height: 64px;
   margin: 16px 0 0;
 }
+/* a narrow column (under 600, the panel beside it): the card its whole
+   width, its title not cut short (P1, 20/12, Antonio) */
+@container column (max-width: 599px) {
+  .artifact-card-row {
+    width: 100%;
+  }
+}
 .artifact-card-row + .artifact-card-row {
   margin-top: 8px;
 }
@@ -4277,6 +4285,8 @@ span.picker {
   max-width: 732px;
   margin: 32px auto 0;
   padding-bottom: 64px;
+  /* the column its cards measure (P1: narrow, they take it whole) */
+  container: column / inline-size;
 }
 .turn {
   display: flow-root;
@@ -5636,21 +5646,27 @@ button.sent-card:hover {
   max-width: none;
   border-left: 0;
 }
-/* the files of a work, after its title, by their names: they narrow,
-   then the row scrolls, a fade at a side with more (13/12, Antonio) */
+/* the files of a work, by their names: past the row's width it
+   scrolls, a fade at a side with more, two arrows after it (13/12; P1
+   20/12, Antonio). The strip is the row and its arrows; its -4 px and
+   the row's padding: room for the shown tab's line and shadow, which
+   the scroll would cut, the tabs where they were */
+.tab-strip {
+  flex: 0 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  margin-left: -4px;
+}
 .artifact-tabs {
   flex: 0 1 auto;
-  margin-left: 8px;
-  padding-left: 12px;
-  border-left: 1px solid var(--frame-line);
   min-width: 0;
   display: flex;
   align-items: center;
   gap: 4px;
   overflow-x: auto;
   scrollbar-width: none;
-  /* room for the shown tab's shadow, which the scroll would cut */
-  padding-block: 4px;
+  padding: 4px;
 }
 .artifact-tabs::-webkit-scrollbar {
   display: none;
@@ -5675,6 +5691,39 @@ button.sent-card:hover {
 .artifact-tabs.artifact-tabs:has(details[open]) {
   mask-image: none;
   -webkit-mask-image: none;
+}
+/* side by side, each half an icon wide: one icon together */
+.tab-arrows {
+  flex: none;
+  display: flex;
+  margin-left: 4px; /* clear of the faded name before them */
+}
+.tab-arrow {
+  width: 12px;
+  min-width: 12px;
+  height: 24px;
+  min-height: 24px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--nav-text);
+}
+.tab-arrow:hover:not(:disabled) {
+  background: var(--nav-hover);
+}
+/* a side with nothing more: there, off as the app's buttons (faded),
+   no ground under the pointer */
+.tab-arrow:disabled,
+.tab-arrow:disabled:hover {
+  background: transparent;
+  color: var(--nav-muted);
+  /* its press to the arrows' room, which keeps the focus where it was
+     (audit 20/12: a disabled button takes no mousedown) */
+  pointer-events: none;
 }
 .artifact-tab {
   flex: 0 1 auto;
@@ -5727,13 +5776,6 @@ button.sent-card:hover {
    editor's tabs) */
 .artifacts .artifact-tab-icon {
   color: var(--tile-fg);
-}
-.artifacts .artifact-tabs {
-  /* room for the shown tab's line at its sides, which the scroll would
-     cut; the tabs where they were */
-  margin-left: -4px;
-  padding-inline: 4px;
-  border-left: 0;
 }
 /* as wide as its name, its ⋯ and its X (S, Antonio 19/12 night: a short
    title, a short tab), up to 240 px, the name fading past it; never

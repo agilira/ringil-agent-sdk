@@ -9,7 +9,6 @@ export type ArtifactAction =
   | "move"
   | "reference"
   | "chat"
-  | "copy"
   | "open"
   | "folder"
   | "download"
@@ -18,8 +17,7 @@ export type ArtifactAction =
 // artifactActions are an artifact's ⋯, in its order: its details first
 // (its name: what is done most from a list; «Edit details», T3b), then where it is (into a project, a work
 // made for none: 13/12), then the chats (a new one from it, the one
-// it was made in), then its text copied (the page's ⋯, 13/12), then its
-// file: opened by this computer's program, or
+// it was made in), then its file: opened by this computer's program, or
 // brought down from a server; last, a Canvas's file deleted alone (what
 // cannot be undone at the end: T3). A file gone has its name and its
 // chat.
@@ -28,7 +26,6 @@ export function artifactActions(o: {
   move?: boolean;
   reference: boolean;
   chat?: boolean;
-  copy?: boolean;
   open: boolean;
   missing: boolean;
   remove?: boolean;
@@ -39,7 +36,6 @@ export function artifactActions(o: {
   if (o.reference && !o.missing) out.push("reference");
   if (o.chat) out.push("chat");
   if (o.missing) return out;
-  if (o.copy) out.push("copy");
   out.push(
     ...(o.open ? (["open", "folder"] as const) : (["download"] as const)),
   );
