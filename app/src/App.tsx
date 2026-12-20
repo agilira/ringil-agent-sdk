@@ -15,6 +15,7 @@ import type {
   Project,
   Message,
   Run,
+  ChatShow,
 } from "./types";
 import { I18n, translate, type Language, type Key } from "./i18n";
 import { Chat } from "./Chat";
@@ -327,17 +328,27 @@ export function App() {
   const canvas = side && canvasOf.of === conversation ? canvasOf.id : "";
   const onCanvas = (id: string) => setCanvasOf({ of: conversation, id });
   // on the chat's page: Settings over it is no Canvas
-  const inCanvas = panel && !!canvas && !narrow;
+  const inChatCanvas = panel && !!canvas && !narrow;
+  // pageEdit: the Artifacts page's artifact edited (its pen, S2), and
+  // whether as a document; the sidebar hidden as in a chat's Canvas
+  const [pageEdit, setPageEdit] = useState({ on: false, doc: false });
+  const onPageEdit = useCallback(
+    (on: boolean, doc: boolean) => setPageEdit({ on, doc }),
+    [],
+  );
+  const pageCanvas = screen === "artifacts" && pageEdit.on && !narrow;
+  // inCanvas: an artifact edited, a chat's or the page's
+  const inCanvas = inChatCanvas || pageCanvas;
   // canvasDoc: what is edited is a document (the chat says it, its
   // list's): its print, zoom and Export in the top bar, none for another
   // kind (S: only what works for it)
   const [canvasDoc, setCanvasDoc] = useState(false);
-  const docCanvas = inCanvas && canvasDoc;
+  const docCanvas = inChatCanvas ? canvasDoc : pageCanvas && pageEdit.doc;
   // whole: the Canvas's page alone, the chat and the sidebar hidden, all
   // of it centred (18/12, Antonio); it ends with the Canvas, by its
   // button again or Esc (one no menu, box or field took)
   const [whole, setWhole] = useState(false);
-  const wholeNow = whole && inCanvas;
+  const wholeNow = whole && inChatCanvas;
   // Ctrl+P in a Canvas prints its sheet, as Docs' (the system's dialog)
   useEffect(() => {
     if (!docCanvas) return;
@@ -351,8 +362,8 @@ export function App() {
     return () => window.removeEventListener("keydown", key);
   }, [docCanvas]);
   useEffect(() => {
-    if (!inCanvas) setWhole(false);
-  }, [inCanvas]);
+    if (!inChatCanvas) setWhole(false);
+  }, [inChatCanvas]);
   useEffect(() => {
     const root = document.documentElement;
     if (wholeNow) root.dataset.docWhole = "";
@@ -879,6 +890,11 @@ export function App() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [theme]);
+  // showIn: the artifact a chat opened shows in its panel, once (the
+  // Artifacts page's Show chat and Ask Ringil, S2)
+  const [showIn, setShowIn] = useState<
+    (ChatShow & { of: string }) | undefined
+  >();
   // seed: the files a new chat starts with (a gallery's media used as a
   // reference), and the message it sends with them at once (an
   // artifact's notes, 13/12), taken by that chat alone
@@ -900,8 +916,15 @@ export function App() {
     files?: File[],
     text?: string,
     work?: string,
+    show?: ChatShow,
   ) {
     if (!id && project) opened(project);
+    // an artifact shown in its panel as it opens (S2), edited or read
+    setShowIn(id && show ? { of: id, ...show } : undefined);
+    if (id && show) {
+      setSideOf(id);
+      setCanvasOf(show.edit ? { of: id, id: show.id } : { of: "", id: "" });
+    }
     // a new session's place, said: its first message is not a second
     // opening; any other chat opened, none
     startedIn.current = !id ? project : "";
@@ -947,7 +970,10 @@ export function App() {
         projects={projects}
         onPath={onPath}
         // its project comes with the chat's line, once read
-        onChat={(id) => openChat(id)}
+        onChat={(id, show) =>
+          openChat(id, "", undefined, undefined, undefined, show)
+        }
+        onEdit={narrow ? undefined : onPageEdit}
         onReference={(f, also) =>
           openChat("", also?.project ?? "", [f], also?.text)
         }
@@ -1257,10 +1283,6 @@ export function App() {
                     />
                   </div>
                 )
-              ) : screen === "artifacts" && sub.length === 1 ? (
-                // an artifact open: its bar here, in the breadcrumb's
-                // place, a line won for it (13/12, Antonio)
-                <div id="topbar-slot" className="topbar-slot" />
               ) : (
                 <Breadcrumb
                   screen={screen === "settings" ? settingsTab : screen}
@@ -1487,6 +1509,8 @@ export function App() {
                   canvas={inCanvas ? canvas : ""}
                   onCanvas={narrow ? undefined : onCanvas}
                   onCanvasDoc={setCanvasDoc}
+                  show={showIn?.of === conversation ? showIn : undefined}
+                  onShown={() => setShowIn(undefined)}
                   whole={wholeNow}
                   onWhole={narrow ? undefined : setWhole}
                   onWorks={onWorks}

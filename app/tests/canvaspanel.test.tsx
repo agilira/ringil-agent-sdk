@@ -217,6 +217,19 @@ describe("the panel, read or edited", () => {
     expect(html).not.toContain(">Pagina.html<");
   });
 
+  it("on the Artifacts page: Show chat in words, beside its pen (S2)", () => {
+    const html = panel({ onShowChat: noop, onCanvas: noop });
+    expect(html).toContain('class="bar-button bar-words"');
+    expect(html).toContain("<span>Show chat</span>");
+    expect(html.indexOf("Show chat")).toBeLessThan(
+      html.indexOf('aria-label="Edit in Canvas"'),
+    );
+    // edited there: no full screen (no chat to hide), Show chat still
+    const edited = panel({ onShowChat: noop, canvas: true });
+    expect(edited).toContain("Show chat");
+    expect(edited).not.toContain("Full screen");
+  });
+
   it("edited, leaves print and Export to the top bar (17/12)", () => {
     const html = panel({ canvas: true, onWhole: noop });
     for (const x of ["Print", "Export"])

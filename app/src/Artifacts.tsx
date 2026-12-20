@@ -1,17 +1,15 @@
 import {
   useEffect,
   useId,
-  useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { createPortal } from "react-dom";
 import { deleteFile, renamedFrom } from "./renamed";
 import { ArtifactDetails } from "./ArtifactDetails";
-import { tabNames } from "./canvastabs";
+import { afterClose, openDocs, tabNames, workTabs } from "./canvastabs";
 import { useTabDrag } from "./tabdrag";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, openedOrders, useKept } from "./ListTools";
@@ -19,14 +17,12 @@ import { dateOf, seen, seenSaid } from "./opened";
 import { Glimpse } from "./Glimpse";
 import {
   XIcon,
-  LayersIcon,
   FolderOpenIcon,
   LayoutGridIcon,
   LayoutListIcon,
   MessageIcon,
   AtSignIcon,
   FolderIcon,
-  ChevronLeftIcon,
   MaximizeIcon,
   MinimizeIcon,
   PencilSparklesIcon,
@@ -46,7 +42,7 @@ import { MediaViewer } from "./MediaViewer";
 import { VideoPlayer } from "./VideoPlayer";
 import { AudioRow } from "./AudioCover";
 import { Dated } from "./Turns";
-import { AskBar, AskRingilButton } from "./AskRingil";
+import { AskBar, AskRingilButton, type Corner } from "./AskRingil";
 import {
   fileName,
   linked,
@@ -54,7 +50,6 @@ import {
   sameWork,
   Tab,
   TabStrip,
-  tabsOf,
   workName,
 } from "./ArtifactTabs";
 import {
@@ -65,7 +60,7 @@ import {
   type ArtifactType,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
-import type { Artifact, Artifacts, Project } from "./types";
+import type { Artifact, Artifacts, ChatShow, Project } from "./types";
 import {
   Markdown,
   Mermaid,
@@ -523,9 +518,21 @@ export function ArtifactPanel({
   onCloseDoc,
   onDeleted,
   onReorder,
+  onShowChat,
+  projects,
+  onMove,
+  onAsk,
 }: {
   a: Artifact;
   open: boolean;
+  // onShowChat: the chat it was made in, it shown there (the Artifacts
+  // page's, S2)
+  onShowChat?: () => void;
+  // projects, onMove: its work moved into a project (the page's)
+  projects?: Project[];
+  onMove?: (project: string) => void;
+  // onAsk: lines of its code handed to the agent (the page's: its chat)
+  onAsk?: () => void;
   // onReorder: its tabs dragged into another order, their IDs
   onReorder?: (ids: string[]) => void;
   // canvas: edited (its pen, S, 19/12 night, Antonio): its bars, the
@@ -686,7 +693,10 @@ export function ArtifactPanel({
       className={"artifacts" + (canvas ? " canvas" : "")}
       aria-label={a.title}
       onKeyDown={(e) => {
-        if (e.key === "Escape" && !canvas) onClose();
+        if (e.key !== "Escape" || canvas || e.defaultPrevented) return;
+        if (escTaken(e.target as HTMLElement | null)) return;
+        e.preventDefault(); // taken: no other way back for it (the page's)
+        onClose();
       }}
     >
       {deleteDialog}
@@ -704,6 +714,9 @@ export function ArtifactPanel({
             onChanged={onChanged}
             onReference={onReference}
             onLink={onLink}
+            projects={projects}
+            onMove={onMove}
+            onAsk={onAsk}
             // a document edited: its bar under the panel's (F3), and its
             // bar under the sheet (18/12); another kind edited, the same
             // places empty, as tall: nothing moves from one to the other
@@ -754,32 +767,56 @@ export function ArtifactPanel({
               ))
             }
             extra={
-              canvas
-                ? // where its pen was: edited alone, the chat hidden, and
-                  // back (S; Esc too: App.tsx)
-                  onWhole && (
-                    <BarButton
-                      label={t(whole ? "docFullScreenExit" : "docFullScreen")}
-                      onClick={() => onWhole(!whole)}
-                      pressed={whole}
-                    >
-                      {whole ? (
-                        <MinimizeIcon size={16} />
-                      ) : (
-                        <MaximizeIcon size={16} />
-                      )}
-                    </BarButton>
-                  )
-                : onCanvas && (
-                    <BarButton label={t("editInCanvas")} onClick={onCanvas}>
-                      <PencilSparklesIcon size={16} />
-                    </BarButton>
-                  )
+              <>
+                {/* the chat it was made in (the page's, S2): in words,
+                    the screen changes */}
+                {onShowChat && (
+                  <button
+                    type="button"
+                    className="bar-button bar-words"
+                    onClick={onShowChat}
+                  >
+                    <MessageIcon size={16} />
+                    <span>{t("showChat")}</span>
+                  </button>
+                )}
+                {canvas
+                  ? // where its pen was: edited alone, the chat hidden,
+                    // and back (S; Esc too: App.tsx)
+                    onWhole && (
+                      <BarButton
+                        label={t(whole ? "docFullScreenExit" : "docFullScreen")}
+                        onClick={() => onWhole(!whole)}
+                        pressed={whole}
+                      >
+                        {whole ? (
+                          <MinimizeIcon size={16} />
+                        ) : (
+                          <MaximizeIcon size={16} />
+                        )}
+                      </BarButton>
+                    )
+                  : onCanvas && (
+                      <BarButton label={t("editInCanvas")} onClick={onCanvas}>
+                        <PencilSparklesIcon size={16} />
+                      </BarButton>
+                    )}
+              </>
             }
           />
         </DocStyle.Provider>
       </DocBind.Provider>
     </aside>
+  );
+}
+
+// escTaken: an Esc pressed at el is another's: a field's, or a dialog's,
+// a menu's open (audit 20/12: Esc in «Edit details» closed it and the
+// panel too, its dialog being in the panel's tree).
+function escTaken(el: HTMLElement | null): boolean {
+  return (
+    !!el?.closest("input, textarea, select, [contenteditable]") ||
+    !!document.querySelector("dialog[open], details[open], [role=dialog]")
   );
 }
 
@@ -883,6 +920,7 @@ export function ArtifactsPage({
   path,
   onPath,
   onChat,
+  onEdit,
   onReference,
   onSearch,
   onList,
@@ -897,7 +935,13 @@ export function ArtifactsPage({
   project?: string;
   // projects: those a work is moved into (13/12)
   projects: Project[];
-  onChat: (conversation: string) => void;
+  // onChat opens the chat a work was made in, with it shown in its panel
+  // (edited, as it was here; ask: a question sent there at once, Ask
+  // Ringil's: S2, 20/12, Antonio)
+  onChat: (conversation: string, show?: ChatShow) => void;
+  // onEdit says whether the one shown is edited (its pen: the sidebar
+  // hidden, App's) and whether as a document (the top bar's tools)
+  onEdit?: (edit: boolean, doc: boolean) => void;
   // onReference starts a new chat with the file attached (in a project,
   // with a message sent at once: the notes, 13/12), as the
   // gallery's
@@ -935,11 +979,6 @@ export function ArtifactsPage({
   );
   const [shown, setShown] = useState<Artifact | null>(null);
   const [, setError] = useErrorNote();
-  // slot: the app's top bar's place for the shown one's bar
-  const [slot, setSlot] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    setSlot(shown ? document.getElementById("topbar-slot") : null);
-  }, [shown?.id]);
   // chat: the artifacts of the shown one's chat, its tabs (13/12, Antonio)
   const [chat, setChat] = useState<Artifact[]>([]);
   // opens: this computer opens the files, as the chat's list says (one
@@ -947,15 +986,11 @@ export function ArtifactsPage({
   const [opens, setOpens] = useState(false);
   const chatNow = useRef(chat);
   chatNow.current = chat;
-  // visited: the tabs looked at, kept open under the one shown: back to
-  // one, it is there at once, as it was (13/12: the change jumped)
-  const [visited, setVisited] = useState<string[]>([]);
   const scope = shown?.scope ?? "";
   // another chat: its tabs anew, the one shown the first looked at
   const shownNow = useRef(shown);
   shownNow.current = shown;
   useEffect(() => {
-    setVisited(shownNow.current ? [shownNow.current.id] : []);
     if (!scope) return setChat([]);
     let live = true;
     api<Artifacts>(`/v1/conversations/${enc(scope)}/artifacts`)
@@ -984,17 +1019,45 @@ export function ArtifactsPage({
       `/v1/conversations/${enc(y.scope)}/artifacts`,
     ).catch(() => null);
     if (l) setChat(l.artifacts);
-    setVisited([y.id]);
     setShown(y);
     onPath([y.id], { replace: true });
   };
-  // asking: Ask Ringil's bar is open (13/12)
-  const [asking, setAsking] = useState(false);
-  // ask starts a chat from it with the change asked, in its project
+  // asking: Ask Ringil's bar is open, grown from its button's corner
+  // (13/12; 20/12, Antonio: it opened with a jump)
+  const [asking, setAsking] = useState<Corner | null>(null);
+  // askBack: its bar closed by Esc, the focus back on its button
+  const [askBack, setAskBack] = useState(false);
+  // ask: the question goes to the chat the work was made in, where the
+  // agent knows it, shown in its panel (S2, 20/12, Antonio: a new chat
+  // knew nothing of it); one made in none, a new chat with its file
   const askAgent = async (a: Artifact, text: string) => {
+    if (a.scope) return onChat(a.scope, { id: a.id, edit: false, ask: text });
     const file = await artifactFile(a);
     onReference(file, { project: a.project, text });
   };
+  // editing: the one shown edited, by its pen (S2): what it is edited as
+  // is its work's (canvastabs.workTabs)
+  const [editing, setEditing] = useState(false);
+  const shownTabs = shown
+    ? workTabs(chat.some((x) => x.id === shown.id) ? chat : [shown], shown)
+    : null;
+  const asDoc = !!shownTabs?.document;
+  useEffect(() => {
+    if (!shown || !onEdit) setEditing(false);
+  }, [shown, onEdit]);
+  // another one shown: Ask Ringil's bar, open on the one before, closed
+  // (audit 20/12: its question went to the one shown now)
+  useEffect(() => {
+    setAsking(null);
+    setAskBack(false);
+  }, [shown?.id]);
+  useEffect(() => onEdit?.(editing, asDoc), [editing, asDoc, onEdit]);
+  useEffect(() => () => onEdit?.(false, false), [onEdit]);
+  // closed: its tabs closed by their X, while it is open (T3)
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  useEffect(() => {
+    if (!shown) setClosed(new Set());
+  }, [shown]);
   const [details, openDetails] = useDetails();
   const [confirmDialog, ask, , erase] = useConfirm();
   // trash deletes an artifact and its file, asked first: on one's own
@@ -1077,7 +1140,6 @@ export function ArtifactsPage({
     // the tabs shows at once as its chat listed it, read again below
     setShown(chatNow.current.find((x) => x.id === id) ?? null);
     if (!id) return;
-    setVisited((v) => (v.includes(id) ? v : [...v, id]));
     let live = true;
     api<Artifact>(`/v1/artifacts/${enc(id)}`)
       .then((a) => {
@@ -1099,39 +1161,18 @@ export function ArtifactsPage({
   // itself, never while something else is open (a dialog, a menu, the
   // sidebar: Esc is theirs; audit 02/12) or a field has it
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || editing) return;
     const back = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
       const onPage =
         el === document.body || !!el?.closest(".artifact-page, .page-header");
-      if (
-        !onPage ||
-        el?.closest("input, textarea, select, [contenteditable]") ||
-        document.querySelector("dialog[open], details[open], [role=dialog]")
-      )
-        return;
+      if (!onPage || escTaken(el)) return;
       onPath([]);
     };
     document.addEventListener("keydown", back);
     return () => document.removeEventListener("keydown", back);
-  }, [shown, onPath]);
-  // an artifact open: edge to edge, its bar on top as the chat's panel,
-  // Ask Ringil a round button over it and, open, a panel beside it as the
-  // chat's (13/12, Antonio)
-  // the work's files, as tabs when more than one
-  const files = shown ? tabsOf(chat, shown) : [];
-  const tabs =
-    files.length > 1
-      ? files.map((x) => (
-          <Tab
-            key={x.id}
-            a={x}
-            active={x.id === shown?.id}
-            onOpen={() => onPath([x.id])}
-          />
-        ))
-      : undefined;
+  }, [shown, editing, onPath]);
   // menuOf is a work's ⋯, the same in the grid and in the list
   function menuOf(a: Artifact): CardMenuItem[] {
     return [
@@ -1161,7 +1202,7 @@ export function ArtifactsPage({
         // after the reference as the ⋯ of the one open
         icon: <MessageIcon size={16} />,
         label: t("openChat"),
-        onClick: () => onChat(a.scope),
+        onClick: () => onChat(a.scope, { id: a.id, edit: false }),
       },
       // its own folder (the common one, a project's), on this
       // computer and while the file is there, as the bar's
@@ -1187,81 +1228,108 @@ export function ArtifactsPage({
   }
   // one being read: an empty page, never the list in between
   if (id && !shown) return <div className="artifact-page" />;
-  if (shown)
+  if (shown && shownTabs) {
+    // one open: the chat's panel, alone (S2, 19/12 night, Antonio: one
+    // screen): read, its pen and Show chat; edited, its bars
+    const docs = openDocs(shownTabs.tabs, closed, shown.id);
+    // closeTab: a tab's X, or its file deleted; the last one back to the
+    // list (but a closed one of the work opened again when deleted)
+    const closeTab = (x: string, gone = false) => {
+      const next = afterClose(
+        docs.map((d) => d.id),
+        x,
+        shown.id,
+      );
+      if ("exit" in next) {
+        const left = gone && shownTabs.tabs.find((d) => d.id !== x);
+        if (left) return onPath([left.id], { replace: true });
+        return onPath([], { replace: true });
+      }
+      if (!gone) setClosed((c) => new Set(c).add(x));
+      if (next.show !== shown.id) onPath([next.show], { replace: true });
+    };
     return (
       <div className="artifact-page">
-        <div className="artifact-main">
-          {visited.map((v) => {
-            const x = v === shown.id ? shown : chat.find((c) => c.id === v);
-            if (!x) return null;
-            const here = v === shown.id;
-            return (
-              <div
-                key={x.id + x.updated}
-                className="artifact-tab-view"
-                hidden={!here}
-              >
-                <ArtifactView
-                  a={x}
-                  open={list.open || opens}
-                  onAsk={() => onChat(x.scope)}
-                  // the work renamed: its files carry its new title;
-                  // files moved (renamed: new IDs), the address follows
-                  onChanged={(y) => {
-                    if (y.moved) return void moved(y);
-                    setShown(y);
-                    replace(y);
-                    setChat((l) =>
-                      l.map((c) =>
-                        c.id === y.id
-                          ? y
-                          : sameWork(y, c)
-                            ? { ...c, work: y.work }
-                            : c,
-                      ),
-                    );
-                  }}
-                  onReference={startFrom}
-                  projects={projects}
-                  onMove={(p) =>
-                    moveTo(x, p)
-                      .then(moved)
-                      .catch((e) => setError(message(e)))
-                  }
-                  onForget={() => onPath([], { replace: true })} // the list shown is read again
-                  // the way back is the app's ←, its chat in the ⋯ (13/12)
-                  onChat={() => onChat(x.scope)}
-                  copyInMenu
-                  plain
-                  // the bar of the one shown only, in the top bar
-                  barTo={here ? slot : null}
-                  before={
-                    <BarButton label={t("back")} onClick={() => onPath([])}>
-                      <ChevronLeftIcon size={16} />
-                    </BarButton>
-                  }
-                  tabs={tabs}
-                  onLink={(href) => {
-                    const to = linked(chatNow.current, x, href);
-                    if (to) onPath([to.id]);
-                  }}
-                />
-              </div>
+        <ArtifactPanel
+          a={shown}
+          open={list.open || opens}
+          canvas={!!onEdit && editing}
+          document={asDoc}
+          onCanvas={onEdit ? () => setEditing(true) : undefined}
+          onShowChat={() =>
+            shown.scope
+              ? onChat(shown.scope, { id: shown.id, edit: editing })
+              : startFrom(shown)
+          }
+          docs={docs}
+          onDoc={(x) => onPath([x])}
+          onCloseDoc={closeTab}
+          onDeleted={(deletedId) => {
+            closeTab(deletedId, true);
+            if (scope)
+              api<Artifacts>(`/v1/conversations/${enc(scope)}/artifacts`)
+                .then((l) => setChat(l.artifacts))
+                .catch(() => {});
+          }}
+          onReorder={(ids) =>
+            api(`/v1/artifacts/${enc(shown.id)}/order`, "PUT", { ids })
+              .then(() =>
+                api<Artifacts>(`/v1/conversations/${enc(scope)}/artifacts`),
+              )
+              .then((l) => setChat(l.artifacts))
+              .catch((e) => setError(message(e)))
+          }
+          // the work renamed: its files carry its new title; files moved
+          // (renamed: new IDs), the address follows
+          onChanged={(y) => {
+            if (y.moved) return void moved(y);
+            setShown(y);
+            replace(y);
+            setChat((l) =>
+              l.map((c) =>
+                c.id === y.id ? y : sameWork(y, c) ? { ...c, work: y.work } : c,
+              ),
             );
-          })}
-          {/* not on code: there one asks from its lines */}
-          {categoryOf(shown) !== "code" &&
-            (asking ? (
-              <AskBar
-                onSend={(text) => askAgent(shown, text)}
-                onClose={() => setAsking(false)}
-              />
-            ) : (
-              <AskRingilButton onOpen={() => setAsking(true)} />
-            ))}
-        </div>
+          }}
+          onReference={startFrom}
+          projects={projects}
+          onMove={(p) =>
+            moveTo(shown, p)
+              .then(moved)
+              .catch((e) => setError(message(e)))
+          }
+          onAsk={() =>
+            shown.scope
+              ? onChat(shown.scope, { id: shown.id, edit: false })
+              : startFrom(shown)
+          }
+          onLink={(href) => {
+            const to = linked(chatNow.current, shown, href);
+            if (to) onPath([to.id]);
+          }}
+          onClose={() => onPath([])}
+          // the list shown is read again
+          onForget={() => onPath([], { replace: true })}
+        />
+        {/* Ask Ringil over it, read: edited, its bar under the sheet asks;
+            not on code: there one asks from its lines */}
+        {!editing &&
+          categoryOf(shown) !== "code" &&
+          (asking ? (
+            <AskBar
+              from={asking}
+              onSend={(text) => askAgent(shown, text)}
+              onClose={(by) => {
+                setAsking(null);
+                setAskBack(by === "keys");
+              }}
+            />
+          ) : (
+            <AskRingilButton onOpen={setAsking} focused={askBack} />
+          ))}
       </div>
     );
+  }
   return (
     <>
       <div
@@ -1396,12 +1464,6 @@ export function moveItem(
   ];
 }
 
-// WorkIcon is a work's icon: a folder's, a folder; a set's, its files
-// together (T3: a set is no folder, audit 19/12: the chat's said one).
-function WorkIcon({ a }: { a: Artifact }) {
-  return a.work?.dir ? <FolderIcon size={16} /> : <LayersIcon size={16} />;
-}
-
 // useDeleteFile deletes a file alone (a Canvas's tab), asked first: to
 // the trash on one's own computer (open), as the page's Delete does;
 // its dialog, and the deletion, true once done.
@@ -1440,13 +1502,7 @@ function ArtifactView({
   under,
   below,
   canvas = false,
-  onChat,
   onAsk,
-  copyInMenu,
-  before,
-  plain,
-  barTo,
-  tabs,
   docTabs,
   onLink,
   projects,
@@ -1477,28 +1533,12 @@ function ArtifactView({
   below?: ReactNode;
   // canvas: edited (its pen, S), a document's page written on
   canvas?: boolean;
-  // the chat it was made in (the page's; the panel is in it)
-  onChat?: () => void;
   // onAsk: lines were handed to the agent (where no composer is on
   // screen, the chat is opened)
   onAsk?: () => void;
-  // copyInMenu: Copy in the ⋯, not in the bar (the page's: a bar kept
-  // clean; the chat's panel copies at a click, 13/12 Antonio)
-  copyInMenu?: boolean;
-  // before: what the place puts first in the bar (the page's back)
-  before?: ReactNode;
-  // plain: the page's, to look at and ask changes of: no code view, no
-  // kind beside the title, its menu on the title with a chevron as the
-  // chat's (13/12, Antonio)
-  plain?: boolean;
-  // barTo: where the bar goes, out of the view (the app's top bar); null,
-  // not found yet
-  barTo?: HTMLElement | null;
-  // tabs: the work's files, after its title (the page's)
-  tabs?: ReactNode;
-  // docTabs: the panel's tabs, in place of its title, the one shown with
-  // its ⋯ (17/12, Antonio: an editor's; S: read or edited, one panel)
-  docTabs?: (menu: ReactNode) => ReactNode;
+  // docTabs: the panel's tabs, the one shown with its ⋯ (17/12, Antonio:
+  // an editor's; S: read or edited, one panel, the page's too)
+  docTabs: (menu: ReactNode) => ReactNode;
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
@@ -1523,7 +1563,7 @@ function ArtifactView({
       })
       .catch((e) => setError(message(e)));
   const move = onMove ? moveItem(a, projects ?? [], t, onMove) : [];
-  const bar: Record<ArtifactAction, CardMenuItem> = {
+  const bar: Partial<Record<ArtifactAction, CardMenuItem>> = {
     details: {
       icon: <PenLineIcon size={16} />,
       label: t("editDetails"),
@@ -1534,16 +1574,6 @@ function ArtifactView({
       icon: <AtSignIcon size={16} />,
       label: t("mention"), // the panel is a chat's
       onClick: () => onReference?.(a),
-    },
-    chat: {
-      icon: <MessageIcon size={16} />,
-      label: t("openChat"),
-      onClick: () => onChat?.(),
-    },
-    copy: {
-      icon: <CopyIcon size={16} />,
-      label: t("copy"),
-      onClick: () => void copy(),
     },
     ...fileItems(`/v1/artifacts/${enc(a.id)}`, content(a), t, setError),
     delete: {
@@ -1557,64 +1587,30 @@ function ArtifactView({
     details: !!onChanged,
     move: move.length > 0,
     reference: !!onReference,
-    chat: !!onChat,
-    copy: copyable && !!copyInMenu,
     open,
     missing,
     remove: !!onDeleted,
-  }).map((x) => bar[x]);
-  // the bar: on top of the view, or where the place puts it
+  }).flatMap((x) => bar[x] ?? []);
+  // the bar: its tabs, the one shown with its ⋯ (12/12, Antonio: the
+  // icons were many), then its tools
   const barNode = (
     <div className="artifact-bar">
-      {before}
-      {/* its title, as its card's */}
-      {docTabs ? (
-        // the panel's tabs, read or edited (S)
-        <TabStrip shown={a.id}>
-          {docTabs(
-            <CardMenu
-              label={t("menu")}
-              className="page-menu artifact-bar-menu"
-              tip={false}
-              icon={<MoreIcon size={16} />}
-              items={items}
-            />,
-          )}
-        </TabStrip>
-      ) : plain ? (
-        // the work's folder and title, still; its menu the ⋯ after it,
-        // apart from the tabs (13/12, Antonio)
-        <>
-          <span className="artifact-title">
-            {a.work && <WorkIcon a={a} />}
-            <span className="artifact-file">{named(a)}</span>
-          </span>
+      <TabStrip shown={a.id}>
+        {docTabs(
           <CardMenu
             label={t("menu")}
             className="page-menu artifact-bar-menu"
             tip={false}
             icon={<MoreIcon size={16} />}
             items={items}
-          />
-        </>
-      ) : null}
-      {plain && tabs && <TabStrip shown={a.id}>{tabs}</TabStrip>}
+          />,
+        )}
+      </TabStrip>
       <span className="bar-tools">
-        {copyable && !copyInMenu && (
+        {copyable && (
           <BarButton label={t(copied ? "copied" : "copy")} onClick={copy}>
             {copied ? <CheckIcon size={16} /> : <CopyIcon size={16} />}
           </BarButton>
-        )}
-        {/* the rest in a ⋯ (12/12, Antonio: the icons were many); the
-            panel's on its tabs */}
-        {!plain && !docTabs && (
-          <CardMenu
-            label={t("menu")}
-            className="page-menu artifact-bar-menu"
-            tip={false}
-            icon={<MoreIcon size={16} />}
-            items={items}
-          />
         )}
         {extra}
       </span>
@@ -1624,7 +1620,7 @@ function ArtifactView({
     <div ref={view} className="artifact-view">
       {confirmDialog}
       {details}
-      {barTo === undefined ? barNode : barTo && createPortal(barNode, barTo)}
+      {barNode}
       {under}
       <div className="artifact-body">
         {missing ? (

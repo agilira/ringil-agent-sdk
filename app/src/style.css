@@ -5608,9 +5608,8 @@ button.sent-card:hover {
   flex-direction: column;
   min-height: 0;
 }
-/* On the Artifacts page: the artifact edge to edge, its bar on top as
-   the chat's panel; Ask Ringil beside it as the chat's panel, narrower
-   (13/12, Antonio). */
+/* On the Artifacts page: the chat's panel alone, edge to edge (S2, 19/12
+   night, Antonio: one screen); Ask Ringil over it. */
 .page.page-full {
   max-width: none;
   height: 100%;
@@ -5618,79 +5617,20 @@ button.sent-card:hover {
   margin: 0;
 }
 .artifact-page {
-  position: relative; /* a narrow screen: the panel over the artifact */
+  position: relative; /* Ask Ringil over it */
+  /* Ask Ringil at the top: under the panel's bar, never on its tabs
+     (20/12, Antonio) */
+  --ask-top: calc(45px + 20px);
   display: flex;
   height: 100%;
   min-height: 0;
 }
-.artifact-main {
-  position: relative;
+.artifact-page > .artifacts {
   flex: 1;
+  width: auto;
   min-width: 0;
-  display: flex;
-}
-.artifact-main > .artifact-tab-view {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-}
-.artifact-main > .artifact-tab-view[hidden] {
-  display: none;
-}
-.artifact-tab-view > .artifact-view {
-  flex: 1;
-  min-width: 0;
-}
-/* the artifact's bar in the app's top bar, in the breadcrumb's place */
-.topbar-slot {
-  flex: 1;
-  min-width: 0;
-  align-self: stretch;
-  display: flex;
-}
-.topbar-slot > .artifact-bar {
-  flex: 1;
-  height: auto;
-  padding: 0 8px 0 0;
-  margin-left: -10px; /* its back where the breadcrumb began */
-  border-bottom: 0;
-}
-/* the work's folder and title, a label that does nothing; its menu is
-   the ⋯ after it, the bar's icon button (13/12, Antonio) */
-.artifact-title {
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 28px;
-  padding-left: 8px;
-  color: var(--nav-text);
-  font-size: 14px;
-  line-height: 1;
-}
-.artifact-title .ico {
-  flex: none;
-  display: block;
-  color: var(--nav-muted);
-}
-.artifact-title .artifact-file {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.artifact-title + .artifact-bar-menu {
-  flex: none;
-  margin-left: 4px;
-}
-/* nothing in the bar is selected as text (13/12, Antonio: a selection
-   there never went away) */
-.topbar-slot > .artifact-bar {
-  user-select: none;
-  -webkit-user-select: none;
-}
-.topbar-slot > .artifact-bar input {
-  user-select: text;
-  -webkit-user-select: text; /* the rename's field keeps its own */
+  max-width: none;
+  border-left: 0;
 }
 /* the files of a work, after its title, by their names: they narrow,
    then the row scrolls, a fade at a side with more (13/12, Antonio) */
@@ -5831,11 +5771,25 @@ button.sent-card:hover {
   background: transparent;
   color: var(--nav-text);
 }
-.topbar-slot > .artifact-bar {
-  gap: 4px;
+/* nothing in the panel's bar is selected as text (13/12, Antonio: a
+   selection there never went away) */
+.artifact-bar {
+  user-select: none;
+  -webkit-user-select: none;
+}
+/* a bar's button in words (the page's Show chat): its icon and its words,
+   not bold, as the title beside it */
+.bar-button.bar-words {
+  width: auto;
+  gap: 6px;
+  padding: 0 10px 0 8px;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
 }
 /* Ask Ringil's round button over the artifact, in its corner; dragged,
-   it follows the pointer */
+   it follows the pointer. Its round is drawn under it: hovered, the round
+   grows a little, its icon stays (20/12, Antonio) */
 .ask-ringil {
   position: absolute;
   z-index: 5;
@@ -5846,33 +5800,111 @@ button.sent-card:hover {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--frame-line);
+  border: 0;
   border-radius: 50%;
-  background: var(--bg);
+  background: transparent;
   color: var(--text);
-  box-shadow: var(--float-shadow);
   cursor: pointer;
   touch-action: none;
 }
-.ask-ringil:hover {
+.ask-ringil::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border: 1px solid var(--frame-line);
+  border-radius: 50%;
   background: var(--bg);
+  box-shadow: var(--float-shadow);
+  transition: transform 160ms ease-out;
+}
+.ask-ringil:hover,
+.ask-ringil:focus-visible {
+  background: transparent;
   color: var(--text);
 }
-.ask-ringil.br {
+.ask-ringil:hover::before {
+  transform: scale(1.1);
+}
+/* what it is, in words, beside it on the side with room: left of it at
+   the right, right of it at the left; not while it is dragged */
+.ask-tip {
+  position: absolute;
+  top: 50%;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--text);
+  color: var(--bg);
+  font-size: 12px;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-50%);
+  transition: opacity 120ms ease-out;
+}
+.ask-ringil.br .ask-tip,
+.ask-ringil.tr .ask-tip {
+  right: calc(100% + 10px);
+}
+.ask-ringil.bl .ask-tip,
+.ask-ringil.tl .ask-tip {
+  left: calc(100% + 10px);
+}
+.ask-ringil:hover:not(.dragged) .ask-tip,
+.ask-ringil:focus-visible .ask-tip {
+  opacity: 1;
+  transition-delay: 300ms;
+}
+.ask-ringil.br,
+.ask-spot.br {
   right: 20px;
   bottom: 20px;
 }
-.ask-ringil.bl {
+.ask-ringil.bl,
+.ask-spot.bl {
   left: 20px;
   bottom: 20px;
 }
-.ask-ringil.tr {
+.ask-ringil.tr,
+.ask-spot.tr {
   right: 20px;
-  top: 20px;
+  top: var(--ask-top, 20px);
 }
-.ask-ringil.tl {
+.ask-ringil.tl,
+.ask-spot.tl {
   left: 20px;
-  top: 20px;
+  top: var(--ask-top, 20px);
+}
+/* where it can be let go, while dragged: a thin round in the ink of the
+   theme, light, its icon so too (20/12, Antonio); the nearest lit */
+.ask-spot {
+  position: absolute;
+  z-index: 4;
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  border: 1px solid var(--text);
+  border-radius: 50%;
+  color: var(--text);
+  pointer-events: none;
+  opacity: 0.25;
+  animation: ask-spot-in 150ms ease-out;
+  transition:
+    transform 150ms ease-out,
+    opacity 150ms ease-out;
+}
+.ask-spot.near {
+  opacity: 0.5;
+  transform: scale(1.1);
+}
+@keyframes ask-spot-in {
+  from {
+    opacity: 0;
+  }
 }
 .ask-ringil.dragged {
   right: auto;
@@ -5897,17 +5929,86 @@ button.sent-card:hover {
   background: var(--surface);
   box-shadow: var(--float-shadow);
 }
-.ask-bar-name {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: var(--quiet-bg);
-  color: var(--nav-text);
-  font-size: 13px;
+/* opened, it rises over the button that opened it (the Canvas's) */
+.ask-bar {
+  animation: ask-rise 180ms ease-out;
+}
+@keyframes ask-rise {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+/* the page's grows out of its round button, in the button's corner, and
+   closing goes back into it (20/12, Antonio: it opened with a jump) */
+.ask-bar[class*="from-"] {
+  transform: none;
+  animation: ask-grow 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+.ask-bar[class*="from-"].leaving {
+  animation: ask-shrink 180ms cubic-bezier(0.3, 0, 1, 1) forwards;
+}
+.ask-bar.from-br,
+.ask-bar.from-tr {
+  left: auto;
+  right: 20px;
+  --ask-from: inset(calc(100% - 44px) 0 0 calc(100% - 44px) round 22px);
+}
+.ask-bar.from-bl,
+.ask-bar.from-tl {
+  left: 20px;
+  --ask-from: inset(calc(100% - 44px) calc(100% - 44px) 0 0 round 22px);
+}
+.ask-bar.from-tr,
+.ask-bar.from-tl {
+  top: var(--ask-top, 20px);
+  bottom: auto;
+}
+.ask-bar.from-tr {
+  --ask-from: inset(0 0 calc(100% - 44px) calc(100% - 44px) round 22px);
+}
+.ask-bar.from-tl {
+  --ask-from: inset(0 calc(100% - 44px) calc(100% - 44px) 0 round 22px);
+}
+@keyframes ask-grow {
+  from {
+    clip-path: var(--ask-from);
+  }
+  to {
+    clip-path: inset(0 round 14px);
+  }
+}
+@keyframes ask-shrink {
+  from {
+    clip-path: inset(0 round 14px);
+  }
+  to {
+    clip-path: var(--ask-from);
+  }
+}
+/* its words come once it is open, and go first */
+.ask-bar[class*="from-"] > * {
+  animation: ask-words 220ms ease-out;
+}
+.ask-bar[class*="from-"].leaving > * {
+  opacity: 0;
+  transition: opacity 80ms;
+}
+@keyframes ask-words {
+  0%,
+  40% {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ask-bar,
+  .ask-bar > *,
+  .ask-ringil::before,
+  .ask-spot,
+  .ask-tip {
+    animation: none !important;
+    transition: none !important;
+  }
 }
 .ask-bar textarea,
 .ask-bar textarea:focus-visible {

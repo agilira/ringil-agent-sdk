@@ -55,6 +55,7 @@ import type {
   Sent,
   Settings,
   Media,
+  ChatShow,
 } from "./types";
 import { PlacePicker, pickWorkspace, useFolderDialog } from "./PlacePicker";
 import { turnEnded } from "./docstylestore";
@@ -272,6 +273,8 @@ export function Chat({
   canvas = "",
   onCanvas,
   onCanvasDoc,
+  show,
+  onShown,
   whole = false,
   onWhole,
   onWorks,
@@ -328,6 +331,10 @@ export function Chat({
   // onCanvasDoc says whether what is edited is a document (App's top
   // bar: its print, zoom and Export)
   onCanvasDoc?: (doc: boolean) => void;
+  // show: an artifact to show in the panel as the chat opens, its
+  // question sent at once (the Artifacts page's, S2); onShown: taken
+  show?: ChatShow;
+  onShown?: () => void;
   // whole: the artifact edited alone, the chat hidden (its panel's
   // button, S); App's, which hides the sidebar and keeps Esc
   whole?: boolean;
@@ -578,6 +585,30 @@ export function Chat({
     // only the list and the Canvas say it
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arts, canvas, conversation]);
+  // the artifact App asked to show, once this chat's list has come: in
+  // the panel (edited: App's Canvas), its question sent directly without
+  // overwriting any draft in the composer (S2, 20/12, Antonio: Ask
+  // Ringil in the chat it was made in, where the agent knows it)
+  useEffect(() => {
+    if (!show || listOf.current !== conversation) return;
+    const target = arts.artifacts.find((a) => a.id === show.id);
+    if (target) setShown(target.id);
+    const ask = show.ask?.trim();
+    if (ask) {
+      if (active || sending) return; // wait until the current run finishes
+      const docId =
+        target &&
+        target.state !== "missing" &&
+        workTabs(arts.artifacts, target).document
+          ? target.id
+          : "";
+      onShown?.();
+      void send(undefined, { text: ask, document: docId });
+      return;
+    }
+    onShown?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arts, show, conversation, active, sending]);
   async function loadArtifacts(id: string) {
     const list = await api<Artifacts>(`/v1/conversations/${enc(id)}/artifacts`);
     if (here.current !== id) return false;
@@ -1399,37 +1430,50 @@ export function Chat({
   const edited = arts.artifacts.find((a) => a.id === canvas);
   const canvasDoc = !!edited && workTabs(arts.artifacts, edited).document;
   useEffect(() => onCanvasDoc?.(canvasDoc), [canvasDoc, onCanvasDoc]);
-  // openDoc: the Canvas's document shown (its tab), told to the agent at
-  // each turn (serve.DocumentOf); "" none, a web work's Markdown, or one
-  // no longer there (the server would refuse the run)
-  const openDoc = () =>
-    canvasDoc && edited?.state !== "missing" ? canvas : "";
+  // openDoc: the document shown in the panel (read or edited), told to
+  // the agent at each turn (serve.DocumentOf); "" none, a web work's
+  // Markdown, or one no longer there (the server would refuse the run)
+  const openDoc = () => {
+    if (!side) return "";
+    const cur = arts.artifacts.find((a) => a.id === (canvas || shown));
+    return cur &&
+      cur.state !== "missing" &&
+      workTabs(arts.artifacts, cur).document
+      ? cur.id
+      : "";
+  };
   const docOf = (id: string) => (id ? { document: id } : {});
-  async function send(event?: FormEvent) {
+  async function send(
+    event?: FormEvent,
+    direct?: { text: string; document?: string },
+  ) {
     stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
-    const value = withCites(draft, cites);
-    if (active || sending || (!value.trim() && !files.length)) return;
+    const value = direct ? direct.text : withCites(draft, cites);
+    if (active || sending || (!value.trim() && (direct || !files.length)))
+      return;
     setSending(true);
     setError("");
     try {
       // the document's last words saved: the agent reads the file (F0)
       await docsSaved();
-      const compact = mentions.find(
-        (m) => m.kind === "command" && m.name === "compact",
-      );
+      const compact = direct
+        ? undefined
+        : mentions.find((m) => m.kind === "command" && m.name === "compact");
       if (compact && conversation) {
         await sendCompact(value.replace(compact.text, "").trim());
         return;
       }
       // what the message names with @: said with it; a gallery's items
       // go as files, with those added (15/12)
-      const named = sentMentions(mentions).map(({ text, kind, name }) => ({
-        text,
-        kind,
-        ...(name ? { name } : {}),
-      }));
-      const all = [...files, ...(await mentioned(mentions))];
+      const named = direct
+        ? []
+        : sentMentions(mentions).map(({ text, kind, name }) => ({
+            text,
+            kind,
+            ...(name ? { name } : {}),
+          }));
+      const all = direct ? [] : [...files, ...(await mentioned(mentions))];
       if (all.length > 20) throw new Error(t("attachmentLimit"));
       // images and PDFs go in the run's body: 64 MiB in base64
       const inlined = all.reduce(
@@ -1475,7 +1519,7 @@ export function Chat({
         // the generations' models, as the model; what this message asks
         // to make, its own
         ...(Object.keys(media).length ? { media } : {}),
-        ...(work ? { work } : {}),
+        ...(work && !direct ? { work } : {}),
         // The project is a new conversation's: one going on keeps its own
         // (a stale one would move it, or be refused).
         ...(project && !conversation ? { project } : {}),
@@ -1483,12 +1527,12 @@ export function Chat({
         ...(sent.files.length ? { files: sent.files } : {}),
         ...(sent.links.length ? { links: sent.links } : {}),
         ...(named.length ? { mentions: named } : {}),
-        ...docOf(openDoc()),
+        ...docOf(direct?.document ?? openDoc()),
       });
       const userMessage: Message = {
         role: "user",
         text: value,
-        work: work || undefined,
+        work: !direct && work ? work : undefined,
         mentions: named.length ? named : undefined,
         // in the order the server keeps them: images and PDFs, then the
         // files and folders, then the links
@@ -1537,12 +1581,14 @@ export function Chat({
         ],
       };
       setMessages((m) => [...m, userMessage]);
-      input.current?.setText("");
-      setWork(""); // the Create was that message's
-      setFiles([]);
-      kept.current = newKept();
-      setCites([]);
-      setText("");
+      if (!direct) {
+        input.current?.setText("");
+        setWork(""); // the Create was that message's
+        setFiles([]);
+        kept.current = newKept();
+        setCites([]);
+        setText("");
+      }
       setActivity([]);
       if (!conversation) {
         // the model it was made with stays its own (kept no longer read)

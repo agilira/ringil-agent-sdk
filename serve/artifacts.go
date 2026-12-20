@@ -8,6 +8,8 @@ package serve
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/url"
 	"slices"
@@ -337,7 +339,16 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 		h.Set("ETag", etag(string(data))) // the very text read: a save writes over it (PUT, If-Match)
 	}
 	keptPage(h, a, r.URL.Query())
+	s.answerShown(w, r, a, data)
+}
+
+// answerShown answers what a's bytes show, or that it is the same as the
+// app keeps (revalidated).
+func (s *Server) answerShown(w http.ResponseWriter, r *http.Request, a artifact.Artifact, data []byte) {
 	data = s.shown(a, data, r.URL.Query())
+	if revalidated(w, r, data) {
+		return
+	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) // #nosec G705 -- never a page of this origin: a sandbox CSP of no origin, nosniff
 }
@@ -349,6 +360,52 @@ func (s *Server) shown(a artifact.Artifact, data []byte, q url.Values) []byte {
 		return artifact.EmailPage(data, maxEmailPage)
 	}
 	return s.withAssets(a, data, q)
+}
+
+// revalidated tags a view (?view) by what it shows, its site's files in
+// it, and lets the app keep it while that stays the same: asked with its
+// tag, it answers that nothing changed (20/12, Antonio: the Artifacts
+// page drew each card's page again at each visit). A file read as it is
+// (no view, a download) is never kept.
+func revalidated(w http.ResponseWriter, r *http.Request, data []byte) bool {
+	q := r.URL.Query()
+	if !q.Has("view") || q.Has("download") {
+		return false
+	}
+	h := w.Header()
+	tag := viewTag(data)
+	h.Set("ETag", tag)
+	if h.Get("Cache-Control") == "no-store" {
+		h.Set("Cache-Control", "no-cache")
+	}
+	if !matchesTag(r.Header.Get("If-None-Match"), tag) {
+		return false
+	}
+	w.WriteHeader(http.StatusNotModified)
+	return true
+}
+
+// matchesTag reports whether an If-None-Match header matches tag,
+// handling weak validators (W/) and comma-separated lists (RFC 9110).
+func matchesTag(header, tag string) bool {
+	if header == "" {
+		return false
+	}
+	for part := range strings.SplitSeq(header, ",") {
+		cand := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(part), "W/"))
+		if cand == "*" || cand == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// viewTag is a view's tag: its bytes' digest, as etag's of a text (the
+// same for a document's text), read from the bytes as they are, never
+// copied (audit 20/12: a page's pictures in it are large).
+func viewTag(data []byte) string {
+	sum := sha256.Sum256(data)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
 }
 
 // emailHead answers an email's head (?headers), as JSON: the app shows it

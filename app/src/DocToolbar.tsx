@@ -1303,7 +1303,6 @@ export function DocFooter() {
       )}
       {asking && (
         <AskBar
-          named={false}
           toggle={() => bar.current?.querySelector<HTMLElement>(".doc-ask")}
           ready={false}
           onSend={async () => {}}

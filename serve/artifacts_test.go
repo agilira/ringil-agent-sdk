@@ -172,7 +172,8 @@ func TestArtifactContent(t *testing.T) {
 	} {
 		resp := s.raw("GET", "/v1/artifacts/"+id+"/content"+query, "Authorization", "Bearer "+token)
 		got, csp := body(resp), resp.Header.Get("Content-Security-Policy")
-		if resp.Header.Get("Content-Type") != want || resp.Header.Get("Cache-Control") != "no-store" || !strings.HasPrefix(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(got, "<h1>Hi</h1>") {
+		cache := map[bool]string{true: "no-cache", false: "no-store"}[query == "?view"]
+		if resp.Header.Get("Content-Type") != want || resp.Header.Get("Cache-Control") != cache || !strings.HasPrefix(csp, "sandbox") || strings.Contains(csp, "allow-same-origin") || !strings.Contains(got, "<h1>Hi</h1>") {
 			t.Errorf("%q: %q %q %q", query, resp.Header.Get("Content-Type"), csp, got)
 		}
 	}
@@ -199,6 +200,74 @@ func TestArtifactVersionFollowsTheFile(t *testing.T) {
 	if got := body(resp); !strings.Contains(got, "Edited") {
 		t.Fatalf("%q", got)
 	}
+}
+
+// A page's view is kept by the app while what it shows is the same: its
+// tag is the page as shown, its site's files in it, so a style edited
+// beside it is another tag (20/12, Antonio: the Artifacts page drew each
+// card's page again at each visit); asked again with its tag, nothing is
+// sent. Its file is never kept (no ?view): it is read as it is.
+func TestArtifactViewRevalidated(t *testing.T) {
+	s := artifactAPI(t, false)
+	writeIn(t, s.dir, "style.css", "h1{color:red}")
+	writeIn(t, s.dir, "page.html", `<link rel="stylesheet" href="style.css"><h1>Hi</h1>`)
+	s.ran("chat1", "make a page")
+	id := s.list("/v1/artifacts").Artifacts[0].ID
+	tag := viewWith(s, id, "?view", "").Header.Get("ETag")
+	if first := viewWith(s, id, "?view", ""); tag == "" || first.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("first: %d %q %q", first.StatusCode, tag, first.Header.Get("Cache-Control"))
+	}
+	if again := viewWith(s, id, "?view", tag); again.StatusCode != http.StatusNotModified || body(again) != "" {
+		t.Fatalf("the same page sent again: %d", again.StatusCode)
+	}
+	writeIn(t, s.dir, "style.css", "h1{color:blue}")
+	if styled := viewWith(s, id, "?view", tag); styled.StatusCode != http.StatusOK || styled.Header.Get("ETag") == tag {
+		t.Fatalf("its style edited, the old page kept: %d", styled.StatusCode)
+	}
+	if plain := viewWith(s, id, "", tag); plain.StatusCode != http.StatusOK || plain.Header.Get("Cache-Control") != "no-store" {
+		t.Fatalf("its file kept: %d %q", plain.StatusCode, plain.Header.Get("Cache-Control"))
+	}
+}
+
+// If-None-Match is read as RFC 9110 says: a weak tag, a list of tags and
+// "*" match; another tag does not.
+func TestMatchesTag(t *testing.T) {
+	tag := `"abc"`
+	for header, want := range map[string]bool{
+		tag: true, "W/" + tag: true, `"x", ` + tag: true, `"x" , W/` + tag: true, "*": true,
+		"": false, `"x"`: false, `"abcd"`: false,
+	} {
+		if matchesTag(header, tag) != want {
+			t.Errorf("%q: %v", header, !want)
+		}
+	}
+}
+
+// A view's tag is the digest etag gives the same text: a document's view
+// and its file carry one tag.
+func TestViewTagIsTheTextsTag(t *testing.T) {
+	for _, text := range []string{"", "# Titolo\n\nTesto.", strings.Repeat("x", 1<<16)} {
+		if viewTag([]byte(text)) != etag(text) {
+			t.Fatalf("%q: %s, %s", text[:min(len(text), 8)], viewTag([]byte(text)), etag(text))
+		}
+	}
+}
+
+// writeIn writes a file named name in dir.
+func writeIn(t *testing.T, dir, name, data string) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// viewWith asks an artifact's content (query), with the tag kept if any.
+func viewWith(s *artifactServer, id, query, tag string) *http.Response {
+	h := []string{"Authorization", "Bearer " + token}
+	if tag != "" {
+		h = append(h, "If-None-Match", tag)
+	}
+	return s.raw("GET", "/v1/artifacts/"+id+"/content"+query, h...)
 }
 
 // Taking an artifact off the list leaves its file.
@@ -358,7 +427,8 @@ func TestArtifactEmailView(t *testing.T) {
 }
 
 // An email's head comes as JSON, its date in RFC 3339; its page is kept by
-// the app only under the version of the file it was made of.
+// the app under the version of the file it was made of, else asked again
+// by its tag (revalidated).
 func TestArtifactEmailHeadAndKept(t *testing.T) {
 	s := artifactAPI(t, true)
 	id := addEmail(t, s, "Subject: =?utf-8?q?Bon_Natale?=\r\nFrom: a@x\r\nDate: Thu, 11 Dec 2026 10:00:00 +0100\r\n\r\nhi")
@@ -368,7 +438,7 @@ func TestArtifactEmailHeadAndKept(t *testing.T) {
 		t.Fatalf("%+v", head)
 	}
 	a, _ := s.arts.Get(t.Context(), id)
-	for v, want := range map[string]string{artifact.VersionOf(a): "private, max-age=86400", "old": "no-store", "": "no-store"} {
+	for v, want := range map[string]string{artifact.VersionOf(a): "private, max-age=86400", "old": "no-cache", "": "no-cache"} {
 		resp := s.raw("GET", "/v1/artifacts/"+id+"/content?view&v="+v, "Authorization", "Bearer "+token)
 		if got := resp.Header.Get("Cache-Control"); got != want || resp.Header.Get("X-DNS-Prefetch-Control") != "off" {
 			t.Errorf("v=%q: %q", v, got)
