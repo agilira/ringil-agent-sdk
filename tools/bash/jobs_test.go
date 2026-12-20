@@ -14,6 +14,7 @@ import (
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // What a background command plants in a repository is undone before git
@@ -63,12 +64,10 @@ func closesAndRefuses(t *testing.T, sh *Shell, bash agent.Tool) {
 // waitFor waits until path exists.
 func waitFor(t *testing.T, path string) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if _, err := os.Stat(path); err == nil {
-			return
-		}
-	}
-	t.Fatal("the job did not plant its hook")
+	eventually.True(t, "the job did not plant its hook", func() bool {
+		_, err := os.Stat(path)
+		return err == nil
+	})
 }
 
 // A background command that cannot start says why (audit 21/11: it read
@@ -84,13 +83,10 @@ func TestBackgroundStartFailureIsReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out string
-	for range 100 {
+	eventually.True(t, "the job ended", func() bool {
 		out, _ = call(t, tools[1], map[string]any{"id": "b1"})
-		if strings.HasPrefix(out, "Ended") {
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return strings.HasPrefix(out, "Ended")
+	})
 	if !strings.Contains(out, "could not start") {
 		t.Fatalf("%q", out)
 	}

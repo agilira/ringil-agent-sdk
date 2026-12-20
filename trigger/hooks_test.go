@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // launchHooked runs a runner with hooks over store until the test ends.
@@ -65,7 +67,7 @@ func TestHooksAroundARun(t *testing.T) {
 	if err := s.Fire("mail", "pay to IBAN IT60X now"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the run", func() bool { return rec.kinds("mail", Finished) == 1 })
+	eventually.True(t, "the run", func() bool { return rec.kinds("mail", Finished) == 1 })
 	rec.mu.Lock()
 	f := rec.fired[0]
 	rec.mu.Unlock()
@@ -101,7 +103,7 @@ func refusedBy(t *testing.T, hook func(context.Context, Trigger, Fired) (Fired, 
 	if err := s.Fire("mail", "x"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the refusal", func() bool { return rec.kinds("mail", Refused) == 1 })
+	eventually.True(t, "the refusal", func() bool { return rec.kinds("mail", Refused) == 1 })
 	if st := s.Status()["mail"]; st.Refused != 1 || st.Runs != 0 || !strings.Contains(st.LastRefusal, "refused") {
 		t.Fatalf("status %+v", st)
 	}
@@ -134,12 +136,12 @@ func TestRunNow(t *testing.T) {
 	if err := s.RunNow("tick"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the run", func() bool { return rec.count() == 1 })
+	eventually.True(t, "the run", func() bool { return rec.count() == 1 })
 	if err := s.RunNow("tick"); !errors.HasCode(err, ErrRunning) {
 		t.Fatalf("ran twice at once: %v", err)
 	}
 	close(rec.block)
-	eventually(t, "the end", func() bool { return rec.kinds("tick", Finished) == 1 })
+	eventually.True(t, "the end", func() bool { return rec.kinds("tick", Finished) == 1 })
 	rec.mu.Lock()
 	f := rec.fired[0]
 	rec.mu.Unlock()

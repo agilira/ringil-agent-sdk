@@ -16,6 +16,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // fakeClock moves only when told; After channels fire as it passes them.
@@ -171,18 +173,6 @@ func launchWith(t *testing.T, store *Store, clock *fakeClock, rec *recorder, cal
 	return s
 }
 
-// eventually waits for cond, which goroutines make true.
-func eventually(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	for range 500 {
-		if cond() {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal(what)
-}
-
 func trigger(name, when string) Trigger { return Trigger{Name: name, When: when, Prompt: "do it"} }
 
 func TestRunsOnTimeAndOnlyOnce(t *testing.T) {
@@ -195,7 +185,7 @@ func TestRunsOnTimeAndOnlyOnce(t *testing.T) {
 	}
 	clock.advance(time.Minute) // 10:10
 	clock.settle(t)
-	eventually(t, "the run", func() bool { return rec.kinds("tick", Finished) == 1 })
+	eventually.True(t, "the run", func() bool { return rec.kinds("tick", Finished) == 1 })
 	st := s.Status()["tick"]
 	if st.Runs != 1 || st.LastRun != "r-tick" || st.LastText != "done tick" || !st.LastFire.Equal(start.Add(7*time.Minute)) {
 		t.Fatalf("status %+v", st)
@@ -211,7 +201,7 @@ func TestNoBurstAfterSleep(t *testing.T) {
 	launch(t, store, clock, rec)
 	clock.advance(3 * time.Hour) // the machine slept through 18 runs
 	clock.settle(t)
-	eventually(t, "one run", func() bool { return rec.kinds("tick", Finished) == 1 })
+	eventually.True(t, "one run", func() bool { return rec.kinds("tick", Finished) == 1 })
 	time.Sleep(50 * time.Millisecond)
 	if rec.count() != 1 {
 		t.Fatalf("%d runs after a long sleep", rec.count())
@@ -224,12 +214,12 @@ func TestOverlappingRunIsSkipped(t *testing.T) {
 	s := launch(t, store, clock, rec)
 	clock.advance(7 * time.Minute)
 	clock.settle(t)
-	eventually(t, "first run", func() bool { return rec.count() == 1 })
+	eventually.True(t, "first run", func() bool { return rec.count() == 1 })
 	clock.advance(10 * time.Minute) // due again, still running
 	clock.settle(t)
-	eventually(t, "the skip", func() bool { return rec.kinds("slow", Skipped) == 1 })
+	eventually.True(t, "the skip", func() bool { return rec.kinds("slow", Skipped) == 1 })
 	close(rec.block)
-	eventually(t, "the end", func() bool { return rec.kinds("slow", Finished) == 1 })
+	eventually.True(t, "the end", func() bool { return rec.kinds("slow", Finished) == 1 })
 	if st := s.Status()["slow"]; st.Skipped != 1 || st.Runs != 1 {
 		t.Fatalf("status %+v", st)
 	}
@@ -242,7 +232,7 @@ func TestCatchUpOnlyWhenAsked(t *testing.T) {
 		t.Fatal(err)
 	}
 	launch(t, store, clock, rec)
-	eventually(t, "the catch-up", func() bool { return rec.kinds("eager", Finished) == 1 })
+	eventually.True(t, "the catch-up", func() bool { return rec.kinds("eager", Finished) == 1 })
 	time.Sleep(50 * time.Millisecond)
 	if rec.kinds("lazy", Started) != 0 {
 		t.Fatal("a trigger without catch-up ran a missed run")
@@ -259,7 +249,7 @@ func TestPausedReloadAndInvalid(t *testing.T) {
 	clock.settle(t)
 	clock.advance(7 * time.Minute)
 	clock.settle(t)
-	eventually(t, "the new trigger", func() bool { return rec.kinds("new", Finished) == 1 })
+	eventually.True(t, "the new trigger", func() bool { return rec.kinds("new", Finished) == 1 })
 	if rec.kinds("off", Started) != 0 {
 		t.Fatal("a paused trigger ran")
 	}

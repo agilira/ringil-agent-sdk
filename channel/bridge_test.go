@@ -15,6 +15,7 @@ import (
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/session/file"
@@ -102,18 +103,15 @@ func (a *chatApp) quiet(t *testing.T) {
 // model not asked again.
 func (r *rig) denied(t *testing.T) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		if runs := r.srv.List(); len(runs) == 1 && runs[0].Stop != "" {
-			if runs[0].Stop != agent.StopDenied || len(r.model.Requests()) != 1 {
-				t.Fatalf("stop %q after %d model calls", runs[0].Stop, len(r.model.Requests()))
-			}
-			r.app.quiet(t)
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
+	var runs []serve.Snapshot
+	eventually.True(t, "the run did not end", func() bool {
+		runs = r.srv.List()
+		return len(runs) == 1 && runs[0].Stop != ""
+	})
+	if runs[0].Stop != agent.StopDenied || len(r.model.Requests()) != 1 {
+		t.Fatalf("stop %q after %d model calls", runs[0].Stop, len(r.model.Requests()))
 	}
-	t.Fatal("the run did not end")
+	r.app.quiet(t)
 }
 
 type rig struct {

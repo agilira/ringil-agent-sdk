@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -40,11 +41,7 @@ func TestTypingWhileWorkingOnly(t *testing.T) {
 	defer func() { cancel(); <-done }()
 	app.in <- Message{Chat: room, From: me, Text: "clean up"}
 	q := app.next(t) // the question: the run waits
-	for deadline := time.Now().Add(time.Second); app.typed.Load() == 0; time.Sleep(time.Millisecond) {
-		if time.Now().After(deadline) {
-			t.Fatal("never typing")
-		}
-	}
+	eventually.True(t, "never typing", func() bool { return app.typed.Load() > 0 })
 	time.Sleep(20 * time.Millisecond) // a tick in flight may still land
 	before := app.typed.Load()
 	time.Sleep(50 * time.Millisecond)
@@ -56,17 +53,12 @@ func TestTypingWhileWorkingOnly(t *testing.T) {
 	app.quiet(t)
 	// the run's end, not its last word: after the no it still winds down,
 	// and typing then is right (a slow runner showed it, 08/12)
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+	eventually.True(t, "the run never ended", func() bool {
 		b.mu.Lock()
+		defer b.mu.Unlock()
 		_, busy := b.chats[room]
-		b.mu.Unlock()
-		if !busy {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("the run never ended")
-		}
-	}
+		return !busy
+	})
 	end := app.typed.Load()
 	time.Sleep(50 * time.Millisecond)
 	if app.typed.Load() != end {

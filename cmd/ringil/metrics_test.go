@@ -12,11 +12,12 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
+	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
 // apiCaller calls the API with the token.
@@ -35,16 +36,25 @@ func apiCaller(t *testing.T, base, token string) func(method, path, body string)
 	}
 }
 
-// waitDone waits for the run started (its snapshot in started) to end.
-func waitDone(call func(method, path, body string) (int, string), started string) {
-	var run struct{ ID string }
+// waitDone waits for the run started (its snapshot in started) to end
+// (20/12: it looked for a "done" no snapshot says, and so always waited
+// its 2 s out, passing by luck).
+func waitDone(t *testing.T, call func(method, path, body string) (int, string), started string) {
+	t.Helper()
+	var run serve.Snapshot
 	_ = json.Unmarshal([]byte(started), &run)
-	for range 100 {
-		if _, s := call("GET", "/v1/runs/"+run.ID, ""); strings.Contains(s, `"done"`) {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+	if run.ID == "" {
+		t.Fatalf("no run ID in %q", started)
 	}
+	eventually.True(t, "the run never ended", func() bool {
+		var sn serve.Snapshot
+		code, s := call("GET", "/v1/runs/"+run.ID, "")
+		if code != http.StatusOK {
+			t.Fatalf("GET /v1/runs/%s: %d %s", run.ID, code, s)
+		}
+		_ = json.Unmarshal([]byte(s), &sn)
+		return !sn.Finished.IsZero()
+	})
 }
 
 // 22/11: the served runs are counted, per profile, at GET /metrics behind
@@ -62,7 +72,7 @@ func TestServeCountsItsRuns(t *testing.T) {
 		token, _, _ := h.c.serveToken(ctx)
 		call := apiCaller(t, web.URL, token)
 		_, out := call("POST", "/v1/runs", `{"profile":"default","input":"hi"}`)
-		waitDone(call, out)
+		waitDone(t, call, out)
 		code, metrics := call("GET", "/metrics", "")
 		if code != http.StatusOK || !strings.Contains(metrics, `ringil_runs_finished_total{profile="default",status="done",reason="end"} 1`) || !strings.Contains(metrics, `ringil_model_calls_total{profile="default"} 1`) {
 			t.Fatalf("%d %s", code, metrics)

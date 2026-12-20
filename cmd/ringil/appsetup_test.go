@@ -13,11 +13,11 @@ import (
 	"runtime"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -93,16 +93,12 @@ func checkFirstStartDone(t *testing.T, h *harness, call func(method, p, body str
 // ready.
 func waitReady(t *testing.T, h *harness, call func(method, p, body string) (int, string)) {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		_, out := call("GET", "/v1/setup", "")
-		if strings.Contains(out, `"ready":true`) && strings.Contains(out, `"instructions":true`) {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("never ready: %s; %s", out, h.err)
-		}
-		time.Sleep(100 * time.Millisecond)
+	var out string
+	if !eventually.Until(func() bool {
+		_, out = call("GET", "/v1/setup", "")
+		return strings.Contains(out, `"ready":true`) && strings.Contains(out, `"instructions":true`)
+	}) {
+		t.Fatalf("never ready: %s; %s", out, h.err)
 	}
 }
 

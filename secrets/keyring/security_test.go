@@ -19,9 +19,12 @@ package keyring
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 
 	"github.com/agilira/go-errors"
 
@@ -98,15 +101,11 @@ func FuzzNames(f *testing.F) {
 // the tests wait for the queue, not for a time (a loaded runner, 22/11).
 func state(t *testing.T, k *Keyring, queued int) {
 	t.Helper()
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+	eventually.True(t, fmt.Sprintf("the queue never reached %d waiting", queued), func() bool {
 		k.mu.Lock()
-		ok := k.running && len(k.queue) == queued
-		k.mu.Unlock()
-		if ok {
-			return
-		}
-	}
-	t.Fatalf("the queue never reached %d waiting", queued)
+		defer k.mu.Unlock()
+		return k.running && len(k.queue) == queued
+	})
 }
 
 // Audit 21/11: a save that timed out could land after a later one, once

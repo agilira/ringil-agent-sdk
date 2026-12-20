@@ -14,11 +14,11 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/gallery"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/session/file"
 )
@@ -73,12 +73,10 @@ func TestGalleryKeepsWhatIsMade(t *testing.T) {
 	a.ran("chat1", "make them")
 	// kept beside the run, not in its way: there soon after
 	var items []gallery.Item
-	for range 200 {
-		if items, _ = gal.List(context.Background()); len(items) > 0 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+	eventually.True(t, "the image in the gallery", func() bool {
+		items, _ = gal.List(context.Background())
+		return len(items) > 0
+	})
 	if len(items) != 1 {
 		t.Fatalf("%v", items)
 	}

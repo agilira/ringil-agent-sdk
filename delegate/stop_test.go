@@ -8,6 +8,7 @@ package delegate
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -16,23 +17,19 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
 // waitRunning waits until task id runs (Stop has something to stop).
 func waitRunning(t *testing.T, crew *Crew, id int) {
 	t.Helper()
-	for range 400 {
+	eventually.True(t, fmt.Sprintf("task %d never ran", id), func() bool {
 		crew.mu.Lock()
+		defer crew.mu.Unlock()
 		tk, ok := crew.tasks[id]
-		running := ok && tk.stop != nil
-		crew.mu.Unlock()
-		if running {
-			return
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatalf("task %d never ran", id)
+		return ok && tk.stop != nil
+	})
 }
 
 func TestStopEndsAForegroundTask(t *testing.T) {

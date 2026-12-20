@@ -15,6 +15,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 var hookSecret = strings.Repeat("k", 40)
@@ -42,7 +44,7 @@ func TestAWebhookSignedSetsItOffOnce(t *testing.T) {
 	if code := post(h, "/hooks/deploy", sign(hookSecret, body), body); code != http.StatusAccepted {
 		t.Fatalf("code %d", code)
 	}
-	eventually(t, "no run", func() bool { return rec.count() == 1 })
+	eventually.True(t, "no run", func() bool { return rec.count() == 1 })
 	if f := rec.lastFired(); f.Kind != Webhook || f.Detail != body {
 		t.Fatalf("%+v", f)
 	}
@@ -59,7 +61,7 @@ func TestAWebhookSignedSetsItOffOnce(t *testing.T) {
 	if code := post(h, "/hooks/deploy", sign(hookSecret, other), other); code != http.StatusAccepted {
 		t.Fatalf("code %d", code)
 	}
-	eventually(t, "the second delivery did not run", func() bool { return rec.count() == 2 })
+	eventually.True(t, "the second delivery did not run", func() bool { return rec.count() == 2 })
 	if rec.count() != 2 {
 		t.Fatalf("the replay ran: %d runs", rec.count())
 	}

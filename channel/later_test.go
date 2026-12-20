@@ -14,6 +14,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -29,17 +30,13 @@ func codeOf(err error) errors.ErrorCode {
 // comeBack retries while the chat finishes what it was doing.
 func comeBack(t *testing.T, b *Bridge, conv string) {
 	t.Helper()
-	for range 500 {
+	eventually.True(t, "the chat stayed busy", func() bool {
 		err := b.ComeBack(conv, agent.NoticeText("check", "<check-later>look</check-later>"))
-		if err == nil {
-			return
-		}
-		if codeOf(err) != ErrBusy {
+		if err != nil && codeOf(err) != ErrBusy {
 			t.Fatalf("come back: %v", err)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("the chat stayed busy")
+		return err == nil
+	})
 }
 
 func TestACheckComesBackToItsPrivateChat(t *testing.T) {

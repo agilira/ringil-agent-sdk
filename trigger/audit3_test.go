@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // A trigger's runs may never save or run workflows unasked: it would
@@ -36,11 +38,11 @@ func TestRunNowFileRebases(t *testing.T) {
 	s := launch(t, store, clock, rec)
 	clock.advance(time.Minute) // the first look: it takes note
 	clock.settle(t)
-	eventually(t, "the note", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" && !s.busy("inbox") })
+	eventually.True(t, "the note", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" && !s.busy("inbox") })
 	if err := s.RunNow("inbox"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "the run", func() bool { return rec.kinds("inbox", Finished) == 1 && !s.busy("inbox") })
+	eventually.True(t, "the run", func() bool { return rec.kinds("inbox", Finished) == 1 && !s.busy("inbox") })
 	clock.advance(time.Minute)
 	clock.settle(t)
 	time.Sleep(200 * time.Millisecond)
@@ -66,16 +68,16 @@ func TestRunNowRefusedDoesNotRebaseFile(t *testing.T) {
 	clock.advance(time.Minute)
 	clock.settle(t)
 	// the first look done, and over: RunNow while it runs is refused (CI 30/11)
-	eventually(t, "initial note", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" && !s.busy("inbox") })
+	eventually.True(t, "initial note", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" && !s.busy("inbox") })
 	if err := os.WriteFile(filepath.Join(dir, "new.txt"), []byte("1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RunNow("inbox"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "refused", func() bool { return rec.kinds("inbox", Refused) == 1 && !s.busy("inbox") })
+	eventually.True(t, "refused", func() bool { return rec.kinds("inbox", Refused) == 1 && !s.busy("inbox") })
 	allow.Store(true)
 	clock.advance(time.Minute)
 	clock.settle(t)
-	eventually(t, "file still detected", func() bool { return rec.kinds("inbox", Finished) == 1 })
+	eventually.True(t, "file still detected", func() bool { return rec.kinds("inbox", Finished) == 1 })
 }

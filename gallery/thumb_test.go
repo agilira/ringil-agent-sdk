@@ -17,11 +17,11 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // filled is a w x h picture of one colour (transparent: a = 0).
@@ -285,14 +285,10 @@ func TestThumbFirstAskerGone(t *testing.T) {
 // waitMaking waits until the copy of id is being made.
 func waitMaking(t *testing.T, g *Local, id string) {
 	t.Helper()
-	for range 1000 {
+	eventually.True(t, "never made", func() bool {
 		g.thumbs.mu.Lock()
+		defer g.thumbs.mu.Unlock()
 		_, ok := g.thumbs.making[id]
-		g.thumbs.mu.Unlock()
-		if ok {
-			return
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatal("never made")
+		return ok
+	})
 }

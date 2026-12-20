@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -119,16 +120,10 @@ func (s *slow) Generate(ctx context.Context, req *agent.Request, sink agent.Text
 	return &agent.Response{Message: agent.AssistantText("ok")}, nil
 }
 
-// waitFor polls cond until it holds, failing the test after five seconds.
+// waitFor polls cond until it holds.
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatal("condition never held")
-		}
-		time.Sleep(time.Millisecond)
-	}
+	eventually.True(t, "condition never held", cond)
 }
 
 func TestMaxConcurrent(t *testing.T) {

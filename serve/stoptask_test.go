@@ -10,10 +10,10 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/delegate"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -91,15 +91,11 @@ func workerEvents(body string) []wireEvent {
 // stopWhenRunning stops task 1 of the run as soon as it runs.
 func stopWhenRunning(t *testing.T, a *api, run string) {
 	t.Helper()
-	for range 400 {
+	eventually.True(t, "the worker was never there to stop", func() bool {
 		code, _ := a.do("POST", "/v1/runs/"+run+"/tasks/1/stop", "")
-		if code == 202 {
-			return
-		}
-		if code != 404 {
+		if code != 202 && code != 404 {
 			t.Fatalf("stop: %d", code)
 		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	t.Fatal("the worker was never there to stop")
+		return code == 202
+	})
 }

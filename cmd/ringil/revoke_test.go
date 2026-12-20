@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
-	"time"
 
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -26,21 +26,15 @@ func TestAlwaysRemovedIsRevoked(t *testing.T) {
 		answer(t, call, r, sn.Pending[0].ID, `{"allow":true,"remember":"always"}`)
 		settled(t, call, r)
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
-		for i := 0; i < 300 && !slices.Contains(h.c.conf().Permissions.Allow, rule); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
-		if !slices.Contains(h.c.conf().Permissions.Allow, rule) {
-			t.Fatal("config never showed the rule")
-		}
+		eventually.True(t, "config never showed the rule", func() bool {
+			return slices.Contains(h.c.conf().Permissions.Allow, rule)
+		})
 		if err := os.WriteFile(path, []byte("models: [openai:m]\n"), 0o600); err != nil { // the user revokes it
 			t.Fatal(err)
 		}
-		for i := 0; i < 300 && slices.Contains(h.c.conf().Permissions.Allow, rule); i++ {
-			time.Sleep(20 * time.Millisecond)
-		}
-		if slices.Contains(h.c.conf().Permissions.Allow, rule) {
-			t.Fatal("reload never happened")
-		}
+		eventually.True(t, "reload never happened", func() bool {
+			return !slices.Contains(h.c.conf().Permissions.Allow, rule)
+		})
 		end := settled(t, call, startIn(t, call, "c-new"))
 		if end.State != serve.Waiting {
 			t.Errorf("rule %q removed from ringil.yaml still allows in a new conversation: %+v", rule, end.State)

@@ -13,7 +13,8 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
-	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // Audit 18/11 finding 8: children of a plain server outlived Close.
@@ -38,11 +39,8 @@ func TestPlainServerChildrenStop(t *testing.T) {
 	if err := c.Close(); err != nil {
 		t.Log(err)
 	}
-	for range 50 {
-		if syscall.Kill(pid, 0) == syscall.ESRCH {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
+	if eventually.Until(func() bool { return syscall.Kill(pid, 0) == syscall.ESRCH }) {
+		return
 	}
 	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
 		t.Log(err)

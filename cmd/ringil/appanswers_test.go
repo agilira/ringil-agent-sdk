@@ -13,9 +13,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -23,16 +23,13 @@ import (
 // settled is a run once it waits for an answer not given yet, or is over.
 func settled(t *testing.T, call appCall, id string) serve.Snapshot {
 	t.Helper()
-	for range 400 {
-		var sn serve.Snapshot
+	var sn serve.Snapshot
+	eventually.True(t, "the run neither waited nor ended", func() bool {
+		sn = serve.Snapshot{}
 		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/runs/"+id, "", http.StatusOK)), &sn)
-		if (sn.State == serve.Waiting && len(sn.Pending) > 0) || !sn.Finished.IsZero() {
-			return sn
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("the run neither waited nor ended")
-	return serve.Snapshot{}
+		return (sn.State == serve.Waiting && len(sn.Pending) > 0) || !sn.Finished.IsZero()
+	})
+	return sn
 }
 
 // answer answers a run's question and waits until the run has taken it:
@@ -41,15 +38,11 @@ func settled(t *testing.T, call appCall, id string) serve.Snapshot {
 func answer(t *testing.T, call appCall, run, id, body string) {
 	t.Helper()
 	must(t, call, "POST", "/v1/runs/"+run+"/approvals/"+id, body, http.StatusNoContent)
-	for range 400 {
+	eventually.True(t, "the answer was not taken", func() bool {
 		var sn serve.Snapshot
 		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/runs/"+run, "", http.StatusOK)), &sn)
-		if !slices.ContainsFunc(sn.Pending, func(a serve.Approval) bool { return a.ID == id }) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("the answer was not taken")
+		return !slices.ContainsFunc(sn.Pending, func(a serve.Approval) bool { return a.ID == id })
+	})
 }
 
 func startIn(t *testing.T, call appCall, conversation string) string {

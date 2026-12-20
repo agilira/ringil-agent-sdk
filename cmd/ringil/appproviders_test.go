@@ -13,9 +13,9 @@ import (
 	"os"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 type callFn = func(method, path, body string) (int, string)
@@ -283,12 +283,10 @@ func TestChatGPTSignInFromTheApp(t *testing.T) {
 		if out := must(t, call, "POST", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK); !strings.Contains(out, `"code":"WXYZ-0000"`) {
 			t.Fatalf("no code: %s", out)
 		}
-		deadline := time.Now().Add(10 * time.Second)
-		for !strings.Contains(must(t, call, "GET", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK), `"done"`) {
-			if time.Now().After(deadline) {
-				t.Fatal("never signed in: " + must(t, call, "GET", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK))
-			}
-			time.Sleep(100 * time.Millisecond)
+		if !eventually.Until(func() bool {
+			return strings.Contains(must(t, call, "GET", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK), `"done"`)
+		}) {
+			t.Fatal("never signed in: " + must(t, call, "GET", "/v1/settings/providers/chatgpt/signin", "", http.StatusOK))
 		}
 		if out := must(t, call, "GET", "/v1/settings/providers", "", http.StatusOK); !strings.Contains(out, `"key_set":true`) {
 			t.Fatalf("not signed in after: %s", out)

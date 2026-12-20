@@ -24,6 +24,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -287,13 +288,7 @@ func TestConfigWriting(t *testing.T) {
 
 func waitFor(t *testing.T, ok func() bool) {
 	t.Helper()
-	for range 500 {
-		if ok() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("not in 5s")
+	eventually.True(t, "the condition", ok)
 }
 
 // A run of serve takes its profile from the file as it is now.

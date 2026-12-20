@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
 // answers is a tool whose answer the test sets.
@@ -56,7 +58,7 @@ func TestToolFiresWhenItsAnswerChanges(t *testing.T) {
 	}
 	tool.set("4 unread")
 	step()
-	eventually(t, "no run on a change", func() bool { return rec.count() == 1 })
+	eventually.True(t, "no run on a change", func() bool { return rec.count() == 1 })
 	if f := rec.lastFired(); f.Kind != Tool || f.Detail != "4 unread" {
 		t.Fatalf("%+v", f)
 	}
@@ -77,7 +79,7 @@ func TestWhatWasSeenOutlivesARestart(t *testing.T) {
 		clock.settle(t)
 		clock.advance(5 * time.Minute)
 		clock.settle(t)
-		eventually(t, "no look", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" })
+		eventually.True(t, "no look", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" })
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
@@ -103,7 +105,7 @@ func TestFileFiresOnCreatedChangedRemoved(t *testing.T) {
 	step() // takes note
 	// Seen and the look over: a step while it still looks is skipped, by
 	// design (CI 20/11: a slow runner did).
-	eventually(t, "no look", func() bool { st, _ := store.Status(); return st["drop"].Seen != "" && !s.busy("drop") })
+	eventually.True(t, "no look", func() bool { st, _ := store.Status(); return st["drop"].Seen != "" && !s.busy("drop") })
 	if err := os.WriteFile(filepath.Join(dir, "b.txt"), []byte("b"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +113,7 @@ func TestFileFiresOnCreatedChangedRemoved(t *testing.T) {
 		t.Fatal(err)
 	}
 	step()
-	eventually(t, "no run", func() bool { return rec.count() == 1 })
+	eventually.True(t, "no run", func() bool { return rec.count() == 1 })
 	if d := rec.lastFired().Detail; d != "Watched: "+dir+"\ncreated: b.txt\nremoved: a.txt" {
 		t.Fatalf("%q", d)
 	}
@@ -141,7 +143,7 @@ func TestFireAndHeard(t *testing.T) {
 	if err := s.Fire("nope", "x"); err == nil {
 		t.Fatal("no such trigger")
 	}
-	eventually(t, "runs", func() bool { return rec.count() == 2 })
+	eventually.True(t, "runs", func() bool { return rec.count() == 2 })
 }
 
 func TestFireWhenStopped(t *testing.T) {
@@ -205,7 +207,7 @@ func TestARunPastItsTimeoutIsStopped(t *testing.T) {
 	if err := s.Fire("hook", "x"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "not stopped", func() bool {
+	eventually.True(t, "not stopped", func() bool {
 		st, _ := store.Status()
 		return strings.Contains(st["hook"].LastError, "stopped after")
 	})
@@ -247,7 +249,7 @@ func TestANewTargetStartsAfresh(t *testing.T) {
 	launchWith(t, store, clock, rec, tool.call)
 	clock.advance(5 * time.Minute)
 	clock.settle(t)
-	eventually(t, "no look", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" })
+	eventually.True(t, "no look", func() bool { st, _ := store.Status(); return st["inbox"].Seen != "" })
 	time.Sleep(20 * time.Millisecond)
 	if rec.count() != 0 {
 		t.Fatal("the first look on a new target fired")
@@ -298,7 +300,7 @@ func TestAnEndedTriggerIsRemoved(t *testing.T) {
 	}
 	clock.advance(10 * time.Minute)
 	clock.settle(t)
-	eventually(t, "the working one", func() bool { return rec.kinds("now", Finished) == 1 })
+	eventually.True(t, "the working one", func() bool { return rec.kinds("now", Finished) == 1 })
 	if rec.kinds("later", Started) != 0 {
 		t.Fatal("ran before its period")
 	}
