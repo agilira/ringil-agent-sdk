@@ -45,7 +45,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/runs                              {"profile","input","conversation"?,"project"?,"mode"?,"model"?,"attachments"?} starts a run;
 //	                                             attachments: [{"mime","data"}], data in base64, images and PDFs
 //	                                             {"again":index} in place of the input sends the conversation's last message once more
-//	                                             {"document":artifact} the markdown open beside the chat: the agent is told it, as it is now, at each turn
+//	                                             {"open":{"artifact","canvas"?,"tabs"?}} what is open beside the chat, of any kind, edited in the Canvas or not, and its tabs: the agent is told it at each turn
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
 //	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume);
@@ -434,7 +434,7 @@ type startIn struct {
 	Media        map[string]string `json:"media,omitempty"`
 	Memory       string            `json:"memory,omitempty"`
 	Work         string            `json:"work,omitempty"`
-	Document     string            `json:"document,omitempty"`
+	Open         Open              `json:"open,omitzero"`
 	Attachments  []attachmentIn    `json:"attachments,omitempty"`
 	Files        []sentIn          `json:"files,omitempty"` // uploaded first
 	Links        []string          `json:"links,omitempty"`
@@ -526,7 +526,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		failure(w, status(err), err)
 		return
 	}
-	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Document: in.Document, Input: msg,
+	snap, err := s.StartFrom(Request{Profile: in.Profile, Conversation: in.Conversation, Project: in.Project, Mode: in.Mode, Model: in.Model, Thinking: in.Thinking, Media: in.Media, Memory: in.Memory, Work: in.Work, Open: in.Open, Input: msg,
 		Compact: in.Compact})
 	if err != nil {
 		drop() // the images kept for a run that never started

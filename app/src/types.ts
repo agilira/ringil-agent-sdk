@@ -427,3 +427,11 @@ export type Look = {
 // Artifacts page's Show chat and Ask Ringil, S2): read, and a question to
 // send there at once.
 export type ChatShow = { id: string; ask?: string };
+
+// Open is what is open beside a chat, told to the agent at each turn
+// (serve.Open, S3): the artifact shown, of any kind, whether edited in the
+// Canvas, and its other tabs, by ID.
+export type Open = { artifact: string; canvas?: boolean; tabs?: string[] };
+
+// maxOpenTabs bounds the tabs told (serve's maxOpenTabs).
+export const maxOpenTabs = 32;

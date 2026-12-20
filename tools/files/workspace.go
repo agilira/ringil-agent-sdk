@@ -31,6 +31,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 
@@ -70,6 +71,12 @@ type Config struct {
 	// nil is the program's (dirs.Program().Own(): its configuration and
 	// state); an empty, non-nil slice is none.
 	Own []string
+	// OwnRead are files inside Own the agent reads and never writes
+	// (ringil's: the context of the work open beside its chat, given by
+	// the person, 20/12): each read-only, the rest of Own, their folder
+	// included, still never shown. One outside Own, or no regular file,
+	// is refused: it is no opening.
+	OwnRead []string
 	// Ask, when set, is called for a path outside every granted directory
 	// with the directory that would be granted; true grants it for the
 	// workspace's life. The CLI asks in the terminal, an app shows a
@@ -155,6 +162,9 @@ func New(cfg Config) (Workspace, error) {
 		return nil, errors.New(ErrConfig, "bad exclude pattern")
 	}
 	pol = pol.withRoots(ownOf(cfg.Own))
+	if pol, err = pol.withOpenings(cfg.OwnRead); err != nil {
+		return nil, err
+	}
 	protectedPatterns := cfg.Protected
 	if protectedPatterns == nil {
 		protectedPatterns = DefaultProtected
@@ -170,8 +180,20 @@ func New(cfg Config) (Workspace, error) {
 	if w.readOnly, err = grantedDirs(pol, cfg.ReadOnly); err != nil {
 		return nil, err
 	}
+	w.readOnly = withFolders(w.readOnly, pol.openings)
 	w.dirs = append(w.dirs, w.readOnly...)
 	return w, nil
+}
+
+// withFolders adds to readOnly the folders of the openings: of what is
+// in one, the policy lets only its opening through.
+func withFolders(readOnly, openings []string) []string {
+	for _, o := range openings {
+		if d := filepath.Dir(o); !slices.Contains(readOnly, d) {
+			readOnly = append(readOnly, d)
+		}
+	}
+	return readOnly
 }
 
 // grantedDirs are the directories given, resolved; one the policy

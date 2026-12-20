@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -291,9 +292,10 @@ func TestTheStepsListed(t *testing.T) {
 	}
 }
 
-// A run says the document open beside its chat (DocumentOf), checked:
-// one this server keeps, a markdown; no run is told a document that is not.
-func TestARunKnowsTheDocumentOpen(t *testing.T) {
+// A run says what is open beside its chat (OpenOf), checked: an artifact
+// this server keeps and there, of any kind, its Canvas and its tabs; no
+// run is told one that is not.
+func TestARunKnowsWhatIsOpen(t *testing.T) {
 	arts, err := artifact.NewLocal(filepath.Join(t.TempDir(), "artifacts"))
 	if err != nil {
 		t.Fatal(err)
@@ -304,22 +306,48 @@ func TestARunKnowsTheDocumentOpen(t *testing.T) {
 	if err := os.Rename(page.Path, filepath.Join(dir, "page.html")); err != nil { // no longer there
 		t.Fatal(err)
 	}
-	var seen []string
+	var seen []Open
 	p := Profile{Name: "default", New: func(ctx context.Context) (Instance, error) {
-		seen = append(seen, DocumentOf(ctx))
+		seen = append(seen, OpenOf(ctx))
 		a, err := agent.New(agent.Config{Provider: fake.New(fake.Reply("ok"))})
 		return Instance{Agent: a}, err
 	}}
 	a := newAPI(t, Config{Profiles: []Profile{p}, Artifacts: arts})
-	a.runBody(`{"profile":"default","document":"`+doc.ID+`","input":"format it"}`, http.StatusCreated)
-	if len(seen) != 1 || seen[0] != doc.ID {
-		t.Fatalf("seen %q", seen)
+	a.runBody(`{"profile":"default","open":{"artifact":"`+doc.ID+`","canvas":true,"tabs":["`+page.ID+`"]},"input":"format it"}`, http.StatusCreated)
+	if want := []Open{{Artifact: doc.ID, Canvas: true, Tabs: []string{page.ID}}}; !reflect.DeepEqual(seen, want) {
+		t.Fatalf("seen %+v, want %+v", seen, want)
 	}
-	for _, bad := range []string{"no-such-artifact", page.ID} {
-		if code, out := a.do("POST", "/v1/runs", `{"profile":"default","document":"`+bad+`","input":"x"}`); code != http.StatusBadRequest {
-			t.Fatalf("document %q: %d %s", bad, code, out)
+	many := strings.Repeat(`"x",`, maxOpenTabs) + `"x"`
+	for _, bad := range []string{
+		`{"artifact":"no-such-artifact"}`,
+		`{"artifact":"` + page.ID + `"}`,
+		`{"canvas":true}`,
+		`{"tabs":["` + doc.ID + `"]}`,
+		`{"artifact":"` + doc.ID + `","tabs":[` + many + `]}`,
+	} {
+		if code, out := a.do("POST", "/v1/runs", `{"profile":"default","open":`+bad+`,"input":"x"}`); code != http.StatusBadRequest {
+			t.Fatalf("open %s: %d %s", bad, code, out)
 		}
 	}
+	// Regression: an open tab from another scope is rejected.
+	otherPath := filepath.Join(dir, "Other.md")
+	if err := os.WriteFile(otherPath, []byte("# Other\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256([]byte("# Other\n"))
+	other, err := arts.Add(context.Background(), artifact.Artifact{
+		Path: otherPath, Title: "Other", Kind: artifact.Markdown, MediaType: "text/markdown",
+		Scope: "chat2", Size: int64(len("# Other\n")), SHA256: hex.EncodeToString(sum[:]),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code, out := a.do("POST", "/v1/runs", `{"profile":"default","open":{"artifact":"`+doc.ID+`","tabs":["`+other.ID+`"]},"input":"x"}`); code != http.StatusBadRequest {
+		t.Fatalf("cross-scope tab accepted: %d %s", code, out)
+	}
+	samePath := filepath.Join(dir, "Same.md")
+	same := keepDoc(t, arts, samePath, "# Same\n")
+	a.runBody(`{"profile":"default","open":{"artifact":"`+doc.ID+`","tabs":["`+same.ID+`"]},"input":"x"}`, http.StatusCreated)
 }
 
 func TestDeleteDocumentForgetsItsSteps(t *testing.T) {

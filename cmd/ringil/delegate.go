@@ -136,7 +136,7 @@ func (c *cli) prepareWorker(canAdd, restricted bool) func(context.Context, strin
 		}
 		return delegate.Setup{
 			Tools:   append([]agent.Tool{nb.Tool(), todo.Tool()}, c.workerArtifacts(canAdd, restricted)...),
-			Context: c.runContext(nb, !restricted, true), // its task is the agent's, not the owner's word
+			Context: c.runContext(nb, !restricted, true, false), // its task is the agent's, not the owner's word
 			Done:    func() error { return os.RemoveAll(dir) },
 		}, nil
 	}

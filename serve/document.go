@@ -266,17 +266,38 @@ func revisionStatus(err error) int {
 	return status(err)
 }
 
-// checkDocument: a run's document is a markdown this server keeps, there.
-func (s *Server) checkDocument(id string) error {
-	if id == "" {
+// checkOpen: what a run is told open is an artifact this server keeps,
+// there, of any kind; its tabs a few IDs (the host tells the ones it
+// finds, S3).
+func (s *Server) checkOpen(o Open) error {
+	switch {
+	case o.Artifact == "" && (o.Canvas || len(o.Tabs) > 0):
+		return fail(ErrInput, "tabs or a Canvas open with no artifact shown")
+	case o.Artifact == "":
 		return nil
+	case len(o.Tabs) > maxOpenTabs:
+		return fail(ErrInput, "too many tabs open")
+	case s.cfg.Artifacts == nil:
+		return fail(ErrInput, "this server keeps no artifacts")
 	}
-	if s.cfg.Artifacts == nil {
-		return fail(ErrInput, "this server keeps no documents")
+	a, err := s.cfg.Artifacts.Get(context.Background(), o.Artifact)
+	if err != nil || artifact.StateOf(a) == artifact.Missing {
+		return fail(ErrInput, "no such artifact open")
 	}
-	a, err := s.cfg.Artifacts.Get(context.Background(), id)
-	if err != nil || a.Kind != artifact.Markdown || artifact.StateOf(a) == artifact.Missing {
-		return fail(ErrInput, "no such document open")
+	return s.checkTabs(a, o.Tabs)
+}
+
+// checkTabs: the tabs open beside a are of its scope (one not kept is
+// left to the host, which skips it).
+func (s *Server) checkTabs(a artifact.Artifact, tabs []string) error {
+	for _, id := range tabs {
+		if id == "" || id == a.ID {
+			continue
+		}
+		t, err := s.cfg.Artifacts.Get(context.Background(), id)
+		if err == nil && t.Scope != a.Scope {
+			return fail(ErrInput, "open tab belongs to another scope")
+		}
 	}
 	return nil
 }

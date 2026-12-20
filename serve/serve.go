@@ -477,10 +477,10 @@ type Request struct {
 	// (HistoryMessage.Work: the model finds it there, written, not
 	// guessed), never with the conversation.
 	Work string
-	// Document is the artifact open beside the chat (a markdown, by ID,
-	// DocumentOf): the agent is told it, as it is, at each turn.
-	Document string
-	Input    agent.Message
+	// Open is what is open beside the chat (OpenOf): the agent is told
+	// it at each turn.
+	Open  Open
+	Input agent.Message
 	// Compact, set, makes the run a compaction of the conversation
 	// (agent.Compacter), keeping in particular what it says; Input is
 	// then not sent.
@@ -527,7 +527,7 @@ func (s *Server) StartFrom(r Request) (Snapshot, error) {
 		title = ""
 	}
 	j.source, j.project, j.mode, j.model, j.title = source, project, r.Mode, model, title
-	j.askedModel, j.work, j.compact, j.document = r.Model, work, r.Compact, r.Document
+	j.askedModel, j.work, j.compact, j.open = r.Model, work, r.Compact, r.Open
 	if err := s.runChoices(j, conversation, r); err != nil {
 		return Snapshot{}, err
 	}
@@ -585,7 +585,7 @@ func (s *Server) checkRequest(r Request) error {
 	if bad := badChoices(r); bad != "" {
 		return fail(ErrInput, bad)
 	}
-	return cmp.Or(s.checkDocument(r.Document), s.checkConversation(r.Conversation))
+	return cmp.Or(s.checkOpen(r.Open), s.checkConversation(r.Conversation))
 }
 
 // badChoices says what is wrong with r's model, thinking, media, memory

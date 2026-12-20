@@ -493,6 +493,8 @@ type run struct {
 	events     *eventer
 	msgs       []Message
 	start      int
+	inputAt    int    // index of this run's input message in msgs
+	ephemeral  []Part // per-run context parts sent on input without persisting
 	seenIDs    map[string]bool
 	result     Result
 	tools      Registry      // the configured tools, plus tool_search and read_history
@@ -599,6 +601,8 @@ func (r *run) begin(ctx context.Context, input Message) error {
 	// and the provider's cache keeps them (a system prompt rebuilt at each
 	// turn rewrote the whole prompt into the cache every time, 21/11).
 	input.Parts = append(r.added(recalled, blocks), input.Parts...)
+	r.ephemeral = ephemeralParts(blocks)
+	r.inputAt = len(r.msgs)
 	if err := r.add(ctx, input); err != nil {
 		return err
 	}
@@ -650,6 +654,39 @@ func (r *run) recall(ctx context.Context, query string) (string, error) {
 type ContextBlock struct {
 	Name string
 	Text string
+	// Parts are optional non-text parts (such as an ephemeral image
+	// shown for this turn). Only used when Ephemeral is true.
+	Parts []Part
+	// Ephemeral sends this block on the current run's input message
+	// without storing it in conversation history, keeping System and
+	// prior turns byte-identical for the provider's prompt cache while
+	// avoiding repeated large snapshots on disk.
+	Ephemeral bool
+}
+
+// ephemeralParts collects parts from ephemeral ContextBlocks, cloning slices
+// so later mutations by the host cannot affect an in-flight request.
+func ephemeralParts(blocks []ContextBlock) []Part {
+	var out []Part
+	for _, b := range blocks {
+		if !b.Ephemeral {
+			continue
+		}
+		if text := strings.TrimSpace(b.Text); text != "" {
+			out = append(out, Part{Type: PartContext, Source: contextHost + b.Name, Text: text})
+		}
+		for _, p := range b.Parts {
+			cp := p
+			if p.Data != nil {
+				cp.Data = append([]byte(nil), p.Data...)
+			}
+			if p.Found != nil {
+				cp.Found = append([]Page(nil), p.Found...)
+			}
+			out = append(out, cp)
+		}
+	}
+	return out
 }
 
 // added is what goes with the input: the memories (already new ones
@@ -661,6 +698,9 @@ func (r *run) added(recalled string, blocks []ContextBlock) []Part {
 	}
 	held := hostBlocks(r.msgs)
 	for _, b := range blocks {
+		if b.Ephemeral {
+			continue
+		}
 		text, source := strings.TrimSpace(b.Text), contextHost+b.Name
 		if was, ok := held[source]; text != "" && (!ok || was != text) {
 			out = append(out, Part{Type: PartContext, Source: source, Text: text})
@@ -884,9 +924,22 @@ func empty(resp *Response) bool {
 	return len(resp.Message.Calls) == 0 && strings.TrimSpace(resp.Message.Text()) == ""
 }
 
+// withEphemeral is the conversation as sent: the run's ephemeral parts
+// before its input's own, on a copy (never kept in the history).
+func (r *run) withEphemeral() []Message {
+	if len(r.ephemeral) == 0 || r.inputAt >= len(r.msgs) {
+		return r.msgs
+	}
+	msgs := slices.Clone(r.msgs)
+	m := msgs[r.inputAt]
+	m.Parts = slices.Concat(r.ephemeral, m.Parts)
+	msgs[r.inputAt] = m
+	return msgs
+}
+
 // request sends the conversation with the given system prompt.
 func (r *run) request(ctx context.Context, system string) (*Response, error) {
-	full := &Request{System: system, Messages: r.msgs, Tools: r.toolSpecs(), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format,
+	full := &Request{System: system, Messages: r.withEphemeral(), Tools: r.toolSpecs(), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format,
 		WebSearch: r.searchOn()}
 	if err := r.cfg.Hooks.beforeModel(ctx, ModelCall{Turn: r.result.Turns, Usage: r.result.Usage, Request: full}); err != nil {
 		return nil, err

@@ -51,3 +51,99 @@ func TestOwnPlacesAreNeverRead(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// ownWithContext is an own place holding a context folder of two files
+// (one given, one another work's) and a secret beside it, and a work.
+func ownWithContext(t *testing.T) (own, work, given, other, secret string) {
+	t.Helper()
+	own, work = realTemp(t), realTemp(t)
+	ctxDir := filepath.Join(own, "context")
+	if err := os.MkdirAll(ctxDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	given, other, secret = filepath.Join(ctxDir, "misure.txt"), filepath.Join(ctxDir, "altro.txt"), filepath.Join(own, "secrets.json")
+	for _, p := range []string{given, other, secret} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return own, work, given, other, secret
+}
+
+// callTool calls w's tool name with in.
+func callTool(t *testing.T, w Workspace, name string, in map[string]string) error {
+	t.Helper()
+	for _, tool := range append(w.ReadTools(), w.WriteTools()...) {
+		if tool.Spec().Name == name {
+			raw, _ := json.Marshal(in)
+			_, err := tool.Call(context.Background(), raw)
+			return err
+		}
+	}
+	t.Fatalf("no %s", name)
+	return nil
+}
+
+// An opening in the agent's own places (OwnRead: the open work's context,
+// given by the person) is read, never written; the files beside it, its
+// folder and the rest of them stay unread (20/12, audit: only that
+// work's context).
+func TestAnOpeningInTheOwnPlacesIsReadOnly(t *testing.T) {
+	own, work, given, other, secret := ownWithContext(t)
+	w, err := New(Config{Dirs: []string{work}, Own: []string{own}, OwnRead: []string{given}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := callTool(t, w, "read_file", map[string]string{"path": given}); err != nil {
+		t.Fatalf("the context unread: %v", err)
+	}
+	refused := []struct{ tool, path string }{{"read_file", other}, {"read_file", secret}, {"list_directory", filepath.Dir(given)}, {"write_file", given}}
+	for _, r := range refused {
+		if callTool(t, w, r.tool, map[string]string{"path": r.path, "content": "y"}) == nil {
+			t.Errorf("%s %s allowed", r.tool, r.path)
+		}
+	}
+}
+
+// An opening is a file there, in the agent's own places: a folder, a
+// link (audit 20/12: it granted its target), a file outside them, one
+// not there or a relative path is refused.
+func TestAnOpeningIsAFileInTheOwnPlaces(t *testing.T) {
+	own, work, given, _, _ := ownWithContext(t)
+	ctxDir := filepath.Dir(given)
+	link := filepath.Join(ctxDir, "evil.txt") // to the secret beside: no opening
+	if err := os.Symlink(filepath.Join(own, "secrets.json"), link); err != nil {
+		t.Skip("no symlinks here")
+	}
+	for _, bad := range []string{ctxDir, link, filepath.Join(work, "x.txt"), filepath.Join(ctxDir, "none.txt"), "rel.txt"} {
+		if _, err := New(Config{Dirs: []string{work}, Own: []string{own}, OwnRead: []string{bad}}); err == nil {
+			t.Errorf("opening %s accepted", bad)
+		}
+	}
+}
+
+// Regression: duplicate paths in OwnRead do not self-reject and remain read-only
+// with sibling files still blocked.
+func TestDuplicateOpeningIsAccepted(t *testing.T) {
+	own, work, given, other, _ := ownWithContext(t)
+	w, err := New(Config{Dirs: []string{work}, Own: []string{own}, OwnRead: []string{given, given}})
+	if err != nil {
+		t.Fatalf("duplicate opening rejected: %v", err)
+	}
+	if err := callTool(t, w, "read_file", map[string]string{"path": given}); err != nil {
+		t.Fatalf("the context unread: %v", err)
+	}
+	if callTool(t, w, "read_file", map[string]string{"path": other}) == nil {
+		t.Fatalf("sibling %s allowed", other)
+	}
+}
+
+// realTemp is a temporary directory by its real path.
+func realTemp(t *testing.T) string {
+	t.Helper()
+	d, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}

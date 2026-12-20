@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -131,6 +132,18 @@ func (l *Local) SetDetails(ctx context.Context, id, description string, keep []s
 		return Details{}, err
 	}
 	return out, nil
+}
+
+// ContextDir is the folder of the contexts' texts: the agent reads it,
+// never writes it (the store's, SetDetails).
+func (l *Local) ContextDir() string { return filepath.Join(l.dir, contextDir) }
+
+// ContextPath is where the text of the context's file id is kept.
+func (l *Local) ContextPath(id string) (string, error) {
+	if !contextID(id) {
+		return "", errors.New(ErrInput, "no such context file")
+	}
+	return filepath.Join(l.ContextDir(), id+".txt"), nil
 }
 
 // ContextText returns the text kept of the context's file id.

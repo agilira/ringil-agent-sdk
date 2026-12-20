@@ -56,6 +56,7 @@ import type {
   Settings,
   Media,
   ChatShow,
+  Open,
 } from "./types";
 import { PlacePicker, pickWorkspace, useFolderDialog } from "./PlacePicker";
 import { turnEnded } from "./docstylestore";
@@ -175,7 +176,14 @@ import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
 import { followed } from "./renamed";
-import { afterClose, openDocs, tabNames, workTabs } from "./canvastabs";
+import {
+  afterClose,
+  openDocs,
+  openFor,
+  shownArtifact,
+  tabNames,
+  workTabs,
+} from "./canvastabs";
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
@@ -608,14 +616,9 @@ export function Chat({
     const ask = show.ask?.trim();
     if (ask) {
       if (active || sending) return; // wait until the current run finishes
-      const docId =
-        target &&
-        target.state !== "missing" &&
-        workTabs(arts.artifacts, target).document
-          ? target.id
-          : "";
       onShown?.();
-      void send(undefined, { text: ask, document: docId });
+      // the panel shows it only once this renders: said as read here
+      void send(undefined, { text: ask, open: openOf(target, false) });
       return;
     }
     onShown?.();
@@ -1442,22 +1445,25 @@ export function Chat({
   const edited = arts.artifacts.find((a) => a.id === canvas);
   const canvasDoc = !!edited && workTabs(arts.artifacts, edited).document;
   useEffect(() => onCanvasDoc?.(canvasDoc), [canvasDoc, onCanvasDoc]);
-  // openDoc: the document shown in the panel (read or edited), told to
-  // the agent at each turn (serve.DocumentOf); "" none, a web work's
-  // Markdown, or one no longer there (the server would refuse the run)
-  const openDoc = () => {
-    if (!side) return "";
-    const cur = arts.artifacts.find((a) => a.id === (canvas || shown));
-    return cur &&
-      cur.state !== "missing" &&
-      workTabs(arts.artifacts, cur).document
-      ? cur.id
-      : "";
+  // openOf: what is open beside the chat, told to the agent at each turn
+  // (serve.OpenOf, S3): the one shown, of any kind, whether edited in the
+  // Canvas, and its other tabs; none for one no longer there (the server
+  // would refuse the run)
+  const openOf = (cur: Artifact | undefined, edited: boolean) => {
+    const open = cur && openFor(arts.artifacts, cur, edited, closed);
+    return open ? { open } : {};
   };
-  const docOf = (id: string) => (id ? { document: id } : {});
+  // openNow: what the panel shows now, read or edited; none closed
+  const openNow = () =>
+    side
+      ? openOf(
+          shownArtifact(arts.artifacts, canvas, shown, cards.at(-1)?.id),
+          !!canvas,
+        )
+      : {};
   async function send(
     event?: FormEvent,
-    direct?: { text: string; document?: string },
+    direct?: { text: string; open?: { open?: Open } },
   ) {
     stick.current = true; // what one sends, one wants to see answered
     event?.preventDefault();
@@ -1539,7 +1545,7 @@ export function Chat({
         ...(sent.files.length ? { files: sent.files } : {}),
         ...(sent.links.length ? { links: sent.links } : {}),
         ...(named.length ? { mentions: named } : {}),
-        ...docOf(direct?.document ?? openDoc()),
+        ...(direct?.open ?? openNow()),
       });
       const userMessage: Message = {
         role: "user",
@@ -1657,7 +1663,7 @@ export function Chat({
         conversation,
         // the message the page shows: one changed since is not sent
         again: user.index,
-        ...docOf(openDoc()),
+        ...openNow(),
         ...(answering ? { model: answering } : {}),
         ...(thinkingNow ? { thinking: thinkingNow } : {}),
         ...(Object.keys(media).length ? { media } : {}),
@@ -2601,17 +2607,13 @@ export function Chat({
         (() => {
           // the one last opened, else the last work made, at its main file
           // (14/12, Antonio: a site opened at its CSS); none, the panel
-          // empty
-          const lastMade = arts.artifacts.find(
-            (x) => x.id === cards.at(-1)?.id,
+          // empty; a Canvas shows its own, whatever else is opened
+          const a = shownArtifact(
+            arts.artifacts,
+            canvas,
+            shown,
+            cards.at(-1)?.id,
           );
-          // a Canvas shows its own, whatever else is opened
-          const a =
-            (canvas
-              ? arts.artifacts.find((x) => x.id === canvas)
-              : undefined) ??
-            arts.artifacts.find((x) => x.id === shown) ??
-            (lastMade && tabsOf(arts.artifacts, lastMade)[0]);
           // close: the panel closed, read again when it opens (S: one
           // screen, nothing to leave), back to the message being written
           const close = () => {
@@ -2728,13 +2730,7 @@ export function Chat({
                     from={asking}
                     ready={!active && !sending}
                     onSend={async (text) => {
-                      const asDoc =
-                        a.state !== "missing" &&
-                        workTabs(arts.artifacts, a).document;
-                      await send(undefined, {
-                        text,
-                        document: asDoc ? a.id : "",
-                      });
+                      await send(undefined, { text });
                       onWhole?.(false);
                     }}
                     onClose={(by) => {

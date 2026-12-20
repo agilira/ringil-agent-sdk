@@ -273,9 +273,9 @@ type cli struct {
 	// chosenWork, in a run of serve, is what its message asks to make
 	// (serve.WorkOf); "" anything.
 	chosenWork string
-	// openDocument is the document open beside the run's chat
-	// (serve.DocumentOf), an artifact's ID: said to the agent at each turn
-	openDocument string
+	// open is what is open beside the run's chat (serve.OpenOf): said to
+	// the agent at each turn
+	open serve.Open
 	// links, in a run on a project, are the folders it reads and never
 	// writes (Project.Links still there).
 	links []string
@@ -565,7 +565,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		Hooks:         c.agentHooks(),
 		System:        system,
 		Instructions:  instructions,
-		Context:       c.runContext(nb, !c.restricted(), false),
+		Context:       c.runContext(nb, !c.restricted(), false, c.seesImages(ctx)),
 		MaxTurns:      c.maxTurns(ctx),
 		MaxCost:       c.maxCost,
 		ContextWindow: c.flagInt(ctx, "context-window"),
@@ -582,7 +582,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.documentSystem(context.Background(), c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt))))))))
+	system = c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt)))))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -617,7 +617,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if reg, err = c.withRemote(ctx, reg, remote); err != nil {
 		return nil, err
 	}
-	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), OwnRead: c.contextFiles(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
 		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable()})
 	if err != nil {
 		return nil, err
@@ -629,6 +629,45 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 		return nil, err
 	}
 	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(ws.WriteTools())), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx))...)
+}
+
+// contextFiles are the files of its own the agent reads: the context of
+// the work open beside the chat, given by the person (20/12, Antonio:
+// reading its context is no handicap); never another work's (audit
+// 20/12), none with nothing open, written only by the store.
+func (c *cli) contextFiles() []string {
+	a, ok := c.openArtifact(context.Background())
+	if !ok {
+		return nil
+	}
+	store, err := c.artifacts()
+	if err != nil {
+		return nil
+	}
+	d, err := store.DetailsOf(context.Background(), a.ID)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, k := range d.Context {
+		if p, err := store.ContextPath(k.ID); err == nil && c.inOwn(p) {
+			if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
+// inOwn: p is inside one of the agent's own places, never one of them.
+func (c *cli) inOwn(p string) bool {
+	real := pathsec.Real(p)
+	for _, own := range c.ownDirs() {
+		if o := pathsec.Real(own); real != o && dirs.Within(real, o) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *cli) ownDirs() []string {
@@ -749,7 +788,7 @@ func (c *cli) withDelegate(ctx *orpheus.Context, model agent.Provider, tools age
 
 // runContext adds to every run the project's rules (AGENTS.md and the
 // other agents' files) and the notebooks' indexes.
-func (c *cli) runContext(nb *notes.Notes, withRules, worker bool) func(context.Context) ([]agent.ContextBlock, error) {
+func (c *cli) runContext(nb *notes.Notes, withRules, worker, seesImages bool) func(context.Context) ([]agent.ContextBlock, error) {
 	cfg, ok := c.rulesConfig()
 	ok = ok && withRules
 	return func(ctx context.Context) ([]agent.ContextBlock, error) {
@@ -763,15 +802,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool) func(context.C
 		if c.catalog != nil {
 			blocks = append(blocks, agent.ContextBlock{Name: "skills", Text: c.catalog.Instructions()})
 		}
-		if text := c.projectBlock(!worker); text != "" {
-			blocks = append(blocks, agent.ContextBlock{Name: "project", Text: text})
-		}
-		if text := c.projectChanges(); text != "" {
-			blocks = append(blocks, agent.ContextBlock{Name: "changes", Text: text})
-		}
-		if text := c.savedList(); text != "" {
-			blocks = append(blocks, agent.ContextBlock{Name: "workflows", Text: text})
-		}
+		blocks = append(blocks, c.projectBlocks(worker)...)
 		if nb != nil {
 			n, err := nb.Context(ctx)
 			if err != nil {
@@ -779,8 +810,27 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool) func(context.C
 			}
 			blocks = append(blocks, agent.ContextBlock{Name: "notes", Text: n})
 		}
+		if !worker {
+			blocks = append(blocks, c.openBlocks(ctx, seesImages)...)
+		}
 		return blocks, nil
 	}
+}
+
+// projectBlocks are the blocks of the project worked on, its changes and
+// the workflows saved, those there.
+func (c *cli) projectBlocks(worker bool) []agent.ContextBlock {
+	var out []agent.ContextBlock
+	for _, b := range []agent.ContextBlock{
+		{Name: "project", Text: c.projectBlock(!worker)},
+		{Name: "changes", Text: c.projectChanges()},
+		{Name: "workflows", Text: c.savedList()},
+	} {
+		if b.Text != "" {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // environment is where and when the agent works, as Claude Code tells its

@@ -168,6 +168,9 @@ type Store interface {
 	SetDetails(ctx context.Context, id, description string, keep []string, add []NewContext) (Details, error)
 	// ContextText returns the text kept of the context's file id.
 	ContextText(id string) (string, error)
+	// ContextPath is where the text of the context's file id is kept, for
+	// an agent to read it (20/12: the context never in its prompt).
+	ContextPath(id string) (string, error)
 }
 
 // kinds are the kinds known by extension.

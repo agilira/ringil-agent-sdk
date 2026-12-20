@@ -157,13 +157,26 @@ func WorkOf(ctx context.Context) string {
 	return ""
 }
 
-// DocumentOf is the document open beside a run's chat (Request.Document),
-// an artifact's ID, from the context its profile's New gets; "" for none.
-func DocumentOf(ctx context.Context) string {
+// Open is what is open beside a run's chat (S3, 20/12): the artifact shown
+// in its panel, of any kind, whether the person edits it in the Canvas
+// (by hand, as the agent does) or reads it in the chat's mode (changed by
+// asking), and the other tabs open, by ID.
+type Open struct {
+	Artifact string   `json:"artifact,omitempty"`
+	Canvas   bool     `json:"canvas,omitempty"`
+	Tabs     []string `json:"tabs,omitempty"`
+}
+
+// maxOpenTabs bounds the tabs a run is told.
+const maxOpenTabs = 32
+
+// OpenOf is what is open beside a run's chat (Request.Open), from the
+// context its profile's New gets; zero for nothing.
+func OpenOf(ctx context.Context) Open {
 	if j, ok := ctx.Value(jobKey{}).(*job); ok {
-		return j.document
+		return j.open
 	}
-	return ""
+	return Open{}
 }
 
 // SourceOf is what started a run, as the host labelled it with
@@ -191,7 +204,7 @@ type job struct {
 	id, profile, conversation string
 	source                    string            // who started it, the host's label
 	project                   string            // the project it works on
-	document                  string            // the document open beside its chat (DocumentOf)
+	open                      Open              // what is open beside its chat (OpenOf)
 	mode                      agent.Mode        // the approvals chosen for its conversation, if any
 	model                     string            // the model chosen, provider:model; "" the host's
 	askedModel                string            // the model the request asked, kept by a new conversation

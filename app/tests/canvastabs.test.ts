@@ -4,6 +4,8 @@ import {
   dropAt,
   moveTab,
   openDocs,
+  openFor,
+  shownArtifact,
   tabNames,
   workTabs,
 } from "../src/canvastabs";
@@ -155,5 +157,58 @@ describe("a work's tabs", () => {
       tabs: [loose],
       document: false,
     });
+  });
+});
+
+// S3: what is open beside the chat, told to the agent: the one shown, of
+// any kind, its Canvas, its work's other tabs left open; none gone.
+describe("what is open, told to the agent", () => {
+  const work = (dir: string, main?: string) =>
+    ({ id: dir, dir, title: dir, files: 3, main }) as Artifact["work"];
+  const file = (id: string, path: string, kind: string, w?: Artifact["work"]) =>
+    ({ id, path, kind, title: id, work: w }) as Artifact;
+  const site = work("/w/site", "/w/site/index.html");
+  const page = file("page", "/w/site/index.html", "html", site);
+  const css = file("css", "/w/site/style.css", "code", site);
+  const readme = file("readme", "/w/site/README.md", "markdown", site);
+  const chat = [css, readme, page];
+  const none = new Set<string>();
+
+  it("is the one shown, read, and its work's other tabs", () => {
+    const open = openFor(chat, page, false, none)!;
+    expect(open.artifact).toBe("page");
+    expect(open.canvas).toBeUndefined();
+    expect([...open.tabs!].sort()).toEqual(["css", "readme"]);
+  });
+
+  it("says its Canvas, and never a tab closed", () => {
+    expect(openFor(chat, css, true, new Set(["readme"]))).toEqual({
+      artifact: "css",
+      canvas: true,
+      tabs: ["page"],
+    });
+  });
+
+  it("is nothing for one gone, and no tabs alone", () => {
+    expect(
+      openFor(chat, { ...page, state: "missing" } as Artifact, false, none),
+    ).toBeUndefined();
+    const alone = file("logo", "/w/logo.png", "image");
+    expect(openFor([alone], alone, false, none)).toEqual({ artifact: "logo" });
+  });
+
+  it("falls back to the last work made at its main file when canvas and shown are empty", () => {
+    const cur = shownArtifact(chat, "", "", "css");
+    expect(cur?.id).toBe("page");
+    expect(openFor(chat, cur!, false, none)).toEqual({
+      artifact: "page",
+      tabs: ["css", "readme"],
+    });
+  });
+
+  it("prefers canvas over shown and lastMade, and shown over lastMade", () => {
+    expect(shownArtifact(chat, "readme", "css", "page")?.id).toBe("readme");
+    expect(shownArtifact(chat, "", "css", "page")?.id).toBe("css");
+    expect(shownArtifact(chat, "", "", undefined)).toBeUndefined();
   });
 });

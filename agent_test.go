@@ -11,6 +11,7 @@ import (
 	stderrors "errors"
 	"iter"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -786,4 +787,99 @@ func TestToolSpent(t *testing.T) {
 	if res.Messages[2].Cost != 0.5 || res.Usage.Cost < 0.5 || ended != 0.5 {
 		t.Fatalf("message %v, run %v, event %v", res.Messages[2].Cost, res.Usage.Cost, ended)
 	}
+}
+
+func TestEphemeralContextBlockSentWithoutPersisting(t *testing.T) {
+	type in struct{}
+	ping := agent.NewTool("ping", "returns pong", func(context.Context, in) (string, error) {
+		return "pong", nil
+	}, agent.ReadOnly())
+	tinyPNG := []byte{
+		0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+		0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+		0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+		0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4,
+		0x89, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41,
+		0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+		0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00,
+		0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae,
+		0x42, 0x60, 0x82,
+	}
+	ephemeralText := "live snapshot v1"
+	p := fake.New(fake.Call("ping", `{}`), fake.Reply("done1"), fake.Reply("done2"))
+	a := newAgent(t, agent.Config{
+		System:   "static system",
+		Provider: p,
+		Tools:    tools(t, ping),
+		Context: func(context.Context) ([]agent.ContextBlock, error) {
+			return []agent.ContextBlock{
+				{Name: "schema", Text: "static schema"},
+				{
+					Name:      "open",
+					Text:      ephemeralText,
+					Parts:     []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: tinyPNG}},
+					Ephemeral: true,
+				},
+			}, nil
+		},
+	})
+	conv := agent.NewConversation()
+	res1, err := a.Run(context.Background(), conv, agent.UserText("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reqs1 := p.Requests()
+	if len(reqs1) != 2 {
+		t.Fatalf("expected 2 model requests in turn 1, got %d", len(reqs1))
+	}
+	for i, req := range reqs1 {
+		sentEphemeral(t, i, req, "live snapshot v1")
+	}
+	for _, m := range append(res1.Messages, conv.Messages()...) {
+		if strings.Contains(m.ModelText(), "live snapshot") || hasImage(m) {
+			t.Fatalf("ephemeral block persisted in history: %q", m.ModelText())
+		}
+	}
+	if !strings.Contains(conv.Messages()[0].ModelText(), "static schema") {
+		t.Fatalf("normal context block not persisted: %q", conv.Messages()[0].ModelText())
+	}
+
+	ephemeralText = "live snapshot v2"
+	if _, err := a.Run(context.Background(), conv, agent.UserText("second")); err != nil {
+		t.Fatal(err)
+	}
+	secondTurnClean(t, p.Requests()[2])
+}
+
+// secondTurnClean fails unless the second turn's request has the first
+// input clean of its ephemeral block, the new one on its own input, and
+// no unchanged block sent again.
+func secondTurnClean(t *testing.T, req *agent.Request) {
+	t.Helper()
+	first, last := req.Messages[0].ModelText(), req.Messages[len(req.Messages)-1].ModelText()
+	switch {
+	case strings.Contains(first, "live snapshot"):
+		t.Fatalf("turn 1 message polluted with ephemeral block: %q", first)
+	case !strings.Contains(last, "live snapshot v2"):
+		t.Fatalf("turn 2 missing updated ephemeral text: %q", last)
+	case strings.Contains(last, "static schema"):
+		t.Fatalf("unchanged normal context block re-sent: %q", last)
+	}
+}
+
+// sentEphemeral fails unless request i carries the ephemeral text and
+// image on its input, never in its system prompt.
+func sentEphemeral(t *testing.T, i int, req *agent.Request, text string) {
+	t.Helper()
+	if strings.Contains(req.System, "live snapshot") {
+		t.Fatalf("req %d leaked ephemeral block into system: %q", i, req.System)
+	}
+	if !strings.Contains(req.Messages[0].ModelText(), text) || !hasImage(req.Messages[0]) {
+		t.Fatalf("req %d missing the ephemeral text or image: %q", i, req.Messages[0].ModelText())
+	}
+}
+
+// hasImage: m carries an image.
+func hasImage(m agent.Message) bool {
+	return slices.ContainsFunc(m.Parts, func(p agent.Part) bool { return p.Type == agent.PartImage })
 }

@@ -6,10 +6,14 @@
 package files
 
 import (
+	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
@@ -94,6 +98,7 @@ type policy struct {
 	patterns [][]namePattern // each pattern split into lower-cased components
 	longest  int             // components in the longest pattern
 	roots    []string        // whole directories, by their real path
+	openings []string        // files inside roots read all the same
 }
 
 func newPolicy(patterns []string) (policy, error) {
@@ -147,14 +152,46 @@ func (p policy) excludedLeaf(abs string) bool {
 	return false
 }
 
-// inRoot: abs is one of the whole directories excluded, or inside one.
-func (p policy) inRoot(abs string) bool {
+// underRoots reports whether abs is one of the excluded directories or inside one.
+func (p policy) underRoots(abs string) bool {
 	for _, r := range p.roots {
 		if dirs.Within(abs, r) {
 			return true
 		}
 	}
 	return false
+}
+
+// inRoot: abs is one of the whole directories excluded, or inside one,
+// but not one of their exact file openings.
+func (p policy) inRoot(abs string) bool {
+	for _, o := range p.openings {
+		if abs == o {
+			return false
+		}
+	}
+	return p.underRoots(abs)
+}
+
+// withOpenings adds files inside p's roots read all the same
+// (Config.OwnRead), by their real path; one outside every root, or no
+// regular file there, is refused, a link too (audit 20/12: it granted
+// what it led to). Duplicate paths are deduplicated.
+func (p policy) withOpenings(openings []string) (policy, error) {
+	for _, o := range openings {
+		if o == "" || !filepath.IsAbs(o) {
+			return policy{}, errors.New(ErrConfig, "an opening is an absolute path: "+o)
+		}
+		real := filepath.Clean(pathsec.Real(o))
+		info, err := os.Lstat(filepath.Clean(o)) // the path given: a link is no file
+		if err != nil || !info.Mode().IsRegular() || !p.underRoots(real) {
+			return policy{}, errors.New(ErrConfig, "an opening is a file inside one of the agent's own places: "+o)
+		}
+		if !slices.Contains(p.openings, real) {
+			p.openings = append(p.openings, real)
+		}
+	}
+	return p, nil
 }
 
 // withRoots adds whole directories to p, by their real path: of the part

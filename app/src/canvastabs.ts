@@ -3,7 +3,7 @@
 // follows one closed, what each says.
 import { fileName, folder, tabsOf } from "./ArtifactTabs";
 import { categoryOf } from "./category";
-import type { Artifact } from "./types";
+import { maxOpenTabs, type Artifact, type Open } from "./types";
 
 // workTabs are the panel's tabs for a shown, of the chat's artifacts: its
 // work's files, a document's work its documents. What it is edited as is
@@ -85,4 +85,43 @@ export function moveTab(ids: string[], id: string, to: number): string[] {
   const rest = ids.filter((x) => x !== id);
   const at = Math.max(0, Math.min(to, rest.length));
   return [...rest.slice(0, at), id, ...rest.slice(at)];
+}
+
+// shownArtifact is what the side panel shows: the Canvas's own, else the
+// tab explicitly shown, else the last work made at its main file.
+export function shownArtifact(
+  all: Artifact[],
+  canvas: string,
+  shown: string,
+  lastMadeId?: string,
+): Artifact | undefined {
+  const lastMade = lastMadeId
+    ? all.find((x) => x.id === lastMadeId)
+    : undefined;
+  return (
+    (canvas ? all.find((x) => x.id === canvas) : undefined) ??
+    all.find((x) => x.id === shown) ??
+    (lastMade && tabsOf(all, lastMade)[0])
+  );
+}
+
+// openFor is what is open beside a chat, told to the agent at each turn
+// (serve.Open, S3): cur, of any kind, whether edited in the Canvas, and
+// the other tabs of its work left open (a few); undefined for one no
+// longer there (the server would refuse the run).
+export function openFor(
+  all: Artifact[],
+  cur: Artifact,
+  edited: boolean,
+  closed: ReadonlySet<string>,
+): Open | undefined {
+  if (cur.state === "missing") return undefined;
+  const tabs = openDocs(workTabs(all, cur).tabs, closed, cur.id)
+    .map((d) => d.id)
+    .filter((id) => id !== cur.id)
+    .slice(0, maxOpenTabs);
+  const open: Open = { artifact: cur.id };
+  if (edited) open.canvas = true;
+  if (tabs.length) open.tabs = tabs;
+  return open;
 }
