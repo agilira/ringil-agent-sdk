@@ -334,7 +334,10 @@ func TestAnyKindOpenIsSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := t.TempDir()
+	dir, err := filepath.EvalSymlinks(t.TempDir()) // the store keeps real paths (macOS /var, Windows short names)
+	if err != nil {
+		t.Fatal(err)
+	}
 	page := filepath.Join(dir, "index.html")
 	pic := filepath.Join(dir, "logo.png")
 	for p, data := range map[string]string{page: "<h1>Pagine Ribelli</h1>", pic: "\x89PNG"} {
@@ -498,6 +501,7 @@ func isBlock(t *testing.T, b agent.ContextBlock, name string, ephemeral bool) {
 // vision models, and point PDF/Office documents to read_document.
 func TestNonTextualMetadataAndVision(t *testing.T) {
 	c, dir := showingCli(t)
+	dir, _ = filepath.EvalSymlinks(dir) // the store keeps real paths
 	store, err := c.artifacts()
 	if err != nil {
 		t.Fatal(err)
