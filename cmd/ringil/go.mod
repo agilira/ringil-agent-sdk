@@ -64,7 +64,7 @@ require (
 	github.com/jbenet/go-context v0.0.0-20150711004518-d14ea06fba99 // indirect
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
 	github.com/kevinburke/ssh_config v1.6.0 // indirect
-	github.com/klippa-app/go-pdfium v1.21.6 // indirect
+	github.com/klippa-app/go-pdfium v1.22.0 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
 	github.com/ncruces/go-strftime v1.2.1 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
