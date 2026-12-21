@@ -44,9 +44,10 @@ export const batchTooLarge = (files: File[]): boolean =>
   files.reduce((sum, f) => sum + f.size, 0) > maxContextBatch;
 
 // contextKinds are the files a context reads: notes and drafts as text,
-// documents, PDFs, sheets (the server reads their text).
+// documents, PDFs, sheets (the server reads their text); pictures, which
+// the server keeps as a model is shown them (21/12).
 const contextKinds = new Set(
-  ".txt .md .markdown .csv .tsv .json .docx .docm .xlsx .xlsm .pptx .pptm .odt .ods .odp .pdf".split(
+  ".txt .md .markdown .csv .tsv .json .docx .docm .xlsx .xlsm .pptx .pptm .odt .ods .odp .pdf .jpg .jpeg .png .gif .webp".split(
     " ",
   ),
 );

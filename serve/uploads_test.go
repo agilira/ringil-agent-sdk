@@ -219,7 +219,7 @@ func TestRunImageKept(t *testing.T) {
 	}
 	model := fake.New(fake.Reply("seen"))
 	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model})}, Store: store, Uploads: dir})
-	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	png := encodedPicture(t, 4, 4, true)
 	body, _ := json.Marshal(map[string]any{"profile": "default", "conversation": "c1", "input": "a flyer with my logo",
 		"attachments": []map[string]any{{"mime": "image/png", "data": png, "name": "logo.png"}, {"mime": "image/png", "data": png, "name": "logo.png"}, {"mime": "image/png", "data": png, "name": "../x.png"}, {"mime": "image/png", "data": png, "name": "page.html"}}})
 	run := a.start(string(body))
@@ -245,9 +245,9 @@ func TestRunImageKept(t *testing.T) {
 func TestRunImageDropped(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "attachments")
 	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})}, Uploads: dir})
-	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	png := encodedPicture(t, 4, 4, true)
 	body, _ := json.Marshal(map[string]any{"profile": "nobody", "input": "x", "attachments": []map[string]any{{"mime": "image/png", "data": png, "name": "logo.png"}}})
-	if code, _ := a.do("POST", "/v1/runs", string(body)); code < 400 {
+	if code, _ := a.do("POST", "/v1/runs", string(body)); code != http.StatusNotFound {
 		t.Fatalf("started: %d", code)
 	}
 	if left, _ := os.ReadDir(dir); len(left) != 0 {

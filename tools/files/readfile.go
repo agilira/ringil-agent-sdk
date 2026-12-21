@@ -55,6 +55,26 @@ func (w *workspace) ReadFile(ctx context.Context, p string, max int64) (Content,
 	return Content{Data: data, MediaType: mediaTypeFor(o.real, p, data), Path: o.real}, nil
 }
 
+// FileSize implements Workspace.
+func (w *workspace) FileSize(ctx context.Context, p string) (int64, error) {
+	abs, err := w.resolve(ctx, p)
+	if err != nil {
+		return 0, err
+	}
+	o, err := w.open(abs)
+	if err != nil {
+		return 0, err
+	}
+	size, dir := o.info.Size(), o.info.IsDir()
+	if err := o.close(); err != nil {
+		return 0, err
+	}
+	if dir {
+		return 0, agent.ToolError(ErrInput, "That is a directory, not a file.")
+	}
+	return size, nil
+}
+
 func formatLimit(n int64) string {
 	if n >= 1<<20 && n%(1<<20) == 0 {
 		return strconv.FormatInt(n>>20, 10) + " MiB"

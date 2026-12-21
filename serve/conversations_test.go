@@ -17,6 +17,7 @@ import (
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/session/file"
 )
@@ -150,7 +151,7 @@ func TestCleanTitle(t *testing.T) {
 // Images and PDFs sent with the input reach the model as parts of the
 // user's message; what is not one, or too many, is refused.
 func TestRunAttachments(t *testing.T) {
-	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	png := encodedPicture(t, 4, 4, true)
 	pdf := []byte("%PDF-1.4\nscan")
 	model := fake.New(fake.Reply("seen"))
 	store, err := file.New(t.TempDir())
@@ -437,7 +438,11 @@ func TestHistoryWhileRunWaiting(t *testing.T) {
 // as a download; one not there is a 404; while a run holds the
 // conversation, from the run.
 func TestRunAttachmentsBack(t *testing.T) {
-	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 16)...)
+	png := encodedPicture(t, 4, 4, true)
+	wantPNG, _, err := picture.ForModel(png)
+	if err != nil {
+		t.Fatal(err)
+	}
 	pdf := []byte("%PDF-1.4\nscan")
 	store, err := file.New(t.TempDir())
 	if err != nil {
@@ -448,7 +453,7 @@ func TestRunAttachmentsBack(t *testing.T) {
 		{"mime": "image/png", "data": png}, {"mime": "application/pdf", "data": pdf}}})
 	run := a.start(string(body))
 	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
-	checkServed(t, a.attachmentAt(0), "image/png", "", string(png))
+	checkServed(t, a.attachmentAt(0), "image/png", "", string(wantPNG))
 	checkServed(t, a.attachmentAt(1), "application/octet-stream", "attachment", string(pdf))
 	for path, want := range map[string]int{
 		"/v1/conversations/c1/messages/0/attachments/2":   http.StatusNotFound,

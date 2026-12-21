@@ -28,6 +28,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
 // Sizes are a picture's sizes by name: the long side, in pixels, as the
@@ -104,8 +105,7 @@ func sizable(it Item) bool {
 	if exts[it.MediaType] == "" {
 		return false
 	}
-	return it.Kind == artifact.Image && it.Width > 0 && it.Height > 0 &&
-		int64(it.Width)*int64(it.Height) <= maxThumbPixels
+	return it.Kind == artifact.Image && picture.Bounded(image.Config{Width: it.Width, Height: it.Height})
 }
 
 // sizedOf is the item's copy at side (0 its own) as kind, within the
@@ -148,11 +148,9 @@ func makeSized(root *os.Root, it Item, side int, kind string) error {
 		return err
 	}
 	if side > 0 {
-		w, h := src.Rect.Dx(), src.Rect.Dy()
-		long := max(w, h)
-		src = shrink(src, max(1, w*side/long), max(1, h*side/long))
+		src = picture.Fit(src, side)
 	}
-	data, err := encodeAs(upright(src, o), kind)
+	data, err := encodeAs(picture.Upright(src, o), kind)
 	if err != nil {
 		return err
 	}

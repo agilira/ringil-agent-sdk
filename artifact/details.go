@@ -33,19 +33,23 @@ type Details struct {
 // Context is a file of a work's context: its name as it was given, its
 // size, and its ID, the name of its copy and of its text in the store's
 // folder of contexts (never in the work's folder: there it would be one
-// of its files).
+// of its files). A picture (21/12) has its media type and no text: the
+// agent looks at its copy.
 type Context struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Size int64  `json:"size"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Size      int64  `json:"size"`
+	MediaType string `json:"media_type,omitempty"`
 }
 
 // NewContext is a file given to a work's context: its name, its bytes,
-// and its text (the caller reads it: a PDF's, a sheet's).
+// and its text (the caller reads it: a PDF's, a sheet's); a picture its
+// media type instead, its bytes as the agent is shown them.
 type NewContext struct {
-	Name string
-	Data []byte
-	Text string
+	Name      string
+	Data      []byte
+	Text      string
+	MediaType string
 }
 
 // Bounds of a work's details.
@@ -146,6 +150,15 @@ func (l *Local) ContextPath(id string) (string, error) {
 	return filepath.Join(l.ContextDir(), id+".txt"), nil
 }
 
+// ContextCopy is where the copy of the context's file id is kept: a
+// picture's, for an agent to look at it.
+func (l *Local) ContextCopy(id string) (string, error) {
+	if !contextID(id) {
+		return "", errors.New(ErrInput, "no such context file")
+	}
+	return filepath.Join(l.ContextDir(), id), nil
+}
+
 // ContextText returns the text kept of the context's file id.
 func (l *Local) ContextText(id string) (string, error) {
 	if !contextID(id) {
@@ -177,12 +190,27 @@ func checkDetails(description string, keep []string, add []NewContext) error {
 		}
 	}
 	for _, c := range add {
-		if contextName(c.Name) == "" {
-			return errors.New(ErrInput, "a context's file has a name")
+		if err := checkAdded(c); err != nil {
+			return err
 		}
 	}
 	return nil
 }
+
+// checkAdded checks a file given to a context: it has a name; a picture
+// is of a kind kept, with no text.
+func checkAdded(c NewContext) error {
+	switch {
+	case contextName(c.Name) == "":
+		return errors.New(ErrInput, "a context's file has a name")
+	case c.MediaType != "" && (!contextMedia[c.MediaType] || c.Text != ""):
+		return errors.New(ErrInput, "a context's picture is a JPEG, a PNG, a GIF or a WebP, with no text")
+	}
+	return nil
+}
+
+// contextMedia are the media types of a context's pictures.
+var contextMedia = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true}
 
 // contextName is a context file's name as kept: its last part, one line.
 func contextName(name string) string {
@@ -209,7 +237,7 @@ func writeContextRoot(root *os.Root, add []NewContext) ([]Context, error) {
 	for _, c := range add {
 		var b [12]byte
 		_, _ = rand.Read(b[:]) // crypto/rand never fails (Go 1.24)
-		k := Context{ID: hex.EncodeToString(b[:]), Name: contextName(c.Name), Size: int64(len(c.Data))}
+		k := Context{ID: hex.EncodeToString(b[:]), Name: contextName(c.Name), Size: int64(len(c.Data)), MediaType: c.MediaType}
 		out = append(out, k)
 		if err := writeContextFile(root, k.ID, c); err != nil {
 			removeContextRoot(root, out)
@@ -219,8 +247,8 @@ func writeContextRoot(root *os.Root, add []NewContext) ([]Context, error) {
 	return out, nil
 }
 
-// writeContextFile writes one context file's copy and text, the text cut
-// at MaxContextText on a rune's edge.
+// writeContextFile writes one context file's copy and its text, the text
+// cut at MaxContextText on a rune's edge; a picture's copy alone.
 func writeContextFile(root *os.Root, id string, c NewContext) error {
 	text := c.Text
 	if len(text) > MaxContextText {
@@ -232,6 +260,9 @@ func writeContextFile(root *os.Root, id string, c NewContext) error {
 	}
 	if err := atomicfile.Write(root, contextDir+"/"+id, c.Data); err != nil {
 		return errors.Wrap(err, ErrIO, "cannot write a context's file")
+	}
+	if c.MediaType != "" {
+		return nil
 	}
 	if err := atomicfile.Write(root, contextDir+"/"+id+".txt", []byte(text)); err != nil {
 		return errors.Wrap(err, ErrIO, "cannot write a context's text")

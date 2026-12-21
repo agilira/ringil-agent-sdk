@@ -42,10 +42,11 @@ export type Pending =
 
 const images = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
-// inline says a file goes to the model as itself: an image or a PDF
-// within the model APIs' bounds.
+// inline says a file goes to the model as itself: an image up to 20 MB
+// (the server shows it the model at its bounds, 21/12) or a PDF within
+// the model APIs' bounds.
 export const inline = (f: File) =>
-  (images.includes(f.type) && f.size <= 5 << 20) ||
+  (images.includes(f.type) && f.size <= 20 << 20) ||
   (f.type === "application/pdf" && f.size <= 20 << 20);
 
 export const pendingName = (p: Pending) =>

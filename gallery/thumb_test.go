@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"image"
-	"image/color"
 	"image/gif"
 	"image/jpeg"
 	"io"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/eventually"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
 // filled is a w x h picture of one colour (transparent: a = 0).
@@ -115,29 +115,6 @@ func TestThumbDamaged(t *testing.T) {
 	}
 }
 
-// Each orientation puts each pixel where the browser shows it.
-func TestUpright(t *testing.T) {
-	src := image.NewNRGBA(image.Rect(0, 0, 2, 3)) // marked at its top left
-	src.SetNRGBA(0, 0, color.NRGBA{255, 0, 0, 255})
-	for o, want := range map[int][2]int{1: {0, 0}, 2: {1, 0}, 3: {1, 2}, 4: {0, 2}, 5: {0, 0}, 6: {2, 0}, 7: {2, 1}, 8: {0, 1}} {
-		m := upright(src, o)
-		if got := m.NRGBAAt(want[0], want[1]); got.R != 255 {
-			t.Errorf("orientation %d: its top left not at %v", o, want)
-		}
-		if turned := o >= 5; turned != (m.Rect.Dx() == 3) {
-			t.Errorf("orientation %d: %v", o, m.Rect)
-		}
-	}
-}
-
-// The mean of a picture of one colour is that colour.
-func TestShrink(t *testing.T) {
-	m := shrink(filled(1000, 10, 255), 480, 4)
-	if m.Rect.Dx() != 480 || m.Rect.Dy() != 4 || m.NRGBAAt(100, 2) != (color.NRGBA{200, 100, 50, 255}) {
-		t.Fatalf("%v %v", m.Rect, m.NRGBAAt(100, 2))
-	}
-}
-
 func gifOf(t *testing.T, w, h int) []byte {
 	t.Helper()
 	var b bytes.Buffer
@@ -145,16 +122,6 @@ func gifOf(t *testing.T, w, h int) []byte {
 		t.Fatal(err)
 	}
 	return b.Bytes()
-}
-
-// A transparent pixel's colour darkens nothing: the mean of clear black
-// and opaque red is red, half opaque.
-func TestShrinkTransparent(t *testing.T) {
-	src := image.NewNRGBA(image.Rect(0, 0, 2, 1))
-	src.SetNRGBA(1, 0, color.NRGBA{255, 0, 0, 255})
-	if got := shrink(src, 1, 1).NRGBAAt(0, 0); got != (color.NRGBA{255, 0, 0, 128}) {
-		t.Fatalf("%v", got)
-	}
 }
 
 // Shrunk as stored, a copy is ThumbWidth wide once turned upright.
@@ -168,7 +135,7 @@ func TestSmallShape(t *testing.T) {
 		if sw, sh := smallShape(c.w, c.h, c.o); sw != c.sw || sh != c.sh {
 			t.Errorf("%+v: %d x %d", c, sw, sh)
 		}
-		if up := upright(image.NewNRGBA(image.Rect(0, 0, c.sw, c.sh)), c.o); up.Rect.Dx() != ThumbWidth {
+		if up := picture.Upright(image.NewNRGBA(image.Rect(0, 0, c.sw, c.sh)), c.o); up.Rect.Dx() != ThumbWidth {
 			t.Errorf("%+v: upright %v", c, up.Rect)
 		}
 	}

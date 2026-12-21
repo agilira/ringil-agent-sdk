@@ -6,8 +6,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
+	"image"
+	"image/png"
 	"math"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,6 +21,8 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
@@ -24,10 +31,12 @@ type fakeMaker struct {
 	res   *agent.ImageResult
 	err   error
 	calls int
+	last  agent.ImageRequest
 }
 
-func (f *fakeMaker) MakeImages(context.Context, agent.ImageRequest) (*agent.ImageResult, error) {
+func (f *fakeMaker) MakeImages(_ context.Context, req agent.ImageRequest) (*agent.ImageResult, error) {
 	f.calls++
+	f.last = req
 	return f.res, f.err
 }
 
@@ -54,14 +63,14 @@ func imageCLI(t *testing.T) *harness {
 func TestImagesNoFallBackAndCount(t *testing.T) {
 	h := imageCLI(t)
 	failed := &fakeMaker{res: &agent.ImageResult{Usage: agent.Usage{Cost: 0.01}}, err: errors.New(agent.ErrProviderResponse, "no")}
-	if _, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}); err == nil || !strings.Contains(err.Error(), "google:a") {
+	if _, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil); err == nil || !strings.Contains(err.Error(), "google:a") {
 		t.Fatalf("made: %v", err)
 	}
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}}, Usage: agent.Usage{Cost: 0.02}}}
 	if err := os.WriteFile(filepath.Join(h.dir, "cover.png"), []byte("theirs"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "b"}, maker: made}, imageIn{Prompt: "a plate", Path: "cover.png"})
+	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "b"}, maker: made}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil)
 	if err != nil || !strings.Contains(out, "cover-2.png") {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -101,7 +110,7 @@ func TestImagesRefused(t *testing.T) {
 	h := imageCLI(t)
 	refusing := &fakeMaker{res: &agent.ImageResult{Text: "I cannot."}, err: errors.New(agent.ErrMedia, "the model made no image. I cannot.")}
 	model := imageModel{ref: modelRef{"google", "a"}, maker: refusing}
-	if _, err := h.c.makeImages(context.Background(), model, imageIn{Prompt: "x", Path: "a.png"}); err == nil || !strings.Contains(err.Error(), "I cannot") {
+	if _, err := h.c.makeImages(context.Background(), model, imageIn{Prompt: "x", Path: "a.png"}, nil); err == nil || !strings.Contains(err.Error(), "I cannot") {
 		t.Fatalf("%v", err)
 	}
 	for _, in := range []imageIn{
@@ -110,7 +119,7 @@ func TestImagesRefused(t *testing.T) {
 		{Prompt: "x", Path: ".env.png"},
 		{Prompt: "x", Path: "a.png", From: make([]string, 9)},
 	} {
-		if _, err := h.c.makeImages(context.Background(), model, in); err == nil {
+		if _, err := h.c.makeImages(context.Background(), model, in, nil); err == nil {
 			t.Errorf("%+v made", in)
 		}
 	}
@@ -124,8 +133,202 @@ func TestImagesRefused(t *testing.T) {
 func TestImagesSavedInPart(t *testing.T) {
 	h := imageCLI(t)
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}, {Type: agent.PartImage, MIME: "image/png"}}}}
-	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: made}, imageIn{Prompt: "x", Path: "a.png"})
+	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: made}, imageIn{Prompt: "x", Path: "a.png"}, nil)
 	if err != nil || !strings.Contains(out, "Made 1 of 2") || !strings.Contains(out, "(") || !strings.Contains(out, "others were not saved") {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+// madeOf is a fake maker of one image, data.
+func madeOf(data []byte) imageModel {
+	return imageModel{ref: modelRef{"google", "a"}, maker: &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: data}}}}}
+}
+
+// photoPNG is a w x h PNG of noise, opaque: as large as a photo made.
+func photoPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	m := image.NewNRGBA(image.Rect(0, 0, w, h))
+	r := rand.New(rand.NewPCG(3, 4))
+	for i := range m.Pix {
+		m.Pix[i] = byte(r.Uint32())
+		if i%4 == 3 {
+			m.Pix[i] = 255
+		}
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, m); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// 21/12: an image made at 2K, a PNG past MaxImageBytes, is an image to
+// start from: the change asked of it is made from it (it was refused,
+// and the agent made another cat).
+func TestImagesStartFromALargeMade(t *testing.T) {
+	h := imageCLI(t)
+	big := photoPNG(t, 2048, 1536)
+	if len(big) <= agent.MaxImageBytes {
+		t.Skipf("%d bytes", len(big))
+	}
+	if err := os.WriteFile(filepath.Join(h.dir, "gatto.png"), big, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	refs, err := h.c.references(context.Background(), []string{"gatto.png"})
+	if err != nil || len(refs) != 1 || agent.CheckImage(refs[0].MIME, refs[0].Data) != nil {
+		t.Fatalf("%v", err)
+	}
+	if c, _, err := image.DecodeConfig(bytes.NewReader(refs[0].Data)); err != nil || c.Width != 2048 {
+		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+// 21/12, Antonio (in the code, not the prompt): once the image to change
+// could not be read, an image from nothing is refused in that run, never
+// made and called the change; made from an image again, or in another
+// run (the terminal's chat keeps one guard for its turns), it is not.
+func TestEditGuard(t *testing.T) {
+	type runKey struct{}
+	g := &editGuard{runOf: func(ctx context.Context) string { s, _ := ctx.Value(runKey{}).(string); return s }}
+	one := context.WithValue(context.Background(), runKey{}, "one")
+	two := context.WithValue(context.Background(), runKey{}, "two")
+	fresh, edit := imageIn{Prompt: "x"}, imageIn{Prompt: "x", From: []string{"a.png"}}
+	if g.check(one, fresh) != nil {
+		t.Fatal("refused before any failure")
+	}
+	g.fail(one)
+	if err := g.check(one, fresh); !errors.HasCode(err, agent.ErrToolInput) || !strings.Contains(err.Error(), "could not be used") {
+		t.Fatalf("%v", err)
+	}
+	if g.check(two, fresh) != nil {
+		t.Fatal("another run held")
+	}
+	if g.check(one, edit) != nil {
+		t.Fatal("another try from an image refused")
+	}
+	g.done(one, edit, errors.New(agent.ErrToolInput, "no"))
+	if g.check(one, fresh) == nil {
+		t.Fatal("a failed try ended the hold")
+	}
+	g.done(one, edit, nil)
+	if g.check(one, fresh) != nil {
+		t.Fatal("the hold outlived an image made from one")
+	}
+}
+
+// One run's hold is its own: another run's success or failure neither
+// ends nor makes it.
+func TestEditGuardRunsApart(t *testing.T) {
+	type runKey struct{}
+	g := &editGuard{runOf: func(ctx context.Context) string { s, _ := ctx.Value(runKey{}).(string); return s }}
+	one := context.WithValue(context.Background(), runKey{}, "one")
+	two := context.WithValue(context.Background(), runKey{}, "two")
+	fresh, edit := imageIn{Prompt: "x"}, imageIn{Prompt: "x", From: []string{"a.png"}}
+	g.fail(one)
+	g.done(two, edit, nil)
+	if g.check(one, fresh) == nil {
+		t.Fatal("another run's success ended run one's hold")
+	}
+	g.fail(two)
+	g.done(two, edit, nil)
+	if g.check(one, fresh) == nil {
+		t.Fatal("another run's failure/success cleared run one's hold")
+	}
+}
+
+// Outside a run (no ID) the guard holds all the same.
+func TestEditGuardNoRun(t *testing.T) {
+	g := &editGuard{}
+	g.fail(context.Background())
+	if g.check(context.Background(), imageIn{Prompt: "x"}) == nil {
+		t.Fatal("not held")
+	}
+}
+
+// A picture too large to start from is said so, not called damaged.
+func TestRefusedStart(t *testing.T) {
+	if err := refusedStart("p.png", errors.New(picture.ErrTooLarge, "x")); !strings.Contains(err.Error(), "too large") {
+		t.Fatalf("%v", err)
+	}
+	if err := refusedStart("p.png", errors.New(picture.ErrInput, "x")); !strings.Contains(err.Error(), "damaged") {
+		t.Fatalf("%v", err)
+	}
+}
+
+// An image to start from that cannot be read marks the guard; any other
+// failure does not.
+func TestImagesFromFailedMarks(t *testing.T) {
+	h := imageCLI(t)
+	marked := false
+	mark := func() { marked = true }
+	if _, err := h.c.makeImages(context.Background(), madeOf(pngData), imageIn{Prompt: "x", Path: "a.png", From: []string{"none.png"}}, mark); err == nil || !marked {
+		t.Fatalf("%v marked=%v", err, marked)
+	}
+	marked = false
+	if _, err := h.c.makeImages(context.Background(), madeOf(pngData), imageIn{Prompt: "x", Path: "a.txt"}, mark); err == nil || marked {
+		t.Fatalf("%v marked=%v", err, marked)
+	}
+}
+
+// 21/12, Antonio: an image made in a chat is ours at 1K, never a size the
+// agent chose (it took 2K unasked); a size it still sends is not obeyed.
+func TestImagesChatSize(t *testing.T) {
+	h := imageCLI(t)
+	model := madeOf(pngData)
+	if _, err := h.c.makeImages(context.Background(), model, imageIn{Prompt: "x", Path: "a.png"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := model.maker.(*fakeMaker).last.Size; got != "1K" {
+		t.Fatalf("size %q", got)
+	}
+	var in imageIn
+	if err := json.Unmarshal([]byte(`{"prompt":"x","path":"a.png","size":"4K"}`), &in); err != nil {
+		t.Fatal(err)
+	}
+	if req, err := h.c.imageRequest(context.Background(), in, nil); err != nil || req.Size != "1K" {
+		t.Fatalf("%q %v", req.Size, err)
+	}
+}
+
+// 21/12 (audit): an image open beside the chat past MaxImageBytes, a 2K
+// one made here, is shown the model at its bounds, said by its own type;
+// to a model that does not see, only said.
+func TestOpenLargeImageShown(t *testing.T) {
+	data := photoPNG(t, 2048, 1536)
+	p := filepath.Join(t.TempDir(), "gatto.png")
+	if err := os.WriteFile(p, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	a := artifact.Artifact{Path: p}
+	text, parts := describeImage(a, int64(len(data)), true)
+	if len(parts) != 1 || !strings.Contains(text, "image/png") || !strings.Contains(text, "shown to you") {
+		t.Fatalf("%q %d", text, len(parts))
+	}
+	c, _, err := image.DecodeConfig(bytes.NewReader(parts[0].Data))
+	if err != nil || c.Width != picture.ModelSide || agent.CheckImage(parts[0].MIME, parts[0].Data) != nil {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if _, parts := describeImage(a, int64(len(data)), false); len(parts) != 0 {
+		t.Fatal("shown to a model that does not see")
+	}
+}
+
+// Regression: imagePart bounds the read to maxOpenImage so a file that grows
+// after stat is refused rather than read whole into memory.
+func TestImagePartBoundedRead(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "grew.png")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxOpenImage + 1); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok := imagePart(artifact.Artifact{Path: p}, 100, true); ok {
+		t.Fatal("expected imagePart to refuse file that grew past maxOpenImage")
 	}
 }

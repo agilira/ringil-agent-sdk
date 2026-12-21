@@ -159,6 +159,12 @@ describe("stepWords", () => {
       object: "custom",
     });
   });
+  // 21/12: the agent looking at a picture says so, never the tool's name
+  it("says a picture or a video looked at, by its path", () => {
+    expect(
+      stepWords(call("1", "view_media", { path: "foto.jpg" }), t as never),
+    ).toEqual({ verb: "Guardato", object: "foto.jpg" });
+  });
   it("keeps the summary's row in the session, before its answer (10/12)", () => {
     const [turn] = turns([
       { role: "user", text: "q" },

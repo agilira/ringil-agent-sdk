@@ -205,6 +205,7 @@ type Verb = {
 const verbs: Record<string, Verb> = {
   read_file: { verb: "stepRead", noun: "file", object: ["path"] },
   read_document: { verb: "stepRead", noun: "file", object: ["path"] },
+  view_media: { verb: "stepLooked", noun: "file", object: ["path"] },
   write_file: { verb: "stepCreated", noun: "file", object: ["path"] },
   edit_file: { verb: "stepEdited", noun: "file", object: ["path"] },
   list_directory: {

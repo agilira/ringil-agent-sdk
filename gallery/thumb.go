@@ -16,7 +16,6 @@ import (
 	"context"
 	stderrors "errors"
 	"image"
-	"image/draw"
 	"image/jpeg"
 	"image/png"
 	"io"
@@ -31,6 +30,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
 const (
@@ -42,10 +42,7 @@ const (
 	// directory kept from before. Changed with the way.
 	ThumbVersion = "1"
 	thumbsDir    = "thumbs"
-	// maxThumbPixels bounds a picture decoded to make its copy: past it
-	// (a picture of a hundred megapixels, a bomb) there is none.
-	maxThumbPixels = 64 << 20
-	thumbQuality   = 82
+	thumbQuality = 82
 	// MaxPosterBytes bounds a video's frame sent to be kept, and
 	// maxPosterSide, maxPosterPixels its decoded size: the app sends
 	// PosterWidth at most (audit 12/12: one at the pictures' bound took
@@ -233,9 +230,9 @@ func posterOf(data []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, ErrInput, "cannot read the frame")
 	}
-	src := toNRGBA(m)
+	src := picture.NRGBA(m)
 	if c.Width > PosterWidth {
-		src = shrink(src, PosterWidth, max(1, c.Height*PosterWidth/c.Width))
+		src = picture.Shrink(src, PosterWidth, max(1, c.Height*PosterWidth/c.Width))
 	}
 	var b bytes.Buffer
 	if err := jpeg.Encode(&b, src, &jpeg.Options{Quality: thumbQuality}); err != nil {
@@ -289,7 +286,7 @@ func thumbed(it Item) bool {
 	default:
 		return false
 	}
-	return it.Kind == artifact.Image && it.Width > ThumbWidth && int64(it.Width)*int64(it.Height) <= maxThumbPixels
+	return it.Kind == artifact.Image && it.Width > ThumbWidth && picture.Bounded(image.Config{Width: it.Width, Height: it.Height})
 }
 
 // thumbOf is the item's small copy within the directory, of media type
@@ -358,7 +355,7 @@ func makeThumb(root *os.Root, it Item) error {
 		return err
 	}
 	w, h := smallShape(src.Rect.Dx(), src.Rect.Dy(), o)
-	data, kind, err := encodeThumb(upright(shrink(src, w, h), o))
+	data, kind, err := encodeThumb(picture.Upright(picture.Shrink(src, w, h), o))
 	if err != nil {
 		return err
 	}
@@ -403,14 +400,14 @@ func readPicture(root *os.Root, it Item, worth func(wide, long int) bool) (*imag
 	if o >= 5 {
 		wide = c.Height
 	}
-	if int64(c.Width)*int64(c.Height) > maxThumbPixels || !worth(wide, max(c.Width, c.Height)) {
+	if !picture.Bounded(c) || !worth(wide, max(c.Width, c.Height)) {
 		return nil, 0, refuse("no small copy of this picture")
 	}
 	m, _, err := image.Decode(f)
 	if err != nil {
 		return nil, 0, pictureError(err)
 	}
-	return toNRGBA(m), o, nil
+	return picture.NRGBA(m), o, nil
 }
 
 // pictureError is a picture not read: the file not read (ErrIO), or
@@ -433,10 +430,7 @@ func orientationOf(f *os.File, format string) (int, error) {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return 0, errors.Wrap(err, ErrIO, "cannot read the picture")
 	}
-	if format != "jpeg" {
-		return 0, nil
-	}
-	return artifact.JPEGOrientation(head[:n]), nil
+	return picture.Orientation(head[:n], format), nil
 }
 
 // encodeThumb is small as a JPEG when all opaque, else as a PNG (its
@@ -453,81 +447,4 @@ func encodeThumb(small *image.NRGBA) ([]byte, string, error) {
 		return nil, "", errors.Wrap(err, ErrIO, "cannot make the small copy")
 	}
 	return b.Bytes(), kind, nil
-}
-
-// toNRGBA is m as NRGBA pixels, from (0, 0).
-func toNRGBA(m image.Image) *image.NRGBA {
-	b := m.Bounds()
-	out := image.NewNRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(out, out.Bounds(), m, b.Min, draw.Src)
-	return out
-}
-
-// upright is src turned and mirrored as EXIF orientation o says (1 or
-// unknown: as it is).
-func upright(src *image.NRGBA, o int) *image.NRGBA {
-	if o < 2 || o > 8 {
-		return src
-	}
-	w, h := src.Rect.Dx(), src.Rect.Dy()
-	dw, dh := w, h
-	if o >= 5 {
-		dw, dh = h, w
-	}
-	dst := image.NewNRGBA(image.Rect(0, 0, dw, dh))
-	for y := range h {
-		for x := range w {
-			dx, dy := placed(o, x, y, w, h)
-			copy(dst.Pix[dst.PixOffset(dx, dy):dst.PixOffset(dx, dy)+4], src.Pix[src.PixOffset(x, y):])
-		}
-	}
-	return dst
-}
-
-// placed is where pixel (x, y) of a w x h picture goes for orientation
-// o (2 to 8): mirrored, turned half, mirrored upside down, transposed,
-// turned a quarter clockwise, transversed, turned a quarter back.
-func placed(o, x, y, w, h int) (int, int) {
-	to := [9][2]int{
-		2: {w - 1 - x, y}, 3: {w - 1 - x, h - 1 - y}, 4: {x, h - 1 - y},
-		5: {y, x}, 6: {h - 1 - y, x}, 7: {h - 1 - y, w - 1 - x}, 8: {y, w - 1 - x},
-	}[o]
-	return to[0], to[1]
-}
-
-// shrink is src width x height: each pixel the mean of those it covers
-// (a box filter: sharp enough to shrink, no moiré from skipping pixels).
-func shrink(src *image.NRGBA, width, height int) *image.NRGBA {
-	b := src.Bounds()
-	dst := image.NewNRGBA(image.Rect(0, 0, width, height))
-	for y := range height {
-		y0, y1 := y*b.Dy()/height, max((y+1)*b.Dy()/height, y*b.Dy()/height+1)
-		for x := range width {
-			x0, x1 := x*b.Dx()/width, max((x+1)*b.Dx()/width, x*b.Dx()/width+1)
-			copy(dst.Pix[dst.PixOffset(x, y):], mean(src, x0, y0, x1, y1))
-		}
-	}
-	return dst
-}
-
-// mean is the mean colour of src's pixels in [x0,x1) x [y0,y1), rounded:
-// each colour weighed by its opacity (a transparent pixel's colour, most
-// often black, never darkens an edge: audit 11/12).
-func mean(src *image.NRGBA, x0, y0, x1, y1 int) []byte {
-	var r, g, b, a int64
-	for y := y0; y < y1; y++ {
-		row := src.Pix[src.PixOffset(x0, y):src.PixOffset(x1, y)]
-		for i := 0; i < len(row); i += 4 {
-			al := int64(row[i+3])
-			r += int64(row[i]) * al
-			g += int64(row[i+1]) * al
-			b += int64(row[i+2]) * al
-			a += al
-		}
-	}
-	if a == 0 {
-		return []byte{0, 0, 0, 0}
-	}
-	n := int64(x1-x0) * int64(y1-y0)
-	return []byte{byte((r + a/2) / a), byte((g + a/2) / a), byte((b + a/2) / a), byte((a + n/2) / n)} // #nosec G115 -- a mean of bytes is a byte
 }

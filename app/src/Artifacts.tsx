@@ -281,7 +281,16 @@ export function MadeImages({
   return (
     <div {...layout(n)}>
       {images.map((a) => (
-        <div key={a.id} className="made-image">
+        // one alone of known shape: the place is the box's, so its
+        // button, its corners and its ⋯ are the picture's, not the
+        // column's (21/12)
+        <div
+          key={a.id}
+          className="made-image"
+          style={
+            n === 1 && a.width && a.height ? sizedPlace(a, true) : undefined
+          }
+        >
           <button
             className="made-image-view"
             onClick={() => onView(a.id)}
@@ -294,9 +303,13 @@ export function MadeImages({
               width={a.width}
               height={a.height}
               // never wider than it is: a small image is not blown up;
-              // alone, its place sized before it loads (60vh tall at most)
+              // alone, the box's place filled (sizedPlace)
               boxClassName={a.width && a.height ? "made-sized" : undefined}
-              style={sizedPlace(a, images.length + places.length === 1)}
+              style={
+                n === 1 && a.width && a.height
+                  ? { width: "100%" }
+                  : sizedPlace(a, false)
+              }
               onLoad={(e) => {
                 const img = e.currentTarget;
                 if (!a.width && img.naturalWidth > 0 && img.parentElement)
@@ -324,8 +337,8 @@ export function MadeImages({
           {...(p.first && { role: "status", "aria-label": t("imageComing") })}
           style={{
             aspectRatio: String(p.r),
-            // one alone is as an image made: at most 60% of the screen high
-            ...(n === 1 && { width: `min(100%, calc(60vh * ${p.r}))` }),
+            // one alone is as an image made (aloneWidth)
+            ...(n === 1 && { width: aloneWidth(p.r) }),
           }}
         />
       ))}
@@ -365,8 +378,8 @@ export function MadeMedia({
       {items.map((a) =>
         a.kind === "video" ? (
           // its place sized here, in the video's shape (never wider than
-          // it, at most 60vh tall): the player fills it, and its ⋯ sits on
-          // its corner
+          // it, whole in the window: aloneWidth): the player fills it, and
+          // its ⋯ sits on its corner
           <div
             key={a.id}
             className="made-video"
@@ -412,17 +425,30 @@ export const inTurn = (kind: string) => kind === "image" || played.has(kind);
 // layout is a set of n images': one alone, or n columns (four in two
 // rows of two, large enough to choose from).
 // sizedPlace is the place of an image of known shape: never wider than
-// the image; alone, its width also that of the image 60vh tall (its
-// height then follows: the place is right before it loads).
+// the image; alone, as wide as the column while it fits the window's
+// height (aloneWidth), its height then following: the place is right
+// before it loads.
 export function sizedPlace(
   a: { width?: number; height?: number },
   alone: boolean,
 ): CSSProperties {
   if (!a.width) return {};
   if (!alone || !a.height) return { maxWidth: `min(100%, ${a.width}px)` };
-  const w = `min(100%, ${a.width}px, calc(60vh * ${a.width / a.height}))`;
-  return { width: w, maxWidth: "100%" };
+  return { width: aloneWidth(a.width / a.height, a.width), maxWidth: "100%" };
 }
+
+// aloneWidth is the width of a media alone of shape r (width over
+// height), px wide at most when known: the column's, unless the window
+// is too low to show it whole beside the chat's header and composer
+// (21/12, Antonio: the bound is on the height; 60vh had held a 4:3 photo
+// narrower than the column, and with no bound a square one was taller
+// than the window).
+export const aloneWidth = (r: number, px?: number) =>
+  `min(100%${px ? `, ${px}px` : ""}, calc((100vh - ${chrome}px) * ${r}))`;
+
+// chrome is the window's height the chat's header and composer take
+// around a media alone.
+const chrome = 200;
 
 function layout(n: number) {
   return {

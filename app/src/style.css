@@ -2741,8 +2741,11 @@ span.picker {
   border-radius: 12px;
   overflow: hidden;
 }
+/* one alone narrower than the column (held to the window's height): in
+   its middle, not at its start (21/12, Antonio); its box is the picture's
+   place (Artifacts), so its corners and its ⋯ are the picture's */
 .made-one .made-image {
-  justify-self: start;
+  justify-self: center;
   max-width: 100%;
 }
 .made-image-view {
@@ -2763,7 +2766,7 @@ span.picker {
    known, the place sized before it loads (MadeImages), the picture
    filling it */
 .made-one .made-image-view {
-  text-align: left; /* a button's centre, not the column's start */
+  text-align: center;
 }
 .made-one .made-image-view .media {
   display: inline-block;
@@ -2776,7 +2779,7 @@ span.picker {
 .made-one .made-image-view img {
   width: auto;
   max-width: 100%;
-  max-height: 60vh;
+  max-height: calc(100vh - 200px); /* aloneWidth's chrome */
 }
 /* its ⋯ on hover, or with the focus on it, never on the image's (11/12:
    the focus given back to the image by the viewer kept it there) */

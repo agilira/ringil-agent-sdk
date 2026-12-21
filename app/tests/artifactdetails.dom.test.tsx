@@ -121,7 +121,7 @@ describe("«Edit details» of a document", () => {
       dialog.querySelector('button[aria-label="More information"]'),
     ).toBeTruthy();
     expect(dialog.textContent).toContain(
-      "The context reads text and notes (TXT, Markdown, CSV, JSON), PDFs and Word, Excel, PowerPoint and OpenDocument files.",
+      "The context reads text and notes (TXT, Markdown, CSV, JSON), PDFs, Word, Excel, PowerPoint and OpenDocument files, and pictures (JPEG, PNG, GIF, WebP), up to 20 MB each.",
     );
     // its paperclip: files and a folder, never a link (20/12, Antonio)
     expect(

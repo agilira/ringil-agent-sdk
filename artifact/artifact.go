@@ -171,6 +171,9 @@ type Store interface {
 	// ContextPath is where the text of the context's file id is kept, for
 	// an agent to read it (20/12: the context never in its prompt).
 	ContextPath(id string) (string, error)
+	// ContextCopy is where the copy of the context's file id is kept: a
+	// picture's, for an agent to look at it.
+	ContextCopy(id string) (string, error)
 }
 
 // kinds are the kinds known by extension.

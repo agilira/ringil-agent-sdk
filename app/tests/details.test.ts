@@ -95,6 +95,16 @@ describe("a context's file", () => {
     for (const n of ["a.txt", "b.MD", "c.csv", "d.pdf", "e.docx", "f.xlsx"])
       expect(refusedFile({ kind: "file", file: file(n) })).toBeNull();
   });
+  // 21/12: pictures, which the server keeps as a model is shown them;
+  // not a video yet, nor a picture no model takes
+  it("is a picture models take", () => {
+    for (const n of ["a.jpg", "b.JPEG", "c.png", "d.gif", "e.webp"])
+      expect(refusedFile({ kind: "file", file: file(n) })).toBeNull();
+    for (const n of ["f.heic", "g.tiff", "h.mp4", "i.svg"])
+      expect(refusedFile({ kind: "file", file: file(n) })).toBe(
+        "contextKindRefused",
+      );
+  });
   it("is taken at 20 MB exactly, refused a byte past", () => {
     expect(
       refusedFile({ kind: "file", file: file("a.pdf", 20 << 20) }),

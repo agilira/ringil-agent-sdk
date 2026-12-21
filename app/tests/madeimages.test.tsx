@@ -45,7 +45,7 @@ describe("images of a turn", () => {
   it("gives one alone the made image's width, in its shape", () => {
     const html = render([], [{ id: "a", aspect: "16:9", count: 1 }]);
     expect(html).toContain("made-one");
-    expect(html).toContain("calc(60vh * 1.7777");
+    expect(html).toContain("calc((100vh - 200px) * 1.7777");
   });
 });
 

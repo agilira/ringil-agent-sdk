@@ -43,6 +43,7 @@ var coreTools = []string{
 	"notes", planTool, // plan mode writes and presents its plan there, and the mode changes mid-chat
 	"web_search",      // when a search provider has a key; found through tool_search, it cost a step (03/12)
 	generateImageTool, // when a model makes images: a creative suite's everyday work (06/12)
+	viewMediaTool,     // when the models see pictures: looking at them is that work too (21/12)
 }
 
 // core are the tools sent whole for this run: coreTools, and the one a

@@ -27,6 +27,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
 // maxBody bounds a request body.
@@ -481,9 +482,36 @@ func (in startIn) message() (agent.Message, error) {
 		case strings.HasPrefix(a.MIME, "video/"):
 			t = agent.PartVideo
 		}
-		parts = append(parts, agent.Part{Type: t, MIME: a.MIME, Data: a.Data})
+		part, err := sentPart(t, a)
+		if err != nil {
+			return agent.Message{}, err
+		}
+		parts = append(parts, part)
 	}
 	return agent.UserMessage(in.Input, parts...), nil
+}
+
+// sentPart is an attachment as the model gets it: an image as a model is
+// shown one (picture.ForModel: a photo of 12 MB is seen, not refused,
+// 21/12, Antonio: a creative suite), the file kept as it was sent
+// (keptImages); a PDF or a video as it is.
+// Only one whose type is a picture's and its bytes': any other is left
+// as sent, for checkAttachments to refuse (audit 21/12: a page sent as
+// an image was taken, and kept). An image whose bytes match its MIME but
+// fails picture.ForModel (decompression bomb or damaged) is refused here,
+// never passed through raw.
+func sentPart(t agent.PartType, a attachmentIn) (agent.Part, error) {
+	if t == agent.PartImage && imageExt[a.MIME] != "" && http.DetectContentType(a.Data) == a.MIME {
+		data, mime, err := picture.ForModel(a.Data)
+		if err != nil {
+			if errors.HasCode(err, picture.ErrTooLarge) {
+				return agent.Part{}, fail(ErrInput, "the image is too large to read (over 50 megapixels)")
+			}
+			return agent.Part{}, fail(ErrInput, "the image could not be read: it is damaged")
+		}
+		return agent.Part{Type: t, MIME: mime, Data: data}, nil
+	}
+	return agent.Part{Type: t, MIME: a.MIME, Data: a.Data}, nil
 }
 
 // upload takes one of the slots for a large body (a run with its

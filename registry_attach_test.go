@@ -24,3 +24,16 @@ func TestToolAttachmentsBounded(t *testing.T) {
 		t.Fatalf("%d large PDFs kept", len(got))
 	}
 }
+
+// A tool's video is kept, as a model that watches takes it; one whose
+// bytes are not the video its label says is dropped.
+func TestToolAttachmentsVideo(t *testing.T) {
+	got := checkedImages([]Part{
+		{Type: PartVideo, MIME: "video/mp4", Data: mp4Bytes},
+		{Type: PartVideo, MIME: "video/webm", Data: mp4Bytes},
+		{Type: PartVideo, MIME: "video/mp4", Data: []byte("not a video")},
+	})
+	if len(got) != 1 || got[0].Type != PartVideo || got[0].MIME != "video/mp4" {
+		t.Fatalf("%+v", got)
+	}
+}

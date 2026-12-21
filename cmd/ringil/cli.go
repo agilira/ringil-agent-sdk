@@ -628,7 +628,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(ws.WriteTools())), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx))...)
+	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(ws.WriteTools())), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx))...)
 }
 
 // contextFiles are the files of its own the agent reads: the context of
@@ -650,7 +650,7 @@ func (c *cli) contextFiles() []string {
 	}
 	var out []string
 	for _, k := range d.Context {
-		if p, err := store.ContextPath(k.ID); err == nil && c.inOwn(p) {
+		if p, err := contextPlace(store, k); err == nil && c.inOwn(p) {
 			if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
 				out = append(out, p)
 			}

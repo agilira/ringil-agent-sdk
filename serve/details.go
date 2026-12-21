@@ -12,7 +12,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/agilira/go-errors"
+
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
 // Bounds of a work's details sent.
@@ -26,6 +29,9 @@ const (
 
 // textual are the context's files read as they are: text in UTF-8.
 var textual = map[string]bool{".txt": true, ".md": true, ".markdown": true, ".csv": true, ".tsv": true, ".json": true}
+
+// pictures are the context's files looked at: the pictures models take.
+var pictures = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
 
 // Details are a work's details as the API says them: never null lists.
 type Details struct {
@@ -58,8 +64,8 @@ func (s *Server) detailsOf(w http.ResponseWriter, r *http.Request) {
 
 // writeDetails gives the artifact's work its details, whole: its
 // description, the context's files kept (by ID), the ones added (each
-// its text read now: a PDF's, a sheet's, a note's). One refused, none
-// is kept and nothing changes.
+// its text read now: a PDF's, a sheet's, a note's; a picture made as a
+// model is shown it). One refused, none is kept and nothing changes.
 func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.anchored(w, r)
 	if !ok {
@@ -87,12 +93,12 @@ func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	add := make([]artifact.NewContext, 0, len(in.Add))
 	for _, f := range in.Add {
-		text, err := s.contextText(f.Name, f.Data)
+		c, err := s.contextFile(f.Name, f.Data)
 		if err != nil {
 			failure(w, http.StatusBadRequest, err)
 			return
 		}
-		add = append(add, artifact.NewContext{Name: f.Name, Data: f.Data, Text: text})
+		add = append(add, c)
 	}
 	s.places.Lock() // never beside a move of its work
 	defer s.places.Unlock()
@@ -104,15 +110,36 @@ func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, detailsAnswer(d))
 }
 
-// contextText is the text of a context's file named name: a text
-// file's as it is, a document's as the host reads it (Config.ReadDocument:
-// a Word file, a sheet, a PDF); any other kind is refused, said by its
-// name.
-func (s *Server) contextText(name string, data []byte) (string, error) {
+// contextFile is a context's file named name as it is kept: a picture
+// as a model is shown it (21/12, Antonio: a phone's photo kept at 1600
+// pixels, never enlarged), else with its text (contextText).
+func (s *Server) contextFile(name string, data []byte) (artifact.NewContext, error) {
 	base := filepath.Base(strings.ReplaceAll(name, `\`, "/"))
 	if len(data) > maxContextFile {
-		return "", fail(ErrInput, base+" is too large: a context's file is of at most 20 MB")
+		return artifact.NewContext{}, fail(ErrInput, base+" is too large: a context's file is of at most 20 MB")
 	}
+	if pictures[strings.ToLower(filepath.Ext(base))] {
+		shown, mediaType, err := picture.ForModel(data)
+		if err != nil {
+			if errors.HasCode(err, picture.ErrTooLarge) {
+				return artifact.NewContext{}, fail(ErrInput, base+" is too large to read (over 50 megapixels)")
+			}
+			return artifact.NewContext{}, fail(ErrInput, base+" could not be read: it is not a picture read here, or it is damaged")
+		}
+		return artifact.NewContext{Name: name, Data: shown, MediaType: mediaType}, nil
+	}
+	text, err := s.contextText(base, data)
+	if err != nil {
+		return artifact.NewContext{}, err
+	}
+	return artifact.NewContext{Name: name, Data: data, Text: text}, nil
+}
+
+// contextText is the text of a context's file named base: a text file's
+// as it is, a document's as the host reads it (Config.ReadDocument: a
+// Word file, a sheet, a PDF); any other kind is refused, said by its
+// name.
+func (s *Server) contextText(base string, data []byte) (string, error) {
 	if textual[strings.ToLower(filepath.Ext(base))] {
 		if !utf8.Valid(data) {
 			return "", fail(ErrInput, base+" is not text in UTF-8")
@@ -128,5 +155,5 @@ func (s *Server) contextText(name string, data []byte) (string, error) {
 			return text, nil
 		}
 	}
-	return "", fail(ErrInput, base+" is not a kind of file the context reads: notes, a draft, a PDF, a sheet or a CSV")
+	return "", fail(ErrInput, base+" is not a kind of file the context reads: notes, a draft, a PDF, a sheet, a CSV or a picture")
 }

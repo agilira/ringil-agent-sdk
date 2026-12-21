@@ -11,12 +11,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
+
+	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -83,7 +87,6 @@ type imageIn struct {
 	Prompt string   `json:"prompt" desc:"What to make, in detail: subject, setting, style, light, colours, any text to show in it (quoted). To change an image given in from: what to change."`
 	Path   string   `json:"path" desc:"Where to save it, a file path ending in .png (in the work's folder: <folder>/<name>.png); more than one get -2, -3…"`
 	Aspect string   `json:"aspect,omitempty" desc:"Shape as width:height: 1:1, 4:5, 9:16 (stories), 16:9 (screens), 3:2, 2:3, 4:3, 3:4, 5:4, 21:9; default the model's"`
-	Size   string   `json:"size,omitempty" desc:"1K (default), 2K or 4K: larger costs more"`
 	Count  int      `json:"count,omitempty" desc:"How many versions to make, 1-4 (default 1): each is paid"`
 	From   []string `json:"from,omitempty" desc:"Images to start from, as paths you can read: to change one, or to keep a subject, a product or a style"`
 }
@@ -100,6 +103,7 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 	if !ok {
 		return nil
 	}
+	guard := &editGuard{}
 	return []agent.Tool{agent.NewTool(generateImageTool,
 		"Make images (pictures, photos, illustrations, social posts, flyers, logos, product shots) with the image model, and save them as files the user sees in the chat. "+
 			"Write a detailed prompt; to change an image, or keep its subject or style, give it in from (in a project, its logo and product images). "+
@@ -109,7 +113,12 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 			if missing != nil {
 				return "", missing
 			}
-			return c.makeImages(ctx, model, in)
+			if err := guard.check(ctx, in); err != nil {
+				return "", err
+			}
+			out, err := c.makeImages(ctx, model, in, func() { guard.fail(ctx) })
+			guard.done(ctx, in, err)
+			return out, err
 		},
 		// an edit: under Auto it runs, as making files is the work asked
 		// for (asking at each image would make a creative suite unusable);
@@ -118,15 +127,18 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 }
 
 // makeImages makes in's images with the chat's model, counts what it
-// cost, saves them and keeps them as artifacts.
-func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn) (string, error) {
+// cost, saves them and keeps them as artifacts; fromFailed is called
+// when an image to start from could not be read. What was made is not
+// shown the model: it looks with view_media when it needs to (21/12,
+// Antonio: never paid for in advance).
+func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, fromFailed func()) (string, error) {
 	if err := c.imagePlace(in.Path); err != nil {
 		return "", err
 	}
 	if err := c.ws.CanSave(ctx, in.Path); err != nil {
 		return "", err
 	}
-	req, err := c.imageRequest(ctx, in)
+	req, err := c.imageRequest(ctx, in, fromFailed)
 	if err != nil {
 		return "", err
 	}
@@ -170,11 +182,15 @@ func madeLine(by imageModel, made *agent.ImageResult, saved []string, kept bool)
 }
 
 // imageRequest is in as a request, checked, its images to start from
-// read, and the month's budget asked about before it is paid.
-func (c *cli) imageRequest(ctx context.Context, in imageIn) (agent.ImageRequest, error) {
-	req := agent.ImageRequest{Prompt: in.Prompt, Aspect: in.Aspect, Size: in.Size, Count: in.Count}
+// read (fromFailed called when one cannot be), and the month's budget
+// asked about before it is paid.
+func (c *cli) imageRequest(ctx context.Context, in imageIn, fromFailed func()) (agent.ImageRequest, error) {
+	req := agent.ImageRequest{Prompt: in.Prompt, Aspect: in.Aspect, Size: chatImageSize, Count: in.Count}
 	var err error
 	if req.References, err = c.references(ctx, in.From); err != nil {
+		if len(in.From) > 0 && fromFailed != nil {
+			fromFailed()
+		}
 		return req, err
 	}
 	if err := req.Check(); err != nil {
@@ -202,8 +218,9 @@ func (c *cli) imagePlace(path string) error {
 // imageExts are the names an image is saved under, by its kind.
 var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".webp": true, ".gif": true}
 
-// references reads the images to start from: their number checked
-// before any is read.
+// references reads the images to start from, each as an image model
+// starts from it (picture.ForEdit: a 2K image made here, a PNG of 12 MB,
+// is one): their number checked before any is read.
 func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, error) {
 	if len(paths) > agent.MaxImageReferences {
 		return nil, agent.ToolError(agent.ErrToolInput, "At most "+strconv.Itoa(agent.MaxImageReferences)+" images to start from.")
@@ -215,16 +232,19 @@ func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, err
 		if rem <= 0 {
 			return nil, agent.ToolError(agent.ErrToolInput, "The images to start from are at most 20 MB together: use smaller ones.")
 		}
-		f, err := c.ws.ReadFile(ctx, p, int64(rem))
+		f, err := c.ws.ReadFile(ctx, p, maxViewed)
 		if err != nil {
 			return nil, err
 		}
-		img, err := agent.Image(f.Data)
+		data, mime, err := picture.ForEdit(f.Data)
 		if err != nil {
-			return nil, agent.ToolError(agent.ErrToolInput, p+" is not an image to start from (JPEG, PNG, GIF or WebP).")
+			return nil, refusedStart(p, err)
 		}
-		total += len(f.Data)
-		out = append(out, img)
+		if len(data) > rem {
+			return nil, agent.ToolError(agent.ErrToolInput, "The images to start from are at most 20 MB together: use fewer.")
+		}
+		total += len(data)
+		out = append(out, agent.Part{Type: agent.PartImage, MIME: mime, Data: data})
 	}
 	return out, nil
 }
@@ -308,4 +328,75 @@ func withExt(path, mime string) string {
 		return path
 	}
 	return strings.TrimSuffix(path, filepath.Ext(path)) + ext
+}
+
+// refusedStart says why p is not an image to start from: too large (a
+// panorama past ModelPixels is no damaged file), else not one.
+func refusedStart(p string, err error) error {
+	if errors.HasCode(err, picture.ErrTooLarge) {
+		return agent.ToolError(agent.ErrToolInput, p+" is too large to start from (more than 50 megapixels).")
+	}
+	return agent.ToolError(agent.ErrToolInput, p+" is not an image to start from (JPEG, PNG, GIF or WebP), or it is damaged.")
+}
+
+// chatImageSize is the detail of every image made in a chat: ours, never
+// the agent's (21/12, Antonio: it chose 2K unasked, paying more; in a
+// chat there is no choice of image model nor of size, those are the
+// Creative mode's).
+const chatImageSize = "1K"
+
+// editGuard holds a run to a change asked of an image (21/12, Antonio:
+// in the code, never in the prompt alone): once an image to start from
+// could not be read, a new image made from nothing is refused for the
+// rest of that run, until one is made from an image again. The agent had
+// made another photo, another cat, and called it the change. Only that
+// run's: the terminal's chat keeps one agent, so one guard, for all its
+// turns (agent.RunID).
+type editGuard struct {
+	mu     sync.Mutex
+	failed map[string]bool
+	runOf  func(context.Context) string // agent.RunID; a test's own
+}
+
+// runIn is ctx's run.
+func (g *editGuard) runIn(ctx context.Context) string {
+	if g.runOf == nil {
+		return agent.RunID(ctx)
+	}
+	return g.runOf(ctx)
+}
+
+// check refuses in, an image from nothing, in the run where an image to
+// start from failed.
+func (g *editGuard) check(ctx context.Context, in imageIn) error {
+	run := g.runIn(ctx)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(in.From) == 0 && g.failed[run] {
+		return agent.ToolError(agent.ErrToolInput, "The image to change could not be used, so a new image is not made in its place: "+
+			"give it in from again, or tell the user the change could not be made, in their words.")
+	}
+	return nil
+}
+
+// fail marks an image to start from not read, in ctx's run.
+func (g *editGuard) fail(ctx context.Context) {
+	run := g.runIn(ctx)
+	g.mu.Lock()
+	if g.failed == nil {
+		g.failed = map[string]bool{}
+	}
+	g.failed[run] = true
+	g.mu.Unlock()
+}
+
+// done ends the hold for ctx's run once an image is made from images again.
+func (g *editGuard) done(ctx context.Context, in imageIn, err error) {
+	if err != nil || len(in.From) == 0 {
+		return
+	}
+	run := g.runIn(ctx)
+	g.mu.Lock()
+	delete(g.failed, run)
+	g.mu.Unlock()
 }

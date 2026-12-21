@@ -25,10 +25,11 @@ type Tool interface {
 	Call(ctx context.Context, input json.RawMessage) (ToolOutput, error)
 }
 
-// ToolOutput is what a tool returns to the model: text, and images and
-// PDFs (parts of type PartImage, checked by CheckImage, and PartDocument,
-// checked by CheckDocument), such as a screenshot, a scanned document or
-// what an MCP server returns.
+// ToolOutput is what a tool returns to the model: text, and images, PDFs
+// and videos (parts of type PartImage, checked by CheckImage,
+// PartDocument, checked by CheckDocument, and PartVideo, checked by
+// CheckVideo), such as a screenshot, a scanned document, a clip looked at
+// or what an MCP server returns.
 type ToolOutput struct {
 	Content string
 	Images  []Part

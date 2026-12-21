@@ -697,8 +697,8 @@ type ToolResult struct {
 	CallID  string `json:"call_id"`
 	Content string `json:"content"`
 	IsError bool   `json:"is_error,omitempty"`
-	// Images are the result's images and documents (parts of type
-	// PartImage and PartDocument).
+	// Images are the result's images, documents and videos (parts of
+	// type PartImage, PartDocument and PartVideo).
 	Images []Part `json:"images,omitempty"`
 }
 

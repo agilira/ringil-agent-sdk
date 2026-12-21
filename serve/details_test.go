@@ -7,13 +7,20 @@ package serve
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"hash/crc32"
+	"image"
+	"image/jpeg"
+	"image/png"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
 // sent is a context's file as the app sends it.
@@ -106,6 +113,7 @@ func TestDetailsRefusedWhole(t *testing.T) {
 		"not UTF-8":        {"note.txt", []byte{0xff, 0xfe}},
 		"a PDF, no reader": {"rotto.pdf", []byte("not a pdf")},
 		"too large":        {"grande.txt", bytes.Repeat([]byte("a"), maxContextFile+1)},
+		"not a picture":    {"finta.png", []byte("not a picture")},
 	} {
 		code, body := s.do("PUT", "/v1/artifacts/"+s.book[0].ID+"/details", mustJSON(t, map[string]any{
 			"description": "dopo", "keep": []string{}, "add": []sent{{"buono.txt", []byte("ok")}, f},
@@ -119,6 +127,85 @@ func TestDetailsRefusedWhole(t *testing.T) {
 	}
 	if code, _ := s.putDetails("nessuno", "", nil); code != http.StatusNotFound {
 		t.Fatalf("unknown: %d", code)
+	}
+}
+
+// encodedPicture is a w x h picture as a JPEG or a PNG.
+func encodedPicture(t *testing.T, w, h int, asPNG bool) []byte {
+	t.Helper()
+	var b bytes.Buffer
+	m := image.NewRGBA(image.Rect(0, 0, w, h))
+	err := jpeg.Encode(&b, m, nil)
+	if asPNG {
+		b.Reset()
+		err = png.Encode(&b, m)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// copyOf is the copy kept of the context's file id, its failure the
+// test's.
+func (s *tabServer) copyOf(id string) []byte {
+	s.t.Helper()
+	p, err := s.arts.ContextCopy(id)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	return data
+}
+
+// A phone's photo is kept at picture.ModelSide on its long side, its
+// size the copy's, its media type said, no text.
+func TestDetailsPictureKeptForTheModel(t *testing.T) {
+	s := tabAPI(t, nil)
+	code, d := s.putDetails(s.book[0].ID, "", nil, sent{"foto.JPG", encodedPicture(t, 4000, 3000, false)})
+	if code != http.StatusOK || len(d.Context) != 1 || d.Context[0].MediaType != "image/jpeg" {
+		t.Fatalf("%d %+v", code, d)
+	}
+	kept := s.copyOf(d.Context[0].ID)
+	if c, _, err := image.DecodeConfig(bytes.NewReader(kept)); err != nil || c.Width != picture.ModelSide || c.Height != 1200 {
+		t.Fatalf("%+v %v", c, err)
+	}
+	if d.Context[0].Size != int64(len(kept)) {
+		t.Fatalf("its size is not the copy's: %d, %d", d.Context[0].Size, len(kept))
+	}
+	if _, err := s.arts.ContextText(d.Context[0].ID); err == nil {
+		t.Fatal("a picture has a text")
+	}
+}
+
+// A picture already small keeps its size and, a PNG, its format.
+func TestDetailsSmallPictureKeepsItsSize(t *testing.T) {
+	s := tabAPI(t, nil)
+	code, d := s.putDetails(s.book[0].ID, "", nil, sent{"logo.png", encodedPicture(t, 300, 200, true)})
+	if code != http.StatusOK || d.Context[0].MediaType != "image/png" {
+		t.Fatalf("%d %+v", code, d)
+	}
+	if c, f, err := image.DecodeConfig(bytes.NewReader(s.copyOf(d.Context[0].ID))); err != nil || c.Width != 300 || c.Height != 200 || f != "png" {
+		t.Fatalf("%+v %s %v", c, f, err)
+	}
+}
+
+// Regression: a PNG bomb (>50 MP) uploaded to a work's context is refused
+// with a message saying it exceeds 50 megapixels.
+func TestDetailsPictureTooManyPixels(t *testing.T) {
+	s := tabAPI(t, nil)
+	bomb := encodedPicture(t, 1, 1, true)
+	binary.BigEndian.PutUint32(bomb[16:], 8192)
+	binary.BigEndian.PutUint32(bomb[20:], 8192)
+	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
+	code, body := s.do("PUT", "/v1/artifacts/"+s.book[0].ID+"/details", mustJSON(t, map[string]any{
+		"description": "", "keep": []string{}, "add": []sent{{"bomb.png", bomb}},
+	}))
+	if code != http.StatusBadRequest || !strings.Contains(body, "50 megapixels") {
+		t.Fatalf("%d %s", code, body)
 	}
 }
 

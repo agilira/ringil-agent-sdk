@@ -63,3 +63,25 @@ func checkReadFileLink(t *testing.T, w Workspace, dir string) {
 		t.Fatalf("symlink: %q %q %v", c.MediaType, c.Path, err)
 	}
 }
+
+// A file's size is said under read_file's rules, never another's.
+func TestFileSizeForHost(t *testing.T) {
+	dir := tree(t, map[string]string{"clip.mp4": "12345", ".env": "SECRET=1", "out/x": "x"})
+	outside := filepath.Join(t.TempDir(), "x.txt")
+	if err := os.WriteFile(outside, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(Config{Dirs: []string{dir}, Own: []string{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	if n, err := w.FileSize(ctx, "clip.mp4"); err != nil || n != 5 {
+		t.Fatalf("%d %v", n, err)
+	}
+	for name, p := range map[string]string{"excluded": filepath.Join(dir, ".env"), "outside": outside, "directory": filepath.Join(dir, "out"), "missing": "none.mp4"} {
+		if _, err := w.FileSize(ctx, p); err == nil {
+			t.Errorf("%s sized", name)
+		}
+	}
+}
