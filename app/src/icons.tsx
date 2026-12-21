@@ -783,15 +783,13 @@ export const FolderBoxIcon = (p: P) => (
     <path d="M17 16.5V22" />
   </Svg>
 );
-// DraftingCompassIcon: the drafting compass, what was made: the
-// artifacts (16/12, Antonio; lucide drafting-compass)
-export const DraftingCompassIcon = (p: P) => (
+// LibraryBigIcon: books on a shelf, what was made: the library (21/12,
+// Antonio; lucide library-big)
+export const LibraryBigIcon = (p: P) => (
   <Svg {...p}>
-    <path d="m12.99 6.74 1.93 3.44" />
-    <path d="M19.136 12a10 10 0 0 1-14.271 0" />
-    <path d="m21 21-2.16-3.84" />
-    <path d="m3 21 8.02-14.26" />
-    <circle cx="12" cy="5" r="2" />
+    <rect width="8" height="18" x="3" y="3" rx="1" />
+    <path d="M7 3v18" />
+    <path d="M20.4 18.9c.2.5-.1 1.1-.6 1.3l-1.9.7c-.5.2-1.1-.1-1.3-.6L11.1 5.1c-.2-.5.1-1.1.6-1.3l1.9-.7c.5-.2 1.1.1 1.3.6Z" />
   </Svg>
 );
 // CloudIcon: the account's cloud, where the work syncs: plain offline,

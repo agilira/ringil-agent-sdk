@@ -9,7 +9,7 @@ import {
   FilmIcon,
   ImageIcon,
   MusicIcon,
-  DraftingCompassIcon,
+  LibraryBigIcon,
   MemoryIcon,
   MessageIcon,
   SearchIcon,
@@ -52,7 +52,7 @@ const placeholder: Record<Kind | "all", Key> = {
 const kindIcon: Record<Kind, ReactNode> = {
   chats: <MessageIcon size={16} />,
   memory: <MemoryIcon size={16} />,
-  artifacts: <DraftingCompassIcon size={16} />,
+  artifacts: <LibraryBigIcon size={16} />,
   gallery: <GalleryIcon size={16} />,
   projects: <FolderBoxIcon size={16} />,
   automations: <ClockIcon size={16} />,

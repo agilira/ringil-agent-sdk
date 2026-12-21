@@ -42,7 +42,7 @@ import {
   FolderOpenIcon,
   BotIcon,
   ImageIcon,
-  DraftingCompassIcon,
+  LibraryBigIcon,
   CloudIcon,
   SettingsIcon,
   LogoIcon,
@@ -187,7 +187,7 @@ export const screenIcons: Record<Screen, ReactNode> = {
   automations: <BotIcon size={16} />,
   workflows: <WorkflowIcon size={16} />,
   projects: <FolderBoxIcon size={16} />,
-  artifacts: <DraftingCompassIcon size={16} />,
+  artifacts: <LibraryBigIcon size={16} />,
   gallery: <GalleryIcon size={16} />,
 };
 
