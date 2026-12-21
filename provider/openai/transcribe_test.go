@@ -91,21 +91,26 @@ func readAudio(t *testing.T, r *http.Request) sentAudio {
 // 21/12: the first piece of a dictation paid for the connection (2.8 s
 // cold, 1.2 s warm). Warm opens it with a HEAD, never the key; the
 // transcription after it goes on the same connection.
-func TestWarmOpensTheConnection(t *testing.T) {
-	var heads, posts, conns atomic.Int32
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodHead:
-			heads.Add(1)
-			if r.Header.Get("Authorization") != "" || r.URL.Path != "/v1/audio/transcriptions" {
-				t.Errorf("warm-up %s, key %q", r.URL.Path, r.Header.Get("Authorization"))
-			}
-			w.WriteHeader(http.StatusMethodNotAllowed)
-		default:
+// warmTarget answers a transcription, counting its warm-ups (HEAD, never
+// with the key) and its posts.
+func warmTarget(t *testing.T, heads, posts *atomic.Int32) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodHead {
 			posts.Add(1)
 			_, _ = io.WriteString(w, `{"text":"ciao"}`)
+			return
 		}
-	}))
+		heads.Add(1)
+		if r.Header.Get("Authorization") != "" || r.URL.Path != "/v1/audio/transcriptions" {
+			t.Errorf("warm-up %s, key %q", r.URL.Path, r.Header.Get("Authorization"))
+		}
+		w.WriteHeader(http.StatusMethodNotAllowed)
+	}
+}
+
+func TestWarmOpensTheConnection(t *testing.T) {
+	var heads, posts, conns atomic.Int32
+	srv := httptest.NewUnstartedServer(warmTarget(t, &heads, &posts))
 	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
 		if s == http.StateNew {
 			conns.Add(1)

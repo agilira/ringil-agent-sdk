@@ -70,9 +70,16 @@ func TestVoice(t *testing.T) {
 		t.Fatalf("transcribe %d %s %q", code, out, h.mime)
 	}
 	code, hdr, out := a.send("POST", "/v1/audio/speech", "application/json", `{"text":"ciao"}`, true)
-	if code != http.StatusOK || hdr.Get("Content-Type") != "audio/ogg" || hdr.Get("Cache-Control") != "no-store" || hdr.Get("Cross-Origin-Resource-Policy") != "same-origin" || out != "OggSciao" {
+	if code != http.StatusOK || out != "OggSciao" || !speechHeaders(hdr) {
 		t.Fatalf("speech %d %v %q", code, hdr, out)
 	}
+}
+
+// speechHeaders: spoken audio is said as such, never kept nor taken by
+// another site.
+func speechHeaders(h http.Header) bool {
+	return h.Get("Content-Type") == "audio/ogg" && h.Get("Cache-Control") == "no-store" &&
+		h.Get("Cross-Origin-Resource-Policy") == "same-origin"
 }
 
 type badSynth struct{ mime string }

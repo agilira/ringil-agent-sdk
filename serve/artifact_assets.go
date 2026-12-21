@@ -11,7 +11,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
-	"errors"
 	"io"
 	"maps"
 	"net/url"
@@ -129,31 +128,38 @@ func (c *takesCache) stamps(page, base, root string) (map[string]string, bool) {
 	c.mu.Lock()
 	t, ok := c.byPage[page]
 	c.mu.Unlock()
-	if !ok || t.base != base || t.root != root || !sameStamps(root, t.styles) {
-		data, err := readPage(page)
-		if err != nil {
-			return nil, false
-		}
-		got, ok := takenStamps(data, root, pageFolder(root, page))
-		if !ok {
-			return nil, false
-		}
-		t = takes{base: base, root: root, styles: map[string]string{}}
-		for name, stamp := range got {
-			t.names = append(t.names, name)
-			if strings.EqualFold(path.Ext(name), ".css") {
-				t.styles[name] = stamp
-			}
-		}
-		c.mu.Lock()
-		if c.byPage == nil || len(c.byPage) >= maxTakes {
-			c.byPage = map[string]takes{}
-		}
-		c.byPage[page] = t
-		c.mu.Unlock()
-		return got, true
+	if ok && t.base == base && t.root == root && sameStamps(root, t.styles) {
+		return nowStamps(root, t.names), true
 	}
-	return nowStamps(root, t.names), true
+	got, ok := c.read(page, base, root)
+	return got, ok
+}
+
+// read reads the page again, keeps what its view takes in, and gives
+// those files' stamps.
+func (c *takesCache) read(page, base, root string) (map[string]string, bool) {
+	data, ok := readPage(page)
+	if !ok {
+		return nil, false
+	}
+	got, ok := takenStamps(data, root, pageFolder(root, page))
+	if !ok {
+		return nil, false
+	}
+	t := takes{base: base, root: root, styles: map[string]string{}}
+	for name, stamp := range got {
+		t.names = append(t.names, name)
+		if strings.EqualFold(path.Ext(name), ".css") {
+			t.styles[name] = stamp
+		}
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.byPage == nil || len(c.byPage) >= maxTakes {
+		c.byPage = map[string]takes{}
+	}
+	c.byPage[page] = t
+	return got, true
 }
 
 // sameStamps says the files named are as their stamps say.
@@ -188,33 +194,13 @@ func nowStamps(root string, names []string) map[string]string {
 // readPage is the page at pagePath, a regular file within maxAsset, opened
 // through its folder's Root: a symlink or a FIFO (which would block on open)
 // is refused.
-func readPage(pagePath string) ([]byte, error) {
+func readPage(pagePath string) ([]byte, bool) {
 	root, err := os.OpenRoot(filepath.Dir(pagePath))
 	if err != nil {
-		return nil, err
+		return nil, false
 	}
 	defer func() { _ = root.Close() }()
-	base := filepath.Base(pagePath)
-	before, err := root.Lstat(base)
-	if err != nil {
-		return nil, err
-	}
-	if !before.Mode().IsRegular() || before.Size() > maxAsset {
-		return nil, errors.New("page is not a regular file within the limit")
-	}
-	f, err := root.Open(base)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = f.Close() }()
-	if now, err := f.Stat(); err != nil || !os.SameFile(before, now) {
-		return nil, errors.New("page changed while opening")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxAsset+1))
-	if err == nil && len(data) > maxAsset {
-		err = errors.New("page too large")
-	}
-	return data, err
+	return readIn(root, filepath.Base(pagePath))
 }
 
 // takenStamps are the stamps of the files a view of page takes in, by
@@ -296,6 +282,32 @@ type inliner struct {
 // in it from its folder; any other <link> (an icon), or a file not taken,
 // as it was. A "</style" in it cannot close the element early.
 func (in *inliner) style(link []byte) []byte {
+	name, ok := styleName(link, in.page)
+	if !ok {
+		return link
+	}
+	if in.stamps != nil {
+		// noted even when missing: its making changes pageVersion
+		in.stamp(name)
+	}
+	css, ok := in.read(name)
+	if !ok || in.spent+len(css) > in.bound() {
+		return link
+	}
+	in.spent += len(css)
+	in.base = path.Dir(name)
+	css = assetRefs.ReplaceAllFunc(css, in.replace)
+	in.base = in.page
+	if in.stamps != nil {
+		return link
+	}
+	css = closeTag.ReplaceAll(css, []byte(`<\/style`))
+	return append(append([]byte("<style>"), css...), "</style>"...)
+}
+
+// styleName is the stylesheet of the folder a <link> names, from the
+// page's folder at: false for any other <link> (an icon, an address).
+func styleName(link []byte, at string) (string, bool) {
 	rel, href := "", ""
 	for _, m := range attr.FindAllSubmatch(link, -1) {
 		v := string(m[2]) + string(m[3]) + string(m[4])
@@ -306,35 +318,10 @@ func (in *inliner) style(link []byte) []byte {
 		}
 	}
 	if !slices.Contains(strings.Fields(strings.ToLower(rel)), "stylesheet") {
-		return link
+		return "", false
 	}
-	name, ok := localName(from(in.page, href))
-	if !ok || strings.ToLower(path.Ext(name)) != ".css" {
-		return link
-	}
-	if in.stamps != nil {
-		// note the stylesheet even when missing so creating it invalidates pageVersion
-		in.stamp(name)
-		css, ok := in.read(name)
-		if !ok || in.spent+len(css) > in.bound() {
-			return link
-		}
-		in.spent += len(css)
-		in.base = path.Dir(name)
-		assetRefs.ReplaceAllFunc(css, in.replace)
-		in.base = in.page
-		return link
-	}
-	css, ok := in.read(name)
-	if !ok || in.spent+len(css) > in.bound() {
-		return link
-	}
-	in.spent += len(css)
-	in.base = path.Dir(name)
-	css = assetRefs.ReplaceAllFunc(css, in.replace)
-	in.base = in.page
-	css = closeTag.ReplaceAll(css, []byte(`<\/style`))
-	return append(append([]byte("<style>"), css...), "</style>"...)
+	name, ok := localName(from(at, href))
+	return name, ok && strings.ToLower(path.Ext(name)) == ".css"
 }
 
 // bound is what the files may add to a page: a look reads its colours
@@ -430,11 +417,18 @@ func from(base, ref string) string {
 // it is opened (opening a FIFO would wait for a writer forever), and the
 // same file once open.
 func (in *inliner) read(name string) ([]byte, bool) {
-	before, err := in.root.Lstat(name)
+	return readIn(in.root, name)
+}
+
+// readIn is name's bytes in root, a regular file within maxAsset: looked
+// at before it is opened (opening a FIFO would wait for a writer
+// forever), and the same file once open.
+func readIn(root *os.Root, name string) ([]byte, bool) {
+	before, err := root.Lstat(name)
 	if err != nil || !before.Mode().IsRegular() || before.Size() > maxAsset {
 		return nil, false
 	}
-	f, err := in.root.Open(name)
+	f, err := root.Open(name)
 	if err != nil {
 		return nil, false
 	}

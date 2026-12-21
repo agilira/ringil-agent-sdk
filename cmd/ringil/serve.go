@@ -644,73 +644,66 @@ func appFiles(dir string) (fs.FS, io.Closer, error) {
 // resolved model list is unchanged so fallback cooldowns survive across
 // requests.
 func (c *cli) voice(ctx *orpheus.Context) serve.Voice {
-	var mu sync.Mutex
-	var (
-		trSig string
-		tr    agent.Transcriber
-		sySig string
-		sy    agent.Synthesizer
-	)
+	var tr builtVoice[agent.Transcriber]
+	var sy builtVoice[agent.Synthesizer]
 	return serve.Voice{
 		Transcriber: func(reqCtx context.Context) (agent.Transcriber, error) {
-			res, err := c.resolver(ctx)
+			models, err := c.voiceModels(reqCtx, ctx, catalog.Transcribe)
 			if err != nil {
 				return nil, err
 			}
-			models := c.audioConfigsIn(reqCtx, ctx, res, catalog.Transcribe)
-			if len(models) == 0 {
-				mu.Lock()
-				trSig, tr = "", nil
-				mu.Unlock()
-				return nil, nil
-			}
-			sig := audioModelsSig(models)
-			mu.Lock()
-			if tr != nil && trSig == sig {
-				cached := tr
-				mu.Unlock()
-				return cached, nil
-			}
-			mu.Unlock()
-			built, err := buildTranscriber(models, c.switched)
-			if err != nil {
-				return nil, err
-			}
-			mu.Lock()
-			trSig, tr = sig, built
-			mu.Unlock()
-			return built, nil
+			return tr.of(models, func(m []audioModel) (agent.Transcriber, error) { return buildTranscriber(m, c.switched) })
 		},
 		Synthesizer: func(reqCtx context.Context) (agent.Synthesizer, error) {
-			res, err := c.resolver(ctx)
+			models, err := c.voiceModels(reqCtx, ctx, catalog.Speech)
 			if err != nil {
 				return nil, err
 			}
-			models := c.audioConfigsIn(reqCtx, ctx, res, catalog.Speech)
-			if len(models) == 0 {
-				mu.Lock()
-				sySig, sy = "", nil
-				mu.Unlock()
-				return nil, nil
-			}
-			sig := audioModelsSig(models)
-			mu.Lock()
-			if sy != nil && sySig == sig {
-				cached := sy
-				mu.Unlock()
-				return cached, nil
-			}
-			mu.Unlock()
-			built, err := buildSynthesizer(models, c.switched)
-			if err != nil {
-				return nil, err
-			}
-			mu.Lock()
-			sySig, sy = sig, built
-			mu.Unlock()
-			return built, nil
+			return sy.of(models, func(m []audioModel) (agent.Synthesizer, error) { return buildSynthesizer(m, c.switched) })
 		},
 	}
+}
+
+// voiceModels are the models set for cap, as the settings say now.
+func (c *cli) voiceModels(reqCtx context.Context, ctx *orpheus.Context, cap catalog.Capability) ([]audioModel, error) {
+	res, err := c.resolver(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return c.audioConfigsIn(reqCtx, ctx, res, cap), nil
+}
+
+// builtVoice keeps a voice model made, made again only when the models
+// set change; none set, none (the zero T).
+type builtVoice[T any] struct {
+	mu  sync.Mutex
+	sig string
+	v   T
+	set bool
+}
+
+// of is the model for models, made by build when they changed.
+func (b *builtVoice[T]) of(models []audioModel, build func([]audioModel) (T, error)) (T, error) {
+	var none T
+	sig := audioModelsSig(models)
+	b.mu.Lock()
+	if len(models) == 0 {
+		b.sig, b.v, b.set = "", none, false
+	}
+	if len(models) == 0 || (b.set && b.sig == sig) {
+		v := b.v
+		b.mu.Unlock()
+		return v, nil
+	}
+	b.mu.Unlock()
+	built, err := build(models)
+	if err != nil {
+		return none, err
+	}
+	b.mu.Lock()
+	b.sig, b.v, b.set = sig, built, true
+	b.mu.Unlock()
+	return built, nil
 }
 
 func audioModelsSig(models []audioModel) string {

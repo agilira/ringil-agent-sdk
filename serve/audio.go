@@ -12,6 +12,7 @@ import (
 	"mime"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -70,27 +71,31 @@ func (s *Server) audioInfo(w http.ResponseWriter, r *http.Request) {
 // runs at most one warm-up at a time so a ?speech warm is never dropped
 // while transcription is already warming.
 func (s *Server) warmVoice(w http.ResponseWriter, r *http.Request) {
-	if s.ctx.Err() == nil && s.warmTrans.CompareAndSwap(false, true) {
-		go func() {
-			defer s.warmTrans.Store(false)
-			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-			defer cancel()
-			if t, err := s.cfg.Voice.transcriber(ctx); err == nil && t != nil {
-				agent.Warm(ctx, t)
-			}
-		}()
-	}
-	if r.URL.Query().Has("speech") && s.ctx.Err() == nil && s.warmSpeak.CompareAndSwap(false, true) {
-		go func() {
-			defer s.warmSpeak.Store(false)
-			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
-			defer cancel()
-			if sy, err := s.cfg.Voice.synthesizer(ctx); err == nil && sy != nil {
-				agent.Warm(ctx, sy)
-			}
-		}()
+	s.warm(&s.warmTrans, func(ctx context.Context) (any, error) {
+		return s.cfg.Voice.transcriber(ctx)
+	})
+	if r.URL.Query().Has("speech") {
+		s.warm(&s.warmSpeak, func(ctx context.Context) (any, error) {
+			return s.cfg.Voice.synthesizer(ctx)
+		})
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// warm warms the model made, in the background, unless one is warming
+// already (going) or the server is closing.
+func (s *Server) warm(going *atomic.Bool, made func(context.Context) (any, error)) {
+	if s.ctx.Err() != nil || !going.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer going.Store(false)
+		ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+		defer cancel()
+		if m, err := made(ctx); err == nil {
+			agent.Warm(ctx, m)
+		}
+	}()
 }
 
 // transcribe turns a recording into text: the body is the audio, its
@@ -101,13 +106,8 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusUnsupportedMediaType, fail(ErrInput, "send the recording as audio/webm, ogg, mpeg, wav or mp4"))
 		return
 	}
-	t, err := s.cfg.Voice.transcriber(r.Context())
-	switch {
-	case err != nil:
-		failure(w, http.StatusInternalServerError, fail("SERVE_VOICE", "the transcription model cannot be set up: "+agent.ModelMessage(err)))
-		return
-	case t == nil:
-		failure(w, http.StatusNotFound, fail(ErrNotFound, "no transcription model is set (transcribe: in the settings)"))
+	t, ok := s.transcriberFor(w, r)
+	if !ok {
 		return
 	}
 	release, ok := s.upload(w)
@@ -121,17 +121,28 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text, err := t.Transcribe(r.Context(), audio, media)
-	if isSilenceRefusal(err) {
-		// refused as input: a recording with no speech in it (a press by
-		// mistake, silence) is nothing heard, never an error to show
-		respond(w, http.StatusOK, map[string]string{"text": ""})
-		return
-	}
-	if err != nil {
+	if err != nil && !isSilenceRefusal(err) {
 		failure(w, http.StatusBadGateway, fail("SERVE_VOICE", "the transcription failed: "+agent.ModelMessage(err)))
 		return
 	}
+	// refused as input: a recording with no speech in it (a press by
+	// mistake, silence) is nothing heard, never an error to show (text is
+	// "" then)
 	respond(w, http.StatusOK, map[string]string{"text": text})
+}
+
+// transcriberFor is the transcription model, or the failure said in w.
+func (s *Server) transcriberFor(w http.ResponseWriter, r *http.Request) (agent.Transcriber, bool) {
+	t, err := s.cfg.Voice.transcriber(r.Context())
+	switch {
+	case err != nil:
+		failure(w, http.StatusInternalServerError, fail("SERVE_VOICE", "the transcription model cannot be set up: "+agent.ModelMessage(err)))
+		return nil, false
+	case t == nil:
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "no transcription model is set (transcribe: in the settings)"))
+		return nil, false
+	}
+	return t, true
 }
 
 type speechIn struct {
@@ -190,28 +201,31 @@ func safeAudioType(kind string) string {
 // other HTTP statuses (404/422/501), and real 400 errors (bad model,
 // unsupported format, size limit, auth).
 func isSilenceRefusal(err error) bool {
-	if !errors.HasCode(err, agent.ErrProviderInput) {
-		return false
-	}
-	var e *errors.Error
-	if !stderrors.As(err, &e) {
-		return false
-	}
-	code, ok := e.Context["status"].(int)
-	if !ok || code != http.StatusBadRequest {
+	if !errors.HasCode(err, agent.ErrProviderInput) || providerStatus(err) != http.StatusBadRequest {
 		return false
 	}
 	said := strings.ToLower(strings.TrimSpace(agent.ProviderSaid(err)))
 	if said == "" {
 		return true
 	}
-	for _, reject := range []string{"model", "format", "unsupported", "size", "limit", "large", "key", "auth"} {
-		if strings.Contains(said, reject) {
-			return false
-		}
+	return !containsAny(said, "model", "format", "unsupported", "size", "limit", "large", "key", "auth") &&
+		containsAny(said, "too short", "minimum audio", "no speech", "silence", "silent", "empty")
+}
+
+// providerStatus is the HTTP status the provider answered err with, 0 none.
+func providerStatus(err error) int {
+	var e *errors.Error
+	if !stderrors.As(err, &e) {
+		return 0
 	}
-	for _, silence := range []string{"too short", "minimum audio", "no speech", "silence", "silent", "empty"} {
-		if strings.Contains(said, silence) {
+	code, _ := e.Context["status"].(int)
+	return code
+}
+
+// containsAny says s holds one of words.
+func containsAny(s string, words ...string) bool {
+	for _, w := range words {
+		if strings.Contains(s, w) {
 			return true
 		}
 	}

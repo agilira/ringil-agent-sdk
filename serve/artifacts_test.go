@@ -243,31 +243,37 @@ func TestArtifactHTMLPageVersionAndKept(t *testing.T) {
 		t.Fatalf("expected non-empty version")
 	}
 	v1 := a1.Version
-	resp := viewWith(s, a1.ID, "?view&v="+v1, "")
-	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "private, max-age=86400" || resp.Header.Get("ETag") == "" {
-		t.Fatalf("current v1: status=%d cache=%q etag=%q", resp.StatusCode, resp.Header.Get("Cache-Control"), resp.Header.Get("ETag"))
-	}
-	if !strings.Contains(body(resp), "color:red") {
-		t.Fatalf("expected initial css in body")
-	}
-	for _, q := range []string{"?view", "?view&v=old"} {
-		r := viewWith(s, a1.ID, q, "")
-		if r.Header.Get("Cache-Control") != "no-cache" {
-			t.Errorf("%s: got Cache-Control %q, want no-cache", q, r.Header.Get("Cache-Control"))
-		}
-	}
+	wantKept(t, s, a1.ID, v1, "color:red")
+	wantAskedAgain(t, s, a1.ID, "?view", "?view&v=old")
 	writeIn(t, s.dir, "style.css", "h1{color:blue}")
 	a2 := s.list("/v1/artifacts").Artifacts[0]
 	if a2.Version == "" || a2.Version == v1 {
 		t.Fatalf("expected version to change after editing style.css: v1=%q v2=%q", v1, a2.Version)
 	}
-	stale := viewWith(s, a2.ID, "?view&v="+v1, "")
-	if stale.Header.Get("Cache-Control") != "no-cache" {
-		t.Fatalf("stale v1: got Cache-Control %q, want no-cache", stale.Header.Get("Cache-Control"))
+	wantAskedAgain(t, s, a2.ID, "?view&v="+v1)
+	wantKept(t, s, a2.ID, a2.Version, "color:blue")
+}
+
+// wantKept: the view of version v is kept a day, with has in it.
+func wantKept(t *testing.T, s *artifactServer, id, v, has string) {
+	t.Helper()
+	r := viewWith(s, id, "?view&v="+v, "")
+	if r.StatusCode != http.StatusOK || r.Header.Get("Cache-Control") != "private, max-age=86400" || r.Header.Get("ETag") == "" {
+		t.Fatalf("v %s: status=%d cache=%q etag=%q", v, r.StatusCode, r.Header.Get("Cache-Control"), r.Header.Get("ETag"))
 	}
-	fresh := viewWith(s, a2.ID, "?view&v="+a2.Version, "")
-	if fresh.StatusCode != http.StatusOK || fresh.Header.Get("Cache-Control") != "private, max-age=86400" || !strings.Contains(body(fresh), "color:blue") {
-		t.Fatalf("fresh v2: status=%d cache=%q body=%q", fresh.StatusCode, fresh.Header.Get("Cache-Control"), body(fresh))
+	if b := body(r); !strings.Contains(b, has) {
+		t.Fatalf("v %s: %q not in %q", v, has, b)
+	}
+}
+
+// wantAskedAgain: the views asked with qs (no version, an old one) are
+// never kept.
+func wantAskedAgain(t *testing.T, s *artifactServer, id string, qs ...string) {
+	t.Helper()
+	for _, q := range qs {
+		if c := viewWith(s, id, q, "").Header.Get("Cache-Control"); c != "no-cache" {
+			t.Errorf("%s: got Cache-Control %q, want no-cache", q, c)
+		}
 	}
 }
 
@@ -788,21 +794,21 @@ func TestReadPageRejectsSymlinkAndFIFO(t *testing.T) {
 	if err := os.Symlink(outside, link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	if _, err := readPage(link); err == nil {
+	if _, ok := readPage(link); ok {
 		t.Fatalf("readPage followed a symlink")
 	}
 	fifo := filepath.Join(dir, "pipe.html")
 	if err := syscallMkfifo(fifo); err != nil {
 		t.Skipf("FIFOs unavailable: %v", err)
 	}
-	done := make(chan error, 1)
+	done := make(chan bool, 1)
 	go func() {
-		_, err := readPage(fifo)
-		done <- err
+		_, ok := readPage(fifo)
+		done <- ok
 	}()
 	select {
-	case err := <-done:
-		if err == nil {
+	case ok := <-done:
+		if ok {
 			t.Fatalf("readPage opened a FIFO")
 		}
 	case <-time.After(time.Second):
