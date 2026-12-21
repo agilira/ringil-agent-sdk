@@ -6,7 +6,7 @@ require (
 	github.com/agilira/go-errors v1.1.3
 	github.com/agilira/ringil-agent-sdk v0.0.0
 	github.com/danieljoos/wincred v1.2.3
-	github.com/godbus/dbus/v5 v5.2.2
+	github.com/godbus/dbus/v5 v5.2.4
 )
 
 require (
