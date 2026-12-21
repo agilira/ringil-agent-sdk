@@ -42,6 +42,64 @@ func sideNames(t *testing.T, call appCall, query string) string {
 // and the chats in neither, the pinned first, then by the last work done
 // in them (a project's: its latest chat's); a chat of a project is in
 // it, not on the list. Taken off, one is back once worked on again.
+// 21/12, Antonio: a chat opened goes up as one worked on, alone or in
+// its place (a place and its chats alike), and back on the sidebar if
+// taken off before.
+func TestAppSidebarChatOpened(t *testing.T) {
+	steps := []fake.Step{fake.Reply("a"), fake.Reply("b"), fake.Reply("c")}
+	appAPI(t, "models: [openai:m]\n", steps, func(_ *harness, srv *serve.Server, call appCall) {
+		a := newProject(t, call, `{"name":"Alfa"}`)
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "in-a", Project: a.ID, Input: agent.UserText("hi")})
+		tick()
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "old", Input: agent.UserText("hi")})
+		tick()
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "new", Input: agent.UserText("hi")})
+		if got := sideNames(t, call, ""); got != "new,old,Alfa" {
+			t.Fatalf("the list: %s", got)
+		}
+		tick()
+		must(t, call, "PATCH", "/v1/conversations/old", `{"opened":true}`, http.StatusNoContent)
+		if got := sideNames(t, call, ""); got != "old,new,Alfa" {
+			t.Fatalf("a chat opened: %s", got)
+		}
+		tick()
+		must(t, call, "PATCH", "/v1/conversations/in-a", `{"opened":true}`, http.StatusNoContent)
+		if got := sideNames(t, call, ""); got != "Alfa,old,new" {
+			t.Fatalf("a chat in a place opened: %s", got)
+		}
+		must(t, call, "PATCH", "/v1/conversations/new", `{"hidden":true}`, http.StatusNoContent)
+		tick()
+		must(t, call, "PATCH", "/v1/conversations/new", `{"opened":true}`, http.StatusNoContent)
+		if got := sideNames(t, call, ""); got != "new,Alfa,old" {
+			t.Fatalf("taken off, then opened: %s", got)
+		}
+	})
+}
+
+// Regression: opening an archived chat in a place must not lift the place
+// above newer loose chats or resurrect a hidden place.
+func TestAppSidebarArchivedChatOpenedDoesNotLiftPlace(t *testing.T) {
+	steps := []fake.Step{fake.Reply("a"), fake.Reply("b")}
+	appAPI(t, "models: [openai:m]\n", steps, func(_ *harness, srv *serve.Server, call appCall) {
+		a := newProject(t, call, `{"name":"Alfa"}`)
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "in-a", Project: a.ID, Input: agent.UserText("hi")})
+		tick()
+		runOn(t, srv, serve.Request{Profile: "default", Conversation: "loose", Input: agent.UserText("hi")})
+		must(t, call, "PATCH", "/v1/conversations/in-a", `{"archived":true}`, http.StatusNoContent)
+		tick()
+		must(t, call, "PATCH", "/v1/conversations/in-a", `{"opened":true}`, http.StatusNoContent)
+		if got := sideNames(t, call, ""); got != "loose,Alfa" {
+			t.Fatalf("archived chat opened lifted its place: %s", got)
+		}
+		must(t, call, "PATCH", "/v1/projects/"+a.ID, `{"hidden":true}`, http.StatusOK)
+		tick()
+		must(t, call, "PATCH", "/v1/conversations/in-a", `{"opened":true}`, http.StatusNoContent)
+		if got := sideNames(t, call, ""); got != "loose" {
+			t.Fatalf("archived chat opened resurrected a hidden place: %s", got)
+		}
+	})
+}
+
 func TestAppSidebar(t *testing.T) {
 	steps := []fake.Step{fake.Reply("a"), fake.Reply("b"), fake.Reply("c")}
 	appAPI(t, "models: [openai:m]\n", steps, func(_ *harness, srv *serve.Server, call appCall) {

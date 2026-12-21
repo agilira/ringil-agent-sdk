@@ -747,6 +747,36 @@ func TestConversationHidden(t *testing.T) {
 	}
 }
 
+// A chat opened (21/12) says when, in the list, and its own updated
+// stays: opening is no work done in it; "opened":false changes nothing.
+func TestConversationOpened(t *testing.T) {
+	a := storedAPI(t, fake.Reply("a"))
+	a.ran("c1", "hi")
+	updated := first(t, a.conversations(), "c1", false).Updated
+	at := time.Now().Add(time.Hour)
+	a.srv.now = func() time.Time { return at }
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"opened":true}`); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, out)
+	}
+	if got := first(t, a.conversations(), "c1", false); !got.Opened.Equal(at) || !got.Updated.Equal(updated) {
+		t.Fatalf("opened: %+v (updated was %v)", got, updated)
+	}
+	if code, _ := a.do("PATCH", "/v1/conversations/c1", `{"opened":false}`); code != http.StatusBadRequest {
+		t.Fatalf("nothing changed taken: %d", code)
+	}
+	if code, _ := a.do("PATCH", "/v1/conversations/nonexistent", `{"opened":true}`); code != http.StatusNotFound {
+		t.Fatalf("nonexistent opened: %d", code)
+	}
+	later := at.Add(time.Minute)
+	a.srv.now = func() time.Time { return later }
+	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"hidden":true,"opened":true}`); code != http.StatusNoContent {
+		t.Fatalf("hidden+opened: %d %s", code, out)
+	}
+	if got := first(t, a.conversations(), "c1", false); !got.Hidden.Equal(later) || got.Opened.After(got.Hidden) {
+		t.Fatalf("hidden+opened unhid the chat: %+v", got)
+	}
+}
+
 // The models of a new conversation's generations are kept with it, as its
 // model: the next runs get them (MediaOf), an empty map too, PATCH sets
 // one kind ("" gives it back to the host) and leaves the others, the list

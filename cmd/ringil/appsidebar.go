@@ -74,15 +74,27 @@ func sidebar(places []project.Project, chats []serve.ConversationInfo) []SideIte
 	return list
 }
 
-// lastWorked is when each project's chats were last worked on.
+// lastWorked is when each place's chats were last worked on or opened
+// (21/12, Antonio: a chat, a place and a chat in a place go up alike).
 func lastWorked(chats []serve.ConversationInfo) map[string]time.Time {
 	last := map[string]time.Time{}
-	for _, c := range chats {
-		if c.Project != "" && c.Updated.After(last[c.Project]) {
-			last[c.Project] = c.Updated
+	for i := range chats {
+		if chats[i].Project == "" || chats[i].Archived {
+			continue
+		}
+		if t := chatActive(&chats[i]); t.After(last[chats[i].Project]) {
+			last[chats[i].Project] = t
 		}
 	}
 	return last
+}
+
+// chatActive is when a chat was last worked on or opened.
+func chatActive(c *serve.ConversationInfo) time.Time {
+	if c.Opened.After(c.Updated) {
+		return c.Opened
+	}
+	return c.Updated
 }
 
 // placeItem is a project's or a workspace's line: its latest chat's time,
@@ -100,11 +112,13 @@ func placeItem(p *project.Project, last map[string]time.Time) (SideItem, bool) {
 }
 
 // chatItem is a chat's line, if it is in no place (or in one gone: it
-// would be nowhere, audit 16/12): none archived, or taken off and not
-// worked on since.
+// would be nowhere, audit 16/12): when it was last worked on or opened
+// (21/12, Antonio: as a place); none archived, or taken off and not
+// worked on or opened since.
 func chatItem(c *serve.ConversationInfo, known map[string]bool) (SideItem, bool) {
-	it := SideItem{Chat: c, Active: c.Updated, pinned: c.Pinned, name: c.Title}
-	return it, !known[c.Project] && !c.Archived && shown(c.Pinned, c.Hidden, c.Updated)
+	active := chatActive(c)
+	it := SideItem{Chat: c, Active: active, pinned: c.Pinned, name: c.Title}
+	return it, !known[c.Project] && !c.Archived && shown(c.Pinned, c.Hidden, active)
 }
 
 // shown: a line is on the sidebar pinned, never taken off, or worked on

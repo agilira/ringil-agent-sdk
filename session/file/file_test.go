@@ -605,6 +605,26 @@ func TestLabelsHiddenOutlivesTheStore(t *testing.T) {
 	}
 }
 
+// Regression: Opened alone keeps the labels file on disk (IsZero() is false),
+// outlives reopening the store, and leaves Updated untouched.
+func TestLabelsOpenedOutlivesTheStore(t *testing.T) {
+	ts, dir := titled(t)
+	before, _ := ts.List(context.Background())
+	when := time.Date(2026, 12, 21, 3, 19, 0, 0, time.UTC)
+	label(t, ts, func(l *agent.Labels) { *l = agent.Labels{Opened: when} })
+	again, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, _ := again.List(context.Background())
+	if len(list) != 1 || !list[0].Opened.Equal(when) {
+		t.Fatalf("the time it was opened did not outlive the store: %+v", list)
+	}
+	if !list[0].Updated.Equal(before[0].Updated) {
+		t.Fatalf("opening it changed when it was worked on: %v, was %v", list[0].Updated, before[0].Updated)
+	}
+}
+
 // A conversation's mode is on disk: a store opened again on the folder
 // (a restart, an update of the program) reads it; one written by hand as
 // bypass is not taken.

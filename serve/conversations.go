@@ -61,6 +61,8 @@ type ConversationInfo struct {
 	// Hidden is when the person took it off the app's sidebar
 	// (Labels.Hidden): back there once worked on after.
 	Hidden time.Time `json:"hidden,omitzero"`
+	// Opened is when the person last opened it (Labels.Opened).
+	Opened time.Time `json:"opened,omitzero"`
 	// HasWork and HasMedia: it made a work (a page, a document) and a
 	// picture, a video, a sound; the app's sidebar shows which (16/12).
 	HasWork  bool      `json:"has_work,omitzero"`
@@ -128,7 +130,7 @@ func (s *Server) markMade(ctx context.Context, list []ConversationInfo) {
 }
 
 func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
-	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Memory: i.Memory, Hidden: i.Hidden, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
+	c := ConversationInfo{ID: i.ID, Title: i.Title, Titled: i.Titled, Pinned: i.Pinned, Archived: i.Archived, Profile: i.Profile, Project: i.Project, Mode: i.Mode, Model: i.Model, Thinking: i.Thinking, Media: i.Media, Memory: i.Memory, Hidden: i.Hidden, Opened: i.Opened, Updated: i.Updated, Created: cmp.Or(i.Created, i.Updated), Size: i.Size, Running: j != nil}
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
@@ -452,6 +454,9 @@ type ConversationChange struct {
 	// Hidden takes it off the app's sidebar (true), until worked on
 	// again, or puts it back (false); off it, it is pinned no more.
 	Hidden *bool `json:"hidden,omitempty"`
+	// Opened (true) says the person opened it now (Labels.Opened): the
+	// sidebar puts it first, as it does a place opened.
+	Opened bool `json:"opened,omitempty"`
 	// at is when the change is made: the time a chat hidden keeps.
 	at time.Time
 }
@@ -496,7 +501,7 @@ func (s *Server) changeConversationIf(ctx context.Context, id string, c Conversa
 func (c ConversationChange) check() error {
 	switch {
 	case c.empty():
-		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking, media, memory or hidden")
+		return fail(ErrInput, "nothing to change: give a title, pinned, archived, project, mode, model, thinking, media, memory, hidden or opened")
 	case c.badChoice() != "":
 		return fail(ErrInput, c.badChoice())
 	case c.Project != nil && (agent.Labels{Project: *c.Project}).Check() != nil:
@@ -532,7 +537,7 @@ func (c ConversationChange) badWork() string {
 
 // empty: c changes nothing.
 func (c ConversationChange) empty() bool {
-	return c.Title == nil && c.Pinned == nil && c.Archived == nil && c.Project == nil && c.Hidden == nil && c.noChoices()
+	return c.Title == nil && c.Pinned == nil && c.Archived == nil && c.Project == nil && c.Hidden == nil && !c.Opened && c.noChoices()
 }
 
 // noChoices: c changes none of the person's choices for the runs.
@@ -566,6 +571,9 @@ func (c ConversationChange) place(l *agent.Labels) {
 		}
 	}
 	c.hide(l)
+	if c.Opened {
+		l.Opened = c.at
+	}
 	if c.Archived != nil {
 		l.Archived = *c.Archived
 		if l.Archived {

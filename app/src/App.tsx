@@ -908,6 +908,13 @@ export function App() {
       .then(refresh)
       .catch(() => {}); // the order only
   }
+  // chatOpened: a chat opened goes up the sidebar, as a place opened
+  // does (21/12, Antonio)
+  function chatOpened(id: string) {
+    api(`/v1/conversations/${enc(id)}`, "PATCH", { opened: true })
+      .then(refresh)
+      .catch(() => {}); // the order only
+  }
   function openChat(
     id = "",
     project = "",
@@ -917,6 +924,7 @@ export function App() {
     show?: ChatShow,
   ) {
     if (!id && project) opened(project);
+    if (id) chatOpened(id);
     // an artifact shown in its panel as it opens (S2), read: edited by
     // its pen there
     setShowIn(id && show ? { of: id, ...show } : undefined);

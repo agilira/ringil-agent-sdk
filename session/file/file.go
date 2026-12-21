@@ -283,7 +283,7 @@ func sessionEntry(root *os.Root, dir string, e os.DirEntry) (agent.SessionInfo, 
 		return agent.SessionInfo{}, false // removed while listing
 	}
 	l := readLabels(root, id)
-	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Created: born(dir, e.Name(), info), Size: info.Size(), Title: l.Title, Titled: l.Titled, Pinned: l.Pinned, Archived: l.Archived, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media, Memory: l.Memory, Hidden: l.Hidden}, true
+	return agent.SessionInfo{ID: id, Updated: info.ModTime(), Created: born(dir, e.Name(), info), Size: info.Size(), Title: l.Title, Titled: l.Titled, Pinned: l.Pinned, Archived: l.Archived, Profile: l.Profile, Project: l.Project, Mode: l.Mode, Model: l.Model, Thinking: l.Thinking, Media: l.Media, Memory: l.Memory, Hidden: l.Hidden, Opened: l.Opened}, true
 }
 
 // Has says the session id is stored: its history is there (one stat,

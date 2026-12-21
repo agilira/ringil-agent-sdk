@@ -71,7 +71,7 @@ type SessionInfo struct {
 	Created time.Time
 	Size    int64
 	// Title, Pinned, Archived, Profile, Project, Mode, Model, Thinking,
-	// Media, Memory and Hidden are the session's Labels, set by the host (LabelStore): zero
+	// Media, Memory, Hidden and Opened are the session's Labels, set by the host (LabelStore): zero
 	// when none were.
 	Title string
 	// Titled: the title was written (Labels.Titled), not the first
@@ -87,6 +87,7 @@ type SessionInfo struct {
 	Media    map[string]string
 	Memory   string
 	Hidden   time.Time
+	Opened   time.Time
 }
 
 // Labels are what a host keeps of a session beside its history, for a
@@ -138,6 +139,10 @@ type Labels struct {
 	// Hidden is when the person took the session off the app's sidebar:
 	// it is back there once worked on after (16/12); zero, never taken off.
 	Hidden time.Time `json:"hidden,omitzero"`
+	// Opened is when the person last opened the session: the app's
+	// sidebar puts it first as if worked on then (21/12, Antonio: a chat
+	// in no place opened stayed down, a place opened went up).
+	Opened time.Time `json:"opened,omitzero"`
 }
 
 // MemoryOff is a session's Memory without memory.
@@ -194,7 +199,7 @@ const (
 
 // IsZero: no label at all (a store keeps no file for it).
 func (l Labels) IsZero() bool {
-	return l.Title == "" && !l.Pinned && !l.Archived && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.noChoices() && l.Hidden.IsZero()
+	return l.Title == "" && !l.Pinned && !l.Archived && l.Profile == "" && l.Project == "" && len(l.Allowed) == 0 && l.noChoices() && l.Hidden.IsZero() && l.Opened.IsZero()
 }
 
 // noChoices: the person chose nothing for the session's runs.
