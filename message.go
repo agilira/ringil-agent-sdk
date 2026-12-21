@@ -81,6 +81,12 @@ const (
 	// sees video send it inline (OpenRouter's video_url, Gemini's video),
 	// the others leave it out with a note ([UnseenNote]).
 	PartVideo PartType = "video"
+	// PartAudio is a sound: MIME and Data, checked by [CheckAudio]. It
+	// travels and counts as the other attachments do; adapters whose model
+	// hears it send it inline in the formats their API takes (OpenAI's and
+	// OpenRouter's input_audio, Gemini's audio), the others leave it out
+	// with a note ([UnseenNote]).
+	PartAudio PartType = "audio"
 	// PartContext is text the host added to a user message, not the
 	// user's words: the memories recalled for it and the run's context
 	// (Config.Context). It goes to the model with the message and stays in
@@ -382,9 +388,14 @@ func oneLine(s string, n int) string {
 	return s
 }
 
-// Attached says p is an attachment: an image, a document or a video.
+// Attached says p is an attachment: an image, a document, a video or a
+// sound.
 func (p Part) Attached() bool {
-	return p.Type == PartImage || p.Type == PartDocument || p.Type == PartVideo
+	switch p.Type {
+	case PartImage, PartDocument, PartVideo, PartAudio:
+		return true
+	}
+	return false
 }
 
 // Part is one piece of message content.
@@ -600,24 +611,6 @@ func ModelVideoMIME(mime string) string {
 	return mime
 }
 
-// UnseenNote tells a model what is here that it cannot see, each kind
-// counted; "" for nothing.
-func UnseenNote(images, documents, videos int) string {
-	var what []string
-	for _, k := range []struct {
-		n    int
-		what string
-	}{{images, " images"}, {documents, " PDF documents"}, {videos, " videos"}} {
-		if k.n > 0 {
-			what = append(what, strconv.Itoa(k.n)+k.what)
-		}
-	}
-	if len(what) == 0 {
-		return ""
-	}
-	return "[" + strings.Join(what, " and ") + " here, which this model cannot see: say so.]"
-}
-
 // Document returns a document part, checked by CheckDocument.
 func Document(data []byte) (Part, error) {
 	if err := CheckDocument("application/pdf", data); err != nil {
@@ -655,8 +648,7 @@ func Image(data []byte) (Part, error) {
 }
 
 // UserMessage returns a user message holding text and attachments (parts
-// of type PartImage, PartDocument or PartVideo); text may be empty when
-// there are some.
+// whose [Part.Attached] holds); text may be empty when there are some.
 func UserMessage(text string, images ...Part) Message {
 	var parts []Part
 	if text != "" {
@@ -665,7 +657,7 @@ func UserMessage(text string, images ...Part) Message {
 	return Message{Role: RoleUser, Parts: append(parts, images...)}
 }
 
-// Images counts m's attachments: its images, documents and videos.
+// Images counts m's attachments: its images, documents, videos and sounds.
 func (m Message) Images() int {
 	n := 0
 	for _, part := range m.Parts {
@@ -697,8 +689,8 @@ type ToolResult struct {
 	CallID  string `json:"call_id"`
 	Content string `json:"content"`
 	IsError bool   `json:"is_error,omitempty"`
-	// Images are the result's images, documents and videos (parts of
-	// type PartImage, PartDocument and PartVideo).
+	// Images are the result's attachments (parts whose [Part.Attached]
+	// holds).
 	Images []Part `json:"images,omitempty"`
 }
 
@@ -958,7 +950,7 @@ func imagesAsNote(m Message, n int) Message {
 	if m.Result != nil && len(m.Result.Images) > 0 { // a tool's images
 		res := *m.Result
 		res.Images = nil
-		res.Content += "\n[" + strconv.Itoa(len(m.Result.Images)) + " images, documents or videos the tool returned here are no longer shown]"
+		res.Content += "\n[" + attachmentsWord(len(m.Result.Images)) + " the tool returned here no longer shown]"
 		m.Result = &res
 		return m
 	}
@@ -968,10 +960,10 @@ func imagesAsNote(m Message, n int) Message {
 			parts = append(parts, p)
 		}
 	}
-	note := "[an image, document or video sent here earlier is no longer shown]"
+	verb := " is"
 	if n > 1 {
-		note = "[" + strconv.Itoa(n) + " images, documents or videos sent here earlier are no longer shown]"
+		verb = " are"
 	}
-	m.Parts = append(parts, Part{Type: PartText, Text: "\n" + note})
+	m.Parts = append(parts, Part{Type: PartText, Text: "\n[" + attachmentsWord(n) + " sent here earlier" + verb + " no longer shown]"})
 	return m
 }

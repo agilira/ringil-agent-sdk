@@ -142,26 +142,45 @@ func (f *config) checkOrder() error {
 	return nil
 }
 
-// capsOf is what m can do: its caps in the providers section when said,
-// else the catalog's (its built-in rules and the saved model list mod,
+// capsOf is what m can do: its caps in the providers section when said
+// (what it sees, hears or reads still the catalog's: withSenses), else
+// the catalog's (its built-in rules and the saved model list mod,
 // never the network), with images for Anthropic's and ChatGPT's models,
 // which all read them; text when nothing is known.
 func (f *config) capsOf(mod catalog.Known, m modelRef) catalog.Set {
 	if p, ok := f.entry(m.provider); ok {
 		for _, e := range p.Models {
 			if e.ID == m.model && len(e.Caps) > 0 {
-				return capsSet(e.Caps)
+				return f.withSenses(mod, m, capsSet(e.Caps))
 			}
 		}
 	}
 	return f.catalogCaps(mod, m)
 }
 
+// senses are what a model takes in or does by itself, not what it is
+// used for: they are the catalog's to say.
+var senses = catalog.SetOf(catalog.Images, catalog.Video, catalog.Audio, catalog.PDF, catalog.WebSearch)
+
+// withSenses is a declared model's capabilities: as declared, and what
+// the catalog now says it sees, hears or reads. The catalog adds a sense,
+// never takes one away: a list saved when it knew less (21/12: a model
+// saved as [text] before the catalog had audio) does not hold the model
+// back, and a sense declared for a model it knows only by a family's rule (Ollama's
+// llava, a Claude it does not list yet) stays (an audit, 21/12).
+func (f *config) withSenses(mod catalog.Known, m modelRef, declared catalog.Set) catalog.Set {
+	return declared | f.knownCaps(mod, m)&senses
+}
+
 // catalogCaps is what the catalog says m can do (capsOf without what the
-// providers section says); text when it knows nothing.
+// providers section says); text when it knows nothing of it, nothing when
+// it knows the model does nothing ringil uses.
 func (f *config) catalogCaps(mod catalog.Known, m modelRef) catalog.Set {
 	if caps := f.knownCaps(mod, m); caps != 0 {
 		return caps
+	}
+	if _, useless := catalog.Lookup(m.provider, m.model, mod, natives); useless {
+		return 0 // a voice model (21/12: gpt-audio): no chat
 	}
 	return catalog.SetOf(catalog.Text)
 }
@@ -170,7 +189,7 @@ func (f *config) catalogCaps(mod catalog.Known, m modelRef) catalog.Set {
 // model list, with images for Anthropic's and ChatGPT's models, which all
 // read them; none when it does not know the model.
 func (f *config) knownCaps(mod catalog.Known, m modelRef) catalog.Set {
-	caps := catalog.Resolve(m.provider, []catalog.Listed{{ID: m.model}}, mod, natives)[0].Caps
+	caps, _ := catalog.Lookup(m.provider, m.model, mod, natives)
 	if ep, err := f.endpointNamed(m.provider); err == nil && (ep.kind == providerAnthropic || ep.kind == providerChatGPT) {
 		caps |= catalog.SetOf(catalog.Text, catalog.Images)
 	}

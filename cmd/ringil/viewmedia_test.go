@@ -52,7 +52,7 @@ var testMP4 = append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm',
 // viewed is view_media on data written at name, its failure the test's.
 func viewed(t *testing.T, c *cli, dir, name string, data []byte, watches bool) agent.ToolOutput {
 	t.Helper()
-	out, err := c.viewMedia(context.Background(), written(t, dir, name, data), watches)
+	out, err := c.viewMedia(context.Background(), written(t, dir, name, data), seeing{images: true, videos: watches})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestViewMediaRefused(t *testing.T) {
 		"damaged": written(t, work, "rotta.jpg", cut[:len(cut)/3]),
 		"outside": written(t, t.TempDir(), "altrove.jpg", jpegBytes(t, 10, 10)),
 	} {
-		if _, err := c.viewMedia(context.Background(), p, true); err == nil {
+		if _, err := c.viewMedia(context.Background(), p, seeing{images: true, videos: true}); err == nil {
 			t.Errorf("%s: shown", name)
 		} else if name != "outside" && !errors.HasCode(err, agent.ErrToolInput) {
 			t.Errorf("%s: %v", name, err)
@@ -143,6 +143,9 @@ func TestViewToolOnlyWhereSeen(t *testing.T) {
 	}
 	if got := c.viewToolFor(seeing{images: true}); len(got) != 1 || got[0].Spec().Name != viewMediaTool || !got[0].Spec().Annotations.ReadOnly {
 		t.Fatalf("%v", got)
+	}
+	if got := c.viewToolFor(seeing{audio: true}); len(got) != 1 {
+		t.Fatalf("not given to a model that hears: %v", got)
 	}
 	c.ws = nil
 	if got := c.viewToolFor(seeing{images: true}); got != nil {
@@ -192,7 +195,7 @@ func TestTheContextsPictureIsLookedAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.ws = ws
-	out, err := c.viewMedia(context.Background(), copyPath, false)
+	out, err := c.viewMedia(context.Background(), copyPath, seeing{images: true})
 	if err != nil || !shownAs(out, agent.PartImage, "image/jpeg") || !strings.Contains(out.Content, ": a picture of 40x30") {
 		t.Fatalf("%+v %v", out.Content, err)
 	}
@@ -229,8 +232,9 @@ func TestViewMediaTooLargeUnread(t *testing.T) {
 	}{
 		{"film.mkv", maxViewed + 1, "over 64 MiB"},
 		{"clip.MOV", agent.MaxVideoBytes + 1, "a video (13.0 MiB), too large to be shown to you"},
+		{"lunga.flac", agent.MaxAudioBytes + 1, "a sound (13.0 MiB), too large to be given to you"},
 	} {
-		out, err := c.viewMedia(context.Background(), sparse(t, work, f.name, f.size), true)
+		out, err := c.viewMedia(context.Background(), sparse(t, work, f.name, f.size), seeing{images: true, videos: true, audio: true})
 		if err != nil || len(out.Images) != 0 || !strings.Contains(out.Content, f.says) {
 			t.Errorf("%s: %q %v", f.name, out.Content, err)
 		}
@@ -259,7 +263,7 @@ func TestViewMediaEXIFAndUnsupportedVideo(t *testing.T) {
 	if !strings.Contains(out.Content, "20x40 pixels") {
 		t.Fatalf("expected upright 20x40 dimensions, got %q", out.Content)
 	}
-	if _, err := c.viewMedia(context.Background(), sparse(t, work, "clip.mkv", agent.MaxVideoBytes+1), true); !errors.HasCode(err, agent.ErrToolInput) || strings.Contains(err.Error(), "13 MiB") {
+	if _, err := c.viewMedia(context.Background(), sparse(t, work, "clip.mkv", agent.MaxVideoBytes+1), seeing{images: true, videos: true}); !errors.HasCode(err, agent.ErrToolInput) || strings.Contains(err.Error(), "13 MiB") {
 		t.Fatalf("expected unsupported video format error for .mkv, got %v", err)
 	}
 }
@@ -276,7 +280,69 @@ func TestViewMediaTooManyPixels(t *testing.T) {
 	binary.BigEndian.PutUint32(bomb[16:], 8192)
 	binary.BigEndian.PutUint32(bomb[20:], 8192)
 	binary.BigEndian.PutUint32(bomb[29:], crc32.ChecksumIEEE(bomb[12:29]))
-	if _, err := c.viewMedia(context.Background(), written(t, work, "bomb.png", bomb), false); !errors.HasCode(err, agent.ErrToolInput) || !strings.Contains(err.Error(), "50 megapixels") {
+	if _, err := c.viewMedia(context.Background(), written(t, work, "bomb.png", bomb), seeing{images: true}); !errors.HasCode(err, agent.ErrToolInput) || !strings.Contains(err.Error(), "50 megapixels") {
 		t.Fatalf("expected 50 megapixels error, got %v", err)
+	}
+}
+
+// A sound is given to a model that hears, within the inline bound; to one
+// that does not, said, with no part.
+func TestViewMediaAudio(t *testing.T) {
+	c, work := showingCli(t)
+	mp3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 64)...)
+	p := written(t, work, "voce.mp3", mp3)
+	out, err := c.viewMedia(context.Background(), p, seeing{audio: true})
+	if err != nil || !shownAs(out, agent.PartAudio, "audio/mpeg") || !strings.Contains(out.Content, "given to you below") {
+		t.Fatalf("%q %+v %v", out.Content, out.Images, err)
+	}
+	out, err = c.viewMedia(context.Background(), p, seeing{images: true, videos: true})
+	if err != nil || len(out.Images) != 0 || !strings.Contains(out.Content, "does not hear sounds") {
+		t.Fatalf("%q %+v %v", out.Content, out.Images, err)
+	}
+}
+
+// A picture, to a model that hears but does not see, is said, never
+// shown.
+func TestViewMediaPictureUnseen(t *testing.T) {
+	c, work := showingCli(t)
+	pic := written(t, work, "foto.jpg", jpegBytes(t, 40, 30))
+	out, err := c.viewMedia(context.Background(), pic, seeing{audio: true})
+	if err != nil || len(out.Images) != 0 || !strings.Contains(out.Content, "does not see pictures") {
+		t.Fatalf("%q %+v %v", out.Content, out.Images, err)
+	}
+}
+
+// Regression: view_media recognizes MP3s with >4 KiB ID3v2 tags (e.g. cover
+// art) and WAVs with >4 KiB metadata chunks before fmt.
+func TestViewMediaAudioLargeHeader(t *testing.T) {
+	c, work := showingCli(t)
+	mp3 := append([]byte("ID3\x04\x00\x00\x00\x00\x40\x00"), make([]byte, 8192)...)
+	mp3 = append(mp3, []byte{0xff, 0xfb, 0x90, 0x64}...)
+	mp3 = append(mp3, make([]byte, 64)...)
+	out, err := c.viewMedia(context.Background(), written(t, work, "cover.mp3", mp3), seeing{audio: true})
+	if err != nil || !shownAs(out, agent.PartAudio, "audio/mpeg") {
+		t.Fatalf("large-ID3 MP3 refused: %q %+v %v", out.Content, out.Images, err)
+	}
+
+	wav := append([]byte("RIFF\x00\x21\x00\x00WAVE"), []byte("LIST")...)
+	wav = binary.LittleEndian.AppendUint32(wav, 8192)
+	wav = append(wav, make([]byte, 8192)...)
+	wav = append(wav, "fmt \x10\x00\x00\x00"...)
+	wav = append(wav, 1, 0, 1, 0, 0x80, 0x3e, 0, 0, 0, 0x7d, 0, 0, 2, 0, 16, 0)
+	wav = append(wav, make([]byte, 64)...)
+	out, err = c.viewMedia(context.Background(), written(t, work, "meta.wav", wav), seeing{audio: true})
+	if err != nil || !shownAs(out, agent.PartAudio, "audio/wav") {
+		t.Fatalf("large-LIST WAV refused: %q %+v %v", out.Content, out.Images, err)
+	}
+}
+
+// Regression: view_media is exposed for video-only models too.
+func TestViewToolForVideoOnly(t *testing.T) {
+	c, _ := showingCli(t)
+	if tools := c.viewToolFor(seeing{videos: true}); len(tools) != 1 || tools[0].Spec().Name != viewMediaTool {
+		t.Fatalf("expected view_media for video-only model, got %d tools", len(tools))
+	}
+	if tools := c.viewToolFor(seeing{}); len(tools) != 0 {
+		t.Fatalf("expected no view_media for text-only model, got %d tools", len(tools))
 	}
 }

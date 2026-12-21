@@ -170,3 +170,45 @@ func TestToolsAndCalls(t *testing.T) {
 		}
 	}
 }
+
+// A sound goes as input_audio with a data URL, in the formats the model
+// takes (OpenAI: GPT-6.3 Astra, 21/12); another format, or a model that
+// does not hear, is named, never sent.
+func TestAudioHeardOrNamed(t *testing.T) {
+	mp3 := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte("mp3")}
+	flac := agent.Part{Type: agent.PartAudio, MIME: "audio/flac", Data: []byte("flc")}
+	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", mp3, flac)}}
+	sent, _ := json.Marshal(encoded(t, req, Options{Documents: true}))
+	if strings.Contains(string(sent), "bXAz") || !strings.Contains(string(sent), "2 audio files here, which this model cannot hear") {
+		t.Fatalf("%s", sent)
+	}
+	sent, _ = json.Marshal(encoded(t, req, Options{Audio: []string{"wav", "mp3"}}))
+	for _, want := range []string{`{"audio_url":"data:audio/mpeg;base64,bXAz","type":"input_audio"}`, "1 audio files here, which this model cannot hear"} {
+		if !strings.Contains(string(sent), want) {
+			t.Fatalf("%s lacks %s", sent, want)
+		}
+	}
+	if strings.Contains(string(sent), "Zmxj") {
+		t.Fatalf("a FLAC went: %s", sent)
+	}
+}
+
+// Regression: an empty string in Options.Audio must never match an unknown MIME,
+// and cumulative attachments exceeding maxAttached evict the oldest ones first.
+func TestAudioEmptyFormatAndCap(t *testing.T) {
+	evil := agent.Part{Type: agent.PartAudio, MIME: "text/html;foo=bar", Data: []byte{1, 2, 3}}
+	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", evil)}}
+	sent, _ := json.Marshal(encoded(t, req, Options{Audio: []string{""}}))
+	if strings.Contains(string(sent), "data:text/html") || strings.Contains(string(sent), "input_audio") || !strings.Contains(string(sent), "1 audio files here") {
+		t.Fatalf("evil MIME leaked: %s", sent)
+	}
+
+	old := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: make([]byte, maxAttached/2+10)}
+	fresh := agent.Part{Type: agent.PartAudio, MIME: "audio/wav", Data: make([]byte, maxAttached/2+10)}
+	req2 := &agent.Request{Messages: []agent.Message{agent.UserMessage("first", old), agent.UserMessage("second", fresh)}}
+	sent2, _ := json.Marshal(encoded(t, req2, Options{Audio: []string{"wav", "mp3"}}))
+	s := string(sent2)
+	if !strings.Contains(s, "1 attachment sent here no longer shown") || strings.Contains(s, "data:audio/mpeg") || !strings.Contains(s, "data:audio/wav") {
+		t.Fatalf("expected old mp3 evicted and fresh wav kept: len=%d", len(s))
+	}
+}

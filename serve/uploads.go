@@ -265,7 +265,7 @@ func (s *Server) keptImages(in []attachmentIn) (parts []agent.Part, drop func(),
 	batch, taken := newBatch(), map[string]bool{}
 	drop = func() { _ = os.RemoveAll(filepath.Join(s.cfg.Uploads, batch)) }
 	for i, a := range in {
-		if a.MIME == "application/pdf" {
+		if imageExt[a.MIME] == "" {
 			continue
 		}
 		name := imageName(a, i, taken)

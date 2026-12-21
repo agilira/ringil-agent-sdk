@@ -475,12 +475,15 @@ func (in startIn) message() (agent.Message, error) {
 	}
 	parts := make([]agent.Part, 0, len(in.Attachments))
 	for _, a := range in.Attachments {
+		mime := strings.ToLower(strings.TrimSpace(a.MIME))
 		t := agent.PartImage
 		switch {
-		case a.MIME == "application/pdf":
-			t = agent.PartDocument
-		case strings.HasPrefix(a.MIME, "video/"):
-			t = agent.PartVideo
+		case mime == "application/pdf":
+			t, a.MIME = agent.PartDocument, mime
+		case strings.HasPrefix(mime, "video/"):
+			t, a.MIME = agent.PartVideo, mime
+		case strings.HasPrefix(mime, "audio/"):
+			t, a.MIME = agent.PartAudio, agent.AudioMIME(mime) // audio/x-wav as a browser says it
 		}
 		part, err := sentPart(t, a)
 		if err != nil {

@@ -28,6 +28,7 @@ const (
 	Text       Capability = iota // writes text: chat, agents, workflows
 	Images                       // reads images
 	Video                        // reads video
+	Audio                        // hears sounds: speech, music
 	PDF                          // reads PDF documents
 	WebSearch                    // searches the web by itself
 	ImageGen                     // makes images
@@ -50,7 +51,7 @@ const withTraits = AllCaps | 1<<Reasoning
 
 // names are the capabilities' names.
 var names = [count]string{
-	"text", "images", "video", "pdf", "web_search", "image_gen",
+	"text", "images", "video", "audio", "pdf", "web_search", "image_gen",
 	"video_gen", "transcribe", "speech", "audio_gen", "embed",
 }
 

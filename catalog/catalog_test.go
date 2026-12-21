@@ -14,7 +14,7 @@ import (
 )
 
 func TestCapabilityNames(t *testing.T) {
-	if len(All()) != 11 {
+	if len(All()) != 12 {
 		t.Fatalf("%d capabilities", len(All()))
 	}
 	for _, c := range All() {
@@ -45,7 +45,7 @@ func TestSetJSON(t *testing.T) {
 	if err := json.Unmarshal([]byte(`"text"`), &got); err == nil {
 		t.Fatal("a string accepted as a set")
 	}
-	if SetOf(Text, Text, Capability(99)).Len() != 1 || AllCaps.Len() != 11 {
+	if SetOf(Text, Text, Capability(99)).Len() != 1 || AllCaps.Len() != 12 {
 		t.Fatal("Len")
 	}
 }
@@ -365,9 +365,10 @@ func TestGoogleVoice(t *testing.T) {
 	}
 }
 
-// A voice chat model's audio is not sounds or music.
+// A voice chat model's audio is not sounds or music; what it hears, it
+// hears.
 func TestVoiceChatIsNotAudioGen(t *testing.T) {
-	if s := modalities([]string{"text", "audio"}, []string{"text", "audio"}); s != SetOf(Text) {
+	if s := modalities([]string{"text", "audio"}, []string{"text", "audio"}); s != SetOf(Text, Audio) {
 		t.Fatalf("%v", s.List())
 	}
 	if s := modalities([]string{"text"}, []string{"audio"}); s != SetOf(AudioGen) {
@@ -640,5 +641,21 @@ func TestReasoningIsATrait(t *testing.T) {
 	}
 	if d := Defaults([]Model{{ID: "m", Caps: s}}, nil); len(d) != 1 {
 		t.Fatalf("%v", d)
+	}
+}
+
+// A model the catalog knows does nothing ringil uses (a voice model, 21/12:
+// gpt-audio, audio in and out, no chat, no file heard) is not offered; one
+// it does not know at all still is, as text or by hand.
+func TestResolveLeavesOutTheUseless(t *testing.T) {
+	got := Resolve("openai", []Listed{{ID: "gpt-audio-1.5"}, {ID: "mystery-1"}}, Known{}, BuiltIn())
+	if len(got) != 1 || got[0].ID != "mystery-1" || got[0].Caps != 0 {
+		t.Fatalf("%+v", got)
+	}
+	if _, useless := Lookup("openai", "gpt-audio-mini", Known{}, BuiltIn()); !useless {
+		t.Fatal("gpt-audio-mini offered")
+	}
+	if caps, useless := Lookup("openai", "mystery-1", Known{}, BuiltIn()); useless || caps != 0 {
+		t.Fatalf("mystery-1: %v %v", caps, useless)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 )
@@ -262,4 +263,61 @@ func TestOldModelSettingsSayWhereTheyWent(t *testing.T) {
 	if code := h.run("run", "x"); code == exitOK || !strings.Contains(h.err.String(), "model and provider are gone: the providers list holds the models") {
 		t.Fatalf("exit %d %q", code, h.err)
 	}
+}
+
+// What a declared model is used for is the user's; what it sees, hears or
+// reads (images, video, audio, PDF, its own web search) the catalog adds
+// to, read live, never takes away: a list saved when the catalog knew
+// less does not keep a model deaf (21/12: a model saved as [text] when
+// the catalog had no audio); a sense declared for a model known only by a family's rule
+// stays (an audit, 21/12: Ollama's llava, a Claude not listed yet).
+func TestSensesAreTheCatalogs(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENAI_API_KEY": "k", "OPENROUTER_API_KEY": "k"})
+	writeConfig(t, h.dir, "providers:\n  - name: openai\n    models: [{id: gpt-image-9, caps: [image_gen]}]\n"+
+		"  - name: openrouter\n    models: [{id: acme/unknown-1, caps: [text, images]}, {id: google/gemini-3.5-flash-lite, caps: [text]}]\n"+
+		"  - name: ollama\n    models: [{id: \"llava:13b\", caps: [text, images]}, {id: \"qwen3:8b\", caps: [text, images, video]}]\n"+
+		"  - name: anthropic\n    models: [{id: claude-future-9, caps: [text, images, pdf, web_search]}]\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		for _, c := range []struct {
+			m    modelRef
+			want catalog.Set
+		}{
+			{modelRef{"openai", "gpt-image-9"}, catalog.SetOf(catalog.ImageGen)},
+			{modelRef{"openrouter", "acme/unknown-1"}, catalog.SetOf(catalog.Text, catalog.Images)},
+			{modelRef{"ollama", "llava:13b"}, catalog.SetOf(catalog.Text, catalog.Images)},
+			{modelRef{"ollama", "qwen3:8b"}, catalog.SetOf(catalog.Text, catalog.Images, catalog.Video)},
+			{modelRef{"anthropic", "claude-future-9"}, catalog.SetOf(catalog.Text, catalog.Images, catalog.PDF, catalog.WebSearch)},
+		} {
+			if got := h.c.capsOf(c.m); got != c.want {
+				t.Errorf("%v: %v, want %v", c.m, got.List(), c.want.List())
+			}
+		}
+		// OpenRouter's list says the model hears: saved as [text], it hears
+		hears := catalog.SetOf(catalog.Text, catalog.Images, catalog.Video, catalog.Audio)
+		known := catalog.Known{OpenRouter: catalog.Modalities{"google/gemini-3.5-flash-lite": hears, "gemini-3.5-flash-lite": hears}}
+		m := modelRef{"openrouter", "google/gemini-3.5-flash-lite"}
+		if got := h.c.conf().capsOf(known, m); got != hears {
+			t.Errorf("%v: %v, want %v", m, got.List(), hears.List())
+		}
+		return nil
+	})
+}
+
+// A voice model saved without capabilities is no text model: the catalog
+// knows it does nothing ringil uses (an audit, 21/12: gpt-audio fell back
+// to text); one it does not know still writes text.
+func TestVoiceModelIsNoChat(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENAI_API_KEY": "k"})
+	writeConfig(t, h.dir, "providers:\n  - name: openai\n    models: [{id: gpt-audio-2}, {id: mystery-1}]\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		if got := h.c.capsOf(modelRef{"openai", "gpt-audio-2"}); got != 0 {
+			t.Errorf("gpt-audio-2: %v", got.List())
+		}
+		if got := h.c.capsOf(modelRef{"openai", "mystery-1"}); got != catalog.SetOf(catalog.Text) {
+			t.Errorf("mystery-1: %v", got.List())
+		}
+		return nil
+	})
 }

@@ -117,7 +117,7 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case p.Type == agent.PartImage && agent.CheckImage(p.MIME, p.Data) == nil:
 		h.Set("Content-Type", p.MIME) // JPEG, PNG, GIF or WebP: checked again
-	default: // a PDF, a video, or anything else: downloaded, never shown here
+	default: // a PDF, a video, a sound, or anything else: downloaded, never shown here
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("Content-Disposition", `attachment; filename="attachment-`+r.PathValue("n")+attachmentExt(p)+`"`)
 	}
@@ -138,6 +138,10 @@ func attachmentExt(p agent.Part) string {
 			return ".mov"
 		case "video/webm":
 			return ".webm"
+		}
+	case agent.PartAudio:
+		if f := agent.AudioFormat(p.MIME); f != "" {
+			return "." + f
 		}
 	}
 	return ""

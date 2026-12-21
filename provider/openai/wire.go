@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -177,18 +178,24 @@ func withExtra(body []byte, extra map[string]any, own map[string]bool, hasFormat
 var ownFields = map[string]bool{"model": true, "messages": true, "tools": true, "tool_choice": true, "stream": true,
 	"stream_options": true, "max_tokens": true, "max_completion_tokens": true}
 
+// maxAttached bounds the raw bytes of attachments sent in one chat request
+// (22 MiB raw ≈ 29 MiB base64, leaving room for text and JSON framing).
+const maxAttached = 22 << 20
+
 // encodeMessages is the conversation in the API's messages. The model's
 // reasoning goes back to it only within the current round of tool calls,
 // and only to the model that made it: that is what servers that send it
 // want (DeepSeek's thinking mode with tools), and others refuse it after.
 func (p *provider) encodeMessages(req *agent.Request) []wireMessage {
-	out := make([]wireMessage, 0, len(req.Messages)+1)
+	can := p.reads()
+	msgs := agent.FitBytes(req.Messages, maxAttached, can.takes)
+	out := make([]wireMessage, 0, len(msgs)+1)
 	if req.System != "" {
 		out = append(out, wireMessage{Role: "system", Content: text(req.System)})
 	}
-	round := currentRound(req.Messages)
+	round := currentRound(msgs)
 	var pending []agent.Part // images of the tool results just sent
-	for i, msg := range req.Messages {
+	for i, msg := range msgs {
 		if msg.Role != agent.RoleTool && len(pending) > 0 {
 			out, pending = append(out, p.toolImages(pending)), nil
 		}
@@ -223,11 +230,15 @@ func (p *provider) toolImages(parts []agent.Part) wireMessage {
 
 // reads is what the model reads beside text.
 func (p *provider) reads() reads {
-	return reads{images: p.cfg.Images, documents: p.cfg.Documents, videos: p.cfg.Videos}
+	return reads{images: p.cfg.Images, documents: p.cfg.Documents, videos: p.cfg.Videos, audio: p.cfg.Audio}
 }
 
-// reads is what a model reads beside text.
-type reads struct{ images, documents, videos bool }
+// reads is what a model reads beside text: audio, the formats of the
+// sounds it hears.
+type reads struct {
+	images, documents, videos bool
+	audio                     []string
+}
 
 // currentRound is where the current round of tool calls starts: after the
 // last message the user wrote.
@@ -269,11 +280,13 @@ func encodeMessage(msg agent.Message, can reads) wireMessage {
 }
 
 type wirePart struct {
-	Type     string    `json:"type"`
-	Text     string    `json:"text,omitempty"`
-	ImageURL *wireURL  `json:"image_url,omitempty"`
-	VideoURL *wireURL  `json:"video_url,omitempty"`
-	File     *wireFile `json:"file,omitempty"`
+	Type     string   `json:"type"`
+	Text     string   `json:"text,omitempty"`
+	ImageURL *wireURL `json:"image_url,omitempty"`
+	VideoURL *wireURL `json:"video_url,omitempty"`
+	// InputAudio is a sound: its bytes in base64 and its format's word.
+	InputAudio *wireAudio `json:"input_audio,omitempty"`
+	File       *wireFile  `json:"file,omitempty"`
 }
 
 // wireFile is a PDF sent inline, as OpenAI's Chat Completions take it.
@@ -286,6 +299,11 @@ type wireURL struct {
 	URL string `json:"url"`
 }
 
+type wireAudio struct {
+	Data   string `json:"data"`
+	Format string `json:"format"`
+}
+
 // encodeUser sends a user message's images, in order with its text, as
 // data URLs; to a model configured without images, a note in their place.
 func encodeUser(msg agent.Message, can reads) wireMessage {
@@ -293,24 +311,18 @@ func encodeUser(msg agent.Message, can reads) wireMessage {
 		return wireMessage{Role: "user", Content: text(msg.ModelText())}
 	}
 	parts := make([]wirePart, 0, len(msg.Parts))
-	unseen, unread, unwatched := 0, 0, 0
+	var unseen agent.Unseen
 	for _, p := range msg.Parts {
-		w, ok := can.part(p)
-		switch {
-		case ok:
+		if w, ok := can.part(p); ok {
 			parts = append(parts, w)
-		case p.Type == agent.PartImage:
-			unseen++
-		case p.Type == agent.PartDocument:
-			unread++
-		case p.Type == agent.PartVideo:
-			unwatched++
+		} else {
+			unseen.Add(p)
 		}
 	}
-	if note := agent.UnseenNote(unseen, unread, unwatched); note != "" {
+	if note := agent.UnseenNote(unseen); note != "" {
 		parts = append(parts, wirePart{Type: "text", Text: note})
 	}
-	if unseen+unread+unwatched == msg.Images() { // nothing but text: as a string, for any server
+	if unseen.Total() == msg.Images() { // nothing but text: as a string, for any server
 		return wireMessage{Role: "user", Content: text(joinText(parts))}
 	}
 	return wireMessage{Role: "user", Content: parts}
@@ -328,20 +340,45 @@ func joinText(parts []wirePart) string {
 
 // part is p on the wire, or false when the model does not read it.
 func (can reads) part(p agent.Part) (wirePart, bool) {
-	switch {
-	case p.Type == agent.PartText || p.Type == agent.PartContext:
+	if p.Type == agent.PartText || p.Type == agent.PartContext {
 		return wirePart{Type: "text", Text: p.Text}, true
-	case p.Type == agent.PartImage && can.images:
-		url := "data:" + p.MIME + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
-		return wirePart{Type: "image_url", ImageURL: &wireURL{URL: url}}, true
-	case p.Type == agent.PartDocument && can.documents:
-		data := "data:application/pdf;base64," + base64.StdEncoding.EncodeToString(p.Data)
-		return wirePart{Type: "file", File: &wireFile{Filename: "document.pdf", FileData: data}}, true
-	case p.Type == agent.PartVideo && can.videos:
-		url := "data:" + agent.ModelVideoMIME(p.MIME) + ";base64," + base64.StdEncoding.EncodeToString(p.Data)
-		return wirePart{Type: "video_url", VideoURL: &wireURL{URL: url}}, true
 	}
-	return wirePart{}, false
+	return can.attached(p)
+}
+
+// takes says the model takes attachment p: what reads says, a sound of a
+// format it hears.
+func (can reads) takes(p agent.Part) bool {
+	switch p.Type {
+	case agent.PartImage:
+		return can.images
+	case agent.PartDocument:
+		return can.documents
+	case agent.PartVideo:
+		return can.videos
+	case agent.PartAudio:
+		f := agent.AudioFormat(p.MIME)
+		return f != "" && slices.Contains(can.audio, f)
+	}
+	return false
+}
+
+// attached is an attachment on the wire, or false when the model does not
+// take it.
+func (can reads) attached(p agent.Part) (wirePart, bool) {
+	if !can.takes(p) {
+		return wirePart{}, false
+	}
+	data := base64.StdEncoding.EncodeToString(p.Data)
+	switch p.Type {
+	case agent.PartImage:
+		return wirePart{Type: "image_url", ImageURL: &wireURL{URL: "data:" + p.MIME + ";base64," + data}}, true
+	case agent.PartDocument:
+		return wirePart{Type: "file", File: &wireFile{Filename: "document.pdf", FileData: "data:application/pdf;base64," + data}}, true
+	case agent.PartVideo:
+		return wirePart{Type: "video_url", VideoURL: &wireURL{URL: "data:" + agent.ModelVideoMIME(p.MIME) + ";base64," + data}}, true
+	}
+	return wirePart{Type: "input_audio", InputAudio: &wireAudio{Data: data, Format: agent.AudioFormat(p.MIME)}}, true
 }
 
 func encodeResult(result *agent.ToolResult) wireMessage {

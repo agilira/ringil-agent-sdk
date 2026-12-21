@@ -367,3 +367,45 @@ func TestLevelOnlyFromGemini3(t *testing.T) {
 		}
 	}
 }
+
+// A sound goes as the API's audio block, MP3 named audio/mp3; an M4A,
+// which the API does not take, is named.
+func TestAudioBlock(t *testing.T) {
+	s := newServer(t, answer{body: textStream})
+	mp3 := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte{1, 2, 3}}
+	m4a := agent.Part{Type: agent.PartAudio, MIME: "audio/mp4", Data: []byte{4, 5, 6}}
+	if _, err := newProvider(t, s).Generate(context.Background(), &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", mp3, m4a)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	user := s.bodies[0]["input"].([]any)[0].(map[string]any)["content"].([]any)
+	if a := user[1].(map[string]any); a["type"] != "audio" || a["mime_type"] != "audio/mp3" || a["data"] != "AQID" {
+		t.Errorf("user audio %v", user)
+	}
+	if len(user) != 3 || !strings.Contains(user[2].(map[string]any)["text"].(string), "1 audio files here") {
+		t.Errorf("m4a not named: %v", user)
+	}
+}
+
+// A tool's sounds go as the message's do: an M4A named.
+func TestToolAudioBlock(t *testing.T) {
+	mp3 := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte{1, 2, 3}}
+	m4a := agent.Part{Type: agent.PartAudio, MIME: "audio/mp4", Data: []byte{4, 5, 6}}
+	res := toolResult(agent.ToolResult{CallID: "c", Content: "ok", Images: []agent.Part{mp3, m4a}}, "listen")
+	blocks := res.Result.([]block)
+	if len(blocks) != 3 || blocks[1].Type != blockAudio || !strings.Contains(blocks[2].Text, "1 audio files here") {
+		t.Errorf("tool result %+v", blocks)
+	}
+}
+
+// Regression: an audio part with an unknown MIME is never sent inline on Gemini.
+func TestAudioUnknownMIMERejected(t *testing.T) {
+	s := newServer(t, answer{body: textStream})
+	evil := agent.Part{Type: agent.PartAudio, MIME: "audio/x-evil", Data: []byte{1, 2, 3}}
+	if _, err := newProvider(t, s).Generate(context.Background(), &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", evil)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	user := s.bodies[0]["input"].([]any)[0].(map[string]any)["content"].([]any)
+	if len(user) != 2 || !strings.Contains(user[1].(map[string]any)["text"].(string), "1 audio files here") {
+		t.Fatalf("expected unknown audio MIME replaced by note, got %v", user)
+	}
+}

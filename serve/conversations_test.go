@@ -134,6 +134,14 @@ func TestHistoryNamesAttachments(t *testing.T) {
 	}
 }
 
+// A sound is named among a message's attachments, as a video is.
+func TestHistoryNamesSounds(t *testing.T) {
+	sound := historyMessage(5, agent.UserMessage("listen", agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: make([]byte, 30)}))
+	if len(sound.Attachments) != 1 || sound.Attachments[0].Type != agent.PartAudio || sound.Attachments[0].Bytes != 30 {
+		t.Fatalf("a sound not named: %+v", sound.Attachments)
+	}
+}
+
 func TestCleanTitle(t *testing.T) {
 	for in, want := range map[string]string{
 		"  hello \n\t world ":         "hello world",
@@ -181,6 +189,8 @@ func TestRunAttachments(t *testing.T) {
 		"text file":  {{"mime": "text/plain", "data": []byte("hello")}},
 		"fake pdf":   {{"mime": "application/pdf", "data": []byte("hello")}},
 		"fake video": {{"mime": "video/mp4", "data": []byte("not a video")}},
+		"fake sound": {{"mime": "audio/mpeg", "data": []byte("not a sound")}},
+		"voice webm": {{"mime": "audio/webm", "data": webmVoice}},
 		"too many":   many,
 	} {
 		body, _ := json.Marshal(map[string]any{"profile": "default", "input": "x", "attachments": atts})
@@ -882,5 +892,37 @@ func historyWorks(t *testing.T, a *api, conversation, want string) {
 	}
 	if got := strings.Join(works, ","); got != want {
 		t.Fatalf("the history says %q", got)
+	}
+}
+
+// webmVoice is the start of a WebM, as a browser records a voice: taken
+// for a video by its bytes, never a sound sent (its tracks are not read).
+var webmVoice = append([]byte{0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81, 0x01, 0x42, 0x82, 0x84, 'w', 'e', 'b', 'm'}, make([]byte, 32)...)
+
+// A sound sent over HTTP, labelled as browsers do, is a PartAudio, titles the conversation "Audio",
+// and downloads with its format's extension.
+func TestAudioAttachmentOverHTTP(t *testing.T) {
+	mp3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 32)...)
+	model := fake.New(fake.Reply("heard"))
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model})}, Store: store})
+	body, _ := json.Marshal(map[string]any{"profile": "default", "conversation": "cv1", "attachments": []map[string]any{
+		{"mime": "audio/MP3", "data": mp3}}}) // as a browser may label it
+	run := a.start(string(body))
+	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
+	reqs := model.Requests()
+	if len(reqs) != 1 || len(reqs[0].Messages[0].Parts) != 1 || reqs[0].Messages[0].Parts[0].Type != agent.PartAudio {
+		t.Fatalf("expected PartAudio, got %+v", reqs)
+	}
+	if got := first(t, a.conversations(), "cv1", false); got.Title != "Audio" {
+		t.Fatalf("title %q, want Audio", got.Title)
+	}
+	resp := a.raw("GET", "/v1/conversations/cv1/messages/0/attachments/0", "Authorization", "Bearer "+token)
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Disposition"), "attachment-0.mp3") {
+		t.Fatalf("download status=%d disposition=%q", resp.StatusCode, resp.Header.Get("Content-Disposition"))
 	}
 }

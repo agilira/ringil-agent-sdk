@@ -37,3 +37,16 @@ func TestToolAttachmentsVideo(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 }
+
+// A tool's sound is kept when a model API takes it; one that is not a
+// sound, left out.
+func TestToolAttachmentsAudio(t *testing.T) {
+	mp3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 16)...)
+	got := checkedImages([]Part{
+		{Type: PartAudio, MIME: "audio/mpeg", Data: mp3},
+		{Type: PartAudio, MIME: "audio/mpeg", Data: []byte("<html>")},
+	})
+	if len(got) != 1 || got[0].Type != PartAudio {
+		t.Fatalf("%+v", got)
+	}
+}

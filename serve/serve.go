@@ -617,7 +617,7 @@ func (s *Server) checkConversation(id string) error {
 	return nil
 }
 
-// checkInput accepts a user message with text, images, PDFs, videos or
+// checkInput accepts a user message with text, images, PDFs, videos, sounds or
 // what was sent (files, folders, links), its
 // attachments as the model APIs would take them.
 func checkInput(input agent.Message) error {
@@ -630,25 +630,25 @@ func checkInput(input agent.Message) error {
 	return checkAttachments(input)
 }
 
-// checkAttachments checks the input's images, documents and videos as the model APIs would.
+// checkAttachments checks the input's attachments as the model APIs would.
 func checkAttachments(m agent.Message) error {
 	for _, p := range m.Parts {
-		switch p.Type {
-		case agent.PartImage:
-			if agent.CheckImage(p.MIME, p.Data) != nil {
-				return fail(ErrInput, "an image is too large or not JPEG, PNG, GIF or WebP")
-			}
-		case agent.PartDocument:
-			if agent.CheckDocument(p.MIME, p.Data) != nil {
-				return fail(ErrInput, "a document must be a PDF up to 20 MiB")
-			}
-		case agent.PartVideo:
-			if agent.CheckVideo(p.MIME, p.Data) != nil {
-				return fail(ErrInput, "a video must be MP4, QuickTime or WebM up to 13 MiB")
-			}
+		if c, ok := attachmentChecks[p.Type]; ok && c.check(p.MIME, p.Data) != nil {
+			return fail(ErrInput, c.refusal)
 		}
 	}
 	return nil
+}
+
+// attachmentChecks are each attachment's check, and what its refusal says.
+var attachmentChecks = map[agent.PartType]struct {
+	check   func(mime string, data []byte) error
+	refusal string
+}{
+	agent.PartImage:    {agent.CheckImage, "an image is too large or not JPEG, PNG, GIF or WebP"},
+	agent.PartDocument: {agent.CheckDocument, "a document must be a PDF up to 20 MiB"},
+	agent.PartVideo:    {agent.CheckVideo, "a video must be MP4, QuickTime or WebM up to 13 MiB"},
+	agent.PartAudio:    {agent.CheckAudio, "a sound must be WAV, MP3, AIFF, AAC, Ogg, FLAC or M4A up to 13 MiB"},
 }
 
 func (s *Server) admit(conversation string) error {

@@ -87,7 +87,7 @@ func TestImagesAreCountedNotTheirBytes(t *testing.T) {
 	if d := messageBytes(UserMessage("hi", img)) - messageBytes(UserText("hi")); d > imageTokens*bytesPerToken+100 {
 		t.Fatalf("message: %d", d)
 	}
-	if !strings.Contains(transcript([]Message{UserMessage("hi", img, img)}), "[2 images, documents or videos]") {
+	if !strings.Contains(transcript([]Message{UserMessage("hi", img, img)}), "[2 attachments]") {
 		t.Fatal("the transcript does not say there were images")
 	}
 }
@@ -105,7 +105,7 @@ func TestImagesAreKeptUnlessToldOtherwise(t *testing.T) {
 		t.Fatalf("%+v", two)
 	}
 	out := latestImages(msgs, 1)
-	if out[0].Images() != 0 || !strings.Contains(out[0].Text(), "2 images") || out[2].Images() != 1 {
+	if out[0].Images() != 0 || !strings.Contains(out[0].Text(), "2 attachments") || out[2].Images() != 1 {
 		t.Fatalf("%+v", out)
 	}
 	if msgs[0].Images() != 2 {

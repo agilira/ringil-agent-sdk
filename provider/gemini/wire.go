@@ -106,7 +106,7 @@ func (p *provider) request(req *agent.Request) wireRequest {
 	req = searchFor(p.cfg.Model, req)
 	out := wireRequest{
 		Model:             p.cfg.Model,
-		Input:             p.encodeMessages(fitImages(req.Messages), agent.OwnSearch(req)),
+		Input:             p.encodeMessages(fitImagesFor(req.Messages, takes), agent.OwnSearch(req)),
 		SystemInstruction: req.System,
 		Tools:             encodeTools(agent.SearchTools(req), agent.OwnSearch(req)), // its own search in place of the host's
 		Stream:            true,
@@ -187,22 +187,35 @@ func addUser(steps []step, blocks []block) []step {
 	return append(steps, step{Type: stepUser, Content: blocks})
 }
 
-// userBlocks are text, images, documents and videos in their order.
+// userBlocks are text and attachments in their order; one the API does
+// not take is named in a note.
 func userBlocks(parts []agent.Part) []block {
 	out := make([]block, 0, len(parts))
+	var unseen agent.Unseen
 	for _, part := range parts {
 		switch {
 		case (part.Type == agent.PartText || part.Type == agent.PartContext) && part.Text != "":
 			out = append(out, block{Type: blockText, Text: part.Text})
-		case part.Attached():
+		case part.Attached() && takes(part):
 			out = append(out, media(part))
+		default:
+			unseen.Add(part)
 		}
+	}
+	if note := agent.UnseenNote(unseen); note != "" {
+		out = append(out, block{Type: blockText, Text: note})
 	}
 	return out
 }
 
-// media is an attachment as its block: a video's MIME as the API names
-// it (video/mov).
+// takes says the API takes p: its audio formats are WAV, MP3, AIFF, AAC,
+// Ogg and FLAC, never M4A (Vertex's are more) or an unknown MIME.
+func takes(p agent.Part) bool {
+	return p.Type != agent.PartAudio || (agent.AudioFormat(p.MIME) != "" && p.MIME != "audio/mp4")
+}
+
+// media is an attachment as its block: a video's and a sound's MIME as
+// the API names it (video/mov, audio/mp3).
 func media(part agent.Part) block {
 	kind, mime := blockImage, part.MIME
 	switch part.Type {
@@ -210,12 +223,14 @@ func media(part agent.Part) block {
 		kind = blockDoc
 	case agent.PartVideo:
 		kind, mime = blockVideo, agent.ModelVideoMIME(part.MIME)
+	case agent.PartAudio:
+		kind, mime = blockAudio, agent.ModelAudioMIME(part.MIME)
 	}
 	return block{Type: kind, MIMEType: mime, Data: base64.StdEncoding.EncodeToString(part.Data)}
 }
 
-// toolResult is a tool's result: its text, and its images and documents
-// after it.
+// toolResult is a tool's result: its text, and its attachments after it;
+// one the API does not take is named in a note.
 func toolResult(res agent.ToolResult, name string) step {
 	out := step{Type: stepResult, CallID: res.CallID, Name: name, IsError: res.IsError, Result: res.Content}
 	if len(res.Images) == 0 {
@@ -225,10 +240,16 @@ func toolResult(res agent.ToolResult, name string) step {
 	if res.Content != "" {
 		blocks = append(blocks, block{Type: blockText, Text: res.Content})
 	}
+	var unseen agent.Unseen
 	for _, part := range res.Images {
-		if part.Attached() {
+		if part.Attached() && takes(part) {
 			blocks = append(blocks, media(part))
+		} else {
+			unseen.Add(part)
 		}
+	}
+	if note := agent.UnseenNote(unseen); note != "" {
+		blocks = append(blocks, block{Type: blockText, Text: note})
 	}
 	out.Result = blocks
 	return out

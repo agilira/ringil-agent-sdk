@@ -24,17 +24,20 @@ import { BackButton, Notice } from "./ui";
 export const capKey = (c: Capability) => `cap_${c}` as Key;
 
 // CapIcons are capabilities in a row, in the catalog's order; with
-// toggle, each is a button that turns it on or off.
+// toggle, each is a button that turns it on or off, but facts: those are
+// said, never switched (a known model's senses).
 export function CapIcons({
   caps,
   all,
   can,
+  facts,
   toggle,
 }: {
   caps: Capability[];
   all?: Capability[];
   // can: those that may be turned on; none said, all
   can?: Capability[];
+  facts?: Capability[];
   toggle?: (c: Capability) => void;
 }) {
   const { t } = useI18n();
@@ -44,7 +47,7 @@ export function CapIcons({
       {shown.map((c) => {
         const Icon = capIcons[c];
         const on = caps.includes(c);
-        return toggle ? (
+        return toggle && !facts?.includes(c) ? (
           <button
             key={c}
             type="button"
@@ -60,7 +63,7 @@ export function CapIcons({
         ) : (
           <span
             key={c}
-            role="listitem"
+            role={toggle ? "img" : "listitem"}
             className={`cap${on ? " on" : ""}`}
             aria-hidden={!on}
             aria-label={t(capKey(c))}
@@ -75,6 +78,36 @@ export function CapIcons({
 }
 
 export const allCaps = Object.keys(capIcons) as Capability[];
+
+// senses are what a model takes in or does by itself (sees, hears, reads
+// PDFs, searches the web), not what it is used for. The catalog adds to
+// them, read live, never takes one away (cmd/ringil withSenses).
+export const senses: Capability[] = [
+  "images",
+  "video",
+  "audio",
+  "pdf",
+  "web_search",
+];
+
+// vouched are the senses the engine's catalog knows live a model has (the
+// settings' can): facts, never switched, never written to the file.
+export const vouched = (can: Capability[]) =>
+  can.filter((c) => senses.includes(c));
+
+// shownCaps are a chosen model's capabilities as shown: as chosen, and
+// the senses the catalog vouches for.
+export const shownCaps = (caps: Capability[], can: Capability[]) =>
+  order([...caps, ...vouched(can).filter((c) => !caps.includes(c))]);
+
+// savedCaps are what is kept of a chosen model: what was chosen, but the
+// senses the catalog vouches for (it says them, live); all as chosen when
+// that would leave nothing, so a model is never dropped from the file.
+export function savedCaps(caps: Capability[], can: Capability[]) {
+  const kept = caps.filter((c) => !vouched(can).includes(c));
+  return kept.length ? kept : caps;
+}
+
 export const order = (caps: Capability[]) =>
   allCaps.filter((c) => caps.includes(c));
 

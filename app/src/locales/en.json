@@ -485,6 +485,7 @@
   "cap_text": "Text",
   "cap_images": "Sees images",
   "cap_video": "Sees video",
+  "cap_audio": "Hears audio",
   "cap_pdf": "Reads PDF",
   "cap_web_search": "Web search",
   "cap_image_gen": "Makes images",

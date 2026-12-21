@@ -237,8 +237,8 @@ func (r *router) noModel(need catalog.Set) error {
 
 // Needs are what req needs (text, and images when its latest turn holds
 // one) and what it would rather have (pdf, when its latest turn holds a
-// document: a model without it is sent its text; video, when it holds a
-// video: a model without it is told it is there).
+// document: a model without it is sent its text; video and audio, when
+// it holds a video or a sound: a model without it is told it is there).
 func Needs(req *agent.Request) (need, prefer catalog.Set) {
 	need = catalog.SetOf(catalog.Text)
 	msgs := req.Messages
@@ -258,6 +258,8 @@ func Needs(req *agent.Request) (need, prefer catalog.Set) {
 				prefer |= catalog.SetOf(catalog.PDF)
 			case agent.PartVideo:
 				prefer |= catalog.SetOf(catalog.Video)
+			case agent.PartAudio:
+				prefer |= catalog.SetOf(catalog.Audio)
 			}
 		}
 	}

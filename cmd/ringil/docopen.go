@@ -47,6 +47,9 @@ const (
 	// maxOpenVideo bounds an open video attached ephemerally for models
 	// that see video (C1a): what Gemini takes inline.
 	maxOpenVideo = agent.MaxVideoBytes
+	// maxOpenAudio bounds an open sound attached ephemerally for models
+	// that hear: what Gemini takes inline.
+	maxOpenAudio = agent.MaxAudioBytes
 	// maxWorkFiles bounds closed tabs and sibling assets listed for a work.
 	maxWorkFiles = 32
 	// maxWorkWalkEntries bounds filesystem traversal for a work's directory.
@@ -171,24 +174,41 @@ func (c *cli) openFiles(b *strings.Builder, a artifact.Artifact, isDoc bool) []s
 }
 
 // describeNonTextual summarizes a non-textual open artifact using probed
-// metadata and, for an image or a video to a model that sees it, attaches
-// it ephemerally for this turn.
+// metadata and, for an image, a video or a sound to a model that takes
+// it, attaches it ephemerally for this turn.
 func describeNonTextual(a artifact.Artifact, sees seeing) (string, []agent.Part) {
 	fi, err := os.Stat(a.Path) // #nosec G304 -- an artifact the store keeps
 	readable := a.Kind == artifact.PDF || document.Kind(a.Path) != ""
 	switch {
 	case err != nil && readable:
 		return " It is not plain text: read its content with read_document.", nil
-	case err != nil:
+	case err != nil || !fi.Mode().IsRegular():
 		return " It is not text: its content is not said here.", nil
-	case a.Kind == artifact.Image:
-		return describeImage(a, fi.Size(), sees.images)
-	case a.Kind == artifact.Video:
-		return describeVideo(a, fi.Size(), sees.videos)
-	case readable:
+	}
+	if said, parts, ok := describeMedia(a, fi.Size(), sees); ok {
+		return said, parts
+	}
+	if readable {
 		return " It is not plain text (" + fileMeta(a, fi.Size()) + "): read its content with read_document.", nil
 	}
 	return " It is not text (" + fileMeta(a, fi.Size()) + "): its content is not said here.", nil
+}
+
+// describeMedia says an open picture, video or sound, attached for a
+// model that takes it; false for another kind.
+func describeMedia(a artifact.Artifact, size int64, sees seeing) (string, []agent.Part, bool) {
+	switch a.Kind {
+	case artifact.Image:
+		said, parts := describeImage(a, size, sees.images)
+		return said, parts, true
+	case artifact.Video:
+		said, parts := describeVideo(a, size, sees.videos)
+		return said, parts, true
+	case artifact.Audio:
+		said, parts := describeAudio(a, size, sees.audio)
+		return said, parts, true
+	}
+	return "", nil, false
 }
 
 // fileMeta is what is said of a file not read: its type, its size in
@@ -225,6 +245,24 @@ func describeImage(a artifact.Artifact, size int64, seesImages bool) (string, []
 	return " It is an image (" + info + "): its pixels are not shown here.", nil
 }
 
+// readBounded reads at most max bytes from path, returning false if it fails
+// or the file exceeds max (preventing TOCTOU growth past a prior stat).
+func readBounded(path string, max int64) ([]byte, bool) {
+	f, err := os.Open(path) // #nosec G304 -- an artifact the store keeps
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	if fi, err := f.Stat(); err != nil || !fi.Mode().IsRegular() {
+		return nil, false
+	}
+	data, err := io.ReadAll(io.LimitReader(f, max+1))
+	if err != nil || int64(len(data)) > max {
+		return nil, false
+	}
+	return data, true
+}
+
 // imagePart is an open image as a part of the turn, as a model is shown
 // one, and the file's own type, when the model sees, it is within
 // maxOpenImage and a picture.
@@ -232,13 +270,8 @@ func imagePart(a artifact.Artifact, size int64, seesImages bool) (agent.Part, st
 	if !seesImages || size <= 0 || size > maxOpenImage {
 		return agent.Part{}, "", false
 	}
-	f, err := os.Open(a.Path) // #nosec G304 -- an artifact the store keeps
-	if err != nil {
-		return agent.Part{}, "", false
-	}
-	defer func() { _ = f.Close() }()
-	data, err := io.ReadAll(io.LimitReader(f, maxOpenImage+1))
-	if err != nil || int64(len(data)) > maxOpenImage {
+	data, ok := readBounded(a.Path, maxOpenImage)
+	if !ok {
 		return agent.Part{}, "", false
 	}
 	shown, mime, err := picture.ForModel(data)
@@ -270,8 +303,8 @@ func videoPart(a artifact.Artifact, size int64, seesVideos bool) (agent.Part, bo
 	if !seesVideos || size <= 0 || size > maxOpenVideo {
 		return agent.Part{}, false
 	}
-	data, err := os.ReadFile(a.Path) // #nosec G304 -- an artifact the store keeps
-	if err != nil {
+	data, ok := readBounded(a.Path, maxOpenVideo)
+	if !ok {
 		return agent.Part{}, false
 	}
 	part, err := agent.Video(data)
@@ -776,4 +809,34 @@ func readDocument(name string, data []byte) (string, bool, error) {
 		return doc.Text + fmt.Sprintf("\n\n(%d of its %d pages are scans or pictures: their text is not here.)", doc.Scans, doc.Pages), true, nil
 	}
 	return doc.Text, true, nil
+}
+
+// describeAudio says an open sound and, to a model that hears and within
+// maxOpenAudio, attaches it ephemerally for this turn.
+func describeAudio(a artifact.Artifact, size int64, hears bool) (string, []agent.Part) {
+	info := fileMeta(a, size)
+	if part, ok := audioPart(a, size, hears); ok {
+		if a.MediaType == "" {
+			info = part.MIME + ", " + info
+		}
+		return " It is a sound (" + info + "), attached for this turn.", []agent.Part{part}
+	}
+	if hears && size > maxOpenAudio {
+		return " It is a sound (" + info + "): too large to attach inline (over 13 MiB).", nil
+	}
+	return " It is a sound (" + info + "): it is not given here.", nil
+}
+
+// audioPart is an open sound as a part of the turn, when the model hears,
+// it is within maxOpenAudio and of a format a message takes.
+func audioPart(a artifact.Artifact, size int64, hears bool) (agent.Part, bool) {
+	if !hears || size <= 0 || size > maxOpenAudio {
+		return agent.Part{}, false
+	}
+	data, ok := readBounded(a.Path, maxOpenAudio)
+	if !ok {
+		return agent.Part{}, false
+	}
+	part, err := agent.Audio(data)
+	return part, err == nil
 }

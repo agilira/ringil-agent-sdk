@@ -100,3 +100,59 @@ func TestVideos(t *testing.T) {
 		}
 	}
 }
+
+// A sound goes inline as input_audio in the formats the API takes
+// of chat completions (OpenRouter); one of another format, or any
+// without Audio, is named, and a message of nothing else stays a string.
+func TestAudio(t *testing.T) {
+	mp3 := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte{1, 2, 3}}
+	flac := agent.Part{Type: agent.PartAudio, MIME: "audio/flac", Data: []byte{4, 5, 6}}
+	encode := func(audio []string, parts ...agent.Part) string {
+		req := &agent.Request{Messages: []agent.Message{agent.UserMessage("what is said?", parts...)}}
+		data, err := (&provider{cfg: Config{Model: "m", Audio: audio}}).encode(req, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Messages []struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"messages"`
+		}
+		if err := json.Unmarshal(data, &wire); err != nil {
+			t.Fatal(err)
+		}
+		return string(wire.Messages[0].Content)
+	}
+	want := `[{"type":"text","text":"what is said?"},{"type":"input_audio","input_audio":{"data":"AQID","format":"mp3"}},{"type":"text","text":"[1 audio files here, which this model cannot hear: say so.]"}]`
+	if got := encode([]string{"wav", "mp3"}, mp3, flac); got != want {
+		t.Fatalf("with wav, mp3: %s", got)
+	}
+	if got := encode(nil, mp3); !strings.HasPrefix(got, `"`) || !strings.Contains(got, "1 audio files here") || strings.Contains(got, "AQID") {
+		t.Fatalf("without audio: %s", got)
+	}
+}
+
+// Regression: an empty string in Config.Audio must never match an unknown MIME,
+// and cumulative attachments exceeding maxAttached evict the oldest ones first.
+func TestAudioEmptyFormatAndCap(t *testing.T) {
+	evil := agent.Part{Type: agent.PartAudio, MIME: "text/html;foo=bar", Data: []byte{1, 2, 3}}
+	data, err := (&provider{cfg: Config{Model: "m", Audio: []string{""}}}).encode(&agent.Request{Messages: []agent.Message{agent.UserMessage("listen", evil)}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := string(data); strings.Contains(s, "input_audio") || !strings.Contains(s, "1 audio files here") {
+		t.Fatalf("evil MIME leaked: %s", s)
+	}
+
+	old := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: make([]byte, maxAttached/2+10)}
+	fresh := agent.Part{Type: agent.PartAudio, MIME: "audio/wav", Data: make([]byte, maxAttached/2+10)}
+	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("first", old), agent.UserMessage("second", fresh)}}
+	data2, err := (&provider{cfg: Config{Model: "m", Audio: []string{"wav", "mp3"}}}).encode(req, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s2 := string(data2)
+	if !strings.Contains(s2, "1 attachment sent here no longer shown") || strings.Contains(s2, `"format":"mp3"`) || !strings.Contains(s2, `"format":"wav"`) {
+		t.Fatalf("expected old mp3 evicted and fresh wav kept: len=%d", len(s2))
+	}
+}

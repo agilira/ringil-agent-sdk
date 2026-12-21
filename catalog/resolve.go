@@ -33,7 +33,10 @@ func Resolve(provider string, listed []Listed, known Known, rules *Rules) []Mode
 	n, _ := rules.Native(provider)
 	for _, l := range listed {
 		seen[l.ID] = true
-		out = append(out, Model{ID: l.ID, Title: l.Title, ContextWindow: l.ContextWindow, Caps: caps(provider, n, l, known, rules)})
+		c, useless := caps(provider, n, l, known, rules)
+		if !useless {
+			out = append(out, Model{ID: l.ID, Title: l.Title, ContextWindow: l.ContextWindow, Caps: c})
+		}
 	}
 	for _, e := range n.Extra {
 		if !seen[e.ID] {
@@ -44,7 +47,18 @@ func Resolve(provider string, listed []Listed, known Known, rules *Rules) []Mode
 	return out
 }
 
-func caps(provider string, n Native, l Listed, src Known, rules *Rules) Set {
+// Lookup is what the catalog knows model id of provider can do, alone (no
+// list of the provider's): useless when it knows the model does nothing
+// ringil uses, which [Resolve] leaves out.
+func Lookup(provider, id string, known Known, rules *Rules) (Set, bool) {
+	n, _ := rules.Native(provider)
+	return caps(provider, n, Listed{ID: id}, known, rules)
+}
+
+// caps: useless is a model a source or a rule knows of and that is left
+// with nothing (a voice model, 21/12: gpt-audio); one no source knows is
+// not useless, only unknown.
+func caps(provider string, n Native, l Listed, src Known, rules *Rules) (Set, bool) {
 	have, known := l.Caps&l.Known, l.Known
 	found := false
 	dev := cmp.Or(n.Dev, n.Name)
@@ -65,25 +79,27 @@ func caps(provider string, n Native, l Listed, src Known, rules *Rules) Set {
 		have |= l.Hint &^ known
 		known |= l.Hint
 	}
-	return rules.apply(provider, l.ID, have, known)
+	have, known = rules.apply(provider, l.ID, have, known)
+	return have, have&AllCaps == 0 && known != 0
 }
 
 // apply fills what no source knew with the rules' Add, then corrects the
-// result with their Force and Drop.
-func (rs *Rules) apply(provider, id string, have, known Set) Set {
+// result with their Force and Drop; it returns that, and what is known of
+// the model: a rule that adds, forces or drops a capability knows of it.
+func (rs *Rules) apply(provider, id string, have, known Set) (Set, Set) {
 	if rs == nil {
-		return have & withTraits
+		return have & withTraits, known
 	}
 	var force, drop Set
 	for _, r := range rs.Rules {
 		if r.applies(provider, id) && (have|force)&^drop&r.Needs == r.Needs {
 			have |= r.Add &^ known
-			known |= r.Add
+			known |= r.Add | r.Force | r.Drop
 			force = force&^r.Drop | r.Force&^r.Drop
 			drop = drop&^r.Force | r.Drop
 		}
 	}
-	return (have | force) &^ drop & withTraits
+	return (have | force) &^ drop & withTraits, known
 }
 
 func (r Rule) applies(provider, id string) bool {

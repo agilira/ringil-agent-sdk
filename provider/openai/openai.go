@@ -78,6 +78,13 @@ type Config struct {
 	// (OpenRouter: 20/12, GLM saw a video sent so). Without it, the model
 	// is told there is a video it cannot see.
 	Videos bool
+	// Audio are the formats of the sounds sent inline, as input_audio
+	// ("wav", "mp3": [agent.AudioFormat]), for an API that takes them so
+	// and a model that hears them: OpenAI's Responses API WAV, MP3, M4A
+	// and Ogg (GPT-6.3 Astra, 21/12), OpenRouter whatever its provider
+	// takes. A sound of another format, or any without Audio, the model is
+	// told is there.
+	Audio []string
 	// Headers are added to every request (e.g. OpenRouter's HTTP-Referer).
 	// They cannot replace Authorization, Content-Type, Accept or Host.
 	Headers map[string]string

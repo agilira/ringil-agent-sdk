@@ -498,7 +498,8 @@ func messageBytes(msg Message) int {
 
 // attachmentTokens estimates what msg's attachments cost: an image a
 // fixed amount, a PDF by its pages (a page is a few thousand tokens, as
-// text and as an image), a video by its size.
+// text and as an image), a video by its size, a sound by its size and
+// format.
 func attachmentTokens(msg Message) int {
 	n := 0
 	count := func(p Part) {
@@ -509,6 +510,8 @@ func attachmentTokens(msg Message) int {
 			n += documentTokens(p.Data)
 		case PartVideo:
 			n += videoTokens(p.Data)
+		case PartAudio:
+			n += audioTokens(p)
 		}
 	}
 	for _, p := range msg.Parts {

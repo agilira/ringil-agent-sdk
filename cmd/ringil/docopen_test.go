@@ -12,7 +12,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"syscall"
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -557,6 +559,82 @@ func TestOpenVideoShownToAModelThatSees(t *testing.T) {
 // the chat of c, for models that see as sees.
 func openVideo(t *testing.T, c *cli, path string, data []byte, sees seeing) agent.ContextBlock {
 	t.Helper()
+	return openPlayed(t, c, path, data, artifact.Video, sees)
+}
+
+// An open sound is attached, for this turn, when a model hears; when
+// none does (or past the bound), it is said, never sent.
+func TestOpenAudioGivenToAModelThatHears(t *testing.T) {
+	c, dir := showingCli(t)
+	dir, _ = filepath.EvalSymlinks(dir)
+	mp3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 64)...)
+	hearing := openPlayed(t, c, filepath.Join(dir, "voce.mp3"), mp3, artifact.Audio, seeing{audio: true})
+	if len(hearing.Parts) != 1 || hearing.Parts[0].Type != agent.PartAudio || hearing.Parts[0].MIME != "audio/mpeg" {
+		t.Fatalf("expected an ephemeral sound part, got %+v", hearing.Parts)
+	}
+	saysAll(t, hearing.Text, []string{"It is a sound", "audio/mpeg", "attached for this turn"}, nil)
+	deaf := openPlayed(t, c, filepath.Join(dir, "voce.mp3"), mp3, artifact.Audio, seeing{images: true, videos: true})
+	if len(deaf.Parts) != 0 {
+		t.Fatalf("a sound sent to a model that does not hear: %+v", deaf.Parts)
+	}
+	saysAll(t, deaf.Text, []string{"It is a sound", "not given here"}, []string{"attached for this turn"})
+	big := openPlayed(t, c, filepath.Join(dir, "lungo.mp3"), append(mp3, make([]byte, agent.MaxAudioBytes)...), artifact.Audio, seeing{audio: true})
+	if len(big.Parts) != 0 || !strings.Contains(big.Text, "over 13 MiB") {
+		t.Fatalf("a sound past the bound: %d parts, %q", len(big.Parts), big.Text)
+	}
+	if fake := openPlayed(t, c, filepath.Join(dir, "finto.mp3"), []byte("<html>not a sound</html>"), artifact.Audio, seeing{audio: true}); len(fake.Parts) != 0 {
+		t.Fatalf("what is not a sound sent as one: %+v", fake.Parts)
+	}
+}
+
+// Regression: audioPart and videoPart bound reads to maxOpenAudio / maxOpenVideo
+// so a file that grows after stat is refused rather than read whole.
+func TestOpenVideoAndAudioBoundedRead(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "grew.bin")
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Truncate(maxOpenAudio + 1); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := audioPart(artifact.Artifact{Path: p}, 100, true); ok {
+		t.Fatal("audioPart accepted file that grew past maxOpenAudio")
+	}
+	if _, ok := videoPart(artifact.Artifact{Path: p}, 100, true); ok {
+		t.Fatal("videoPart accepted file that grew past maxOpenVideo")
+	}
+}
+
+// Regression: describeNonTextual and readBounded refuse non-regular files
+// (directories and Unix FIFOs) immediately without opening/blocking.
+func TestOpenNonRegularRefused(t *testing.T) {
+	dir := t.TempDir()
+	if desc, parts := describeNonTextual(artifact.Artifact{Path: dir, Kind: artifact.Audio}, seeing{audio: true}); len(parts) != 0 || !strings.Contains(desc, "not said here") {
+		t.Fatalf("directory accepted: %q %+v", desc, parts)
+	}
+	if _, ok := readBounded(dir, maxOpenAudio); ok {
+		t.Fatal("readBounded accepted directory")
+	}
+	if runtime.GOOS != "windows" {
+		fifo := filepath.Join(dir, "pipe.mp3")
+		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if desc, parts := describeNonTextual(artifact.Artifact{Path: fifo, Kind: artifact.Audio}, seeing{audio: true}); len(parts) != 0 || !strings.Contains(desc, "not said here") {
+			t.Fatalf("fifo accepted: %q %+v", desc, parts)
+		}
+	}
+}
+
+// openPlayed is the block of data, kept at path as kind and open beside
+// the chat of c, for models that see as sees.
+func openPlayed(t *testing.T, c *cli, path string, data []byte, kind string, sees seeing) agent.ContextBlock {
+	t.Helper()
 	store, err := c.artifacts()
 	if err != nil {
 		t.Fatal(err)
@@ -564,7 +642,7 @@ func openVideo(t *testing.T, c *cli, path string, data []byte, sees seeing) agen
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	c.open = serve.Open{Artifact: keepFile(t, store, path, artifact.Video).ID}
+	c.open = serve.Open{Artifact: keepFile(t, store, path, kind).ID}
 	return oneBlock(t, c.openBlocks(context.Background(), sees))
 }
 

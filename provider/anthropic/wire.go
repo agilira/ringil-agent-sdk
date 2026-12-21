@@ -259,10 +259,11 @@ func (p *provider) encodeMessage(msg agent.Message, search bool) []anthropic.Bet
 }
 
 // toolResult is a tool's result: its text, and its images and documents
-// after it; a video, which Claude does not see, is named in a note.
+// after it; a video or a sound, which Claude does not take, is named in a
+// note.
 func toolResult(res agent.ToolResult) anthropic.BetaContentBlockParamUnion {
 	block := anthropic.NewBetaToolResultBlock(res.CallID, res.Content, res.IsError)
-	unwatched := 0
+	var unseen agent.Unseen
 	for _, part := range res.Images {
 		c := anthropic.BetaToolResultBlockParamContentUnion{}
 		switch part.Type {
@@ -272,15 +273,15 @@ func toolResult(res agent.ToolResult) anthropic.BetaContentBlockParamUnion {
 			}}}
 		case agent.PartDocument:
 			c.OfDocument = pdfBlock(part)
-		case agent.PartVideo:
-			unwatched++
+		case agent.PartVideo, agent.PartAudio:
+			unseen.Add(part)
 			continue
 		default:
 			continue
 		}
 		block.OfToolResult.Content = append(block.OfToolResult.Content, c)
 	}
-	if note := agent.UnseenNote(0, 0, unwatched); note != "" {
+	if note := agent.UnseenNote(unseen); note != "" {
 		block.OfToolResult.Content = append(block.OfToolResult.Content, anthropic.BetaToolResultBlockParamContentUnion{
 			OfText: &anthropic.BetaTextBlockParam{Text: note},
 		})
@@ -295,11 +296,11 @@ func pdfBlock(part agent.Part) *anthropic.BetaRequestDocumentBlockParam {
 	}}
 }
 
-// encodeUser sends text, images and documents in their order; a video,
-// which Claude does not see, is named in a note.
+// encodeUser sends text, images and documents in their order; a video or
+// a sound, which Claude does not take, is named in a note.
 func encodeUser(msg agent.Message) []anthropic.BetaContentBlockParamUnion {
 	out := make([]anthropic.BetaContentBlockParamUnion, 0, len(msg.Parts))
-	unwatched := 0
+	var unseen agent.Unseen
 	for _, part := range msg.Parts {
 		switch {
 		case (part.Type == agent.PartText || part.Type == agent.PartContext) && part.Text != "":
@@ -310,11 +311,11 @@ func encodeUser(msg agent.Message) []anthropic.BetaContentBlockParamUnion {
 			}))
 		case part.Type == agent.PartDocument:
 			out = append(out, anthropic.BetaContentBlockParamUnion{OfDocument: pdfBlock(part)})
-		case part.Type == agent.PartVideo:
-			unwatched++
+		default: // a video or a sound; anything else is not counted
+			unseen.Add(part)
 		}
 	}
-	if note := agent.UnseenNote(0, 0, unwatched); note != "" {
+	if note := agent.UnseenNote(unseen); note != "" {
 		out = append(out, anthropic.NewBetaTextBlock(note))
 	}
 	return out

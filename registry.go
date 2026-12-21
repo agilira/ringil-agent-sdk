@@ -185,7 +185,7 @@ func (r *registry) Execute(ctx context.Context, call ToolCall) (ToolResult, erro
 	return ToolResult{CallID: call.ID, Content: strings.ToValidUTF8(out.Content, "\uFFFD"), Images: checkedImages(out.Images)}, nil
 }
 
-// maxToolAttachments bounds the images, documents and videos of one tool
+// maxToolAttachments bounds the attachments of one tool
 // result, and maxToolAttachedBytes their bytes together: past them the
 // rest are left out (a request of the main APIs is 32 MB at most, base64 inside).
 const (
@@ -193,7 +193,7 @@ const (
 	maxToolAttachedBytes = MaxDocumentBytes
 )
 
-// checkedImages keeps the images, documents and videos a model API takes
+// checkedImages keeps the attachments a model API takes
 // (attachable), the first that fit the bounds above; a tool's other
 // output is not the model's to see.
 func checkedImages(parts []Part) []Part {
@@ -209,8 +209,8 @@ func checkedImages(parts []Part) []Part {
 	return out
 }
 
-// attachable says whether p is an image, a document or a video a model
-// API takes (CheckImage, CheckDocument, CheckVideo).
+// attachable says whether p is an attachment a model API takes
+// (CheckImage, CheckDocument, CheckVideo, CheckAudio).
 func attachable(p Part) bool {
 	switch p.Type {
 	case PartImage:
@@ -219,6 +219,8 @@ func attachable(p Part) bool {
 		return CheckDocument(p.MIME, p.Data) == nil
 	case PartVideo:
 		return CheckVideo(p.MIME, p.Data) == nil
+	case PartAudio:
+		return CheckAudio(p.MIME, p.Data) == nil
 	}
 	return false
 }

@@ -133,7 +133,7 @@ var vertexModes = map[agent.ToolChoice]string{
 func (v *vertex) request(req *agent.Request) vertexRequest {
 	req = searchFor(v.cfg.Model, req)
 	out := vertexRequest{
-		Contents: v.encodeContents(fitImages(req.Messages)),
+		Contents: v.encodeContents(fitImagesFor(req.Messages, vertexTakes)),
 		GenerationConfig: vertexGenConfig{
 			MaxOutputTokens: cmpInt(req.MaxTokens, v.cfg.MaxTokens),
 		},
@@ -201,26 +201,42 @@ func addUserParts(turns []content, parts []part) []content {
 	return append(turns, content{Role: roleUser, Parts: parts})
 }
 
-// userParts are text, images, documents and videos in their order.
+// vertexTakes says Vertex takes p: every known sound format, M4A too,
+// never an unknown MIME.
+func vertexTakes(p agent.Part) bool {
+	return p.Type != agent.PartAudio || agent.AudioFormat(p.MIME) != ""
+}
+
+// userParts are text and attachments in their order: Vertex takes every
+// known sound a message holds, M4A too; anything else is named in a note.
 func userParts(parts []agent.Part) []part {
 	out := make([]part, 0, len(parts))
+	var unseen agent.Unseen
 	for _, p := range parts {
 		switch {
 		case (p.Type == agent.PartText || p.Type == agent.PartContext) && p.Text != "":
 			out = append(out, part{Text: p.Text})
-		case p.Attached():
+		case p.Attached() && vertexTakes(p):
 			out = append(out, inline(p))
+		default:
+			unseen.Add(p)
 		}
+	}
+	if note := agent.UnseenNote(unseen); note != "" {
+		out = append(out, part{Text: note})
 	}
 	return out
 }
 
-// inline is an attachment as inline data: a video's MIME as the API
-// names it (video/mov).
+// inline is an attachment as inline data: a video's and a sound's MIME
+// as the API names it (video/mov, audio/mp3).
 func inline(p agent.Part) part {
 	mime := p.MIME
-	if p.Type == agent.PartVideo {
+	switch p.Type {
+	case agent.PartVideo:
 		mime = agent.ModelVideoMIME(mime)
+	case agent.PartAudio:
+		mime = agent.ModelAudioMIME(mime)
 	}
 	return part{InlineData: &inlineData{MIMEType: mime, Data: base64.StdEncoding.EncodeToString(p.Data)}}
 }
@@ -233,10 +249,16 @@ func resultParts(res agent.ToolResult, name string) []part {
 		key = "error"
 	}
 	out := []part{{FunctionResponse: &functionResp{ID: res.CallID, Name: name, Response: map[string]any{key: res.Content}}}}
+	var unseen agent.Unseen
 	for _, p := range res.Images {
-		if p.Attached() {
+		if p.Attached() && vertexTakes(p) {
 			out = append(out, inline(p))
+		} else {
+			unseen.Add(p)
 		}
+	}
+	if note := agent.UnseenNote(unseen); note != "" {
+		out = append(out, part{Text: note})
 	}
 	return out
 }

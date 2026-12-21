@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -336,6 +337,108 @@ func TestStallFor(t *testing.T) {
 	} {
 		if got := stallFor(base); got != want {
 			t.Errorf("%q: %v, want %v", base, got, want)
+		}
+	}
+}
+
+// A sound goes inline only where the API takes it so, in the formats it
+// takes: OpenAI's (GPT-6.3 Astra, in the Responses API) WAV, MP3, M4A and
+// Ogg, OpenRouter more, Google's its
+// own (its adapter says which); never Z.ai's, which documents none.
+func TestAudioFormats(t *testing.T) {
+	all := []string{"wav", "mp3", "aiff", "aac", "ogg", "flac", "m4a"}
+	for _, c := range []struct {
+		ep    endpoint
+		want  []string
+		takes bool
+	}{
+		{endpoint{kind: providerGemini}, nil, true},
+		{endpoint{kind: providerVertex}, nil, true},
+		{endpoint{kind: providerOpenAI, base: "https://api.openai.com/v1"}, []string{"wav", "mp3", "m4a", "ogg"}, true},
+		{endpoint{kind: providerOpenAI, base: "https://API.OPENAI.COM/v1"}, []string{"wav", "mp3", "m4a", "ogg"}, true},
+		{endpoint{kind: providerOpenAI, base: "https://openrouter.ai/api/v1"}, all, true},
+		{endpoint{kind: providerOpenAI, base: "http://openrouter.ai/api/v1"}, nil, false},
+		{endpoint{kind: providerOpenAI, base: "https://api.z.ai/api/paas/v4"}, nil, false},
+		{endpoint{kind: providerAnthropic, base: "https://openrouter.ai/api/v1"}, nil, false},
+	} {
+		if got := audioFormats(c.ep); !slices.Equal(got, c.want) || takesAudio(c.ep) != c.takes {
+			t.Errorf("%+v: %v, %v", c.ep, got, takesAudio(c.ep))
+		}
+	}
+}
+
+// What a run hears: a sound only from a model that hears, served where
+// its API takes it inline, never from its catalog alone.
+func TestHearsWhereItIsTaken(t *testing.T) {
+	for conf, want := range map[string]seeing{
+		"providers:\n  - name: openrouter\n    models: [{id: google/gemini-x, caps: [text, audio]}]\n": {audio: true},
+		"providers:\n  - name: zai\n    models: [{id: glm-x, caps: [text, audio]}]\n":                  {},
+	} {
+		h := newHarness(t, "")
+		env(h, map[string]string{"OPENROUTER_API_KEY": "k", "ZAI_API_KEY": "k"})
+		writeConfig(t, h.dir, conf)
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			if got := h.c.sees(ctx); got != want {
+				t.Errorf("%s: %+v", conf, got)
+			}
+			return nil
+		})
+	}
+}
+
+// A model that does not hear is never sent a sound, even where its API
+// takes sounds: no formats, whatever its endpoint (an audit, 21/12).
+func TestHeardFormatsOnlyToAModelThatHears(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENROUTER_API_KEY": "k"})
+	writeConfig(t, h.dir, "providers:\n  - name: openrouter\n    models: [{id: some/text, caps: [text]}, {id: google/gemini-x, caps: [text, audio]}]\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		ep, err := h.c.conf().endpointNamed("openrouter")
+		if err != nil {
+			return err
+		}
+		if got := h.c.heardFormats(modelRef{"openrouter", "some/text"}, ep); got != nil {
+			t.Errorf("a model that does not hear given %v", got)
+		}
+		if got := h.c.heardFormats(modelRef{"openrouter", "google/gemini-x"}, ep); len(got) == 0 {
+			t.Error("a model that hears given no format")
+		}
+		return nil
+	})
+}
+
+// A sound turn goes to the model that hears it where it is taken, and
+// only that model is built to send it, in its API's formats.
+func TestAudioGoesWhereItIsTaken(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENROUTER_API_KEY": "k", "ZAI_API_KEY": "k"})
+	writeConfig(t, h.dir, "providers:\n  - name: zai\n    models: [{id: glm-x, caps: [text, audio]}]\n  - name: openrouter\n    models: [{id: google/gemini-x, caps: [text, audio]}]\n")
+	asked := models(h, map[string]fake.Script{"glm-x": fake.New(fake.Reply("from zai")), "google/gemini-x": fake.New(fake.Reply("from openrouter"))})
+	sound, err := agent.Audio(append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 16)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		res, err := h.c.resolver(ctx)
+		if err != nil {
+			return err
+		}
+		p, err := h.c.chain(ctx, res, []modelRef{{"zai", "glm-x"}, {"openrouter", "google/gemini-x"}}, "")
+		if err != nil {
+			return err
+		}
+		resp, err := p.Generate(ctx.Context(), &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", sound)}}, nil)
+		if err != nil {
+			return err
+		}
+		if got := resp.Message.Text(); got != "from openrouter" {
+			t.Errorf("the sound turn went %q", got)
+		}
+		return nil
+	})
+	for _, cfg := range *asked {
+		if hears := cfg.Model == "google/gemini-x"; (len(cfg.Audio) > 0) != hears {
+			t.Errorf("%s built with Audio %v", cfg.Model, cfg.Audio)
 		}
 	}
 }

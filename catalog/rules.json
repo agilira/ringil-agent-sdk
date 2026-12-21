@@ -108,6 +108,7 @@
     {"provider": "google", "match": "gemini-*-image*", "add": ["image_gen"], "drop": ["text", "images", "web_search"]},
     {"provider": "google", "match": "*nano-banana*", "add": ["image_gen"], "drop": ["text", "images", "web_search"]},
     {"match": "gpt-image-*", "add": ["image_gen"]},
+    {"match": "gpt-audio*", "drop": ["text", "audio"]},
     {"match": "whisper*", "add": ["transcribe"]},
     {"match": "*transcribe*", "add": ["transcribe"]},
     {"match": "*tts*", "add": ["speech"], "drop": ["text", "web_search"]},

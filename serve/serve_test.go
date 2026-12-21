@@ -550,6 +550,7 @@ func TestStartMessageChecksTheInput(t *testing.T) {
 		agent.UserMessage("read", agent.Part{Type: agent.PartDocument, MIME: "image/png", Data: []byte("%PDF-1.4")}),
 		agent.UserMessage("", agent.Part{Type: agent.PartVideo, MIME: "text/html", Data: []byte("<p>no</p>")}),
 		agent.UserMessage("watch", agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: make([]byte, agent.MaxVideoBytes+1)}),
+		agent.UserMessage("", agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte("<p>no</p>")}),
 		{Role: agent.RoleUser},
 		agent.AssistantText("hi"),
 	}
@@ -571,6 +572,30 @@ func TestStartMessageChecksTheInput(t *testing.T) {
 	}
 	if _, err := a.srv.StartMessage("default", "", agent.UserMessage("", video)); err != nil {
 		t.Fatalf("valid video rejected: %v", err)
+	}
+}
+
+// Regression: startIn.message trims and lowercases MIME labels for pdf, video,
+// and audio attachments.
+func TestStartInMessageNormalizesMIME(t *testing.T) {
+	wav := append([]byte("RIFF\x40\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00"), make([]byte, 32)...)
+	mp4 := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0}, make([]byte, 32)...)
+	in := startIn{
+		Input: "check",
+		Attachments: []attachmentIn{
+			{MIME: " AUDIO/X-WAV ", Data: wav},
+			{MIME: " VIDEO/MP4 ", Data: mp4},
+		},
+	}
+	msg, err := in.message()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := checkAttachments(msg); err != nil {
+		t.Fatalf("normalized attachments rejected: %v", err)
+	}
+	if len(msg.Parts) != 3 || msg.Parts[1].Type != agent.PartAudio || msg.Parts[1].MIME != "audio/wav" || msg.Parts[2].Type != agent.PartVideo || msg.Parts[2].MIME != "video/mp4" {
+		t.Fatalf("unexpected parts: %+v", msg.Parts)
 	}
 }
 

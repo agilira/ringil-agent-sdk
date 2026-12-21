@@ -223,6 +223,34 @@ func takesVideo(ep endpoint) bool {
 	return err == nil && u.Scheme == "https" && u.Hostname() == "openrouter.ai"
 }
 
+// audioFormats are the formats of the sounds ep's API takes inline as
+// input_audio, as ringil sends them: OpenAI's Responses API WAV, MP3, M4A
+// and Ogg (its guide: GPT-6.3 Astra), OpenRouter whatever its provider
+// takes, of the formats it names. Google's APIs take sounds as their adapter says (nil here), the
+// others none.
+func audioFormats(ep endpoint) []string {
+	if ep.kind != providerOpenAI {
+		return nil
+	}
+	u, err := url.Parse(ep.base)
+	if err != nil || u.Scheme != "https" {
+		return nil
+	}
+	switch strings.ToLower(u.Hostname()) {
+	case "api.openai.com":
+		return []string{"wav", "mp3", "m4a", "ogg"} // the Responses API (GPT-6.3 Astra)
+	case "openrouter.ai":
+		return []string{"wav", "mp3", "aiff", "aac", "ogg", "flac", "m4a"}
+	}
+	return nil
+}
+
+// takesAudio: ep's API takes a sound sent inline: Google's (its audio
+// block, inline data), and those audioFormats names.
+func takesAudio(ep endpoint) bool {
+	return ep.kind == providerGemini || ep.kind == providerVertex || len(audioFormats(ep)) > 0
+}
+
 // statesCost: OpenRouter puts each call's cost in its answer.
 func statesCost(base string) bool {
 	u, err := url.Parse(base)

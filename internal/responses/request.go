@@ -18,6 +18,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 )
@@ -40,6 +41,11 @@ type Options struct {
 	Documents bool
 	// NoImages: the model does not see images; they are named, not sent.
 	NoImages bool
+	// Audio are the formats of the sounds the model hears ("wav", "mp3":
+	// [agent.AudioFormat]), sent as input_audio with a data URL (OpenAI:
+	// GPT-6.3 Astra only, 21/12); a sound of another format, or any
+	// without Audio, is named, not sent.
+	Audio []string
 	// Limits: the API takes an output limit (max_output_tokens) and, for
 	// a model that does not reason, a temperature: OpenAI's API does, the
 	// subscription's backend refuses both.
@@ -118,6 +124,7 @@ type wireContent struct {
 	Type     string `json:"type"`
 	Text     string `json:"text,omitempty"`
 	ImageURL string `json:"image_url,omitempty"`
+	AudioURL string `json:"audio_url,omitempty"`
 	Filename string `json:"filename,omitempty"`
 	FileData string `json:"file_data,omitempty"`
 }
@@ -127,10 +134,15 @@ type wireSummary struct {
 	Text string `json:"text"`
 }
 
+// maxAttached bounds the raw bytes of attachments sent in one Responses request
+// (22 MiB raw ≈ 29 MiB base64, leaving room for text and JSON framing).
+const maxAttached = 22 << 20
+
 // Encode is req as a streamed Responses request.
 func Encode(req *agent.Request, o Options) ([]byte, error) {
+	msgs := agent.FitBytes(req.Messages, maxAttached, o.takes)
 	w := wireRequest{
-		Model: o.Model, Instructions: req.System, Input: o.items(req.Messages),
+		Model: o.Model, Instructions: req.System, Input: o.items(msgs),
 		ToolChoice: "auto", ParallelToolCalls: true, Store: false, Stream: true,
 		PromptCacheKey: CacheKey(req),
 	}
@@ -227,21 +239,15 @@ func (o Options) userContent(text string, parts []agent.Part) []wireContent {
 	if text != "" {
 		c = append(c, wireContent{Type: "input_text", Text: text})
 	}
-	var unseen, unread, unwatched int
+	var unseen agent.Unseen
 	for _, part := range parts {
-		sent, ok := o.part(part)
-		switch {
-		case ok:
+		if sent, ok := o.part(part); ok {
 			c = append(c, sent)
-		case part.Type == agent.PartImage:
-			unseen++
-		case part.Type == agent.PartDocument:
-			unread++
-		case part.Type == agent.PartVideo: // the Responses API takes no video
-			unwatched++
+		} else {
+			unseen.Add(part) // the Responses API takes no video
 		}
 	}
-	if note := agent.UnseenNote(unseen, unread, unwatched); note != "" {
+	if note := agent.UnseenNote(unseen); note != "" {
 		c = append(c, wireContent{Type: "input_text", Text: note})
 	}
 	if len(c) == 0 {
@@ -250,20 +256,42 @@ func (o Options) userContent(text string, parts []agent.Part) []wireContent {
 	return c
 }
 
-// part is an image or a PDF as content, or false when the model does not
-// read it (or it is neither).
+// takes says the model takes attachment p: an image but with NoImages, a
+// PDF with Documents, a sound of a format in Audio.
+func (o Options) takes(p agent.Part) bool {
+	switch p.Type {
+	case agent.PartImage:
+		return !o.NoImages
+	case agent.PartDocument:
+		return o.Documents
+	case agent.PartAudio:
+		f := agent.AudioFormat(p.MIME)
+		return f != "" && slices.Contains(o.Audio, f)
+	}
+	return false
+}
+
+// part is an image, a PDF or a sound as content, or false when the model
+// does not take it (or it is none of them).
 func (o Options) part(p agent.Part) (wireContent, bool) {
-	switch {
-	case p.Type == agent.PartImage && !o.NoImages:
+	if !o.takes(p) {
+		return wireContent{}, false
+	}
+	switch p.Type {
+	case agent.PartImage:
 		return image(p), true
-	case p.Type == agent.PartDocument && o.Documents:
+	case agent.PartDocument:
 		return document(p), true
 	}
-	return wireContent{}, false
+	return wireContent{Type: "input_audio", AudioURL: dataURL(p)}, true
 }
 
 func image(part agent.Part) wireContent {
-	return wireContent{Type: "input_image", ImageURL: "data:" + part.MIME + ";base64," + base64.StdEncoding.EncodeToString(part.Data)}
+	return wireContent{Type: "input_image", ImageURL: dataURL(part)}
+}
+
+func dataURL(part agent.Part) string {
+	return "data:" + part.MIME + ";base64," + base64.StdEncoding.EncodeToString(part.Data)
 }
 
 func document(part agent.Part) wireContent {

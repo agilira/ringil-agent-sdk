@@ -142,7 +142,7 @@ func TestVideosCountAndAreNoted(t *testing.T) {
 		t.Fatalf("counted %d, %d tokens", msg.Images(), attachmentTokens(msg))
 	}
 	noted := latestImages([]Message{msg, UserMessage("again", v)}, 1)
-	if noted[0].Images() != 0 || !strings.Contains(noted[0].Text(), "image, document or video") {
+	if noted[0].Images() != 0 || !strings.Contains(noted[0].Text(), "an attachment sent here earlier") {
 		t.Fatalf("not noted: %q", noted[0].Text())
 	}
 }
@@ -155,18 +155,5 @@ func TestVideoTokensBySize(t *testing.T) {
 	}
 	if got := videoTokens(make([]byte, 10)); got < 300 {
 		t.Fatalf("%d", got)
-	}
-}
-
-// What a model cannot see is said once, each kind counted.
-func TestUnseenNote(t *testing.T) {
-	if UnseenNote(0, 0, 0) != "" {
-		t.Fatal("a note for nothing")
-	}
-	if got, want := UnseenNote(2, 1, 3), "[2 images and 1 PDF documents and 3 videos here, which this model cannot see: say so.]"; got != want {
-		t.Errorf("%q, want %q", got, want)
-	}
-	if got, want := UnseenNote(0, 0, 1), "[1 videos here, which this model cannot see: say so.]"; got != want {
-		t.Errorf("%q, want %q", got, want)
 	}
 }

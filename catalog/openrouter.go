@@ -120,7 +120,7 @@ var outputs = map[string]Set{
 }
 
 var inputs = map[string]Set{
-	"image": SetOf(Images), "file": SetOf(PDF), "video": SetOf(Video),
+	"image": SetOf(Images), "file": SetOf(PDF), "video": SetOf(Video), "audio": SetOf(Audio),
 }
 
 // Lookup finds a model by the name its provider uses (see

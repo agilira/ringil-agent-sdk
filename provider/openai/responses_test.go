@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,6 +30,12 @@ func TestResponsesForOpenAIOnly(t *testing.T) {
 	p = mustNew(t, Config{BaseURL: "https://openrouter.ai/api/v1", Model: "m"})
 	if p.cfg.Responses || p.endpoint != "https://openrouter.ai/api/v1/chat/completions" {
 		t.Fatalf("%v %s", p.cfg.Responses, p.endpoint)
+	}
+	// a model that hears stays in the Responses API, which takes its sound
+	// (GPT-6.3 Astra, 21/12): the formats go to it
+	p = mustNew(t, Config{BaseURL: "https://api.openai.com/v1", Model: "gpt-6.3-astra", Audio: []string{"wav", "mp3"}})
+	if !p.cfg.Responses || p.endpoint != "https://api.openai.com/v1/responses" || !slices.Equal(p.responsesOptions().Audio, []string{"wav", "mp3"}) {
+		t.Fatalf("%v %s %v", p.cfg.Responses, p.endpoint, p.responsesOptions().Audio)
 	}
 }
 

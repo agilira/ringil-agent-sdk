@@ -28,6 +28,9 @@ import type {
 import { BackButton, useConfirm, DeleteButton, Switch } from "./ui";
 import {
   allCaps,
+  vouched,
+  shownCaps,
+  savedCaps,
   CapIcons,
   dotSaid,
   StateDot,
@@ -49,7 +52,11 @@ type Row = {
   title?: string;
   use: boolean;
   caps: Capability[];
+  // can: what the catalog (and the provider's list) says it can do
   can: Capability[];
+  // vouch: what the engine knows live it can do, saved or not: the senses
+  // in it are facts, shown and never written to the file
+  vouch: Capability[];
 };
 const inUse = (r: Row) => r.use;
 
@@ -113,6 +120,7 @@ export function ProviderForm({
       caps: m.caps,
       use: true,
       can: m.can ?? [],
+      vouch: m.can ?? [],
     })),
   );
   const [search, setSearch] = useState("");
@@ -248,7 +256,7 @@ export function ProviderForm({
     if (id && !rows.some((r) => r.id === id))
       setRows((rs) => [
         ...rs.filter(inUse),
-        { id, use: true, caps: ["text"], can: [] },
+        { id, use: true, caps: ["text"], can: [], vouch: [] },
         ...rs.filter((r) => !inUse(r)),
       ]);
     setAdded("");
@@ -277,8 +285,8 @@ export function ProviderForm({
             : {}),
         ...(speaks ? { voice } : {}),
         models: used
-          .filter((r) => r.caps.length > 0)
-          .map((r) => ({ id: r.id, caps: r.caps })),
+          .map((r) => ({ id: r.id, caps: savedCaps(r.caps, r.vouch) }))
+          .filter((r) => r.caps.length > 0),
       });
       onDone();
     } catch (err) {
@@ -838,9 +846,10 @@ function ModelRows({
           </span>
           {onCaps ? (
             <CapIcons
-              caps={r.caps}
+              caps={shownCaps(r.caps, r.vouch)}
               all={allCaps}
               can={r.can.length ? r.can : undefined}
+              facts={vouched(r.vouch)}
               toggle={(c) => onCaps(r.id, c)}
             />
           ) : (
@@ -895,9 +904,10 @@ function moved(rows: Row[], r: Row): Row[] {
 }
 
 // merged are the rows with what the provider listed: each takes what the
-// catalog knows it can do. A new provider with none in use takes the
+// catalog knows it can do, and keeps what the engine vouches for (a model
+// new from the list: nothing, so all chosen for it is saved). A new provider with none in use takes the
 // models proposed for its capabilities, chosen with all they offer on.
-function merged(rows: Row[], v: Verified): Row[] {
+export function merged(rows: Row[], v: Verified): Row[] {
   const found = new Map<string, ProviderModel>(v.models.map((m) => [m.id, m]));
   const out = rows.map((r) => {
     const can = found.get(r.id)?.caps ?? r.can;
@@ -916,8 +926,11 @@ function merged(rows: Row[], v: Verified): Row[] {
       id: m.id,
       title: m.title,
       use: !!mine,
-      caps: mine ? offers({ id: m.id, use: true, caps: [], can: m.caps }) : [],
+      caps: mine
+        ? offers({ id: m.id, use: true, caps: [], can: m.caps, vouch: [] })
+        : [],
       can: m.caps,
+      vouch: [],
     };
     (inUse(row) ? used : rest).push(row);
   }

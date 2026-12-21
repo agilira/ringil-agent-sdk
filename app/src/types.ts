@@ -302,6 +302,7 @@ export type Capability =
   | "text"
   | "images"
   | "video"
+  | "audio"
   | "pdf"
   | "web_search"
   | "image_gen"

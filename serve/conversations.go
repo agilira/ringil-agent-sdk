@@ -835,6 +835,8 @@ func firstTitle(input agent.Message) string {
 		return "PDF document"
 	case a[0].Type == agent.PartVideo:
 		return "Video"
+	case a[0].Type == agent.PartAudio:
+		return "Audio"
 	case a[0].Type == "link":
 		return a[0].URL
 	case a[0].Name != "":

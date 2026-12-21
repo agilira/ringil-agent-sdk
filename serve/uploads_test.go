@@ -254,3 +254,34 @@ func TestRunImageDropped(t *testing.T) {
 		t.Fatalf("left behind: %v", left)
 	}
 }
+
+// Regression: audio and video attachments are never saved by keptImages or
+// announced to the model as "The user's image".
+func TestRunAudioAndVideoNotKeptAsImages(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "attachments")
+	store, err := file.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := fake.New(fake.Reply("ok"))
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: model})}, Store: store, Uploads: dir})
+	mp3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 32)...)
+	mp4 := append([]byte{0, 0, 0, 24, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 2, 0}, make([]byte, 32)...)
+	body, _ := json.Marshal(map[string]any{
+		"profile":      "default",
+		"conversation": "av1",
+		"input":        "check these",
+		"attachments": []map[string]any{
+			{"mime": "audio/mpeg", "data": mp3, "name": "clip.mp3"},
+			{"mime": "video/mp4", "data": mp4, "name": "clip.mp4"},
+		},
+	})
+	run := a.start(string(body))
+	a.until(run.ID, func(s Snapshot) bool { return s.State != Running && s.State != Waiting })
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("expected no files kept in Uploads for audio/video, got %v", left)
+	}
+	if got := model.Requests()[0].Messages[0].ModelText(); strings.Contains(got, "The user's image") {
+		t.Fatalf("audio/video announced as image: %q", got)
+	}
+}

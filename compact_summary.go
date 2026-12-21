@@ -263,15 +263,11 @@ func shortHash(s string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// imagesNote says that a message had images, PDFs or videos, which a
-// transcript cannot carry.
+// imagesNote says that a message had attachments, which a transcript
+// cannot carry.
 func imagesNote(m Message) string {
-	switch n := m.Images(); n {
-	case 0:
-		return ""
-	case 1:
-		return " [an image, document or video]"
-	default:
-		return " [" + strconv.Itoa(n) + " images, documents or videos]"
+	if n := m.Images(); n > 0 {
+		return " [" + attachmentsWord(n) + "]"
 	}
+	return ""
 }

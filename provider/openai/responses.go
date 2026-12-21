@@ -52,6 +52,6 @@ var ownResponsesFields = map[string]bool{"model": true, "input": true, "instruct
 func (p *provider) responsesOptions() responses.Options {
 	return responses.Options{
 		Model: p.cfg.Model, Reasons: p.cfg.Reasons || p.cfg.ReasoningEffort != "", Effort: p.cfg.ReasoningEffort,
-		Documents: p.cfg.Documents, NoImages: !p.cfg.Images, Limits: true, MaxTokens: p.cfg.MaxTokens, Source: p.source(),
+		Documents: p.cfg.Documents, NoImages: !p.cfg.Images, Audio: p.cfg.Audio, Limits: true, MaxTokens: p.cfg.MaxTokens, Source: p.source(),
 	}
 }

@@ -598,3 +598,25 @@ func TestToolResultDocument(t *testing.T) {
 		t.Fatalf("%s", f.sent(0))
 	}
 }
+
+// Claude hears no sound: one in a message or a tool's result is named in
+// a note, never sent, and never takes room from the images.
+func TestAudioNamed(t *testing.T) {
+	f, url := newFake(t, text("non lo sento"))
+	a := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte("mp3")}
+	big := agent.Part{Type: agent.PartAudio, MIME: "audio/wav", Data: make([]byte, maxAttached+1)}
+	img := agent.Part{Type: agent.PartImage, MIME: "image/png", Data: []byte("img")}
+	msgs := []agent.Message{
+		agent.UserMessage("ascolta", a, img),
+		{Role: agent.RoleTool, Result: &agent.ToolResult{CallID: "c1", Content: "ok", Images: []agent.Part{big}}},
+	}
+	if fitImages(msgs)[0].Images() != 2 {
+		t.Fatal("a sound Claude is never sent evicted an image")
+	}
+	if _, err := open(t, url, Config{}).Generate(t.Context(), &agent.Request{Messages: msgs}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(f.sent(0), "1 audio files here, which this model cannot hear") != 2 || strings.Contains(f.sent(0), "bXAz") {
+		t.Fatalf("sent %s", f.sent(0))
+	}
+}

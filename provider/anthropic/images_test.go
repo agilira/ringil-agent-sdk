@@ -80,3 +80,16 @@ func TestFitImagesTrimsUserDocuments(t *testing.T) {
 		t.Fatalf("oldest=%d (%q) newest=%d", got[0].Images(), got[0].Text(), got[len(got)-1].Images())
 	}
 }
+
+// A video or a sound, which Claude never takes, neither counts in the
+// window nor leaves in place of an image, however old (an audit, 21/12).
+func TestFitImagesLeavesWhatClaudeNeverTakes(t *testing.T) {
+	video := agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("mp4")}
+	sound := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte("mp3")}
+	msgs := append([]agent.Message{agent.UserMessage("old", video, sound)}, screenshots(21)...)
+	got := fitImages(msgs)
+	if got[0].Images() != 2 || strings.Contains(got[0].Text(), "no longer shown") {
+		t.Fatalf("the video or the sound went: %+v", got[0])
+	}
+	checkWindow(t, 21, got[1:])
+}

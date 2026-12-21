@@ -238,7 +238,7 @@ func checkModelList(p providerEntry) error {
 		seen[m.ID] = true
 		for _, c := range m.Caps {
 			if _, ok := catalog.ParseCapability(c); !ok {
-				return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+": no capability "+c+" (text, images, video, pdf, web_search, image_gen, video_gen, transcribe, speech, audio_gen, embed)")
+				return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+": no capability "+c+" (text, images, video, audio, pdf, web_search, image_gen, video_gen, transcribe, speech, audio_gen, embed)")
 			}
 		}
 	}

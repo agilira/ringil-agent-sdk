@@ -209,3 +209,37 @@ func TestVertexEdges(t *testing.T) {
 		t.Errorf("malformed: %v", err)
 	}
 }
+
+// A sound goes inline, MP3 named audio/mp3, an M4A too (Vertex takes it).
+func TestVertexAudioInline(t *testing.T) {
+	s := newServer(t, answer{body: vertexText})
+	mp3 := agent.Part{Type: agent.PartAudio, MIME: "audio/mpeg", Data: []byte{1, 2, 3}}
+	m4a := agent.Part{Type: agent.PartAudio, MIME: "audio/mp4", Data: []byte{4, 5, 6}}
+	if _, err := newVertex(t, s).Generate(context.Background(), &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", mp3, m4a)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	parts := s.bodies[0]["contents"].([]any)[0].(map[string]any)["parts"].([]any)
+	first, _ := parts[1].(map[string]any)["inlineData"].(map[string]any)
+	second, _ := parts[2].(map[string]any)["inlineData"].(map[string]any)
+	if first["mimeType"] != "audio/mp3" || first["data"] != "AQID" || second["mimeType"] != "audio/mp4" {
+		t.Errorf("parts %v", parts)
+	}
+}
+
+// Regression: an audio part with an unknown MIME is never sent inline on Vertex
+// (user message or tool result) and emits an unseen note.
+func TestVertexAudioUnknownMIMERejected(t *testing.T) {
+	s := newServer(t, answer{body: vertexText})
+	evil := agent.Part{Type: agent.PartAudio, MIME: "audio/x-evil", Data: []byte{1, 2, 3}}
+	if _, err := newVertex(t, s).Generate(context.Background(), &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", evil)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	parts := s.bodies[0]["contents"].([]any)[0].(map[string]any)["parts"].([]any)
+	if len(parts) != 2 || !strings.Contains(parts[1].(map[string]any)["text"].(string), "1 audio files here") {
+		t.Fatalf("expected unknown audio MIME replaced by note, got %v", parts)
+	}
+	resParts := resultParts(agent.ToolResult{CallID: "c", Content: "ok", Images: []agent.Part{evil}}, "listen")
+	if len(resParts) != 2 || !strings.Contains(resParts[1].Text, "1 audio files here") {
+		t.Fatalf("expected tool unknown audio MIME replaced by note, got %+v", resParts)
+	}
+}
