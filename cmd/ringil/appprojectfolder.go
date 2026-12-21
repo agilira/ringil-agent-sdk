@@ -451,7 +451,7 @@ func saveUpload(folder, rel string, body io.Reader) (string, error) {
 	defer func() { _ = root.Close() }()
 	dir, base := path.Split(rel)
 	if dir != "" {
-		if err := root.MkdirAll(strings.TrimSuffix(dir, "/"), 0o755); err != nil {
+		if err := root.MkdirAll(strings.TrimSuffix(dir, "/"), 0o755); err != nil { // #nosec G301 -- a folder of the person's own, made as their file manager makes one
 			return "", errors.Wrap(err, project.ErrInput, "cannot make "+dir)
 		}
 	}
@@ -472,7 +472,7 @@ func saveUpload(folder, rel string, body io.Reader) (string, error) {
 // writeNew writes body to name in root, if no file has that name: false,
 // with no error, when one has.
 func writeNew(root *os.Root, name string, body io.Reader) (bool, error) {
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G302 -- a file of the person's own folder, made as their editor makes one
 	if stderrors.Is(err, fs.ErrExist) {
 		return false, nil
 	}

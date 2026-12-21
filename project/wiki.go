@@ -176,7 +176,7 @@ func WikiFolder(folder string) (string, error) {
 	}
 	defer func() { _ = root.Close() }()
 	for _, dir := range []string{path.Dir(WikiDir), WikiDir} { // nothing made through a link
-		if err := root.Mkdir(dir, 0o755); err != nil && !stderrors.Is(err, fs.ErrExist) {
+		if err := root.Mkdir(dir, 0o755); err != nil && !stderrors.Is(err, fs.ErrExist) { // #nosec G301 -- a folder of the person's own, made as their file manager makes one
 			return "", errors.Wrap(err, ErrStore, "cannot make "+dir)
 		}
 		if info, err := root.Lstat(dir); err != nil || !info.IsDir() {
@@ -252,12 +252,12 @@ func (w *draftWriter) put(rel, text string) {
 		return
 	}
 	if dir := path.Dir(rel); dir != "." {
-		if err := w.root.MkdirAll(dir, 0o755); err != nil {
+		if err := w.root.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- a folder of the person's own, made as their file manager makes one
 			w.err = errors.Wrap(err, ErrStore, "cannot make "+dir)
 			return
 		}
 	}
-	f, err := w.root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := w.root.OpenFile(rel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G302 -- a file of the person's own folder, made as their editor makes one
 	if stderrors.Is(err, fs.ErrExist) {
 		return
 	}

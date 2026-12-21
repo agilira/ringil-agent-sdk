@@ -466,7 +466,7 @@ func createCard(folder, slug, text string, tries int) (string, error) {
 		if i > 1 {
 			try = slug + "-" + strconv.Itoa(i)
 		}
-		f, err := root.OpenFile(cardPath(try), os.O_WRONLY|os.O_CREATE|os.O_EXCL|lockfile.NoFollow, 0o644)
+		f, err := root.OpenFile(cardPath(try), os.O_WRONLY|os.O_CREATE|os.O_EXCL|lockfile.NoFollow, 0o644) // #nosec G302 -- a file of the person's own folder, made as their editor makes one
 		if stderrors.Is(err, fs.ErrExist) {
 			continue
 		}
@@ -491,7 +491,7 @@ func cardsRoot(folder string) (*os.Root, error) {
 	if err != nil {
 		return nil, errors.Wrap(err, ErrStore, "cannot open the project's folder")
 	}
-	if err := root.MkdirAll(CardsDir, 0o755); err != nil {
+	if err := root.MkdirAll(CardsDir, 0o755); err != nil { // #nosec G301 -- a folder of the person's own, made as their file manager makes one
 		_ = root.Close()
 		return nil, errors.Wrap(err, ErrStore, "cannot make "+CardsDir)
 	}

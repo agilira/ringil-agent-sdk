@@ -262,7 +262,7 @@ func chmodIn(parent, name string) error {
 		return err
 	}
 	defer closeQuietly(root)
-	return root.Chmod(name, dirMode)
+	return root.Chmod(name, dirMode) // #nosec G302 -- dirMode is 0o700, a directory's owner only
 }
 
 // dirMode lets the owner, and nobody else, list and enter a directory.

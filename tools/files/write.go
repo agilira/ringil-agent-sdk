@@ -260,7 +260,7 @@ func (w *workspace) writeDir(dir string, create bool) (*os.Root, string, error) 
 	}
 	defer closeRoot(top)
 	if create && rel != "." {
-		if err := top.MkdirAll(rel, 0o755); err != nil {
+		if err := top.MkdirAll(rel, 0o755); err != nil { // #nosec G301 -- a folder of the person's own, made as their file manager makes one
 			return nil, "", statError(err)
 		}
 	}

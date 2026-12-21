@@ -58,7 +58,7 @@ func (w *workspace) saveAs(ctx context.Context, name string, data []byte) (strin
 	if err := ctx.Err(); err != nil {
 		return "", false, err
 	}
-	f, err := dir.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	f, err := dir.OpenFile(base, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G302 -- a file of the person's own folder, made as their editor makes one
 	if err != nil {
 		if taken(dir, base, err) {
 			return "", true, nil

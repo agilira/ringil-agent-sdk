@@ -116,7 +116,7 @@ func isOurMap(root *os.Root) bool {
 
 // keepSum keeps text's sum as the map's.
 func keepSum(root *os.Root, text string) bool {
-	if err := root.MkdirAll(filepath.Dir(mapSum), 0o755); err != nil {
+	if err := root.MkdirAll(filepath.Dir(mapSum), 0o755); err != nil { // #nosec G301 -- a folder of the person's own, made as their file manager makes one
 		return false
 	}
 	return atomicfile.WriteMode(root, mapSum, []byte(sumOf([]byte(text))+"\n"), 0o644) == nil

@@ -12,9 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -611,7 +609,7 @@ func TestOpenVideoAndAudioBoundedRead(t *testing.T) {
 }
 
 // Regression: describeNonTextual and readBounded refuse non-regular files
-// (directories and Unix FIFOs) immediately without opening/blocking.
+// (directories; Unix FIFOs in docopen_unix_test.go) immediately without opening/blocking.
 func TestOpenNonRegularRefused(t *testing.T) {
 	dir := t.TempDir()
 	if desc, parts := describeNonTextual(artifact.Artifact{Path: dir, Kind: artifact.Audio}, seeing{audio: true}); len(parts) != 0 || !strings.Contains(desc, "not said here") {
@@ -619,15 +617,6 @@ func TestOpenNonRegularRefused(t *testing.T) {
 	}
 	if _, ok := readBounded(dir, maxOpenAudio); ok {
 		t.Fatal("readBounded accepted directory")
-	}
-	if runtime.GOOS != "windows" {
-		fifo := filepath.Join(dir, "pipe.mp3")
-		if err := syscall.Mkfifo(fifo, 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if desc, parts := describeNonTextual(artifact.Artifact{Path: fifo, Kind: artifact.Audio}, seeing{audio: true}); len(parts) != 0 || !strings.Contains(desc, "not said here") {
-			t.Fatalf("fifo accepted: %q %+v", desc, parts)
-		}
 	}
 }
 

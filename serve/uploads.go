@@ -230,7 +230,7 @@ func (s *Server) keepUpload(rel string, body io.Reader) (int64, error) {
 	if err := root.MkdirAll(filepath.Dir(name), 0o750); err != nil {
 		return 0, fail(ErrInput, "cannot make the folder of "+rel)
 	}
-	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	f, err := root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return 0, fail(ErrInput, rel+" was already sent")
 	}

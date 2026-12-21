@@ -245,10 +245,12 @@ func describeImage(a artifact.Artifact, size int64, seesImages bool) (string, []
 	return " It is an image (" + info + "): its pixels are not shown here.", nil
 }
 
-// readBounded reads at most max bytes from path, returning false if it fails
-// or the file exceeds max (preventing TOCTOU growth past a prior stat).
+// readBounded reads at most max bytes from path, returning false if it fails,
+// it is not a regular file (a FIFO is opened without blocking, then
+// refused) or the file exceeds max (preventing TOCTOU growth past a prior
+// stat).
 func readBounded(path string, max int64) ([]byte, bool) {
-	f, err := os.Open(path) // #nosec G304 -- an artifact the store keeps
+	f, err := os.OpenFile(path, os.O_RDONLY|nonBlock, 0) // #nosec G304 -- an artifact the store keeps; a FIFO does not block
 	if err != nil {
 		return nil, false
 	}
