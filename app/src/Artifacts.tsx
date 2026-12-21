@@ -974,8 +974,12 @@ export function ArtifactsPage({
   onList,
   projects,
   project = "",
+  active = true,
 }: {
   path: string[];
+  // active: shown; kept alive, hidden, while another screen is (App):
+  // nothing of it heard or read, its list read again when back
+  active?: boolean;
   onPath: PathSetter;
   // project: the artifacts of one project, in its page (13/12): under a
   // heading of their own, as its media; one opened is the Artifacts'
@@ -1023,6 +1027,9 @@ export function ArtifactsPage({
     "grid",
   );
   const [shown, setShown] = useState<Artifact | null>(null);
+  // activeNow: active, for answers that come later
+  const activeNow = useRef(active);
+  activeNow.current = active;
   const [, setError] = useErrorNote();
   // chat: the artifacts of the shown one's chat, its tabs (13/12, Antonio)
   const [chat, setChat] = useState<Artifact[]>([]);
@@ -1065,7 +1072,8 @@ export function ArtifactsPage({
     ).catch(() => null);
     if (l) setChat(l.artifacts);
     setShown(y);
-    onPath([y.id], { replace: true });
+    // another screen since: its address is its own (audit 21/12)
+    if (activeNow.current) onPath([y.id], { replace: true });
   };
   // asking: Ask Ringil's bar is open, grown from its button's corner
   // (13/12; 20/12, Antonio: it opened with a jump)
@@ -1163,14 +1171,16 @@ export function ArtifactsPage({
   const id = path.length === 1 ? path[0] : "";
   // read again each time the list shows: one just looked at comes first
   // in "last opened" (12/12, Antonio: the list kept its old order)
+  // (back from another screen too: a preview whose version is the same
+  // stays as it is, only one changed loads)
   useEffect(() => {
-    if (!id) void seenSaid().then(reload);
-  }, [order, type, page, id, project]);
+    if (!id && active) void seenSaid().then(reload);
+  }, [order, type, page, id, project, active]);
   // the titles the breadcrumb knows: the page's and the one open, which
   // may be on another page
   useEffect(() => {
-    onList(shown ? [...list.artifacts, shown] : list.artifacts);
-  }, [list, shown]);
+    if (active) onList(shown ? [...list.artifacts, shown] : list.artifacts);
+  }, [list, shown, active]);
   // the one the address names: read by its id, on whatever page it is
   useEffect(() => {
     if (path.length > 1) return onPath([], { replace: true });
@@ -1187,9 +1197,10 @@ export function ArtifactsPage({
       .catch((e) => {
         if (!live) return;
         // one no longer there (deleted, a stale address): the list
-        if (e instanceof ApiError && e.status === 404)
-          onPath([], { replace: true });
-        else setError(message(e));
+        // (another screen since: its address is its own; audit 21/12)
+        if (e instanceof ApiError && e.status === 404) {
+          if (activeNow.current) onPath([], { replace: true });
+        } else setError(message(e));
       });
     return () => {
       live = false;
@@ -1199,7 +1210,7 @@ export function ArtifactsPage({
   // itself, never while something else is open (a dialog, a menu, the
   // sidebar: Esc is theirs; audit 02/12) or a field has it
   useEffect(() => {
-    if (!shown) return;
+    if (!shown || !active) return;
     const back = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return;
       const el = e.target as HTMLElement | null;
@@ -1210,7 +1221,7 @@ export function ArtifactsPage({
     };
     document.addEventListener("keydown", back);
     return () => document.removeEventListener("keydown", back);
-  }, [shown, onPath]);
+  }, [shown, onPath, active]);
   // menuOf is a work's ⋯, the same in the grid and in the list
   function menuOf(a: Artifact): CardMenuItem[] {
     return [
@@ -1264,9 +1275,16 @@ export function ArtifactsPage({
       },
     ];
   }
-  // one being read: an empty page, never the list in between
-  if (id && !shown) return <div className="artifact-page" />;
-  if (shown && shownTabs) {
+  // one being read: an empty page, never the list in between; the list
+  // stays mounted (hidden) so returning does not rebuild preview iframes.
+  let detailView: ReactNode = null;
+  // hidden (another screen): the one open is not kept, its page may play
+  // sounds; the list alone stays
+  if (!active) {
+    detailView = null;
+  } else if (id && !shown) {
+    detailView = <div className="artifact-page" />;
+  } else if (shown && shownTabs) {
     // one open: the chat's panel, alone (S2, 19/12 night, Antonio: one
     // screen), read: Show chat and Share, never a pen (20/12, Antonio:
     // edited only in its chat, kinds of Canvas to come)
@@ -1287,7 +1305,7 @@ export function ArtifactsPage({
       if (!gone) setClosed((c) => new Set(c).add(x));
       if (next.show !== shown.id) onPath([next.show], { replace: true });
     };
-    return (
+    detailView = (
       <div className="artifact-page">
         <ArtifactPanel
           a={shown}
@@ -1368,114 +1386,117 @@ export function ArtifactsPage({
   }
   return (
     <>
-      <div
-        className={"page-header" + (project ? " project-media-heading" : "")}
-      >
-        {project ? (
-          <h2 ref={headingRef} tabIndex={-1}>
-            {t("artifacts")}
-          </h2>
-        ) : (
-          <h1 ref={headingRef} tabIndex={-1}>
-            {t("artifacts")}
-          </h1>
-        )}
-        <ListTools
-          searchLabel={t("searchArtifacts")}
-          onSearch={onSearch}
-          order={order}
-          choices={openedOrders}
-          onOrder={(o) => {
-            setOrder(o);
-            setPage(1);
-          }}
-          filters={{
-            heading: t("showType"),
-            items: (["all", ...artifactTypes] as const).map((v) => ({
-              value: v,
-              label: t(v === "all" ? "showAll" : (("show_" + v) as Key)),
-            })),
-            value: type,
-            onChange: (v) => {
-              setType(v as "all" | ArtifactType);
-              setPage(1);
-            },
-          }}
+      {detailView}
+      <div hidden={!!detailView}>
+        <div
+          className={"page-header" + (project ? " project-media-heading" : "")}
         >
-          {/* the other view: a list, or the grid (kept) */}
-          <button
-            type="button"
-            className="icon-button"
-            aria-label={t(view === "grid" ? "showList" : "showGrid")}
-            data-tip={t(view === "grid" ? "showList" : "showGrid")}
-            onClick={() => setView(view === "grid" ? "list" : "grid")}
+          {project ? (
+            <h2 ref={headingRef} tabIndex={-1}>
+              {t("artifacts")}
+            </h2>
+          ) : (
+            <h1 ref={headingRef} tabIndex={-1}>
+              {t("artifacts")}
+            </h1>
+          )}
+          <ListTools
+            searchLabel={t("searchArtifacts")}
+            onSearch={onSearch}
+            order={order}
+            choices={openedOrders}
+            onOrder={(o) => {
+              setOrder(o);
+              setPage(1);
+            }}
+            filters={{
+              heading: t("showType"),
+              items: (["all", ...artifactTypes] as const).map((v) => ({
+                value: v,
+                label: t(v === "all" ? "showAll" : (("show_" + v) as Key)),
+              })),
+              value: type,
+              onChange: (v) => {
+                setType(v as "all" | ArtifactType);
+                setPage(1);
+              },
+            }}
           >
-            {view === "grid" ? (
-              <LayoutListIcon size={18} />
-            ) : (
-              <LayoutGridIcon size={18} />
-            )}
-          </button>
-        </ListTools>
-      </div>
-      {loaded && list.artifacts.length === 0 && (
-        <p className="muted">
-          {t(type === "all" ? "noArtifacts" : "noArtifactsOfType")}
-        </p>
-      )}
-      {confirmDialog}
-      {details}
-      {view === "list" && (
-        // a row each, as the gallery's and the chats' lists (14/12,
-        // Antonio): its kind, its title, what it is, its date, its ⋯
-        <ul className="gallery-rows">
-          {list.artifacts.map((a) => (
-            <li key={a.id} className="gallery-row" data-artifact={a.id}>
-              <KindTile category={categoryOf(a)} />
-              <button
-                type="button"
-                className="gallery-row-main"
-                onClick={() => onPath([a.id])}
-              >
-                <span className="row-title">{named(a)}</span>
-              </button>
-              <span className="gallery-row-kind artifact-row-kind">
-                {t(("cat_" + categoryOf(a)) as Key)}
-              </span>
-              <span className="gallery-row-date">
-                <Dated at={dateOf(a, order)} />
-              </span>
-              <span className="gallery-row-tools">
-                <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
-              </span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {view === "grid" && (
-        <div className="artifact-grid">
-          {list.artifacts.map((a) => (
-            // a card as Drive's (14/12, Antonio): the file drawn small,
-            // under it its title and its date, its ⋯ at the top right
-            <div key={a.id} className="artifact-tile" data-artifact={a.id}>
-              <button
-                className="artifact-tile-open"
-                onClick={() => onPath([a.id])}
-              >
-                <Glimpse a={a} />
-                <span className="artifact-tile-text">
-                  <strong>{named(a)}</strong>
-                  <span className="artifact-tile-line">
-                    <Dated at={dateOf(a, order)} />
-                  </span>
-                </span>
-              </button>
-              <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
-            </div>
-          ))}
+            {/* the other view: a list, or the grid (kept) */}
+            <button
+              type="button"
+              className="icon-button"
+              aria-label={t(view === "grid" ? "showList" : "showGrid")}
+              data-tip={t(view === "grid" ? "showList" : "showGrid")}
+              onClick={() => setView(view === "grid" ? "list" : "grid")}
+            >
+              {view === "grid" ? (
+                <LayoutListIcon size={18} />
+              ) : (
+                <LayoutGridIcon size={18} />
+              )}
+            </button>
+          </ListTools>
         </div>
-      )}
-      <Pages page={page} last={pageCount(total)} onPage={setPage} />
+        {loaded && list.artifacts.length === 0 && (
+          <p className="muted">
+            {t(type === "all" ? "noArtifacts" : "noArtifactsOfType")}
+          </p>
+        )}
+        {confirmDialog}
+        {details}
+        {view === "list" && (
+          // a row each, as the gallery's and the chats' lists (14/12,
+          // Antonio): its kind, its title, what it is, its date, its ⋯
+          <ul className="gallery-rows">
+            {list.artifacts.map((a) => (
+              <li key={a.id} className="gallery-row" data-artifact={a.id}>
+                <KindTile category={categoryOf(a)} />
+                <button
+                  type="button"
+                  className="gallery-row-main"
+                  onClick={() => onPath([a.id])}
+                >
+                  <span className="row-title">{named(a)}</span>
+                </button>
+                <span className="gallery-row-kind artifact-row-kind">
+                  {t(("cat_" + categoryOf(a)) as Key)}
+                </span>
+                <span className="gallery-row-date">
+                  <Dated at={dateOf(a, order)} />
+                </span>
+                <span className="gallery-row-tools">
+                  <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {view === "grid" && (
+          <div className="artifact-grid">
+            {list.artifacts.map((a) => (
+              // a card as Drive's (14/12, Antonio): the file drawn small,
+              // under it its title and its date, its ⋯ at the top right
+              <div key={a.id} className="artifact-tile" data-artifact={a.id}>
+                <button
+                  className="artifact-tile-open"
+                  onClick={() => onPath([a.id])}
+                >
+                  <Glimpse a={a} />
+                  <span className="artifact-tile-text">
+                    <strong>{named(a)}</strong>
+                    <span className="artifact-tile-line">
+                      <Dated at={dateOf(a, order)} />
+                    </span>
+                  </span>
+                </button>
+                <CardMenu label={t("menu")} items={menuOf(a)} tip={false} />
+              </div>
+            ))}
+          </div>
+        )}
+        <Pages page={page} last={pageCount(total)} onPage={setPage} />
+      </div>
     </>
   );
 }
@@ -1786,6 +1807,7 @@ export function Preview({
       <iframe
         key={rev}
         className="artifact-frame"
+        allow="microphone 'none'; camera 'none'; geolocation 'none'"
         src={content(a)}
         title={a.title}
       />
@@ -1804,6 +1826,7 @@ export function Preview({
           key={rev}
           className="artifact-frame"
           sandbox=""
+          allow="microphone 'none'; camera 'none'; geolocation 'none'"
           src={`${content(a)}?view&v=${enc(a.version ?? "")}`}
           title={a.title}
         />
@@ -1818,6 +1841,7 @@ export function Preview({
         ref={frame}
         className="artifact-frame"
         sandbox="allow-scripts"
+        allow="microphone 'none'; camera 'none'; geolocation 'none'"
         src={content(a) + "?view"}
         title={a.title}
       />

@@ -147,3 +147,23 @@ func TestEachHandsOver(t *testing.T) {
 		t.Error("a name missing")
 	}
 }
+
+type warmEar struct {
+	ear
+	warmed int
+}
+
+func (w *warmEar) Warm(context.Context) { w.warmed++ }
+
+// Warm reaches the first model, the one that answers; never the others.
+func TestVoiceWarmsTheFirst(t *testing.T) {
+	a, b := &warmEar{}, &warmEar{}
+	tr, err := Transcriber([]agent.Transcriber{a, b}, []string{"x:a", "y:b"}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.Warm(context.Background(), tr)
+	if a.warmed != 1 || b.warmed != 0 {
+		t.Fatalf("warmed %d %d", a.warmed, b.warmed)
+	}
+}

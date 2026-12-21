@@ -300,24 +300,6 @@ func movedGoogle(t *testing.T, body string) {
 	}
 }
 
-// A file of before with serve.replies (voice answers, gone: the chats are
-// text only) loses it, the rest and a backup kept, and loads.
-func TestRepliesIsDropped(t *testing.T) {
-	h := newHarness(t, "")
-	path := writeConfig(t, h.dir, "# mine\nserve:\n  replies: voice\n  language: it\nmax_turns: 3\n")
-	loaded(t, h.c, nil, func(*orpheus.Context) error {
-		if h.c.conf().Serve.Language != "it" {
-			t.Fatalf("serve %+v", h.c.conf().Serve)
-		}
-		return nil
-	})
-	data, _ := os.ReadFile(path)
-	baks, _ := filepath.Glob(path + ".bak-*")
-	if strings.Contains(string(data), "replies") || !strings.Contains(string(data), "# mine") || !strings.Contains(string(data), "language: it") || len(baks) != 1 {
-		t.Fatalf("%d backups\n%s", len(baks), data)
-	}
-}
-
 // 10/12: the main agent is Ringil, ours: a file of before with its title
 // and description loses them, its model and instructions kept.
 func TestMainAgentTitleIsDropped(t *testing.T) {

@@ -62,36 +62,95 @@ export function Glimpse({ a }: { a: Artifact }) {
 // (the CSS's .glimpse-frame).
 const settle = 120;
 const fade = 400;
+const seenPages = new Set<string>();
+const maxSeenPages = 500;
+
+function pageKey(a: Artifact): string {
+  return a.version ? `${a.id}:${a.version}` : "";
+}
+
+function rememberPage(key: string) {
+  if (!key) return;
+  seenPages.delete(key);
+  seenPages.add(key);
+  if (seenPages.size > maxSeenPages) {
+    const first = seenPages.values().next().value;
+    if (first !== undefined) seenPages.delete(first);
+  }
+}
+
+export function resetSeenPages() {
+  seenPages.clear();
+}
 
 function PageGlimpse({ a }: { a: Artifact }) {
   const look = a.look;
   const c = pageColours(look);
+  const key = pageKey(a);
   const sheet = useRef<HTMLSpanElement>(null);
   const [scale, setScale] = useState(0);
   const [near, setNear] = useState(false);
+  const [warm, setWarm] = useState(() => key !== "" && seenPages.has(key));
   const [loaded, setLoaded] = useState(false);
   const [gone, setGone] = useState(false);
   const live = useRef(true);
+  const prevKey = useRef(key);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearTimers = () => {
+    if (settleTimer.current !== null) {
+      clearTimeout(settleTimer.current);
+      settleTimer.current = null;
+    }
+    if (fadeTimer.current !== null) {
+      clearTimeout(fadeTimer.current);
+      fadeTimer.current = null;
+    }
+  };
   useEffect(() => {
     // on again when mounted again (StrictMode mounts twice: audit 14/12)
     live.current = true;
     return () => {
       live.current = false;
+      clearTimers();
     };
   }, []);
+  useEffect(() => {
+    if (prevKey.current === key) return;
+    prevKey.current = key;
+    clearTimers();
+    const already = key !== "" && seenPages.has(key);
+    setWarm(already);
+    setLoaded(false);
+    setGone(false);
+  }, [key]);
   // shown a moment after it loads, once drawn (it did not come in pieces
-  // then: 14/12, Antonio), its skeleton away when it is in
+  // then: 14/12, Antonio), its skeleton away when it is in; a version
+  // already seen keeps its skeleton only until it is in: no settle, no fade
   function shown() {
-    setTimeout(() => {
+    rememberPage(key);
+    if (warm) {
+      setLoaded(true);
+      setGone(true);
+      return;
+    }
+    clearTimers();
+    settleTimer.current = setTimeout(() => {
+      settleTimer.current = null;
       if (!live.current) return;
       setLoaded(true);
-      setTimeout(() => live.current && setGone(true), fade);
+      fadeTimer.current = setTimeout(() => {
+        fadeTimer.current = null;
+        if (live.current) setGone(true);
+      }, fade);
     }, settle);
   }
   useEffect(() => {
     const el = sheet.current;
     if (!el) return;
-    const fit = () => setScale(el.clientWidth / pageWidth);
+    const fit = () => {
+      if (el.clientWidth > 0) setScale(el.clientWidth / pageWidth);
+    };
     fit();
     const watch = new ResizeObserver(fit);
     watch.observe(el);
@@ -129,11 +188,15 @@ function PageGlimpse({ a }: { a: Artifact }) {
         )}
         {near && scale > 0 && (
           <iframe
-            className={"glimpse-frame" + (loaded ? " loaded" : "")}
+            className={
+              "glimpse-frame" +
+              (warm ? " instant" : "") +
+              (loaded ? " loaded" : "")
+            }
             src={`${artifactContent(a.id)}?view&v=${enc(a.version ?? "")}`}
             sandbox=""
-            // its videos and sounds never play here (audit 14/12)
-            allow="autoplay 'none'"
+            // its videos, sounds, mic, camera and location never run here
+            allow="autoplay 'none'; microphone 'none'; camera 'none'; geolocation 'none'"
             scrolling="no"
             tabIndex={-1}
             title=""

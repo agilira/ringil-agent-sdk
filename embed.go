@@ -45,6 +45,22 @@ type Transcriber interface {
 	Transcribe(ctx context.Context, audio []byte, mime string) (string, error)
 }
 
+// Warmer is a Transcriber or Synthesizer that gets ready before it is
+// called: its connection opened, so the first call does not pay for it
+// (a dictation, on the microphone opening). Warm returns once ready, or
+// when ctx ends; nothing comes of a failure but a first call as slow as
+// without.
+type Warmer interface {
+	Warm(ctx context.Context)
+}
+
+// Warm warms v when it is a [Warmer].
+func Warm(ctx context.Context, v any) {
+	if w, ok := v.(Warmer); ok {
+		w.Warm(ctx)
+	}
+}
+
 // Synthesizer turns text into speech. Implementations: provider/openai
 // (any OpenAI-compatible /audio/speech endpoint).
 type Synthesizer interface {

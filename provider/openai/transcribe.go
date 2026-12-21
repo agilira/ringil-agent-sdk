@@ -130,6 +130,10 @@ func (t *transcriber) post(ctx context.Context, body io.Reader, contentType stri
 	return readTranscript(resp)
 }
 
+// Warm opens the connection to the endpoint (a HEAD, answered or refused,
+// read and closed), so the first transcription does not pay for it.
+func (t *transcriber) Warm(ctx context.Context) { t.warm(ctx) }
+
 // readTranscript reads the text of a transcription reply.
 func readTranscript(resp *http.Response) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxTranscriptReply+1))

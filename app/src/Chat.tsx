@@ -36,6 +36,8 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import { VoiceWave } from "./VoiceWave";
+import { useVoice } from "./voice";
 import { api, ApiError, enc, message, response } from "./api";
 import { streamRun } from "./stream";
 import { approvalsAfter, decisionBody, agentTitle } from "./state";
@@ -69,8 +71,11 @@ import {
   FileIcon,
   FolderIcon,
   XIcon,
+  LoaderIcon,
+  MicIcon,
   ArrowUpIcon,
   ArrowDownIcon,
+  AudioLinesIcon,
   StopIcon,
   CodeIcon,
   LogoIcon,
@@ -187,6 +192,12 @@ import {
 
 // mentionRows: the choices of each group of the @ menu.
 const mentionRows = 6;
+// holdMs: a microphone held this long listens while held, a shorter
+// press is a click (it stays open)
+const holdMs = 400;
+// dictateKey: Ctrl+M, everywhere (on the Mac ⌘M is the system's)
+const dictateKey = (e: KeyboardEvent) =>
+  e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey && e.code === "KeyM";
 
 // galleryChoice is a gallery's item as an @ choice: by its title, a
 // picture with its thumbnail; its id for its file, sent with the message.
@@ -268,6 +279,7 @@ export function Chat({
   nativeUpload = false,
   onCreated,
   onRefresh,
+  onSetUpVoice,
   onLimits,
   initialMessage,
   initialRun,
@@ -287,6 +299,8 @@ export function Chat({
   whole = false,
   onWhole,
   onWorks,
+  voiceMode,
+  onVoiceMode,
   title,
   initialFiles,
   initialText,
@@ -351,6 +365,14 @@ export function Chat({
   // onWorks says how many works the chat shows (the panel's badge), of
   // which chat: a count is never shown on another's
   onWorks: (conversation: string, n: number) => void;
+  // voiceMode: the voice mode toggle (waves in the send slot): the chat
+  // listens and answers aloud while it is on; onVoiceMode turns it off
+  // (its bar's button, a voice not set up, an end of its own)
+  voiceMode: boolean;
+  onVoiceMode: (on: boolean) => void;
+  // onSetUpVoice opens the voice's settings, for the mic and voice mode
+  // when no voice is set up.
+  onSetUpVoice: () => void;
   // onLimits opens Settings › Budget (the monthly limit's question)
   onLimits: () => void;
   initialMessage?: Message;
@@ -500,6 +522,27 @@ export function Chat({
   }, [current]);
   const docsUnsaved = useUnsaved("chat");
   const stream = useRef<AbortController | null>(null);
+  // What is heard is sent in voice mode, else added to the draft.
+  const voice = useVoice(setError, (heard, conversing) => {
+    if (conversing) void send(undefined, { text: heard });
+    else input.current?.append(heard);
+  });
+  // another chat opened: what is heard or read stops, voice mode ends;
+  // never for the chat its first message has just made (the same talk)
+  // endVoice: a run failed, voice mode ends rather than seem to listen
+  const endVoice = () => {
+    voice.cancel();
+    onVoiceMode(false);
+  };
+  const voiceChat = useRef(conversation);
+  useEffect(() => {
+    if (voiceChat.current === conversation) return;
+    const was = voiceChat.current;
+    voiceChat.current = conversation;
+    if (!was) return;
+    voice.cancel();
+    if (voiceMode) onVoiceMode(false);
+  }, [conversation]); // eslint-disable-line react-hooks/exhaustive-deps
   // work: what the message being written asks to make (the +'s Create),
   // for that message only: a chip in the field, kept with the message
   const [work, setWork] = useState(initialWork ?? "");
@@ -965,9 +1008,17 @@ export function Chat({
                 await openWaiting(snapshot.conversation, controller.signal);
               }
               onRefresh();
+              if (r.state === "cancelled" || r.state === "failed" || r.error) {
+                endVoice();
+              } else {
+                await voice.afterReply(r.text);
+              }
             })
             .catch((x) => {
-              if (!controller.signal.aborted) setError(message(x));
+              if (!controller.signal.aborted) {
+                setError(message(x));
+                endVoice();
+              }
             });
         }
       },
@@ -980,6 +1031,7 @@ export function Chat({
     ).catch((e) => {
       setError(message(e));
       setRun(null);
+      endVoice();
     });
   }
   useEffect(() => {
@@ -1841,7 +1893,9 @@ export function Chat({
       loadArtifacts(conversation).catch(() => {});
   }, [project, placed, conversation]); // eslint-disable-line react-hooks/exhaustive-deps
   // The composer's controls, placed by the home and the chat (reference 01
-  // and 18). Icons, no words: the names are for screen readers.
+  // and 18). Icons, no words: the names are for screen readers. Without a
+  // voice set up, the mic and voice mode open its settings.
+  const voiceReady = voice.audio.transcribe && voice.audio.speech;
   const plusButton = (
     <PlusMenu
       adds={[
@@ -1901,6 +1955,141 @@ export function Chat({
       ])}
     />
   );
+  // The microphone, grey beside the send slot (21/12, Antonio): dictates
+  // into the box. A click opens it and the next closes it; held (the
+  // button or Ctrl+M) it listens while held. Hidden in voice mode.
+  const micName = t(
+    !voice.audio.transcribe
+      ? "voiceSetUp"
+      : voice.recording
+        ? "recording"
+        : voice.transcribing
+          ? "transcribing"
+          : "dictate",
+  );
+  const heldAt = useRef<number | null>(null);
+  const pressMic = () => {
+    heldAt.current = null;
+    if (voice.on) return;
+    if (!voice.audio.transcribe) onSetUpVoice();
+    // a click on the wheel: no more waiting for those words
+    else if (voice.transcribing) voice.cancel();
+    else if (voice.recording) voice.stop();
+    else {
+      heldAt.current = Date.now();
+      voice.start();
+    }
+  };
+  const releaseMic = () => {
+    const at = heldAt.current;
+    heldAt.current = null;
+    if (at !== null && Date.now() - at >= holdMs) voice.stop();
+  };
+  const mic = useRef({ press: pressMic, release: releaseMic });
+  mic.current = { press: pressMic, release: releaseMic };
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (!dictateKey(e) || e.repeat) return;
+      e.preventDefault();
+      mic.current.press();
+    };
+    const up = (e: KeyboardEvent) => {
+      if (e.code === "KeyM" || e.key === "Control") mic.current.release();
+    };
+    const blur = () => mic.current.release();
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+      window.removeEventListener("blur", blur);
+    };
+  }, []);
+  const micButton = voice.on ? null : (
+    <button
+      type="button"
+      className={"composer-icon" + (voice.transcribing ? " transcribing" : "")}
+      aria-busy={voice.transcribing || undefined}
+      aria-label={micName}
+      data-tip={micName}
+      data-tip-keys={voice.audio.transcribe ? "Ctrl+M" : undefined}
+      aria-pressed={voice.audio.transcribe ? voice.recording : undefined}
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+        pressMic();
+      }}
+      onPointerUp={releaseMic}
+      onPointerCancel={releaseMic}
+      // from the keyboard (Enter, Space): a click with no pointer
+      onClick={(e) => e.detail === 0 && pressMic()}
+    >
+      {/* what was said turning into text: the mic turns into a wheel */}
+      {voice.transcribing ? (
+        <span className="round-glyph" key="transcribing">
+          <LoaderIcon size={16} />
+        </span>
+      ) : voice.recording ? (
+        // listening: it stops it, so it shows stop (21/12, Antonio)
+        <span className="round-glyph" key="stop">
+          <StopIcon size={16} />
+        </span>
+      ) : (
+        <span className="round-glyph" key="mic">
+          <MicIcon size={16} />
+        </span>
+      )}
+    </button>
+  );
+  // The waves, in the send slot with nothing written: the voice mode,
+  // talking instead of writing (21/12, Antonio: the convention)
+  const waveName = t(
+    !voiceReady ? "voiceSetUp" : voiceMode ? "backToText" : "voiceStart",
+  );
+  const waveButton = (
+    <button
+      type="button"
+      className={"round" + (voice.on ? " listening" : "")}
+      aria-label={waveName}
+      data-tip={waveName}
+      aria-pressed={voiceReady ? voiceMode : undefined}
+      // never while a dictation's last words are written out: they would
+      // be lost (audit 21/12)
+      disabled={!voiceMode && voice.transcribing}
+      onClick={() => onVoiceMode(!voiceMode)}
+    >
+      <span className="round-glyph" key="voice">
+        <AudioLinesIcon size={16} />
+      </span>
+    </button>
+  );
+  // Voice mode follows App's voiceMode state (toggled by the waves button
+  // in the send slot), and tells App when voice mode ends here (its bar's
+  // button, an end of its own). Without a voice set up it opens its
+  // settings, and stays text. Once the voice is known (a chat opened with
+  // voice mode on does not take "not read yet" for "none", audit 07/12).
+  useEffect(() => {
+    if (!voice.loaded || voiceMode === voice.on) return;
+    if (voiceMode && !voiceReady) {
+      onVoiceMode(false);
+      onSetUpVoice();
+      return;
+    }
+    voice.toggle();
+    // only voiceMode moves it: voice.on follows it
+  }, [voiceMode, voice.loaded]);
+  // voice mode ended here (its bar's button clears voiceMode; an end of
+  // its own): only on its going off, never at a mount where it is not on
+  // yet
+  const wasOn = useRef(false);
+  useEffect(() => {
+    if (wasOn.current && !voice.on && voiceMode) onVoiceMode(false);
+    wasOn.current = voice.on;
+  }, [voice.on]);
+  useEffect(() => {
+    if (voice.on) setAnnounce(t("voiceListening"));
+  }, [voice.on]);
   const written = !!draft.trim() || files.length > 0 || cites.length > 0;
   // the dock's subagents, while the run goes
   const workers = active ? shownTasks(tasks) : [];
@@ -1914,8 +2103,9 @@ export function Chat({
       setError(message(e));
     });
   }
-  // sendSlot: stop while a run goes; else send, an arrow up, in the blue
-  // (no microphone: the app is text, 07/12).
+  // sendSlot: stop while a run goes; with nothing written the voice
+  // mode's waves; else send, an arrow up. One blue square for all three
+  // (21/12, Antonio): React keeps the button, only its glyph turns.
   const sendSlot = active ? (
     <button
       type="button"
@@ -1928,8 +2118,12 @@ export function Chat({
         )
       }
     >
-      <StopIcon size={16} />
+      <span className="round-glyph" key="stop">
+        <StopIcon size={16} />
+      </span>
     </button>
+  ) : !written && !sending ? (
+    waveButton
   ) : (
     <button
       className="round"
@@ -1938,7 +2132,9 @@ export function Chat({
       data-tip={t("send")}
       disabled={sending || !written}
     >
-      <ArrowUpIcon size={16} />
+      <span className="round-glyph" key="send">
+        <ArrowUpIcon size={16} />
+      </span>
     </button>
   );
   return (
@@ -2219,6 +2415,19 @@ export function Chat({
                         sources={sources}
                         suggestions={widgetsOf(turn.steps)}
                         live={live}
+                        onSpeak={
+                          voice.audio.speech
+                            ? () =>
+                                voice.read(turn.answer!, `${i}:${turn.answer}`)
+                            : undefined
+                        }
+                        reading={
+                          voice.reading?.key === `${i}:${turn.answer}`
+                            ? voice.reading.playing
+                              ? "playing"
+                              : "waiting"
+                            : undefined
+                        }
                         extra={
                           <>
                             {!live && <Ago at={turn.at} />}
@@ -2513,6 +2722,21 @@ export function Chat({
                 ))}
               </div>
             )}
+            {voice.on && (
+              <div className="voice-bar">
+                <AudioLinesIcon size={16} />
+                <span>
+                  {t(voice.transcribing ? "transcribing" : "voiceListening")}
+                </span>
+                <button
+                  type="button"
+                  className="quiet"
+                  onClick={() => onVoiceMode(false)}
+                >
+                  {t("backToText")}
+                </button>
+              </div>
+            )}
             <div className="composer-row">
               {plusButton}
               {createButton}
@@ -2529,6 +2753,7 @@ export function Chat({
                     setDraft(text);
                     setMentions(named);
                   }}
+                  dots={voice.recording || voice.transcribing}
                   onEnter={() => void send()}
                   // Shift+Tab turns Plan and Auto, as in other apps; Tab
                   // still goes on to the next control
@@ -2539,8 +2764,10 @@ export function Chat({
                   menuParent={composer.current}
                 />
               </div>
+              {/* while the microphone listens, its wave where the model is */}
+              {voice.wave && <VoiceWave analyser={voice.wave} />}
               {/* the model beside the arrow, in the box (16/12, Antonio) */}
-              <span className="composer-model">
+              <span className="composer-model" hidden={!!voice.wave}>
                 <ModelPicker
                   models={models}
                   providers={providerList}
@@ -2551,6 +2778,7 @@ export function Chat({
                   onThinking={chooseThinking}
                 />
               </span>
+              {micButton}
               {sendSlot}
             </div>
           </form>

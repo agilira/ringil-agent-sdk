@@ -71,8 +71,14 @@ type Artifact struct {
 // listedArtifact is a as the app lists it, made in conv; kept is the
 // gallery's item of each content (keptInGallery).
 func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]gallery.Item, works listedWorks, folders map[string]ProjectFolder) Artifact {
-	version := artifact.VersionOf(a)
 	work := works.of(a)
+	// the folder as the list already has it: never the works read again
+	// for each one listed
+	dir := ""
+	if w, ok := workIn(a, works.all); ok {
+		dir = w.Dir
+	}
+	version, _ := s.pageVersion(a, dir)
 	return Artifact{
 		Work:              work,
 		Artifact:          a,
@@ -338,7 +344,7 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 	if a.Kind == artifact.Markdown {
 		h.Set("ETag", etag(string(data))) // the very text read: a save writes over it (PUT, If-Match)
 	}
-	keptPage(h, a, r.URL.Query())
+	s.keptPage(r.Context(), h, a, r.URL.Query())
 	s.answerShown(w, r, a, data)
 }
 
@@ -419,13 +425,19 @@ func emailHead(w http.ResponseWriter, a artifact.Artifact, data []byte, q url.Va
 	return true
 }
 
-// keptPage lets the app keep an email's page while its file stays as it
-// is: the address names the version it was made of (?v), and one of the
-// file now is the same page (11/12: each view read and decoded the whole
-// email again).
-func keptPage(h http.Header, a artifact.Artifact, q url.Values) {
+// keptPage lets the app keep an email's or HTML page's view while its file
+// (and, for HTML, its folder's assets) stays as it is: the address names
+// the version it was made of (?v), and matching the current version means
+// the same rendered page (11/12 email; 21/12 HTML previews).
+func (s *Server) keptPage(ctx context.Context, h http.Header, a artifact.Artifact, q url.Values) {
+	if !q.Has("view") || q.Has("download") {
+		return
+	}
 	v := q.Get("v")
-	if a.Kind == artifact.Email && q.Has("view") && !q.Has("download") && v != "" && v == artifact.VersionOf(a) {
+	if v == "" {
+		return
+	}
+	if cur, ok := s.pageVersion(a, s.workDir(ctx, a)); ok && v == cur {
 		h.Set("Cache-Control", "private, max-age=86400")
 	}
 }
@@ -492,14 +504,17 @@ func viewHeaders(h http.Header, kind string) bool {
 	case artifact.HTML:
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", pageCSP)
+		h.Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
 		return true
 	case artifact.SVG:
 		h.Set("Content-Type", "image/svg+xml")
 		h.Set("Content-Security-Policy", svgCSP)
+		h.Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
 		return true
 	case artifact.Email:
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", emailCSP)
+		h.Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
 		h.Set("X-DNS-Prefetch-Control", "off") // its addresses are not even looked up
 		return true
 	}

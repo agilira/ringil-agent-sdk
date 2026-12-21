@@ -255,6 +255,15 @@ export function App() {
   const [conversation, setConversation] = useState(start.conversation ?? "");
   // sub is what is open inside a screen (an agent, a project and its tab).
   const [sub, setSub] = useState<string[]>(start.sub ?? []);
+  // keptArtifacts: the Artifacts page seen once, kept alive since; its
+  // address the last it had (another screen's sub is not its own)
+  const [keptArtifacts, setKeptArtifacts] = useState(false);
+  const artifactsSub = useRef<string[]>([]);
+  if (screen === "artifacts") artifactsSub.current = sub;
+  const artifactsPath = artifactsSub.current;
+  useEffect(() => {
+    if (screen === "artifacts") setKeptArtifacts(true);
+  }, [screen]);
   // replaceNext: the next address replaces the current one in the history
   // (an item that is no longer there: back must not return to it).
   const replaceNext = useRef(false);
@@ -970,26 +979,8 @@ export function App() {
         onArtifactSearch={() => search("click", "artifacts")}
       />
     ),
-    artifacts: () => (
-      <ArtifactsPage
-        path={sub}
-        projects={projects}
-        onPath={onPath}
-        // its project comes with the chat's line, once read
-        onChat={(id, show) =>
-          openChat(id, "", undefined, undefined, undefined, show)
-        }
-        onReference={(f, also) =>
-          openChat("", also?.project ?? "", [f], also?.text)
-        }
-        onSearch={() => search("click", "artifacts")}
-        onList={(list) =>
-          setArtifactTitles(
-            Object.fromEntries(list.map((a) => [a.id, a.title])),
-          )
-        }
-      />
-    ),
+    // kept alive below (keptArtifacts), never made anew here
+    artifacts: () => null,
     gallery: () => (
       <GalleryPage
         path={sub}
@@ -1031,6 +1022,13 @@ export function App() {
     if (conversation && !open) return; // its line not read yet: as it was
     setMedia(JSON.parse(openMedia) as Media);
   }, [conversation, open, openMedia]);
+  // voiceMode: the chat's voice mode, the waves in the send slot (21/12,
+  // Antonio), the app's (never kept: an app opened listening would
+  // surprise)
+  const [voiceMode, setVoiceMode] = useState(false);
+  // another chat opened (a new Chat): voice mode ends; the chat made by
+  // its first spoken message keeps the same Chat, so it goes on
+  useEffect(() => setVoiceMode(false), [chatKey]);
   return (
     <I18n.Provider value={{ language, t }}>
       {signedout ? (
@@ -1518,22 +1516,21 @@ export function App() {
                   whole={wholeNow}
                   onWhole={narrow ? undefined : setWhole}
                   onWorks={onWorks}
+                  voiceMode={voiceMode}
+                  onVoiceMode={setVoiceMode}
+                  onSetUpVoice={() => {
+                    setBack(screen);
+                    setSettingsTab("providers");
+                    go("settings");
+                  }}
                   onLimits={() => {
                     setBack(screen);
                     setSettingsTab("limits");
                     go("settings");
                   }}
                 />
-              ) : (
-                <div
-                  className={
-                    // an artifact open: the page is it, edge to edge (13/12)
-                    "page" +
-                    (screen === "artifacts" && sub.length === 1
-                      ? " page-full"
-                      : "")
-                  }
-                >
+              ) : screen === "artifacts" ? null : (
+                <div className="page">
                   {screen === "chats" ? (
                     <Chats
                       version={conversations}
@@ -1587,6 +1584,41 @@ export function App() {
                   ) : (
                     pages[screen]()
                   )}
+                </div>
+              )}
+              {/* the Artifacts page, once seen, stays (hidden elsewhere):
+                  back to it, its previews are there as they were, never
+                  loaded again (21/12, Antonio: they flashed each time) */}
+              {(keptArtifacts || screen === "artifacts") && (
+                <div
+                  className={
+                    // an artifact open: the page is it, edge to edge (13/12)
+                    "page" +
+                    (screen === "artifacts" && sub.length === 1
+                      ? " page-full"
+                      : "")
+                  }
+                  hidden={screen !== "artifacts"}
+                >
+                  <ArtifactsPage
+                    path={artifactsPath}
+                    active={screen === "artifacts"}
+                    projects={projects}
+                    onPath={onPath}
+                    // its project comes with the chat's line, once read
+                    onChat={(id, show) =>
+                      openChat(id, "", undefined, undefined, undefined, show)
+                    }
+                    onReference={(f, also) =>
+                      openChat("", also?.project ?? "", [f], also?.text)
+                    }
+                    onSearch={() => search("click", "artifacts")}
+                    onList={(list) =>
+                      setArtifactTitles(
+                        Object.fromEntries(list.map((a) => [a.id, a.title])),
+                      )
+                    }
+                  />
                 </div>
               )}
             </div>

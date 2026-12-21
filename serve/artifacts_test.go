@@ -229,6 +229,48 @@ func TestArtifactViewRevalidated(t *testing.T) {
 	}
 }
 
+// Regression: an HTML page's version covers its folder's assets so ?view&v=<cur>
+// is cached with private, max-age=86400; editing a sibling stylesheet changes
+// the listed version, downgrades the old ?v= to no-cache, and serves the new
+// page under the new version.
+func TestArtifactHTMLPageVersionAndKept(t *testing.T) {
+	s := artifactAPI(t, false)
+	writeIn(t, s.dir, "style.css", "h1{color:red}")
+	writeIn(t, s.dir, "page.html", `<link rel="stylesheet" href="style.css"><h1>Hi</h1>`)
+	s.ran("chat1", "make a page")
+	a1 := s.list("/v1/artifacts").Artifacts[0]
+	if a1.Version == "" {
+		t.Fatalf("expected non-empty version")
+	}
+	v1 := a1.Version
+	resp := viewWith(s, a1.ID, "?view&v="+v1, "")
+	if resp.StatusCode != http.StatusOK || resp.Header.Get("Cache-Control") != "private, max-age=86400" || resp.Header.Get("ETag") == "" {
+		t.Fatalf("current v1: status=%d cache=%q etag=%q", resp.StatusCode, resp.Header.Get("Cache-Control"), resp.Header.Get("ETag"))
+	}
+	if !strings.Contains(body(resp), "color:red") {
+		t.Fatalf("expected initial css in body")
+	}
+	for _, q := range []string{"?view", "?view&v=old"} {
+		r := viewWith(s, a1.ID, q, "")
+		if r.Header.Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: got Cache-Control %q, want no-cache", q, r.Header.Get("Cache-Control"))
+		}
+	}
+	writeIn(t, s.dir, "style.css", "h1{color:blue}")
+	a2 := s.list("/v1/artifacts").Artifacts[0]
+	if a2.Version == "" || a2.Version == v1 {
+		t.Fatalf("expected version to change after editing style.css: v1=%q v2=%q", v1, a2.Version)
+	}
+	stale := viewWith(s, a2.ID, "?view&v="+v1, "")
+	if stale.Header.Get("Cache-Control") != "no-cache" {
+		t.Fatalf("stale v1: got Cache-Control %q, want no-cache", stale.Header.Get("Cache-Control"))
+	}
+	fresh := viewWith(s, a2.ID, "?view&v="+a2.Version, "")
+	if fresh.StatusCode != http.StatusOK || fresh.Header.Get("Cache-Control") != "private, max-age=86400" || !strings.Contains(body(fresh), "color:blue") {
+		t.Fatalf("fresh v2: status=%d cache=%q body=%q", fresh.StatusCode, fresh.Header.Get("Cache-Control"), body(fresh))
+	}
+}
+
 // If-None-Match is read as RFC 9110 says: a weak tag, a list of tags and
 // "*" match; another tag does not.
 func TestMatchesTag(t *testing.T) {
@@ -706,5 +748,104 @@ func TestArtifactSaysItsProject(t *testing.T) {
 	s.json("GET", "/v1/artifacts/"+all.Artifacts[0].ID, http.StatusOK, &one)
 	if one.Project != "natale" {
 		t.Fatalf("one: %+v", one)
+	}
+}
+
+// Audit 21/12: a page's version is the files its view takes in, no more,
+// no less: a picture it names in a folder below changes it (it went stale
+// a day), a file of the folder it does not name leaves it (every preview
+// there loaded again for any file written beside).
+func TestArtifactHTMLVersionIsWhatItTakesIn(t *testing.T) {
+	s := artifactAPI(t, false)
+	if err := os.MkdirAll(filepath.Join(s.dir, "img"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeIn(t, s.dir, "img/logo.png", "png-1")
+	writeIn(t, s.dir, "page.html", `<img src="img/logo.png"><h1>Hi</h1>`)
+	s.ran("chat1", "make a page")
+	v1 := s.list("/v1/artifacts").Artifacts[0].Version
+	writeIn(t, s.dir, "notes.txt", "not the page's")
+	if v := s.list("/v1/artifacts").Artifacts[0].Version; v != v1 {
+		t.Fatalf("a file the page does not name changed its version: %q -> %q", v1, v)
+	}
+	future := time.Now().Add(time.Minute)
+	writeIn(t, s.dir, "img/logo.png", "png-2, longer")
+	if err := os.Chtimes(filepath.Join(s.dir, "img/logo.png"), future, future); err != nil {
+		t.Fatal(err)
+	}
+	if v := s.list("/v1/artifacts").Artifacts[0].Version; v == v1 {
+		t.Fatalf("the picture it names changed, its version stayed %q", v)
+	}
+}
+
+// Regression: readPage refuses symlinks and FIFOs without blocking or
+// following links outside the page's folder.
+func TestReadPageRejectsSymlinkAndFIFO(t *testing.T) {
+	outside := filepath.Join(t.TempDir(), "secret.html")
+	writeIn(t, filepath.Dir(outside), "secret.html", "<h1>secret</h1>")
+	dir := t.TempDir()
+	link := filepath.Join(dir, "link.html")
+	if err := os.Symlink(outside, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if _, err := readPage(link); err == nil {
+		t.Fatalf("readPage followed a symlink")
+	}
+	fifo := filepath.Join(dir, "pipe.html")
+	if err := syscallMkfifo(fifo); err != nil {
+		t.Skipf("FIFOs unavailable: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := readPage(fifo)
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatalf("readPage opened a FIFO")
+		}
+	case <-time.After(time.Second):
+		t.Fatalf("readPage blocked on a FIFO")
+	}
+}
+
+// Regression: an HTML page referencing a stylesheet and image that do not
+// exist yet still records them in pageTakes so creating them later changes
+// pageVersion and invalidates keptPage's max-age cache.
+func TestArtifactHTMLVersionTracksMissingAssets(t *testing.T) {
+	s := artifactAPI(t, false)
+	writeIn(t, s.dir, "page.html", `<link rel="stylesheet" href="style.css"><img src="pic.png"><h1>Hi</h1>`)
+	s.ran("chat1", "make a page")
+	a1 := s.list("/v1/artifacts").Artifacts[0]
+	v1 := a1.Version
+	if r := viewWith(s, a1.ID, "?view&v="+v1, ""); r.Header.Get("Cache-Control") != "private, max-age=86400" {
+		t.Fatalf("expected cacheable v1, got %q", r.Header.Get("Cache-Control"))
+	}
+	writeIn(t, s.dir, "style.css", "h1{color:green}")
+	v2 := s.list("/v1/artifacts").Artifacts[0].Version
+	if v2 == v1 {
+		t.Fatalf("creating style.css did not change pageVersion: %q", v2)
+	}
+	if r := viewWith(s, a1.ID, "?view&v="+v1, ""); r.Header.Get("Cache-Control") == "private, max-age=86400" {
+		t.Fatalf("stale v1 stayed max-age after style.css appeared: %q", r.Header.Get("Cache-Control"))
+	}
+	writeIn(t, s.dir, "pic.png", "png-data")
+	v3 := s.list("/v1/artifacts").Artifacts[0].Version
+	if v3 == v2 || v3 == v1 {
+		t.Fatalf("creating pic.png did not change pageVersion: v1=%q v2=%q v3=%q", v1, v2, v3)
+	}
+}
+
+// Regression: artifact ?view responses deny microphone, camera, and
+// geolocation via Permissions-Policy as defense in depth.
+func TestArtifactViewPermissionsPolicy(t *testing.T) {
+	s := artifactAPI(t, false)
+	s.ran("chat1", "make a page")
+	id := s.list("/v1/artifacts").Artifacts[0].ID
+	resp := s.raw("GET", "/v1/artifacts/"+id+"/content?view", "Authorization", "Bearer "+token)
+	pp := resp.Header.Get("Permissions-Policy")
+	if !strings.Contains(pp, "microphone=()") || !strings.Contains(pp, "camera=()") || !strings.Contains(pp, "geolocation=()") {
+		t.Fatalf("missing Permissions-Policy directives: %q", pp)
 	}
 }

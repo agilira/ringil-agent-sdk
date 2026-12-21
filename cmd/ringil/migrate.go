@@ -170,7 +170,6 @@ func (c *cli) toProviders(path string, run runProvider) error {
 // that has one loses it when it is read (a note says so), and is never
 // refused for it.
 var droppedKeys = map[string]string{
-	"serve.replies":     "the chats are text only (07/12)",
 	"agent.title":       "the main agent is Ringil, ours: not renamed (10/12)",
 	"agent.description": "the main agent is Ringil, ours: its description is the app's (10/12)",
 	"summarize":         "the turns left out are always summarized, by the service model (10/12)",

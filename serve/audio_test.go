@@ -10,7 +10,11 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
+
+	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -66,7 +70,7 @@ func TestVoice(t *testing.T) {
 		t.Fatalf("transcribe %d %s %q", code, out, h.mime)
 	}
 	code, hdr, out := a.send("POST", "/v1/audio/speech", "application/json", `{"text":"ciao"}`, true)
-	if code != http.StatusOK || hdr.Get("Content-Type") != "audio/ogg" || out != "OggSciao" {
+	if code != http.StatusOK || hdr.Get("Content-Type") != "audio/ogg" || hdr.Get("Cache-Control") != "no-store" || hdr.Get("Cross-Origin-Resource-Policy") != "same-origin" || out != "OggSciao" {
 		t.Fatalf("speech %d %v %q", code, hdr, out)
 	}
 }
@@ -113,5 +117,208 @@ func TestVoiceRefusals(t *testing.T) {
 	}
 	if _, _, out := off.send("GET", "/v1/audio", "", "", true); !strings.Contains(out, `"transcribe":false`) {
 		t.Errorf("off info %s", out)
+	}
+}
+
+type blockingSynth struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b blockingSynth) Synthesize(ctx context.Context, text string) ([]byte, string, error) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-b.release:
+		return []byte("OggS" + text), "audio/ogg", nil
+	case <-ctx.Done():
+		return nil, "", ctx.Err()
+	}
+}
+
+// Regression: /v1/audio/speech shares the upload concurrency slot (MaxRuns) so
+// parallel requests cannot allocate unbounded 25 MiB audio buffers.
+func TestSpeechConcurrencyLimited(t *testing.T) {
+	bs := blockingSynth{started: make(chan struct{}, 1), release: make(chan struct{})}
+	a := newAPI(t, Config{
+		Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})},
+		MaxRuns:  1,
+		Voice:    Voice{Synthesizer: func(context.Context) (agent.Synthesizer, error) { return bs, nil }},
+	})
+	done := make(chan int, 1)
+	go func() {
+		code, _, _ := a.send("POST", "/v1/audio/speech", "application/json", `{"text":"one"}`, true)
+		done <- code
+	}()
+	<-bs.started
+	code, hdr, _ := a.send("POST", "/v1/audio/speech", "application/json", `{"text":"two"}`, true)
+	close(bs.release)
+	first := <-done
+	if first != http.StatusOK || code != http.StatusTooManyRequests || hdr.Get("Retry-After") != "1" {
+		t.Fatalf("first=%d second=%d retry-after=%q", first, code, hdr.Get("Retry-After"))
+	}
+}
+
+type refusedInput struct {
+	err error
+}
+
+func (r refusedInput) Transcribe(context.Context, []byte, string) (string, error) {
+	return "", r.err
+}
+
+// A recording the model refuses as input (HTTP 400: silence, a press by
+// mistake) is nothing heard: an empty text, no error shown (21/12, Antonio).
+// Other ErrProviderInput cases (404, bad model 400, local validation) still
+// fail with 502 Bad Gateway.
+func TestTranscriptionOfSilenceIsNothingHeard(t *testing.T) {
+	cases := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{
+			name: "400 silence",
+			err:  errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest),
+			want: http.StatusOK,
+		},
+		{
+			name: "404 wrong endpoint or model",
+			err:  errors.New(agent.ErrProviderInput, "request refused (404)").WithContext("status", http.StatusNotFound),
+			want: http.StatusBadGateway,
+		},
+		{
+			name: "400 invalid model",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "Invalid model"),
+			want: http.StatusBadGateway,
+		},
+		{
+			name: "400 too short audio",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "Audio file is too short. Minimum audio length is 0.1 seconds."),
+			want: http.StatusOK,
+		},
+		{
+			name: "400 invalid format",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "Invalid file format"),
+			want: http.StatusBadGateway,
+		},
+		{
+			name: "400 size limit exceeded",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "Maximum content size limit exceeded"),
+			want: http.StatusBadGateway,
+		},
+		{
+			name: "400 invalid api key",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "Invalid API key"),
+			want: http.StatusBadGateway,
+		},
+		{
+			name: "local validation error without status",
+			err:  errors.New(agent.ErrProviderInput, "the audio must be 1 byte to 14 MiB"),
+			want: http.StatusBadGateway,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newAPI(t, Config{
+				Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})},
+				Voice:    Voice{Transcriber: func(context.Context) (agent.Transcriber, error) { return refusedInput{err: tc.err}, nil }},
+			})
+			code, _, out := a.send("POST", "/v1/audio/transcriptions", "audio/webm", "OggS", true)
+			if code != tc.want {
+				t.Fatalf("got %d (%s), want %d", code, out, tc.want)
+			}
+			if tc.want == http.StatusOK && !strings.Contains(out, `"text":""`) {
+				t.Fatalf("expected empty text, got %s", out)
+			}
+		})
+	}
+}
+
+type warmed struct {
+	heard
+	n atomic.Int32
+}
+
+func (w *warmed) Warm(context.Context) { w.n.Add(1) }
+
+// The microphone opening warms the transcription model, answered at once
+// (21/12: the first piece of a dictation paid for the connection).
+func TestWarmVoice(t *testing.T) {
+	w := &warmed{}
+	a := newAPI(t, Config{
+		Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})},
+		Voice:    Voice{Transcriber: func(context.Context) (agent.Transcriber, error) { return w, nil }},
+	})
+	code, _, _ := a.send("POST", "/v1/audio/warm", "", "", true)
+	if code != http.StatusNoContent {
+		t.Fatalf("status %d", code)
+	}
+	for i := 0; w.n.Load() == 0 && i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if w.n.Load() != 1 {
+		t.Fatalf("warmed %d times", w.n.Load())
+	}
+}
+
+type blockingWarmer struct {
+	heard
+	started chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingWarmer) Warm(ctx context.Context) {
+	select {
+	case b.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+}
+
+type warmedSynth struct {
+	n atomic.Int32
+}
+
+func (w *warmedSynth) Synthesize(context.Context, string) ([]byte, string, error) {
+	return []byte("OggS"), "audio/ogg", nil
+}
+
+func (w *warmedSynth) Warm(context.Context) { w.n.Add(1) }
+
+// Regression: a ?speech warm-up arriving while a transcription warm-up is
+// already in flight must still warm the synthesizer.
+func TestWarmVoiceSpeechNotDroppedWhileTranscriberWarms(t *testing.T) {
+	bt := &blockingWarmer{started: make(chan struct{}, 1), release: make(chan struct{})}
+	ws := &warmedSynth{}
+	a := newAPI(t, Config{
+		Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})},
+		Voice: Voice{
+			Transcriber: func(context.Context) (agent.Transcriber, error) { return bt, nil },
+			Synthesizer: func(context.Context) (agent.Synthesizer, error) { return ws, nil },
+		},
+	})
+	if code, _, _ := a.send("POST", "/v1/audio/warm", "", "", true); code != http.StatusNoContent {
+		t.Fatalf("first warm status %d", code)
+	}
+	select {
+	case <-bt.started:
+	case <-time.After(time.Second):
+		t.Fatalf("transcriber warm did not start")
+	}
+	if code, _, _ := a.send("POST", "/v1/audio/warm?speech", "", "", true); code != http.StatusNoContent {
+		t.Fatalf("speech warm status %d", code)
+	}
+	for i := 0; ws.n.Load() == 0 && i < 100; i++ {
+		time.Sleep(10 * time.Millisecond)
+	}
+	close(bt.release)
+	if ws.n.Load() != 1 {
+		t.Fatalf("synthesizer warmed %d times, want 1", ws.n.Load())
 	}
 }

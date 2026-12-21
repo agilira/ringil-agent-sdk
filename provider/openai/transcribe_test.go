@@ -8,9 +8,11 @@ package openai
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/agilira/go-errors"
@@ -84,4 +86,42 @@ func readAudio(t *testing.T, r *http.Request) sentAudio {
 	data, _ := io.ReadAll(f)
 	got.name, got.mime, got.audio = h.Filename, h.Header.Get("Content-Type"), string(data)
 	return got
+}
+
+// 21/12: the first piece of a dictation paid for the connection (2.8 s
+// cold, 1.2 s warm). Warm opens it with a HEAD, never the key; the
+// transcription after it goes on the same connection.
+func TestWarmOpensTheConnection(t *testing.T) {
+	var heads, posts, conns atomic.Int32
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodHead:
+			heads.Add(1)
+			if r.Header.Get("Authorization") != "" || r.URL.Path != "/v1/audio/transcriptions" {
+				t.Errorf("warm-up %s, key %q", r.URL.Path, r.Header.Get("Authorization"))
+			}
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		default:
+			posts.Add(1)
+			_, _ = io.WriteString(w, `{"text":"ciao"}`)
+		}
+	}))
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	defer srv.Close()
+	tr, err := NewTranscriber(Config{BaseURL: srv.URL + "/v1", Model: "m", APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	agent.Warm(context.Background(), tr)
+	if text, err := tr.Transcribe(context.Background(), []byte("OggS"), "audio/ogg"); err != nil || text != "ciao" {
+		t.Fatalf("%q %v", text, err)
+	}
+	if heads.Load() != 1 || posts.Load() != 1 || conns.Load() != 1 {
+		t.Fatalf("heads %d posts %d connections %d", heads.Load(), posts.Load(), conns.Load())
+	}
 }

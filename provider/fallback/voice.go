@@ -139,6 +139,9 @@ func (t *transcribers) Transcribe(ctx context.Context, audio []byte, mime string
 	return out, nil
 }
 
+// Warm warms the first model, the one that answers unless it fails.
+func (t *transcribers) Warm(ctx context.Context) { agent.Warm(ctx, t.ts[0]) }
+
 type synthesizers struct {
 	voice
 	ss []agent.Synthesizer
@@ -157,6 +160,9 @@ func (s *synthesizers) Synthesize(ctx context.Context, text string) ([]byte, str
 	}
 	return audio, mime, nil
 }
+
+// Warm warms the first model, the one that answers unless it fails.
+func (s *synthesizers) Warm(ctx context.Context) { agent.Warm(ctx, s.ss[0]) }
 
 // Each hands one call down a list of models of any kind (a search
 // service, a voice) as a chain does: one that does not answer hands over

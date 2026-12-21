@@ -212,6 +212,9 @@ export interface ComposerHandle {
   // setText writes text in it, the caret at its end (a suggestion, the
   // message seeded); "" empties it
   setText(text: string): void;
+  // append adds text at its end, what is there kept (its mentions too),
+  // a space between: what is dictated
+  append(text: string): void;
 }
 
 const groupLabel: Record<MentionGroup, Key> = {
@@ -241,6 +244,10 @@ export const Composer = forwardRef<
   {
     label: string;
     placeholder: string;
+    // dots: words are coming (a dictation heard or written out): the
+    // placeholder, or the end of the text, is three dots going (21/12,
+    // Antonio: a feedback while it writes)
+    dots?: boolean;
     onChange: (text: string, mentions: Picked[]) => void;
     onEnter: () => void;
     onShiftTab?: () => void;
@@ -263,11 +270,14 @@ export const Composer = forwardRef<
       <PlainTextPlugin
         contentEditable={
           <ContentEditable
-            className="composer-input"
+            className={"composer-input" + (props.dots ? " dots" : "")}
             aria-label={props.label}
             aria-placeholder={props.placeholder}
             placeholder={
-              <div className="composer-placeholder">{props.placeholder}</div>
+              <div className="composer-placeholder">
+                {/* the dots are the line's own (style.css) */}
+                {props.dots ? null : props.placeholder}
+              </div>
             }
           />
         }
@@ -311,6 +321,17 @@ function Handle({ handle }: { handle: React.ForwardedRef<ComposerHandle> }) {
           });
           root.append(p);
           if (text) p.selectEnd();
+        }),
+      append: (text) =>
+        editor.update(() => {
+          const root = $getRoot();
+          const had = root.getTextContent();
+          const last = root.getLastChild();
+          const p = $isElementNode(last) ? last : $createParagraphNode();
+          if (p !== last) root.append(p);
+          const gap = had && !/\s$/.test(had) ? " " : "";
+          p.append($createTextNode(gap + text));
+          p.selectEnd();
         }),
     }),
     [editor],

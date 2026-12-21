@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /v1/gallery/{id}", s.galleryRemove)
 	mux.HandleFunc("GET /v1/audio", s.audioInfo)
 	mux.HandleFunc("POST /v1/audio/transcriptions", s.transcribe)
+	mux.HandleFunc("POST /v1/audio/warm", s.warmVoice)
 	mux.HandleFunc("POST /v1/audio/speech", s.speak)
 	mux.HandleFunc("POST /v1/signin-links", s.signInLink)
 	mux.HandleFunc("POST /v1/signout", s.signOut)

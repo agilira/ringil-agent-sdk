@@ -5242,7 +5242,7 @@ button.sent-card:hover {
   justify-content: flex-end;
   min-width: 0;
 }
-.composer-model + :last-child {
+.composer-model ~ :last-child {
   margin-left: 0;
 }
 .composer-model .picker,
@@ -5550,7 +5550,21 @@ button.sent-card:hover {
   align-self: flex-end;
   margin-bottom: 4px;
 }
-.composer-icon:hover {
+/* voice mode on: said over the field, with the way back to text */
+.voice-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--nav-muted);
+}
+.voice-bar button {
+  margin-left: auto;
+  font-size: 13px;
+}
+.composer-icon:hover,
+.composer-icon[aria-pressed="true"] {
   background: var(--nav-selected);
   color: var(--nav-text);
 }
@@ -5579,6 +5593,125 @@ button.sent-card:hover {
 }
 .round:hover:not(:disabled) {
   background: var(--accent-hover);
+}
+/* the send slot's glyph (mic, arrow, stop): the square stays, the glyph
+   turns in as it changes (21/12, Antonio) */
+.round {
+  transition:
+    background-color 160ms ease,
+    opacity 160ms ease;
+}
+.round-glyph {
+  display: inline-flex;
+  animation: glyph-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes glyph-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6) rotate(-20deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+/* listening (dictating, the voice mode): a ring of the blue breathes */
+.listening {
+  animation: listening 1.6s ease-in-out infinite;
+}
+@keyframes listening {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 45%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+/* words coming by voice: the chat's three dots (.dots: 5 px, the blue,
+   one after the other), at the middle of the line, in place of the
+   placeholder (an empty line: before its <br>) or after the text written
+   so far (21/12, Antonio: as the chat's, seen). One dot, the others its
+   shadows: a pseudo-element holds no three. */
+.composer-input.dots .composer-line:last-child:not(:has(> br))::after,
+.composer-input.dots .composer-line:last-child:has(> br)::before {
+  --dot-on: var(--accent);
+  --dot-off: color-mix(in srgb, var(--accent) 25%, transparent);
+  content: "";
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-right: 21px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--dot-off);
+  box-shadow:
+    8px 0 var(--dot-off),
+    16px 0 var(--dot-off);
+  animation: dots-going 1.2s infinite ease-in-out;
+}
+.composer-input.dots .composer-line:last-child:not(:has(> br))::after {
+  margin-left: 8px;
+}
+@keyframes dots-going {
+  0%,
+  100% {
+    background: var(--dot-off);
+    box-shadow:
+      8px 0 var(--dot-off),
+      16px 0 var(--dot-off);
+  }
+  20% {
+    background: var(--dot-on);
+    box-shadow:
+      8px 0 var(--dot-off),
+      16px 0 var(--dot-off);
+  }
+  40% {
+    background: var(--dot-off);
+    box-shadow:
+      8px 0 var(--dot-on),
+      16px 0 var(--dot-off);
+  }
+  60% {
+    background: var(--dot-off);
+    box-shadow:
+      8px 0 var(--dot-off),
+      16px 0 var(--dot-on);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-input.dots .composer-line:last-child:not(:has(> br))::after,
+  .composer-input.dots .composer-line:last-child:has(> br)::before {
+    animation: none;
+  }
+}
+/* what the microphone hears, where the model is, while it listens */
+.voice-wave {
+  flex: 1 1 0;
+  min-width: 0;
+  height: 24px;
+  align-self: center;
+  /* a watermark, as the placeholder (21/12, Antonio) */
+  color: var(--nav-muted);
+}
+.composer-model[hidden] {
+  display: none;
+}
+/* turning what was said into text: the wheel turns, in the blue */
+.composer-icon.transcribing {
+  color: var(--accent);
+  cursor: progress;
+}
+.composer-icon.transcribing .ico {
+  animation: spin 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .round-glyph,
+  .composer-icon.transcribing .ico,
+  .listening {
+    animation: none;
+  }
 }
 .round:disabled,
 .round:disabled:hover {
@@ -7346,6 +7479,9 @@ select {
 .glimpse-frame.loaded {
   visibility: visible;
   opacity: 1;
+}
+.glimpse-frame.instant {
+  transition: none;
 }
 .glimpse-loading.gone {
   opacity: 0;

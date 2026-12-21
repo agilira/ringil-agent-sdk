@@ -208,6 +208,79 @@ func TestRoleWithoutAMainProvider(t *testing.T) {
 	}
 }
 
+// Each audio model gets its own provider's endpoint and key: the first
+// provider that has one, in order (audit 23/11: no test held it); one at
+// a provider without an audio API is passed over.
+func TestAudioKeysGoToTheirProviders(t *testing.T) {
+	for _, tc := range []struct{ body, want string }{
+		{`{"providers":[{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"m"},{"id":"tts","caps":["speech"]}]}]}`, "https://a.test/v1 tts a"},
+		{`{"providers":[{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"m"}]},{"name":"openai","models":[{"id":"tts","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
+		{`{"providers":[{"name":"openai","models":[{"id":"tts","caps":["speech"]}]},{"name":"a","base":"https://a.test/v1","key":"A_KEY","models":[{"id":"tts2","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
+		{`{"providers":[{"name":"anthropic","models":[{"id":"m"}]},{"name":"openai","models":[{"id":"tts","caps":["speech"]}]}]}`, "https://api.openai.com/v1 tts oai"},
+	} {
+		h := newHarness(t, "")
+		env(h, map[string]string{"A_KEY": "a", "OPENAI_API_KEY": "oai", "ANTHROPIC_API_KEY": "ant"})
+		writeProfiles(t, h.dir, tc.body)
+		loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+			res, err := h.c.resolver(ctx)
+			if err != nil {
+				return err
+			}
+			list := h.c.audioConfigs(ctx, res, catalog.Speech)
+			if len(list) == 0 {
+				t.Errorf("%s: no speech", tc.body)
+				return nil
+			}
+			cfg := list[0].cfg
+			k, _ := cfg.KeyFunc(context.Background())
+			if got := cfg.BaseURL + " " + cfg.Model + " " + k; got != tc.want {
+				t.Errorf("%s: %q, want %q", tc.body, got, tc.want)
+			}
+			return nil
+		})
+	}
+	h := newHarness(t, "")
+	env(h, map[string]string{"ANTHROPIC_API_KEY": "ant"})
+	writeProfiles(t, h.dir, `{"providers":[{"name":"anthropic","models":[{"id":"m"}]}]}`)
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		res, _ := h.c.resolver(ctx)
+		if len(h.c.audioConfigs(ctx, res, catalog.Speech)) > 0 {
+			t.Error("speech at Anthropic, with its key")
+		}
+		return nil
+	})
+}
+
+// Regression: audioConfigs skips a keyless/unreachable first provider so
+// GET /v1/audio never advertises broken voice and fallback works cleanly.
+func TestAudioConfigsSkipsUnreachableFirst(t *testing.T) {
+	h := newHarness(t, "")
+	env(h, map[string]string{"OPENAI_API_KEY": "oai"})
+	writeProfiles(t, h.dir, `{"providers":[{"name":"a","base":"https://a.test/v1","key":"MISSING_KEY","models":[{"id":"tts1","caps":["speech"]}]},{"name":"openai","models":[{"id":"tts2","caps":["speech"]}]}]}`)
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		res, err := h.c.resolver(ctx)
+		if err != nil {
+			return err
+		}
+		list := h.c.audioConfigs(ctx, res, catalog.Speech)
+		if len(list) != 1 || list[0].cfg.Model != "tts2" {
+			t.Fatalf("expected only reachable openai:tts2, got %+v", list)
+		}
+		return nil
+	})
+
+	h2 := newHarness(t, "")
+	env(h2, map[string]string{})
+	writeProfiles(t, h2.dir, `{"providers":[{"name":"a","base":"https://a.test/v1","key":"MISSING_KEY","models":[{"id":"tts1","caps":["speech"]}]}]}`)
+	loaded(t, h2.c, nil, func(ctx *orpheus.Context) error {
+		res, _ := h2.c.resolver(ctx)
+		if got := h2.c.audioConfigs(ctx, res, catalog.Speech); len(got) != 0 {
+			t.Fatalf("expected empty audioConfigs when no provider has a key, got %+v", got)
+		}
+		return nil
+	})
+}
+
 // 02/12: Cloudflare, Azure and Bedrock take a part of their address in
 // params; the address and the list are composed with it, a missing or
 // bad one is refused, and only these natives take params.
@@ -373,11 +446,19 @@ func TestGoogleRunsOnItsOwnAPI(t *testing.T) {
 	}
 }
 
-// Its embedder is Google's own.
-func TestGoogleMemory(t *testing.T) {
+// Its voice and its embedder are Google's own.
+func TestGoogleVoiceAndMemory(t *testing.T) {
 	srv, _ := googleServer(t)
 	h := googleHarness(t, srv)
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		res, _ := h.c.resolver(ctx)
+		list := h.c.audioConfigs(ctx, res, catalog.Speech)
+		if len(list) != 1 || !list[0].gemini || list[0].cfg.Model != "gemini-x-tts" {
+			t.Fatalf("speech %+v", list)
+		}
+		if s, err := list[0].synthesizer(); err != nil || s == nil {
+			t.Errorf("synthesizer %v", err)
+		}
 		e, err := h.c.embedder(ctx)
 		if err != nil || e == nil || e.Model() != "gemini-embedding-2" {
 			t.Errorf("embedder %v %v", e, err)
@@ -421,4 +502,35 @@ func TestVertexRuns(t *testing.T) {
 	if code := h.run("--no-tools", "--no-memory", "--allow-http", "run", "hi"); code != exitOK || !strings.Contains(h.out.String(), "ready") || path != "/publishers/google/models/gemini-x:streamGenerateContent" {
 		t.Fatalf("exit %d %s: %s %s", code, path, h.out.String(), h.err)
 	}
+}
+
+// Regression: c.voice caches the transcriber while the resolved model list
+// is unchanged (preserving fallback cooldowns across HTTP requests) and
+// rebuilds it when the config changes.
+func TestVoiceCachesTranscriberUntilConfigChanges(t *testing.T) {
+	srv1, _ := googleServer(t)
+	srv2, _ := googleServer(t)
+	h := newHarness(t, "")
+	env(h, map[string]string{"GEMINI_API_KEY": "g"})
+	writeProfiles(t, h.dir, `{"providers":[{"name":"google","base":"`+srv1.URL+`","key":"GEMINI_API_KEY","models":[{"id":"gemini-x","caps":["text","transcribe"]}]}]}`)
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		v := h.c.voice(ctx)
+		t1, err := v.Transcriber(context.Background())
+		if err != nil || t1 == nil {
+			t.Fatalf("first: %v %v", t1, err)
+		}
+		t2, err := v.Transcriber(context.Background())
+		if err != nil || t2 != t1 {
+			t.Fatalf("expected cached transcriber pointer, got %p vs %p (%v)", t1, t2, err)
+		}
+		next := *h.c.conf()
+		next.Providers = append([]providerEntry(nil), next.Providers...)
+		next.Providers[0].Base = srv2.URL
+		h.c.settings.current.Store(&next)
+		t3, err := v.Transcriber(context.Background())
+		if err != nil || t3 == nil || t3 == t1 {
+			t.Fatalf("expected rebuilt transcriber after config change, got %p vs %p (%v)", t1, t3, err)
+		}
+		return nil
+	})
 }

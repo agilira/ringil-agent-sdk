@@ -8,8 +8,12 @@ package serve
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
+	"errors"
 	"io"
+	"maps"
 	"net/url"
 	"os"
 	"path"
@@ -17,8 +21,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/filestamp"
 )
 
 // Bounds of the files a page takes in: each file, and what they add to the
@@ -66,6 +72,164 @@ func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []by
 	// home it may be)
 	root := cmp.Or(s.workDir(context.Background(), a), filepath.Dir(a.Path))
 	return append(inlineAssets(data, root, pageFolder(root, a.Path)), linkTeller...)
+}
+
+// pageVersion is the version of a's view, and whether that view may be
+// kept (max-age): an HTML page's is its file's and those of every file it
+// takes in (inlineAssets: its stylesheets, the files they name, its
+// media), each by its stamp: one of them changed, the version changes;
+// any other file of the folder changed, it stays (audit 21/12: a whole
+// folder's stamps went stale for a picture in a subfolder, and changed
+// for any file written beside). workDir is a's work's folder, "" none.
+func (s *Server) pageVersion(a artifact.Artifact, workDir string) (string, bool) {
+	base := artifact.VersionOf(a)
+	if base == "" {
+		return "", false
+	}
+	if a.Kind != artifact.HTML {
+		return base, a.Kind == artifact.Email
+	}
+	root := cmp.Or(workDir, filepath.Dir(a.Path))
+	stamps, ok := s.takes.stamps(a.Path, base, root)
+	if !ok {
+		return base, false
+	}
+	h := sha256.New()
+	_, _ = io.WriteString(h, base+"\n")
+	for _, name := range slices.Sorted(maps.Keys(stamps)) {
+		_, _ = io.WriteString(h, name+"\x00"+stamps[name]+"\n")
+	}
+	return hex.EncodeToString(h.Sum(nil)[:12]), true
+}
+
+// maxTakes bounds the pages kept: past it, all go and are read again.
+const maxTakes = 4096
+
+// takesCache keeps, by page, the names of the files its view takes in:
+// the page read and its references found again only when it, or one of
+// its stylesheets, changed; the files' stamps looked at each time (audit
+// 21/12: reading every page each time the list was asked took it from 50
+// to 420 ms).
+type takesCache struct {
+	mu     sync.Mutex
+	byPage map[string]takes
+}
+
+// takes is what a page's view takes in, as it was when read: the page's
+// version and folder, and its stylesheets' stamps (theirs name files too).
+type takes struct {
+	base, root string
+	names      []string
+	styles     map[string]string
+}
+
+// stamps are the stamps of the files the view of the page at page takes
+// in, by name; false when it cannot be read.
+func (c *takesCache) stamps(page, base, root string) (map[string]string, bool) {
+	c.mu.Lock()
+	t, ok := c.byPage[page]
+	c.mu.Unlock()
+	if !ok || t.base != base || t.root != root || !sameStamps(root, t.styles) {
+		data, err := readPage(page)
+		if err != nil {
+			return nil, false
+		}
+		got, ok := takenStamps(data, root, pageFolder(root, page))
+		if !ok {
+			return nil, false
+		}
+		t = takes{base: base, root: root, styles: map[string]string{}}
+		for name, stamp := range got {
+			t.names = append(t.names, name)
+			if strings.EqualFold(path.Ext(name), ".css") {
+				t.styles[name] = stamp
+			}
+		}
+		c.mu.Lock()
+		if c.byPage == nil || len(c.byPage) >= maxTakes {
+			c.byPage = map[string]takes{}
+		}
+		c.byPage[page] = t
+		c.mu.Unlock()
+		return got, true
+	}
+	return nowStamps(root, t.names), true
+}
+
+// sameStamps says the files named are as their stamps say.
+func sameStamps(root string, stamps map[string]string) bool {
+	if len(stamps) == 0 {
+		return true
+	}
+	now := nowStamps(root, slices.Collect(maps.Keys(stamps)))
+	return maps.Equal(now, stamps)
+}
+
+// nowStamps are the stamps of the files named in root now, a regular
+// file's; one gone, or not regular, "".
+func nowStamps(root string, names []string) map[string]string {
+	out := make(map[string]string, len(names))
+	for _, name := range names {
+		out[name] = ""
+	}
+	r, err := os.OpenRoot(root)
+	if err != nil {
+		return out
+	}
+	defer func() { _ = r.Close() }()
+	for _, name := range names {
+		if info, err := r.Lstat(name); err == nil && info.Mode().IsRegular() {
+			out[name] = filestamp.Of(info)
+		}
+	}
+	return out
+}
+
+// readPage is the page at pagePath, a regular file within maxAsset, opened
+// through its folder's Root: a symlink or a FIFO (which would block on open)
+// is refused.
+func readPage(pagePath string) ([]byte, error) {
+	root, err := os.OpenRoot(filepath.Dir(pagePath))
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = root.Close() }()
+	base := filepath.Base(pagePath)
+	before, err := root.Lstat(base)
+	if err != nil {
+		return nil, err
+	}
+	if !before.Mode().IsRegular() || before.Size() > maxAsset {
+		return nil, errors.New("page is not a regular file within the limit")
+	}
+	f, err := root.Open(base)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	if now, err := f.Stat(); err != nil || !os.SameFile(before, now) {
+		return nil, errors.New("page changed while opening")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxAsset+1))
+	if err == nil && len(data) > maxAsset {
+		err = errors.New("page too large")
+	}
+	return data, err
+}
+
+// takenStamps are the stamps of the files a view of page takes in, by
+// name: the same references inlineAssets follows, its media looked at,
+// never read; false when the folder cannot be opened.
+func takenStamps(page []byte, dir, at string) (map[string]string, bool) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = root.Close() }()
+	in := &inliner{root: root, made: map[string]string{}, page: at, base: at, stamps: map[string]string{}}
+	assetRefs.ReplaceAllFunc(page, in.replace)
+	linkedStyles.ReplaceAllFunc(page, in.style)
+	return in.stamps, true
 }
 
 // pageFolder is the folder of the page at path, in root, "." for root.
@@ -123,6 +287,9 @@ type inliner struct {
 	base  string
 	page  string // the page's folder in the root, its references' start
 	bare  bool   // its stylesheets only, none of its media (pageStyles)
+	// stamps, when set, takes nothing in: each file a view would take is
+	// noted by its stamp (pageVersion)
+	stamps map[string]string
 }
 
 // style is a stylesheet's <link> as a <style> of its file, its own url()
@@ -143,6 +310,19 @@ func (in *inliner) style(link []byte) []byte {
 	}
 	name, ok := localName(from(in.page, href))
 	if !ok || strings.ToLower(path.Ext(name)) != ".css" {
+		return link
+	}
+	if in.stamps != nil {
+		// note the stylesheet even when missing so creating it invalidates pageVersion
+		in.stamp(name)
+		css, ok := in.read(name)
+		if !ok || in.spent+len(css) > in.bound() {
+			return link
+		}
+		in.spent += len(css)
+		in.base = path.Dir(name)
+		assetRefs.ReplaceAllFunc(css, in.replace)
+		in.base = in.page
 		return link
 	}
 	css, ok := in.read(name)
@@ -214,12 +394,26 @@ func (in *inliner) dataURL(ref string) string {
 	if !ok {
 		return ""
 	}
+	if in.stamps != nil {
+		in.stamp(name)
+		return ""
+	}
 	data, ok := in.read(name)
 	if !ok {
 		return ""
 	}
 	in.made[name] = "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data)
 	return in.made[name]
+}
+
+// stamp notes name's stamp, a regular file's, or "" when missing or not
+// regular so creating it later invalidates pageVersion.
+func (in *inliner) stamp(name string) {
+	if info, err := in.root.Lstat(name); err == nil && info.Mode().IsRegular() {
+		in.stamps[name] = filestamp.Of(info)
+		return
+	}
+	in.stamps[name] = ""
 }
 
 // from is ref from the folder base of the root ("" or "." the root): a

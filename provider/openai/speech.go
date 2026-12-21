@@ -29,7 +29,12 @@ const (
 	defaultVoice    = "alloy"
 	speechMIME      = "audio/ogg" // Opus in Ogg: what chat apps play as a voice message
 	speechFormat    = "opus"
-	speechAcceptHdr = "audio/ogg, audio/opus, application/octet-stream"
+	speechAcceptHdr = "audio/ogg, audio/opus, audio/mpeg, application/octet-stream"
+	// openRouterHost speaks mp3, pcm or wav only (its /audio/speech
+	// schema; Qwen's voices mp3 or pcm): there the answer is mp3, which
+	// chat apps send as audio, not as a voice message
+	openRouterHost   = "openrouter.ai"
+	openRouterFormat = "mp3"
 )
 
 // speechTimeout bounds one synthesis; a variable for tests.
@@ -37,13 +42,17 @@ var speechTimeout = time.Minute
 
 type synthesizer struct {
 	*provider
-	voice string
+	voice  string
+	format string // response_format: Opus, or mp3 where Opus is not spoken
 }
 
 // NewSynthesizer returns a Synthesizer for cfg.Model (tts-1, gpt-4o-mini-tts,
 // kokoro...) at cfg.BaseURL + "/audio/speech", speaking with voice
-// (default "alloy"), in Opus; with the same key, header and transport
-// rules as New.
+// (default "alloy"), in Opus (mp3 at OpenRouter, which has no Opus);
+// with the same key, header and transport rules as New.
+// Warm opens the connection to the endpoint, as the transcriber's.
+func (s *synthesizer) Warm(ctx context.Context) { s.warm(ctx) }
+
 func NewSynthesizer(cfg Config, voice string) (agent.Synthesizer, error) {
 	endpoint, err := endpointURL(cfg.BaseURL, cfg.AllowHTTP)
 	if err != nil {
@@ -60,8 +69,12 @@ func NewSynthesizer(cfg Config, voice string) (agent.Synthesizer, error) {
 	if voice == "" {
 		voice = defaultVoice
 	}
+	format := speechFormat
+	if u.Scheme == "https" && strings.EqualFold(u.Hostname(), openRouterHost) {
+		format = openRouterFormat
+	}
 	cfg.Headers = cloneHeaders(cfg.Headers)
-	return &synthesizer{&provider{cfg: cfg, endpoint: u.String(), client: noRedirectClient(cfg.Client)}, voice}, nil
+	return &synthesizer{&provider{cfg: cfg, endpoint: u.String(), client: noRedirectClient(cfg.Client)}, voice, format}, nil
 }
 
 // Synthesize implements [agent.Synthesizer].
@@ -69,7 +82,7 @@ func (s *synthesizer) Synthesize(ctx context.Context, text string) ([]byte, stri
 	if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > MaxSpeechText {
 		return nil, "", errors.New(agent.ErrProviderInput, "speech needs 1 to 4096 characters of text")
 	}
-	body, err := json.Marshal(map[string]string{"model": s.cfg.Model, "input": text, "voice": s.voice, "response_format": speechFormat})
+	body, err := json.Marshal(map[string]string{"model": s.cfg.Model, "input": text, "voice": s.voice, "response_format": s.format})
 	if err != nil {
 		return nil, "", errors.Wrap(err, agent.ErrProviderConfig, "request cannot be encoded")
 	}
@@ -111,16 +124,21 @@ func readSpeech(resp *http.Response) ([]byte, string, error) {
 }
 
 // speechType is the audio's MIME type, from its bytes (Opus in Ogg, as
-// asked; servers that ignore the format send other audio), else from
-// the reply's label when it is audio; "" when it is not audio.
+// asked; servers that ignore the format send other audio). Header-only
+// fallback is allowed solely for headerless raw PCM when bytes sniff as
+// opaque binary, never for HTML/JSON/text claiming an audio Content-Type.
 func speechType(data []byte, label string) string {
 	if bytes.HasPrefix(data, []byte("OggS")) {
 		return speechMIME
 	}
-	if sniffed := http.DetectContentType(data); strings.HasPrefix(sniffed, "audio/") {
+	if a, err := agent.Audio(data); err == nil {
+		return a.MIME
+	}
+	sniffed := http.DetectContentType(data)
+	if strings.HasPrefix(sniffed, "audio/") {
 		return sniffed
 	}
-	if label = strings.ToLower(strings.TrimSpace(strings.Split(label, ";")[0])); strings.HasPrefix(label, "audio/") {
+	if label = strings.ToLower(strings.TrimSpace(strings.Split(label, ";")[0])); sniffed == "application/octet-stream" && (label == "audio/pcm" || label == "audio/l16") {
 		return label
 	}
 	return ""

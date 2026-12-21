@@ -74,3 +74,16 @@ func TestTheProxiedClient(t *testing.T) {
 		return nil
 	})
 }
+
+// 21/12: a dictation hung on an HTTP/2 connection the network had
+// dropped, and every request after it: the default transport, the one
+// the providers use, pings a quiet connection and closes it unanswered.
+func TestDroppedConnectionsAreNotWaitedOn(t *testing.T) {
+	tr := http.DefaultTransport.(*http.Transport)
+	saved, savedH2 := tr.Proxy, tr.HTTP2
+	t.Cleanup(func() { tr.Proxy, tr.HTTP2 = saved, savedH2 })
+	newHarness(t, "").c.ownProxy()
+	if tr.HTTP2 == nil || tr.HTTP2.SendPingTimeout <= 0 || tr.HTTP2.PingTimeout <= 0 {
+		t.Fatalf("HTTP/2 health check off: %+v", tr.HTTP2)
+	}
+}

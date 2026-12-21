@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 )
 
@@ -175,6 +176,7 @@ type serveConfig struct {
 	PublicProfile string         `argus:"public_profile"`
 	MaxPerHour    *int           `argus:"max_per_hour"`
 	NewAfter      string         `argus:"new_after"`
+	Replies       string         `argus:"replies"`
 	Telegram      telegramConfig `argus:"telegram"`
 	Slack         slackConfig    `argus:"slack"`
 	// App is a folder holding a browser app's build (its index.html),
@@ -243,6 +245,13 @@ func (s serveConfig) language() string {
 	return s.Language
 }
 
+func (s serveConfig) replies() string {
+	if s.Replies == "" {
+		return "voice"
+	}
+	return s.Replies
+}
+
 func (s serveConfig) newAfter() string {
 	if s.NewAfter == "" {
 		return "24h"
@@ -307,11 +316,11 @@ func (s serveConfig) slackPeople(noApprovals bool) channel.People {
 	return p
 }
 
-// fixed is what serve sets up once: all but people.
+// fixed is what serve sets up once: all but people (and replies, checked separately).
 func (s serveConfig) fixed() serveConfig {
 	s.Telegram.Owners, s.Telegram.Members, s.Telegram.MemberPhones = nil, nil, nil
 	s.Slack.Owners, s.Slack.Members = nil, nil
-	s.MemberProfile, s.PublicProfile, s.MaxPerHour = "", "", nil
+	s.MemberProfile, s.PublicProfile, s.MaxPerHour, s.Replies = "", "", nil, ""
 	return s
 }
 
@@ -355,6 +364,8 @@ func (f *config) checkMCP() error {
 
 func (s serveConfig) check() error {
 	switch {
+	case !slices.Contains([]string{"", "voice", "text"}, s.Replies):
+		return errors.New(ErrUsage, "serve.replies is voice or text")
 	case !slices.Contains([]string{"", "en", "it"}, s.Language):
 		return errors.New(ErrUsage, "serve.language is en or it")
 	case s.MaxRuns < 0:
@@ -404,7 +415,31 @@ func restartFor(old, next *config) string {
 	if old.AllowHTTP != next.AllowHTTP {
 		changed = append(changed, "allow_http")
 	}
+	if old.Serve.replies() != next.Serve.replies() {
+		changed = append(changed, "serve.replies")
+	}
+	if voiceOf(old) != voiceOf(next) {
+		changed = append(changed, "providers for the chats' voice")
+	}
 	return strings.Join(changed, ", ")
+}
+
+// voiceOf is what the chats' voice is made of, set up at serve's start:
+// all models that transcribe and all that speak (including fallbacks),
+// where they are, with which key, and the voice.
+func voiceOf(f *config) string {
+	var parts []string
+	for _, c := range []catalog.Capability{catalog.Transcribe, catalog.Speech} {
+		list := f.withCap(catalog.Known{}, f.listed(), c)
+		var models []string
+		for _, m := range list {
+			ep, _ := f.endpointNamed(m.provider)
+			p, _ := f.entry(m.provider)
+			models = append(models, strings.Join([]string{m.String(), ep.kind, ep.base, ep.keyName, p.Voice}, "|"))
+		}
+		parts = append(parts, strings.Join(models, ";"))
+	}
+	return strings.Join(parts, "\n")
 }
 
 // Global settings: the flag when given, else the file, else the flag's

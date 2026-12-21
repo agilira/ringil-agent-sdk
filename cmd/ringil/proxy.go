@@ -67,7 +67,17 @@ func (c *cli) proxyFor(req *http.Request) (*url.URL, error) {
 func (c *cli) ownProxy() {
 	if t, ok := http.DefaultTransport.(*http.Transport); ok {
 		t.Proxy = c.proxyFor
+		t.HTTP2 = liveConnections()
 	}
+}
+
+// liveConnections has an HTTP/2 connection asked, by a ping, if it is
+// still there after a quiet while, and closed when no answer comes: a
+// connection the network dropped (the Wi-Fi changed, a router forgot it)
+// is never waited on for ever (21/12: a dictation hung on one to the
+// provider, every request after it too).
+func liveConnections() *http.HTTP2Config {
+	return &http.HTTP2Config{SendPingTimeout: 15 * time.Second, PingTimeout: 10 * time.Second}
 }
 
 // proxiedClient returns an HTTP client using ringil.yaml's proxy with

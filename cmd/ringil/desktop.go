@@ -175,6 +175,14 @@ func windowOptions(sv desktopRun) application.WebviewWindowOptions {
 		// on Linux the page gets no folder dropped (WebKitGTK): the window
 		// takes the drop, and gives the app the paths (desktop.ts)
 		EnableFileDrop: runtime.GOOS == "linux",
+		// the microphone for dictation and voice mode, without the
+		// webview's own prompt (the system's own, on the Mac, still asks
+		// once); never the camera. WebKitGTK has the media stream on by
+		// default (2.52: checked 21/12)
+		Permissions: map[application.PermissionType]application.Permission{
+			application.PermissionMicrophone: application.PermissionAllow,
+			application.PermissionCamera:     application.PermissionDeny,
+		},
 	}
 	if sv.own {
 		o.Mac = application.MacWindow{TitleBar: application.MacTitleBarHiddenInset}

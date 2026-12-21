@@ -42,7 +42,9 @@ func TestResponsesForOpenAIOnly(t *testing.T) {
 func sseLines(events ...string) string {
 	var b strings.Builder
 	for _, e := range events {
-		b.WriteString("data: " + e + "\n\n")
+		b.WriteString("data: ")
+		b.WriteString(e)
+		b.WriteString("\n\n")
 	}
 	return b.String()
 }

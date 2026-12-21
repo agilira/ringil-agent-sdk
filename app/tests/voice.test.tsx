@@ -1,0 +1,824 @@
+// @vitest-environment happy-dom
+import { act } from "react";
+import { createRoot } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { I18n } from "../src/i18n";
+import { speechParts, useVoice } from "../src/voice";
+
+// Tell React 19 this test environment supports act().
+(
+  globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }
+).IS_REACT_ACT_ENVIRONMENT = true;
+
+type FakeRecorder = {
+  state: "inactive" | "recording";
+  mimeType: string;
+  ondataavailable: ((e: { data: Blob }) => void) | null;
+  onstop: (() => void | Promise<void>) | null;
+  start: ReturnType<typeof vi.fn>;
+  stop: ReturnType<typeof vi.fn>;
+};
+
+describe("speechParts", () => {
+  it("splits on whitespace boundaries without breaking surrogate pairs", () => {
+    const emoji = "😀";
+    expect(speechParts(`hello ${emoji} world`, 8)).toEqual([
+      `hello ${emoji}`,
+      "world",
+    ]);
+  });
+});
+
+describe("useVoice regressions", () => {
+  let recorders: FakeRecorder[];
+  let fetchMock: ReturnType<typeof vi.fn>;
+  let trackStop: ReturnType<typeof vi.fn>;
+  // level: what the fake microphone hears (0 silence, 40 speech)
+  let level = 0;
+
+  function mount(
+    onError: (w: string) => void,
+    heard: (text: string, conversing: boolean) => void,
+  ) {
+    let apiRef!: ReturnType<typeof useVoice>;
+    function Harness() {
+      apiRef = useVoice(onError, heard);
+      return null;
+    }
+    const el = document.createElement("div");
+    document.body.appendChild(el);
+    const root = createRoot(el);
+    act(() => {
+      root.render(
+        <I18n.Provider value={{ language: "en", t: (k) => k }}>
+          <Harness />
+        </I18n.Provider>,
+      );
+    });
+    return {
+      get voice() {
+        return apiRef;
+      },
+      unmount: () => {
+        act(() => root.unmount());
+        el.remove();
+      },
+    };
+  }
+
+  beforeEach(() => {
+    recorders = [];
+    level = 0;
+    trackStop = vi.fn();
+    fetchMock = vi.fn(async (url: string) => {
+      if (url.endsWith("/v1/audio")) {
+        return new Response(
+          JSON.stringify({ transcribe: true, speech: true }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      return new Response(JSON.stringify({ text: "hello" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        state: "inactive" | "recording" = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: ((e: { data: Blob }) => void) | null = null;
+        onstop: (() => void | Promise<void>) | null = null;
+        start = vi.fn(() => {
+          this.state = "recording";
+        });
+        stop = vi.fn(() => {
+          this.state = "inactive";
+          void this.onstop?.();
+        });
+        options?: { mimeType?: string };
+        static isTypeSupported = (t: string) => t.startsWith("audio/webm");
+        constructor(_ms: unknown, options?: { mimeType?: string }) {
+          this.options = options;
+          recorders.push(this);
+        }
+      },
+    );
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        resume = vi.fn();
+        close = vi.fn();
+        createAnalyser = () => ({
+          fftSize: 32,
+          getByteTimeDomainData: (arr: Uint8Array) =>
+            arr.forEach((_, i) => (arr[i] = i % 2 ? 128 + level : 128 - level)),
+        });
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+      },
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("stops tracks and never starts recording if unmounted during getUserMedia", async () => {
+    let resolveStream!: (s: MediaStream) => void;
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: () =>
+          new Promise<MediaStream>((res) => {
+            resolveStream = res;
+          }),
+      },
+    });
+    const h = mount(vi.fn(), vi.fn());
+    await act(async () => {});
+    act(() => {
+      h.voice.start();
+    });
+    h.unmount();
+    await act(async () => {
+      resolveStream({
+        getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+      } as never);
+    });
+    expect(trackStop).toHaveBeenCalledTimes(1);
+    expect(recorders).toHaveLength(0);
+    expect(
+      fetchMock.mock.calls.some(([u]) =>
+        String(u).includes("/v1/audio/transcriptions"),
+      ),
+    ).toBe(false);
+  });
+
+  it("discards audio without uploading when voice mode is toggled off", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const heard = vi.fn();
+    const h = mount(vi.fn(), heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.toggle();
+    });
+    expect(recorders).toHaveLength(1);
+    recorders[0].ondataavailable?.({
+      data: new Blob(["abc"], { type: "audio/webm" }),
+    });
+    await act(async () => {
+      h.voice.toggle();
+    });
+    expect(
+      fetchMock.mock.calls.some(([u]) =>
+        String(u).includes("/v1/audio/transcriptions"),
+      ),
+    ).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("says when nothing was recorded, and never uploads it", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const onError = vi.fn();
+    const h = mount(onError, vi.fn());
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    await act(async () => {
+      h.voice.stop();
+    });
+    expect(
+      fetchMock.mock.calls.some(([u]) =>
+        String(u).includes("/v1/audio/transcriptions"),
+      ),
+    ).toBe(false);
+    expect(onError).toHaveBeenCalledWith("recordingEmpty");
+    // Opus asked first: WebKitGTK's own mp4 records nothing (21/12)
+    expect(
+      (recorders[0] as unknown as { options?: { mimeType?: string } }).options,
+    ).toEqual({
+      mimeType: "audio/webm;codecs=opus",
+      audioBitsPerSecond: 32000,
+    });
+    // the models warmed as the microphone opened (21/12)
+    expect(
+      fetchMock.mock.calls.some(([u]) => String(u).endsWith("/v1/audio/warm")),
+    ).toBe(true);
+    h.unmount();
+  });
+
+  it("ignores whitespace-only transcriptions without calling heard", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/v1/audio")) {
+        return new Response(
+          JSON.stringify({ transcribe: true, speech: true }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      return new Response(JSON.stringify({ text: "   " }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    const heard = vi.fn();
+    const h = mount(vi.fn(), heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    recorders[0].ondataavailable?.({
+      data: new Blob(["abc"], { type: "audio/webm" }),
+    });
+    await act(async () => {
+      h.voice.stop();
+    });
+    expect(heard).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("says it is transcribing while what was said turns into text", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    let answer!: (r: Response) => void;
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/v1/audio")) {
+        return new Response(
+          JSON.stringify({ transcribe: true, speech: true }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/v1/audio/warm"))
+        return new Response(null, { status: 204 });
+      return new Promise<Response>((r) => (answer = r));
+    });
+    const heard = vi.fn();
+    const h = mount(vi.fn(), heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    expect(h.voice.transcribing).toBe(false);
+    recorders[0].ondataavailable?.({
+      data: new Blob(["abc"], { type: "audio/webm" }),
+    });
+    await act(async () => {
+      h.voice.stop();
+    });
+    expect(h.voice.recording).toBe(false);
+    expect(h.voice.transcribing).toBe(true);
+    await act(async () => {
+      answer(
+        new Response(JSON.stringify({ text: "ciao" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+    expect(h.voice.transcribing).toBe(false);
+    expect(heard).toHaveBeenCalledWith("ciao", false);
+    h.unmount();
+  });
+
+  it("writes a dictation out in pieces at its pauses, given in order", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "performance"],
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const answers: ((text: string) => void)[] = [];
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/v1/audio")) {
+        return new Response(
+          JSON.stringify({ transcribe: true, speech: true }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      if (url.endsWith("/v1/audio/warm"))
+        return new Response(null, { status: 204 });
+      return new Promise<Response>((r) =>
+        answers.push((text) =>
+          r(
+            new Response(JSON.stringify({ text }), {
+              status: 200,
+              headers: { "Content-Type": "application/json" },
+            }),
+          ),
+        ),
+      );
+    });
+    const heard = vi.fn();
+    const h = mount(vi.fn(), heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    expect(h.voice.wave).not.toBeNull();
+    // words, then a pause: the first piece goes while one goes on
+    level = 40;
+    recorders[0].ondataavailable?.({ data: new Blob(["uno"]) });
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    level = 0;
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    expect(recorders).toHaveLength(2);
+    expect(answers).toHaveLength(1);
+    expect(h.voice.recording).toBe(true);
+    expect(h.voice.transcribing).toBe(false); // no wheel while listening
+    // more words, then stopped: the last piece
+    level = 40;
+    recorders[1].ondataavailable?.({ data: new Blob(["due"]) });
+    await act(async () => {
+      vi.advanceTimersByTime(300);
+    });
+    await act(async () => {
+      h.voice.stop();
+    });
+    expect(answers).toHaveLength(2);
+    expect(h.voice.recording).toBe(false);
+    expect(h.voice.transcribing).toBe(true);
+    // the second written out first: still given after the first
+    await act(async () => answers[1]("due"));
+    expect(heard).not.toHaveBeenCalled();
+    await act(async () => answers[0]("uno"));
+    expect(heard.mock.calls).toEqual([
+      ["uno", false],
+      ["due", false],
+    ]);
+    expect(h.voice.transcribing).toBe(false);
+    expect(trackStop).toHaveBeenCalled();
+    h.unmount();
+    vi.useRealTimers();
+  });
+
+  it("ends a dictation whose microphone is lost, never stuck on stop", async () => {
+    let lost!: () => void;
+    const track = {
+      stop: trackStop,
+      addEventListener: (_: string, f: () => void) => (lost = f),
+    };
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [track],
+            getAudioTracks: () => [track],
+          }) as never,
+      },
+    });
+    const h = mount(vi.fn(), vi.fn());
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    expect(h.voice.recording).toBe(true);
+    // the browser stops the recorder itself, then the track ends
+    recorders[0].ondataavailable?.({ data: new Blob(["abc"]) });
+    await act(async () => {
+      recorders[0].state = "inactive";
+      void recorders[0].onstop?.();
+    });
+    await act(async () => lost());
+    expect(h.voice.recording).toBe(false);
+    expect(h.voice.wave).toBeNull();
+    h.unmount();
+  });
+
+  it("exits voice mode and reports error when transcription fails", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url.endsWith("/v1/audio")) {
+        return new Response(
+          JSON.stringify({ transcribe: true, speech: true }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      return new Response(
+        JSON.stringify({ error: { message: "transcription down" } }),
+        {
+          status: 502,
+          headers: { "Content-Type": "application/json" },
+        },
+      );
+    });
+    const onError = vi.fn();
+    const heard = vi.fn();
+    const h = mount(onError, heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.toggle();
+    });
+    expect(h.voice.on).toBe(true);
+    recorders[0].ondataavailable?.({
+      data: new Blob(["abc"], { type: "audio/webm" }),
+    });
+    await act(async () => {
+      h.voice.stop();
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(h.voice.on).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("aborts in-flight transcription and ignores late result when voice mode is toggled off", async () => {
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    let transcribeSignal: AbortSignal | undefined;
+    let resolveTranscribe!: (r: Response) => void;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/v1/audio")) {
+        return new Response(
+          JSON.stringify({ transcribe: true, speech: true }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      transcribeSignal = init?.signal ?? undefined;
+      return new Promise<Response>((res) => {
+        resolveTranscribe = res;
+      });
+    });
+    const onError = vi.fn();
+    const heard = vi.fn();
+    const h = mount(onError, heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.toggle();
+    });
+    recorders[0].ondataavailable?.({
+      data: new Blob(["abc"], { type: "audio/webm" }),
+    });
+    await act(async () => {
+      h.voice.stop();
+    });
+    expect(transcribeSignal).toBeDefined();
+    expect(transcribeSignal?.aborted).toBe(false);
+    await act(async () => {
+      h.voice.toggle();
+    });
+    expect(transcribeSignal?.aborted).toBe(true);
+    await act(async () => {
+      resolveTranscribe(
+        new Response(JSON.stringify({ text: "late" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+    });
+    expect(heard).not.toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("ignores async onstop from a cancelled recording after a new recording starts", async () => {
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        state: "inactive" | "recording" = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: ((e: { data: Blob }) => void) | null = null;
+        onstop: (() => void | Promise<void>) | null = null;
+        start = vi.fn(() => {
+          this.state = "recording";
+        });
+        stop = vi.fn(() => {
+          this.state = "inactive";
+        });
+        static isTypeSupported = (t: string) => t.startsWith("audio/webm");
+        constructor() {
+          recorders.push(this);
+        }
+      },
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const heard = vi.fn();
+    const h = mount(vi.fn(), heard);
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    recorders[0].ondataavailable?.({
+      data: new Blob(["old"], { type: "audio/webm" }),
+    });
+    act(() => {
+      h.voice.cancel();
+    });
+    await act(async () => {
+      h.voice.start();
+    });
+    expect(recorders).toHaveLength(2);
+    await act(async () => {
+      await recorders[0].onstop?.();
+    });
+    expect(
+      fetchMock.mock.calls.some(([u]) =>
+        String(u).includes("/v1/audio/transcriptions"),
+      ),
+    ).toBe(false);
+    expect(heard).not.toHaveBeenCalled();
+    h.unmount();
+  });
+
+  it("stops tracks and stays idle when AudioContext constructor throws", async () => {
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        constructor() {
+          throw new Error("audio init failed");
+        }
+      },
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const onError = vi.fn();
+    const h = mount(onError, vi.fn());
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    expect(trackStop).toHaveBeenCalledTimes(1);
+    expect(h.voice.recording).toBe(false);
+    expect(onError).toHaveBeenCalledWith("audio init failed");
+    h.unmount();
+  });
+
+  it("cleans up tracks and AudioContext without looping when MediaRecorder.start throws", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "performance"],
+    });
+    const closeSpy = vi.fn();
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        resume = vi.fn();
+        close = closeSpy;
+        createAnalyser = () => ({
+          fftSize: 32,
+          getByteTimeDomainData: (arr: Uint8Array) =>
+            arr.forEach((_, i) => (arr[i] = 128)),
+        });
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+      },
+    );
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        state: "inactive" | "recording" = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: ((e: { data: Blob }) => void) | null = null;
+        onstop: (() => void | Promise<void>) | null = null;
+        onerror: (() => void) | null = null;
+        start = vi.fn(() => {
+          throw new Error("recorder start failed");
+        });
+        stop = vi.fn();
+        static isTypeSupported = (t: string) => t.startsWith("audio/webm");
+      },
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const onError = vi.fn();
+    const h = mount(onError, vi.fn());
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    expect(trackStop).toHaveBeenCalledTimes(1);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(h.voice.recording).toBe(false);
+    expect(onError).toHaveBeenCalledWith("recorder start failed");
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    h.unmount();
+    vi.useRealTimers();
+  });
+
+  it("synchronously closes AudioContext, stops tracks, clears interval, and exits voice mode on cancel", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "performance"],
+    });
+    const closeSpy = vi.fn();
+    const readData = vi.fn((arr: Uint8Array) =>
+      arr.forEach((_, i) => (arr[i] = 128)),
+    );
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        resume = vi.fn();
+        close = closeSpy;
+        createAnalyser = () => ({
+          fftSize: 32,
+          getByteTimeDomainData: readData,
+        });
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+      },
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const h = mount(vi.fn(), vi.fn());
+    await act(async () => {});
+    await act(async () => {
+      h.voice.toggle();
+    });
+    expect(h.voice.on).toBe(true);
+    expect(h.voice.recording).toBe(true);
+    act(() => {
+      h.voice.cancel();
+    });
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    expect(trackStop).toHaveBeenCalledTimes(1);
+    expect(h.voice.on).toBe(false);
+    expect(h.voice.recording).toBe(false);
+    readData.mockClear();
+    await act(async () => {
+      vi.advanceTimersByTime(500);
+    });
+    expect(readData).not.toHaveBeenCalled();
+    h.unmount();
+    vi.useRealTimers();
+  });
+
+  it("cleans up and reports error once when starting the next piece fails during cut", async () => {
+    vi.useFakeTimers({
+      toFake: ["setInterval", "clearInterval", "performance"],
+    });
+    const closeSpy = vi.fn();
+    vi.stubGlobal(
+      "AudioContext",
+      class {
+        state = "running";
+        resume = vi.fn();
+        close = closeSpy;
+        createAnalyser = () => ({
+          fftSize: 32,
+          getByteTimeDomainData: (arr: Uint8Array) =>
+            arr.forEach((_, i) => (arr[i] = i % 2 ? 128 + level : 128 - level)),
+        });
+        createMediaStreamSource = () => ({ connect: vi.fn() });
+      },
+    );
+    let count = 0;
+    vi.stubGlobal(
+      "MediaRecorder",
+      class {
+        state: "inactive" | "recording" = "inactive";
+        mimeType = "audio/webm";
+        ondataavailable: ((e: { data: Blob }) => void) | null = null;
+        onstop: (() => void | Promise<void>) | null = null;
+        onerror: (() => void) | null = null;
+        start = vi.fn(() => {
+          if (++count === 2) throw new Error("second piece failed");
+          this.state = "recording";
+        });
+        stop = vi.fn(() => {
+          this.state = "inactive";
+          void this.onstop?.();
+        });
+        static isTypeSupported = (t: string) => t.startsWith("audio/webm");
+        constructor() {
+          recorders.push(this);
+        }
+      },
+    );
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: {
+        getUserMedia: async () =>
+          ({
+            getTracks: () => [{ stop: trackStop, addEventListener: () => {} }],
+          }) as never,
+      },
+    });
+    const onError = vi.fn();
+    const h = mount(onError, vi.fn());
+    await act(async () => {});
+    await act(async () => {
+      h.voice.start();
+    });
+    level = 40;
+    recorders[0].ondataavailable?.({ data: new Blob(["uno"]) });
+    await act(async () => {
+      vi.advanceTimersByTime(1600);
+    });
+    level = 0;
+    await act(async () => {
+      vi.advanceTimersByTime(800);
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+    expect(onError).toHaveBeenCalledWith("second piece failed");
+    expect(h.voice.recording).toBe(false);
+    expect(closeSpy).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(onError).toHaveBeenCalledTimes(1);
+    h.unmount();
+    vi.useRealTimers();
+  });
+});

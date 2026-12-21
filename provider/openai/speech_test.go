@@ -70,14 +70,45 @@ func TestSynthesizeRefusesBadText(t *testing.T) {
 }
 
 func TestSpeechType(t *testing.T) {
-	for want, c := range map[string][2]string{
-		"audio/ogg":  {"OggS....", ""},
-		"audio/mpeg": {"ID3\x03\x00\x00\x00\x00\x00\x00", "application/octet-stream"},
-		"audio/wav":  {"not sniffable", "audio/wav; rate=24000"},
-		"":           {"<html>", "text/html"},
+	wav := append([]byte("RIFF\x40\x00\x00\x00WAVEfmt \x10\x00\x00\x00\x01\x00\x01\x00\x80\x3e\x00\x00\x00\x7d\x00\x00\x02\x00\x10\x00"), make([]byte, 32)...)
+	rawMP3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 32)...)
+	pcm := []byte{0x00, 0x01, 0x02, 0x80, 0xff, 0x7f, 0x00, 0x00}
+	for name, c := range map[string]struct {
+		data  []byte
+		label string
+		want  string
+	}{
+		"ogg":              {[]byte("OggS...."), "", "audio/ogg"},
+		"id3":              {[]byte("ID3\x03\x00\x00\x00\x00\x00\x00"), "application/octet-stream", "audio/mpeg"},
+		"raw mp3 frame":    {rawMP3, "application/octet-stream", "audio/mpeg"},
+		"wav":              {wav, "audio/wav; rate=24000", "audio/wav"},
+		"raw pcm":          {pcm, "audio/pcm; rate=24000", "audio/pcm"},
+		"html":             {[]byte("<html>"), "text/html", ""},
+		"html spoof audio": {[]byte("<html>proxy error</html>"), "audio/mpeg", ""},
+		"json spoof audio": {[]byte(`{"error":"bad"}`), "audio/wav", ""},
+		"text spoof audio": {[]byte("not audio"), "audio/wav; rate=24000", ""},
+		"html spoof pcm":   {[]byte("<html>no</html>"), "audio/pcm", ""},
 	} {
-		if got := speechType([]byte(c[0]), c[1]); got != want {
-			t.Errorf("%q: %q, want %q", c[0], got, want)
+		if got := speechType(c.data, c.label); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+// OpenRouter has no Opus (its schema: mp3, pcm, wav; Qwen's voices mp3 or
+// pcm): there speech is asked in mp3, elsewhere in Opus.
+func TestSynthesizeFormatByHost(t *testing.T) {
+	for base, want := range map[string]string{
+		"https://openrouter.ai/api/v1": "mp3",
+		"https://OpenRouter.ai/api/v1": "mp3",
+		"https://api.openai.com/v1":    "opus",
+	} {
+		s, err := NewSynthesizer(Config{BaseURL: base, Model: "m", KeyFunc: func(context.Context) (string, error) { return "k", nil }}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := s.(*synthesizer).format; got != want {
+			t.Errorf("%s: %s", base, got)
 		}
 	}
 }

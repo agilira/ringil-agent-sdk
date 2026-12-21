@@ -36,6 +36,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -260,9 +261,12 @@ type Server struct {
 	now       func() time.Time
 	app       *appAuth
 	uploads   chan struct{} // large bodies read at once: MaxRuns
+	warmTrans atomic.Bool   // a transcriber warm-up going (warmVoice)
+	warmSpeak atomic.Bool   // a synthesizer warm-up going (warmVoice)
 	shapes    shapeCache    // the media artifacts' (listedArtifact)
 	looks     lookCache     // the documents' (allArtifacts: its page only)
 	links     linkCache     // the pages' links, for a work's main page
+	takes     takesCache    // the files each HTML page's view takes in (pageVersion)
 	notices   *noticeQueue  // to Config.Notice, in order; nil without one
 	// places: a file made or renamed in a folder, a folder moved or
 	// renamed, one at a time (T2 #10: never a document made in a folder

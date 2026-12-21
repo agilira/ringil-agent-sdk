@@ -7,11 +7,15 @@ package serve
 
 import (
 	"context"
+	stderrors "errors"
 	"io"
 	"mime"
 	"net/http"
 	"strings"
+	"time"
 	"unicode/utf8"
+
+	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 )
@@ -59,6 +63,36 @@ func (s *Server) audioInfo(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusOK, map[string]bool{"transcribe": terr == nil && t != nil, "speech": serr == nil && sy != nil})
 }
 
+// warmVoice gets the voice ready, answered at once: the transcription
+// model's connection opened as the microphone opens, and the speaking
+// one's with ?speech (the voice mode reads the reply), so the first piece
+// said does not wait for them (21/12: 2.8 s cold, 1.2 s warm). Each half
+// runs at most one warm-up at a time so a ?speech warm is never dropped
+// while transcription is already warming.
+func (s *Server) warmVoice(w http.ResponseWriter, r *http.Request) {
+	if s.ctx.Err() == nil && s.warmTrans.CompareAndSwap(false, true) {
+		go func() {
+			defer s.warmTrans.Store(false)
+			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+			defer cancel()
+			if t, err := s.cfg.Voice.transcriber(ctx); err == nil && t != nil {
+				agent.Warm(ctx, t)
+			}
+		}()
+	}
+	if r.URL.Query().Has("speech") && s.ctx.Err() == nil && s.warmSpeak.CompareAndSwap(false, true) {
+		go func() {
+			defer s.warmSpeak.Store(false)
+			ctx, cancel := context.WithTimeout(s.ctx, 10*time.Second)
+			defer cancel()
+			if sy, err := s.cfg.Voice.synthesizer(ctx); err == nil && sy != nil {
+				agent.Warm(ctx, sy)
+			}
+		}()
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // transcribe turns a recording into text: the body is the audio, its
 // Content-Type the format.
 func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
@@ -87,6 +121,12 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text, err := t.Transcribe(r.Context(), audio, media)
+	if isSilenceRefusal(err) {
+		// refused as input: a recording with no speech in it (a press by
+		// mistake, silence) is nothing heard, never an error to show
+		respond(w, http.StatusOK, map[string]string{"text": ""})
+		return
+	}
 	if err != nil {
 		failure(w, http.StatusBadGateway, fail("SERVE_VOICE", "the transcription failed: "+agent.ModelMessage(err)))
 		return
@@ -118,6 +158,11 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusNotFound, fail(ErrNotFound, "no speech model is set (speech: in the settings)"))
 		return
 	}
+	release, ok := s.upload(w)
+	if !ok {
+		return
+	}
+	defer release()
 	audio, kind, err := sy.Synthesize(r.Context(), text)
 	if err != nil {
 		failure(w, http.StatusBadGateway, fail("SERVE_VOICE", "the speech failed: "+agent.ModelMessage(err)))
@@ -126,6 +171,8 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", safeAudioType(kind))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(audio)
 }
@@ -136,4 +183,37 @@ func safeAudioType(kind string) string {
 		return media
 	}
 	return "application/octet-stream"
+}
+
+// isSilenceRefusal reports whether err is a provider 400 rejecting silent,
+// empty, or too-short audio input, excluding local validation errors,
+// other HTTP statuses (404/422/501), and real 400 errors (bad model,
+// unsupported format, size limit, auth).
+func isSilenceRefusal(err error) bool {
+	if !errors.HasCode(err, agent.ErrProviderInput) {
+		return false
+	}
+	var e *errors.Error
+	if !stderrors.As(err, &e) {
+		return false
+	}
+	code, ok := e.Context["status"].(int)
+	if !ok || code != http.StatusBadRequest {
+		return false
+	}
+	said := strings.ToLower(strings.TrimSpace(agent.ProviderSaid(err)))
+	if said == "" {
+		return true
+	}
+	for _, reject := range []string{"model", "format", "unsupported", "size", "limit", "large", "key", "auth"} {
+		if strings.Contains(said, reject) {
+			return false
+		}
+	}
+	for _, silence := range []string{"too short", "minimum audio", "no speech", "silence", "silent", "empty"} {
+		if strings.Contains(said, silence) {
+			return true
+		}
+	}
+	return false
 }

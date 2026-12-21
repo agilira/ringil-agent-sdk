@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -243,7 +244,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), ReadDocument: readDocument, Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), ReadDocument: readDocument, Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, ProjectFolders: c.projectFolders, Title: c.titler(ctx), Notice: c.runNotice(store), Revisions: c.appRevisions(), Fonts: c.appFonts()})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -636,6 +637,107 @@ func appFiles(dir string) (fs.FS, io.Closer, error) {
 		return nil, nil, errors.New(ErrUsage, "serve.app: "+dir+" holds no index.html of its own (the app's build)")
 	}
 	return root.FS(), root, nil
+}
+
+// voice is the app's speech to text and text to speech: the models of
+// transcribe: and speech: as they are when it asks, cached while the
+// resolved model list is unchanged so fallback cooldowns survive across
+// requests.
+func (c *cli) voice(ctx *orpheus.Context) serve.Voice {
+	var mu sync.Mutex
+	var (
+		trSig string
+		tr    agent.Transcriber
+		sySig string
+		sy    agent.Synthesizer
+	)
+	return serve.Voice{
+		Transcriber: func(reqCtx context.Context) (agent.Transcriber, error) {
+			res, err := c.resolver(ctx)
+			if err != nil {
+				return nil, err
+			}
+			models := c.audioConfigsIn(reqCtx, ctx, res, catalog.Transcribe)
+			if len(models) == 0 {
+				mu.Lock()
+				trSig, tr = "", nil
+				mu.Unlock()
+				return nil, nil
+			}
+			sig := audioModelsSig(models)
+			mu.Lock()
+			if tr != nil && trSig == sig {
+				cached := tr
+				mu.Unlock()
+				return cached, nil
+			}
+			mu.Unlock()
+			built, err := buildTranscriber(models, c.switched)
+			if err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			trSig, tr = sig, built
+			mu.Unlock()
+			return built, nil
+		},
+		Synthesizer: func(reqCtx context.Context) (agent.Synthesizer, error) {
+			res, err := c.resolver(ctx)
+			if err != nil {
+				return nil, err
+			}
+			models := c.audioConfigsIn(reqCtx, ctx, res, catalog.Speech)
+			if len(models) == 0 {
+				mu.Lock()
+				sySig, sy = "", nil
+				mu.Unlock()
+				return nil, nil
+			}
+			sig := audioModelsSig(models)
+			mu.Lock()
+			if sy != nil && sySig == sig {
+				cached := sy
+				mu.Unlock()
+				return cached, nil
+			}
+			mu.Unlock()
+			built, err := buildSynthesizer(models, c.switched)
+			if err != nil {
+				return nil, err
+			}
+			mu.Lock()
+			sySig, sy = sig, built
+			mu.Unlock()
+			return built, nil
+		},
+	}
+}
+
+func audioModelsSig(models []audioModel) string {
+	var b strings.Builder
+	for _, m := range models {
+		b.WriteString(m.name)
+		b.WriteByte(0)
+		b.WriteString(m.cfg.BaseURL)
+		b.WriteByte(0)
+		b.WriteString(m.cfg.Model)
+		b.WriteByte(0)
+		if m.cfg.AllowHTTP {
+			b.WriteByte('1')
+		} else {
+			b.WriteByte('0')
+		}
+		b.WriteByte(0)
+		if m.gemini {
+			b.WriteByte('g')
+		} else {
+			b.WriteByte('o')
+		}
+		b.WriteByte(0)
+		b.WriteString(m.voice)
+		b.WriteByte('\n')
+	}
+	return b.String()
 }
 
 // appLink tells how to open the app: its sign-in link in a terminal; in a
