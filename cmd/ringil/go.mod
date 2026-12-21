@@ -37,7 +37,7 @@ require (
 	github.com/agilira/flash-flags v1.3.5 // indirect
 	github.com/agilira/go-timecache v1.0.4 // indirect
 	github.com/agilira/ringil-agent-sdk/secrets/keyring v0.0.0 // indirect
-	github.com/anthropics/anthropic-sdk-go/v2 v2.21.0 // indirect
+	github.com/anthropics/anthropic-sdk-go/v2 v2.24.0 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.6.1 // indirect
 	github.com/cenkalti/backoff/v7 v7.0.3 // indirect
