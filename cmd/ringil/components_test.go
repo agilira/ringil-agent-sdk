@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/component"
+	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -56,7 +57,7 @@ func assertEverySystem(t *testing.T, c component.Component) {
 
 // served is a component served by a test server, refused the first
 // refusals times.
-func served(t *testing.T, refusals int32) (*components, string, *atomic.Int32) {
+func served(t *testing.T, name string, refusals int32) (*components, string, *atomic.Int32) {
 	t.Helper()
 	body := bytes.Repeat([]byte("program "), 40_000)
 	var asked atomic.Int32
@@ -71,7 +72,7 @@ func served(t *testing.T, refusals int32) (*components, string, *atomic.Int32) {
 	sum := sha256.Sum256(body)
 	data := t.TempDir()
 	k := newComponents(func() (string, error) { return data, nil }, &component.Store{Client: srv.Client()},
-		component.Component{Name: "tool", Version: "1", Files: map[string]component.File{
+		component.Component{Name: name, Version: "1", Files: map[string]component.File{
 			component.Platform(): {URL: srv.URL + "/tool", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body))}}})
 	k.retry = func(int) time.Duration { return time.Millisecond }
 	return k, data, &asked
@@ -92,7 +93,7 @@ func waitState(t *testing.T, k *components, want string) componentInfo {
 // Fetched by itself, tried again when it fails, and once there never
 // fetched again.
 func TestComponentsFetchedByThemselves(t *testing.T) {
-	k, data, asked := served(t, 2)
+	k, data, asked := served(t, "tool", 2)
 	stop := k.start(t.Context(), slog.New(slog.DiscardHandler))
 	got := waitState(t, k, componentInstalled)
 	stop()
@@ -113,7 +114,7 @@ func TestComponentsFetchedByThemselves(t *testing.T) {
 
 // serve ends at once while a component waits to be tried again.
 func TestComponentsStopWhileWaiting(t *testing.T) {
-	k, _, _ := served(t, 1<<30)
+	k, _, _ := served(t, "tool", 1<<30)
 	k.retry = func(int) time.Duration { return time.Hour }
 	stop := k.start(context.Background(), slog.New(slog.DiscardHandler))
 	waitState(t, k, componentWaiting)
@@ -123,6 +124,113 @@ func TestComponentsStopWhileWaiting(t *testing.T) {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		t.Fatal("serve waits for the component")
+	}
+}
+
+// A script that needs Python has it fetched at once, not at the next try,
+// and the page says it is there; one that does not never waits for it.
+func TestPythonForAScript(t *testing.T) {
+	k, _, asked := served(t, "python", 1)
+	k.retry = func(int) time.Duration { return time.Hour }
+	if exe, err := k.python(t.Context(), false); exe != "" || err != nil || asked.Load() != 0 {
+		t.Fatalf("%q %v, %d requests", exe, err, asked.Load())
+	}
+	defer k.start(t.Context(), slog.New(slog.DiscardHandler))()
+	waitState(t, k, componentWaiting)
+	exe, err := k.python(t.Context(), true)
+	if err != nil || asked.Load() != 2 || k.states()[0].State != componentInstalled {
+		t.Fatalf("%v, %d requests, %+v", err, asked.Load(), k.states())
+	}
+	if got, err := k.python(t.Context(), false); got != exe || err != nil {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+// A script stopped while it waits says nothing of an install still going;
+// a Python found broken is fetched again by itself.
+func TestPythonStateIsTheTrueOne(t *testing.T) {
+	k, data, asked := served(t, "python", 0)
+	k.turns["python"] <- struct{}{} // another installs it
+	k.set("python", func(i *componentInfo) { i.State = componentFetching })
+	gone, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := k.python(gone, true); err == nil || k.states()[0].State != componentFetching {
+		t.Fatalf("%v %+v", err, k.states())
+	}
+	<-k.turns["python"]
+	defer k.start(t.Context(), slog.New(slog.DiscardHandler))()
+	waitState(t, k, componentInstalled)
+	found, _ := filepath.Glob(filepath.Join(data, "components", "python", "1", "python*"))
+	if len(found) != 1 || os.Remove(found[0]) != nil {
+		t.Fatalf("installed: %v", found)
+	}
+	k.broken["python"] <- struct{}{}
+	for range 500 {
+		if _, err := os.Stat(found[0]); err == nil {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("not fetched again: %d requests", asked.Load())
+}
+
+// The skills' scripts run ringil's Python in every run of the server too.
+func TestSkillsRunOwnPython(t *testing.T) {
+	h := newHarness(t, "")
+	h.c.newSandbox = func() (sandbox.Sandbox, error) { return &stubSandbox{}, nil }
+	h.c.components = ownComponents(h.c.dataDir)
+	for _, c := range []*cli{h.c, h.c.forRun()} {
+		if c.skillOptions().Python == nil {
+			t.Fatal("the system's Python")
+		}
+	}
+}
+
+// Regression: a cancelled caller in k.python(ctx, true) does not flip an
+// installed component's state to waiting or enqueue a stale broken token.
+func TestComponentsPythonCancelledDoesNotMarkWaitingOrWakeFetch(t *testing.T) {
+	k, data, _ := served(t, "python", 0)
+	defer k.start(t.Context(), slog.New(slog.DiscardHandler))()
+	waitState(t, k, componentInstalled)
+	// Remove the binary so Ensure cannot short-circuit on the cache if select
+	// acquires the turn channel before observing ctx.Done().
+	found, _ := filepath.Glob(filepath.Join(data, "components", "python", "1", "python*"))
+	if len(found) != 1 || os.Remove(found[0]) != nil {
+		t.Fatalf("installed: %v", found)
+	}
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := k.python(cancelled, true); err == nil {
+		t.Fatal("expected cancellation error")
+	}
+	if got := k.states()[0].State; got != componentInstalled {
+		t.Fatalf("state flipped to %q on caller cancel", got)
+	}
+	select {
+	case <-k.broken["python"]:
+		t.Fatal("caller cancel enqueued a broken signal")
+	default:
+	}
+}
+
+// A script stopped in the middle of its own fetch leaves no fetch said to be
+// going.
+func TestAFetchStoppedIsNotGoing(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte("prog"))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	data := t.TempDir()
+	k := newComponents(func() (string, error) { return data, nil }, &component.Store{Client: srv.Client()},
+		component.Component{Name: "python", Version: "1", Files: map[string]component.File{
+			component.Platform(): {URL: srv.URL, SHA256: strings.Repeat("a", 64), Size: 10}}})
+	told := k.store.Progress
+	k.store.Progress = func(name string, done, total int64) { told(name, done, total); cancel() }
+	if _, err := k.python(ctx, true); err == nil || k.states()[0].State != componentWaiting {
+		t.Fatalf("%v %+v", err, k.states())
 	}
 }
 

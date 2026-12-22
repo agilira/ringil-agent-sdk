@@ -8,7 +8,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -57,6 +56,9 @@ func (c *cli) skillOptions() skills.Options {
 		return skills.Options{NoScripts: true}
 	}
 	opts := skills.Options{Sandbox: sb}
+	if c.components != nil {
+		opts.Python = c.components.python
+	}
 	own := ""
 	if base, err := c.configDir(); err == nil {
 		own = filepath.Join(base, "ringil")
@@ -72,14 +74,6 @@ func (c *cli) skillOptions() skills.Options {
 	opts.Output = c.outputDir(home)
 	opts.OutputQuota = 10 << 30
 	c.addRuntimes(&opts, home)
-	if libs := c.pythonLibs(home); len(libs) > 0 {
-		for _, l := range libs {
-			if m, ok := maskedMount(l); ok {
-				opts.Mounts = append(opts.Mounts, m)
-			}
-		}
-		opts.Env = withEnv(opts.Env, "PYTHONPATH", strings.Join(libs, string(os.PathListSeparator)))
-	}
 	return opts
 }
 
@@ -123,8 +117,8 @@ func (c *cli) outputDir(home string) string {
 }
 
 // runtimeNames are interpreters often installed per user (nvm, rbenv,
-// perlbrew, pyenv) rather than under /usr.
-var runtimeNames = []string{"node", "ruby", "perl", "python3"}
+// perlbrew) rather than under /usr; Python is ringil's own (components.go).
+var runtimeNames = []string{"node", "ruby", "perl"}
 
 // addRuntimes makes interpreters installed outside /usr usable by
 // scripts: their installation directory is mounted read-only, with the
@@ -215,40 +209,6 @@ func overlaps(config, dir string) bool {
 	}
 	config = pathsec.Real(config)
 	return dirs.Within(config, dir) || dirs.Within(dir, config)
-}
-
-// pythonVersion is the directory name of the python3 that scripts run
-// ("python3.14"): packages built for another version would not load.
-func pythonVersion() string {
-	p, err := exec.LookPath("python3")
-	if err == nil {
-		if real, err := filepath.EvalSymlinks(p); err == nil && strings.HasPrefix(filepath.Base(real), "python3.") {
-			return filepath.Base(real)
-		}
-	}
-	return "python3*"
-}
-
-// pythonLibs are the Python packages the user installed outside the
-// system: the active virtualenv first, then the user site (pip install
-// --user). Scripts see them read-only, as the user's own Python would.
-func (c *cli) pythonLibs(home string) []string {
-	var patterns []string
-	if venv := c.getenv("VIRTUAL_ENV"); venv != "" {
-		patterns = append(patterns, filepath.Join(venv, "lib", "python3*", "site-packages"))
-	}
-	if home != "" {
-		patterns = append(patterns, filepath.Join(home, ".local", "lib", pythonVersion(), "site-packages"))
-	}
-	var libs []string
-	for _, p := range patterns {
-		found, err := filepath.Glob(p)
-		if err != nil {
-			continue
-		}
-		libs = append(libs, found...)
-	}
-	return libs
 }
 
 func (c *cli) cmdSkills(*orpheus.Context) error {

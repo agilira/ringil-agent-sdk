@@ -60,7 +60,6 @@ import {
   PlugIcon,
   ClockIcon,
   PrinterIcon,
-  ComposioIcon,
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
@@ -1110,7 +1109,7 @@ export function App() {
                 actions={actions}
                 screens={
                   folded
-                    ? sidebarScreens.map((k) => ({
+                    ? [...sidebarScreens, "extensions" as const].map((k) => ({
                         key: k,
                         label: t(k),
                         icon: screenIcons[k],
@@ -1367,24 +1366,7 @@ export function App() {
                     >
                       <PlugIcon size={18} />
                     </button>
-                    {/* the Extensions and the History beside it (16/12,
-                    Antonio: the PC's tools at the top right, the phone's
-                    app has none of them) */}
-                    <button
-                      type="button"
-                      className={
-                        "frame-button" +
-                        (screen === "extensions" ? " selected" : "")
-                      }
-                      aria-label={t("extensions")}
-                      data-tip={t("extensions")}
-                      aria-current={
-                        screen === "extensions" ? "page" : undefined
-                      }
-                      onClick={() => go("extensions")}
-                    >
-                      <ComposioIcon size={18} />
-                    </button>
+                    {/* the History beside it (16/12, Antonio) */}
                     <button
                       type="button"
                       className={

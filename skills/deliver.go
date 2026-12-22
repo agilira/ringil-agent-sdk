@@ -276,18 +276,25 @@ func (d delivery) summary() string {
 	}
 	var b strings.Builder
 	if len(d.saved) > 0 {
-		b.WriteString("\n[Files saved in " + strconv.Quote(d.dir) + ":")
+		b.WriteString("\n[Files saved in ")
+		b.WriteString(strconv.Quote(d.dir))
+		b.WriteByte(':')
 		for i, p := range d.saved {
 			if i == 20 {
-				b.WriteString(" and " + strconv.Itoa(len(d.saved)-20) + " more")
+				b.WriteString(" and ")
+				b.WriteString(strconv.Itoa(len(d.saved) - 20))
+				b.WriteString(" more")
 				break
 			}
-			b.WriteString(" " + strconv.Quote(p))
+			b.WriteByte(' ')
+			b.WriteString(strconv.Quote(p))
 		}
-		b.WriteString("]")
+		b.WriteByte(']')
 	}
 	if d.skipped > 0 {
-		b.WriteString("\n[" + strconv.Itoa(d.skipped) + " entries not saved: hidden or unusual names, limits or errors]")
+		b.WriteString("\n[")
+		b.WriteString(strconv.Itoa(d.skipped))
+		b.WriteString(" entries not saved: hidden or unusual names, limits or errors]")
 	}
 	return b.String()
 }

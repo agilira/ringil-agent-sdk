@@ -6,11 +6,13 @@
 package skills
 
 import (
+	"bytes"
 	"context"
 	stderrors "errors"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,6 +62,12 @@ type Options struct {
 	// with, for interpreters installed outside /usr (node under ~/.nvm);
 	// their directories must be in Mounts.
 	Runtimes map[string]string
+	// Python, when set, is the host's own Python, never the system's: the
+	// path of its program (in bin/, or beside its files on Windows), the
+	// folder it is in seen read-only by every script, and first in PATH. need
+	// says the script is Python's or names it: worth waiting for, or
+	// installing; without it, "" when it is not there yet.
+	Python func(ctx context.Context, need bool) (string, error)
 	// Env is added to every script's environment, such as PYTHONPATH
 	// pointing at libraries mounted through Mounts.
 	Env map[string]string
@@ -185,7 +193,11 @@ func (c *Catalog) loadForModel(name string) (string, error) {
 	var b strings.Builder
 	b.WriteString(body)
 	if len(files) > 1 {
-		b.WriteString("\n\n[Files of skill " + name + ": " + strings.Join(files, ", ") + "]")
+		b.WriteString("\n\n[Files of skill ")
+		b.WriteString(name)
+		b.WriteString(": ")
+		b.WriteString(strings.Join(files, ", "))
+		b.WriteByte(']')
 	}
 	return b.String(), nil
 }
@@ -208,6 +220,9 @@ var interpreters = map[string][]string{
 	".pl":  {"perl"},
 }
 
+// anyPython are the names a #! line gives Python 3.
+var anyPython = regexp.MustCompile(`^python(3(\.\d+)?)?$`)
+
 // interpreter picks how to run a script: by its extension, otherwise by
 // its #! line, resolved by name inside the sandbox ("#!/usr/bin/env
 // python3" and "#!/usr/local/bin/python3" both run python3).
@@ -228,6 +243,9 @@ func interpreter(script string, data []byte) ([]string, bool) {
 		}
 		name, args = path.Base(args[0]), args[1:]
 	}
+	if anyPython.MatchString(name) {
+		name = "python3"
+	}
 	for _, argv := range interpreters {
 		if argv[0] == name {
 			return argv, true // the safe flags of a known interpreter
@@ -245,7 +263,11 @@ func dropEnvFlags(args []string) []string {
 }
 
 func (r *runner) run(ctx context.Context, in runIn) (string, error) {
-	argv, at, err := r.command(in)
+	argv, at, pythons, err := r.command(in)
+	if err != nil {
+		return "", err
+	}
+	python, err := r.python(ctx, argv, pythons)
 	if err != nil {
 		return "", err
 	}
@@ -269,7 +291,8 @@ func (r *runner) run(ctx context.Context, in runIn) (string, error) {
 		Argv:      argv,
 		Dir:       work,
 		Env:       r.env(copyDir, work),
-		Mounts:    r.mounts(copyDir, work),
+		Path:      python.path,
+		Mounts:    appendUniqueMounts(r.mounts(copyDir, work), python.mounts),
 		Network:   r.opts.Network,
 		Limits:    r.opts.Limits,
 		Protected: r.opts.Protected,
@@ -281,6 +304,63 @@ func (r *runner) run(ctx context.Context, in runIn) (string, error) {
 	return r.deliver(work, in.Skill, text, runErr)
 }
 
+// ownPython is what a script sees of the host's own Python.
+type ownPython struct {
+	path   []string
+	mounts []sandbox.Mount
+}
+
+// python has argv, when it is Python's, run by the host's own (Options'),
+// and says what the script sees of it: a shell script may call it too
+// (need: it names it), and must not find the system's instead.
+func (r *runner) python(ctx context.Context, argv []string, need bool) (ownPython, error) {
+	if r.opts.Python == nil {
+		return ownPython{}, nil
+	}
+	exe, err := r.opts.Python(ctx, need)
+	if need && err != nil {
+		return ownPython{}, errors.Wrap(err, ErrScript, "no Python for the script").
+			WithUserMessage("Python, which this script needs, is not there: " + err.Error())
+	}
+	if err != nil || exe == "" {
+		return ownPython{}, nil
+	}
+	if argv[0] == "python3" {
+		argv[0] = exe
+	}
+	bin := filepath.Dir(exe)
+	if filepath.Base(bin) != "bin" {
+		return ownPython{mounts: []sandbox.Mount{{Source: bin}}}, nil // Windows: no PATH there
+	}
+	return ownPython{path: []string{bin, "/usr/bin", "/bin"}, mounts: []sandbox.Mount{{Source: filepath.Dir(bin)}}}, nil
+}
+
+// appendUniqueMounts is base and those of extra at no path base has: the
+// sandbox refuses two mounts at one.
+func appendUniqueMounts(base, extra []sandbox.Mount) []sandbox.Mount {
+	out := append([]sandbox.Mount(nil), base...)
+	for _, em := range extra {
+		dup := false
+		for _, bm := range out {
+			bt, et := bm.Target, em.Target
+			if bt == "" {
+				bt = filepath.ToSlash(bm.Source)
+			}
+			if et == "" {
+				et = filepath.ToSlash(em.Source)
+			}
+			if bt == et {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			out = append(out, em)
+		}
+	}
+	return out
+}
+
 func (r *runner) mounts(copyDir, work string) []sandbox.Mount {
 	m := append([]sandbox.Mount{{Source: copyDir}, {Source: work, Writable: true}}, r.opts.Mounts...)
 	if r.opts.MountsFunc != nil {
@@ -290,26 +370,32 @@ func (r *runner) mounts(copyDir, work string) []sandbox.Mount {
 }
 
 // command is the interpreter, the script (relative to the skill, at
-// index at) and its arguments.
-func (r *runner) command(in runIn) ([]string, int, error) {
+// index at) and its arguments; pythons says it is Python's, or names it.
+func (r *runner) command(in runIn) (argv []string, at int, pythons bool, err error) {
 	in.Script = r.cat.resolve(in.Skill, in.Script) // "stats.py" for scripts/stats.py
 	data, err := r.cat.ReadFile(in.Skill, in.Script)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, false, err
 	}
 	interp, ok := interpreter(in.Script, data)
 	if !ok || in.Script == skillFile {
-		return nil, 0, agent.ToolError(ErrScript, "This file is not a script: it has no known extension and no #! line.")
+		return nil, 0, false, agent.ToolError(ErrScript, "This file is not a script: it has no known extension and no #! line.")
 	}
-	argv := append([]string{}, interp...)
-	if rt, ok := r.opts.Runtimes[argv[0]]; ok {
+	argv = append([]string{}, interp...)
+	pythons = argv[0] == "python3" || bytes.Contains(data, []byte("python"))
+	if rt, ok := r.opts.Runtimes[argv[0]]; ok && (argv[0] != "python3" || r.opts.Python == nil) {
 		argv[0] = rt
 	}
-	return append(append(argv, filepath.FromSlash(in.Script)), in.Args...), len(argv), nil
+	return append(append(argv, filepath.FromSlash(in.Script)), in.Args...), len(argv), pythons, nil
 }
 
 func (r *runner) env(skillDir, work string) map[string]string {
-	env := map[string]string{"SKILL_DIR": skillDir, "OUTPUT_DIR": work}
+	env := map[string]string{
+		"SKILL_DIR":               skillDir,
+		"OUTPUT_DIR":              work,
+		"PYTHONDONTWRITEBYTECODE": "1",
+		"PYTHONNOUSERSITE":        "1",
+	}
 	for k, v := range r.opts.Env {
 		env[k] = v
 	}

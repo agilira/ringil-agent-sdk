@@ -214,7 +214,8 @@ func severalSkills(found []string, ref ghRef, commit, host string) string {
 			b.WriteString("\n… and others")
 			break
 		}
-		b.WriteString("\n" + ref.source(host, path.Join(ref.path, f), commit))
+		b.WriteByte('\n')
+		b.WriteString(ref.source(host, path.Join(ref.path, f), commit))
 	}
 	return b.String()
 }

@@ -43,7 +43,6 @@ import {
   BotIcon,
   ImageIcon,
   LibraryBigIcon,
-  CloudIcon,
   SettingsIcon,
   LogoIcon,
   PanelIcon,
@@ -167,18 +166,6 @@ export function FrameControls({
   );
 }
 
-// Sync is where the work made here is: synced to the account's cloud
-// (always, as it is made), catching up after a time offline (only then),
-// a sync that failed (a true error: the changes only here), or offline
-// with no error (no account yet, as now).
-export type Sync = "synced" | "syncing" | "failed" | "offline";
-const syncWords: Record<Sync, Key> = {
-  synced: "syncSynced",
-  syncing: "syncSyncing",
-  failed: "syncFailed",
-  offline: "syncOffline",
-};
-
 // screenIcons: an icon for each screen, the sidebar's and the menu's: one
 // missing does not compile.
 export const screenIcons: Record<Screen, ReactNode> = {
@@ -238,7 +225,6 @@ export function Sidebar({
   onSettingsTab,
   onBack,
   onSettings,
-  sync = "offline",
   conversations,
   naming,
   conversation,
@@ -261,9 +247,6 @@ export function Sidebar({
   onSettingsTab: (tab: SettingsTab) => void;
   onBack: () => void;
   onSettings: () => void;
-  // sync: where the work made here is (the footer's cloud): offline
-  // until there is an account
-  sync?: Sync;
   conversations: Conversation[];
   // naming: the chat whose title is being written (its message's for
   // now): a quiet place of a title, not the message
@@ -567,17 +550,19 @@ export function Sidebar({
           current={false}
           onClick={onSettings}
         />
-        {/* the account and its cloud, beside the settings (16/12,
-            Antonio): the library, the chats and the memory go from the
-            PC to the phone through it; its mark says whether the changes
-            made here are there too (icons.tsx CloudIcon) */}
+        {/* the Extensions, few and chosen, beside the settings (22/12,
+            Antonio: in place of the account's cloud) */}
         <button
-          className="frame-button"
-          aria-label={t(syncWords[sync])}
-          data-tip={t(syncWords[sync])}
-          onClick={onSettings}
+          type="button"
+          className={
+            "frame-button" + (screen === "extensions" ? " selected" : "")
+          }
+          aria-label={t("extensions")}
+          data-tip={t("extensions")}
+          aria-current={screen === "extensions" ? "page" : undefined}
+          onClick={() => onGo("extensions")}
         >
-          <CloudIcon size={16} state={sync} />
+          {screenIcons.extensions}
         </button>
       </footer>
     </aside>

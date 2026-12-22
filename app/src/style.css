@@ -1129,17 +1129,6 @@ summary {
   flex: 1;
   min-width: 0;
 }
-/* the account's cloud (16/12, Antonio): its mark's colour, the cloud's
-   the bar's (icons.tsx CloudIcon) */
-.sync-mark.synced {
-  stroke: var(--ok);
-}
-.sync-mark.syncing {
-  stroke: var(--nav-muted);
-}
-.sync-mark.failed {
-  stroke: var(--danger);
-}
 /* a system prompt seen as it reads: its box, the field's size (05/12) */
 .instructions-preview {
   box-sizing: border-box;

@@ -425,8 +425,8 @@ esecuzione (`<skill>-<data-ora>`), senza nomi nascosti e con limiti su numero e
 dimensione. `Options.Runtimes` indica interpreti installati
 fuori da `/usr`.
 La CLI mostra agli script la cartella di lancio in sola lettura con i segreti nascosti,
-il virtualenv attivo, le librerie Python dell'utente e gli interpreti per-utente
-(node da nvm, ruby, perl, python); i file prodotti arrivano in `~/ringil-output/`,
+e gli interpreti per-utente (node da nvm, ruby, perl); Python è sempre il suo, mai
+quello del sistema (`Options.Python`); i file prodotti arrivano in `~/ringil-output/`,
 fuori da ogni progetto, perché git o un test runner non li eseguano.
 CLI: `ringil skill install <dir>`, `ringil skill`, `ringil skill rm <nome>`.
 

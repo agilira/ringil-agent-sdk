@@ -395,10 +395,17 @@ func InstallTool(dir string, g GitHub, installed func(Installed)) agent.Tool {
 // summary tells the model, and through it the user, what was installed.
 func (s Installed) summary() string {
 	var b strings.Builder
-	b.WriteString("Installed skill " + s.Name + " from " + s.Source + ": " + s.Description)
-	b.WriteString("\nFiles: " + strings.Join(s.Files, ", "))
+	b.WriteString("Installed skill ")
+	b.WriteString(s.Name)
+	b.WriteString(" from ")
+	b.WriteString(s.Source)
+	b.WriteString(": ")
+	b.WriteString(s.Description)
+	b.WriteString("\nFiles: ")
+	b.WriteString(strings.Join(s.Files, ", "))
 	if len(s.Scripts) > 0 {
-		b.WriteString("\nScripts (they run only in the sandbox): " + strings.Join(s.Scripts, ", "))
+		b.WriteString("\nScripts (they run only in the sandbox): ")
+		b.WriteString(strings.Join(s.Scripts, ", "))
 	}
 	b.WriteString("\nLater runs list it; load it with load_skill.")
 	return b.String()

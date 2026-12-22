@@ -1,3 +1,5 @@
 app/src/docstyle.gen.ts text eol=lf
 # scripts run by bash on Windows too
 *.sh text eol=lf
+# embedded, the same bytes on every system (22/12)
+cmd/ringil/extensions/** text eol=lf

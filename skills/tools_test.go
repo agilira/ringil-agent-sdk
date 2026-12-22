@@ -6,6 +6,7 @@
 package skills
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"os"
@@ -109,11 +110,110 @@ func TestScriptTimeoutAndOutputCap(t *testing.T) {
 	}
 }
 
+// fakePython is a Python that says how it was run, and whether its own
+// folder can be written.
+func fakePython(t *testing.T) string {
+	t.Helper()
+	exe := filepath.Join(t.TempDir(), "bin", "python3.14")
+	if err := os.Mkdir(filepath.Dir(exe), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(exe, []byte("#!/bin/sh\necho ours $1 $2; touch \"$(dirname \"$0\")/x\" 2>/dev/null && echo written; true\n"), 0o700); err != nil { // #nosec G306 -- run by the test
+		t.Fatal(err)
+	}
+	if err := os.Symlink("python3.14", filepath.Join(filepath.Dir(exe), "python3")); err != nil {
+		t.Fatal(err)
+	}
+	return exe
+}
+
+// The host's own Python runs the scripts, a shell script's python3 too; one
+// not there yet stops the scripts that need it, never the others, and never
+// leaves them the system's.
+func TestTheHostsOwnPython(t *testing.T) {
+	c := skillOf(t, map[string]string{
+		"SKILL.md":         reviewSkill,
+		"scripts/a.py":     "print('of the system')\n",
+		"scripts/call.sh":  "python3 inner.py\n",
+		"scripts/plain.sh": "echo plain\n",
+	})
+	exe, box := fakePython(t), testSandbox(t)
+	for _, tc := range []struct {
+		script     string
+		there      bool
+		need       bool
+		want, fail string
+	}{
+		{"scripts/a.py", true, true, "ours -B -s", ""},
+		{"scripts/call.sh", true, true, "ours inner.py", ""},
+		{"scripts/plain.sh", true, false, "plain", ""},
+		{"scripts/a.py", false, true, "", "no network"},
+		{"scripts/call.sh", false, true, "", "no network"},
+		{"scripts/plain.sh", false, false, "plain", ""},
+	} {
+		tools := Tools(c, Options{Sandbox: box, NoOutput: true, Python: func(_ context.Context, need bool) (string, error) {
+			if need != tc.need {
+				t.Errorf("%s: need %v", tc.script, need)
+			}
+			if tc.there {
+				return exe, nil
+			}
+			return "", errors.New(ErrIO, "no network")
+		}})
+		out, err := call(t, tools, "run_skill_script", runIn{Skill: "review", Script: tc.script})
+		if strings.TrimSpace(out) != tc.want || (err != nil) != (tc.fail != "") || !strings.Contains(agent.ModelMessage(err), tc.fail) {
+			t.Errorf("%s, there %v: %q %v", tc.script, tc.there, out, err)
+		}
+	}
+}
+
+// Regression: Python bytecode/user-site env defaults apply to shell scripts,
+// Options.Python overrides Runtimes["python3"], and duplicate Python mount
+// targets do not fail sandbox validation.
+func TestPythonEnvPrecedenceAndUniqueMounts(t *testing.T) {
+	c := skillOf(t, map[string]string{
+		"SKILL.md":       reviewSkill,
+		"scripts/a.py":   "print('ok')\n",
+		"scripts/env.sh": "echo $PYTHONDONTWRITEBYTECODE:$PYTHONNOUSERSITE\n",
+	})
+	exe, box := fakePython(t), testSandbox(t)
+	pyRoot := filepath.Dir(filepath.Dir(exe))
+	tools := Tools(c, Options{
+		Sandbox:  box,
+		NoOutput: true,
+		Mounts:   []sandbox.Mount{{Source: pyRoot}},
+		Runtimes: map[string]string{"python3": "/nonexistent/python3"},
+		Python:   func(context.Context, bool) (string, error) { return exe, nil },
+	})
+	if out, err := call(t, tools, "run_skill_script", runIn{Skill: "review", Script: "scripts/env.sh"}); err != nil || strings.TrimSpace(out) != "1:1" {
+		t.Fatalf("env.sh: %q %v", out, err)
+	}
+	if out, err := call(t, tools, "run_skill_script", runIn{Skill: "review", Script: "scripts/a.py"}); err != nil || !strings.HasPrefix(strings.TrimSpace(out), "ours -B -s") {
+		t.Fatalf("a.py: %q %v", out, err)
+	}
+}
+
+// skillOf is a catalog of the one skill of files.
+func skillOf(t *testing.T, files map[string]string) *Catalog {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := Install(bg, newSkill(t, files), dir); err != nil {
+		t.Fatal(err)
+	}
+	c, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 func TestInterpreterChoice(t *testing.T) {
 	cases := []struct{ script, data, want string }{
 		{"a.py", "", "python3 -B -s"},
 		{"tool", "#!/usr/bin/env python3\n", "python3 -B -s"},
 		{"tool", "#!/usr/local/bin/python3\n", "python3 -B -s"},
+		{"tool", "#!/usr/bin/python\n", "python3 -B -s"},
+		{"tool", "#!/usr/bin/env python3.12\n", "python3 -B -s"},
 		{"tool", "#!/usr/bin/env -S node --no-warnings\n", "node"},
 		{"tool", "#!/bin/zsh -f\n", "zsh -f"},
 		{"x.js", "", "node"},

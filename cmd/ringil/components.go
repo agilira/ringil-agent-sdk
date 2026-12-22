@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -125,6 +126,11 @@ type components struct {
 	dir   func() (string, error)
 	retry func(failed int) time.Duration
 
+	placed sync.Once // the store's folder
+	// turns has one at a time install a component, its state only that
+	// one's to say; broken tells the background one is no longer there.
+	turns, broken map[string]chan struct{}
+
 	mu    sync.Mutex
 	infos []componentInfo // as list
 }
@@ -141,8 +147,10 @@ func ownComponents(dataDir func() (string, error)) *components {
 }
 
 func newComponents(dataDir func() (string, error), store *component.Store, list ...component.Component) *components {
-	k := &components{list: list, store: store, dir: dataDir, retry: componentRetry}
+	k := &components{list: list, store: store, dir: dataDir, retry: componentRetry,
+		turns: map[string]chan struct{}{}, broken: map[string]chan struct{}{}}
 	for _, c := range list {
+		k.turns[c.Name], k.broken[c.Name] = make(chan struct{}, 1), make(chan struct{}, 1)
 		k.infos = append(k.infos, componentInfo{Name: c.Name, Version: c.Version, State: componentChecking,
 			Categories: append([]string{}, componentCategories[c.Name]...), Size: c.Files[component.Platform()].Size})
 	}
@@ -186,9 +194,7 @@ func (k *components) fetchAll(ctx context.Context, log *slog.Logger) {
 		}
 		data, err = k.dir()
 	}
-	k.mu.Lock()
-	k.store.Dir = filepath.Join(data, "components")
-	k.mu.Unlock()
+	k.place(data)
 	var all sync.WaitGroup
 	for _, c := range k.list {
 		all.Go(func() { k.fetch(ctx, log, c) })
@@ -196,30 +202,114 @@ func (k *components) fetchAll(ctx context.Context, log *slog.Logger) {
 	all.Wait()
 }
 
-// fetch has c installed, trying again until it is or ctx ends.
-func (k *components) fetch(ctx context.Context, log *slog.Logger, c component.Component) {
-	for failed := 1; ; failed++ {
-		_, err := k.store.Ensure(ctx, c)
+// place says where the components are, once.
+func (k *components) place(data string) {
+	k.placed.Do(func() { k.store.Dir = filepath.Join(data, "components") })
+}
+
+// pythonWait bounds how long a script waits for Python to be there.
+const pythonWait = 5 * time.Minute
+
+// python is ringil's own Python (skills.Options.Python): with need, waited
+// for or fetched at once, whatever the background's next try.
+func (k *components) python(ctx context.Context, need bool) (string, error) {
+	data, err := k.dir()
+	if err != nil {
+		return "", err
+	}
+	k.place(data)
+	at := slices.IndexFunc(k.list, func(c component.Component) bool { return c.Name == "python" })
+	if at < 0 {
+		return "", errors.New(component.ErrPlatform, "no Python among the components")
+	}
+	if !need {
+		if exe, ok := k.store.Path(k.list[at]); ok {
+			return exe, nil
+		}
+		return "", nil
+	}
+	bound, cancel := context.WithTimeout(ctx, pythonWait)
+	defer cancel()
+	exe, err := k.ensure(bound, k.list[at])
+	if err != nil && ctx.Err() == nil && !never(err) {
+		select {
+		case k.broken["python"] <- struct{}{}:
+		default:
+		}
+	}
+	return exe, err
+}
+
+// never says err is one no later try changes.
+func never(err error) bool {
+	return errors.HasCode(err, component.ErrPlatform) || errors.HasCode(err, component.ErrManifest)
+}
+
+// ensure has c installed, and its state say so or that it is not; one that
+// leaves while another installs it says nothing.
+func (k *components) ensure(ctx context.Context, c component.Component) (string, error) {
+	select {
+	case k.turns[c.Name] <- struct{}{}:
+		defer func() { <-k.turns[c.Name] }()
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	exe, err := k.store.Ensure(ctx, c)
+	k.set(c.Name, func(i *componentInfo) {
 		switch {
 		case err == nil:
-			k.set(c.Name, func(i *componentInfo) { i.State, i.Done = componentInstalled, i.Size })
-			return
+			i.State, i.Done = componentInstalled, i.Size
+		case never(err):
+			i.State = componentMissing
+		case ctx.Err() != nil && i.State != componentFetching:
+			// stopped before it fetched anything: nothing new to say
+		default:
+			i.State, i.Done = componentWaiting, 0
+		}
+	})
+	return exe, err
+}
+
+// fetch has c installed, trying again until it is, and once more when it
+// is found broken, until ctx ends.
+func (k *components) fetch(ctx context.Context, log *slog.Logger, c component.Component) {
+	for failed := 1; ; failed++ {
+		_, err := k.ensure(ctx, c)
+		switch {
 		case ctx.Err() != nil:
 			return
+		case err == nil:
+			if !k.untilBroken(ctx, c.Name) {
+				return
+			}
+			failed = 0
+			continue
 		case errors.HasCode(err, component.ErrPlatform):
-			k.set(c.Name, func(i *componentInfo) { i.State = componentMissing })
 			log.Warn("component not made for this system", "component", c.Name, "system", component.Platform())
 			return
 		case errors.HasCode(err, component.ErrManifest):
-			k.set(c.Name, func(i *componentInfo) { i.State = componentMissing })
 			log.Warn("component manifest refused", "component", c.Name, "error", err)
 			return
 		}
-		k.set(c.Name, func(i *componentInfo) { i.State, i.Done = componentWaiting, 0 })
 		log.Warn("component not installed, tried again later", "component", c.Name, "error", err, "cause", rootCause(err))
 		if !k.wait(ctx, failed) {
 			return
 		}
+	}
+}
+
+// untilBroken waits for the component name, just installed, to be found
+// broken; false when ctx ended. What was said before the install is stale.
+func (k *components) untilBroken(ctx context.Context, name string) bool {
+	select {
+	case <-k.broken[name]:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		return false
+	case <-k.broken[name]:
+		return true
 	}
 }
 
