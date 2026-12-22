@@ -32,6 +32,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM)
 	c := newCLI(os.Stdin, os.Stdout, os.Stderr)
 	c.ownProxy() // before any client is made: the proxy is ringil.yaml's, never the environment's
+	c.components = ownComponents(c.dataDir)
 	code := run(ctx, os.Args[1:], c)
 	stop()
 	os.Exit(code)

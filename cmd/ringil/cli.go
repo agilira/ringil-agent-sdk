@@ -97,6 +97,9 @@ type cli struct {
 	// the agent's tools may read, unlike its configuration.
 	configDir func() (string, error)
 	dataDir   func() (string, error)
+	// components are the programs serve fetches and runs beside itself;
+	// nil (a test's ringil) fetches none.
+	components *components
 	// trash moves a file or folder to the computer's trash (trash.Move);
 	// tests replace it, never the trash of the computer running them.
 	trash func(string) error

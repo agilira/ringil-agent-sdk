@@ -8982,6 +8982,156 @@ button.cap:disabled {
 .project-card .muted {
   font-size: 13px;
 }
+/* The Extensions (22/12): the projects' cards, one sign at the right; the
+   one opened has its panel beside them, as the chat's (its divider too) */
+.extensions-layout {
+  position: relative; /* over the list when narrow, never over the top bar */
+  --chat-w: 45%;
+}
+.extensions-list {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  overflow-y: auto;
+  container: extensions / inline-size;
+}
+@container extensions (max-width: 720px) {
+  .extensions-list .card-list {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.extension-card.open {
+  background: var(--selected);
+}
+/* white in the dark too: the brands' colours are made for it */
+:root .extension-tile {
+  background: #fff;
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+.extension-panel {
+  outline: none;
+}
+/* a word and its icon, as the bar's «Save as» */
+.artifacts .artifact-bar .bar-link {
+  width: auto;
+  gap: 6px;
+  padding: 0 8px;
+  font-size: 14px;
+}
+/* drawn low in its square: raised to look centred (22/12, Antonio) */
+.artifacts .artifact-bar .bar-link .ico {
+  transform: translateY(-1px);
+}
+.extension-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 24px 24px 16px;
+}
+.extension-head > div {
+  flex: 1;
+  min-width: 0;
+}
+.extension-head h2 {
+  margin: 0;
+  font-size: 20px;
+}
+.extension-head p {
+  margin: 2px 0 0;
+  font-size: 14px;
+}
+.extension-head .extension-tile {
+  width: 56px;
+  height: 56px;
+  border-radius: 12px;
+}
+.extension-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 20px;
+  margin: 0;
+  padding: 0 24px 16px;
+  font-size: 14px;
+}
+.extension-facts dt {
+  color: var(--muted);
+}
+.extension-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.extension-author {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.extension-author > span {
+  display: inline-flex;
+  color: var(--focus);
+}
+/* what is read, under them: its two pages stay as it scrolls */
+.extension-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  gap: 20px;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+.extension-tabs button {
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: none;
+  color: var(--muted);
+  font-size: 14px;
+}
+.extension-tabs button:hover {
+  background: none;
+  color: var(--text);
+}
+.extension-tabs button[aria-selected="true"] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+.extension-doc {
+  padding: 20px 24px 40px;
+}
+.extension-doc .markdown {
+  font-size: 14px;
+  line-height: 22px;
+}
+.extension-doc .markdown h1 {
+  font-size: 20px;
+  line-height: 28px;
+}
+.extension-doc .markdown h2 {
+  font-size: 17px;
+  line-height: 24px;
+}
+.extension-doc .markdown h3 {
+  font-size: 15px;
+  line-height: 22px;
+}
+.extension-mark {
+  display: inline-flex;
+  color: var(--muted);
+}
+.extension-mark.there {
+  color: var(--ok);
+}
+.extension-mark:not(.there) .ico {
+  animation: spin 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .extension-mark:not(.there) .ico {
+    animation: none;
+  }
+}
 /* the pin full and dark, to be seen at a glance (11/12), beside the ⋯:
    a click unpins (15/12) */
 .item-card-row.pinned > .item-card {

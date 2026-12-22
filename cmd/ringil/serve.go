@@ -207,7 +207,8 @@ func (c *cli) startBackground(ctx *orpheus.Context, run context.Context, srv *se
 	// the media made before the gallery kept them all, into it, once
 	// (15/12): beside serve, which answers meanwhile
 	stopKeeping := c.keepMadeOnce(run, srv.KeepMade)
-	return func() { stopTriggers(); stopChannels(); stopKeeping() }, nil
+	stopComponents := c.components.start(run, c.log)
+	return func() { stopTriggers(); stopChannels(); stopKeeping(); stopComponents() }, nil
 }
 
 // newServer builds the server: its token, the shared remote tools, the
@@ -263,6 +264,7 @@ func (c *cli) mountApp(ctx *orpheus.Context, srv *serve.Server) {
 	c.mountWorkdir(srv)
 	c.mountScratchpads(srv)
 	c.mountNotifications(srv)
+	c.mountComponents(srv)
 	c.mountTriggers(ctx, srv)
 	c.mountWorkflows(ctx, srv)
 	c.mountMore(ctx, srv)

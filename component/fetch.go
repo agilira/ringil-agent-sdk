@@ -6,6 +6,7 @@
 package component
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -23,19 +24,28 @@ import (
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
-// fetchTimeout bounds one fetch: a component of tens of MiB on a slow
-// line, never forever.
-const fetchTimeout = 10 * time.Minute
+// fetchTimeout bounds one fetch, a component of tens of MiB on a very slow
+// line; stallTimeout how long nothing may come.
+const (
+	fetchTimeout = 2 * time.Hour
+	stallTimeout = time.Minute
+)
+
+// partial begins the name of a file being fetched.
+const partial = ".fetch-"
 
 // maxRedirects bounds the redirects followed (a release asset is one,
 // to its storage).
 const maxRedirects = 5
 
-// fetch fetches f to path: to a file of its own beside it first, taken
-// only when its length and digest are f's, then renamed over path.
-func (s *Store) fetch(ctx context.Context, f File, path string) error {
+// fetch fetches f, c's file, and installs it at path: to a file of its
+// own in c's folder first, taken only when its length and digest are f's,
+// then renamed over path, or unpacked beside and renamed whole.
+func (s *Store) fetch(ctx context.Context, c Component, f File, path string) error {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
+	stall := time.AfterFunc(s.stallAfter(), cancel)
+	defer stall.Stop()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.URL, nil)
 	if err != nil {
 		return errors.Wrap(err, ErrManifest, "the component's address is not one to fetch")
@@ -48,9 +58,18 @@ func (s *Store) fetch(ctx context.Context, f File, path string) error {
 	if resp.StatusCode != http.StatusOK {
 		return errors.New(ErrFetch, "the component could not be fetched ("+strconv.Itoa(resp.StatusCode)+")")
 	}
-	tmp, err := s.written(resp.Body, f, filepath.Dir(path))
+	tmp, err := s.written(&counted{r: resp.Body, tell: func(done int64) {
+		stall.Reset(s.stallAfter())
+		if s.Progress != nil {
+			s.Progress(c.Name, min(done, f.Size), f.Size)
+		}
+	}}, f, s.home(c))
 	if err != nil {
 		return err
+	}
+	if f.Exe != "" {
+		defer func() { _ = os.Remove(tmp) }()
+		return replaceTree(tmp, filepath.Join(s.home(c), unpacked), f.Tree)
 	}
 	if err := replace(tmp, path); err != nil {
 		_ = os.Remove(tmp)
@@ -59,12 +78,50 @@ func (s *Store) fetch(ctx context.Context, f File, path string) error {
 	return nil
 }
 
+// replaceTree unpacks archive beside dir, and renames it over dir: never
+// there by halves.
+func replaceTree(archive, dir, digest string) error {
+	beside := archive + ".d"
+	err := unpack(archive, beside, digest)
+	if err == nil {
+		if err = os.RemoveAll(dir); err == nil {
+			err = os.Rename(beside, dir)
+		}
+		if err != nil {
+			err = errors.Wrap(err, ErrDisk, "cannot install the component")
+		}
+	}
+	if err != nil {
+		_ = os.RemoveAll(beside)
+	}
+	return err
+}
+
+// stallAfter is stallTimeout, or a test's.
+func (s *Store) stallAfter() time.Duration { return cmp.Or(s.stall, stallTimeout) }
+
+// counted tells how much of r has been read, after each read.
+type counted struct {
+	r    io.Reader
+	done int64
+	tell func(done int64)
+}
+
+func (c *counted) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if n > 0 {
+		c.done += int64(n)
+		c.tell(c.done)
+	}
+	return n, err
+}
+
 // written is body written to a new file in dir, checked against f: its
 // name, or the reason it is refused (nothing left behind).
 func (s *Store) written(body io.Reader, f File, dir string) (string, error) {
 	var b [8]byte
 	_, _ = rand.Read(b[:])
-	tmp := filepath.Join(dir, ".fetch-"+hex.EncodeToString(b[:]))
+	tmp := filepath.Join(dir, partial+hex.EncodeToString(b[:]))
 	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a new name in our folder
 	if err != nil {
 		return "", errors.Wrap(err, ErrDisk, "cannot write the component")
@@ -143,6 +200,21 @@ func privateDir(root, dir string) error {
 		}
 		if d == filepath.Clean(root) || d == filepath.Dir(d) {
 			return nil
+		}
+	}
+}
+
+// removePartial removes from dir what a fetch cut short left (the
+// process killed, the power gone): called under the component's lock, so
+// never one under way.
+func removePartial(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), partial) {
+			_ = os.RemoveAll(filepath.Join(dir, e.Name()))
 		}
 	}
 }

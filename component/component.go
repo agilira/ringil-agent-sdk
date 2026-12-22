@@ -5,7 +5,8 @@
 
 // Package component installs the programs a host runs beside itself
 // (ffmpeg): never one of the system, never WebAssembly (decision 4,
-// 21/12). Each is one executable per platform, fetched once from the
+// 21/12). Each is one file per platform, the executable itself or an
+// archive that holds it among its files (Python), fetched once from the
 // address its manifest names, over HTTPS alone, and taken only when its
 // bytes are the SHA-256 the binary carries; installed whole or not at
 // all, in a folder private to the user, under a lock so that two
@@ -54,7 +55,8 @@ const (
 	ErrDisk errors.ErrorCode = "COMPONENT_DISK"
 )
 
-// File is a component's executable for one platform.
+// File is a component's file for one platform: its executable, or a
+// .tar.gz that holds it (Exe, Tree).
 type File struct {
 	// URL is where it is fetched: https only.
 	URL string `json:"url"`
@@ -63,6 +65,11 @@ type File struct {
 	// Size is its length in bytes: a longer answer is cut there, and
 	// refused.
 	Size int64 `json:"size"`
+	// Exe is the executable's path in the archive, slash-separated; ""
+	// when the file is the executable.
+	Exe string `json:"exe,omitempty"`
+	// Tree is the digest of all the archive holds (TreeOf), with Exe.
+	Tree string `json:"tree,omitempty"`
 }
 
 // Component is one program, at one version, for each platform it ships
@@ -84,18 +91,31 @@ type Store struct {
 	// Dir is where components are installed, one folder each: made
 	// private (0700) if it is not there.
 	Dir string
-	// Client fetches the files; nil is a client with a 10-minute bound.
+	// Client fetches the files; nil is one of its own.
 	Client *http.Client
+	// Progress, when set, hears how much of a component has been fetched,
+	// as it comes: called by the goroutine that fetches it.
+	Progress func(name string, done, total int64)
+
+	stall time.Duration // stallTimeout, or a test's
 
 	mu      sync.Mutex
 	checked map[string]checkedFile // a path verified by this process
 }
 
 // checkedFile is an installed file as it was when this process verified
-// it: its size and time, so a change is seen without hashing again.
+// it: its size, time, and manifest digests, so a change (or a different
+// manifest at the same path) is seen without hashing again.
 type checkedFile struct {
-	size int64
-	mod  time.Time
+	size   int64
+	mod    time.Time
+	sha256 string
+	tree   string
+}
+
+// same says whether nothing changed from c to o.
+func (c checkedFile) same(o checkedFile) bool {
+	return c.size == o.size && c.mod.Equal(o.mod) && c.sha256 == o.sha256 && c.tree == o.tree
 }
 
 // Platform is this system's key in Files.
@@ -104,22 +124,28 @@ func Platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 // Path is the component's executable, installed and verified, or false:
 // never fetched here.
 func (s *Store) Path(c Component) (string, bool) {
+	if s.Dir == "" || !filepath.IsAbs(s.Dir) {
+		return "", false
+	}
 	f, err := c.file()
 	if err != nil {
 		return "", false
 	}
-	path := s.exe(c)
+	path := s.exe(c, f)
 	return path, s.verified(path, f) == nil
 }
 
 // Ensure is the component's executable, fetched and installed first when
 // it is not there, or not the one the manifest names.
 func (s *Store) Ensure(ctx context.Context, c Component) (string, error) {
+	if s.Dir == "" || !filepath.IsAbs(s.Dir) {
+		return "", errors.New(ErrDisk, "the components' folder must be an absolute path")
+	}
 	f, err := c.file()
 	if err != nil {
 		return "", err
 	}
-	path := s.exe(c)
+	path := s.exe(c, f)
 	if s.verified(path, f) == nil {
 		return path, nil
 	}
@@ -129,7 +155,7 @@ func (s *Store) Ensure(ctx context.Context, c Component) (string, error) {
 // install fetches f to path, under the component's lock: another process
 // that installed it meanwhile is seen, never fetched twice.
 func (s *Store) install(ctx context.Context, c Component, f File, path string) error {
-	dir := filepath.Dir(path)
+	dir := s.home(c)
 	if err := privateDir(s.Dir, dir); err != nil {
 		return err
 	}
@@ -145,7 +171,11 @@ func (s *Store) install(ctx context.Context, c Component, f File, path string) e
 	if s.verified(path, f) == nil {
 		return nil
 	}
-	if err := s.fetch(ctx, f, path); err != nil {
+	if f.Exe != "" && dropCaches(filepath.Join(dir, unpacked)) && s.verified(path, f) == nil {
+		return nil
+	}
+	removePartial(dir)
+	if err := s.fetch(ctx, c, f, path); err != nil {
 		return err
 	}
 	s.removeOthers(c)
@@ -181,6 +211,18 @@ func (f File) check() error {
 	if f.Size <= 0 || f.Size > maxSize {
 		return errors.New(ErrManifest, "a component names its size, at most 512 MiB")
 	}
+	return f.checkArchive()
+}
+
+// checkArchive refuses an archive that does not name both its executable,
+// inside it, and its tree.
+func (f File) checkArchive() error {
+	if f.Exe == "" && f.Tree == "" {
+		return nil
+	}
+	if b, err := hex.DecodeString(f.Tree); err != nil || len(b) != sha256.Size || !filepath.IsLocal(filepath.FromSlash(f.Exe)) {
+		return errors.New(ErrManifest, "a component's archive names its executable and its tree")
+	}
 	return nil
 }
 
@@ -192,52 +234,89 @@ func plain(s string) bool {
 // plainWord is a word of letters, digits, '.', '-' and '_', 64 at most.
 var plainWord = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
+// home is the folder of the component's version.
+func (s *Store) home(c Component) string { return filepath.Join(s.Dir, c.Name, c.Version) }
+
+// unpacked is the folder in home an archive's files are in.
+const unpacked = "files"
+
 // exe is where the component's executable is installed.
-func (s *Store) exe(c Component) string {
+func (s *Store) exe(c Component, f File) string {
+	if f.Exe != "" {
+		return filepath.Join(s.home(c), unpacked, filepath.FromSlash(f.Exe))
+	}
 	name := c.Name
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	return filepath.Join(s.Dir, c.Name, c.Version, name)
+	return filepath.Join(s.home(c), name)
 }
 
-// verified says whether the file at path is f: hashed once by this
-// process, then known by its size and time until either changes.
+// verified says whether what is installed at path is f: hashed once by
+// this process (an archive's files, every one), then known by the
+// executable's size and time until either changes.
 func (s *Store) verified(path string, f File) error {
 	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() != f.Size {
+	if err != nil || !runnable(info) || !f.sizeOf(info.Size()) {
 		return errors.New(ErrIntegrity, "the component is not installed")
 	}
+	now := checkedFile{size: info.Size(), mod: info.ModTime(), sha256: f.SHA256, tree: f.Tree}
 	s.mu.Lock()
 	seen, ok := s.checked[path]
 	s.mu.Unlock()
-	if ok && seen.size == info.Size() && seen.mod.Equal(info.ModTime()) {
+	if ok && seen.same(now) {
 		return nil
 	}
-	if err := hashIs(path, f); err != nil {
+	if err := installedIs(path, f); err != nil {
 		return err
 	}
 	s.mu.Lock()
 	if s.checked == nil {
 		s.checked = map[string]checkedFile{}
 	}
-	s.checked[path] = checkedFile{size: info.Size(), mod: info.ModTime()}
+	s.checked[path] = now
 	s.mu.Unlock()
 	return nil
 }
 
-// hashIs says whether the file at path has f's digest.
+// runnable says whether info is of a file its owner can run.
+func runnable(info os.FileInfo) bool {
+	return info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode()&0o100 != 0)
+}
+
+// sizeOf says whether an executable of n bytes may be f's: an archive says
+// nothing of its executable's size.
+func (f File) sizeOf(n int64) bool { return f.Exe != "" || n == f.Size }
+
+// installedIs says whether what is at path, the executable alone or with
+// the files around it, is f, by its digest.
+func installedIs(path string, f File) error {
+	if f.Exe == "" {
+		return hashIs(path, f)
+	}
+	root := path
+	for range strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(f.Exe))), "/") {
+		root = filepath.Dir(root)
+	}
+	return treeIs(root, f.Tree)
+}
+
+// hashIs says whether the regular file at path has f's exact size and digest.
 func hashIs(path string, f File) error {
 	file, err := os.Open(path) // #nosec G304 -- our own install folder
 	if err != nil {
 		return errors.Wrap(err, ErrIntegrity, "the component cannot be read")
 	}
 	defer func() { _ = file.Close() }()
+	if info, serr := file.Stat(); serr != nil || !info.Mode().IsRegular() {
+		return errors.New(ErrIntegrity, "the component is not a regular file")
+	}
 	h := sha256.New()
-	if _, err := io.Copy(h, io.LimitReader(file, f.Size+1)); err != nil {
+	n, err := io.Copy(h, io.LimitReader(file, f.Size+1))
+	if err != nil {
 		return errors.Wrap(err, ErrIntegrity, "the component cannot be read")
 	}
-	if hex.EncodeToString(h.Sum(nil)) != strings.ToLower(f.SHA256) {
+	if n != f.Size || hex.EncodeToString(h.Sum(nil)) != strings.ToLower(f.SHA256) {
 		return errors.New(ErrIntegrity, "the component on the disk is not the one named")
 	}
 	return nil

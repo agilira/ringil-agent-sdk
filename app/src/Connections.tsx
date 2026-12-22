@@ -6,17 +6,6 @@ import { RestartControl, useConfirm } from "./ui";
 import { RemoteAgents } from "./RemoteAgents";
 import { useErrorNote } from "./notify";
 import { TrashIcon } from "./icons";
-// Extensions: what, installed, changes Ringil and works in it (voice,
-// Pexels, Hugo, a chat's channels...): none yet, the page waits for the
-// first (16/12).
-export function Extensions() {
-  const { t } = useI18n();
-  return (
-    <div className="page-header">
-      <h1>{t("extensions")}</h1>
-    </div>
-  );
-}
 // Connections (Plugins): the MCP servers and skills there are, to remove;
 // the app adds none of its own choosing, only what we checked (07/12).
 export function Connections() {

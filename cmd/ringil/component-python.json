@@ -1,0 +1,41 @@
+{
+  "name": "python",
+  "version": "3.14.11",
+  "files": {
+    "darwin/amd64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "9e108fdb39f20ebcd1e618c3ece8d34e9b98731429e5f81729c867e94604b191",
+      "size": 24054998,
+      "exe": "python/bin/python3.14",
+      "tree": "41b57434218ed4112ac9867d912440f91b8bb6224a6aab8717aa8fb2c70b3af0"
+    },
+    "darwin/arm64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "31560ea435133f1f81691492e56a84471e618ce242a835eb87e24c79c57c993c",
+      "size": 24151264,
+      "exe": "python/bin/python3.14",
+      "tree": "652299fed0b6100aa31c23579eb4a1d0f67a7694833054dee08089dab365f6e1"
+    },
+    "linux/amd64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "af8720bd1e0d71d84f3da6cbf0d8ac93fc1bc381e868f173c880a3f134bd0b19",
+      "size": 32766168,
+      "exe": "python/bin/python3.14",
+      "tree": "49ea5b72f1408415e20938b6a1f21da374c9db8785c9b638eaaaa3002bc90078"
+    },
+    "linux/arm64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "0d5e1d3b73331d78d11d2d8653f20fb6efb1ac2fac62845cd7fdd87dc2da2758",
+      "size": 28284866,
+      "exe": "python/bin/python3.14",
+      "tree": "d83a9eaff7b58471b7c5bbc56beae300064e7d4bdf3335395c9fa232c61e0f62"
+    },
+    "windows/amd64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.14.11%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+      "sha256": "2f672c11688b2da2978d8cdad544ae6b8260e015a913f0890b57855da0d7a69d",
+      "size": 23771439,
+      "exe": "python/python.exe",
+      "tree": "bbead1b21b50ea389ea0749f26ae09380f1ab4557a74480f9258bddbfe449a9a"
+    }
+  }
+}

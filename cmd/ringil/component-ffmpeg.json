@@ -1,0 +1,31 @@
+{
+  "name": "ffmpeg",
+  "version": "9.1",
+  "files": {
+    "linux/amd64": {
+      "url": "https://github.com/agilira/ringil-agent-sdk/releases/download/ffmpeg-9.1/ffmpeg-9.1-linux-amd64",
+      "sha256": "7a898e6f490e28c1f92181b3830d5749564da3705edf6b21a0a6991cd7c343b1",
+      "size": 16162320
+    },
+    "linux/arm64": {
+      "url": "https://github.com/agilira/ringil-agent-sdk/releases/download/ffmpeg-9.1/ffmpeg-9.1-linux-arm64",
+      "sha256": "681da482b01470cf9f55086d4c9fa91109b9675f9eefb656566d90feb7b5b9e5",
+      "size": 11749952
+    },
+    "windows/amd64": {
+      "url": "https://github.com/agilira/ringil-agent-sdk/releases/download/ffmpeg-9.1/ffmpeg-9.1-windows-amd64.exe",
+      "sha256": "cf6bd531a3ee3b684e7f4b7117ee0eeaa8df8f39058d06d239871509b0a670a0",
+      "size": 15904768
+    },
+    "darwin/arm64": {
+      "url": "https://github.com/agilira/ringil-agent-sdk/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-arm64",
+      "sha256": "c99b1e2bdd815acc39cf35c696c014fa5bdaa0516058a31dfb336f1be9b8f1d9",
+      "size": 10085608
+    },
+    "darwin/amd64": {
+      "url": "https://github.com/agilira/ringil-agent-sdk/releases/download/ffmpeg-9.1/ffmpeg-9.1-darwin-amd64",
+      "sha256": "902a5437a549bcad20f884a4b8cc9bb61f655de8d7a8e6fe7c7059449bbba4e6",
+      "size": 13356168
+    }
+  }
+}

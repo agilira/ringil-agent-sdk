@@ -276,3 +276,66 @@ func TestAFolderNotPrivateIsRefused(t *testing.T) {
 		t.Fatal("fetched into a folder others can write")
 	}
 }
+
+// A process killed as it fetched leaves its file: the next fetch removes
+// it, never one after the other on the disk.
+func TestWhatAKilledFetchLeftIsRemoved(t *testing.T) {
+	r := newRelease(t, program)
+	s := r.store(t)
+	c := r.manifest("/ffmpeg", program)
+	dir := s.home(c)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, partial+"0011"), []byte("half"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Ensure(context.Background(), c); err != nil {
+		t.Fatal(err)
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, partial+"*")); len(left) != 0 {
+		t.Fatalf("left: %v", left)
+	}
+}
+
+// Regression: Store refuses empty or relative Dir so it never installs
+// into the current working directory.
+func TestStoreRequiresAbsoluteDir(t *testing.T) {
+	r := newRelease(t, program)
+	c := r.manifest("/ffmpeg", program)
+	for _, dir := range []string{"", "relative/components"} {
+		s := &Store{Dir: dir, Client: r.store(t).Client}
+		if _, ok := s.Path(c); ok {
+			t.Errorf("Path accepted Dir=%q", dir)
+		}
+		if _, err := s.Ensure(context.Background(), c); !errors.HasCode(err, ErrDisk) {
+			t.Errorf("Ensure(Dir=%q): got %v, want ErrDisk", dir, err)
+		}
+	}
+}
+
+// A connection gone silent is left, not waited on for as long as a slow
+// one may take.
+func TestASilentFetchIsLeft(t *testing.T) {
+	hold := make(chan struct{})
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(program[:4])
+		_ = http.NewResponseController(w).Flush()
+		<-hold
+	}))
+	defer srv.Close()
+	defer close(hold)
+	r := newRelease(t, program)
+	c := r.manifest("/ffmpeg", program)
+	f := c.Files[Platform()]
+	f.URL = srv.URL
+	s := &Store{Dir: filepath.Join(t.TempDir(), "components"), Client: srv.Client(), stall: 100 * time.Millisecond}
+	start := time.Now()
+	if _, err := s.Ensure(context.Background(), withFile(c, f)); !errors.HasCode(err, ErrFetch) {
+		t.Fatalf("got %v, want ErrFetch", err)
+	}
+	if time.Since(start) > 10*time.Second {
+		t.Fatal("waited for a silent connection")
+	}
+	assertNothingLeft(t, s)
+}

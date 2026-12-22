@@ -84,7 +84,13 @@ import {
 import { ArtifactsPage } from "./Artifacts";
 import { GalleryPage } from "./Gallery";
 import { Projects } from "./Projects";
-import { Connections, Extensions } from "./Connections";
+import { Connections } from "./Connections";
+import {
+  ComponentsNote,
+  extensionName,
+  Extensions,
+  firstExtension,
+} from "./Components";
 import { Automations } from "./Automations";
 import { Workflows } from "./Workflows";
 import { Confirm, FadingTitle, TitlePending } from "./ui";
@@ -314,11 +320,17 @@ export function App() {
   };
   // panel: the page has a panel at the right (a chat, once it is one)
   const panel = screen === "newChat" && !!conversation;
+  // extension: the one open in its page's panel (firstExtension is none
+  // yet: the list is still to come), and the last one read
+  const extension =
+    screen === "extensions" && sub[0] !== firstExtension ? sub[0] : undefined;
+  const lastExtension = useRef(firstExtension);
+  if (extension) lastExtension.current = extension;
   // works: how many the chat shows, on the panel's button (14/12,
   // Antonio); a chat's own only (audit 14/12: the one before's showed a
   // moment on the next)
   const [worksOf, setWorksOf] = useState({ of: "", n: 0 });
-  const works = worksOf.of === conversation ? worksOf.n : 0;
+  const works = panel && worksOf.of === conversation ? worksOf.n : 0;
   const onWorks = useCallback(
     (of: string, n: number) => setWorksOf({ of, n }),
     [],
@@ -473,6 +485,17 @@ export function App() {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [peek]);
+  // sidePanel: the panel the bar's button opens and closes, the chat's or
+  // an extension's (22/12, Antonio); none in a Canvas
+  const sidePanel =
+    screen === "extensions"
+      ? {
+          open: !!extension,
+          toggle: () => onPath(extension ? [] : [lastExtension.current]),
+        }
+      : panel && !canvas
+        ? { open: side, toggle: () => setSide(!side) }
+        : undefined;
   const actions: (MenuAction & {
     shift: boolean;
     letter: string;
@@ -519,7 +542,7 @@ export function App() {
     // the panel at the right, opened and closed as its button does, from
     // anywhere (14/12: Esc is the field's while one writes); none in a
     // Canvas, a focus: its way out is its own Close (17/12, Antonio)
-    ...(panel && !canvas
+    ...(sidePanel
       ? [
           {
             key: "sidePanel",
@@ -528,7 +551,7 @@ export function App() {
             shift: false,
             letter: ".",
             code: "Period",
-            onSelect: () => setSide(!side),
+            onSelect: sidePanel.toggle,
           },
         ]
       : []),
@@ -955,7 +978,7 @@ export function App() {
   // Each screen's page: one in screens without its page does not compile.
   const pages: Record<Screen, () => ReactNode> = {
     connections: () => <Connections />,
-    extensions: () => <Extensions />,
+    extensions: () => <Extensions path={sub} onPath={onPath} />,
     automations: () => (
       <Automations path={sub} onPath={onPath} onChat={openChat} />
     ),
@@ -1002,6 +1025,7 @@ export function App() {
       projects.find((p) => p.id === id)?.name ?? galleryTitles[id] ?? id,
     artifacts: (id) => artifactTitles[id] ?? id,
     gallery: (id) => galleryTitles[id] ?? id,
+    extensions: extensionName,
   };
   // places: where a chat works, the projects and the workspaces (14/12)
   const places = useMemo(
@@ -1126,6 +1150,7 @@ export function App() {
             mode={mode}
             onMode={changeMode}
           />
+          <ComponentsNote />
           {newProject && (
             <NewProjectDialog
               byKey={newProject === "key"}
@@ -1228,7 +1253,8 @@ export function App() {
                 "topbar " +
                 (open ||
                 (screen === "newChat" && chatRoom) ||
-                (screen === "artifacts" && sub.length === 1)
+                (screen === "artifacts" && sub.length === 1) ||
+                extension
                   ? "bordered"
                   : "")
               }
@@ -1288,7 +1314,7 @@ export function App() {
               ) : (
                 <Breadcrumb
                   screen={screen === "settings" ? settingsTab : screen}
-                  path={sub}
+                  path={sub[0] === firstExtension ? [] : sub}
                   onPath={onPath}
                   named={(s, id) =>
                     screen === "settings"
@@ -1375,7 +1401,7 @@ export function App() {
                 )}
                 {/* none in a Canvas: a focus, the works not its matter
                     (17/12, Antonio) */}
-                {panel && !canvas && (
+                {sidePanel && (
                   <button
                     type="button"
                     className="frame-button panel-button"
@@ -1386,10 +1412,12 @@ export function App() {
                           ? t("sidePanelWorks").replace("{n}", String(works))
                           : t("sidePanel")
                     }
-                    aria-expanded={side}
-                    data-tip={t(side ? "closeSidePanel" : "openSidePanel")}
+                    aria-expanded={sidePanel.open}
+                    data-tip={t(
+                      sidePanel.open ? "closeSidePanel" : "openSidePanel",
+                    )}
                     data-tip-keys={shortcutText(".", false)}
-                    onClick={() => setSide(!side)}
+                    onClick={sidePanel.toggle}
                   >
                     <PanelRightIcon size={20} />
                     {works > 0 && (
@@ -1530,7 +1558,12 @@ export function App() {
                   }}
                 />
               ) : screen === "artifacts" ? null : (
-                <div className="page">
+                <div
+                  className={
+                    // the Extensions, edge to edge: their panel beside them
+                    "page" + (screen === "extensions" ? " page-full" : "")
+                  }
+                >
                   {screen === "chats" ? (
                     <Chats
                       version={conversations}
