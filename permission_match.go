@@ -8,12 +8,20 @@ package agent
 import (
 	"net/url"
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 )
 
 // shellControls are what join, nest or redirect commands: a command with
 // any of them is not one command.
 var shellControls = []string{";", "&", "|", "\n", "\r", "`", "$(", "<(", ">(", ">", "<", "(", ")", "{", "}"}
+
+// psQuotes are Unicode quotes PowerShell treats as real string delimiters.
+const psQuotes = "\u2018\u2019\u201a\u201b\u201c\u201d\u201e"
+
+// splat is a PowerShell variable whose values are arguments (@opts, @script:args).
+var splat = regexp.MustCompile(`^@[A-Za-z0-9_:]+$`)
 
 // launchers are programs that run another program or code they are given:
 // an allow rule never stands for them, nor does an "always" learn them.
@@ -23,6 +31,43 @@ var launchers = map[string]bool{
 	"source": true, ".": true, "bash": true, "sh": true, "zsh": true, "dash": true, "ksh": true, "fish": true, "csh": true,
 	"tcsh": true, "python": true, "python3": true, "node": true, "deno": true, "bun": true, "perl": true, "ruby": true,
 	"php": true, "lua": true, "awk": true, "gawk": true, "sed": true, "ssh": true, "parallel": true, "busybox": true,
+	// Windows' own, and PowerShell's
+	"cmd": true, "powershell": true, "pwsh": true, "wsl": true, "wscript": true, "cscript": true, "mshta": true, "rundll32": true, "forfiles": true,
+	"runas": true, "start": true, "saps": true, "start-process": true, "iex": true, "invoke-expression": true, "icm": true, "invoke-command": true,
+	"start-job": true, "sajb": true, "invoke-item": true, "ii": true, "py": true, "pyw": true, "pythonw": true, "regsvr32": true, "msiexec": true, "foreach-object": true, "%": true, "powershell_ise": true, "wmic": true, "schtasks": true,
+	"set-alias": true, "sal": true, "new-alias": true, "nal": true,
+}
+
+// programName is a command's first word as systems find programs whatever
+// its case or extension (Windows; macOS by its case): Cmd.exe is cmd.
+func programName(word string) string {
+	word = strings.ToLower(word)
+	for _, ext := range []string{".exe", ".com", ".cmd", ".bat", ".ps1"} {
+		word = strings.TrimSuffix(word, ext)
+	}
+	return word
+}
+
+// launches: word is a launcher, whatever its version (python3.12).
+func launches(word string) bool {
+	name := programName(word)
+	return launchers[name] || launchers[strings.TrimRight(name, "0123456789.")]
+}
+
+// deletes are PowerShell's names for Remove-Item.
+var deletes = map[string]bool{"remove-item": true, "rm": true, "ri": true, "del": true, "erase": true, "rd": true, "rmdir": true}
+
+// sameProgram: w runs the program want: in any case and with any
+// extension, as Windows finds it, or by another name of its own.
+func sameProgram(w, want string) bool {
+	return programName(w) == programName(want) || sameDelete(w, want)
+}
+
+// sameDelete: w and want both are Remove-Item, by one of its names; not rm
+// and rmdir, two programs elsewhere.
+func sameDelete(w, want string) bool {
+	a, b := programName(w), programName(want)
+	return deletes[a] && deletes[b] && (a[0] != 'r' || b[0] != 'r' || a[:2] == "re" || b[:2] == "re" || a == "ri" || b == "ri")
 }
 
 // plainCommand: one command whose words are what they look like: nothing
@@ -35,15 +80,18 @@ func plainCommand(command string) bool {
 			return false
 		}
 	}
-	if strings.ContainsAny(command, "$\\") {
-		return false // ${x:=$(id)} and ${x@P} run code with no $( in sight
+	if strings.ContainsAny(command, "$\\"+psQuotes) {
+		return false // ${x:=$(id)} and ${x@P} run code with no $( in sight; Unicode quotes hide words in PowerShell
 	}
 	words := strings.Fields(command)
 	if len(words) == 0 {
 		return false
 	}
+	if slices.ContainsFunc(words, splat.MatchString) {
+		return false
+	}
 	first := words[0]
-	return !strings.ContainsAny(first, `='"/*?[`) && !launchers[first]
+	return !strings.ContainsAny(first, `='"/*?[`) && !launches(first)
 }
 
 // commandMatches: the rule's words on command. Allow: a plain command,
@@ -70,7 +118,7 @@ func (r Rule) commandMatches(command string) bool {
 // launcher runs (bash -c "$x"), a continued line (r\<newline>m). An
 // argument ($HOME of echo) hides no program.
 func unreadable(command string) bool {
-	if strings.Contains(command, "\\\n") {
+	if strings.Contains(command, "\\\n") || strings.Contains(command, "`\n") || strings.Contains(command, "`\r\n") {
 		return true
 	}
 	for _, part := range strings.FieldsFunc(command, func(r rune) bool { return strings.ContainsRune(";&|\n\r", r) }) {
@@ -82,7 +130,7 @@ func unreadable(command string) bool {
 }
 
 // hiddenProgram: an expansion is, or feeds, the program a part runs:
-// $(printf r)m, $a$b, bash -c "$x".
+// $(printf r)m, $a$b, bash -c "$x", powershell @evil.
 func hiddenProgram(part string) bool {
 	words := strings.Fields(part)
 	for len(words) > 0 && strings.Contains(words[0], "=") && !strings.ContainsAny(words[0], "$`") {
@@ -91,7 +139,8 @@ func hiddenProgram(part string) bool {
 	if len(words) == 0 {
 		return false
 	}
-	return strings.ContainsAny(words[0], "$`") || launchers[words[0]] && strings.ContainsAny(part, "$`")
+	return strings.ContainsAny(words[0], "$`") ||
+		launches(words[0]) && (strings.ContainsAny(part, "$`") || slices.ContainsFunc(words[1:], splat.MatchString))
 }
 
 // anyPartHas: some part of the command has want's first word, and its
@@ -101,11 +150,19 @@ func anyPartHas(command string, want []string) bool {
 		return false
 	}
 	for _, part := range commandParts(command) {
-		words := looseWords(part)
-		for i, w := range words {
-			if sameWord(w, want[0]) && inOrder(words[i+1:], want[1:]) {
-				return true
-			}
+		// a \ is an escape (r\m), or Windows' separator (.\bin\rm.exe)
+		if runsWords(looseWords(part), want) || strings.Contains(part, `\`) && runsWords(looseWords(strings.ReplaceAll(part, `\`, "/")), want) {
+			return true
+		}
+	}
+	return false
+}
+
+func runsWords(words, want []string) bool {
+	for i, w := range words {
+		// by another case or name only where a program is: git rm x deletes nothing, cd Docker runs nothing
+		if (sameWord(w, want[0]) || (i == 0 || launches(words[0]) || programName(w) != strings.ToLower(w)) && sameProgram(w, want[0])) && inOrder(words[i+1:], want[1:]) {
+			return true
 		}
 	}
 	return false
@@ -150,7 +207,11 @@ func commandParts(command string) []string {
 // looseWords are a part's words with quotes and escapes taken off, and a
 // program's path to its name: "rm", r”m, \rm and /bin/rm are rm.
 func looseWords(part string) []string {
-	words := strings.Fields(strings.NewReplacer(`"`, "", `'`, "", `\`, "", ",", " ").Replace(part)) // r''m is rm; {rm,-rf,x} is rm -rf x
+	replacer := strings.NewReplacer(
+		`"`, "", `'`, "", `\`, "", ",", " ",
+		"\u2018", "", "\u2019", "", "\u201a", "", "\u201b", "", "\u201c", "", "\u201d", "", "\u201e", "",
+	)
+	words := strings.Fields(replacer.Replace(part)) // r''m is rm; {rm,-rf,x} is rm -rf x
 	for i, w := range words {
 		if j := strings.LastIndex(w, "/"); j >= 0 && j < len(w)-1 {
 			words[i] = w[j+1:]

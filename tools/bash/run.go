@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"sort"
 	"strings"
@@ -62,6 +63,9 @@ func (t *tool) homeDir() (home, shown string) {
 			return "", filepath.ToSlash(home)
 		}
 	}
+	if !privateHome {
+		return "", ""
+	}
 	return filepath.ToSlash(home), ""
 }
 
@@ -71,7 +75,7 @@ func (t *tool) visiblePath(hostPath string) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, d := range filepath.SplitList(hostPath) {
-		if filepath.IsAbs(d) && !seen[d] && !strings.ContainsAny(d, ":\x00") && t.visible(d) {
+		if filepath.IsAbs(d) && !seen[d] && !strings.ContainsAny(d, string(filepath.ListSeparator)+"\x00") && t.visible(d) {
 			seen[d] = true
 			out = append(out, filepath.ToSlash(d))
 		}
@@ -80,7 +84,7 @@ func (t *tool) visiblePath(hostPath string) []string {
 }
 
 func (t *tool) visible(d string) bool {
-	if within(d, "/usr") || d == "/bin" || d == "/sbin" || within(d, t.cfg.Dir) {
+	if systemPath(d) || within(d, t.cfg.Dir) {
 		return true
 	}
 	for _, r := range t.cfg.Read {
@@ -131,10 +135,10 @@ func (t *tool) runSandboxed(ctx context.Context, command string, out *capture) e
 	}
 	defer stop()
 	t.track(out, repos)
-	err = p.Wait()
+	left, err := ended(p.Wait())
 	t.untrack(out)
 	quiet := context.WithoutCancel(ctx)
-	out.notes = guardRepos(quiet, t.cfg.Dir, repos, t.workFind)
+	out.notes = append(left, guardRepos(quiet, t.cfg.Dir, repos, t.workFind)...)
 	out.notes = append(out.notes, t.guardLive(quiet)...)
 	return err
 }
@@ -211,9 +215,12 @@ func (t *tool) spec(ctx context.Context, command string, out *capture) (sandbox.
 	for k, v := range t.cfg.Env {
 		env[k] = v
 	}
+	start := t.startDir()
+	argv, stdin := shellArgv(command, t.cfg.Dir, start)
 	return sandbox.Spec{
-		Argv:      []string{"/bin/bash", "-c", command},
-		Dir:       filepath.ToSlash(t.startDir()),
+		Argv:      argv,
+		Stdin:     stdin,
+		Dir:       filepath.ToSlash(start),
 		Env:       env,
 		Path:      t.path,
 		Home:      t.home,
@@ -255,7 +262,7 @@ func (t *tool) mounts(ctx context.Context) ([]sandbox.Mount, repoState, error) {
 	}
 	mounts := []sandbox.Mount{work}
 	for _, r := range t.cfg.Read {
-		m, ok, err := t.readMount(ctx, r)
+		m, ok, err := t.readMount(r)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -280,17 +287,17 @@ func target(m sandbox.Mount) string {
 // readMount grants a Read path at its own path. A symbolic link (a
 // dotfile manager's ~/.gitconfig) is resolved here: what it points to is
 // granted, where the link is.
-func (t *tool) readMount(ctx context.Context, r string) (sandbox.Mount, bool, error) {
-	real, err := filepath.EvalSymlinks(r)
-	if err != nil || r == t.cfg.Dir || files.Excluded(r, t.cfg.Exclude) || files.Excluded(real, t.cfg.Exclude) {
-		return sandbox.Mount{}, false, nil // gone, the working directory itself, or a secret
+func (t *tool) readMount(r string) (sandbox.Mount, bool, error) {
+	real, ok := t.readable(r)
+	if !ok {
+		return sandbox.Mount{}, false, nil
 	}
 	info, err := os.Stat(real)
 	if err != nil {
 		return sandbox.Mount{}, false, nil
 	}
 	m := sandbox.Mount{Source: real}
-	if real != r {
+	if real != r && placeable {
 		m.Target = filepath.ToSlash(r)
 	}
 	if info.IsDir() {
@@ -299,6 +306,16 @@ func (t *tool) readMount(ctx context.Context, r string) (sandbox.Mount, bool, er
 		}
 	}
 	return m, true, nil
+}
+
+// readable is where the Read path r really is; not ok when it is gone, the
+// working directory itself, a secret, or what the sandbox cannot show here.
+func (t *tool) readable(r string) (string, bool) {
+	real, err := filepath.EvalSymlinks(r)
+	if err != nil || r == t.cfg.Dir || ungrantable(real) {
+		return "", false
+	}
+	return real, !files.Excluded(r, t.cfg.Exclude) && !files.Excluded(real, t.cfg.Exclude)
 }
 
 func depth(p string) int { return strings.Count(filepath.ToSlash(filepath.Clean(p)), "/") }
@@ -405,21 +422,29 @@ func (t *tool) neverIn(dir string) []string {
 // the user allowed a command, not the agent's keys.
 func (t *tool) runHost(ctx context.Context, command string, out *capture) error {
 	out.notes = t.guardLive(context.WithoutCancel(ctx)) // git here must not find what a sandboxed job planted
-	shell, err := exec.LookPath("bash")
+	cmd, done, err := hostShell(ctx, command)
 	if err != nil {
-		return agent.ToolError(ErrRun, "There is no bash on this machine.")
+		return err
 	}
-	cmd := exec.CommandContext(ctx, shell, "-c", command) // #nosec G204 -- the user approved this command
+	defer done()
 	cmd.Dir = t.cfg.Dir
 	cmd.Env = hostEnv(os.Environ())
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.WaitDelay = 2 * time.Second
-	group(cmd)
-	return cmd.Run()
+	err = runGroup(cmd)
+	if stderrors.Is(err, exec.ErrWaitDelay) { // it ended well: to say it did not start would have it run again
+		_, _ = out.Write([]byte("\n[The command ended but left a program running, whose later output is not read: run such a program with background.]"))
+		return nil
+	}
+	return err
 }
 
 // credentialWords mark variable names that hold secrets.
-var credentialWords = []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "CREDENTIAL", "AUTH", "COOKIE", "SESSION"}
+var credentialWords = []string{"KEY", "TOKEN", "SECRET", "PASSWORD", "PASSWD", "PASSPHRASE", "_PASS", "_PWD", "CREDENTIAL", "AUTH", "COOKIE", "SESSION"}
+
+// credentialURL is an address with a user or a password in it
+// (DATABASE_URL), or a password among other settings.
+var credentialURL = regexp.MustCompile(`(?i)://[^/@\s]+@|\b(?:password|pwd)\s*=`)
 
 func hostEnv(environ []string) []string {
 	var out []string
@@ -432,7 +457,7 @@ func hostEnv(environ []string) []string {
 				secret = true
 			}
 		}
-		if !secret {
+		if !secret && !credentialURL.MatchString(kv) {
 			out = append(out, kv)
 		}
 	}
@@ -445,7 +470,7 @@ func exitStatus(err error) (int, error) {
 	if err == nil {
 		return 0, nil
 	}
-	var exit *exec.ExitError
+	var exit interface{ ExitCode() int } // os/exec's, or the Windows sandbox's
 	if stderrors.As(err, &exit) {
 		if code := exit.ExitCode(); code >= 0 {
 			return code, nil
@@ -459,13 +484,26 @@ func exitStatus(err error) (int, error) {
 	return 0, agent.ToolError(ErrRun, "The command could not start: "+err.Error())
 }
 
+// ended splits how a sandboxed command ended from what went wrong around
+// it once it had: a command that ran must not be said never to have
+// started, or it would be run again.
+func ended(err error) ([]string, error) {
+	var exit interface{ ExitCode() int }
+	if err == nil || stderrors.As(err, &exit) {
+		return nil, err
+	}
+	return []string{"the command ended, but what it was granted could not all be put back: " + err.Error()}, nil
+}
+
 // ReadDefaults are the host paths a developer's commands usually need to
 // read, those that exist: git's settings and the toolchains the PATH
 // finds under home (the directory above a bin, ~/sdk/go/bin giving
-// ~/sdk/go, so the standard library and module cache come along).
+// ~/sdk/go, so the standard library and module cache come along). None on
+// Windows, where to show a folder is to change its permissions: programs
+// come from the system's folders.
 func ReadDefaults() []string {
 	home, err := os.UserHomeDir()
-	if err != nil {
+	if err != nil || !placeable {
 		return nil
 	}
 	out := addExisting(nil, filepath.Join(home, ".gitconfig"))

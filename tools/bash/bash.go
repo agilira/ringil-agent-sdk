@@ -24,6 +24,11 @@
 //   - a dangerous command, sandbox or not: deleting a tree, discarding
 //     uncommitted work, rewriting history, pushing (see Dangerous).
 //
+// The shell is bash; on Windows it is the system's PowerShell 5.1, under
+// the same tool's name, so that a host's rules and profiles hold on both.
+// The sandbox there has no network, and a folder it cannot grant (a whole
+// disk, the home) leaves every command to the user's yes.
+//
 // Git has no tool of its own: it is a command like any other. Reading the
 // repository and committing work in the sandbox; pushing asks.
 package bash
@@ -110,8 +115,9 @@ type Config struct {
 	// Dir: the work a host has the agent on, moving (files' SetStart);
 	// one outside Dir is not used. The description then names no folder.
 	Start func() string
-	// Sandbox runs sandboxed commands; nil uses sandbox.Posix. Where there
-	// is none, every command needs the user's yes.
+	// Sandbox runs sandboxed commands; nil uses this system's. Where there
+	// is none, or on Windows it cannot take Dir, every command needs the
+	// user's yes.
 	Sandbox sandbox.Sandbox
 	// Exclude are the secrets hidden in Dir and the Read directories:
 	// files.DefaultExclude when nil.
@@ -185,7 +191,7 @@ type liveRun struct {
 }
 
 type input struct {
-	Command     string `json:"command" desc:"The command line, run by bash in the working directory."`
+	Command     string `json:"command" desc:"The command line, run in the working directory by the shell the tool's description names."`
 	Timeout     int    `json:"timeout,omitempty" desc:"Seconds before the command is stopped (the tool's description says the default and the most)." min:"1"`
 	Background  bool   `json:"background,omitempty" desc:"Run in the background (a server, a watcher, a long build): the tool returns at once with a job ID; read the output with bash_output, stop it with bash_kill."`
 	Unsandboxed bool   `json:"unsandboxed,omitempty" desc:"Run outside the sandbox, with the user's rights. Only when the command failed because of the sandbox (no network to a domain, a path it cannot write); the user must approve."`
@@ -226,9 +232,12 @@ func newTool(cfg Config) (*tool, error) {
 	defaults(&cfg)
 	t := &tool{cfg: cfg, box: cfg.Sandbox}
 	if t.box == nil {
-		t.box, t.noBox = sandbox.Posix()
+		t.box, t.noBox = platformSandbox()
 	}
-	if len(cfg.Network.Allow) > 0 || cfg.Network.Ask != nil {
+	if t.noBox == nil {
+		t.noBox = noSandbox(dir)
+	}
+	if proxied && (len(cfg.Network.Allow) > 0 || cfg.Network.Ask != nil) {
 		t.proxy, err = egress.New(egress.Config{Allow: cfg.Network.Allow, Ask: cfg.Network.Ask, Ports: cfg.Network.Ports})
 		if err != nil {
 			return nil, err
@@ -281,7 +290,7 @@ func (t *tool) description() string {
 	if t.cfg.Start != nil {
 		where = "your current work" // 14/12, Antonio: no folder told
 	}
-	d := "Run a bash command line in " + where + " and return its output and exit status (stopped after " +
+	d := "Run a " + shellName + " command line in " + where + " and return its output and exit status (stopped after " +
 		t.cfg.Timeout.String() + " unless timeout says otherwise, at most " + t.cfg.MaxTimeout.String() + "; background for what runs longer). " +
 		"Use it for builds, tests, git and other programs; read, write and edit files with the file tools instead of cat, sed or echo. "
 	if t.noBox != nil {
@@ -294,7 +303,7 @@ func (t *tool) description() string {
 	} else {
 		d += "The network reaches only allowed domains, through a proxy (HTTP_PROXY is set); others are refused or asked about. "
 	}
-	return d + "Deleting trees, discarding changes, rewriting history and pushing need the user's approval. " +
+	return d + shellNotes + "Deleting trees, discarding changes, rewriting history and pushing need the user's approval. " +
 		"Set unsandboxed only when a command failed because of the sandbox."
 }
 
@@ -320,7 +329,7 @@ func (t *tool) call(ctx context.Context, in input) (agent.ToolOutput, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	out := &capture{max: t.cfg.MaxOutput}
+	out := &capture{dir: t.cfg.Dir, max: t.cfg.MaxOutput}
 	run := t.runSandboxed
 	if outside {
 		run = t.runHost
@@ -343,7 +352,7 @@ func (t *tool) accept(in input) (string, error) {
 // approve asks the user about a command outside the sandbox or a
 // dangerous one; others need no one's yes.
 func (t *tool) approve(ctx context.Context, command string, outside bool, explanation string) error {
-	why := Dangerous(command)
+	why := dangers(command)
 	if !outside && len(why) == 0 {
 		return nil
 	}
@@ -411,9 +420,8 @@ func (t *tool) result(ctx context.Context, out *capture, err error, timeout time
 // blindly.
 func hints(out string, failed bool, blocked []string) string {
 	var h []string
-	if failed && (strings.Contains(out, "Read-only file system") || strings.Contains(out, "Operation not permitted")) {
-		h = append(h, "a protected file or a path outside the working directory is read-only here; "+
-			"change protected files with edit_file or write_file, which ask the user")
+	if hint := sandboxHint(out); failed && hint != "" {
+		h = append(h, hint)
 	}
 	if len(blocked) > 0 {
 		h = append(h, "the network refused: "+strings.Join(blocked, "; "))
@@ -429,6 +437,7 @@ func hints(out string, failed bool, blocked []string) string {
 type capture struct {
 	mu      sync.Mutex
 	max     int
+	dir     string // the working directory
 	head    []byte
 	tail    []byte
 	dropped int
@@ -482,5 +491,5 @@ func (c *capture) String() string {
 	if c.dropped > 0 {
 		s += "\n[... " + strconv.Itoa(c.dropped) + " bytes of output left out ...]\n"
 	}
-	return strings.ToValidUTF8(s+string(c.tail), "�")
+	return shellOutput(strings.ToValidUTF8(s+string(c.tail), "�"), c.dir)
 }

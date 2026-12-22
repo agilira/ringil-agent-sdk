@@ -489,6 +489,16 @@ FEATURES
     The fallback also hands voice down (fallback.Transcriber,
     Synthesizer); embeddings stay on their first model, as vectors
     differ between models. ringil routes every run.
+  - tools/bash: on Windows the terminal is Windows PowerShell 5.1, in the
+    AppContainer sandbox: text in UTF-8, exit statuses, timeouts and
+    background commands as elsewhere, a command's children stopped with
+    it. Commands that destroy ask first, read as PowerShell reads them
+    (DangerousPowerShell). git, and programs that open the NUL device, do
+    not start in that sandbox: they run outside it, with the user's yes.
+    Everywhere, a command that ended but left a program running says so,
+    instead of that it could not start. Permission rules know a program
+    whatever its case, path or extension (C:\bin\Git.exe is git), and
+    Windows' launchers.
 
 SECURITY
   - ringil: every path from outside goes through pathsec: instructions,

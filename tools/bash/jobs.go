@@ -89,7 +89,7 @@ func (t *tool) start(command string, outside bool) (*job, error) {
 	// The call that starts it ends now: the job has a context of its own.
 	ctx, stop := context.WithTimeout(context.Background(), timeout)
 	t.jobs.n++
-	j := &job{id: "b" + strconv.Itoa(t.jobs.n), command: command, out: &capture{max: t.cfg.MaxOutput},
+	j := &job{id: "b" + strconv.Itoa(t.jobs.n), command: command, out: &capture{dir: t.cfg.Dir, max: t.cfg.MaxOutput},
 		started: time.Now(), stop: stop, done: make(chan struct{})}
 	run := t.runSandboxed
 	if outside {

@@ -195,9 +195,9 @@ func (noBox) Start(context.Context, sandbox.Spec) (sandbox.Process, error) {
 }
 
 func TestHostEnvDropsCredentials(t *testing.T) {
-	env := hostEnv([]string{"PATH=/bin", "NVIDIA_NIM_API_KEY=x", "GITHUB_TOKEN=y", "SSH_AUTH_SOCK=/s", "AWS_SECRET_ACCESS_KEY=z", "HOME=/h"})
+	env := hostEnv([]string{"PATH=/bin", "NVIDIA_NIM_API_KEY=x", "GITHUB_TOKEN=y", "SSH_AUTH_SOCK=/s", "AWS_SECRET_ACCESS_KEY=z", "HOME=/h", "DB_PASS=q", "DATABASE_URL=pg://u:pw@h/d"})
 	joined := strings.Join(env, " ")
-	for _, gone := range []string{"NIM", "GITHUB_TOKEN", "AWS"} {
+	for _, gone := range []string{"NIM", "GITHUB_TOKEN", "AWS", "DB_PASS", "DATABASE_URL"} {
 		if strings.Contains(joined, gone) {
 			t.Errorf("%s passed: %s", gone, joined)
 		}
@@ -434,5 +434,38 @@ func TestCommandStartsInTheWork(t *testing.T) {
 		if got := mustCall(t, tl, "(cat a.txt 2>/dev/null || printf none); echo"); got != c.want+"\n" {
 			t.Errorf("from %s: %q", c.start, got)
 		}
+	}
+}
+
+// Audit 22/12: a command that ended well but left a program with its
+// output was told never to have started, and would be run again.
+func TestLeftRunningOutsideTheSandbox(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the same code; no sleep there")
+	}
+	yes := true
+	tl := newBash(t, Config{Sandbox: noBox{}, Read: []string{}, Confirm: confirmer(&[]Request{}, &yes)})
+	out, err := call(t, tl, map[string]any{"command": "sleep 4 & echo fine", "unsandboxed": true})
+	if err != nil || !strings.HasPrefix(out, "fine\n") || !strings.Contains(out, "left a program running") {
+		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestHostEnvStripsProxyCredentials(t *testing.T) {
+	got := hostEnv([]string{
+		"HTTP_PROXY=http://proxy:8080",
+		"HTTPS_PROXY=http://user:pass@proxy:8080",
+		"ALL_PROXY=socks5://alice:secret@proxy:1080",
+		"NO_PROXY=localhost,127.0.0.1",
+	})
+	joined := strings.Join(got, "\n")
+	if !strings.Contains(joined, "HTTP_PROXY=http://proxy:8080") {
+		t.Errorf("unauthenticated HTTP_PROXY was stripped: %v", got)
+	}
+	if !strings.Contains(joined, "NO_PROXY=localhost,127.0.0.1") {
+		t.Errorf("NO_PROXY was stripped: %v", got)
+	}
+	if strings.Contains(joined, "user:pass@") || strings.Contains(joined, "alice:secret@") {
+		t.Errorf("proxy credentials leaked into hostEnv: %v", got)
 	}
 }

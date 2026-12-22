@@ -91,6 +91,11 @@ func TestPolicyRules(t *testing.T) {
 	}{
 		{call("bash", `{"command":"git status"}`), bashSpec, "allow"},
 		{call("bash", `{"command":"git push origin main"}`), bashSpec, "ask"},
+		{call("bash", `{"command":"& 'C:\\Program Files\\Git\\cmd\\git.exe' push"}`), bashSpec, "ask"},
+		{call("bash", `{"command":".\\git\\git.exe push"}`), bashSpec, "ask"},
+		{call("bash", `{"command":"Remove-Item x"}`), bashSpec, "deny"},
+		{call("bash", `{"command":"RM -rf ~"}`), bashSpec, "deny"},
+		{call("bash", `{"command":"& 'C:\\bin\\rm.exe' -rf x"}`), bashSpec, "deny"},
 		{call("bash", `{"command":"git status; rm -rf ~"}`), bashSpec, "deny"},
 		{call("write_file", `{"path":"src/a/b.go"}`), writeSpec, "allow"},
 		{call("write_file", `{"path":"src/secret/k.pem"}`), writeSpec, "deny"},
@@ -245,6 +250,9 @@ func TestRuleFor(t *testing.T) {
 	}{
 		{call("bash", `{"command":"go test ./..."}`), bashSpec, "bash(go test:*)"},
 		{call("bash", `{"command":"go test ./... && rm x"}`), bashSpec, ""},
+		{call("bash", `{"command":"cmd /c dir"}`), bashSpec, ""},
+		{call("bash", `{"command":"PowerShell.exe Get-Date"}`), bashSpec, ""},
+		{call("bash", `{"command":"iex x"}`), bashSpec, ""},
 		{call("bash", `{"command":"bash -c 'rm -rf ~'"}`), bashSpec, ""},
 		{call("bash", `{"command":"sudo rm -rf /"}`), bashSpec, ""},
 		{call("bash", `{"command":"find . -name x"}`), bashSpec, ""},
@@ -361,5 +369,56 @@ func refusal(t *testing.T, what string, p *agent.Policy, stop bool) {
 	t.Helper()
 	if d, _ := p.Approve(context.Background(), call("write_file", `{"path":"a"}`), writeSpec); d.Allow || d.Stop != stop {
 		t.Fatalf("%s: %+v", what, d)
+	}
+}
+
+// Audit 22/12: a program's case and extension do not count, its
+// arguments' do.
+func TestRulesKeepArgumentsAsTheyAre(t *testing.T) {
+	p := &agent.Policy{Mode: agent.ModeBypass, Rules: mustRules(t, map[agent.Effect][]string{
+		agent.EffectAllow: {"bash(git:*)", "bash(curl:*)"},
+		agent.EffectDeny:  {"bash(git branch -D:*)", "bash(Remove-Item:*)", "bash(curl example:*)"},
+	})}
+	for input, want := range map[string]string{
+		`{"command":"git branch -d x"}`:      "allow",
+		`{"command":"GIT branch -D x"}`:      "deny",
+		`{"command":"curl example.com"}`:     "allow",
+		`{"command":"curl GIT branch -D x"}`: "allow",
+		`{"command":"git commit -m DEL"}`:    "allow",
+		`{"command":"git rm x"}`:             "allow",
+		`{"command":"del x"}`:                "deny",
+		`{"command":"curl.exe example"}`:     "deny",
+	} {
+		if got := outcome(p, call("bash", input), bashSpec); got != want {
+			t.Errorf("%s: %s, want %s", input, got, want)
+		}
+	}
+}
+
+func TestPermissionPowerShellBypasses(t *testing.T) {
+	bashNoSelf := agent.NewTool("bash", "t", noop[commandIn], agent.Destructive(), agent.OpenWorld()).Spec()
+	p := &agent.Policy{Mode: agent.ModeDefault, Rules: mustRules(t, map[agent.Effect][]string{
+		agent.EffectAllow: {"bash(git:*)", "bash(npm:*)"},
+		agent.EffectDeny:  {"bash(rm:*)"},
+	})}
+	for input, want := range map[string]string{
+		"{\"command\":\"\u2018rm\u2019 -rf x\"}":   "deny",
+		"{\"command\":\"\u201crm\u201d -rf x\"}":   "deny",
+		"{\"command\":\"\u2018git\u2019 status\"}": "ask",
+		`{"command":"git @evil"}`:                  "ask",
+		`{"command":"npm install @types/node"}`:    "allow",
+		`{"command":"powershell @evil"}`:           "ask",
+		"{\"command\":\"r`\\nm -rf x\"}":           "ask",
+		`{"command":"rm.com -rf x"}`:               "deny",
+		`{"command":"rm.ps1 -rf x"}`:               "deny",
+	} {
+		if got := outcome(p, call("bash", input), bashNoSelf); got != want {
+			t.Errorf("%s: %s, want %s", input, got, want)
+		}
+	}
+	for _, input := range []string{`{"command":"powershell @evil"}`, "{\"command\":\"r`\\nm -rf x\"}"} {
+		if !p.AskedByRule(call("bash", input), bashSpec) {
+			t.Errorf("%s: expected unreadable under deny rule", input)
+		}
 	}
 }
