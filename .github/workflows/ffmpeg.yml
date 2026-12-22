@@ -1,0 +1,111 @@
+name: ffmpeg component
+
+# Builds Ringil's ffmpeg (components/ffmpeg/build.sh: LGPL, FFmpeg's own
+# code alone, no network) for each system, and publishes the executables
+# with their SHA-256 as a release of this repository: where the app
+# fetches them while in development (package component). Run by hand,
+# for a new FFmpeg version; never on a push.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'FFmpeg release (e.g. 9.1)'
+        required: true
+        default: '9.1'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-24.04
+          - target: linux-arm64
+            runner: ubuntu-24.04-arm
+          - target: windows-amd64
+            runner: ubuntu-24.04
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-amd64
+            runner: macos-15
+    runs-on: ${{ matrix.runner }}
+    steps:
+    - uses: actions/checkout@v4
+    - name: Tools (Linux)
+      if: startsWith(matrix.runner, 'ubuntu')
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends nasm build-essential gnupg xz-utils
+        if [ "${{ matrix.target }}" = windows-amd64 ]; then sudo apt-get install -y --no-install-recommends mingw-w64; fi
+    - name: Tools (macOS)
+      if: startsWith(matrix.runner, 'macos')
+      run: brew install nasm gnupg
+    - name: Build
+      env:
+        VERSION: ${{ inputs.version }}
+        TARGET: ${{ matrix.target }}
+      run: components/ffmpeg/build.sh "$VERSION" "$TARGET" dist
+    - name: Check what was built
+      if: matrix.target != 'windows-amd64' && matrix.target != 'darwin-amd64'
+      env:
+        VERSION: ${{ inputs.version }}
+        TARGET: ${{ matrix.target }}
+      run: |
+        bin="dist/ffmpeg-$VERSION-$TARGET"
+        "$bin" -hide_banner -buildconf | tee conf.txt
+        # LGPL alone, no network
+        ! grep -E -- '--enable-(gpl|nonfree)' conf.txt
+        "$bin" -hide_banner -protocols 2>/dev/null | tee protocols.txt
+        ! grep -E '^\s*(http|https|tcp|udp|rtmp|rtp|ftp|tls)\s*$' protocols.txt
+        "$bin" -hide_banner -L | grep -q 'GNU Lesser General Public License'
+    - uses: actions/upload-artifact@v4
+      with:
+        name: ffmpeg-${{ matrix.target }}
+        path: dist/
+        if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/download-artifact@v4
+      with:
+        path: dist
+        merge-multiple: true
+    - name: Manifest
+      env:
+        VERSION: ${{ inputs.version }}
+        REPO: ${{ github.repository }}
+      run: |
+        cd dist
+        tag="ffmpeg-$VERSION"
+        {
+          echo '{"name":"ffmpeg","version":"'"$VERSION"'","files":{'
+          first=1
+          for t in linux-amd64 linux-arm64 windows-amd64 darwin-arm64 darwin-amd64; do
+            f="ffmpeg-$VERSION-$t"; [ "$t" = windows-amd64 ] && f="$f.exe"
+            sum=$(sha256sum "$f" | cut -d' ' -f1); size=$(stat -c %s "$f")
+            [ $first = 1 ] || echo ','; first=0
+            echo '"'"${t/-//}"'":{"url":"https://github.com/'"$REPO"'/releases/download/'"$tag"'/'"$f"'","sha256":"'"$sum"'","size":'"$size"'}'
+          done
+          echo '}}'
+        } > ffmpeg-manifest.json
+        cat ffmpeg-manifest.json
+        sha256sum ffmpeg-* > SHA256SUMS
+    - name: Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}
+        REPO: ${{ github.repository }}
+      run: |
+        cd dist
+        gh release create "ffmpeg-$VERSION" --repo "$REPO" --prerelease \
+          --title "ffmpeg $VERSION (Ringil component, LGPL)" \
+          --notes "FFmpeg $VERSION built from FFmpeg's signed release by components/ffmpeg/build.sh: LGPL-2.1-or-later, FFmpeg's own code alone, no network protocols. Source: https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz. The configuration of each build is in its .buildconf.txt." \
+          ffmpeg-* SHA256SUMS
