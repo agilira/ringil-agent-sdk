@@ -247,6 +247,26 @@ func NetworkError(ctx context.Context, err error) error {
 	return errors.Wrap(err, agent.ErrProviderUnavailable, "request failed before a response").AsRetryable()
 }
 
+// errTimeout is the cause of a call ended by its own time limit
+// ([WithTimeout]).
+var errTimeout = errors.New(agent.ErrProviderUnavailable, "no answer in time").AsRetryable().
+	WithUserMessage("The provider did not answer in time.")
+
+// WithTimeout is context.WithTimeout for one call: past d the provider did
+// not answer, which another model may; the caller's own end stays its own
+// (audit 22/12: a voice that hung was never handed over).
+func WithTimeout(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(ctx, d, errTimeout)
+}
+
+// BodyError: the body could not be read to its end.
+func BodyError(ctx context.Context, err error) error {
+	if ctxErr := context.Cause(ctx); ctxErr != nil {
+		return ctxErr
+	}
+	return Interrupted(err)
+}
+
 // Interrupted: the body broke mid-way; retryable.
 func Interrupted(err error) error {
 	return errors.Wrap(err, agent.ErrProviderInterrupted, "response body was cut").AsRetryable()

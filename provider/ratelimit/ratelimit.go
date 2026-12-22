@@ -36,6 +36,9 @@ type Config struct {
 type Limiter interface {
 	// Wrap returns p paced by this limiter.
 	Wrap(p agent.Provider) agent.Provider
+	// Acquire waits for the turn of one call of any kind; release is
+	// called once it is over.
+	Acquire(ctx context.Context) (release func(), err error)
 }
 
 // New returns a limiter.
@@ -60,9 +63,9 @@ type limiter struct {
 
 func (l *limiter) Wrap(p agent.Provider) agent.Provider { return &provider{next: p, limiter: l} }
 
-// acquire waits for a slot, then for the rate. Taking the slot first means a
+// Acquire waits for a slot, then for the rate. Taking the slot first means a
 // call that waits for the rate already holds its place among the in-flight.
-func (l *limiter) acquire(ctx context.Context) (func(), error) {
+func (l *limiter) Acquire(ctx context.Context) (func(), error) {
 	release := func() {}
 	if l.slots != nil {
 		select {
@@ -102,7 +105,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	release, err := p.limiter.acquire(ctx)
+	release, err := p.limiter.Acquire(ctx)
 	if err != nil {
 		return nil, err
 	}

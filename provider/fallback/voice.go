@@ -18,12 +18,11 @@ import (
 
 // Transcriber returns a transcriber that tries ts in order, as a chain
 // does: one that does not answer hands over and cools down; an audio it
-// refuses is returned as it is. names say each in switches. One is
-// returned as it is.
+// refuses is returned as it is. names say each in switches.
 func Transcriber(ts []agent.Transcriber, names []string, cfg Config) (agent.Transcriber, error) {
 	keys, err := voiceKeys(ts, names)
-	if err != nil || len(ts) == 1 {
-		return first(ts), err
+	if err != nil {
+		return nil, err
 	}
 	return &transcribers{voice{cfg: settle(cfg), keys: keys, names: slices.Clone(names)}, slices.Clone(ts)}, nil
 }
@@ -31,18 +30,10 @@ func Transcriber(ts []agent.Transcriber, names []string, cfg Config) (agent.Tran
 // Synthesizer is [Transcriber] for the models that speak.
 func Synthesizer(ss []agent.Synthesizer, names []string, cfg Config) (agent.Synthesizer, error) {
 	keys, err := voiceKeys(ss, names)
-	if err != nil || len(ss) == 1 {
-		return first(ss), err
+	if err != nil {
+		return nil, err
 	}
 	return &synthesizers{voice{cfg: settle(cfg), keys: keys, names: slices.Clone(names)}, slices.Clone(ss)}, nil
-}
-
-func first[T any](list []T) T {
-	var zero T
-	if len(list) == 0 {
-		return zero
-	}
-	return list[0]
 }
 
 func voiceKeys[T any](list []T, names []string) ([]any, error) {
@@ -96,11 +87,11 @@ type voice struct {
 }
 
 // try calls call on each model in order until one answers.
-func (v voice) try(ctx context.Context, call func(i int) error) error {
+func (v voice) try(ctx context.Context, call func(ctx context.Context, i int) error) error {
 	var best error
-	order := v.cfg.Health.ready(v.keys, v.cfg.Now())
-	for k, i := range order {
-		err := call(i)
+	line := newLine(v.cfg.Health.ready(v.keys, v.cfg.Now()))
+	for i, ok := line.next(); ok; i, ok = line.next() {
+		err := call(line.ctx(ctx), i)
 		if err == nil {
 			v.cfg.Health.heal(v.keys[i])
 			return nil
@@ -108,18 +99,31 @@ func (v voice) try(ctx context.Context, call func(i int) error) error {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
-		if !handOver(err) && best == nil {
+		if best, ok = v.goOn(line, i, best, err); !ok {
 			return err
 		}
-		if handOver(err) { // else a stand-in that cannot take it: passed, the first's error counts
-			v.cfg.Health.fail(v.keys[i], v.cfg.Now(), v.cfg.Cooldown, v.cfg.MaxCooldown)
-			best = pick(best, err)
-		}
-		if k+1 < len(order) && v.cfg.OnSwitch != nil {
-			v.cfg.OnSwitch(agent.ModelSwitch{From: v.names[i], To: v.names[order[k+1]], Reason: v.cfg.Reason(err), Said: agent.ProviderSaid(err)})
-		}
+		v.tell(i, line.rest(), err)
 	}
 	return best
+}
+
+// goOn says whether the call goes on after i's err, and the error that
+// counts so far.
+func (v voice) goOn(line *line, i int, best, err error) (error, bool) {
+	switch {
+	case line.skipped(i, err):
+		return best, true
+	case !handOver(err): // a stand-in that cannot take it: passed, the first's error counts
+		return best, best != nil || line.owes()
+	}
+	v.cfg.Health.fail(v.keys[i], v.cfg.Now(), v.cfg.Cooldown, v.cfg.MaxCooldown)
+	return pick(best, err), true
+}
+
+func (v voice) tell(i int, rest []int, err error) {
+	if len(rest) > 0 && rest[0] != i && v.cfg.OnSwitch != nil {
+		v.cfg.OnSwitch(agent.ModelSwitch{From: v.names[i], To: v.names[rest[0]], Reason: v.cfg.Reason(err), Said: agent.ProviderSaid(err)})
+	}
 }
 
 type transcribers struct {
@@ -129,7 +133,7 @@ type transcribers struct {
 
 func (t *transcribers) Transcribe(ctx context.Context, audio []byte, mime string) (string, error) {
 	var out string
-	err := t.try(ctx, func(i int) error {
+	err := t.try(ctx, func(ctx context.Context, i int) error {
 		var err error
 		out, err = t.ts[i].Transcribe(ctx, audio, mime)
 		return err
@@ -151,7 +155,7 @@ type synthesizers struct {
 func (s *synthesizers) Synthesize(ctx context.Context, text string) ([]byte, string, error) {
 	var audio []byte
 	var mime string
-	err := s.try(ctx, func(i int) error {
+	err := s.try(ctx, func(ctx context.Context, i int) error {
 		var err error
 		audio, mime, err = s.ss[i].Synthesize(ctx, text)
 		return err
@@ -167,7 +171,7 @@ func (s *synthesizers) Synthesize(ctx context.Context, text string) ([]byte, str
 func (s *synthesizers) SynthesizeStream(ctx context.Context, text string) (io.ReadCloser, string, error) {
 	var audio io.ReadCloser
 	var mime string
-	err := s.try(ctx, func(i int) error {
+	err := s.try(ctx, func(ctx context.Context, i int) error {
 		var err error
 		audio, mime, err = agent.SpeechStream(ctx, s.ss[i], text)
 		return err
@@ -196,8 +200,8 @@ func NewEach[T any](list []T, names []string, cfg Config) (*Each, error) {
 	return &Each{voice{cfg: settle(cfg), keys: keys, names: slices.Clone(names)}}, nil
 }
 
-// Try calls call with each model's index, the ready ones first, until one
+// Try calls call with the context to use and each model's index, the ready ones first, until one
 // answers; the error is the most telling of those that did not.
-func (e *Each) Try(ctx context.Context, call func(i int) error) error {
+func (e *Each) Try(ctx context.Context, call func(ctx context.Context, i int) error) error {
 	return e.v.try(ctx, call)
 }

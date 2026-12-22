@@ -59,7 +59,7 @@ func TestTranscriberHandsOver(t *testing.T) {
 	}
 }
 
-// Audio a model refuses stays with it; one model is itself; a list
+// Audio a model refuses stays with it; a list
 // without names or with a nil is refused.
 func TestTranscriberRefusals(t *testing.T) {
 	a, b := &ear{said: "a"}, &ear{said: "b"}
@@ -67,9 +67,6 @@ func TestTranscriberRefusals(t *testing.T) {
 	tr, _ := Transcriber([]agent.Transcriber{bad, b}, []string{"x:a", "y:b"}, Config{})
 	if _, err := tr.Transcribe(context.Background(), nil, "audio/ogg"); !errors.HasCode(err, agent.ErrProviderInput) {
 		t.Fatalf("a refused audio handed over: %v", err)
-	}
-	if one, _ := Transcriber([]agent.Transcriber{b}, []string{"y:b"}, Config{}); one != agent.Transcriber(b) {
-		t.Fatal("one was wrapped")
 	}
 	for _, c := range []struct {
 		ts    []agent.Transcriber
@@ -143,7 +140,7 @@ func TestEachHandsOver(t *testing.T) {
 		t.Fatal(err)
 	}
 	var tried []string
-	err = e.Try(context.Background(), func(i int) error {
+	err = e.Try(context.Background(), func(_ context.Context, i int) error {
 		tried = append(tried, list[i].name)
 		if i == 0 {
 			return errors.New(agent.ErrProviderRate, "quota")
@@ -154,7 +151,7 @@ func TestEachHandsOver(t *testing.T) {
 		t.Fatalf("%v %v %+v", err, tried, switched)
 	}
 	tried = nil
-	_ = e.Try(context.Background(), func(i int) error { tried = append(tried, list[i].name); return nil })
+	_ = e.Try(context.Background(), func(_ context.Context, i int) error { tried = append(tried, list[i].name); return nil })
 	if strings.Join(tried, ",") != "b" {
 		t.Fatalf("a cooling down was asked first: %v", tried)
 	}

@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	stderrors "errors"
 	"io"
 	"net/url"
 	"strings"
@@ -18,6 +17,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/httpcall"
 )
 
 // embedBatch is how many texts go in one request; providers accept more,
@@ -112,11 +112,11 @@ func (e *embedder) embedBatch(ctx context.Context, texts []string, kind string) 
 
 // retryable: a stalled attempt or an unavailable service, not a refusal.
 func retryable(err error) bool {
-	return stderrors.Is(err, context.DeadlineExceeded) || errors.HasCode(err, agent.ErrProviderUnavailable) || errors.HasCode(err, agent.ErrProviderInterrupted)
+	return errors.HasCode(err, agent.ErrProviderUnavailable) || errors.HasCode(err, agent.ErrProviderInterrupted)
 }
 
 func (e *embedder) attempt(ctx context.Context, body []byte, n int) ([][]float32, error) {
-	ctx, cancel := context.WithTimeout(ctx, embedTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, embedTimeout)
 	defer cancel()
 	ctx, stalled := context.WithCancelCause(ctx)
 	defer stalled(nil)
@@ -128,10 +128,10 @@ func (e *embedder) attempt(ctx context.Context, body []byte, n int) ([][]float32
 	if cerr := resp.Body.Close(); err == nil && cerr != nil {
 		err = cerr
 	}
-	if ctxErr := context.Cause(ctx); err != nil && ctxErr != nil {
-		return nil, ctxErr
+	if err != nil {
+		return nil, httpcall.BodyError(ctx, err)
 	}
-	if err != nil || len(data) > maxEmbedReply {
+	if len(data) > maxEmbedReply {
 		return nil, errors.New(agent.ErrEmbed, "the embedding reply could not be read")
 	}
 	return parseReply(data, n)

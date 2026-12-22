@@ -87,16 +87,10 @@ func (s *synthesizer) Synthesize(ctx context.Context, text string) ([]byte, stri
 	}
 	data, err := io.ReadAll(audio)
 	if cerr := audio.Close(); err == nil && cerr != nil {
-		err = cerr
+		err = httpcall.BodyError(ctx, cerr)
 	}
 	if err != nil {
-		if errors.HasCode(err, agent.ErrProviderResponse) {
-			return nil, "", err
-		}
-		if ctx.Err() != nil {
-			return nil, "", httpcall.NetworkError(ctx, err)
-		}
-		return nil, "", unreadSpeech()
+		return nil, "", err
 	}
 	return data, mime, nil
 }
@@ -110,13 +104,13 @@ func (s *synthesizer) SynthesizeStream(ctx context.Context, text string) (io.Rea
 	if err != nil {
 		return nil, "", errors.Wrap(err, agent.ErrProviderConfig, "request cannot be encoded")
 	}
-	ctx, cancel := context.WithTimeout(ctx, speechTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, speechTimeout)
 	resp, err := s.askSpeech(ctx, body)
 	if err != nil {
 		cancel()
 		return nil, "", err
 	}
-	audio := &speechBody{Reader: bufio.NewReaderSize(resp.Body, speechPeek), body: resp.Body, cancel: cancel}
+	audio := &speechBody{Reader: bufio.NewReaderSize(resp.Body, speechPeek), body: resp.Body, ctx: ctx, cancel: cancel}
 	head, err := audio.Peek(speechPeek)
 	if err != nil && !stderrors.Is(err, io.EOF) {
 		_ = audio.Close()
@@ -166,6 +160,7 @@ const speechPeek = 512
 type speechBody struct {
 	*bufio.Reader
 	body   io.Closer
+	ctx    context.Context
 	cancel context.CancelFunc
 	read   int
 }
@@ -174,6 +169,9 @@ func (b *speechBody) Read(p []byte) (int, error) {
 	n, err := b.Reader.Read(p)
 	if b.read += n; b.read > maxSpeechReply {
 		return 0, unreadSpeech()
+	}
+	if err != nil && !stderrors.Is(err, io.EOF) {
+		err = httpcall.BodyError(b.ctx, err)
 	}
 	return n, err
 }

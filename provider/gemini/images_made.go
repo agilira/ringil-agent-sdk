@@ -119,7 +119,7 @@ func (m *imageMaker) imageBody(req agent.ImageRequest) ([]byte, error) {
 
 // makeOne is one call: one image, its words and its cost.
 func (m *imageMaker) makeOne(ctx context.Context, body []byte) imageCall {
-	ctx, cancel := context.WithTimeout(ctx, imageTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, imageTimeout)
 	defer cancel()
 	resp, err := m.post(ctx, "/interactions", body, nil)
 	if err != nil {

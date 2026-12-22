@@ -130,7 +130,7 @@ func (c *cli) searchTool(ctx *orpheus.Context) (agent.Tool, error) {
 		if err != nil {
 			return nil, err
 		}
-		list = append(list, checkedSearch{Service: s,
+		list = append(list, checkedSearch{Service: guardedSearch{s, c.guards.For("search "+n.Name, "")},
 			key:  func(ctx context.Context) string { return keyNow(ctx, res, n.Key) },
 			note: func(key, state string) { c.noteKey(n.Key, key, state) }})
 	}

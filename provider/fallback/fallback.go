@@ -47,6 +47,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/provider/circuit"
 )
 
 // Defaults applied to zero fields of [Config].
@@ -147,15 +148,12 @@ func (h *Health) heal(key any) {
 	*h.linkOf(key) = link{}
 }
 
-// New returns a provider that tries providers in order. One provider is
-// returned as it is.
+// New returns a provider that tries providers in order. One passed over
+// because its circuit is open is asked all the same when no other answers.
 func New(providers []agent.Provider, cfg Config) (agent.Provider, error) {
 	keys, err := keysOf(providers)
 	if err != nil {
 		return nil, err
-	}
-	if len(providers) == 1 && cfg.Health == nil {
-		return providers[0], nil // alone, and no one else keeps its health
 	}
 	return &chain{cfg: settle(cfg), providers: slices.Clone(providers), key: keys, current: -1, noSearch: make([]atomic.Int64, len(providers))}, nil
 }
@@ -196,12 +194,15 @@ func (c *chain) Info() agent.ModelInfo { return c.providers[c.order()[0]].Info()
 func (c *chain) Generate(ctx context.Context, req *agent.Request, sink agent.TextSink) (*agent.Response, error) {
 	var best error // what to say when none answers
 	var switched []agent.ModelSwitch
-	order := c.order()
-	for k, i := range order {
+	line := newLine(c.order())
+	for i, ok := line.next(); ok; i, ok = line.next() {
 		streamed, aborted, attempt := track(sink)
-		resp, err := c.generate(ctx, i, req, attempt, streamed)
+		resp, err := c.generate(line.ctx(ctx), i, req, attempt, streamed)
 		if err == nil {
-			c.answered(i, best)
+			c.answered(i, len(switched) > 0)
+			if i == line.order[0] {
+				switched = nil
+			}
 			resp.Switched = append(switched, resp.Switched...)
 			return resp, nil
 		}
@@ -211,21 +212,31 @@ func (c *chain) Generate(ctx context.Context, req *agent.Request, sink agent.Tex
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return nil, ctxErr
 		}
-		// A model standing in that cannot take this request (too long for
-		// it, no tools, a key it refused) is passed: the error that counts
-		// is the first model's, which the retry waits out.
-		standIn := isStandIn(best, err, *streamed)
-		if !standIn && !c.leave(i, err, *streamed, k+1 < len(order)) {
+		if best, ok = c.goOn(line, i, best, err, *streamed); !ok {
 			return nil, err
 		}
-		if !standIn {
-			best = pick(best, err)
-		}
-		if s, ok := c.tell(i, order[k+1:], err); ok {
+		if s, ok := c.tell(i, line.rest(), err); ok {
 			switched = append(switched, s)
 		}
 	}
 	return nil, best
+}
+
+// goOn says whether the call goes on after i's err, and the error that
+// counts so far. A model standing in that cannot take this request (too
+// long for it, no tools, a key it refused) is passed: what counts is what
+// the first model says, which the retry waits out.
+func (c *chain) goOn(line *line, i int, best, err error, streamed bool) (error, bool) {
+	if line.skipped(i, err) {
+		return best, true
+	}
+	if !handOver(err) && !streamed && (best != nil || line.owes()) {
+		return best, true
+	}
+	if !c.leave(i, err, streamed, len(line.rest()) > 0) {
+		return best, false
+	}
+	return pick(best, err), true
 }
 
 // generate asks provider i. One with a search of its own that refuses it
@@ -251,10 +262,6 @@ func withoutSearch(req *agent.Request) *agent.Request {
 	r := *req
 	r.WebSearch = false
 	return &r
-}
-
-func isStandIn(best, err error, streamed bool) bool {
-	return best != nil && !handOver(err) && !streamed
 }
 
 // pick is the error to return of two: one the retry can wait out first,
@@ -301,7 +308,7 @@ func (c *chain) leave(i int, err error, streamed, more bool) bool {
 
 // tell says the call goes from i to the next model, if there is one.
 func (c *chain) tell(i int, rest []int, err error) (agent.ModelSwitch, bool) {
-	if len(rest) == 0 {
+	if len(rest) == 0 || rest[0] == i {
 		return agent.ModelSwitch{}, false
 	}
 	s := agent.ModelSwitch{From: c.providers[i].Info().Name, To: c.providers[rest[0]].Info().Name, Reason: c.cfg.Reason(err), Said: agent.ProviderSaid(err)}
@@ -316,14 +323,14 @@ func (c *chain) tell(i int, rest []int, err error) (agent.ModelSwitch, bool) {
 func (c *chain) order() []int { return c.cfg.Health.ready(c.key, c.cfg.Now()) }
 
 // answered records that i answered. A switch was told as it happened;
-// here only the return to a model, with no failure in this call.
-func (c *chain) answered(i int, failedNow error) {
+// here only the return to a model, with none told in this call.
+func (c *chain) answered(i int, told bool) {
 	c.cfg.Health.heal(c.key[i])
 	c.mu.Lock()
 	from := c.current
 	c.current = i
 	c.mu.Unlock()
-	if from >= 0 && from != i && failedNow == nil && c.cfg.OnSwitch != nil {
+	if from >= 0 && from != i && !told && c.cfg.OnSwitch != nil {
 		c.cfg.OnSwitch(agent.ModelSwitch{From: c.providers[from].Info().Name, To: c.providers[i].Info().Name})
 	}
 }
@@ -339,7 +346,7 @@ func (c *chain) failed(i int) {
 func handOver(err error) bool {
 	for _, code := range []errors.ErrorCode{
 		agent.ErrProviderRate, agent.ErrProviderUnavailable, agent.ErrProviderInterrupted,
-		agent.ErrProviderResponse, agent.ErrProviderAuth, circuitOpen,
+		agent.ErrProviderResponse, agent.ErrProviderAuth, circuit.ErrOpen,
 		// the model or its address is not there (404): this model's
 		// fault, as a refused key is, not the request's (02/12: a voice
 		// that the provider does not have stopped the reading). A request
@@ -353,9 +360,47 @@ func handOver(err error) bool {
 	return retryable(err) && !errors.HasCode(err, agent.ErrProviderInput) && !errors.HasCode(err, agent.ErrProviderContext)
 }
 
-// circuitOpen is the code of provider/circuit, named here so this package
-// does not import it.
-const circuitOpen errors.ErrorCode = "CIRCUIT_OPEN"
+// line is the order one call goes down: the models in turn, then those
+// passed over because their circuit was open, asked anyway. An open
+// circuit spares a wait when another model answers; when none does,
+// refusing would only fail a call the provider may well take (audit 22/12).
+type line struct {
+	order []int
+	at    int // how many were given
+	first int // how many are in their first turn
+}
+
+func newLine(order []int) *line { return &line{order: slices.Clone(order), first: len(order)} }
+
+func (l *line) next() (int, bool) {
+	if l.at == len(l.order) {
+		return 0, false
+	}
+	l.at++
+	return l.order[l.at-1], true
+}
+
+func (l *line) rest() []int { return l.order[l.at:] }
+
+// owes: a model was passed over on the first pass and is still to be asked.
+func (l *line) owes() bool { return l.at <= l.first && len(l.order) > l.first }
+
+// ctx is ctx for the model given last.
+func (l *line) ctx(ctx context.Context) context.Context {
+	if l.at > l.first {
+		return circuit.Anyway(ctx)
+	}
+	return ctx
+}
+
+// skipped puts i, the model given last, at the end when it was not asked.
+func (l *line) skipped(i int, err error) bool {
+	if l.at > l.first || !errors.HasCode(err, circuit.ErrOpen) {
+		return false
+	}
+	l.order = append(l.order, i)
+	return true
+}
 
 // track wraps sink to record whether any text went out or sink failed.
 func track(sink agent.TextSink) (*bool, *bool, agent.TextSink) {

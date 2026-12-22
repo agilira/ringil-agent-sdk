@@ -120,7 +120,7 @@ func (e *embedder) embedBatch(ctx context.Context, texts []string, query bool) (
 	if err != nil {
 		return nil, errors.Wrap(err, agent.ErrProviderInput, "request does not encode")
 	}
-	ctx, cancel := context.WithTimeout(ctx, embedTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, embedTimeout)
 	defer cancel()
 	resp, err := e.post(ctx, "/models/"+e.cfg.Model+":batchEmbedContents", body, nil)
 	if err != nil {

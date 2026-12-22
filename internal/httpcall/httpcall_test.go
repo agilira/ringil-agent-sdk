@@ -170,3 +170,26 @@ func TestBadKeyWith400(t *testing.T) {
 		}
 	}
 }
+
+// Audit 22/12: a call past its own time is the provider's failure; the
+// caller's end stays the caller's.
+func TestATimeoutIsTheProviders(t *testing.T) {
+	ctx, cancel := WithTimeout(context.Background(), time.Nanosecond)
+	defer cancel()
+	<-ctx.Done()
+	for _, err := range []error{NetworkError(ctx, io.ErrUnexpectedEOF), BodyError(ctx, io.ErrUnexpectedEOF)} {
+		if !errors.HasCode(err, agent.ErrProviderUnavailable) {
+			t.Errorf("past its time: %v", err)
+		}
+	}
+	parent, stop := context.WithCancel(context.Background())
+	ctx, cancel = WithTimeout(parent, time.Hour)
+	defer cancel()
+	stop()
+	if err := BodyError(ctx, io.ErrUnexpectedEOF); !stderrors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: %v", err)
+	}
+	if err := BodyError(context.Background(), io.ErrUnexpectedEOF); !errors.HasCode(err, agent.ErrProviderInterrupted) {
+		t.Errorf("cut: %v", err)
+	}
+}

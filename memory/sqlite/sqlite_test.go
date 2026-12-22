@@ -6,6 +6,7 @@
 package sqlite
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"os"
@@ -21,6 +22,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/provider/circuit"
 )
 
 type conceptEmbedder struct {
@@ -457,14 +459,125 @@ func TestOneRefusedTextDoesNotBlockTheRest(t *testing.T) {
 	}
 }
 
-type pickyEmbedder struct{ conceptEmbedder }
+// Audit 22/12: Ollama answers 500 for a text it will not take. Looking for
+// it opened the embedder's circuit, and good texts were marked refused.
+func TestARefusedTextBehindABreaker(t *testing.T) {
+	dir := t.TempDir()
+	plain := openIn(t, dir, nil)
+	put(t, plain, "POISON")
+	for i := range 30 {
+		put(t, plain, "un incontro numero "+strconv.Itoa(i))
+	}
+	put(t, plain, "POISON 2")
+	b, err := circuit.New(circuit.Config{Failures: 3, OpenFor: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := openIn(t, dir, &brokenOff{&pickyEmbedder{code: agent.ErrProviderUnavailable}, b})
+	if _, err := m.Search(t.Context(), "incontro", 3); err != nil {
+		t.Fatal(err)
+	}
+	if vecs, _ := m.db.vectors(t.Context(), "picky"); len(vecs) != 30 {
+		t.Fatalf("%d vectors, want the 30 the model takes", len(vecs))
+	}
+}
+
+// Audit 22/12: the embedder going down while the refused text is looked
+// for marks no text refused.
+func TestGoingDownWhileLookingMarksNothing(t *testing.T) {
+	dir := t.TempDir()
+	plain := openIn(t, dir, nil)
+	for i := range 16 {
+		put(t, plain, "un incontro numero "+strconv.Itoa(i))
+	}
+	put(t, plain, "POISON")
+	emb := &dying{left: 5}
+	m := openIn(t, dir, emb)
+	_, _ = m.Search(t.Context(), "incontro", 3)
+	if emb.left > 0 {
+		t.Fatal("it never went down: the test proves nothing")
+	}
+	todo, err := m.missing(t.Context())
+	vecs, _ := m.db.vectors(t.Context(), emb.Model())
+	if err != nil || len(todo)+len(vecs) != 17 {
+		t.Fatalf("%d kept, %d still to do, want 17 in all: %v", len(vecs), len(todo), err)
+	}
+}
+
+// A rate limit error on a batch stops bisect immediately and marks nothing failed.
+func TestRateLimitDuringCompleteMarksNothing(t *testing.T) {
+	dir := t.TempDir()
+	plain := openIn(t, dir, nil)
+	for i := range 8 {
+		put(t, plain, "nota numero "+strconv.Itoa(i))
+	}
+	emb := &rateLimitedEmbedder{left: 1}
+	m := openIn(t, dir, emb)
+	_, _ = m.Search(t.Context(), "nota", 3)
+	if emb.calls != 2 { // 1 query + 1 batch attempt; no bisection
+		t.Fatalf("embedder called %d times, want 2", emb.calls)
+	}
+	todo, err := m.missing(t.Context())
+	if err != nil || len(todo) != 8 {
+		t.Fatalf("missing=%d err=%v, want 8", len(todo), err)
+	}
+}
+
+type rateLimitedEmbedder struct {
+	conceptEmbedder
+	left  int
+	calls int
+}
+
+func (r *rateLimitedEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	r.calls++
+	if r.left > 0 {
+		r.left--
+		return r.conceptEmbedder.Embed(ctx, texts)
+	}
+	return nil, errors.New(agent.ErrProviderRate, "429")
+}
+
+// dying answers left calls, then none.
+type dying struct {
+	pickyEmbedder
+	left int
+}
+
+func (d *dying) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if d.left--; d.left < 0 {
+		return nil, errors.New(agent.ErrProviderUnavailable, "down")
+	}
+	return d.pickyEmbedder.Embed(ctx, texts)
+}
+
+// brokenOff is an embedder behind a circuit breaker.
+type brokenOff struct {
+	agent.Embedder
+	b circuit.Breaker
+}
+
+func (e *brokenOff) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	call, err := e.b.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	vecs, err := e.Embedder.Embed(ctx, texts)
+	call.End(ctx, err)
+	return vecs, err
+}
+
+type pickyEmbedder struct {
+	conceptEmbedder
+	code errors.ErrorCode // of its refusals; ErrEmbed when empty
+}
 
 func (p *pickyEmbedder) Model() string { return "picky" }
 
 func (p *pickyEmbedder) Embed(ctx context.Context, texts []string) ([][]float32, error) {
 	for _, t := range texts {
-		if t == "POISON" {
-			return nil, errors.New(agent.ErrEmbed, "refused")
+		if strings.HasPrefix(t, "POISON") {
+			return nil, errors.New(cmp.Or(p.code, agent.ErrEmbed), "refused")
 		}
 	}
 	return p.conceptEmbedder.Embed(ctx, texts)
@@ -499,7 +612,9 @@ func TestWordsAsSQLiteFoldsThem(t *testing.T) {
 	}
 	var b strings.Builder
 	for i := range 40000 {
-		b.WriteString("w" + strconv.Itoa(i) + "x ")
+		b.WriteString("w")
+		b.WriteString(strconv.Itoa(i))
+		b.WriteString("x ")
 	}
 	if _, err := m.Search(t.Context(), b.String(), 3); err != nil {
 		t.Fatalf("40000 words: %v", err)

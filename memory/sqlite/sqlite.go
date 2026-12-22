@@ -41,6 +41,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 	"github.com/agilira/ringil-agent-sdk/memory/internal/embedgate"
 	"github.com/agilira/ringil-agent-sdk/memory/local"
+	"github.com/agilira/ringil-agent-sdk/provider/circuit"
 )
 
 // File is the database's name in the memory's directory.
@@ -534,14 +535,17 @@ func (s *Store) complete(ctx context.Context, query string) error {
 	}
 	for start := 0; start < len(todo) && ctx.Err() == nil; start += batch {
 		part := todo[start:min(start+batch, len(todo))]
-		if s.embedBatch(ctx, part) {
+		if ok, err := s.embedBatch(ctx, part); ok {
 			continue
+		} else if isBatchOutage(err) {
+			return s.stopped(err)
 		}
-		if _, err := s.emb.Embed(ctx, []string{embedgate.Clip(query, embedgate.MaxChars)}); err != nil {
-			s.gate.Rest()
-			return errors.Wrap(err, agent.ErrEmbed, "the embedder stopped answering")
+		if err := s.answers(ctx, query); err != nil {
+			return err
 		}
-		s.bisect(ctx, part)
+		if err := s.bisect(ctx, query, part); err != nil {
+			return err
+		}
 	}
 	return ctx.Err()
 }
@@ -570,6 +574,10 @@ func (s *Store) missing(ctx context.Context) ([]pending, error) {
 		if !s.db.failedRecently(model, p.hash) {
 			todo = append(todo, p)
 		}
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, ioError(err, "cannot read the memory")
 	}
 	_ = rows.Close()
 	return s.withContents(ctx, todo)
@@ -600,39 +608,104 @@ func (s *Store) withContents(ctx context.Context, todo []pending) ([]pending, er
 
 // embedBatch embeds todo straight (the gate would rest after one refused
 // text and keep the good ones waiting) and keeps the vectors; false when
-// the model would not.
-func (s *Store) embedBatch(ctx context.Context, todo []pending) bool {
+// the model would not, along with any error it returned.
+func (s *Store) embedBatch(ctx context.Context, todo []pending) (bool, error) {
 	texts := make([]string, len(todo))
 	for i, p := range todo {
 		texts[i] = embedgate.Clip(p.content, embedgate.MaxChars)
 	}
 	vecs, err := s.emb.Embed(ctx, texts)
-	if err != nil || len(vecs) != len(todo) {
-		return false
+	if err != nil {
+		return false, err
+	}
+	if len(vecs) != len(todo) {
+		return false, nil
 	}
 	rows := make(map[string]vectorRow, len(todo))
 	for i, p := range todo {
 		rows[p.id] = vectorRow{hash: p.hash, vec: vecs[i]}
 	}
 	s.saveVectors(ctx, rows)
-	return true
+	return true, nil
+}
+
+// isBatchOutage reports errors that are never caused by a single bad text.
+func isBatchOutage(err error) bool {
+	return err != nil && (errors.HasCode(err, agent.ErrProviderRate) ||
+		errors.HasCode(err, agent.ErrProviderAuth) ||
+		errors.HasCode(err, agent.ErrProviderNotFound) ||
+		errors.HasCode(err, circuit.ErrOpen))
+}
+
+// stopped rests the gate and says the embedder stopped answering.
+func (s *Store) stopped(err error) error {
+	s.gate.Rest()
+	return errors.Wrap(err, agent.ErrEmbed, "the embedder stopped answering")
+}
+
+// answers tells the embedder gone down (its error, and the gate rests)
+// from one that refuses a text: query was embedded before.
+func (s *Store) answers(ctx context.Context, query string) error {
+	if _, err := s.emb.Embed(ctx, []string{embedgate.Clip(query, embedgate.MaxChars)}); err != nil {
+		return s.stopped(err)
+	}
+	return nil
 }
 
 // bisect halves a refused batch down to the texts the model will not
-// take, and marks them.
-func (s *Store) bisect(ctx context.Context, todo []pending) {
+// take, and marks them; it stops when the embedder goes down meanwhile,
+// which says nothing of the texts (audit 22/12).
+func (s *Store) bisect(ctx context.Context, query string, todo []pending) error {
 	if ctx.Err() != nil {
-		return
+		return nil
 	}
 	if len(todo) == 1 {
-		s.db.markFailed(s.emb.Model(), []string{todo[0].hash})
-		return
+		return s.settle(ctx, query, todo)
 	}
-	for _, half := range [][]pending{todo[:len(todo)/2], todo[len(todo)/2:]} {
-		if !s.embedBatch(ctx, half) {
-			s.bisect(ctx, half)
+	if err := s.half(ctx, query, todo[:len(todo)/2]); err != nil {
+		return err
+	}
+	return s.half(ctx, query, todo[len(todo)/2:])
+}
+
+// half embeds half of a refused batch, halved again when refused too.
+func (s *Store) half(ctx context.Context, query string, todo []pending) error {
+	ok, err := s.embedBatch(ctx, todo)
+	if ok {
+		return nil
+	}
+	if isBatchOutage(err) {
+		return s.stopped(err)
+	}
+	if len(todo) > 1 && mayBeDown(err) {
+		if err := s.answers(ctx, query); err != nil {
+			return err
 		}
 	}
+	return s.bisect(ctx, query, todo)
+}
+
+// settle tries one text once more, the embedder known to answer, and
+// marks it when refused again.
+func (s *Store) settle(ctx context.Context, query string, one []pending) error {
+	if err := s.answers(ctx, query); err != nil {
+		return err
+	}
+	ok, err := s.embedBatch(ctx, one)
+	if ok {
+		return nil
+	}
+	if isBatchOutage(err) {
+		return s.stopped(err)
+	}
+	s.db.markFailed(s.emb.Model(), []string{one[0].hash})
+	return nil
+}
+
+// mayBeDown: err is a server's trouble, or a text it chokes on (Ollama
+// answers 500 for both).
+func mayBeDown(err error) bool {
+	return errors.HasCode(err, agent.ErrProviderUnavailable) || errors.HasCode(err, agent.ErrProviderInterrupted)
 }
 
 // cosine reports false for vectors that cannot be compared (other length,

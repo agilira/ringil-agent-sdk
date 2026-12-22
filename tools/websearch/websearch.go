@@ -117,7 +117,7 @@ func New(list []Service, cfg fallback.Config) (*Searcher, error) {
 
 // Search asks the services in order until one answers.
 func (s *Searcher) Search(ctx context.Context, query string, max int) (results []Result, by string, err error) {
-	err = s.each.Try(ctx, func(i int) error {
+	err = s.each.Try(ctx, func(ctx context.Context, i int) error {
 		var e error
 		results, e = s.list[i].Search(ctx, query, max)
 		by = s.list[i].Name()

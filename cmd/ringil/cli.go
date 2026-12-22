@@ -46,6 +46,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
+	"github.com/agilira/ringil-agent-sdk/provider/guard"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 	"github.com/agilira/ringil-agent-sdk/revision"
@@ -90,6 +91,9 @@ type cli struct {
 	chatgptBase   string
 	// newAnthropic builds a Claude client; tests swap in a fake.
 	newAnthropic func(anthropic.Config) (agent.Provider, error)
+	// guards are the breakers and paces of the providers' calls, one set
+	// for the process (guards.go).
+	guards *guard.Guards
 	// turnContext scopes one user turn, so Ctrl-C stops the answer, not the
 	// chat.
 	turnContext func(context.Context) (context.Context, context.CancelFunc)
@@ -368,6 +372,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		in: in, out: out, errOut: errOut, getenv: os.Getenv, newEmbedder: func(cfg openai.Config) (agent.Embedder, error) { return openai.NewEmbedder(cfg) },
 		newProvider:  openai.New,
 		newAnthropic: anthropic.New,
+		guards:       newGuards(),
 		window:       desktop,
 		signIns:      &signIns{},
 		caps:         &savedCaps{},
@@ -1245,24 +1250,25 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 	return c.chain(ctx, res, list, c.thinking())
 }
 
-// newModel is the provider for model at ep: Anthropic's API, ChatGPT's,
+// newModel is the provider for model at ep, guarded and priced.
+func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+	p, err := c.bareModel(ctx, res, ep, model, thinking)
+	if err != nil {
+		return nil, err
+	}
+	return c.priced(ctx.Context(), c.guarded(ep, model).Provider(p), ep, model), nil
+}
+
+// bareModel is the client for model at ep: Anthropic's API, ChatGPT's,
 // Google's, Vertex AI's, or an OpenAI-compatible one, with ep's key and no
 // other; thinking is its agent's level (thinking.go).
-func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
 	effort := c.effortAt(ep, model, thinking)
 	switch ep.kind {
 	case providerChatGPT:
-		p, err := c.newChatGPT(ctx, model, ep.base, stallFor(ep.base), effort)
-		if err != nil {
-			return nil, err
-		}
-		return c.priced(ctx.Context(), p, ep, model), nil
+		return c.newChatGPT(ctx, model, ep.base, stallFor(ep.base), effort)
 	case providerAnthropic:
-		p, err := c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base), Effort: effort})
-		if err != nil {
-			return nil, err
-		}
-		return c.priced(ctx.Context(), p, ep, model), nil
+		return c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base), Effort: effort})
 	case providerGemini, providerVertex:
 		build := gemini.New
 		if ep.kind == providerVertex {
@@ -1270,13 +1276,9 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		}
 		cfg := c.geminiConfig(ctx, res, ep, model)
 		cfg.Effort = effort
-		p, err := build(cfg)
-		if err != nil {
-			return nil, err
-		}
-		return c.priced(ctx.Context(), p, ep, model), nil
+		return build(cfg)
 	}
-	p, err := c.newProvider(openai.Config{
+	return c.newProvider(openai.Config{
 		BaseURL:      ep.base,
 		Model:        model,
 		KeyFunc:      keyFunc(res, ep.keyName),
@@ -1291,10 +1293,6 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 		ReasoningEffort: effort,
 		Reasons:         c.takesThinking(ep, model),
 	})
-	if err != nil {
-		return nil, err
-	}
-	return c.priced(ctx.Context(), p, ep, model), nil
 }
 
 // geminiConfig is model at ep, Google's API, with ep's key.

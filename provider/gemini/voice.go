@@ -145,7 +145,7 @@ func (c *client) interact(ctx context.Context, req wireRequest) ([]block, error)
 	if err != nil {
 		return nil, errors.Wrap(err, agent.ErrProviderInput, "request does not encode")
 	}
-	ctx, cancel := context.WithTimeout(ctx, voiceTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, voiceTimeout)
 	defer cancel()
 	resp, err := c.post(ctx, "/interactions", body, nil)
 	if err != nil {

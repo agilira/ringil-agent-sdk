@@ -12,6 +12,10 @@
 // failure opens it again. Errors that prove the server is up (a refused
 // request, a bad key) do not count, and neither does a cancelled call.
 //
+// Refusing a call is worth it when another model can answer instead. When
+// none can, ask with [Anyway]: provider/fallback does, once every model of
+// its list was tried.
+//
 // ErrOpen is retryable and carries the remaining wait, so the retry
 // decorator wrapped around the breaker waits for the probe on its own.
 package circuit
@@ -40,6 +44,21 @@ const (
 // is in flight.
 const probeWait = time.Second
 
+// probeHold is how long a probe keeps the other calls waiting: a server
+// that is down mostly says so at once, and one that answers may take
+// minutes to finish (audit 22/12: every chat but one failed meanwhile).
+const probeHold = 3 * time.Second
+
+// forcedCooldown limits how often sequential Anyway probes hit an open
+// circuit after a failed forced probe (single-provider mitigation).
+const forcedCooldown = probeWait
+
+type anyway struct{}
+
+// Anyway is ctx for a call to be made even with the circuit open. Its
+// outcome counts: an answer closes the circuit.
+func Anyway(ctx context.Context) context.Context { return context.WithValue(ctx, anyway{}, true) }
+
 // Config controls when the circuit opens and for how long.
 type Config struct {
 	Failures int
@@ -60,7 +79,20 @@ const (
 // breaker only when they share the same upstream.
 type Breaker interface {
 	Wrap(p agent.Provider) agent.Provider
+	// Check reports whether a call may proceed without claiming a probe slot.
+	Check(ctx context.Context) error
+	// Begin asks for one call of any kind; ErrOpen when it is not to be
+	// made. Every Call it gives is ended or dropped, once.
+	Begin(ctx context.Context) (Call, error)
 	State() State
+}
+
+// Call is one call let through.
+type Call interface {
+	// End records the call's outcome, by its error.
+	End(ctx context.Context, err error)
+	// Drop says the server was never asked, or did not get to answer.
+	Drop()
 }
 
 // New returns a closed breaker.
@@ -81,10 +113,14 @@ type breaker struct {
 	cfg Config
 	now func() time.Time
 
-	mu       sync.Mutex
-	failures int
-	until    time.Time // zero while closed
-	probing  bool
+	mu         sync.Mutex
+	failures   int
+	until      time.Time // zero while closed
+	probing    bool
+	probeAt    time.Time
+	probeID    uint64
+	probeDone  chan struct{}
+	lastForced time.Time
 	// generation changes whenever the circuit opens or closes, so a call
 	// that started under an old state cannot decide the new one.
 	generation uint64
@@ -93,9 +129,72 @@ type breaker struct {
 type permit struct {
 	generation uint64
 	probe      bool
+	forced     bool // let through by Anyway: coalesces concurrent callers
+	probeID    uint64
 }
 
 func (b *breaker) Wrap(p agent.Provider) agent.Provider { return &provider{next: p, breaker: b} }
+
+func (b *breaker) Check(ctx context.Context) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := b.now()
+	switch {
+	case b.until.IsZero():
+		return nil
+	case ctx.Value(anyway{}) == nil:
+		return b.refusal(now)
+	case b.held(now):
+		return nil // coalesced in Begin
+	}
+	return b.cooling(now)
+}
+
+// held: a probe young enough to wait for is in flight; b.mu held.
+func (b *breaker) held(now time.Time) bool { return b.probing && now.Sub(b.probeAt) < probeHold }
+
+// refusal is why an open circuit refuses a call, nil when the call is to
+// be its probe; b.mu held.
+func (b *breaker) refusal(now time.Time) error {
+	if wait := b.until.Sub(now); wait > 0 {
+		return openError(wait)
+	}
+	if b.held(now) {
+		return openError(probeWait)
+	}
+	return nil
+}
+
+// cooling is why an open circuit refuses even a call made anyway: one just
+// failed; b.mu held.
+func (b *breaker) cooling(now time.Time) error {
+	if b.lastForced.IsZero() {
+		return nil
+	}
+	if wait := forcedCooldown - now.Sub(b.lastForced); wait > 0 {
+		return openError(wait)
+	}
+	return nil
+}
+
+func (b *breaker) Begin(ctx context.Context) (Call, error) {
+	p, err := b.acquire(ctx, ctx.Value(anyway{}) != nil)
+	if err != nil {
+		return nil, err
+	}
+	return &started{breaker: b, permit: p}, nil
+}
+
+type started struct {
+	breaker *breaker
+	permit  permit
+	once    sync.Once
+}
+
+func (c *started) End(ctx context.Context, err error) { c.finish(classify(ctx, err)) }
+func (c *started) Drop()                              { c.finish(abandoned) }
+
+func (c *started) finish(o outcome) { c.once.Do(func() { c.breaker.finish(c.permit, o) }) }
 
 func (b *breaker) State() State {
 	b.mu.Lock()
@@ -110,24 +209,76 @@ func (b *breaker) State() State {
 	}
 }
 
-func (b *breaker) acquire() (permit, error) {
+// acquire lets a call through or refuses it. One forced waits for a probe
+// in flight, then asks again.
+func (b *breaker) acquire(ctx context.Context, force bool) (permit, error) {
+	for {
+		p, probe, wait, err := b.try(force)
+		if probe == nil {
+			return p, err
+		}
+		if err := await(ctx, probe, wait); err != nil {
+			return permit{}, err
+		}
+	}
+}
+
+// try is one go at acquire; probe, when not nil, is the one to wait for,
+// at most wait.
+func (b *breaker) try(force bool) (p permit, probe <-chan struct{}, wait time.Duration, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.until.IsZero() {
-		return permit{generation: b.generation}, nil
+	now := b.now()
+	switch {
+	case b.until.IsZero():
+		return permit{generation: b.generation}, nil, 0, nil
+	case !force:
+		err = b.refusal(now)
+	case b.held(now):
+		return permit{}, b.probeDone, probeHold - now.Sub(b.probeAt), nil
+	default:
+		err = b.cooling(now)
 	}
-	if wait := b.until.Sub(b.now()); wait > 0 {
-		return permit{}, openError(wait)
+	if err != nil {
+		return permit{}, nil, 0, err
 	}
-	if b.probing {
-		return permit{}, openError(probeWait)
+	return b.startProbe(now, force), nil, 0, nil
+}
+
+// await returns when done is closed or d has passed; an error when ctx
+// ends first.
+func await(ctx context.Context, done <-chan struct{}, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-ctx.Done():
+		return ctx.Err()
 	}
-	b.probing = true
-	return permit{generation: b.generation, probe: true}, nil
+	return nil
+}
+
+func (b *breaker) startProbe(now time.Time, forced bool) permit {
+	if b.probeDone != nil {
+		close(b.probeDone)
+	}
+	b.probeID++
+	b.probing, b.probeAt, b.probeDone = true, now, make(chan struct{})
+	return permit{generation: b.generation, probe: true, forced: forced, probeID: b.probeID}
+}
+
+func (b *breaker) endProbe() {
+	b.probing = false
+	if b.probeDone != nil {
+		close(b.probeDone)
+		b.probeDone = nil
+	}
 }
 
 func openError(wait time.Duration) error {
-	return agent.WithRetryAfter(errors.New(ErrOpen, "circuit open; no request sent"), wait).AsRetryable()
+	return agent.WithRetryAfter(errors.New(ErrOpen, "circuit open; no request sent"), wait).AsRetryable().
+		WithUserMessage("The provider has not been answering: ringil tries it again shortly.")
 }
 
 // finish records a call's outcome.
@@ -139,10 +290,15 @@ func (b *breaker) finish(p permit, outcome outcome) {
 	}
 	switch outcome {
 	case abandoned:
-		b.probing = b.probing && !p.probe
+		if p.probe && p.probeID == b.probeID {
+			b.endProbe()
+		}
 	case healthy:
 		b.close()
 	case unhealthy:
+		if p.forced {
+			b.lastForced = b.now()
+		}
 		b.fail(p.probe)
 	}
 }
@@ -151,15 +307,17 @@ func (b *breaker) close() {
 	if !b.until.IsZero() {
 		b.generation++
 	}
-	b.failures, b.until, b.probing = 0, time.Time{}, false
+	b.failures, b.until, b.lastForced = 0, time.Time{}, time.Time{}
+	b.endProbe()
 }
 
 func (b *breaker) fail(probe bool) {
 	b.failures++
 	if probe || b.failures >= b.cfg.Failures {
-		b.failures, b.probing = 0, false
+		b.failures = 0
 		b.until = b.now().Add(b.cfg.OpenFor)
 		b.generation++
+		b.endProbe()
 	}
 }
 
@@ -172,15 +330,20 @@ const (
 )
 
 // classify decides whether a result says anything about the server's
-// health. Only failures that point at the server count.
+// health. Only failures that point at the server count; rate limits are
+// neutral so they neither trip nor reset the breaker.
 func classify(ctx context.Context, err error) outcome {
 	switch {
 	case err == nil:
 		return healthy
 	case ctx.Err() != nil:
 		return abandoned
-	case errors.HasCode(err, agent.ErrProviderUnavailable), errors.HasCode(err, agent.ErrProviderInterrupted):
+	case errors.HasCode(err, agent.ErrProviderUnavailable),
+		errors.HasCode(err, agent.ErrProviderInterrupted),
+		errors.HasCode(err, agent.ErrProviderResponse):
 		return unhealthy
+	case errors.HasCode(err, agent.ErrProviderRate):
+		return abandoned
 	default:
 		return healthy
 	}
@@ -197,11 +360,12 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	permit, err := p.breaker.acquire()
+	call, err := p.breaker.Begin(ctx)
 	if err != nil {
 		return nil, err
 	}
+	defer call.Drop() // a panic: the probe is not held for ever
 	resp, err := p.next.Generate(ctx, req, sink)
-	p.breaker.finish(permit, classify(ctx, err))
+	call.End(ctx, err)
 	return resp, err
 }

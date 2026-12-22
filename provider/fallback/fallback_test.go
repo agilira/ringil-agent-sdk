@@ -48,12 +48,8 @@ func call(p agent.Provider) (string, error) {
 	return resp.Message.Text(), nil
 }
 
-// One provider is returned as it is: a single model changes nothing.
-func TestOneProviderIsItself(t *testing.T) {
+func TestNoneOrNilRefused(t *testing.T) {
 	a := named("a")
-	if p := mustNew(t, []agent.Provider{a}, Config{}); p != agent.Provider(a) {
-		t.Fatal("one provider was wrapped")
-	}
 	if _, err := New(nil, Config{}); !errors.HasCode(err, agent.ErrProviderConfig) {
 		t.Fatalf("none: %v", err)
 	}

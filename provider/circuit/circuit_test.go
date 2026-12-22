@@ -192,7 +192,7 @@ func TestAbandonedProbeFreesTheSlot(t *testing.T) {
 	c.advance(time.Minute)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	pm, err := b.acquire()
+	pm, err := b.acquire(context.Background(), false)
 	if err != nil || !pm.probe {
 		t.Fatalf("probe permit %+v %v", pm, err)
 	}
@@ -204,7 +204,7 @@ func TestAbandonedProbeFreesTheSlot(t *testing.T) {
 
 func TestStaleResultIgnored(t *testing.T) {
 	b, _ := newBreaker(t, Config{Failures: 1, OpenFor: time.Minute})
-	old, err := b.acquire()
+	old, err := b.acquire(context.Background(), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,5 +240,112 @@ func TestInfoForwarded(t *testing.T) {
 	b, _ := newBreaker(t, Config{})
 	if b.Wrap(fake.NewWithInfo(agent.ModelInfo{Name: "eos"})).Info().Name != "eos" {
 		t.Fatal("Info not forwarded")
+	}
+}
+
+func TestAnywayIsLetThroughAndCounts(t *testing.T) {
+	b, c := newBreaker(t, Config{Failures: 1, OpenFor: time.Minute})
+	mustFail(t, call(b.Wrap(fake.New(down()))), agent.ErrProviderUnavailable)
+	p := b.Wrap(fake.New(down(), fake.Reply("ok")))
+	ctx := Anyway(context.Background())
+	_, err := p.Generate(ctx, &agent.Request{}, nil)
+	mustFail(t, err, agent.ErrProviderUnavailable)
+	if b.State() != Open {
+		t.Fatalf("state %s", b.State())
+	}
+	// Immediate second Anyway call is throttled during forcedCooldown.
+	_, err = p.Generate(ctx, &agent.Request{}, nil)
+	mustFail(t, err, ErrOpen)
+	c.advance(forcedCooldown)
+	if _, err := p.Generate(ctx, &agent.Request{}, nil); err != nil || b.State() != Closed {
+		t.Fatalf("%v, state %s", err, b.State())
+	}
+}
+
+func TestAbandonedOldProbeDoesNotClearNewProbe(t *testing.T) {
+	b, c := newBreaker(t, Config{Failures: 1, OpenFor: time.Minute})
+	mustFail(t, call(b.Wrap(fake.New(down()))), agent.ErrProviderUnavailable)
+	c.advance(time.Minute)
+	oldProbe, err := b.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.advance(probeHold)
+	newProbe, err := b.Begin(context.Background())
+	if err != nil {
+		t.Fatalf("second probe refused after probeHold: %v", err)
+	}
+	oldProbe.Drop()
+	_, err = b.Begin(context.Background())
+	mustFail(t, err, ErrOpen)
+	newProbe.Drop()
+}
+
+func TestRateLimitDoesNotResetFailuresOrCloseOpenCircuit(t *testing.T) {
+	b, c := newBreaker(t, Config{Failures: 2, OpenFor: time.Minute})
+	rateLimited := fake.Fail(errors.New(agent.ErrProviderRate, "429"))
+	badResp := fake.Fail(errors.New(agent.ErrProviderResponse, "html"))
+	mustFail(t, call(b.Wrap(fake.New(down()))), agent.ErrProviderUnavailable)
+	mustFail(t, call(b.Wrap(fake.New(rateLimited))), agent.ErrProviderRate)
+	mustFail(t, call(b.Wrap(fake.New(down()))), agent.ErrProviderUnavailable)
+	if b.State() != Open {
+		t.Fatalf("rate limit reset failures; state=%s", b.State())
+	}
+	// HalfOpen probe hitting 429 must not close the circuit.
+	c.advance(time.Minute)
+	mustFail(t, call(b.Wrap(fake.New(rateLimited))), agent.ErrProviderRate)
+	if b.State() == Closed {
+		t.Fatal("rate limit closed a half-open circuit")
+	}
+	// ErrProviderResponse counts as unhealthy and re-opens the circuit.
+	mustFail(t, call(b.Wrap(fake.New(badResp))), agent.ErrProviderResponse)
+	if b.State() != Open {
+		t.Fatalf("ErrProviderResponse did not reopen circuit; state=%s", b.State())
+	}
+}
+
+func TestAnywayCoalescesConcurrentCalls(t *testing.T) {
+	b, _ := newBreaker(t, Config{Failures: 1, OpenFor: time.Minute})
+	mustFail(t, call(b.Wrap(fake.New(down()))), agent.ErrProviderUnavailable)
+	g := &gate{entered: make(chan struct{}, 6), release: make(chan struct{})}
+	p := b.Wrap(g)
+	ctx := Anyway(context.Background())
+	errs := make(chan error, 6)
+	for range 6 {
+		go func() {
+			_, err := p.Generate(ctx, &agent.Request{}, nil)
+			errs <- err
+		}()
+	}
+	<-g.entered
+	time.Sleep(20 * time.Millisecond)
+	if extra := len(g.entered); extra != 0 {
+		t.Fatalf("%d extra callers bypassed coalescing", extra)
+	}
+	close(g.release)
+	for range 6 {
+		if err := <-errs; err != nil {
+			t.Errorf("coalesced call failed: %v", err)
+		}
+	}
+	if b.State() != Closed {
+		t.Fatalf("state %s, want closed", b.State())
+	}
+}
+
+// Audit 22/12: a probe is a whole answer, minutes long: it does not keep
+// the others out for all of it.
+func TestALongProbeHoldsNobody(t *testing.T) {
+	b, c := newBreaker(t, Config{Failures: 1, OpenFor: time.Minute})
+	mustFail(t, call(b.Wrap(fake.New(down()))), agent.ErrProviderUnavailable)
+	c.advance(time.Minute)
+	if _, err := b.Begin(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	_, err := b.Begin(context.Background())
+	mustFail(t, err, ErrOpen)
+	c.advance(probeHold)
+	if _, err := b.Begin(context.Background()); err != nil {
+		t.Fatalf("held by a long probe: %v", err)
 	}
 }

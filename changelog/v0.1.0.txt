@@ -27,6 +27,10 @@ FEATURES
   - provider/circuit: opens after consecutive server failures, fails fast
     with a retryable CIRCUIT_OPEN carrying the wait, one probe at a time;
     refused requests, bad keys and cancelled calls do not count.
+  - provider/guard: a breaker for each model and a pace for each account,
+    shared by a whole process, around every kind of call (answers, speech
+    heard and spoken, embeddings, images, any other). ringil guards all of
+    its providers and search services with it.
   - provider/fake: scripted provider for tests.
 
   - NewTool: tools from typed Go functions. JSON schema generated from the

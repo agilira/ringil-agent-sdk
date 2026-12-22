@@ -78,7 +78,7 @@ func (t *transcriber) Transcribe(ctx context.Context, audio []byte, mime string)
 	if err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, transcribeTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, transcribeTimeout)
 	defer cancel()
 	return t.post(ctx, body, contentType)
 }
@@ -127,7 +127,7 @@ func (t *transcriber) post(ctx context.Context, body io.Reader, contentType stri
 	if resp.StatusCode/100 != 2 {
 		return "", httpcall.WithSecondary(httpcall.StatusError(resp), httpcall.CloseError(resp))
 	}
-	return readTranscript(resp)
+	return readTranscript(ctx, resp)
 }
 
 // Warm opens the connection to the endpoint (a HEAD, answered or refused,
@@ -135,15 +135,18 @@ func (t *transcriber) post(ctx context.Context, body io.Reader, contentType stri
 func (t *transcriber) Warm(ctx context.Context) { t.warm(ctx) }
 
 // readTranscript reads the text of a transcription reply.
-func readTranscript(resp *http.Response) (string, error) {
+func readTranscript(ctx context.Context, resp *http.Response) (string, error) {
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxTranscriptReply+1))
 	if cerr := resp.Body.Close(); err == nil && cerr != nil {
 		err = cerr
 	}
+	if err != nil {
+		return "", httpcall.BodyError(ctx, err)
+	}
 	var reply struct {
 		Text *string `json:"text"`
 	}
-	if err != nil || len(data) > maxTranscriptReply || json.Unmarshal(data, &reply) != nil || reply.Text == nil {
+	if len(data) > maxTranscriptReply || json.Unmarshal(data, &reply) != nil || reply.Text == nil {
 		return "", errors.New(agent.ErrProviderResponse, "the transcription reply could not be read")
 	}
 	return strings.TrimSpace(*reply.Text), nil

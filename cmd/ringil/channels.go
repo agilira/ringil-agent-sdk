@@ -22,6 +22,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
+	"github.com/agilira/ringil-agent-sdk/provider/guard"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -254,6 +255,7 @@ type audioModel struct {
 	cfg    openai.Config
 	gemini bool
 	voice  string
+	guard  *guard.Guard
 }
 
 func (a audioModel) geminiConfig() gemini.Config {
@@ -261,6 +263,14 @@ func (a audioModel) geminiConfig() gemini.Config {
 }
 
 func (a audioModel) transcriber() (agent.Transcriber, error) {
+	t, err := a.bareTranscriber()
+	if err != nil {
+		return nil, err
+	}
+	return a.guard.Transcriber(t), nil
+}
+
+func (a audioModel) bareTranscriber() (agent.Transcriber, error) {
 	if a.gemini {
 		return gemini.NewTranscriber(a.geminiConfig())
 	}
@@ -268,6 +278,14 @@ func (a audioModel) transcriber() (agent.Transcriber, error) {
 }
 
 func (a audioModel) synthesizer() (agent.Synthesizer, error) {
+	s, err := a.bareSynthesizer()
+	if err != nil {
+		return nil, err
+	}
+	return a.guard.Synthesizer(s), nil
+}
+
+func (a audioModel) bareSynthesizer() (agent.Synthesizer, error) {
 	if a.gemini {
 		return gemini.NewSynthesizer(a.geminiConfig(), a.voice)
 	}
@@ -290,7 +308,7 @@ func (c *cli) audioConfigsIn(reqCtx context.Context, ctx *orpheus.Context, res s
 			continue
 		}
 		p, _ := c.conf().entry(m.provider)
-		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.kind == providerGemini,
+		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.kind == providerGemini, guard: c.guarded(ep, m.model),
 			cfg: openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
 	}
 	return out

@@ -51,7 +51,7 @@ func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imag
 		if err != nil {
 			continue
 		}
-		here = append(here, imageModel{ref: ref, maker: mk})
+		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk)})
 	}
 	return here
 }

@@ -16,7 +16,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	stderrors "errors"
 	"io"
 	"net/http"
 	"strings"
@@ -25,6 +24,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/httpcall"
 	"github.com/agilira/ringil-agent-sdk/internal/safehttp"
 )
 
@@ -166,11 +166,11 @@ func (e *embedder) embedBatch(ctx context.Context, input []string) ([][]float32,
 
 // retryable: a stalled attempt or a server not answering, not a refusal.
 func retryable(err error) bool {
-	return stderrors.Is(err, context.DeadlineExceeded) || errors.HasCode(err, agent.ErrProviderUnavailable)
+	return errors.HasCode(err, agent.ErrProviderUnavailable) || errors.HasCode(err, agent.ErrProviderInterrupted)
 }
 
 func (e *embedder) attempt(ctx context.Context, body []byte, n int) ([][]float32, error) {
-	ctx, cancel := context.WithTimeout(ctx, callTimeout)
+	ctx, cancel := httpcall.WithTimeout(ctx, callTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint, bytes.NewReader(body))
 	if err != nil {
@@ -179,15 +179,15 @@ func (e *embedder) attempt(ctx context.Context, body []byte, n int) ([][]float32
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := e.client.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
+		if ctxErr := context.Cause(ctx); ctxErr != nil {
+			return nil, ctxErr
 		}
 		return nil, errors.Wrap(err, agent.ErrProviderUnavailable, "ollama: the server cannot be reached")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return nil, errors.Wrap(err, agent.ErrEmbed, "ollama: the reply could not be read")
+		return nil, httpcall.BodyError(ctx, err)
 	}
 	if resp.StatusCode/100 != 2 {
 		return nil, failure(resp.StatusCode, data)
@@ -205,8 +205,7 @@ func failure(status int, data []byte) error {
 		msg = clip(e.Error, 300)
 	}
 	code := agent.ErrEmbed
-	switch status {
-	case http.StatusInternalServerError, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+	if status >= 500 && status != http.StatusNotImplemented {
 		code = agent.ErrProviderUnavailable
 	}
 	return errors.New(code, "ollama: "+msg)
