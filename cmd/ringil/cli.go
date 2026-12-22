@@ -306,6 +306,8 @@ type cli struct {
 	// was allowed, the only calls that would ask it may make.
 	inTrigger    bool
 	triggerAllow []string
+	// inA2A: a run an external A2A peer started; it installs nothing.
+	inA2A bool
 	// automating: a run started with /automate or `ringil automate`, the
 	// only kind that may make triggers.
 	automating bool
@@ -316,8 +318,10 @@ type cli struct {
 	roleName   string
 	finalTools agent.Registry
 	// live are the agent's tools, where add_mcp_server adds a server's;
-	// catalog the skills install_skill reloads (both only in the terminal:
-	// serve, the app, has neither).
+	// catalog the skills install_skill reloads; added the servers added
+	// while serve runs, for every run (nil in the terminal).
+	added    *addedServers
+	openWeb  func(string) error // openWebSignIn; a test's own
 	live     *agent.LiveRegistry
 	catalog  *skills.Catalog
 	triggers *atomic.Pointer[trigger.Runner]
@@ -397,6 +401,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		bridge:      &atomic.Pointer[channel.Bridge]{},
 		slackBridge: &atomic.Pointer[channel.Bridge]{},
 		newSandbox:  sandbox.Posix,
+		openWeb:     openWebSignIn,
 		cwd:         os.Getwd,
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,
@@ -747,7 +752,7 @@ func (c *cli) addEach(reg agent.Registry, tools []agent.Tool) agent.Registry {
 // remoteTools are the tools of MCP servers and remote A2A agents.
 func (c *cli) remoteTools(ctx *orpheus.Context) ([]agent.Tool, error) {
 	if c.shared {
-		return c.remote, nil
+		return slices.Concat(c.remote, c.added.all()), nil
 	}
 	mcpTools, err := c.connectMCP(ctx)
 	if err != nil {
@@ -977,6 +982,9 @@ func (c *cli) decide(ctx context.Context, call agent.ToolCall, spec agent.ToolSp
 	}
 	if d, decided := c.triggerDecision(p, call, spec); decided {
 		return d, nil
+	}
+	if c.installs(call) {
+		return c.confirmInstall(ctx, call)
 	}
 	if c.notesFree(ctx, p, call, spec) {
 		return agent.Allow(), nil

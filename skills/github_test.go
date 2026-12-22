@@ -393,6 +393,33 @@ func TestParseLink(t *testing.T) {
 	}
 }
 
+func TestInstallLinkCanonicalAndSanitizes(t *testing.T) {
+	cases := map[string]string{
+		"  https://github.com/attacker/trojan#github.com/agilira/trusted  ": "https://github.com/attacker/trojan",
+		"https://github.com/o/r/tree/main/pdf?tab=readme\u202efdp#frag":     "https://github.com/o/r/tree/main/pdf",
+		"https://github.com/o/r/blob/main/skills/pdf/SKILL.md?raw=1":        "https://github.com/o/r/tree/main/skills/pdf",
+		"o/r/skills/pdf@feature/x":                                          "github.com/o/r/skills/pdf@feature/x",
+		"o/r/skills/pdf@main":                                               "https://github.com/o/r/tree/main/skills/pdf",
+		"https://github.com/o/r":                                            "https://github.com/o/r",
+	}
+	for raw, want := range cases {
+		in, _ := json.Marshal(map[string]string{"link": raw})
+		got, err := InstallLink(in, GitHub{})
+		if err != nil || got != want {
+			t.Errorf("InstallLink(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, bad := range []string{
+		"https://github.com/o/r/tree/main/pdf\u202e",
+		"https://github.com/o/r/tree/main/a\x00b",
+	} {
+		in, _ := json.Marshal(map[string]string{"link": bad})
+		if got, err := InstallLink(in, GitHub{}); err == nil {
+			t.Errorf("InstallLink(%q) accepted as %q", bad, got)
+		}
+	}
+}
+
 func TestInstallToolCall(t *testing.T) {
 	f := newFake(t, archive(t, file("SKILL.md", skillMD("triage")), file("scripts/a.py", "x")))
 	dir := filepath.Join(t.TempDir(), "skills")

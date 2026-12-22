@@ -12,13 +12,181 @@ const maxInitialSilenceMs = 15_000;
 const maxRecordMs = 120_000;
 // voiceBits: the recording's rate, enough for speech
 const voiceBits = 32_000;
-// speechLevel: the loudness (RMS) above which one is speaking
+// speechLevel: the least loudness of a voice; in a noisy room a voice is
+// noiseRatio times the noise, never asked more than loudLevel
 const speechLevel = 0.015;
+const noiseRatio = 2.5;
+const loudLevel = 0.1;
+// openingTicks: a microphone opens with a thump, which is no voice
+const openingTicks = 4;
+// floorDrift: how quickly the noise floor rises during non-speech ticks
+const floorDrift = 0.05;
+// noiseTicks: a sound this long without a dip is the room's (15 s): one
+// who talks takes a breath
+const noiseTicks = 150;
 // a dictation's piece ends at a pause this long after words, once it is
 // minPieceMs long; the voice mode's turn at a silence of replySilenceMs
 const pieceSilenceMs = 700;
 const minPieceMs = 1500;
 const replySilenceMs = 1400;
+
+// player is the one element every voice is played by. WebKit (the window
+// on Linux and macOS, Safari) refuses a sound that does not start from a
+// click, and a reply is read seconds after it: an element played once in
+// a click may play on its own from then on (22/12: the voice mode never
+// answered in the window).
+let player: HTMLAudioElement | null = null;
+let unlocked = false;
+let unlocking = false;
+
+// silence is a WAV of a hundredth of a second of nothing, a blob: the
+// page's policy plays no data: address.
+function silence(): Blob {
+  const n = 80;
+  const v = new DataView(new ArrayBuffer(44 + n));
+  const word = (at: number, x: string) =>
+    [...x].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  word(0, "RIFF");
+  v.setUint32(4, 36 + n, true);
+  word(8, "WAVEfmt ");
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, 1, true); // one channel
+  v.setUint32(24, 8000, true);
+  v.setUint32(28, 8000, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  word(36, "data");
+  v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  return new Blob([v.buffer], { type: "audio/wav" });
+}
+
+// unlockVoice lets the voice play later: called in the click itself.
+export function unlockVoice() {
+  player ??= new Audio();
+  if (unlocked || unlocking) return;
+  unlocking = true;
+  const url = URL.createObjectURL(silence());
+  player.src = url;
+  player
+    .play()
+    .then(
+      () => {
+        unlocked = true;
+      },
+      () => {}, // a reply that cannot play says so itself
+    )
+    .finally(() => {
+      unlocking = false;
+      URL.revokeObjectURL(url);
+    });
+}
+
+// Speaker reads aloud what it is fed, in order.
+type Speaker = {
+  feed: (more: string) => void;
+  flush: () => void;
+  end: () => void;
+  ended: () => boolean;
+  over: Promise<boolean>;
+};
+
+// Sound is audio on its way: what came so far, and more told of each piece
+// and of the end; whole is all of it.
+type Sound = {
+  type: string;
+  pieces: Uint8Array<ArrayBuffer>[];
+  over: boolean;
+  more: () => void;
+  cancel: () => void;
+  whole: Promise<Blob>;
+};
+
+// incoming reads r's audio at once, its turn come or not: one left unread
+// would hold the model's answer until it is cut off.
+function incoming(r: Response): Sound {
+  const type = (r.headers.get("Content-Type") ?? "").split(";")[0];
+  const sound: Sound = {
+    type,
+    pieces: [],
+    over: false,
+    more: () => {},
+    cancel: () => {},
+    whole: Promise.resolve(new Blob()),
+  };
+  if (!r.body) {
+    sound.whole = r.blob().then((blob) => {
+      sound.over = true;
+      sound.more();
+      return blob;
+    });
+    sound.whole.catch(() => {}); // told when it is played
+    return sound;
+  }
+  const reader = r.body.getReader();
+  sound.cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  const read = async () => {
+    for (;;) {
+      const x = await reader.read();
+      if (x.done) break;
+      sound.pieces.push(x.value);
+      sound.more();
+    }
+    sound.over = true;
+    sound.more();
+    return new Blob(sound.pieces, { type });
+  };
+  sound.whole = read();
+  sound.whole.catch(() => {}); // told when it is played
+  return sound;
+}
+
+// streams: a type played while it comes (MP3, OpenRouter's voices).
+const streams = (type: string) =>
+  type === "audio/mpeg" &&
+  typeof MediaSource !== "undefined" &&
+  MediaSource.isTypeSupported(type);
+
+// sourceOf feeds sound to a player as it comes.
+function sourceOf(sound: Sound, fail: (e: unknown) => void): MediaSource {
+  const source = new MediaSource();
+  sound.whole.catch(fail);
+  source.addEventListener(
+    "sourceopen",
+    () => {
+      let next = 0;
+      try {
+        const buffer = source.addSourceBuffer(sound.type);
+        const add = () => {
+          if (buffer.updating || source.readyState !== "open") return;
+          try {
+            if (next < sound.pieces.length)
+              buffer.appendBuffer(sound.pieces[next++]);
+            else if (sound.over) source.endOfStream();
+          } catch (e) {
+            fail(e);
+          }
+        };
+        buffer.addEventListener("updateend", add);
+        sound.more = add;
+        add();
+      } catch (e) {
+        fail(e);
+      }
+    },
+    { once: true },
+  );
+  return source;
+}
+
+// The least characters read at once: a first sentence soon, then longer
+// parts, which sound better; aheadParts are fetched before their turn.
+const firstPart = 12;
+const nextParts = 120;
+const aheadParts = 2;
 
 // useVoice is the chat's voice: the microphone (what is said is written
 // out by the server and given to heard), reading a reply aloud, and the
@@ -59,6 +227,8 @@ export function useVoice(
   // transcribing_: the pieces being written out, to abort
   const transcribing_ = useRef(new Set<AbortController>());
   const speakSeq = useRef(0);
+  // telling: the reply being read while it is written
+  const telling = useRef<Speaker | null>(null);
   const listenSeq = useRef(0);
   const starting = useRef(false);
   // stopAfterStart: let go while the microphone was still opening
@@ -115,63 +285,154 @@ export function useVoice(
     conversing.current = false;
     if (mounted.current) setOn(false);
   }
-  // speak reads value aloud; true once it was read to the end, false
-  // when it was stopped or failed.
-  async function speak(value: string, key = ""): Promise<boolean> {
+  // speaker starts a reading: what is fed to it is read aloud from the
+  // first sentence, the next ones fetched while it plays. over is true
+  // once all was read, false when it was stopped or failed.
+  function speaker(key: string): Speaker {
     stopPlayback();
     const seq = speakSeq.current;
+    const live = () => speakSeq.current === seq;
     const abort = new AbortController();
     speakAbort.current = abort;
     if (mounted.current) setReading({ key, playing: false });
-    try {
-      for (const part of speechParts(value, 4096)) {
-        if (speakSeq.current !== seq) return false;
-        const r = await response("/v1/audio/speech", {
+    const parts: { text: string; audio?: Promise<Sound> }[] = [];
+    let written = "";
+    let first = true;
+    let ended = false;
+    let wake = () => {};
+    const fetchNext = () => {
+      for (const p of parts.slice(0, aheadParts)) {
+        if (p.audio) continue;
+        p.audio = response("/v1/audio/speech", {
           method: "POST",
           signal: abort.signal,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text: part }),
-        });
-        const url = URL.createObjectURL(await r.blob());
-        try {
-          if (speakSeq.current !== seq) return false;
-          await new Promise<void>((resolve, reject) => {
-            const a = new Audio(url);
-            playback.current = a;
-            const onAbort = () => {
-              a.pause();
+          body: JSON.stringify({ text: p.text }),
+        }).then((r) => incoming(r));
+        p.audio.catch(() => {}); // told when its turn comes
+      }
+    };
+    const push = (value: string) => {
+      for (const text of speechParts(speakable(value), 4096)) {
+        parts.push({ text });
+        first = false;
+      }
+      if (!live()) return;
+      fetchNext();
+      wake();
+    };
+    const run = async () => {
+      for (;;) {
+        while (live() && !abort.signal.aborted && parts.length === 0 && !ended)
+          await new Promise<void>((resolve) => {
+            const onAbort = () => resolve();
+            wake = () => {
+              abort.signal.removeEventListener("abort", onAbort);
               resolve();
             };
             abort.signal.addEventListener("abort", onAbort, { once: true });
-            a.onended = () => {
-              abort.signal.removeEventListener("abort", onAbort);
-              resolve();
-            };
-            a.onerror = () => {
-              abort.signal.removeEventListener("abort", onAbort);
-              reject(new Error(t("error")));
-            };
-            a.play()
-              .then(() => {
-                if (speakSeq.current === seq && mounted.current)
-                  setReading({ key, playing: true });
-              })
-              .catch((err) => {
-                abort.signal.removeEventListener("abort", onAbort);
-                reject(err);
-              });
           });
-        } finally {
-          URL.revokeObjectURL(url);
-        }
+        if (!live()) return false;
+        const audio = parts[0]?.audio;
+        if (!audio) return true;
+        const sound = await audio;
+        parts.shift();
+        fetchNext();
+        if (!live()) return false;
+        await play(sound, abort.signal, () => {
+          if (live() && mounted.current) setReading({ key, playing: true });
+        });
       }
-      return speakSeq.current === seq;
-    } catch (e) {
-      if (!abort.signal.aborted) stopConversing(e);
-      return false;
-    } finally {
-      if (speakSeq.current === seq && mounted.current) setReading(null);
-    }
+    };
+    const over = run()
+      .catch((e) => {
+        if (!abort.signal.aborted) {
+          abort.abort();
+          stopConversing(e);
+        }
+        return false;
+      })
+      .finally(() => {
+        if (live() && mounted.current) setReading(null);
+      });
+    return {
+      feed: (more) => {
+        written += more;
+        for (;;) {
+          const at = sentenceEnd(written, first ? firstPart : nextParts);
+          if (at === 0) return;
+          push(written.slice(0, at));
+          written = written.slice(at);
+        }
+      },
+      flush: () => {
+        push(written);
+        written = "";
+      },
+      end: () => {
+        ended = true;
+        wake();
+      },
+      ended: () => ended || !live(),
+      over,
+    };
+  }
+  // play plays one part to its end, or until it is stopped: while it
+  // comes, where the browser can (22/12, Antonio: a pause before each).
+  function play(sound: Sound, stop: AbortSignal, started: () => void) {
+    let url = "";
+    let failed = false;
+    const a = (player ??= new Audio());
+    playback.current = a;
+    let onAbort = () => {};
+    return new Promise<void>((resolve, reject) => {
+      const fail = (e: unknown) => {
+        failed = true;
+        reject(e);
+      };
+      onAbort = () => {
+        a.pause();
+        resolve();
+      };
+      if (stop.aborted) {
+        onAbort();
+        return;
+      }
+      stop.addEventListener("abort", onAbort, { once: true });
+      a.onended = () => resolve();
+      a.onerror = () => fail(new Error(t("error")));
+      const from = (x: Blob | MediaSource) => {
+        if (stop.aborted) return;
+        url = URL.createObjectURL(x);
+        a.src = url;
+        a.play().then(() => {
+          unlocked = true;
+          started();
+        }, fail);
+      };
+      if (streams(sound.type)) from(sourceOf(sound, fail));
+      else sound.whole.then(from, fail);
+    }).finally(() => {
+      stop.removeEventListener("abort", onAbort);
+      a.onended = null;
+      a.onerror = null;
+      sound.more = () => {};
+      if (stop.aborted || failed) {
+        a.pause();
+        a.removeAttribute?.("src");
+        a.load?.();
+        sound.cancel();
+      }
+      if (url) URL.revokeObjectURL(url);
+    });
+  }
+  // speak reads a whole text aloud.
+  function speak(value: string, key = ""): Promise<boolean> {
+    const s = speaker(key);
+    s.feed(value);
+    s.flush();
+    s.end();
+    return s.over;
   }
   async function listen() {
     if (starting.current || session.current) return;
@@ -251,6 +512,7 @@ export function useVoice(
     let type: string | undefined;
     let analyser!: AnalyserNode;
     let samples!: Uint8Array<ArrayBuffer>;
+    const speaks = speechMeter();
     let startedAt = 0;
     let lastSound = 0;
     let spokeEver = false;
@@ -408,12 +670,8 @@ export function useVoice(
         }
         if (ended) return;
         analyser.getByteTimeDomainData(samples);
-        const volume = Math.sqrt(
-          samples.reduce((a, x) => a + ((x - 128) / 128) ** 2, 0) /
-            samples.length,
-        );
         const now = performance.now();
-        if (volume > speechLevel) {
+        if (speaks(loudness(samples))) {
           if (cur) cur.spoke = true;
           spokeEver = true;
           lastSound = now;
@@ -456,8 +714,11 @@ export function useVoice(
     on,
     reading,
     // read reads value aloud under key, or stops it if it is being read.
-    read: (value: string, key: string) =>
-      reading?.key === key ? stopPlayback() : void speak(value, key),
+    read: (value: string, key: string) => {
+      if (reading?.key === key) return stopPlayback();
+      unlockVoice();
+      void speak(value, key);
+    },
     // start opens the microphone; stop ends it, even while it opens (a
     // key held, then let go)
     start: () => void listen(),
@@ -485,14 +746,124 @@ export function useVoice(
         cancelRecording();
       }
     },
-    // afterReply reads a reply aloud and listens again, in voice mode.
+    // saying reads a reply aloud while it is being written, in voice
+    // mode (22/12, Antonio: it wrote everything, then read the last
+    // paragraph only); pause is where a step begins: what was said until
+    // there is read without waiting for more.
+    saying: (more: string) => {
+      if (!conversing.current || session.current || starting.current) return;
+      if (!telling.current || telling.current.ended())
+        telling.current = speaker("");
+      telling.current.feed(more);
+    },
+    pause: () => {
+      if (telling.current && !telling.current.ended()) telling.current.flush();
+    },
+    // afterReply waits for the reply to be read (all of it here, if none
+    // was while it was written) and listens again, in voice mode.
     afterReply: async (text?: string) => {
+      const s = telling.current;
+      telling.current = null;
+      if (!conversing.current) return;
       // a reply stopped by another read is not followed by listening:
       // it would cut that read off
-      if (conversing.current && text && !(await speak(text))) return;
+      if (s) {
+        s.flush();
+        s.end();
+        if (!(await s.over)) return;
+      } else if (text && !(await speak(text))) return;
       if (conversing.current) void listen();
     },
   };
+}
+
+// loudness is the RMS of samples (128 is zero) around their own mean: a
+// microphone may be off zero by itself, which is no sound (22/12: one at
+// 0.031 in silence was taken for a voice, and the voice mode never
+// answered).
+export function loudness(samples: Uint8Array): number {
+  const mean = samples.reduce((a, x) => a + x, 0) / samples.length;
+  return (
+    Math.sqrt(
+      samples.reduce((a, x) => a + (x - mean) ** 2, 0) / samples.length,
+    ) / 128
+  );
+}
+
+// speechMeter says of each loudness, one a tick, whether it is a voice
+// over the noise of the room. An asymmetric floor drops immediately to
+// quieter samples and drifts up only during non-speech, so continuous
+// normal-volume speech never raises the threshold above itself. A sound
+// with no dip for noiseTicks is the new floor: a microphone silent as it
+// opens, or a fan turned on, would be a voice for ever.
+export function speechMeter(): (volume: number) => boolean {
+  let floor: number | null = null;
+  let ticks = 0;
+  let voiced = 0; // ticks of voice in a row, and the quietest of them
+  let quietest = Infinity;
+  return (volume) => {
+    if (++ticks <= openingTicks) return false;
+    if (floor === null) floor = volume;
+    const threshold = Math.max(
+      speechLevel,
+      Math.min(floor * noiseRatio, loudLevel),
+    );
+    if (volume < floor) floor = volume;
+    else if (volume <= threshold) floor += (volume - floor) * floorDrift;
+    if (volume <= threshold) {
+      voiced = 0;
+      quietest = Infinity;
+      return false;
+    }
+    quietest = Math.min(quietest, volume);
+    if (++voiced >= noiseTicks) {
+      floor = quietest;
+      voiced = 0;
+      quietest = Infinity;
+    }
+    return true;
+  };
+}
+
+// sentenceEnd is where the first part of text at least this long, of whole
+// sentences, ends; 0 while there is none. A code block is never cut, and a
+// number (3.5) or an address is no end: a space must follow.
+export function sentenceEnd(text: string, least: number): number {
+  const fences = [...text.matchAll(/^[ \t]*```.*$/gm)];
+  const inCode = (at: number) => {
+    const before = fences.filter((f) => f.index < at);
+    const last = before[before.length - 1];
+    return (
+      before.length % 2 === 1 || (!!last && at <= last.index + last[0].length)
+    );
+  };
+  for (const m of text.matchAll(/[.!?…:;]["'»”)*_]*\s+|\n+/g)) {
+    const end = m.index + m[0].length;
+    if (
+      end >= least &&
+      !inCode(end) &&
+      !/(^|\s)\d+\.\s+$/.test(text.slice(Math.max(0, end - 12), end))
+    )
+      return end;
+  }
+  return 0;
+}
+
+// speakable is a reply as one would say it: no code, no Markdown marks.
+export function speakable(text: string): string {
+  return text
+    .replace(/^[ \t]*```[\s\S]*?(^[ \t]*```[^\n]*$|$(?![\s\S]))/gm, "")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/<?https?:\/\/([^\s/>)]+)[^\s>)]*>?/g, "$1")
+    .replace(/^[ \t]*\|?[ \t:|-]*-{3,}[ \t:|-]*$/gm, "")
+    .replace(/^[ \t]*(#{1,6}|>|[-*+])\s+/gm, "")
+    .replace(/^[ \t]*\|(.*)\|[ \t]*$/gm, (_, row: string) =>
+      row.replace(/\s*\|\s*/g, ", ").trim(),
+    )
+    .replace(/\*\*|__|~~|`/g, "")
+    .replace(/(^|[\s("«])[*_](?=\S)|(\S)[*_](?=[\s.,;:!?)"»]|$)/gm, "$1$2")
+    .trim();
 }
 
 // speechParts splits value into non-empty chunks of at most limit Unicode

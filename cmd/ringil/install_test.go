@@ -160,8 +160,17 @@ func TestInstallToolsOnlyForTheOwner(t *testing.T) {
 		}
 		h.c.inTrigger = false
 		h.c.server = &serve.Server{} // only its presence counts
-		if got := h.c.installTools(ctx, nil); len(got) != 0 {
+		if got := h.c.installTools(ctx, nil); len(got) != 2 {
 			t.Errorf("serve (the app) got %d install tools", len(got))
+		}
+		h.c.runConversation = "telegram-42" // others write there too
+		if got := h.c.installTools(ctx, nil); len(got) != 0 {
+			t.Errorf("a chat of another app got %d install tools", len(got))
+		}
+		h.c.runConversation = ""
+		h.c.inA2A = true // external A2A peer
+		if got := h.c.installTools(ctx, nil); len(got) != 0 {
+			t.Errorf("an A2A run got %d install tools", len(got))
 		}
 		return nil
 	})

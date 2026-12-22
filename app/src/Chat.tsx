@@ -37,7 +37,7 @@ import {
   type FormEvent,
 } from "react";
 import { VoiceWave } from "./VoiceWave";
-import { useVoice } from "./voice";
+import { unlockVoice, useVoice } from "./voice";
 import { api, ApiError, enc, message, response } from "./api";
 import { streamRun } from "./stream";
 import { approvalsAfter, decisionBody, agentTitle } from "./state";
@@ -889,11 +889,13 @@ export function Chat({
         if (e.kind === "text" && !e.parent) {
           final += e.text ?? "";
           setText(final);
+          voice.saying(e.text ?? "");
         }
         if (e.kind === "tool_start" && e.call) {
           // what it said until now was on the way: a step
           const said = e.parent ? "" : final.trim();
           if (!e.parent) {
+            voice.pause();
             final = "";
             setText("");
           }
@@ -2057,7 +2059,10 @@ export function Chat({
       // never while a dictation's last words are written out: they would
       // be lost (audit 21/12)
       disabled={!voiceMode && voice.transcribing}
-      onClick={() => onVoiceMode(!voiceMode)}
+      onClick={() => {
+        if (!voiceMode && voiceReady) unlockVoice();
+        onVoiceMode(!voiceMode);
+      }}
     >
       <span className="round-glyph" key="voice">
         <AudioLinesIcon size={16} />

@@ -425,6 +425,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 		r.setUpTrigger(serve.SourceOf(run))
 		r.automating = serve.SourceOf(run) == channel.Automate
 		r.projecting = serve.SourceOf(run) == channel.Project
+		r.inA2A = serve.SourceOf(run) == serve.SourceA2A
 		r.inbox = c.inboxOf(r.runConversation)
 		r.role, r.roleName = role, name
 		a, err := r.agent(ctx)
@@ -442,7 +443,7 @@ func (c *cli) forRun() *cli {
 	shelf, _ := c.revisions() // none: each run says so again, and writes without steps
 	return &cli{revisionShelf: shelf, in: strings.NewReader(""), out: io.Discard, errOut: io.Discard, log: c.log, getenv: c.getenv,
 		newProvider: c.newProvider, newAnthropic: c.newAnthropic, turnContext: c.turnContext, configDir: c.configDir, dataDir: c.dataDir, newEmbedder: c.newEmbedder,
-		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, shared: true, events: c.events,
+		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, added: c.added, openWeb: c.openWeb, inImage: c.inImage, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
 		components: c.components, traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki, noTitles: c.noTitles,
@@ -469,7 +470,8 @@ func (c *cli) shareRemote(ctx *orpheus.Context) error {
 	if err != nil {
 		return err
 	}
-	c.remote, c.shared = remote, true
+	c.remote, c.shared, c.added = remote, true, &addedServers{}
+	c.addCloser(c.added.close)
 	return nil
 }
 

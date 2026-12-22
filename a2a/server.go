@@ -97,9 +97,10 @@ func (e *executor) run(ctx context.Context, ec *a2asrv.ExecutorContext) (serve.S
 	if id := "a2a-" + ec.ContextID; ec.ContextID != "" && agent.ValidateSessionID(id) == nil {
 		conv = id
 	}
-	snap, err := e.srv.Start(e.profile, conv, messageText(ec.Message))
+	input := agent.UserText(messageText(ec.Message))
+	snap, err := e.srv.StartFrom(serve.Request{Source: serve.SourceA2A, Profile: e.profile, Conversation: conv, Input: input})
 	if errors.HasCode(err, serve.ErrInput) && conv != "" {
-		snap, err = e.srv.Start(e.profile, "", messageText(ec.Message)) // the server keeps no conversations
+		snap, err = e.srv.StartFrom(serve.Request{Source: serve.SourceA2A, Profile: e.profile, Input: input}) // the server keeps no conversations
 	}
 	if err != nil {
 		return serve.Snapshot{}, err

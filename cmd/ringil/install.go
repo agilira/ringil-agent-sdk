@@ -20,12 +20,12 @@ import (
 )
 
 // installTools are install_skill and add_mcp_server, for the user's own
-// sessions in the terminal: a restricted role and a trigger's runs install
-// nothing, nor does serve (the app): there only what we checked runs, the
-// skills we ship and the plugins we approved (07/12).
+// sessions, in the terminal and in the app (again since 22/12: the person
+// decides, installs): a restricted role, a trigger's runs, A2A peers and
+// the chats of other apps, where others write too, install nothing.
 func (c *cli) installTools(ctx *orpheus.Context, cat *skills.Catalog) []agent.Tool {
 	dir, err := c.skillsDir()
-	if err != nil || c.restricted() || c.inTrigger || c.server != nil {
+	if err != nil || c.restricted() || c.inTrigger || c.chatRun() || c.inA2A {
 		return nil
 	}
 	resolve := func() (secrets.Resolver, error) { return c.resolver(ctx) }
@@ -91,7 +91,7 @@ func (c *cli) fitsOnDisk(name string, e mcpEntry) error {
 // addMCP saves the server under mcp_servers and, when its secrets are
 // all set, starts it and adds its tools to this session's.
 func (c *cli) addMCP(ctx context.Context, e mcp.Entry, resolve func() (secrets.Resolver, error)) (mcp.Added, error) {
-	if _, taken := c.conf().MCPServers[e.Name]; taken {
+	if _, taken := c.conf().MCPServers[e.Name]; taken || c.added.has(e.Name) {
 		return mcp.Added{}, agent.ToolError(errMCPExists, "A server named "+e.Name+" is already configured: pick another name.")
 	}
 	res, err := resolve()
@@ -102,6 +102,9 @@ func (c *cli) addMCP(ctx context.Context, e mcp.Entry, resolve func() (secrets.R
 	missing, err := missingRefs(ctx, res, e.References())
 	if err != nil {
 		return mcp.Added{}, err
+	}
+	if c.added != nil && len(missing) == 0 {
+		return c.installServer(ctx, e.Name, entry, res)
 	}
 	if err := c.saveServer(e.Name, entry); err != nil {
 		return mcp.Added{}, err
@@ -135,11 +138,7 @@ func (c *cli) attachServer(ctx context.Context, name string, e mcpEntry, res sec
 		return mcp.Added{}, agent.ToolError(mcp.ErrConnect, "The server is saved in ringil.yaml but did not start: check its command or URL with the user. ("+describe(err)+")")
 	}
 	tools := client.Tools()
-	added := mcp.Added{NextSession: c.live == nil}
-	for _, t := range tools {
-		added.Tools = append(added.Tools, t.Spec().Name)
-	}
-	sort.Strings(added.Tools)
+	added := mcp.Added{Tools: toolNames(tools), NextSession: c.live == nil}
 	if c.live == nil {
 		return added, closeMCPClient(client, stopOAuth)
 	}
@@ -149,6 +148,33 @@ func (c *cli) attachServer(ctx context.Context, name string, e mcpEntry, res sec
 	}
 	c.addCloser(func() error { return closeMCPClient(client, stopOAuth) })
 	return added, nil
+}
+
+func toolNames(tools []agent.Tool) []string {
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		names = append(names, t.Spec().Name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+// canSaveServer checks before starting a server that ringil.yaml can take
+// it, without writing anything yet.
+func (c *cli) canSaveServer(name string, e mcpEntry) error {
+	defer c.lockKeep()()
+	if c.settings == nil || c.settings.path == "" {
+		return errors.New(ErrUsage, "no configuration file to save "+name+" in")
+	}
+	path := c.configName()
+	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
+	if err != nil {
+		return errors.Wrap(err, ErrUsage, path+" cannot be edited")
+	}
+	if w.GetValue("mcp_servers."+name) != nil {
+		return agent.ToolError(errMCPExists, "A server named "+name+" is already configured: pick another name.")
+	}
+	return c.fitsOnDisk(name, e)
 }
 
 // saveServer writes the entry under mcp_servers.<name> through argus's

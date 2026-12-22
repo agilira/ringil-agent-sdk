@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -86,6 +87,70 @@ type badSynth struct{ mime string }
 
 func (b badSynth) Synthesize(_ context.Context, _ string) ([]byte, string, error) {
 	return []byte("<html>"), b.mime, nil
+}
+
+// cutSynth's audio breaks off after its first sound.
+type cutSynth struct{ spoken }
+
+func (cutSynth) SynthesizeStream(context.Context, string) (io.ReadCloser, string, error) {
+	return io.NopCloser(io.MultiReader(strings.NewReader("ID3first"), iotest.ErrReader(io.ErrUnexpectedEOF))), "audio/mpeg", nil
+}
+
+// Speech cut off breaks the answer, so an app never takes it for the
+// whole; what came before is sent at once.
+func TestSpeechCutOffIsSaid(t *testing.T) {
+	a := voiceAPI(t, Voice{Synthesizer: func(context.Context) (agent.Synthesizer, error) { return cutSynth{}, nil }})
+	req, _ := http.NewRequest("POST", a.url+"/v1/audio/speech", strings.NewReader(`{"text":"ciao"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if got, err := io.ReadAll(resp.Body); err == nil || string(got) != "ID3first" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+// clientCancelSynth sends its first chunk then waits until ctx is cancelled.
+type clientCancelSynth struct {
+	spoken
+	started chan struct{}
+	done    chan struct{}
+}
+
+func (b clientCancelSynth) SynthesizeStream(ctx context.Context, _ string) (io.ReadCloser, string, error) {
+	pr, pw := io.Pipe()
+	go func() {
+		defer close(b.done)
+		_, _ = io.WriteString(pw, "ID3first")
+		close(b.started)
+		<-ctx.Done()
+		_ = pw.CloseWithError(ctx.Err())
+	}()
+	return pr, "audio/mpeg", nil
+}
+
+func TestSpeechClientCancelDoesNotPanic(t *testing.T) {
+	b := clientCancelSynth{started: make(chan struct{}), done: make(chan struct{})}
+	a := voiceAPI(t, Voice{Synthesizer: func(context.Context) (agent.Synthesizer, error) { return b, nil }})
+	ctx, cancel := context.WithCancel(context.Background())
+	req, _ := http.NewRequestWithContext(ctx, "POST", a.url+"/v1/audio/speech", strings.NewReader(`{"text":"ciao"}`))
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-b.started
+	cancel()
+	_ = resp.Body.Close()
+	select {
+	case <-b.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("stream did not stop after client cancel")
+	}
 }
 
 func TestSpeechSanitizesContentType(t *testing.T) {

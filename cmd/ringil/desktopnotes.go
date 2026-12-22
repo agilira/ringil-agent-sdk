@@ -70,7 +70,7 @@ func (c *cli) runNotice(store agent.Store) func(serve.RunNotice) {
 			return
 		}
 		switch {
-		case n.Source != "": // an automation's
+		case automated(n):
 		case n.Conversation != "":
 			note.Path = "/chat/" + url.PathEscape(n.Conversation)
 			note.Name = chatTitle(store, n.Conversation)
@@ -81,13 +81,18 @@ func (c *cli) runNotice(store agent.Store) func(serve.RunNotice) {
 	}
 }
 
+// automated: an automation's run; another agent's (A2A) is a chat.
+func automated(n serve.RunNotice) bool {
+	return n.Source != "" && n.Source != serve.SourceA2A
+}
+
 // runNoteKind is what n tells, "" nothing: a call waits, a chat's run
 // ended. An automation's end is told by automationNote.
 func runNoteKind(n serve.RunNotice) string {
 	switch {
 	case n.State == serve.Waiting:
 		return noteWaiting
-	case n.Source != "" || n.Conversation == "" || n.Compaction:
+	case automated(n) || n.Conversation == "" || n.Compaction:
 		return ""
 	case n.State == serve.Completed:
 		return noteDone

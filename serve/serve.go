@@ -444,6 +444,10 @@ func (s *Server) StartMessage(profile, conversation string, input agent.Message)
 	return s.StartFrom(Request{Profile: profile, Conversation: conversation, Input: input})
 }
 
+// SourceA2A is the Source of a run another agent started, over A2A: a
+// chat, as the app's, but not its person's.
+const SourceA2A = "a2a"
+
 // Request is a run the host starts (StartFrom).
 type Request struct {
 	// Source labels what started it (SourceOf): a trigger, a chat. The

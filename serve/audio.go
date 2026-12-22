@@ -149,6 +149,20 @@ type speechIn struct {
 	Text string `json:"text"`
 }
 
+// synthesizerFor is the speech model, or the failure said in w.
+func (s *Server) synthesizerFor(w http.ResponseWriter, r *http.Request) (agent.Synthesizer, bool) {
+	sy, err := s.cfg.Voice.synthesizer(r.Context())
+	switch {
+	case err != nil:
+		failure(w, http.StatusInternalServerError, fail("SERVE_VOICE", "the speech model cannot be set up: "+agent.ModelMessage(err)))
+		return nil, false
+	case sy == nil:
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "no speech model is set (speech: in the settings)"))
+		return nil, false
+	}
+	return sy, true
+}
+
 // speak turns text into audio, answered as the audio itself.
 func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 	var in speechIn
@@ -160,13 +174,8 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusBadRequest, fail(ErrInput, "the text to speak is 1 to 4096 characters: read a long answer in parts"))
 		return
 	}
-	sy, err := s.cfg.Voice.synthesizer(r.Context())
-	switch {
-	case err != nil:
-		failure(w, http.StatusInternalServerError, fail("SERVE_VOICE", "the speech model cannot be set up: "+agent.ModelMessage(err)))
-		return
-	case sy == nil:
-		failure(w, http.StatusNotFound, fail(ErrNotFound, "no speech model is set (speech: in the settings)"))
+	sy, ok := s.synthesizerFor(w, r)
+	if !ok {
 		return
 	}
 	release, ok := s.upload(w)
@@ -174,18 +183,35 @@ func (s *Server) speak(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	audio, kind, err := sy.Synthesize(r.Context(), text)
+	audio, kind, err := agent.SpeechStream(r.Context(), sy, text)
 	if err != nil {
 		failure(w, http.StatusBadGateway, fail("SERVE_VOICE", "the speech failed: "+agent.ModelMessage(err)))
 		return
 	}
+	defer func() { _ = audio.Close() }()
 	w.Header().Set("Content-Type", safeAudioType(kind))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(audio)
+	if _, err := io.Copy(flushed{w, http.NewResponseController(w)}, audio); err != nil && r.Context().Err() == nil {
+		panic(http.ErrAbortHandler) // cut off, never taken for the whole
+	}
+}
+
+// flushed sends each write at once: audio played while it is made.
+type flushed struct {
+	w  io.Writer
+	rc *http.ResponseController
+}
+
+func (f flushed) Write(p []byte) (int, error) {
+	n, err := f.w.Write(p)
+	if err == nil {
+		_ = f.rc.Flush() // a writer that cannot flush sends it at the end
+	}
+	return n, err
 }
 
 func safeAudioType(kind string) string {

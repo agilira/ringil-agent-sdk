@@ -1,7 +1,11 @@
 import { useId, useState, type ReactNode } from "react";
 import type { Approval } from "./types";
 import { useI18n } from "./i18n";
-import { ApprovalDetails, approvalQuestion } from "./ApprovalDetails";
+import {
+  ApprovalDetails,
+  approvalQuestion,
+  installOf,
+} from "./ApprovalDetails";
 import { FileIcon, KeyIcon, WalletIcon } from "./icons";
 import { Markdown } from "./ui";
 
@@ -36,6 +40,8 @@ export function ApprovalCard({
     <BudgetQuestion approval={a} onDecide={onDecide} onLimits={onLimits} />
   ) : a.tool === planTool ? (
     <PlanQuestion approval={a} onDecide={onDecide} />
+  ) : installOf(a) ? (
+    <InstallQuestion approval={a} onDecide={onDecide} />
   ) : (
     <ToolQuestion approval={a} onDecide={onDecide} />
   );
@@ -178,6 +184,48 @@ function PlanQuestion({
             onClick={() => run(() => onDecide(a, true))}
           >
             {t("planGo")}
+          </button>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+// InstallQuestion is the one question of an installation: what it is and
+// what it may do, in Ringil's words, then what the call carries. Cancel or
+// OK, nothing to remember (22/12).
+function InstallQuestion({
+  approval: a,
+  onDecide,
+}: {
+  approval: Approval;
+  onDecide: Decide;
+}) {
+  const { t } = useI18n();
+  const [busy, run] = useBusy();
+  const what = installOf(a);
+  if (!what) return null;
+  return (
+    <Card icon={<KeyIcon size={16} />} title={approvalQuestion(a, t).text}>
+      <div className="approval-body">
+        <p>{t(what.may)}</p>
+        <ApprovalDetails
+          approval={{ ...a, input: what.input }}
+          said={what.said}
+        />
+      </div>
+      <div className="approval-row">
+        <span />
+        <div className="actions">
+          <button disabled={busy} onClick={() => run(() => onDecide(a, false))}>
+            {t("cancel")}
+          </button>
+          <button
+            className="primary"
+            disabled={busy}
+            onClick={() => run(() => onDecide(a, true))}
+          >
+            {t("ok")}
           </button>
         </div>
       </div>

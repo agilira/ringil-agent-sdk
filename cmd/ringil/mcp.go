@@ -135,7 +135,11 @@ func (c *cli) startServer(ctx context.Context, name string, e mcpEntry, res secr
 	if err != nil {
 		return nil, nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	wait := time.Minute
+	if c.added != nil && e.OAuth != nil {
+		wait = 5 * time.Minute // the person signs in, in the browser
+	}
+	ctx, cancel := context.WithTimeout(ctx, wait)
 	defer cancel()
 	client, err := mcp.Connect(ctx, srv)
 	if err != nil {
@@ -267,6 +271,9 @@ func (c *cli) withOAuth(ctx context.Context, srv mcp.Server, o *oauthEntry, res 
 
 func (c *cli) showSignIn(name string) func(string) {
 	return func(link string) {
+		if c.added != nil && !c.inContainer() && c.openWeb(link) == nil {
+			return // the app: its person reads no terminal
+		}
 		c.note("Sign in to MCP server " + name + " — open this link in your browser:")
 		c.note(link)
 	}

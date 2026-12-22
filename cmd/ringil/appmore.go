@@ -522,6 +522,9 @@ func (c *cli) removeComposioServer() bool {
 		delete(next.MCPServers, target)
 		return nil
 	}, func(ed *edit) { ed.set("mcp_servers."+target, nil) })
+	if rec.status == http.StatusNoContent && target != "" {
+		_ = c.added.drop(target)
+	}
 	return rec.status == http.StatusNoContent || rec.status == http.StatusNotFound
 }
 

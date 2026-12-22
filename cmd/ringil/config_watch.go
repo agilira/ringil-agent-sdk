@@ -657,7 +657,7 @@ func (c *cli) applyConfig(s *settings, next *config) error {
 	}
 	s.current.Store(next)
 	c.serveProfiles(next)
-	why := restartFor(s.started, next)
+	why := restartFor(c.added.startedWith(s.started), next)
 	if why != "" {
 		c.note(s.path + ": " + why + ": changed, in force from the next start of serve")
 	}

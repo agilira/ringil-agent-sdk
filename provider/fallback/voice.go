@@ -7,6 +7,7 @@ package fallback
 
 import (
 	"context"
+	"io"
 	"slices"
 	"time"
 
@@ -153,6 +154,22 @@ func (s *synthesizers) Synthesize(ctx context.Context, text string) ([]byte, str
 	err := s.try(ctx, func(i int) error {
 		var err error
 		audio, mime, err = s.ss[i].Synthesize(ctx, text)
+		return err
+	})
+	if err != nil {
+		return nil, "", err
+	}
+	return audio, mime, nil
+}
+
+// SynthesizeStream implements [agent.SpeechStreamer]: a model that fails
+// before its first sound hands over; after it, the reading breaks off.
+func (s *synthesizers) SynthesizeStream(ctx context.Context, text string) (io.ReadCloser, string, error) {
+	var audio io.ReadCloser
+	var mime string
+	err := s.try(ctx, func(i int) error {
+		var err error
+		audio, mime, err = agent.SpeechStream(ctx, s.ss[i], text)
 		return err
 	})
 	if err != nil {

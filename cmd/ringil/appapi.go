@@ -106,7 +106,7 @@ func (c *cli) restartNeeded() string {
 	if c.settings == nil || c.settings.started == nil {
 		return ""
 	}
-	return restartFor(c.settings.started, c.conf())
+	return restartFor(c.added.startedWith(c.settings.started), c.conf())
 }
 
 // reachableIn: ep needs no key, or its key is there.
@@ -229,13 +229,16 @@ func (c *cli) readyStore(w http.ResponseWriter, r *http.Request, base secrets.Re
 
 func (c *cli) deleteMCP(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	c.change(w, func(next *config) *refusal {
+	if c.writeChangeLocked(w, func(next *config) *refusal {
 		if _, ok := next.MCPServers[name]; !ok {
 			return notFound("no MCP server " + name)
 		}
 		delete(next.MCPServers, name)
 		return nil
-	}, func(ed *edit) { ed.set("mcp_servers."+name, nil) })
+	}, func(ed *edit) { ed.set("mcp_servers."+name, nil) }) {
+		_ = c.added.drop(name)
+		c.answerInForce(w)
+	}
 }
 
 func (c *cli) deleteSkill(w http.ResponseWriter, r *http.Request) {

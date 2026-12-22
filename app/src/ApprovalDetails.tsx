@@ -14,6 +14,8 @@ export function approvalQuestion(
     text: t(key).replace("{}", value),
     said,
   });
+  const what = installOf(a);
+  if (what) return say("askInstall", what.name, what.said);
   if (a.tool === "network_domain" && field("domain"))
     return say("askDomain", field("domain"), ["domain"]);
   if (/^write(_protected)?_file$/.test(a.tool) && field("path"))
@@ -23,6 +25,48 @@ export function approvalQuestion(
   if (/^bash/.test(a.tool)) return say("askCommand", "", []);
   return say("askTool", humanName(a.tool), []);
 }
+
+// installOf is what an installation installs, and what that may do: a
+// skill's programs run in the sandbox, a server of this computer (a
+// command) with the person's own rights, a remote one elsewhere. input is
+// the call's as one reads it: the command a line, its address said once.
+export function installOf(
+  a: Approval,
+): { name: string; may: Key; said: string[]; input: Obj } | null {
+  const input = (a.input && typeof a.input === "object" ? a.input : {}) as Obj;
+  if (a.tool === "install_skill") {
+    const link = String(input.link ?? "").replace(/\/+$/, "");
+    // owner/repo/folder@ref: in a web address an @ is the folder's own
+    const page = link.split(/[?#]/, 1)[0];
+    const clean = (
+      page.startsWith("https://") ? page : page.split("@", 1)[0]
+    ).replace(/\/+$/, "");
+    const name =
+      clean
+        .replace(/\/SKILL\.md$/i, "")
+        .split("/")
+        .pop() ?? "";
+    return { name: name || link, may: "installSkillMay", said: [], input };
+  }
+  if (a.tool === "add_mcp_server")
+    return {
+      name: String(input.name ?? ""),
+      may: input.url ? "installRemoteMay" : "installLocalMay",
+      said:
+        input.url && input.source === input.url ? ["name", "source"] : ["name"],
+      input: Array.isArray(input.command)
+        ? { ...input, command: commandLine(input.command.map(String)) }
+        : input,
+    };
+  return null;
+}
+
+// commandLine is a program and its arguments on one line, quoted where one
+// would not see where an argument ends.
+const commandLine = (args: string[]) =>
+  args
+    .map((x) => (/^[\w@%+=:,./\\~-]+$/.test(x) ? x : JSON.stringify(x)))
+    .join(" ");
 
 // humanName is a name in words: write_file is "write file".
 // fieldName is an argument's name in words; its case kept (an

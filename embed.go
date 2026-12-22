@@ -6,7 +6,9 @@
 package agent
 
 import (
+	"bytes"
 	"context"
+	"io"
 
 	"github.com/agilira/go-errors"
 )
@@ -66,4 +68,25 @@ func Warm(ctx context.Context, v any) {
 type Synthesizer interface {
 	// Synthesize returns text spoken, and its MIME type.
 	Synthesize(ctx context.Context, text string) (audio []byte, mime string, err error)
+}
+
+// SpeechStreamer is a Synthesizer whose audio can be played while it is
+// still being made.
+type SpeechStreamer interface {
+	// SynthesizeStream returns text spoken, as it comes, and its MIME
+	// type; the caller closes it. ctx ends it.
+	SynthesizeStream(ctx context.Context, text string) (audio io.ReadCloser, mime string, err error)
+}
+
+// SpeechStream is s's speech as it comes, or all at once where s does not
+// stream.
+func SpeechStream(ctx context.Context, s Synthesizer, text string) (io.ReadCloser, string, error) {
+	if st, ok := s.(SpeechStreamer); ok {
+		return st.SynthesizeStream(ctx, text)
+	}
+	audio, mime, err := s.Synthesize(ctx, text)
+	if err != nil {
+		return nil, "", err
+	}
+	return io.NopCloser(bytes.NewReader(audio)), mime, nil
 }

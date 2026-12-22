@@ -3,7 +3,14 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18n } from "../src/i18n";
-import { speechParts, useVoice } from "../src/voice";
+import {
+  loudness,
+  sentenceEnd,
+  speakable,
+  speechMeter,
+  speechParts,
+  useVoice,
+} from "../src/voice";
 
 // Tell React 19 this test environment supports act().
 (
@@ -26,6 +33,85 @@ describe("speechParts", () => {
       `hello ${emoji}`,
       "world",
     ]);
+  });
+});
+
+describe("hearing a voice", () => {
+  // samples of a sound this loud, off zero by dc, as a microphone gives
+  const samples = (level: number, dc = 0) =>
+    Uint8Array.from(
+      { length: 64 },
+      (_, i) => 128 + 128 * dc + (i % 2 ? 128 : -128) * level,
+    );
+  const hear = (levels: number[], dc = 0) => {
+    const speaks = speechMeter();
+    return levels.map((x) => speaks(loudness(samples(x, dc))));
+  };
+  const quiet = (n: number, x = 0) => Array<number>(n).fill(x);
+
+  it("takes no microphone's offset or opening thump for a voice", () => {
+    // measured 22/12 on a laptop: a thump, then 0.031 off zero in silence
+    expect(hear([0.15, 0.024, ...quiet(40)], 0.031)).not.toContain(true);
+  });
+  it("hears a voice, and its end, over that offset and in a noisy room", () => {
+    for (const [noise, voice] of [
+      [0, 0.05],
+      [0.03, 0.2],
+    ]) {
+      const got = hear(
+        [...quiet(10, noise), ...quiet(20, voice), ...quiet(14, noise)],
+        0.031,
+      );
+      expect(got.slice(10, 30)).not.toContain(false);
+      expect(got.slice(30)).not.toContain(true);
+    }
+  });
+  it("hears one who speaks loud from the start, without a pause", () => {
+    expect(hear(quiet(100, 0.2)).slice(4)).not.toContain(false);
+  });
+  it("keeps hearing continuous normal-volume speech past 5 seconds", () => {
+    const got = hear([
+      ...quiet(10, 0.005),
+      ...quiet(100, 0.06),
+      ...quiet(14, 0.005),
+    ]);
+    expect(got.slice(10, 110)).not.toContain(false);
+    expect(got.slice(110)).not.toContain(true);
+  });
+});
+
+describe("a room's noise", () => {
+  it("is no voice for ever, when the microphone opens silent", () => {
+    const speaks = speechMeter();
+    const got = [
+      ...Array<number>(8).fill(0),
+      ...Array<number>(400).fill(0.03),
+    ].map((x) => speaks(x));
+    expect(got.slice(170)).not.toContain(true);
+  });
+});
+
+describe("a reply as it is said", () => {
+  it("ends a part at a whole sentence, never in a number or in code", () => {
+    expect(sentenceEnd("Ciao a te. Come", 5)).toBe(11);
+    expect(sentenceEnd("Ciao a te. Come", 50)).toBe(0);
+    expect(sentenceEnd("Costa 3.5 euro", 1)).toBe(0);
+    expect(sentenceEnd("1. Apri", 1)).toBe(0);
+    expect(sentenceEnd("Ecco:\n```js\na();\nb();\n", 1)).toBe(6);
+    const code = "Ecco:\n```js\na();\n```\n";
+    expect(sentenceEnd(code + "Poi", 10)).toBe(code.length);
+    // a long text goes in parts, not whole
+    expect(sentenceEnd("Una frase. Due frasi. Tre frasi. ", 12)).toBe(22);
+  });
+  it("says no code, marks or addresses", () => {
+    expect(
+      speakable(
+        "## Titolo\n- **uno** e `due`\n```js\na();\n```\nVedi [qui](https://x.y/z). 3 * 4, snake_case",
+      ).replace(/\n+/g, "|"),
+    ).toBe("Titolo|uno e due|Vedi qui. 3 * 4, snake_case");
+    expect(speakable("| a | b |\n|---|---|\n| 1 | 2 |")).toMatch(
+      /^a, b\s+1, 2$/,
+    );
   });
 });
 
@@ -820,5 +906,126 @@ describe("useVoice regressions", () => {
     expect(onError).toHaveBeenCalledTimes(1);
     h.unmount();
     vi.useRealTimers();
+  });
+
+  it("reads a reply while it is written, every part in order, then listens", async () => {
+    const said: string[] = [];
+    const players: { onended?: () => void }[] = [];
+    vi.stubGlobal(
+      "Audio",
+      class {
+        src = "";
+        onended?: () => void;
+        pause() {}
+        play() {
+          players.push(this);
+          return Promise.resolve();
+        }
+      },
+    );
+    const plain = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, o?: RequestInit) => {
+      if (!url.endsWith("/audio/speech")) return plain(url, o);
+      said.push(JSON.parse(String(o!.body)).text);
+      return new Response(new Blob(["x"]));
+    });
+    const h = mount(vi.fn(), vi.fn());
+    await vi.waitFor(() => expect(h.voice.audio.speech).toBe(true));
+    act(() => h.voice.toggle());
+    await vi.waitFor(() => expect(h.voice.recording).toBe(true));
+    recorders[0].ondataavailable?.({
+      data: new Blob(["x"]),
+    });
+    await act(async () => h.voice.stop());
+    await vi.waitFor(() => expect(h.voice.recording).toBe(false));
+    level = 0;
+    await act(async () => {
+      h.voice.saying("Prima frase intera. Sec");
+    });
+    // read before the reply is over
+    await vi.waitFor(() => expect(said).toEqual(["Prima frase intera."]));
+    await act(async () => {
+      h.voice.saying("onda");
+      h.voice.pause();
+      h.voice.saying("Fine.");
+    });
+    const before = recorders.length;
+    let over: Promise<void>;
+    act(() => {
+      over = h.voice.afterReply("Fine.");
+    });
+    const heardParts = players.length;
+    for (let n = heardParts; n <= heardParts + 2; n++) {
+      await vi.waitFor(() => expect(players.length).toBeGreaterThanOrEqual(n));
+      expect(recorders.length).toBe(before); // not listening to itself
+      await act(async () => players[players.length - 1].onended?.());
+    }
+    await act(async () => over);
+    expect(said).toEqual(["Prima frase intera.", "Seconda", "Fine."]);
+    await vi.waitFor(() => expect(recorders.length).toBe(before + 1));
+    h.unmount();
+  });
+
+  it("cleans up the shared player when playback is stopped", async () => {
+    vi.resetModules();
+    const { useVoice: freshUseVoice } = await import("../src/voice");
+    const { I18n: FreshI18n } = await import("../src/i18n");
+    const pause = vi.fn();
+    const removeAttribute = vi.fn();
+    const load = vi.fn();
+    const created: {
+      onended: (() => void) | null;
+      onerror: (() => void) | null;
+    }[] = [];
+    vi.stubGlobal(
+      "Audio",
+      class {
+        src = "";
+        onended: (() => void) | null = null;
+        onerror: (() => void) | null = null;
+        constructor() {
+          created.push(this);
+        }
+        pause = pause;
+        removeAttribute = removeAttribute;
+        load = load;
+        play() {
+          return Promise.resolve();
+        }
+      },
+    );
+    const plain = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation(async (url: string, o?: RequestInit) => {
+      if (!url.endsWith("/audio/speech")) return plain(url, o);
+      return new Response(new Blob(["x"]), {
+        headers: { "Content-Type": "audio/wav" },
+      });
+    });
+    const onError = vi.fn();
+    let voice!: ReturnType<typeof freshUseVoice>;
+    function Probe() {
+      voice = freshUseVoice(onError, vi.fn());
+      return null;
+    }
+    const el = document.createElement("div");
+    const root = createRoot(el);
+    act(() => {
+      root.render(
+        <FreshI18n.Provider value={{ language: "en", t: (k) => k }}>
+          <Probe />
+        </FreshI18n.Provider>,
+      );
+    });
+    await vi.waitFor(() => expect(voice.audio.speech).toBe(true));
+    act(() => voice.read("Ciao mondo.", "k1"));
+    await vi.waitFor(() => expect(voice.reading?.playing).toBe(true));
+    act(() => voice.read("Ciao mondo.", "k1"));
+    await vi.waitFor(() => expect(created[0]?.onended).toBeNull());
+    expect(pause).toHaveBeenCalled();
+    expect(created[0]?.onerror).toBeNull();
+    expect(removeAttribute).toHaveBeenCalledWith("src");
+    expect(load).toHaveBeenCalled();
+    expect(onError).not.toHaveBeenCalled();
+    act(() => root.unmount());
   });
 });

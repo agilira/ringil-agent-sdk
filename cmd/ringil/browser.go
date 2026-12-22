@@ -6,6 +6,8 @@
 package main
 
 import (
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,7 +25,7 @@ func openable(link string) bool {
 	return strings.HasPrefix(link, "http://127.0.0.1:") || strings.HasPrefix(link, "http://[::1]:")
 }
 
-// systemOpener is the system's own opener of link (checked by openable).
+// systemOpener is the system's own opener of link (checked by startBrowser's callers).
 func systemOpener(link string) *exec.Cmd {
 	switch runtime.GOOS {
 	case "darwin":
@@ -40,6 +42,42 @@ func openBrowser(link string) error {
 	if !openable(link) {
 		return errors.New(ErrUsage, "only a link of this machine is opened")
 	}
+	return startBrowser(link)
+}
+
+// openWebSignIn opens a service's sign-in page, an https address, which
+// the service itself gave.
+func openWebSignIn(link string) error {
+	u, err := url.Parse(link)
+	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" {
+		return errors.New(ErrUsage, "a sign-in page is an https address")
+	}
+	if !publicHost(strings.ToLower(u.Hostname())) {
+		return errors.New(ErrUsage, "a sign-in page must be a public address")
+	}
+	raw := u.String()
+	if strings.ContainsFunc(raw, unsafeInLink) {
+		return errors.New(ErrUsage, "a sign-in page holds unsafe characters")
+	}
+	return startBrowser(raw)
+}
+
+// publicHost: neither this machine nor an address of its network.
+func publicHost(host string) bool {
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip == nil || (ip.IsGlobalUnicast() && !ip.IsPrivate())
+}
+
+// unsafeInLink: what a system's opener could read as more than a link.
+func unsafeInLink(r rune) bool {
+	return r <= 0x20 || strings.ContainsRune("\x7f\"'\\<>", r)
+}
+
+// startBrowser opens link, checked by its caller.
+func startBrowser(link string) error {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return errors.New(ErrUsage, "no graphical session to open a browser in") // over SSH xdg-open would start a text browser
 	}

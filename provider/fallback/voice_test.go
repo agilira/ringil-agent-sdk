@@ -7,6 +7,7 @@ package fallback
 
 import (
 	"context"
+	"io"
 	"strings"
 	"testing"
 	"time"
@@ -91,6 +92,20 @@ func TestSynthesizerHandsOver(t *testing.T) {
 	sy, _ = Synthesizer([]agent.Synthesizer{&mouth{err: down}, &mouth{err: down}}, []string{"a", "b"}, Config{})
 	if _, _, err := sy.Synthesize(context.Background(), "hi"); !errors.HasCode(err, agent.ErrProviderUnavailable) {
 		t.Fatalf("%v", err)
+	}
+}
+
+func TestSpeechStreamHandsOver(t *testing.T) {
+	sy, err := Synthesizer([]agent.Synthesizer{&mouth{err: down}, &mouth{}}, []string{"a", "b"}, Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, mime, err := agent.SpeechStream(context.Background(), sy, "hi")
+	if err != nil || mime != "audio/mpeg" {
+		t.Fatalf("%q %v", mime, err)
+	}
+	if got, err := io.ReadAll(audio); err != nil || string(got) != "ok" {
+		t.Fatalf("%q %v", got, err)
 	}
 }
 

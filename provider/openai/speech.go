@@ -6,9 +6,11 @@
 package openai
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -79,6 +81,28 @@ func NewSynthesizer(cfg Config, voice string) (agent.Synthesizer, error) {
 
 // Synthesize implements [agent.Synthesizer].
 func (s *synthesizer) Synthesize(ctx context.Context, text string) ([]byte, string, error) {
+	audio, mime, err := s.SynthesizeStream(ctx, text)
+	if err != nil {
+		return nil, "", err
+	}
+	data, err := io.ReadAll(audio)
+	if cerr := audio.Close(); err == nil && cerr != nil {
+		err = cerr
+	}
+	if err != nil {
+		if errors.HasCode(err, agent.ErrProviderResponse) {
+			return nil, "", err
+		}
+		if ctx.Err() != nil {
+			return nil, "", httpcall.NetworkError(ctx, err)
+		}
+		return nil, "", unreadSpeech()
+	}
+	return data, mime, nil
+}
+
+// SynthesizeStream implements [agent.SpeechStreamer].
+func (s *synthesizer) SynthesizeStream(ctx context.Context, text string) (io.ReadCloser, string, error) {
 	if strings.TrimSpace(text) == "" || utf8.RuneCountInString(text) > MaxSpeechText {
 		return nil, "", errors.New(agent.ErrProviderInput, "speech needs 1 to 4096 characters of text")
 	}
@@ -87,40 +111,81 @@ func (s *synthesizer) Synthesize(ctx context.Context, text string) ([]byte, stri
 		return nil, "", errors.Wrap(err, agent.ErrProviderConfig, "request cannot be encoded")
 	}
 	ctx, cancel := context.WithTimeout(ctx, speechTimeout)
-	defer cancel()
+	resp, err := s.askSpeech(ctx, body)
+	if err != nil {
+		cancel()
+		return nil, "", err
+	}
+	audio := &speechBody{Reader: bufio.NewReaderSize(resp.Body, speechPeek), body: resp.Body, cancel: cancel}
+	head, err := audio.Peek(speechPeek)
+	if err != nil && !stderrors.Is(err, io.EOF) {
+		_ = audio.Close()
+		return nil, "", httpcall.NetworkError(ctx, err)
+	}
+	if len(head) == 0 {
+		_ = audio.Close()
+		return nil, "", unreadSpeech()
+	}
+	mime := speechType(head, resp.Header.Get("Content-Type"))
+	if mime == "" {
+		_ = audio.Close()
+		return nil, "", errors.New(agent.ErrProviderResponse, "the speech reply is not audio")
+	}
+	return audio, mime, nil
+}
+
+func (s *synthesizer) askSpeech(ctx context.Context, body []byte) (*http.Response, error) {
 	key, err := s.apiKey(ctx)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
-		return nil, "", errors.Wrap(err, agent.ErrProviderConfig, "request cannot be built")
+		return nil, errors.Wrap(err, agent.ErrProviderConfig, "request cannot be built")
 	}
 	s.setHeaders(req, key)
 	req.Header.Set("Accept", speechAcceptHdr)
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return nil, "", httpcall.NetworkError(ctx, err)
+		return nil, httpcall.NetworkError(ctx, err)
 	}
 	if resp.StatusCode/100 != 2 {
-		return nil, "", httpcall.WithSecondary(httpcall.StatusError(resp), httpcall.CloseError(resp))
+		return nil, httpcall.WithSecondary(httpcall.StatusError(resp), httpcall.CloseError(resp))
 	}
-	return readSpeech(resp)
+	return resp, nil
 }
 
-func readSpeech(resp *http.Response) ([]byte, string, error) {
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxSpeechReply+1))
-	if cerr := resp.Body.Close(); err == nil && cerr != nil {
-		err = cerr
+func unreadSpeech() error {
+	return errors.New(agent.ErrProviderResponse, "the speech reply could not be read")
+}
+
+// speechPeek is how much of a reply says what audio it is.
+const speechPeek = 512
+
+// speechBody is a reply's audio as it comes, at most maxSpeechReply.
+type speechBody struct {
+	*bufio.Reader
+	body   io.Closer
+	cancel context.CancelFunc
+	read   int
+}
+
+func (b *speechBody) Read(p []byte) (int, error) {
+	n, err := b.Reader.Read(p)
+	if b.read += n; b.read > maxSpeechReply {
+		return 0, unreadSpeech()
 	}
-	if err != nil || len(data) == 0 || len(data) > maxSpeechReply {
-		return nil, "", errors.New(agent.ErrProviderResponse, "the speech reply could not be read")
-	}
-	mime := speechType(data, resp.Header.Get("Content-Type"))
-	if mime == "" {
-		return nil, "", errors.New(agent.ErrProviderResponse, "the speech reply is not audio")
-	}
-	return data, mime, nil
+	return n, err
+}
+
+// WriteTo hides the reader's own, which would pass the bound by.
+func (b *speechBody) WriteTo(w io.Writer) (int64, error) {
+	return io.Copy(w, struct{ io.Reader }{b})
+}
+
+func (b *speechBody) Close() error {
+	defer b.cancel()
+	return b.body.Close()
 }
 
 // speechType is the audio's MIME type, from its bytes (Opus in Ogg, as

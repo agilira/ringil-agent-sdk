@@ -112,3 +112,95 @@ func TestSynthesizeFormatByHost(t *testing.T) {
 		}
 	}
 }
+
+// streamed asks speech of a server that sends a first piece, waits for it
+// to be heard, then ends the audio or cuts it off.
+func streamed(t *testing.T, cut bool) (rest string, err error) {
+	t.Helper()
+	first := "OggS" + strings.Repeat("a", speechPeek)
+	heard := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, first)
+		_ = http.NewResponseController(w).Flush()
+		<-heard
+		if cut {
+			panic(http.ErrAbortHandler)
+		}
+		_, _ = io.WriteString(w, "end")
+	}))
+	defer srv.Close()
+	s, err := NewSynthesizer(Config{BaseURL: srv.URL + "/v1", Model: "tts-1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, mime, err := agent.SpeechStream(context.Background(), s, "ciao")
+	if err != nil || mime != speechMIME {
+		t.Fatalf("%q %v", mime, err)
+	}
+	defer func() { _ = audio.Close() }()
+	got := make([]byte, len(first))
+	_, err = io.ReadFull(audio, got)
+	close(heard)
+	if err != nil || string(got) != first {
+		t.Fatalf("not while it is made: %v", err)
+	}
+	data, err := io.ReadAll(audio)
+	return string(data), err
+}
+
+// The audio is given while the server still makes it, and one cut off is
+// an error, never a shorter reading (22/12).
+func TestSynthesizeStream(t *testing.T) {
+	if rest, err := streamed(t, false); err != nil || rest != "end" {
+		t.Fatalf("%q %v", rest, err)
+	}
+	if rest, err := streamed(t, true); err == nil {
+		t.Fatalf("cut off, taken for the whole: %q", rest)
+	}
+}
+
+// Canceling the caller's context while waiting for the first byte or
+// mid-stream preserves a context/network error instead of masking it as
+// ErrProviderResponse.
+func TestSynthesizePreservesCancelError(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", speechMIME)
+		_, _ = io.WriteString(w, "OggS")
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	s, err := NewSynthesizer(Config{BaseURL: srv.URL + "/v1", Model: "tts-1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		cancel()
+	}()
+	if _, _, err := agent.SpeechStream(ctx, s, "ciao"); err == nil || errors.HasCode(err, agent.ErrProviderResponse) {
+		t.Fatalf("SynthesizeStream err = %v, want non-ErrProviderResponse", err)
+	}
+
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	started := make(chan struct{})
+	srv2 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", speechMIME)
+		_, _ = io.WriteString(w, "OggS"+strings.Repeat("a", speechPeek))
+		_ = http.NewResponseController(w).Flush()
+		close(started)
+		<-r.Context().Done()
+	}))
+	defer srv2.Close()
+	s2, err := NewSynthesizer(Config{BaseURL: srv2.URL + "/v1", Model: "tts-1"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		<-started
+		cancel2()
+	}()
+	if _, _, err := s2.Synthesize(ctx2, "ciao"); err == nil || errors.HasCode(err, agent.ErrProviderResponse) {
+		t.Fatalf("Synthesize err = %v, want non-ErrProviderResponse", err)
+	}
+}

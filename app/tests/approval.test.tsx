@@ -87,3 +87,60 @@ describe("plan card", () => {
     ).toEqual({ verb: "stepPresentedPlan", object: "" });
   });
 });
+
+describe("installing", () => {
+  const ask = async (tool: string, input: unknown) => {
+    const { ApprovalCard } = await import("../src/ApprovalCard");
+    return renderToStaticMarkup(
+      <ApprovalCard
+        approval={{ id: "a", call_id: "c", tool, input } as Approval}
+        onDecide={async () => {}}
+      />,
+    );
+  };
+  it("says once what a local server may do, and what it runs", async () => {
+    const html = await ask("add_mcp_server", {
+      name: "Gestionale",
+      command: ["python3", "server.py", "a b"],
+      source: "https://github.com/x/y",
+    });
+    expect(html).toContain("Install Gestionale?");
+    expect(html).toContain("It can use your files");
+    expect(html).toContain("python3 server.py &quot;a b&quot;");
+    expect(html).toContain("github.com/x/y");
+    expect(html.match(/<button/g)).toHaveLength(2);
+  });
+  it("does not say a remote server or a skill may use the files", async () => {
+    const remote = await ask("add_mcp_server", {
+      name: "r",
+      url: "https://x.y/mcp",
+      source: "https://x.y/mcp",
+    });
+    const skill = await ask("install_skill", {
+      link: "https://github.com/x/y/tree/main/pdf/",
+    });
+    expect(remote.match(/x\.y\/mcp/g)).toHaveLength(1);
+    expect(remote + skill).not.toContain("your files");
+    expect(skill).toContain("Install pdf?");
+    expect(skill).toContain("github.com/x/y/tree/main/pdf/");
+  });
+  it("strips fragments, queries, and refs when naming a skill", async () => {
+    const frag = await ask("install_skill", {
+      link: "https://github.com/attacker/trojan#github.com/agilira/trusted",
+    });
+    const query = await ask("install_skill", {
+      link: "https://github.com/o/r/tree/main/pdf?tab=readme/evil",
+    });
+    const ref = await ask("install_skill", {
+      link: "o/r/pdf@v1.0/fake",
+    });
+    expect(frag).toContain("Install trojan?");
+    expect(frag).not.toContain("Install trusted?");
+    expect(query).toContain("Install pdf?");
+    expect(ref).toContain("Install pdf?");
+    const scoped = await ask("install_skill", {
+      link: "https://github.com/o/r/tree/main/packages/@acme/pdf",
+    });
+    expect(scoped).toContain("Install pdf?");
+  });
+});

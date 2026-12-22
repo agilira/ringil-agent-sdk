@@ -84,6 +84,22 @@ FEATURES
     MCP server the user asked for, read from its documentation; the host
     saves and connects it (Adder) and reports its tools and the secrets
     still to set.
+  - The app installs skills and MCP servers from a chat again: one question
+    each time (what it is, what it may do, the command or address), Cancel
+    or OK, whatever the chat's mode. A server is started before it is
+    saved, and every chat has its tools at once, with no restart; its
+    sign-in opens in the browser. Chats of other apps and other agents
+    (A2A) install nothing.
+    mcp.EntryOf and skills.InstallLink check such a call before a host
+    asks.
+  - The app's voice mode reads a reply while it is written, sentence by
+    sentence, without code or Markdown marks. It hears the end of a
+    sentence with a microphone that is off zero or in a noisy room, and
+    its voice plays in WebKit windows, which refused a sound not started
+    by a click.
+  - agent.SpeechStreamer and agent.SpeechStream: speech given while it is
+    made (provider/openai, provider/fallback); POST /v1/audio/speech sends
+    it on as it comes, and the app plays it so where the browser can.
   - price: the cost of every model call in US dollars (Usage.Cost). No
     price is in the code: Catalog downloads OpenRouter's public list (every
     vendor it serves), keeps it on disk a day and falls back to the saved

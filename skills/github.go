@@ -7,6 +7,7 @@ package skills
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"io"
 	"net/http"
@@ -16,6 +17,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
 
@@ -293,10 +296,38 @@ func (r ghRef) check() error {
 	if r.ref != "" && (!ghRefs.MatchString(r.ref) || strings.Contains(r.ref, "..")) {
 		return errors.New(ErrInvalid, "not a valid branch, tag or commit: "+r.ref)
 	}
-	if r.path != "" && !fsLocal(r.path) {
+	if r.path != "" && (!fsLocal(r.path) || !printable(r.path)) {
 		return errors.New(ErrInvalid, "not a folder of the repository: "+r.path)
 	}
 	return nil
+}
+
+// printable reports whether s is valid UTF-8 without control, zero-width,
+// bidi, or line/paragraph separator characters.
+func printable(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool {
+		return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == 0x2028 || r == 0x2029
+	})
+}
+
+// canonical reconstructs a clean link from the parsed reference, without
+// any query, fragment, surrounding space, or non-printable characters.
+func (r ghRef) canonical(host string) string {
+	base := host + "/" + r.owner + "/" + r.repo
+	if r.path != "" {
+		base += "/" + r.path
+	}
+	if r.ref == "" {
+		return "https://" + base
+	}
+	if strings.Contains(r.ref, "/") {
+		return base + "@" + r.ref
+	}
+	u := "https://" + host + "/" + r.owner + "/" + r.repo + "/tree/" + escapeRef(r.ref)
+	if r.path != "" {
+		u += "/" + r.path
+	}
+	return u
 }
 
 func (r ghRef) validRepo() bool {
@@ -390,6 +421,20 @@ func InstallTool(dir string, g GitHub, installed func(Installed)) agent.Tool {
 			}
 			return s.summary(), nil
 		}, agent.Destructive(), agent.OpenWorld())
+}
+
+// InstallLink is the link a call of install_skill gives, checked and
+// canonicalised: for a host that asks the user itself, before it does.
+func InstallLink(input json.RawMessage, g GitHub) (string, error) {
+	var in installIn
+	if err := json.Unmarshal(input, &in); err != nil {
+		return "", errors.Wrap(err, ErrInvalid, "the call is not valid")
+	}
+	ref, err := parseLink(in.Link, g.host())
+	if err != nil {
+		return "", err
+	}
+	return ref.canonical(g.host()), nil
 }
 
 // summary tells the model, and through it the user, what was installed.

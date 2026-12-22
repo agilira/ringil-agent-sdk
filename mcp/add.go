@@ -7,6 +7,7 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"net/http"
 	"regexp"
@@ -215,9 +216,9 @@ func AddTool(add Adder) agent.Tool {
 		"Add an MCP server the user asked for (a GitHub link, a package, a URL): read its documentation for the command or the URL, then call this. "+
 			"Secrets go as ${NAME}: tell the user to set them. Use it only when the user asks to add a server.",
 		func(ctx context.Context, in addServerIn) (string, error) {
-			e := Entry{Name: in.Name, Command: in.Command, URL: in.URL, Env: toMap(in.Env), Headers: toMap(in.Headers), Source: in.Source}
-			if len(e.Env) != len(in.Env) || len(e.Headers) != len(in.Headers) {
-				return "", agent.ToolError(ErrConfig, "A variable or header is given twice: give each once.")
+			e, err := in.entry()
+			if err != nil {
+				return "", err
 			}
 			got, err := AddFunc(ctx, e, add)
 			if err != nil {
@@ -225,6 +226,28 @@ func AddTool(add Adder) agent.Tool {
 			}
 			return got.summary(e), nil
 		}, agent.Destructive(), agent.OpenWorld())
+}
+
+func (in addServerIn) entry() (Entry, error) {
+	e := Entry{Name: in.Name, Command: in.Command, URL: in.URL, Env: toMap(in.Env), Headers: toMap(in.Headers), Source: in.Source}
+	if len(e.Env) != len(in.Env) || len(e.Headers) != len(in.Headers) {
+		return e, agent.ToolError(ErrConfig, "A variable or header is given twice: give each once.")
+	}
+	return e, nil
+}
+
+// EntryOf is the entry a call of add_mcp_server gives, checked: for a host
+// that asks the user itself, before it does.
+func EntryOf(input json.RawMessage) (Entry, error) {
+	var in addServerIn
+	if err := json.Unmarshal(input, &in); err != nil {
+		return Entry{}, errors.Wrap(err, ErrConfig, "the call is not valid")
+	}
+	e, err := in.entry()
+	if err == nil {
+		err = e.Check()
+	}
+	return e, err
 }
 
 func toMap(vars []nameValue) map[string]string {
