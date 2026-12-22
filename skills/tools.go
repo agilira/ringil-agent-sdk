@@ -25,7 +25,7 @@ import (
 
 // Options configure the skill tools.
 type Options struct {
-	// Sandbox runs skill scripts; nil is this system's (sandbox.New), and
+	// Sandbox runs skill scripts; nil is this system's (sandbox.Posix), and
 	// run_skill_script is left out only where there is none, or with
 	// NoScripts.
 	Sandbox   sandbox.Sandbox
@@ -155,7 +155,7 @@ func (o Options) sandbox() sandbox.Sandbox {
 	if o.Sandbox != nil {
 		return o.Sandbox
 	}
-	sb, err := sandbox.New()
+	sb, err := sandbox.Posix()
 	if err != nil {
 		return nil
 	}

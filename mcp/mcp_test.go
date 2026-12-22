@@ -156,7 +156,7 @@ func TestMain(m *testing.M) {
 }
 
 func TestStdioServerInSandbox(t *testing.T) {
-	sb, err := sandbox.New()
+	sb, err := sandbox.Posix()
 	if err != nil {
 		if os.Getenv("RINGIL_REQUIRE_SANDBOX") != "" {
 			t.Fatal(err)
@@ -235,7 +235,7 @@ func TestImagesInResults(t *testing.T) {
 // was an io.Pipe, and Wait waited for it until the deadline); mounts and
 // a proxy need a sandbox.
 func TestASandboxedServerThatCannotStartFailsAtOnce(t *testing.T) {
-	sb, err := sandbox.New()
+	sb, err := sandbox.Posix()
 	if err != nil {
 		t.Skip(err)
 	}

@@ -42,7 +42,7 @@ func TestLoadAndReadTools(t *testing.T) {
 		t.Fatalf("with NoScripts there is no run_skill_script: %d tools", got)
 	}
 	tools := Tools(c, Options{})
-	if _, err := sandbox.New(); err == nil && len(tools) != 3 {
+	if _, err := sandbox.Posix(); err == nil && len(tools) != 3 {
 		t.Fatalf("this system's sandbox runs the scripts by default: %d tools", len(tools))
 	}
 	out, err := call(t, tools, "load_skill", map[string]string{"name": "review"})
@@ -56,7 +56,7 @@ func TestLoadAndReadTools(t *testing.T) {
 
 func testSandbox(t *testing.T) sandbox.Sandbox {
 	t.Helper()
-	sb, err := sandbox.New()
+	sb, err := sandbox.Posix()
 	if err != nil {
 		if os.Getenv("RINGIL_REQUIRE_SANDBOX") != "" {
 			t.Fatal(err)

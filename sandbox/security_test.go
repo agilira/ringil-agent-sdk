@@ -23,10 +23,12 @@ func TestSecurityValidateSpecMatrix(t *testing.T) {
 		}
 	}
 
-	for _, target := range append(append([]string{}, reservedTargets...), "/usr/local", "/etc/passwd", "/proc/self") {
-		assertSpecBad("reserved:"+target, Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: target}}})
+	if runtime.GOOS != "windows" { // the sandbox's own paths, on Unix
+		for _, target := range append(append([]string{}, reservedTargets...), "/usr/local", "/etc/passwd", "/proc/self") {
+			assertSpecBad("reserved:"+target, Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: target}}})
+		}
 	}
-	if err := validate(Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: "/tmp/work"}}}); err != nil {
+	if err := validate(Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: tgt("/tmp/work")}}}); err != nil {
 		t.Errorf("/tmp/work refused: %v", err)
 	}
 
@@ -37,10 +39,14 @@ func TestSecurityValidateSpecMatrix(t *testing.T) {
 
 func assertInvalidHomeAndPath(t *testing.T, src string, assertBad func(string, Spec)) {
 	t.Helper()
-	for _, h := range []string{"rel/home", "/a/../b", "/etc", "/tmp", "/w", "/w/sub"} {
-		assertBad("home:"+h, Spec{Argv: []string{"true"}, Home: h, Mounts: []Mount{{Source: src, Target: "/w"}}})
+	homes := []string{"rel/home", tgt("/a/../b"), tgt("/w"), tgt("/w/sub")}
+	if runtime.GOOS != "windows" {
+		homes = append(homes, "/etc", "/tmp")
 	}
-	for _, p := range []string{"rel/bin", "/usr/bin:/bin", "/usr/bin\x00"} {
+	for _, h := range homes {
+		assertBad("home:"+h, Spec{Argv: []string{"true"}, Home: h, Mounts: []Mount{{Source: src, Target: tgt("/w")}}})
+	}
+	for _, p := range []string{"rel/bin", tgt("/usr/bin") + listSeparator + tgt("/bin"), tgt("/usr/bin\x00")} {
 		assertBad("path:"+p, Spec{Argv: []string{"true"}, Path: []string{p}})
 	}
 }
@@ -74,15 +80,15 @@ func assertInvalidProxyAndEnv(t *testing.T, src string, assertBad func(string, S
 func assertInvalidHideAndReadOnly(t *testing.T, src string, assertBad func(string, Spec)) {
 	t.Helper()
 	for _, h := range []string{".", "..", "../x", "/abs", "a/../b", "a//b", ""} {
-		assertBad("hide:"+h, Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: "/w", Hide: []string{h}}}})
-		assertBad("ro:"+h, Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: "/w", Writable: true, ReadOnly: []string{h}}}})
+		assertBad("hide:"+h, Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: tgt("/w"), Hide: []string{h}}}})
+		assertBad("ro:"+h, Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: tgt("/w"), Writable: true, ReadOnly: []string{h}}}})
 	}
-	assertBad("roNotWritable", Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: "/w", ReadOnly: []string{"sub"}}}})
+	assertBad("roNotWritable", Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: tgt("/w"), ReadOnly: []string{"sub"}}}})
 	tooMany := make([]string, MaxHidden+1)
 	for i := range tooMany {
 		tooMany[i] = "f" + strconv.Itoa(i)
 	}
-	assertBad("tooManyHidden", Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: "/w", Hide: tooMany}}})
+	assertBad("tooManyHidden", Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: tgt("/w"), Hide: tooMany}}})
 }
 
 func TestSecurityResolveAndWithin(t *testing.T) {
@@ -102,5 +108,19 @@ func TestSecurityResolveAndWithin(t *testing.T) {
 	}
 	if !within(filepath.Join(userDir, "sub", "file"), userDir) {
 		t.Error("within rejected child path")
+	}
+	if within(userDir, filepath.Join(userDir, "sub")) {
+		t.Error("within matched parent as child")
+	}
+}
+
+func TestSecurityValidateEnvDuplicatesAndReserved(t *testing.T) {
+	for _, k := range append([]string{"PATH", "HOME", "TMPDIR", "LANG"}, proxyEnv...) {
+		if !isReservedEnv(k) {
+			t.Errorf("isReservedEnv(%q) = false, want true", k)
+		}
+	}
+	if err := validateEnv(map[string]string{"FOO": "1", "BAR": "2"}); err != nil {
+		t.Errorf("distinct env vars rejected: %v", err)
 	}
 }

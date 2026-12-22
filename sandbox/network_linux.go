@@ -196,6 +196,9 @@ func waitListening(log *os.File) error {
 			return log.SetReadDeadline(time.Time{})
 		}
 	}
+	if err := sc.Err(); err != nil {
+		return errors.Wrap(err, ErrStart, "the proxy bridge did not come up").WithContext("socat", last)
+	}
 	return errors.New(ErrStart, "the proxy bridge did not come up").WithContext("socat", last)
 }
 

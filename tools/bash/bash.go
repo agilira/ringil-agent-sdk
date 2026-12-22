@@ -110,7 +110,7 @@ type Config struct {
 	// Dir: the work a host has the agent on, moving (files' SetStart);
 	// one outside Dir is not used. The description then names no folder.
 	Start func() string
-	// Sandbox runs sandboxed commands; nil uses sandbox.New. Where there
+	// Sandbox runs sandboxed commands; nil uses sandbox.Posix. Where there
 	// is none, every command needs the user's yes.
 	Sandbox sandbox.Sandbox
 	// Exclude are the secrets hidden in Dir and the Read directories:
@@ -226,7 +226,7 @@ func newTool(cfg Config) (*tool, error) {
 	defaults(&cfg)
 	t := &tool{cfg: cfg, box: cfg.Sandbox}
 	if t.box == nil {
-		t.box, t.noBox = sandbox.New()
+		t.box, t.noBox = sandbox.Posix()
 	}
 	if len(cfg.Network.Allow) > 0 || cfg.Network.Ask != nil {
 		t.proxy, err = egress.New(egress.Config{Allow: cfg.Network.Allow, Ask: cfg.Network.Ask, Ports: cfg.Network.Ports})

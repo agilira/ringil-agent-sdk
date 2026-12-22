@@ -25,7 +25,7 @@ import (
 
 func boxOrSkip(t *testing.T) sandbox.Sandbox {
 	t.Helper()
-	s, err := sandbox.New()
+	s, err := sandbox.Posix()
 	if err != nil {
 		if os.Getenv("RINGIL_REQUIRE_SANDBOX") != "" && runtime.GOOS != "windows" {
 			t.Fatal(err)

@@ -11,8 +11,10 @@
 //
 // The Linux backend uses bubblewrap (namespaces, no capabilities, a
 // seccomp filter) with per-process resource limits; the macOS backend uses
-// Seatbelt. Other platforms report ErrUnavailable: there is never a silent
-// fallback to running unconfined.
+// Seatbelt; the Windows backend an AppContainer with a Job Object, for
+// programs that do not expect a Unix system (see Posix). Other platforms
+// report ErrUnavailable: there is never a silent fallback to running
+// unconfined.
 package sandbox
 
 import (
@@ -21,6 +23,7 @@ import (
 	"io/fs"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -156,6 +159,16 @@ type Sandbox interface {
 // New returns the sandbox of this platform, or ErrUnavailable.
 func New() (Sandbox, error) { return newPlatform() }
 
+// Posix returns the sandbox for programs that expect a Unix system (a
+// shell, /usr, a home, a proxied network): Linux's or macOS's. On
+// Windows, where such programs do not run, ErrUnavailable.
+func Posix() (Sandbox, error) {
+	if runtime.GOOS == "windows" {
+		return nil, errors.New(ErrUnavailable, "programs that expect a Unix system do not run in the Windows sandbox")
+	}
+	return New()
+}
+
 func configError(msg string) error { return errors.New(ErrConfig, msg) }
 
 // validate checks the parts of a spec that do not depend on the platform.
@@ -163,7 +176,7 @@ func validate(spec Spec) error {
 	if len(spec.Argv) == 0 || spec.Argv[0] == "" {
 		return configError("argv is empty")
 	}
-	if spec.Dir != "" && !path.IsAbs(spec.Dir) {
+	if spec.Dir != "" && !absTarget(spec.Dir) {
 		return configError("dir must be an absolute path inside the sandbox")
 	}
 	if err := validateMounts(spec.Mounts); err != nil {
@@ -197,7 +210,7 @@ func validateHome(spec Spec) error {
 	if spec.Home == "" {
 		return nil
 	}
-	if !path.IsAbs(spec.Home) || path.Clean(spec.Home) != spec.Home || reserved(spec.Home) || spec.Home == "/tmp" {
+	if !absTarget(spec.Home) || path.Clean(spec.Home) != spec.Home || reserved(spec.Home) || spec.Home == "/tmp" {
 		return configError("home must be a clean absolute path outside the sandbox's own directories")
 	}
 	for _, m := range spec.Mounts {
@@ -210,8 +223,8 @@ func validateHome(spec Spec) error {
 
 func validatePath(dirs []string) error {
 	for _, d := range dirs {
-		if !path.IsAbs(d) || strings.ContainsAny(d, ":\x00") {
-			return configError("path entries must be absolute directories without : or NUL")
+		if !absTarget(d) || strings.ContainsAny(d, listSeparator+"\x00") {
+			return configError("path entries must be absolute directories without " + listSeparator + " or NUL")
 		}
 	}
 	return nil
@@ -221,7 +234,7 @@ func validatePath(dirs []string) error {
 var reservedTargets = []string{"/", "/usr", "/bin", "/lib", "/lib64", "/sbin", "/proc", "/dev", "/tmp", "/etc"}
 
 func validHide(rel string) bool {
-	return rel != "." && fs.ValidPath(rel)
+	return rel != "." && fs.ValidPath(rel) && plainNames(rel)
 }
 
 // Reserved reports whether target is a path inside the sandbox that no
@@ -249,13 +262,13 @@ func validateMounts(mounts []Mount) error {
 		if err != nil {
 			return err
 		}
-		if seen[target] {
+		if seen[pathKey(target)] {
 			return configError("mount targets must be distinct, clean, absolute paths with a source")
 		}
 		if hidden += len(m.Hide) + len(m.ReadOnly); hidden > MaxHidden {
 			return configError("too many hidden paths across the mounts")
 		}
-		seen[target] = true
+		seen[pathKey(target)] = true
 	}
 	return nil
 }
@@ -264,7 +277,7 @@ func validateMounts(mounts []Mount) error {
 func validateMount(m Mount) (string, error) {
 	m.Target = targetOf(m)
 	target := path.Clean(m.Target)
-	if !path.IsAbs(m.Target) || target != m.Target || m.Source == "" {
+	if !absTarget(m.Target) || target != m.Target || m.Source == "" {
 		return "", configError("mount targets must be distinct, clean, absolute paths with a source")
 	}
 	if reserved(target) {
@@ -304,45 +317,28 @@ var reservedEnv = map[string]bool{"PATH": true, "HOME": true, "TMPDIR": true, "L
 var proxyEnv = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NO_PROXY", "no_proxy"}
 
 func validateEnv(env map[string]string) error {
+	seen := make(map[string]bool, len(env))
 	for k, v := range env {
-		if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) || reservedEnv[k] || isProxyEnv(k) {
+		if k == "" || strings.ContainsAny(k, "=\x00") || strings.ContainsRune(v, 0) || isReservedEnv(k) {
 			return configError("environment names must be non-empty, without = or NUL, and not PATH, HOME, TMPDIR, LANG or a proxy variable")
 		}
+		ek := envKey(k)
+		if seen[ek] {
+			return configError("duplicate environment variable name: " + k)
+		}
+		seen[ek] = true
 	}
 	return nil
 }
 
 func isProxyEnv(k string) bool {
+	ek := envKey(k)
 	for _, p := range proxyEnv {
-		if k == p {
+		if ek == envKey(p) {
 			return true
 		}
 	}
 	return false
-}
-
-// fixedEnv is the environment the sandbox sets itself.
-func fixedEnv(spec Spec, tmp, proxy string) map[string]string {
-	env := map[string]string{"PATH": "/usr/bin:/bin", "HOME": tmp, "TMPDIR": tmp, "LANG": "C.UTF-8"}
-	if len(spec.Path) > 0 {
-		env["PATH"] = strings.Join(spec.Path, ":")
-	}
-	switch {
-	case spec.Home != "":
-		env["HOME"] = spec.Home
-	case spec.HomeShown != "":
-		// The home, granted as it is: ~ finds its files; what tools cache
-		// goes to the temporary directory, as the home may be read-only.
-		env["HOME"], env["XDG_CACHE_HOME"] = spec.HomeShown, tmp+"/.cache"
-	}
-	if spec.Network == ProxiedNetwork {
-		for _, k := range proxyEnv {
-			env[k] = "http://" + proxy
-		}
-		env["NO_PROXY"], env["no_proxy"] = "", ""
-		env["NODE_USE_ENV_PROXY"] = "1" // Node reads the proxy variables only when told to
-	}
-	return env
 }
 
 func (l Limits) withDefaults() Limits {

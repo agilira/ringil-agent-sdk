@@ -390,7 +390,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		budget:      newRunBudget(),
 		bridge:      &atomic.Pointer[channel.Bridge]{},
 		slackBridge: &atomic.Pointer[channel.Bridge]{},
-		newSandbox:  sandbox.New,
+		newSandbox:  sandbox.Posix,
 		cwd:         os.Getwd,
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,

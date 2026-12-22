@@ -8,6 +8,7 @@ package sandbox
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/agilira/go-errors"
@@ -36,32 +37,32 @@ func resolve(p string) (string, error) {
 
 // masked: the protected path prot, inside the mount m whose source is
 // really at mountReal, is one of its hidden paths or lies under one, so the
-// program never sees it. In a writable mount it must also exist now (on
-// Linux a hidden path that does not exist is not covered, and the program
-// could create it on the host).
+// program never sees it. In a writable mount (and on Windows, where a
+// missing path cannot be cut and would inherit access if created later)
+// it must also exist now.
 func masked(m Mount, mountReal, prot string) bool {
-	rel, err := filepath.Rel(mountReal, prot)
+	rel, err := filepath.Rel(pathKey(filepath.Clean(mountReal)), pathKey(filepath.Clean(prot)))
 	if err != nil || rel == "." || !filepath.IsLocal(rel) {
 		return false
 	}
-	if _, err := os.Lstat(prot); m.Writable && err != nil {
+	if _, err := os.Lstat(prot); (m.Writable || runtime.GOOS == "windows") && err != nil {
 		return false
 	}
-	rel = filepath.ToSlash(rel)
-	for _, h := range m.Hide {
-		if rel == h || strings.HasPrefix(rel, h+"/") {
+	return hiddenBy(pathKey(filepath.ToSlash(rel)), m.Hide)
+}
+
+// hiddenBy says whether rel is one of hide or lies under one.
+func hiddenBy(rel string, hide []string) bool {
+	for _, h := range hide {
+		if h = pathKey(h); rel == h || strings.HasPrefix(rel, h+"/") {
 			return true
 		}
 	}
 	return false
 }
 
+// within says whether child is parent or lies inside it.
 func within(child, parent string) bool {
-	rel, err := filepath.Rel(parent, child)
-	return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
-}
-
-func executable(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular() && info.Mode().Perm()&0o111 != 0
+	rel, err := filepath.Rel(pathKey(filepath.Clean(parent)), pathKey(filepath.Clean(child)))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }

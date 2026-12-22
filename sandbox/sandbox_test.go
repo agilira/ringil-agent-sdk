@@ -6,6 +6,7 @@
 package sandbox
 
 import (
+	"runtime"
 	"strconv"
 	"testing"
 
@@ -19,11 +20,20 @@ func TestHiddenBudgetAcrossMounts(t *testing.T) {
 	for i := range hide {
 		hide[i] = "d" + strconv.Itoa(i)
 	}
-	mounts := []Mount{{Source: "/a", Target: "/a", Hide: hide}, {Source: "/b", Target: "/b", Hide: hide}}
+	mounts := []Mount{{Source: tgt("/a"), Target: tgt("/a"), Hide: hide}, {Source: tgt("/b"), Target: tgt("/b"), Hide: hide}}
 	if err := validateMounts(mounts); !errors.HasCode(err, ErrConfig) {
 		t.Fatalf("budget not enforced: %v", err)
 	}
 	if err := validateMounts(mounts[:1]); err != nil {
 		t.Fatalf("one mount within budget refused: %v", err)
 	}
+}
+
+// tgt is the absolute path p inside the sandbox: as it is on Unix, on
+// drive C: on Windows, where a granted path appears at its own path.
+func tgt(p string) string {
+	if runtime.GOOS == "windows" {
+		return "C:" + p
+	}
+	return p
 }
