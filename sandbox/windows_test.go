@@ -165,6 +165,7 @@ func (b bench) run(t *testing.T, ctx context.Context, spec Spec, what, arg strin
 	spec.Stdout, spec.Stderr = &out, &out
 	p, err := sb.Start(ctx, spec)
 	if err != nil {
+		t.Logf("%s %s did not start: %v", what, arg, err) // most tests look at the output alone
 		return "", err
 	}
 	err = p.Wait()

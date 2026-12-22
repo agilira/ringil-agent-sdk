@@ -199,28 +199,48 @@ func sweepRuns(st *ledgerState, runs string) {
 const ledgerWait = 30 * time.Second
 
 // lockLedger takes the lock file's exclusive lock, waiting for it at most
-// ledgerWait.
+// ledgerWait. Windows keeps those who wait in line: asking again and again
+// left one out for as long as others came and went (CI 23/12).
 func lockLedger(path string) (func(), error) {
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600) // #nosec G304 -- our own ledger directory
+	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, errors.Wrap(err, ErrStart, "cannot open the sandbox's ledger lock: "+err.Error())
 	}
-	h := windows.Handle(f.Fd())
-	ol := new(windows.Overlapped)
-	for end := time.Now().Add(ledgerWait); ; time.Sleep(20 * time.Millisecond) {
-		err = windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK|windows.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, ol)
-		if err == nil {
-			break
-		}
-		if !stderrors.Is(err, windows.ERROR_LOCK_VIOLATION) || time.Now().After(end) {
-			_ = f.Close()
-			return nil, errors.Wrap(err, ErrStart, "cannot lock the sandbox's ledger: "+err.Error())
-		}
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_ALWAYS, windows.FILE_ATTRIBUTE_NORMAL|windows.FILE_FLAG_OVERLAPPED, 0)
+	if err != nil {
+		return nil, errors.Wrap(err, ErrStart, "cannot open the sandbox's ledger lock: "+err.Error())
+	}
+	if err := lockInLine(h, ledgerWait); err != nil {
+		_ = windows.CloseHandle(h)
+		return nil, errors.Wrap(err, ErrStart, "cannot lock the sandbox's ledger: "+err.Error())
 	}
 	return func() {
-		_ = windows.UnlockFileEx(h, 0, 1, 0, ol)
-		_ = f.Close()
+		_ = windows.UnlockFileEx(h, 0, 1, 0, new(windows.Overlapped))
+		_ = windows.CloseHandle(h)
 	}, nil
+}
+
+// lockInLine locks h, opened for overlapped calls, waiting its turn for
+// at most wait. Windows is done with the call when it returns.
+func lockInLine(h windows.Handle, wait time.Duration) error {
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = windows.CloseHandle(event) }()
+	ol := &windows.Overlapped{HEvent: event}
+	err = windows.LockFileEx(h, windows.LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, ol)
+	if !stderrors.Is(err, windows.ERROR_IO_PENDING) {
+		return err
+	}
+	_, _ = windows.WaitForSingleObject(event, uint32(wait.Milliseconds())) // #nosec G115 -- a constant of seconds
+	_ = windows.CancelIoEx(h, ol)                                          // nothing to cancel once locked
+	var n uint32
+	if err := windows.GetOverlappedResult(h, ol, &n, true); err != nil {
+		return stderrors.Join(errors.New(ErrStart, "other sandboxes kept it for "+wait.String()), err)
+	}
+	return nil
 }
 
 // readLedger reads the ledger; none yet is an empty one. A ledger that

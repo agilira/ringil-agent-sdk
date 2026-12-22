@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 	"unsafe"
@@ -614,4 +615,75 @@ func aceSIDs(t *testing.T, acl *windows.ACL) []string {
 		sids = append(sids, (*windows.SID)(unsafe.Pointer(&ace.SidStart)).String())
 	}
 	return sids
+}
+
+// CI 23/12: sandboxes started one after the other by several processes
+// kept another out of the ledger until its wait ran out. Whoever waits
+// gets the lock in turn.
+func TestWindowsLedgerLockInTurn(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	const hold, busy = 50 * time.Millisecond, 4
+	done, taken := make(chan struct{}), make(chan struct{}, 1000)
+	var wg sync.WaitGroup
+	defer func() { close(done); wg.Wait() }()
+	for range busy {
+		wg.Go(func() { lockOverAndOver(t, path, hold, done, taken) })
+	}
+	for range busy {
+		<-taken // they are at it
+	}
+	for range 15 {
+		start := time.Now()
+		unlock, err := lockLedger(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		unlock()
+		if waited := time.Since(start); waited > 4*busy*hold {
+			t.Errorf("waited %v while %d others took turns of %v", waited, busy, hold)
+		}
+	}
+}
+
+func lockOverAndOver(t *testing.T, path string, hold time.Duration, done <-chan struct{}, taken chan<- struct{}) {
+	for {
+		select {
+		case <-done:
+			return
+		default:
+		}
+		unlock, err := lockLedger(path)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		select {
+		case taken <- struct{}{}:
+		default:
+		}
+		time.Sleep(hold)
+		unlock()
+	}
+}
+
+// A wait that runs out says so, and leaves the lock to be taken later.
+func TestWindowsLedgerLockGivesUp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "lock")
+	unlock, err := lockLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	name, _ := windows.UTF16PtrFromString(path)
+	h, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_OVERLAPPED, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	if err := lockInLine(h, 50*time.Millisecond); err == nil {
+		t.Fatal("locked twice")
+	}
+	unlock()
+	if err := lockInLine(h, time.Second); err != nil {
+		t.Fatalf("after it was let go: %v", err)
+	}
 }
