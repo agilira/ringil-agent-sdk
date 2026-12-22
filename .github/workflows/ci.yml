@@ -122,6 +122,13 @@ jobs:
     - name: CLI (ringil)
       working-directory: cmd/ringil
       run: go mod verify && go vet ./... && go test -race -timeout 8m ./...
+    - name: Network in the sandbox (live)
+      # The terminal, and a skill's script run by ringil's own Python,
+      # over HTTPS: each system keeps its certificates its own way.
+      shell: bash
+      run: |
+        go test -tags live -run LiveNetwork -v ./tools/bash
+        cd cmd/ringil && go test -tags live -run LiveSkill -v .
     - name: Secrets (Vault, live)
       # A Vault dev server on the Linux runner: the store against the real
       # API at every push.

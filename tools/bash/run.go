@@ -190,8 +190,8 @@ func (t *tool) startSandboxed(ctx context.Context, command string, out *capture)
 		return nil, nil, nil, err
 	}
 	stop := func() {}
-	if t.proxy != nil {
-		sock, listening, err := t.proxy.Listen(ctx, out.refused)
+	if t.cfg.Proxy != nil {
+		sock, listening, err := t.cfg.Proxy.Listen(ctx, out.denied.Hear)
 		if err != nil {
 			return nil, nil, nil, err
 		}

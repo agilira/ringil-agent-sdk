@@ -499,6 +499,22 @@ FEATURES
     instead of that it could not start. Permission rules know a program
     whatever its case, path or extension (C:\bin\Git.exe is git), and
     Windows' launchers.
+  - sandbox: a proxied network on Windows too: a loopback port of the
+    run's own AppContainer, which no other sandbox nor program reaches,
+    leads to the egress proxy, and nothing else answers. So the terminal
+    reaches there the domains allowed, as on Linux and macOS. The proxy
+    meets a site's certificate before the program does (Windows downloads
+    an authority when first needed, which a sandboxed program cannot).
+  - egress: a site that never closes its connection no longer holds a
+    command past its timeout.
+  - skills: scripts reach the network through an egress proxy
+    (Options.Proxy, for Options.Network, which gave none), on every
+    system, and the model is told what was refused. ringil gives them and
+    the terminal the same one: a site is asked about once, whichever needs
+    it; an automation's runs reach --allow-domains only. bash.Config takes
+    the proxy too (Proxy, for Network), as mcp.Server does.
+  - ringil: an automation's time zone works on a Windows without Go: the
+    zones are in the program.
 
 SECURITY
   - ringil: every path from outside goes through pathsec: instructions,

@@ -8,9 +8,15 @@ package skills
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,6 +24,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
 
@@ -349,5 +356,52 @@ func checkQuota(t *testing.T, tools []agent.Tool) {
 	out, err := call(t, tools, "run_skill_script", runIn{Skill: "review", Script: "scripts/big.sh"})
 	if err != nil || strings.Contains(out, "Files saved") || !strings.Contains(out, "entries not saved") {
 		t.Fatalf("quota not enforced: %q %v", out, err)
+	}
+}
+
+type oneName struct{}
+
+func (oneName) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+}
+
+// A script reaches a domain the user allows, asked about once, and no
+// other: the model is told which. With no Proxy it reaches nothing.
+func TestScriptsReachTheAllowedNetwork(t *testing.T) {
+	box := testSandbox(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "through") }))
+	defer srv.Close()
+	port := netip.MustParseAddrPort(srv.Listener.Addr().String()).Port()
+	c := skillOf(t, map[string]string{"SKILL.md": reviewSkill, "scripts/get.py": `import sys, urllib.request
+try:
+    print(urllib.request.urlopen(sys.argv[1], timeout=10).read().decode())
+except Exception as e:
+    print("failed")
+`})
+	var asked []string
+	proxy, err := egress.New(egress.Config{Ports: []int{int(port)}, Private: true, Resolver: oneName{}, Ask: func(_ context.Context, host string) (bool, error) {
+		asked = append(asked, host)
+		return host == "yes.test", nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		proxy      *egress.Proxy
+		host, want string
+	}{
+		{proxy, "yes.test", "through"},
+		{proxy, "yes.test", "through"},
+		{proxy, "no.test", "failed\n\n[Sandbox: the network refused: the user did not allow the domain no.test.]"},
+		{nil, "yes.test", "failed"},
+	} {
+		tools := Tools(c, Options{Sandbox: box, NoOutput: true, Proxy: tc.proxy})
+		out, err := call(t, tools, "run_skill_script", runIn{Skill: "review", Script: "get.py", Args: []string{fmt.Sprintf("http://%s:%d/", tc.host, port)}})
+		if err != nil || strings.TrimSpace(out) != tc.want {
+			t.Errorf("%s: %q %v", tc.host, out, err)
+		}
+	}
+	if !slices.Equal(asked, []string{"yes.test", "no.test"}) {
+		t.Errorf("asked %q", asked)
 	}
 }

@@ -59,7 +59,7 @@ func (c *cli) skillOptions() skills.Options {
 	if err != nil {
 		return skills.Options{NoScripts: true}
 	}
-	opts := skills.Options{Sandbox: sb}
+	opts := skills.Options{Sandbox: sb, Proxy: c.network}
 	if c.components != nil {
 		opts.Python = c.components.python
 	}

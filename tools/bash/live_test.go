@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/agilira/ringil-agent-sdk/egress"
 )
 
 // TestLiveNetwork: an allowed domain answers over HTTPS through the proxy,
@@ -21,7 +23,7 @@ func TestLiveNetwork(t *testing.T) {
 	box := boxOrSkip(t)
 	var mu sync.Mutex
 	var asked []string
-	tl := newBash(t, Config{Sandbox: box, Read: []string{}, Network: Network{
+	tl := newBash(t, Config{Sandbox: box, Read: []string{}, Proxy: proxyOf(t, egress.Config{
 		Allow: []string{"example.com"},
 		Ask: func(_ context.Context, host string) (bool, error) {
 			mu.Lock()
@@ -29,7 +31,7 @@ func TestLiveNetwork(t *testing.T) {
 			asked = append(asked, host)
 			return host == "localhost", nil // even a yes cannot reach the host
 		},
-	}})
+	})})
 	out, err := call(t, tl, map[string]any{"command": `curl -s -o /dev/null -w "%{http_code}\n" https://example.com/
 curl -s -w "\n%{http_code}\n" https://www.iana.org/ | tail -2
 curl -s https://www.iana.org/ | tail -1

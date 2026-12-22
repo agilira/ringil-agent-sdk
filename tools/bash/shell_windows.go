@@ -32,7 +32,6 @@ const (
 	shellName   = "PowerShell"
 	privateHome = false
 	placeable   = false
-	proxied     = false
 	shellNotes  = "In the sandbox git does not start, nor do programs that open the NUL device, nor another powershell or Start-Job, and programs installed " +
 		"in the user's own folders are not seen: those need unsandboxed. In cmd /c leave out >nul, and use PowerShell's commands for dir, xcopy and where. "
 )

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -179,7 +180,8 @@ func TestSecurityMixedDNSOnlyDialsPublicAddress(t *testing.T) {
 		t.Fatalf("mixed open failed: status=%d why=%q", status, why)
 	}
 	_ = conn.Close()
-	if len(dialed) != 1 || dialed[0] != "93.184.216.34:443" {
+	// On Windows twice: the first to meet its certificate (roots.learn).
+	if !slices.Equal(slices.Compact(dialed), []string{"93.184.216.34:443"}) {
 		t.Fatalf("dialed=%v, want only public 93.184.216.34:443", dialed)
 	}
 	dialed = nil

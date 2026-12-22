@@ -27,11 +27,7 @@ func fixedEnv(spec Spec, tmp, proxy string) map[string]string {
 		env["HOME"], env["XDG_CACHE_HOME"] = spec.HomeShown, tmp+"/.cache"
 	}
 	if spec.Network == ProxiedNetwork {
-		for _, k := range proxyEnv {
-			env[k] = "http://" + proxy
-		}
-		env["NO_PROXY"], env["no_proxy"] = "", ""
-		env["NODE_USE_ENV_PROXY"] = "1" // Node reads the proxy variables only when told to
+		setProxyEnv(func(k, v string) { env[k] = v }, proxy)
 	}
 	return env
 }

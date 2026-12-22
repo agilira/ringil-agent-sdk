@@ -8,6 +8,11 @@ package bash
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +25,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
 
@@ -33,6 +39,15 @@ func boxOrSkip(t *testing.T) sandbox.Sandbox {
 		t.Skip(err)
 	}
 	return s
+}
+
+func proxyOf(t *testing.T, cfg egress.Config) *egress.Proxy {
+	t.Helper()
+	p, err := egress.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func newBash(t *testing.T, cfg Config) agent.Tool {
@@ -467,5 +482,26 @@ func TestHostEnvStripsProxyCredentials(t *testing.T) {
 	}
 	if strings.Contains(joined, "user:pass@") || strings.Contains(joined, "alice:secret@") {
 		t.Errorf("proxy credentials leaked into hostEnv: %v", got)
+	}
+}
+
+type oneName struct{}
+
+func (oneName) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil
+}
+
+// A command reaches the domains its proxy allows, and is told of another.
+func TestCommandsReachTheAllowedNetwork(t *testing.T) {
+	box := boxOrSkip(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "through") }))
+	defer srv.Close()
+	port := netip.MustParseAddrPort(srv.Listener.Addr().String()).Port()
+	tl := newBash(t, Config{Sandbox: box, Read: []string{}, Proxy: proxyOf(t, egress.Config{Allow: []string{"ok.test"}, Ports: []int{int(port)}, Private: true, Resolver: oneName{}})})
+	for host, want := range map[string]string{"ok.test": "through", "no.test": "[Sandbox: the network refused: the domain no.test is not allowed (the user can allow it).]"} {
+		out, err := call(t, tl, map[string]any{"command": fmt.Sprintf("curl -s http://%s:%d/", host, port)})
+		if err != nil || !strings.Contains(out, want) {
+			t.Errorf("%s: %q %v", host, out, err)
+		}
 	}
 }

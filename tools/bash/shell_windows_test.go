@@ -13,11 +13,13 @@ import (
 	"os/user"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
 
@@ -200,6 +202,8 @@ func TestPowerShellOutsideTheSandbox(t *testing.T) {
 	windowsBox(t)
 	dir := work(t, map[string]string{"a.txt": "perché"})
 	yes := true
+	scripts := filepath.Join(os.TempDir(), "ringil-*.ps1")
+	before, _ := filepath.Glob(scripts) // another run's, killed
 	tl := newBash(t, Config{Dir: dir, Read: []string{}, Confirm: confirmer(&[]Request{}, &yes)})
 	run := func(command string, seconds int) string {
 		out, err := call(t, tl, map[string]any{"command": command, "unsandboxed": true, "timeout": seconds})
@@ -217,8 +221,8 @@ func TestPowerShellOutsideTheSandbox(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "ping.txt")); err != nil {
 		t.Errorf("a stopped command's child runs on: %v", err)
 	}
-	if left, _ := filepath.Glob(filepath.Join(os.TempDir(), "ringil-*.ps1")); len(left) > 0 {
-		t.Errorf("left %v", left)
+	if left, _ := filepath.Glob(scripts); !slices.Equal(left, before) {
+		t.Errorf("left %v, before %v", left, before)
 	}
 	if _, err := exec.LookPath("git"); err == nil {
 		if out := run("git init -q .; git add a.txt; git status --short", 60); !strings.Contains(out, "A  a.txt") {
@@ -292,9 +296,9 @@ func TestSentFilesInTheSandbox(t *testing.T) {
 }
 
 func TestDescriptionSaysPowerShell(t *testing.T) {
-	spec := newBash(t, Config{Dir: work(t, map[string]string{"a.txt": ""}), Sandbox: windowsBox(t), Read: []string{}, Network: Network{Allow: []string{"example.com"}}}).Spec()
+	spec := newBash(t, Config{Dir: work(t, map[string]string{"a.txt": ""}), Sandbox: windowsBox(t), Read: []string{}, Proxy: proxyOf(t, egress.Config{Allow: []string{"example.com"}})}).Spec()
 	schema, _ := json.Marshal(spec)
-	if d := spec.Description; !strings.Contains(d, "Run a PowerShell command") || !strings.Contains(d, "no network") || strings.Contains(string(schema), "by bash") {
+	if d := spec.Description; !strings.Contains(d, "Run a PowerShell command") || !strings.Contains(d, "only allowed domains") || strings.Contains(string(schema), "by bash") {
 		t.Fatalf("%s", schema)
 	}
 }

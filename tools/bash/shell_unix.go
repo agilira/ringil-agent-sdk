@@ -25,8 +25,6 @@ const (
 	// placeable: the sandbox can show a path without touching it, and
 	// elsewhere than where it is.
 	placeable = true
-	// proxied: the sandbox can reach the network through a proxy.
-	proxied = true
 	// shellNotes is what the model must know of the shell in the sandbox.
 	shellNotes = ""
 )

@@ -250,3 +250,59 @@ func TestWaitingForAQuestionEndsWithTheContext(t *testing.T) {
 	}
 	close(release)
 }
+
+// Audit 22/12: a site that never closes held the end of the run, and the
+// tool call past its timeout.
+func TestASiteThatStaysOpenDoesNotHoldTheEnd(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = l.Close() }()
+	reached := make(chan net.Conn, 2)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			reached <- c // kept open
+		}
+	}()
+	_, port, _ := net.SplitHostPort(l.Addr().String())
+	n, _ := strconv.Atoi(port)
+	for _, line := range []string{"CONNECT ok.test:" + port, "GET http://ok.test:" + port + "/"} {
+		p, err := New(Config{Allow: []string{"ok.test"}, Ports: []int{n}, Private: true, Resolver: names{"ok.test": {"127.0.0.1"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sock, stop, err := p.Listen(context.Background(), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, _ = io.WriteString(c, line+" HTTP/1.1\r\nHost: ok.test:"+port+"\r\n\r\n")
+		site := <-reached
+		_ = c.Close() // the program ended
+		if !endsBefore(stop, site) {
+			t.Errorf("%s: the end waits for the site", line)
+		}
+	}
+}
+
+// endsBefore reports whether stop returns with site still open; it closes
+// site either way.
+func endsBefore(stop func(), site net.Conn) bool {
+	ended := make(chan struct{})
+	go func() { defer close(ended); stop() }()
+	defer func() { _ = site.Close(); <-ended }()
+	select {
+	case <-ended:
+		return true
+	case <-time.After(5 * time.Second):
+		return false
+	}
+}

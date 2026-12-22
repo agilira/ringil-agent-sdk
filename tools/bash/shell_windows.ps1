@@ -11,6 +11,8 @@
   foreach ($n in 'Get-Content', 'Set-Content', 'Add-Content', 'Out-File', 'Import-Csv', 'Export-Csv', 'Select-String') {
     $global:PSDefaultParameterValues[$n + ':Encoding'] = 'utf8'
   }
+  # The page as it is, not read by Internet Explorer, which is not there.
+  foreach ($n in 'Invoke-WebRequest', 'Invoke-RestMethod') { $global:PSDefaultParameterValues[$n + ':UseBasicParsing'] = $true }
   $command = (New-Object IO.StreamReader ([Console]::OpenStandardInput()), $utf8).ReadToEnd()
 
   # In the sandbox, PowerShell finds a folder's name by looking at all those
@@ -22,6 +24,19 @@
   # shellOutput puts it in the rest.
   $global:RingilRoot = @ROOT@
   if ($RingilRoot) {
+    # PowerShell 5.1 on Windows 10 may default to TLS 1.0 without strong
+    # crypto. 0 is the system's own choice, 1.3 included: left as it is.
+    if ([int][Net.ServicePointManager]::SecurityProtocol) {
+      [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+    }
+    # .NET does not read the variable, as other programs do.
+    if ($env:HTTP_PROXY) { [Net.WebRequest]::DefaultWebProxy = New-Object Net.WebProxy $env:HTTP_PROXY }
+    # Windows' curl refuses a site when it cannot ask whether its certificate
+    # was revoked, and here it cannot: it goes on, as it does elsewhere.
+    if ($env:HTTP_PROXY -and -not $env:CURL_HOME) {
+      $env:CURL_HOME = [IO.Path]::GetTempPath()
+      [IO.File]::WriteAllText($env:CURL_HOME + '_curlrc', 'ssl-revoke-best-effort')
+    }
     $global:RingilRoot = $RingilRoot.TrimEnd('\')
     $global:RingilAbove = [IO.Path]::GetDirectoryName($RingilRoot).TrimEnd('\')
     $null = New-PSDrive -Name RingilAt -PSProvider FileSystem -Root ($RingilAbove + '\') -Scope Global

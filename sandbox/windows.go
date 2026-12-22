@@ -41,9 +41,12 @@ import (
 //     the whole run's alike (no file-size or open-file cap);
 //   - a file with more than one name (a hard link) in a mount is kept
 //     from the run under all of them: its names share its permissions;
+//   - a Unix socket a host's program keeps in a writable mount is reached,
+//     whatever the network: nothing tells it from the program's own;
 //   - what the program creates in a writable mount gets plain inherited
 //     permissions back when the run ends, whatever it gave it;
-//   - ProxiedNetwork is not offered: none, or ErrUnavailable;
+//   - ProxiedNetwork is a loopback port of the container's own, which no
+//     other sandbox reaches (windows_net.go);
 //   - the NUL device cannot be opened in the sandbox: a program that
 //     starts a child with its input or output on NUL (subprocess.DEVNULL,
 //     os/exec with nil stdio) fails there;
@@ -68,9 +71,6 @@ func newPlatform() (Sandbox, error) { return windowsSandbox{}, nil }
 func (windowsSandbox) Start(ctx context.Context, spec Spec) (Process, error) {
 	if err := validate(spec); err != nil {
 		return nil, err
-	}
-	if spec.Network != NoNetwork {
-		return nil, errors.New(ErrUnavailable, "the Windows sandbox gives no network, not even a proxied one")
 	}
 	if spec.Home != "" {
 		return nil, errors.New(ErrUnavailable, "the Windows sandbox cannot place a private home at "+spec.Home)
@@ -99,6 +99,7 @@ type windowsRun struct {
 	protected []string          // Spec.Protected, by final names
 	linked    []string          // files with more than one name, kept from the run
 	existing  map[objectID]bool // what the writable mounts held before the run
+	bridge    *loopBridge       // to the proxy, under ProxiedNetwork
 	job       windows.Handle
 	process   windows.Handle
 	once      sync.Once
@@ -114,6 +115,9 @@ func (r *windowsRun) release() error {
 		}
 		if r.process != 0 {
 			_ = windows.CloseHandle(r.process)
+		}
+		if r.bridge != nil {
+			errs = append(errs, r.bridge.close())
 		}
 		if r.recorded {
 			errs = append(errs, withLedger(func(st *ledgerState, _ func() error) error {
@@ -159,6 +163,11 @@ func (r *windowsRun) start(ctx context.Context, spec Spec, grants []windowsGrant
 	}
 	if r.job, err = newJob(spec.Limits.withDefaults()); err != nil {
 		return nil, err
+	}
+	if spec.Network == ProxiedNetwork {
+		if r.bridge, err = newLoopBridge(r.listenInside, spec.Proxy); err != nil {
+			return nil, err
+		}
 	}
 	return r.launch(ctx, spec)
 }
@@ -424,7 +433,7 @@ func (r *windowsRun) launch(ctx context.Context, spec Spec) (Process, error) {
 // create makes the process: suspended, in the container, inheriting the
 // three stdio handles and nothing else, no window.
 func (r *windowsRun) create(spec Spec, io *stdio) (*windows.ProcessInformation, error) {
-	cl, err := commandOf(spec, r.tmp)
+	cl, err := commandOf(spec, r.tmp, r.proxyAddr())
 	if err != nil {
 		return nil, err
 	}
@@ -478,7 +487,7 @@ type commandLine struct {
 	env           []uint16
 }
 
-func commandOf(spec Spec, tmp string) (commandLine, error) {
+func commandOf(spec Spec, tmp, proxy string) (commandLine, error) {
 	var cl commandLine
 	exe, err := program(spec)
 	if err != nil {
@@ -490,7 +499,7 @@ func commandOf(spec Spec, tmp string) (commandLine, error) {
 	if cl.cmd, err = windows.UTF16PtrFromString(windows.ComposeCommandLine(spec.Argv)); err != nil {
 		return cl, configError("the program's arguments hold a NUL")
 	}
-	if cl.env, err = windowsEnvBlock(spec, tmp); err != nil {
+	if cl.env, err = windowsEnvBlock(spec, tmp, proxy); err != nil {
 		return cl, err
 	}
 	if cl.dir, err = windows.UTF16PtrFromString(cmpDir(spec.Dir, tmp)); err != nil {

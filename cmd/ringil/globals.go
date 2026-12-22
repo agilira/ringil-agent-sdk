@@ -45,7 +45,7 @@ var globals = []globalFlag{
 	{"no-tools", "", flagBool, "do not offer the built-in tools"},
 	{"no-approvals", "", flagBool, "never ask before a tool call: in the terminal, through the API and, for the runs an owner starts, in the chats (the others' calls are still refused)"},
 	{"accept-edits", "", flagBool, "write and edit files without asking (files holding your rules and settings are still confirmed)"},
-	{"allow-domains", "", flagString, "domains bash commands reach without asking, comma-separated (pypi.org,*.github.com); others are asked about"},
+	{"allow-domains", "", flagString, "domains commands and skills' scripts reach without asking, comma-separated (pypi.org,*.github.com); others are asked about"},
 	{"no-memory", "", flagBool, "do not recall or keep memories across conversations"},
 	{"context-window", "", flagInt, "model context size in tokens; compaction starts near it or near max-context, the smaller (0: the model's own, else max-context)"},
 	{"max-context", "", flagInt, "most tokens a conversation grows to before it is shortened, even under a larger context-window: cost and attention (0: 400000)"},

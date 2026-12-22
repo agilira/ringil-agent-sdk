@@ -94,18 +94,6 @@ type Request struct {
 	Explanation string
 }
 
-// Network is the sandboxed commands' network. With no domains and no Ask,
-// there is none.
-type Network struct {
-	// Allow are the domains reachable without asking ("pypi.org",
-	// "*.githubusercontent.com").
-	Allow []string
-	// Ask asks the user about any other domain, once per tool.
-	Ask func(ctx context.Context, host string) (bool, error)
-	// Ports are the ports reachable; default 80 and 443.
-	Ports []int
-}
-
 // Config configures the tool.
 type Config struct {
 	// Dir is the working directory: commands start there, and it is the
@@ -141,8 +129,11 @@ type Config struct {
 	// sandbox can see.
 	Path []string
 	// Env are extra variables for sandboxed commands.
-	Env     map[string]string
-	Network Network
+	Env map[string]string
+	// Proxy is the egress proxy sandboxed commands reach the network
+	// through: the domains it allows, or asks the user about. Nil, no
+	// network.
+	Proxy *egress.Proxy
 	// Confirm asks the user to allow a command; nil refuses every command
 	// that needs it.
 	Confirm func(ctx context.Context, req Request) (bool, error)
@@ -171,7 +162,6 @@ type tool struct {
 	cfg       Config
 	box       sandbox.Sandbox
 	noBox     error // why there is no sandbox
-	proxy     *egress.Proxy
 	home      string
 	homeShown string
 	path      []string
@@ -237,12 +227,6 @@ func newTool(cfg Config) (*tool, error) {
 	if t.noBox == nil {
 		t.noBox = noSandbox(dir)
 	}
-	if proxied && (len(cfg.Network.Allow) > 0 || cfg.Network.Ask != nil) {
-		t.proxy, err = egress.New(egress.Config{Allow: cfg.Network.Allow, Ask: cfg.Network.Ask, Ports: cfg.Network.Ports})
-		if err != nil {
-			return nil, err
-		}
-	}
 	if err := t.settle(); err != nil {
 		return nil, err
 	}
@@ -298,7 +282,7 @@ func (t *tool) description() string {
 	}
 	d += "Commands run in a sandbox without asking: they can write only the working directory and temporary files, " +
 		"protected files there (agents' rules, editor settings, .git hooks and config) are read-only, and secrets are hidden. "
-	if t.proxy == nil {
+	if t.cfg.Proxy == nil {
 		d += "There is no network. "
 	} else {
 		d += "The network reaches only allowed domains, through a proxy (HTTP_PROXY is set); others are refused or asked about. "
@@ -404,7 +388,7 @@ func (t *tool) result(ctx context.Context, out *capture, err error, timeout time
 		b.WriteString(".\n")
 	}
 	b.WriteString(text)
-	b.WriteString(hints(text, status != 0, out.blocked()))
+	b.WriteString(hints(text, status != 0, out.denied.String()))
 	if len(out.notes) > 0 {
 		b.WriteString("\n[Sandbox: ")
 		b.WriteString(strings.Join(out.notes, "; "))
@@ -418,13 +402,13 @@ func (t *tool) result(ctx context.Context, out *capture, err error, timeout time
 
 // hints explains failures the sandbox causes, so the model does not retry
 // blindly.
-func hints(out string, failed bool, blocked []string) string {
+func hints(out string, failed bool, refused string) string {
 	var h []string
 	if hint := sandboxHint(out); failed && hint != "" {
 		h = append(h, hint)
 	}
-	if len(blocked) > 0 {
-		h = append(h, "the network refused: "+strings.Join(blocked, "; "))
+	if refused != "" {
+		h = append(h, refused)
 	}
 	if len(h) == 0 {
 		return ""
@@ -441,30 +425,8 @@ type capture struct {
 	head    []byte
 	tail    []byte
 	dropped int
-	denied  []string
+	denied  egress.Refusals
 	notes   []string // what the repository checks undid
-}
-
-// maxDenied bounds the refusals reported for one command.
-const maxDenied = 5
-
-func (c *capture) refused(host, why string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	for _, d := range c.denied {
-		if d == why {
-			return
-		}
-	}
-	if len(c.denied) < maxDenied {
-		c.denied = append(c.denied, why)
-	}
-}
-
-func (c *capture) blocked() []string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return append([]string(nil), c.denied...)
 }
 
 func (c *capture) Write(p []byte) (int, error) {

@@ -544,7 +544,7 @@ func (s *stdio) wait() error {
 // names as Windows does.
 type envEntry struct{ key, val string }
 
-func windowsEnvBlock(spec Spec, tmp string) ([]uint16, error) {
+func windowsEnvBlock(spec Spec, tmp, proxy string) ([]uint16, error) {
 	root := os.Getenv("SystemRoot")
 	byKey := map[string]envEntry{}
 	set := func(k, v string) {
@@ -560,6 +560,7 @@ func windowsEnvBlock(spec Spec, tmp string) ([]uint16, error) {
 	set("TMPDIR", tmp)
 	set("HOME", tmp)
 	set("USERPROFILE", tmp)
+	set("APPDATA", tmp) // without it programs make their folders where they are
 	set("LANG", "C.UTF-8")
 	// Windows' own variables: where the system is and how it finds
 	// programs. No user data.
@@ -576,6 +577,9 @@ func windowsEnvBlock(spec Spec, tmp string) ([]uint16, error) {
 	}
 	if spec.HomeShown != "" {
 		set("HOME", filepath.FromSlash(spec.HomeShown))
+	}
+	if proxy != "" {
+		setProxyEnv(set, proxy)
 	}
 	for k, v := range spec.Env {
 		set(k, v)

@@ -560,7 +560,7 @@
   "priceList": "Dal listino",
   "priceBackToList": "Torna al listino",
   "askTool": "Posso usare {}?",
-  "askDomain": "Un comando vuole raggiungere {}. Può farlo?",
+  "askDomain": "Ringil vuole collegarsi a {}. Può farlo?",
   "askWrite": "Posso scrivere {}?",
   "askEdit": "Posso modificare {}?",
   "askCommand": "Posso eseguire questo comando?",

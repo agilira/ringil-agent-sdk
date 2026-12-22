@@ -29,6 +29,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -85,6 +86,7 @@ type Proxy struct {
 	mu      sync.Mutex
 	decided map[string]bool
 	asking  chan struct{} // one question at a time; waiting ends with the context
+	roots   roots
 }
 
 // New checks the configuration and returns the proxy.
@@ -221,16 +223,45 @@ func isIP(host string) bool {
 // the host relays these to whoever ran the program.
 type Refused func(host, why string)
 
+// maxRefusals bounds the refusals reported for one program.
+const maxRefusals = 5
+
+// Refusals keeps why connections were refused, each reason once, to tell
+// whoever ran the program.
+type Refusals struct {
+	mu   sync.Mutex
+	whys []string
+}
+
+// Hear is the Refused that keeps them.
+func (r *Refusals) Hear(_, why string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.whys) < maxRefusals && !slices.Contains(r.whys, why) {
+		r.whys = append(r.whys, why)
+	}
+}
+
+// String says what was refused; empty when nothing was.
+func (r *Refusals) String() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if len(r.whys) == 0 {
+		return ""
+	}
+	return "the network refused: " + strings.Join(r.whys, "; ")
+}
+
 // Listen serves the proxy on a new Unix socket in a private directory
 // until ctx ends, and returns the socket's path. Questions about domains
 // are asked with ctx; refusals go to refused, when set. stop closes the
 // socket and every connection; it is also what ctx ending does.
 func (p *Proxy) Listen(ctx context.Context, refused Refused) (path string, stop func(), err error) {
-	dir, err := os.MkdirTemp("", "ringil-egress-")
+	dir, err := os.MkdirTemp("", "rg-")
 	if err != nil {
 		return "", nil, errors.Wrap(err, ErrListen, "cannot make the proxy's directory")
 	}
-	path = filepath.Join(dir, "proxy.sock")
+	path = filepath.Join(dir, "p.sock")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		_ = os.RemoveAll(dir) // #nosec G104 -- best effort; the listen error is the one to report
@@ -297,7 +328,7 @@ func (p *Proxy) handle(ctx context.Context, c net.Conn, refused Refused) {
 		refuse(c, http.StatusBadRequest, "only CONNECT and absolute http:// requests are proxied")
 		return
 	}
-	up, status, why := p.open(ctx, host, port)
+	up, status, why := p.openTarget(ctx, host, port, req.Method == http.MethodConnect)
 	if up == nil {
 		if refused != nil {
 			refused(host, why)
@@ -306,6 +337,9 @@ func (p *Proxy) handle(ctx context.Context, c net.Conn, refused Refused) {
 		return
 	}
 	defer func() { _ = up.Close() }() // #nosec G104 -- the tunnel is done
+	// The site may never close, the program gone: the end does not wait for it.
+	stopUp := context.AfterFunc(ctx, func() { _ = up.Close() })
+	defer stopUp()
 	if req.Method == http.MethodConnect {
 		if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 			return
@@ -340,6 +374,10 @@ func target(req *http.Request) (string, int, bool) {
 // open decides host and port and dials a checked address. On refusal it
 // returns the status and the reason the program will read.
 func (p *Proxy) open(ctx context.Context, host string, port int) (net.Conn, int, string) {
+	return p.openTarget(ctx, host, port, true)
+}
+
+func (p *Proxy) openTarget(ctx context.Context, host string, port int, tlsTunnel bool) (net.Conn, int, string) {
 	if !p.ports[port] {
 		return nil, http.StatusForbidden, "port " + strconv.Itoa(port) + " is not allowed"
 	}
@@ -352,6 +390,9 @@ func (p *Proxy) open(ctx context.Context, host string, port int) (net.Conn, int,
 	addrs, err := p.resolve(ctx, host)
 	if err != nil {
 		return nil, http.StatusBadGateway, "cannot resolve " + host
+	}
+	if tlsTunnel {
+		p.roots.learn(ctx, p, host, addrs, port)
 	}
 	return p.dial(ctx, host, addrs, port)
 }

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/later"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -148,5 +149,42 @@ func TestWaitChecksStopsWhenPendingClears(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("waitChecks did not exit after pending became 0")
+	}
+}
+
+// Audit 22/12: a check's refusal was kept as the user's own, and the
+// domain never asked about again.
+func TestACheckDoesNotDecideADomain(t *testing.T) {
+	var out bytes.Buffer
+	c := &cli{in: strings.NewReader(""), out: &out, errOut: &out}
+	p, err := egress.New(egress.Config{Ask: c.askDomain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := p.Allowed(context.WithValue(context.Background(), checkKey{}, true), "pypi.org"); ok {
+		t.Fatal("a check reached a domain nobody allowed")
+	}
+	c.noApprovals = true
+	if ok, err := p.Allowed(context.Background(), "pypi.org"); !ok || err != nil {
+		t.Fatalf("the check decided for the user: %v %v", ok, err)
+	}
+}
+
+// Audit 22/12: a trigger's refusal was kept as the user's own in the
+// shared proxy, blocking the domain for later interactive runs.
+func TestATriggerDoesNotDecideADomain(t *testing.T) {
+	var out bytes.Buffer
+	c := &cli{in: strings.NewReader(""), out: &out, errOut: &out, inTrigger: true}
+	p, err := egress.New(egress.Config{Ask: c.askDomain})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := p.Allowed(context.Background(), "pypi.org"); ok {
+		t.Fatal("a trigger reached a domain nobody allowed")
+	}
+	c.inTrigger = false
+	c.noApprovals = true
+	if ok, err := p.Allowed(context.Background(), "pypi.org"); !ok || err != nil {
+		t.Fatalf("the trigger decided for the user: %v %v", ok, err)
 	}
 }

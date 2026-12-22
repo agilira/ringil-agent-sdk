@@ -59,7 +59,8 @@ const (
 )
 
 // ProxyAddr is where a program under ProxiedNetwork finds its proxy on
-// Linux; on macOS it is another loopback port, in HTTP_PROXY as always.
+// Linux; on macOS and Windows it is another loopback port, in HTTP_PROXY
+// as always.
 const ProxyAddr = "127.0.0.1:3128"
 
 // Mount grants a host directory to the sandbox.
@@ -315,6 +316,16 @@ var reservedEnv = map[string]bool{"PATH": true, "HOME": true, "TMPDIR": true, "L
 // proxyEnv points every common client at the proxy; no_proxy is cleared
 // so that nothing bypasses it (there is nothing to bypass to).
 var proxyEnv = []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy", "NO_PROXY", "no_proxy"}
+
+// setProxyEnv sets the variables that lead every client to proxy.
+func setProxyEnv(set func(k, v string), proxy string) {
+	for _, k := range proxyEnv {
+		set(k, "http://"+proxy)
+	}
+	set("NO_PROXY", "")
+	set("no_proxy", "")
+	set("NODE_USE_ENV_PROXY", "1") // Node reads the proxy variables only when told to
+}
 
 func validateEnv(env map[string]string) error {
 	seen := make(map[string]bool, len(env))

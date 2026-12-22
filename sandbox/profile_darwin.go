@@ -1,4 +1,4 @@
-// profile_darwin.go: the Seatbelt profile and the proxy's loopback bridge
+// profile_darwin.go: the Seatbelt profile
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -8,14 +8,9 @@
 package sandbox
 
 import (
-	stderrors "errors"
-	"io"
 	"net"
 	"path"
 	"strings"
-	"sync"
-
-	"github.com/agilira/go-errors"
 )
 
 // systemRead are what every program needs to read: the system, its
@@ -55,19 +50,25 @@ func buildProfile(spec Spec, grants []grant, tmp, proxy string) string {
 	b.WriteString("(allow process-exec process-fork)\n(allow signal (target same-sandbox))\n(allow sysctl-read)\n")
 	b.WriteString("(allow ipc-posix-shm-read-data ipc-posix-shm-write-data ipc-posix-shm-write-create ipc-posix-shm-read-metadata)\n")
 	for _, s := range machServices {
-		b.WriteString("(allow mach-lookup (global-name " + quote(s) + "))\n")
+		b.WriteString("(allow mach-lookup (global-name ")
+		b.WriteString(quote(s))
+		b.WriteString("))\n")
 	}
 	// Seeing that a path exists (stat) is allowed anywhere: resolving
 	// paths needs it. Reading what is in a file or a directory is not.
 	b.WriteString("(allow file-read-metadata)\n(allow file-read* (literal \"/\"))\n")
 	for _, p := range systemRead {
-		b.WriteString("(allow file-read* (subpath " + quote(p) + "))\n")
+		b.WriteString("(allow file-read* (subpath ")
+		b.WriteString(quote(p))
+		b.WriteString("))\n")
 	}
 	b.WriteString("(allow file-read* " + developerTools + ")\n")
 	// xcrun, behind /usr/bin's python3 and git, caches where the active
 	// Xcode is in the user's system temporary directory: that file only.
 	b.WriteString("(allow file-read* file-write* (regex #\"^/private/var/folders/[^/]+/[^/]+/T/xcrun_db\"))\n")
-	b.WriteString("(allow file-read* file-write* (subpath " + quote(tmp) + "))\n")
+	b.WriteString("(allow file-read* file-write* (subpath ")
+	b.WriteString(quote(tmp))
+	b.WriteString("))\n")
 	b.WriteString("(allow file-write* (literal \"/dev/null\") (literal \"/dev/zero\") (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n")
 	b.WriteString("(allow file-ioctl (literal \"/dev/tty\") (regex #\"^/dev/fd/\"))\n")
 	for _, g := range grants {
@@ -102,17 +103,23 @@ func denyRules(g grant) string {
 	pin := func(rel string) {
 		for d := path.Dir(rel); d != "." && !pins[d]; d = path.Dir(d) {
 			pins[d] = true
-			b.WriteString("(deny file-write-unlink file-write-mode file-write-owner (literal " + quote(path.Join(g.real, d)) + "))\n")
+			b.WriteString("(deny file-write-unlink file-write-mode file-write-owner (literal ")
+			b.WriteString(quote(path.Join(g.real, d)))
+			b.WriteString("))\n")
 		}
 	}
 	for _, rel := range g.ReadOnly {
 		p := quote(path.Join(g.real, rel))
-		b.WriteString("(deny file-write* file-link (subpath " + p + "))\n")
+		b.WriteString("(deny file-write* file-link (subpath ")
+		b.WriteString(p)
+		b.WriteString("))\n")
 		pin(rel)
 	}
 	for _, rel := range g.Hide {
 		p := quote(path.Join(g.real, rel))
-		b.WriteString("(deny file-read-data file-write* file-link (subpath " + p + "))\n")
+		b.WriteString("(deny file-read-data file-write* file-link (subpath ")
+		b.WriteString(p)
+		b.WriteString("))\n")
 		pin(rel)
 	}
 	return b.String()
@@ -126,79 +133,4 @@ func networkRules(n Network, proxy string) string {
 		return "(allow network-outbound (remote ip " + quote("localhost:"+port) + "))\n"
 	}
 	return ""
-}
-
-// loopBridge listens on a loopback port and carries each connection to
-// the proxy's Unix socket: Seatbelt can allow one TCP port, and clients
-// speak to proxies over TCP.
-type loopBridge struct {
-	l    net.Listener
-	sock string
-	wg   sync.WaitGroup
-	mu   sync.Mutex
-	open map[net.Conn]bool
-}
-
-func newLoopBridge(sock string) (*loopBridge, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return nil, errors.Wrap(err, ErrStart, "cannot listen for the proxy")
-	}
-	b := &loopBridge{l: l, sock: sock, open: map[net.Conn]bool{}}
-	b.wg.Go(b.serve)
-	return b, nil
-}
-
-func (b *loopBridge) addr() string { return b.l.Addr().String() }
-
-func (b *loopBridge) serve() {
-	for {
-		c, err := b.l.Accept()
-		if err != nil {
-			return
-		}
-		b.wg.Go(func() { b.carry(c) })
-	}
-}
-
-func (b *loopBridge) track(c net.Conn, on bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if on {
-		b.open[c] = true
-	} else {
-		delete(b.open, c)
-	}
-}
-
-func (b *loopBridge) carry(c net.Conn) {
-	defer func() { _ = c.Close() }() // #nosec G104 -- done
-	up, err := net.Dial("unix", b.sock)
-	if err != nil {
-		return
-	}
-	defer func() { _ = up.Close() }() // #nosec G104 -- done
-	b.track(c, true)
-	b.track(up, true)
-	defer b.track(c, false)
-	defer b.track(up, false)
-	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(up, c); done <- struct{}{} }() // #nosec G104 -- either side may end
-	go func() { _, _ = io.Copy(c, up); done <- struct{}{} }() // #nosec G104 -- as above
-	<-done
-}
-
-// close stops listening and ends every carried connection.
-func (b *loopBridge) close() error {
-	err := b.l.Close()
-	b.mu.Lock()
-	for c := range b.open {
-		_ = c.Close() // #nosec G104 -- ending it
-	}
-	b.mu.Unlock()
-	b.wg.Wait()
-	if err != nil && !stderrors.Is(err, net.ErrClosed) {
-		return errors.Wrap(err, ErrStart, "cannot close the proxy bridge")
-	}
-	return nil
 }

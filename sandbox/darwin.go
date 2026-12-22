@@ -93,7 +93,7 @@ func (r *darwinRun) start(ctx context.Context, spec Spec) (Process, error) {
 	}
 	proxy := ""
 	if spec.Network == ProxiedNetwork {
-		if r.bridge, err = newLoopBridge(spec.Proxy); err != nil {
+		if r.bridge, err = newLoopBridge(listenLoopback, spec.Proxy); err != nil {
 			return nil, err
 		}
 		proxy = r.bridge.addr()

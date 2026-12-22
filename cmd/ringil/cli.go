@@ -35,6 +35,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/later"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/metrics"
@@ -120,6 +121,8 @@ type cli struct {
 	projectNotes notes.Scope
 	// memoryNotesOn: the notebooks hold the memory's files (memoryNotes)
 	memoryNotesOn bool
+	// network is the way out of commands and skills' scripts.
+	network *egress.Proxy
 	// readTools are the file reading tools, for read-only workers.
 	readTools []agent.Tool
 	// ws is the file tools' workspace, once made: what the agent may read,
@@ -596,6 +599,15 @@ func withWorkspace(cmd *orpheus.Command) *orpheus.Command {
 		"grant a directory to the file tools (read_file, list_directory, glob, grep); repeatable, the first is the base for relative paths")
 }
 
+// reach is what the tools reach: these directories, and the network.
+func (c *cli) reach(ctx *orpheus.Context) ([]string, error) {
+	dirs, err := c.workspaceDirs(ctx)
+	if err == nil {
+		err = c.openNetwork(ctx)
+	}
+	return dirs, err
+}
+
 // tools grants the built-in tools and, with --workspace, the file tools.
 func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog) (agent.Registry, error) {
 	if c.flagBool(ctx, "no-tools") {
@@ -605,7 +617,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	dirs, err := c.workspaceDirs(ctx)
+	dirs, err := c.reach(ctx)
 	if err != nil {
 		return nil, err
 	}

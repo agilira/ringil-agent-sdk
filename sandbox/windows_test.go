@@ -336,7 +336,7 @@ func TestWindowsEnvironment(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, out)
 	}
-	if strings.Contains(out, "RINGIL_HOST_SECRET") || !strings.Contains(out, "GIVEN=yes") || !strings.Contains(out, "SystemRoot=") {
+	if strings.Contains(out, "RINGIL_HOST_SECRET") || !strings.Contains(out, "GIVEN=yes") || !strings.Contains(out, "SystemRoot=") || !strings.Contains(out, "APPDATA=") {
 		t.Errorf("environment: %q", out)
 	}
 }
@@ -463,7 +463,6 @@ func TestWindowsRefusesWhatItCannotGive(t *testing.T) {
 	b := newBench(t)
 	sb, _ := New()
 	for name, spec := range map[string]Spec{
-		"proxied network":  {Network: ProxiedNetwork, Proxy: `C:\x.sock`},
 		"private home":     {Home: "C:/home"},
 		"placed elsewhere": {Mounts: []Mount{{Source: b.work, Target: "C:/elsewhere"}}},
 		"relative program": {Argv: []string{`..\helper.exe`}},

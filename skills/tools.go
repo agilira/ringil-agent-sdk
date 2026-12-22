@@ -22,6 +22,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/dirs"
+	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
 
@@ -71,8 +72,9 @@ type Options struct {
 	// Env is added to every script's environment, such as PYTHONPATH
 	// pointing at libraries mounted through Mounts.
 	Env map[string]string
-	// Network for scripts; default none.
-	Network sandbox.Network
+	// Proxy is the egress proxy scripts reach the network through: the
+	// domains it allows, or asks the user about. Nil, no network.
+	Proxy *egress.Proxy
 	// Limits for scripts; zero values take the sandbox defaults.
 	Limits sandbox.Limits
 	// Protected host paths no mount may expose (see sandbox.Spec); nil is
@@ -127,10 +129,18 @@ func Tools(c *Catalog, opts Options) []agent.Tool {
 	if opts.Sandbox != nil {
 		r := &runner{cat: c, opts: opts}
 		tools = append(tools, agent.NewTool("run_skill_script",
-			"Run a script of an installed skill in an isolated sandbox: Python, shell, JavaScript, Ruby, Perl, or any script with a #! line. The skill's files are at /skill, the working directory; output is returned.",
+			"Run a script of an installed skill in an isolated sandbox: Python, shell, JavaScript, Ruby, Perl, or any script with a #! line. The skill's files are at /skill, the working directory; output is returned. "+opts.network(),
 			r.run, agent.SelfConfirms())) // in the sandbox, always
 	}
 	return tools
+}
+
+// network says what scripts reach.
+func (o Options) network() string {
+	if o.Proxy == nil {
+		return "There is no network."
+	}
+	return "The network reaches the domains the user allows, asked about when a script first needs one, through a proxy (HTTP_PROXY is set)."
 }
 
 // defaultQuota bounds Output across runs when the host sets nothing.
@@ -305,7 +315,6 @@ func (r *runner) run(ctx context.Context, in runIn) (string, error) {
 		Env:       r.env(copyDir, work, pyDir),
 		Path:      python.path,
 		Mounts:    appendUniqueMounts(r.mounts(copyDir, work), python.mounts),
-		Network:   r.opts.Network,
 		Limits:    r.opts.Limits,
 		Protected: r.opts.Protected,
 		Stdin:     strings.NewReader(in.Stdin),
@@ -516,12 +525,24 @@ func (c *capped) String() string {
 }
 
 func (r *runner) wait(ctx context.Context, spec sandbox.Spec, out *capped) (string, error) {
+	var refused egress.Refusals
+	if r.opts.Proxy != nil {
+		sock, stop, err := r.opts.Proxy.Listen(ctx, refused.Hear)
+		if err != nil {
+			return "", err
+		}
+		defer stop()
+		spec.Network, spec.Proxy = sandbox.ProxiedNetwork, sock
+	}
 	proc, err := r.opts.Sandbox.Start(ctx, spec)
 	if err != nil {
 		return "", errors.Wrap(err, ErrScript, "cannot start the sandbox").WithUserMessage("The sandbox could not start the script: " + err.Error())
 	}
 	werr := proc.Wait()
 	text := plainOutput(out.String())
+	if why := refused.String(); why != "" {
+		text += "\n[Sandbox: " + why + ".]"
+	}
 	switch {
 	case ctx.Err() != nil:
 		return text, errors.Wrap(ctx.Err(), ErrScript, "script stopped").WithUserMessage("The script was stopped after " + r.timeout().String() + ". Output so far:\n" + text)
