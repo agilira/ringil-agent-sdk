@@ -276,6 +276,18 @@ func (r *runner) run(ctx context.Context, in runIn) (string, error) {
 		return "", err
 	}
 	defer removeQuietly(copyDir)
+	var pyDir string
+	if r.opts.Python != nil {
+		var cleanupPy func()
+		pyDir, cleanupPy, err = adaptPython()
+		if err != nil {
+			return "", err
+		}
+		defer cleanupPy()
+		if pyDir != "" {
+			python.mounts = append(python.mounts, sandbox.Mount{Source: pyDir})
+		}
+	}
 	work, err := os.MkdirTemp("", "ringil-work-")
 	if err != nil {
 		return "", errors.Wrap(err, ErrIO, "cannot prepare the working directory")
@@ -289,8 +301,8 @@ func (r *runner) run(ctx context.Context, in runIn) (string, error) {
 	out := &capped{max: r.maxOutput()}
 	spec := sandbox.Spec{
 		Argv:      argv,
-		Dir:       work,
-		Env:       r.env(copyDir, work),
+		Dir:       filepath.ToSlash(work),
+		Env:       r.env(copyDir, work, pyDir),
 		Path:      python.path,
 		Mounts:    appendUniqueMounts(r.mounts(copyDir, work), python.mounts),
 		Network:   r.opts.Network,
@@ -302,37 +314,6 @@ func (r *runner) run(ctx context.Context, in runIn) (string, error) {
 	}
 	text, runErr := r.wait(ctx, spec, out)
 	return r.deliver(work, in.Skill, text, runErr)
-}
-
-// ownPython is what a script sees of the host's own Python.
-type ownPython struct {
-	path   []string
-	mounts []sandbox.Mount
-}
-
-// python has argv, when it is Python's, run by the host's own (Options'),
-// and says what the script sees of it: a shell script may call it too
-// (need: it names it), and must not find the system's instead.
-func (r *runner) python(ctx context.Context, argv []string, need bool) (ownPython, error) {
-	if r.opts.Python == nil {
-		return ownPython{}, nil
-	}
-	exe, err := r.opts.Python(ctx, need)
-	if need && err != nil {
-		return ownPython{}, errors.Wrap(err, ErrScript, "no Python for the script").
-			WithUserMessage("Python, which this script needs, is not there: " + err.Error())
-	}
-	if err != nil || exe == "" {
-		return ownPython{}, nil
-	}
-	if argv[0] == "python3" {
-		argv[0] = exe
-	}
-	bin := filepath.Dir(exe)
-	if filepath.Base(bin) != "bin" {
-		return ownPython{mounts: []sandbox.Mount{{Source: bin}}}, nil // Windows: no PATH there
-	}
-	return ownPython{path: []string{bin, "/usr/bin", "/bin"}, mounts: []sandbox.Mount{{Source: filepath.Dir(bin)}}}, nil
 }
 
 // appendUniqueMounts is base and those of extra at no path base has: the
@@ -389,15 +370,19 @@ func (r *runner) command(in runIn) (argv []string, at int, pythons bool, err err
 	return append(append(argv, filepath.FromSlash(in.Script)), in.Args...), len(argv), pythons, nil
 }
 
-func (r *runner) env(skillDir, work string) map[string]string {
+func (r *runner) env(skillDir, work, pyDir string) map[string]string {
 	env := map[string]string{
 		"SKILL_DIR":               skillDir,
 		"OUTPUT_DIR":              work,
 		"PYTHONDONTWRITEBYTECODE": "1",
 		"PYTHONNOUSERSITE":        "1",
+		"PYTHONUTF8":              "1", // a script's text, whatever the system's language
 	}
 	for k, v := range r.opts.Env {
 		env[k] = v
+	}
+	if pyDir != "" {
+		adaptedEnv(env, pyDir)
 	}
 	return env
 }
@@ -536,7 +521,7 @@ func (r *runner) wait(ctx context.Context, spec sandbox.Spec, out *capped) (stri
 		return "", errors.Wrap(err, ErrScript, "cannot start the sandbox").WithUserMessage("The sandbox could not start the script: " + err.Error())
 	}
 	werr := proc.Wait()
-	text := out.String()
+	text := plainOutput(out.String())
 	switch {
 	case ctx.Err() != nil:
 		return text, errors.Wrap(ctx.Err(), ErrScript, "script stopped").WithUserMessage("The script was stopped after " + r.timeout().String() + ". Output so far:\n" + text)

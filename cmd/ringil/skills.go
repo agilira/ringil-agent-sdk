@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"time"
@@ -52,6 +53,9 @@ func (c *cli) skillCatalog(ctx *orpheus.Context) (*skills.Catalog, error) {
 // refuse hidden, unless it is the home or a system directory.
 func (c *cli) skillOptions() skills.Options {
 	sb, err := c.newSandbox()
+	if errors.HasCode(err, sandbox.ErrUnavailable) && runtime.GOOS == "windows" && c.components != nil {
+		sb, err = sandbox.New() // no Unix there: Python's scripts alone, by ringil's own
+	}
 	if err != nil {
 		return skills.Options{NoScripts: true}
 	}
@@ -73,7 +77,9 @@ func (c *cli) skillOptions() skills.Options {
 	}
 	opts.Output = c.outputDir(home)
 	opts.OutputQuota = 10 << 30
-	c.addRuntimes(&opts, home)
+	if runtime.GOOS != "windows" { // there an interpreter's folder is in Program Files, among everyone's
+		c.addRuntimes(&opts, home)
+	}
 	return opts
 }
 
@@ -196,10 +202,34 @@ func (c *cli) startMount(home, config string) (sandbox.Mount, bool) {
 		return sandbox.Mount{}, false
 	}
 	cwd := pathsec.Real(given)
-	if cwd == home || (home != "" && dirs.Within(home, cwd)) || sandbox.Reserved(filepath.ToSlash(cwd)) || overlaps(config, cwd) {
+	if cwd == home || (home != "" && dirs.Within(home, cwd)) || systemFolder(home, cwd) || overlaps(config, cwd) {
 		return sandbox.Mount{}, false
 	}
 	return maskedMount(cwd)
+}
+
+func systemFolder(home, dir string) bool {
+	if runtime.GOOS == "windows" {
+		return !ownFolder(home, dir)
+	}
+	return sandbox.Reserved(dir)
+}
+
+// ownFolder: dir is one the user keeps things in, inside the home and not
+// in AppData or a dot-directory right under the home (.ssh, .aws, .gnupg).
+// On Windows nothing else is shown to scripts: the system's folders have
+// no fixed names, and the sandbox, to show a folder, changes its
+// permissions, which only its owner may.
+func ownFolder(home, dir string) bool {
+	if home == "" || !dirs.Within(dir, home) || dirs.Within(dir, filepath.Join(home, "AppData")) {
+		return false
+	}
+	h, d := filepath.Clean(home), filepath.Clean(dir)
+	if runtime.GOOS == "windows" {
+		h, d = strings.ToLower(h), strings.ToLower(d)
+	}
+	rel, err := filepath.Rel(h, d)
+	return err == nil && rel != "." && !strings.HasPrefix(rel, ".")
 }
 
 // overlaps: config is dir, or one holds the other; never with no config.

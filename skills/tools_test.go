@@ -193,6 +193,16 @@ func TestPythonEnvPrecedenceAndUniqueMounts(t *testing.T) {
 	}
 }
 
+// Regression: merging a lowercase pythonpath key into PYTHONPATH leaves a
+// single entry so Windows validateEnv never rejects it as a duplicate.
+func TestPrependEnvPathCaseInsensitive(t *testing.T) {
+	env := map[string]string{"pythonpath": "/old"}
+	prependEnvPath(env, "PYTHONPATH", "/pydir")
+	if len(env) != 1 || env["PYTHONPATH"] != "/pydir"+string(os.PathListSeparator)+"/old" {
+		t.Fatalf("unexpected env: %#v", env)
+	}
+}
+
 // skillOf is a catalog of the one skill of files.
 func skillOf(t *testing.T, files map[string]string) *Catalog {
 	t.Helper()

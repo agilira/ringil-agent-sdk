@@ -710,21 +710,48 @@ func removeSkill(t *testing.T, h *harness, name string) {
 // start directories made every script fail.
 func TestStartMountForScripts(t *testing.T) {
 	h := newHarness(t, "")
-	work := t.TempDir()
+	home, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	work := filepath.Join(home, "shop")
+	if err := os.Mkdir(work, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(filepath.Join(work, ".env"), []byte("K=1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	h.c.cwd = func() (string, error) { return work, nil }
-	m, ok := h.c.startMount("/home/x", h.dir)
+	m, ok := h.c.startMount(home, h.dir)
 	if !ok || strings.Join(m.Hide, ",") != ".env" {
 		t.Fatalf("mount %+v %v", m, ok)
 	}
 	own := filepath.Join(h.dir, "ringil")
-	for _, cwd := range []string{"/", "/tmp", "/usr/share", "/home/x", h.dir, filepath.Dir(h.dir), own, filepath.Join(own, "skills", "pdf")} {
+	for _, cwd := range []string{"/", "/tmp", "/usr/share", home, h.dir, filepath.Dir(h.dir), own, filepath.Join(own, "skills", "pdf")} {
 		h.c.cwd = func() (string, error) { return cwd, nil }
-		if _, ok := h.c.startMount("/home/x", own); ok {
+		if _, ok := h.c.startMount(home, own); ok {
 			t.Errorf("%s mounted", cwd)
 		}
+	}
+}
+
+// Audit 22/12: on Windows scripts would have seen Program Files.
+func TestOwnFolder(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "u")
+	for dir, want := range map[string]bool{
+		filepath.Join(home, "Documents", "shop"):   true,
+		filepath.Join(home, "AppData", "Local"):    false,
+		filepath.Join(home, ".ssh"):                false,
+		filepath.Join(home, ".aws"):                false,
+		filepath.Join(home, ".gnupg", "private"):   false,
+		filepath.Join(filepath.Dir(home), "other"): false,
+	} {
+		if got := ownFolder(home, dir); got != want {
+			t.Errorf("%s: %v", dir, got)
+		}
+	}
+	if ownFolder("", home) {
+		t.Error("no home known, still shown")
 	}
 }
 
