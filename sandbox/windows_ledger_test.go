@@ -332,26 +332,26 @@ func TestWindowsLedgerSealed(t *testing.T) {
 }
 
 // A damaged ledger is put aside, never in the way of the sandboxes to come.
+// One of the test's own: the user's is shared with the other packages'
+// tests, running now, one of which would write it again first.
 func TestWindowsDamagedLedgerPutAside(t *testing.T) {
-	b := newBench(t)
-	dir, err := ledgerDir()
-	if err != nil {
-		t.Fatal(err)
-	}
-	file := filepath.Join(dir, "ledger.json")
+	file := filepath.Join(t.TempDir(), "ledger.json")
 	if err := os.WriteFile(file, []byte("{not json"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := b.run(t, context.Background(), Spec{}, "write", filepath.Join(b.work, "x.txt"))
-	if !strings.HasPrefix(out, "ok") {
-		t.Errorf("with a damaged ledger: %q %v", out, err)
+	st, err := readLedger(file)
+	if err != nil || len(st.Runs) != 0 || len(st.Cuts) != 0 {
+		t.Fatalf("with a damaged ledger: %+v %v", st, err)
 	}
-	aside, _ := filepath.Glob(file + ".damaged-*")
-	if len(aside) == 0 {
-		t.Error("the damaged ledger was not put aside")
+	if aside, _ := filepath.Glob(file + ".damaged-*"); len(aside) != 1 {
+		t.Errorf("the damaged ledger was not put aside: %v", aside)
 	}
-	for _, f := range aside {
-		_ = os.Remove(f)
+	st.Runs["one"] = &ledgerRun{PID: 1}
+	if err := writeLedger(file, st); err != nil {
+		t.Fatal(err)
+	}
+	if st, err := readLedger(file); err != nil || st.Runs["one"] == nil {
+		t.Errorf("the ledger after it: %+v %v", st, err)
 	}
 }
 
