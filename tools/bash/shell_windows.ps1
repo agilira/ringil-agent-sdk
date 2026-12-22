@@ -2,6 +2,8 @@
 # PowerShell 5.1. shell_windows.go puts the values between @ signs. No
 # double quote here: it goes on PowerShell's own command line.
 & {
+  # Its own modules first: started from PowerShell 7, it is told 7's.
+  $env:PSModulePath = $PSHOME + '\Modules;' + $env:PSModulePath
   $utf8 = New-Object Text.UTF8Encoding $false
   [Console]::OutputEncoding = $utf8
   $global:OutputEncoding = $utf8

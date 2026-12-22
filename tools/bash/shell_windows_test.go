@@ -227,6 +227,20 @@ func TestPowerShellOutsideTheSandbox(t *testing.T) {
 	}
 }
 
+// CI 22/12: started from PowerShell 7, ringil hands down where 7's modules
+// are, before those of 5.1, which cannot load them.
+func TestPowerShellStartedFromSeven(t *testing.T) {
+	windowsBox(t)
+	seven := t.TempDir()
+	write(t, seven, map[string]string{"Microsoft.PowerShell.Security/Microsoft.PowerShell.Security.psd1": "@{ ModuleVersion = '7.0.0.0'; PowerShellVersion = '7.0'; CmdletsToExport = 'Get-ExecutionPolicy', 'Get-Acl' }"})
+	t.Setenv("PSModulePath", seven+";"+os.Getenv("PSModulePath"))
+	yes := true
+	tl := newBash(t, Config{Dir: work(t, map[string]string{"a.txt": "a"}), Read: []string{}, Confirm: confirmer(&[]Request{}, &yes)})
+	if out, err := call(t, tl, map[string]any{"command": "(Get-Acl a.txt).GetType().Name", "unsandboxed": true}); err != nil || out != "FileSecurity\n" {
+		t.Fatalf("%q %v", out, err)
+	}
+}
+
 // A folder the sandbox cannot grant leaves every command to the user.
 func TestFoldersNotForTheSandbox(t *testing.T) {
 	windowsBox(t)

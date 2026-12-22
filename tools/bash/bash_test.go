@@ -165,7 +165,7 @@ func TestDangerousNeedsConfirm(t *testing.T) {
 }
 
 func TestUnsandboxedNeedsConfirm(t *testing.T) {
-	if _, err := exec.LookPath("bash"); err != nil {
+	if _, err := exec.LookPath("bash"); err != nil && runtime.GOOS != "windows" {
 		t.Skip("no bash")
 	}
 	var got []Request
