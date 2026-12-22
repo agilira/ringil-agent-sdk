@@ -9,10 +9,12 @@ import (
 	"context"
 	_ "embed"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/agilira/go-errors"
 
@@ -69,18 +71,46 @@ func onlyPython(argv []string) error {
 //go:embed winpython/sitecustomize.py
 var winPython []byte
 
-// adaptPython writes winPython into its own temporary directory, on
-// Windows, never inside the skill's copy (so a skill cannot collide with or
-// shadow sitecustomize.py).
+// macRootsFile holds macRoots in the directory adaptPython makes.
+const macRootsFile = "roots.pem"
+
+// macRoots are the certificate authorities macOS trusts. Python reads only
+// /etc/ssl/cert.pem, which lacks some: sites Safari opens would fail.
+var macRoots = sync.OnceValue(func() []byte {
+	// #nosec G204 -- a system program with fixed arguments
+	pem, err := exec.Command("/usr/bin/security", "find-certificate", "-a", "-p", "/System/Library/Keychains/SystemRootCertificates.keychain").Output()
+	if err != nil {
+		return nil // /etc/ssl/cert.pem stays
+	}
+	return pem
+})
+
+// adaptation is the file this system's Python needs; no name, none.
+func adaptation() (name string, data []byte) {
+	switch runtime.GOOS {
+	case "windows":
+		return "sitecustomize.py", winPython
+	case "darwin":
+		if roots := macRoots(); len(roots) > 0 {
+			return macRootsFile, roots
+		}
+	}
+	return "", nil
+}
+
+// adaptPython writes the system's adaptation into its own temporary
+// directory, never inside the skill's copy (so a skill cannot collide with
+// or shadow it).
 func adaptPython() (string, func(), error) {
-	if runtime.GOOS != "windows" {
+	name, data := adaptation()
+	if name == "" {
 		return "", func() {}, nil
 	}
 	dir, err := os.MkdirTemp("", "ringil-py-")
 	if err != nil {
 		return "", nil, errors.Wrap(err, ErrIO, "cannot prepare the skill copy")
 	}
-	if err := os.WriteFile(filepath.Join(dir, "sitecustomize.py"), winPython, 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
 		removeQuietly(dir)
 		return "", nil, errors.Wrap(err, ErrIO, "cannot prepare the skill copy")
 	}
@@ -88,12 +118,16 @@ func adaptPython() (string, func(), error) {
 }
 
 // adaptedEnv has Python find what adaptPython put there, merging any
-// existing PYTHONPATH key case-insensitively.
+// existing PYTHONPATH key case-insensitively; the host's own SSL_CERT_FILE
+// stays.
 func adaptedEnv(env map[string]string, pyDir string) {
-	if runtime.GOOS != "windows" || pyDir == "" {
-		return
+	switch {
+	case pyDir == "":
+	case runtime.GOOS == "windows":
+		prependEnvPath(env, "PYTHONPATH", pyDir)
+	case runtime.GOOS == "darwin" && env["SSL_CERT_FILE"] == "":
+		env["SSL_CERT_FILE"] = filepath.Join(pyDir, macRootsFile)
 	}
-	prependEnvPath(env, "PYTHONPATH", pyDir)
 }
 
 // prependEnvPath prepends dir to name in env, collapsing any existing key

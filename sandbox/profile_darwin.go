@@ -28,12 +28,13 @@ const developerTools = `(regex #"^/Applications/Xcode[^/]*\.app(/|$)")`
 
 // machServices are the system services a sandboxed program may talk to:
 // logging, user and group lookup, preferences, temporary directories and
-// certificate checks (HTTPS through the proxy).
+// certificate checks (HTTPS through the proxy; TrustEvaluationAgent is
+// where Apple's curl asks about an authority /etc/ssl/cert.pem lacks).
 var machServices = []string{
 	"com.apple.system.logger", "com.apple.system.notification_center", "com.apple.logd", "com.apple.diagnosticd",
 	"com.apple.system.opendirectoryd.libinfo", "com.apple.system.opendirectoryd.membership",
 	"com.apple.cfprefsd.daemon", "com.apple.cfprefsd.agent", "com.apple.bsd.dirhelper",
-	"com.apple.trustd", "com.apple.trustd.agent", "com.apple.SecurityServer", "com.apple.ocspd",
+	"com.apple.trustd", "com.apple.trustd.agent", "com.apple.TrustEvaluationAgent", "com.apple.SecurityServer", "com.apple.ocspd",
 	"com.apple.FSEvents", // xcrun watches the developer directory
 }
 

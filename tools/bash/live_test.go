@@ -32,7 +32,7 @@ func TestLiveNetwork(t *testing.T) {
 			return host == "localhost", nil // even a yes cannot reach the host
 		},
 	})})
-	out, err := call(t, tl, map[string]any{"command": `curl -s -o /dev/null -w "%{http_code}\n" https://example.com/
+	out, err := call(t, tl, map[string]any{"command": `curl -sS -o /dev/null -w "%{http_code}\n" https://example.com/ 2>&1
 curl -s -w "\n%{http_code}\n" https://www.iana.org/ | tail -2
 curl -s https://www.iana.org/ | tail -1
 curl -s http://localhost/`})

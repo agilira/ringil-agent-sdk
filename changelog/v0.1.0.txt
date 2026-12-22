@@ -513,6 +513,8 @@ FEATURES
     the terminal the same one: a site is asked about once, whichever needs
     it; an automation's runs reach --allow-domains only. bash.Config takes
     the proxy too (Proxy, for Network), as mcp.Server does.
+    On macOS ringil's own Python is given every authority the system
+    trusts, and curl may ask about one: /etc/ssl/cert.pem lacks some.
   - ringil: an automation's time zone works on a Windows without Go: the
     zones are in the program.
 
