@@ -257,7 +257,7 @@ func (s *setup) secretsSection(e *edit) {
 // a file already there, or a link planted under the name, is never
 // written through (audit 27/11).
 func keepBackup(path string) error {
-	old, err := os.ReadFile(path) // #nosec G304 -- the user's own configuration (--config or the default)
+	old, err := os.ReadFile(path) // #nosec G304 G703 -- the user's own configuration (--config or the default)
 	if os.IsNotExist(err) {
 		return nil
 	}
@@ -283,7 +283,7 @@ func newBackup(path string) (*os.File, error) {
 	var err error
 	for range 3 {
 		var f *os.File
-		if f, err = os.OpenFile(path+".bak-"+time.Now().Format("20060102-150405")+"-"+rand.Text()[:8], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil { // #nosec G304 -- beside the user's own configuration
+		if f, err = os.OpenFile(path+".bak-"+time.Now().Format("20060102-150405")+"-"+rand.Text()[:8], os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600); err == nil { // #nosec G304 G703 -- beside the user's own configuration
 			return f, nil
 		}
 		if !os.IsExist(err) {

@@ -328,7 +328,7 @@ func probeStore(ctx context.Context, st secrets.Store) error {
 
 // ensureKeyFile makes the passphrase file once.
 func ensureKeyFile(path string) error {
-	if _, err := os.Lstat(path); err == nil {
+	if _, err := os.Lstat(path); err == nil { // #nosec G703 -- a fixed name in ringil's own state folder
 		return nil
 	}
 	b := make([]byte, 32)

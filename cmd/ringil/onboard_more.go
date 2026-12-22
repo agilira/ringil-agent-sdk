@@ -44,14 +44,14 @@ func checkPromptFile(path string) error {
 	if err := checkPromptPath(path); err != nil {
 		return err
 	}
-	info, err := os.Lstat(path)
+	info, err := os.Lstat(path) // #nosec G703 -- the owner types it in the terminal; checked by ValidateSecurePath
 	if err != nil || !info.Mode().IsRegular() || !private(info) {
 		return errors.New(ErrUsage, "instructions must be a regular private file")
 	}
 	if info.Size() > agent.MaxInstructions {
 		return errors.New(ErrUsage, "at most 64 KiB")
 	}
-	data, err := os.ReadFile(path) // #nosec G304 -- user-provided instructions file checked by ValidateSecurePath and Lstat
+	data, err := os.ReadFile(path) // #nosec G304 G703 -- user-provided instructions file checked by ValidateSecurePath and Lstat
 	if err != nil {
 		return errors.New(ErrUsage, "cannot read instructions: "+describe(err))
 	}

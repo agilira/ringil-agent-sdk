@@ -117,7 +117,7 @@ func (h hangUntilDone) Generate(ctx context.Context, _ *agent.Request, _ agent.T
 // Audit 18/11: Close returned before background work stopped and cleaned.
 func TestCloseWaitsForBackground(t *testing.T) {
 	var done atomic.Int32
-	crew, err := NewCrew(Team{Workers: []Worker{{Name: "w", Description: "w", Provider: hangUntilDone{},
+	crew, err := NewCrew(Team{Workers: []Worker{{Name: "w", Description: "w", Provider: hanging(),
 		Prepare: func(context.Context, string) (Setup, error) {
 			return Setup{Done: func() error { done.Add(1); return nil }}, nil
 		}}}})

@@ -219,10 +219,16 @@ func TestExecuteSurvivesGoexit(t *testing.T) {
 	}
 }
 
+// brokenSpec's Spec panics by itself, not by a nil pointer: recovering from
+// a real memory fault crashes Go on Windows now and then (golang/go#81238,
+// seen in CI 22/12).
+type brokenSpec struct{ rawTool }
+
+func (*brokenSpec) Spec() ToolSpec { panic("host bug") }
+
 func TestPanickingSpecRefused(t *testing.T) {
-	var typedNil *rawTool
-	if _, err := NewRegistry(typedNil); !errors.HasCode(err, ErrToolConfig) {
-		t.Fatalf("typed nil: %v", err)
+	if _, err := NewRegistry(&brokenSpec{}); !errors.HasCode(err, ErrToolConfig) {
+		t.Fatalf("broken Spec: %v", err)
 	}
 }
 
