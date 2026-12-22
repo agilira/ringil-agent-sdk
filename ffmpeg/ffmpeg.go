@@ -52,12 +52,14 @@ const (
 	// maxOutput bounds what a run writes, each file and all together.
 	maxOutput = 512 << 20
 	// maxStderr bounds what is kept of ffmpeg's messages.
-	maxStderr = 64 << 10
+	maxStderr = 4 << 20 // a book of a thousand chapters names each
 )
 
 // Runner runs one ffmpeg executable in a sandbox.
 type Runner struct {
 	// Bin is the executable: the component's, installed and verified.
+	// It should sit in a directory of its own: filepath.Dir(Bin) is
+	// mounted read-only when it is outside the sandbox's reserved paths.
 	Bin string
 	// Box is the sandbox; nil is this platform's (sandbox.New).
 	Box sandbox.Sandbox
@@ -66,33 +68,89 @@ type Runner struct {
 	Work string
 }
 
-// run is one ffmpeg run on the file at in: args follow the input, out is
-// the folder it writes in. The file is linked (or copied) into a folder
+// withInput prepares one sandboxed workspace for in with a single
+// runTimeout covering everything fn runs.
+func (r Runner) withInput(ctx context.Context, in string, fn func(ctx context.Context, box sandbox.Sandbox, inDir, outDir, input string) error) error {
+	box, err := r.box()
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(ctx, runTimeout)
+	defer cancel()
+	dir, err := os.MkdirTemp(r.Work, "ffmpeg-")
+	if err != nil {
+		return errors.Wrap(err, ErrRun, "cannot make ffmpeg's folder")
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	inDir, outDir := filepath.Join(dir, "in"), filepath.Join(dir, "out")
+	input, err := placeInput(in, inDir)
+	if err != nil {
+		return err
+	}
+	if err := os.Mkdir(outDir, 0o700); err != nil {
+		return errors.Wrap(err, ErrRun, "cannot make ffmpeg's folder")
+	}
+	return fn(ctx, box, inDir, outDir, input)
+}
+
+// run is ffmpeg run on the file at in, once for each of cmds (its
+// arguments, given the input's path), all writing in the folder out, which
+// is where they run. One that fails does not undo the others (a damaged
+// file read where it can be): the first failure is the answer when none
+// succeeds. The file is linked (or copied) into a folder
 // of its own, which ffmpeg sees read-only. It gives ffmpeg's messages,
 // and done, which removes the folders: the caller reads out first.
-func (r Runner) run(ctx context.Context, in string, args func(input, out string) []string) (out, said string, done func(), err error) {
+func (r Runner) run(ctx context.Context, in string, cmds ...func(input string) []string) (out, said string, done func(), err error) {
 	box, err := r.box()
 	if err != nil {
 		return "", "", nil, err
 	}
+	ctx, cancel := context.WithTimeout(ctx, runTimeout)
 	dir, err := os.MkdirTemp(r.Work, "ffmpeg-")
 	if err != nil {
+		cancel()
 		return "", "", nil, errors.Wrap(err, ErrRun, "cannot make ffmpeg's folder")
 	}
-	done = func() { _ = os.RemoveAll(dir) }
+	done = func() {
+		cancel()
+		_ = os.RemoveAll(dir)
+	}
 	inDir, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")
 	input, err := placeInput(in, inDir)
 	if err == nil {
 		err = os.Mkdir(out, 0o700)
 	}
 	if err == nil {
-		said, err = r.start(ctx, box, inDir, out, args(input, out))
+		said, err = r.startAll(ctx, box, inDir, out, input, cmds)
 	}
 	if err != nil {
 		done()
 		return "", "", nil, err
 	}
 	return out, said, done, nil
+}
+
+// startAll runs each of cmds in turn, as run says; time run out, or no
+// sandbox, ends them all.
+func (r Runner) startAll(ctx context.Context, box sandbox.Sandbox, inDir, outDir, input string, cmds []func(string) []string) (string, error) {
+	var said string
+	var failed error
+	succeeded := false
+	for _, args := range cmds {
+		s, err := r.start(ctx, box, inDir, outDir, args(input))
+		switch {
+		case err == nil:
+			said, succeeded = s, true
+		case ctx.Err() != nil, errors.HasCode(err, ErrUnavailable):
+			return "", err
+		case failed == nil:
+			failed = err
+		}
+	}
+	if !succeeded {
+		return "", failed
+	}
+	return said, nil
 }
 
 // box is the sandbox to run in, or ErrUnavailable: never none.
@@ -111,9 +169,10 @@ func (r Runner) box() (sandbox.Sandbox, error) {
 }
 
 // placeInput puts the file at in into dir as "input" with its extension
-// (ffmpeg guesses some formats by it): a hard link when it can, else a
-// copy, within maxInput.
+// (ffmpeg guesses some formats by it): a hard link when it is a plain
+// regular file (not a symlink) on Unix, else a copy, within maxInput.
 func placeInput(in, dir string) (string, error) {
+	linfo, lerr := os.Lstat(in)
 	info, err := os.Stat(in)
 	if err != nil || !info.Mode().IsRegular() {
 		return "", errors.New(ErrInput, "the file is not there")
@@ -127,7 +186,9 @@ func placeInput(in, dir string) (string, error) {
 	name := filepath.Join(dir, "input"+plainExt(in))
 	// On Windows a hard link shares the file's permissions: granting the
 	// sandbox the link would grant it the user's own file. A copy there.
-	if runtime.GOOS != "windows" && os.Link(in, name) == nil {
+	// Also copy when in is a symlink so we never link a dangling symlink
+	// into the sandbox.
+	if runtime.GOOS != "windows" && lerr == nil && linfo.Mode().IsRegular() && os.Link(in, name) == nil {
 		return name, nil
 	}
 	return name, copyFile(in, name)
@@ -145,32 +206,37 @@ func plainExt(in string) string {
 	return ext
 }
 
-// copyFile copies the file at from to a new file at to.
+// copyFile copies the regular file at from to a new file at to, refusing
+// files that grow past maxInput.
 func copyFile(from, to string) error {
 	src, err := os.Open(from) // #nosec G304 -- the file asked of us, read only
 	if err != nil {
 		return errors.Wrap(err, ErrInput, "the file cannot be read")
 	}
 	defer func() { _ = src.Close() }()
+	if info, err := src.Stat(); err != nil || !info.Mode().IsRegular() {
+		return errors.New(ErrInput, "the file is not there")
+	}
 	dst, err := os.OpenFile(to, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) // #nosec G304 -- a new name in our folder
 	if err != nil {
 		return errors.Wrap(err, ErrRun, "cannot copy the file for ffmpeg")
 	}
-	_, err = io.Copy(dst, io.LimitReader(src, maxInput))
+	n, err := io.Copy(dst, io.LimitReader(src, maxInput+1))
 	if cerr := dst.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
 		return errors.Wrap(err, ErrRun, "cannot copy the file for ffmpeg")
 	}
+	if n > maxInput {
+		return errors.New(ErrInput, "the file is too large (over 4 GiB)")
+	}
 	return nil
 }
 
 // start runs ffmpeg with args in box: its own folder and the input's
-// read-only, out writable, no network, bounded.
+// read-only, out writable, no network, bounded. The caller bounds ctx.
 func (r Runner) start(ctx context.Context, box sandbox.Sandbox, inDir, outDir string, args []string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, runTimeout)
-	defer cancel()
 	var stderr bytes.Buffer
 	mounts := []sandbox.Mount{{Source: inDir}, {Source: outDir, Writable: true}}
 	if bin := filepath.Dir(r.Bin); !sandbox.Reserved(filepath.ToSlash(bin)) {
@@ -181,7 +247,7 @@ func (r Runner) start(ctx context.Context, box sandbox.Sandbox, inDir, outDir st
 		Dir:     filepath.ToSlash(outDir),
 		Mounts:  mounts,
 		Network: sandbox.NoNetwork,
-		Limits:  sandbox.Limits{Memory: 4 << 30, Processes: 64, CPU: runTimeout, FileSize: maxOutput, OpenFiles: 128},
+		Limits:  sandbox.Limits{Memory: 4 << 30, Processes: 256, CPU: runTimeout, FileSize: maxOutput, OpenFiles: 128},
 		Stdin:   strings.NewReader(""),
 		Stdout:  io.Discard,
 		Stderr:  &limitedWriter{w: &stderr, left: maxStderr},
@@ -203,7 +269,7 @@ func runError(ctx context.Context, err error, said string) error {
 		return errors.Wrap(ctx.Err(), ErrRun, "ffmpeg took too long")
 	case strings.Contains(said, "matches no streams"), strings.Contains(said, "does not contain any stream"):
 		return errors.New(ErrInput, "the file has no stream of the kind asked")
-	case strings.Contains(said, "Invalid data found"), strings.Contains(said, "could not find codec"):
+	case strings.Contains(said, "Invalid data found"), strings.Contains(said, "could not find codec"), strings.Contains(said, "no decoder found"):
 		return errors.New(ErrInput, "the file is not media ffmpeg reads, or it is damaged")
 	}
 	return errors.Wrap(err, ErrRun, "ffmpeg failed: "+lastLine(said))

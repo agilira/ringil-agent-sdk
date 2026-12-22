@@ -2,10 +2,12 @@ package ffmpeg
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -19,7 +21,12 @@ import (
 // the tests read; the package itself runs only the component's.
 const systemFFmpeg = "/usr/bin/ffmpeg"
 
-// runner is a Runner on the system's ffmpeg in this system's sandbox, or
+// testedFFmpeg is the ffmpeg the package runs in the tests: the one
+// RINGIL_FFMPEG names (the component as built, before it is published),
+// else the system's.
+func testedFFmpeg() string { return cmp.Or(os.Getenv("RINGIL_FFMPEG"), systemFFmpeg) }
+
+// runner is a Runner on the tested ffmpeg in this system's sandbox, or
 // the test is skipped where either is missing.
 func runner(t *testing.T) Runner {
 	t.Helper()
@@ -30,7 +37,7 @@ func runner(t *testing.T) Runner {
 	if err != nil {
 		t.Skipf("no sandbox: %v", err)
 	}
-	return Runner{Bin: systemFFmpeg, Box: box, Work: t.TempDir()}
+	return Runner{Bin: testedFFmpeg(), Box: box, Work: t.TempDir()}
 }
 
 // made is a media file made by the system's ffmpeg from lavfi sources.
@@ -77,6 +84,44 @@ func TestInfoSaysWhatAFileHolds(t *testing.T) {
 		}
 		if info.Audio != c.audio || info.Video != c.video || info.Duration.Round(time.Second) != time.Duration(c.secs)*time.Second {
 			t.Errorf("%s: %+v", filepath.Base(c.file), info)
+		}
+	}
+}
+
+// The files people have, not only the ones a test makes easily: what the
+// component's short list of decoders and filters must still read.
+func TestRealWorldFiles(t *testing.T) {
+	r := runner(t)
+	ctx := context.Background()
+	cover := made(t, "cover.png", "-f", "lavfi", "-i", "color=red:size=64x64", "-frames:v", "1")
+	song := made(t, "song.mp3", "-i", tone(t, "t.wav", 3), "-i", cover, "-map", "0", "-map", "1", "-c:v", "copy", "-disposition:v", "attached_pic")
+	upright := made(t, "phone.mp4", "-display_rotation", "90", "-i", video(t, "flat.mp4", 3, true), "-c", "copy")
+	deep := made(t, "deep.mp4", "-f", "lavfi", "-i", "testsrc=size=640x480:rate=10:duration=3", "-c:v", "libx265", "-pix_fmt", "yuv420p10le")
+	files := map[string]Info{
+		song: {Audio: true},
+		made(t, "voice.opus", "-i", tone(t, "o.wav", 3)):                    {Audio: true},
+		made(t, "voice.webm", "-i", tone(t, "w.wav", 3), "-c:a", "libopus"): {Audio: true},
+		upright: {Audio: true, Video: true},
+		deep:    {Video: true},
+		made(t, "old.mpg", "-i", video(t, "m.mp4", 3, true), "-r", "25"):           {Audio: true, Video: true},
+		made(t, "old.flv", "-i", video(t, "f.mp4", 3, true), "-ar", "44100"):       {Audio: true, Video: true},
+		made(t, "new.mp4", "-i", video(t, "n.mp4", 3, false), "-c:v", "libsvtav1"): {Video: true},
+	}
+	for file, want := range files {
+		name := filepath.Base(file)
+		info, err := r.Info(ctx, file)
+		if err != nil || info.Audio != want.Audio || info.Video != want.Video {
+			t.Errorf("%s: %+v, %v", name, info, err)
+		}
+		if want.Audio {
+			if _, err := r.AudioPieces(ctx, file, time.Minute); err != nil {
+				t.Errorf("%s: pieces: %v", name, err)
+			}
+		}
+		if want.Video {
+			if _, err := r.Frames(ctx, file, 3, 240); err != nil {
+				t.Errorf("%s: frames: %v", name, err)
+			}
 		}
 	}
 }
@@ -157,6 +202,49 @@ func TestDamagedFilesAreSaidNotMedia(t *testing.T) {
 	}
 	if _, err := r.Info(context.Background(), filepath.Join(t.TempDir(), "gone.mp3")); !errors.HasCode(err, ErrInput) {
 		t.Fatalf("missing: %v", err)
+	}
+}
+
+// A book of a thousand chapters names each before its sound; a title is
+// not a length; the folder's name is no pattern.
+func TestInfoReadsPastWhatTheFileSays(t *testing.T) {
+	r := runner(t)
+	r.Work = filepath.Join(t.TempDir(), "100%d x")
+	if err := os.Mkdir(r.Work, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	meta := ";FFMETADATA1\ntitle=Duration: 10:00:00.00\n"
+	for i := range 1000 {
+		meta += "[CHAPTER]\nTIMEBASE=1/1000\nSTART=" + itoa(i*10) + "\nEND=" + itoa(i*10+10) + "\ntitle=A chapter with a long enough name " + itoa(i) + "\n"
+	}
+	list := filepath.Join(t.TempDir(), "meta.txt")
+	if err := os.WriteFile(list, []byte(meta), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	book := made(t, "book.m4a", "-i", tone(t, "b.wav", 10), "-i", list, "-map_metadata", "1", "-map_chapters", "1")
+	info, err := r.Info(context.Background(), book)
+	if err != nil || !info.Audio || info.Duration.Round(time.Second) != 10*time.Second {
+		t.Fatalf("%+v, %v", info, err)
+	}
+	if pieces, err := r.AudioPieces(context.Background(), book, 5*time.Second); err != nil || len(pieces) < 2 {
+		t.Fatalf("%d pieces, %v", len(pieces), err)
+	}
+}
+
+// Each picture is from its own moment, and one that cannot be taken does
+// not lose the others.
+func TestFrameRuns(t *testing.T) {
+	runs := frameRuns(100*time.Second, 4, 360)
+	if len(runs) != 4 {
+		t.Fatalf("%d runs, want 4", len(runs))
+	}
+	for i, want := range []string{"12.500", "37.500", "62.500", "87.500"} {
+		if args := runs[i]("x"); !slices.Contains(args, want) {
+			t.Errorf("run %d is not at %s: %v", i, want, args)
+		}
+	}
+	if len(frameRuns(0, 4, 360)) != 1 || len(frameRuns(4*time.Second, 4, 360)) != 1 {
+		t.Error("a short video, or one of a length not said, is read once")
 	}
 }
 
@@ -243,5 +331,80 @@ func TestAPlaylistCannotReachOtherFiles(t *testing.T) {
 	pieces, err := r.AudioPieces(context.Background(), list, time.Minute)
 	if err == nil {
 		t.Fatalf("the sandboxed ffmpeg read a file outside: %d pieces", len(pieces))
+	}
+}
+
+// Regression: invalid frame count or height returns ErrInput without panicking.
+func TestFramesRejectsInvalidBounds(t *testing.T) {
+	r := Runner{Bin: os.Args[0], Box: failingBox{}}
+	for _, c := range []struct{ n, height int }{
+		{-1, 240},
+		{0, 240},
+		{maxFrames + 1, 240},
+		{1, minFrameHeight - 1},
+		{1, maxFrameHeight + 1},
+	} {
+		if _, err := r.Frames(context.Background(), "unused.mp4", c.n, c.height); !errors.HasCode(err, ErrInput) {
+			t.Errorf("n=%d height=%d: got %v, want ErrInput", c.n, c.height, err)
+		}
+	}
+}
+
+// Regression: extreme duration headers do not overflow time.Duration.
+func TestInfoOfOverflowDuration(t *testing.T) {
+	got := infoOf("  Duration: 9999999:00:00.00, bitrate: 128 kb/s\n")
+	if got.Duration != 0 {
+		t.Fatalf("expected 0 for overflowing duration, got %v", got.Duration)
+	}
+}
+
+// Regression: writtenLimit skips symlinks and rejects output exceeding the cap
+// without reading unbounded bytes into memory.
+func TestWrittenEnforcesMaxOutputAndSkipsSymlinks(t *testing.T) {
+	out := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.bin")
+	if err := os.WriteFile(outside, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(outside, filepath.Join(out, "00-link.jpg")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "01-ok.jpg"), []byte("12345"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, err := writtenLimit(out, 10)
+	if err != nil || len(files) != 1 || string(files[0]) != "12345" {
+		t.Fatalf("expected only regular file, got %q %v", files, err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "02-too-big.jpg"), []byte("678901"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writtenLimit(out, 10); !errors.HasCode(err, ErrRun) {
+		t.Fatalf("expected ErrRun for oversized output, got %v", err)
+	}
+}
+
+// Regression: placeInput copies a symlink's target as a regular file instead
+// of hard-linking the symlink itself (which would dangle inside the sandbox).
+func TestPlaceInputSymlink(t *testing.T) {
+	src := filepath.Join(t.TempDir(), "real.mp3")
+	if err := os.WriteFile(src, []byte("audio-bytes"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(t.TempDir(), "alias.mp3")
+	if err := os.Symlink(src, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	placed, err := placeInput(link, filepath.Join(t.TempDir(), "in"))
+	if err != nil {
+		t.Fatalf("placeInput: %v", err)
+	}
+	info, err := os.Lstat(placed)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("expected regular file, got info=%v err=%v", info, err)
+	}
+	got, err := os.ReadFile(placed)
+	if err != nil || string(got) != "audio-bytes" {
+		t.Fatalf("got %q %v", got, err)
 	}
 }

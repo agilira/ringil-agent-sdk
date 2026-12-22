@@ -1,7 +1,7 @@
 name: ffmpeg component
 
-# Builds Ringil's ffmpeg (components/ffmpeg/build.sh: LGPL, FFmpeg's own
-# code alone, no network) for each system, and publishes the executables
+# Builds Ringil's ffmpeg (components/ffmpeg/build.sh: LGPL, no
+# network, dav1d for AV1) for each system, and publishes the executables
 # with their SHA-256 as a release of this repository: where the app
 # fetches them while in development (package component). Run by hand,
 # for a new FFmpeg version; never on a push.
@@ -34,47 +34,70 @@ jobs:
             runner: macos-15
     runs-on: ${{ matrix.runner }}
     steps:
-    - uses: actions/checkout@v4
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
     - name: Tools (Linux)
       if: startsWith(matrix.runner, 'ubuntu')
       run: |
         sudo apt-get update
-        sudo apt-get install -y --no-install-recommends nasm build-essential gnupg xz-utils
+        sudo apt-get install -y --no-install-recommends nasm build-essential gnupg xz-utils meson ninja-build pkg-config
         if [ "${{ matrix.target }}" = windows-amd64 ]; then sudo apt-get install -y --no-install-recommends mingw-w64; fi
     - name: Tools (macOS)
       if: startsWith(matrix.runner, 'macos')
-      run: brew install nasm gnupg
+      run: brew install nasm gnupg meson ninja pkgconf
     - name: Build
       env:
         VERSION: ${{ inputs.version }}
         TARGET: ${{ matrix.target }}
       run: components/ffmpeg/build.sh "$VERSION" "$TARGET" dist
-    - name: Check what was built
-      if: matrix.target != 'windows-amd64' && matrix.target != 'darwin-amd64'
-      env:
-        VERSION: ${{ inputs.version }}
-        TARGET: ${{ matrix.target }}
-      run: |
-        bin="dist/ffmpeg-$VERSION-$TARGET"
-        "$bin" -hide_banner -buildconf | tee conf.txt
-        # LGPL alone, no network
-        ! grep -E -- '--enable-(gpl|nonfree)' conf.txt
-        "$bin" -hide_banner -protocols 2>/dev/null | tee protocols.txt
-        ! grep -E '^\s*(http|https|tcp|udp|rtmp|rtp|ftp|tls)\s*$' protocols.txt
-        "$bin" -hide_banner -L | grep -q 'GNU Lesser General Public License'
-    - uses: actions/upload-artifact@v4
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
       with:
         name: ffmpeg-${{ matrix.target }}
         path: dist/
         if-no-files-found: error
 
-  publish:
+  # Each executable run on its own system: none is published unrun.
+  check:
     needs: build
+    strategy:
+      matrix:
+        include:
+          - target: linux-amd64
+            runner: ubuntu-22.04
+          - target: linux-arm64
+            runner: ubuntu-22.04-arm
+          - target: windows-amd64
+            runner: windows-latest
+          - target: darwin-arm64
+            runner: macos-15
+          - target: darwin-amd64
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        name: ffmpeg-${{ matrix.target }}
+        path: dist
+    - name: Check what was built
+      env:
+        VERSION: ${{ inputs.version }}
+        TARGET: ${{ matrix.target }}
+      run: |
+        bin="dist/ffmpeg-$VERSION-$TARGET"
+        if [ "$TARGET" = windows-amd64 ]; then bin="$bin.exe"; fi
+        chmod +x "$bin"
+        components/ffmpeg/check.sh "$bin"
+
+  publish:
+    needs: check
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
-    - uses: actions/download-artifact@v4
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
       with:
         path: dist
         merge-multiple: true
@@ -97,7 +120,7 @@ jobs:
           echo '}}'
         } > ffmpeg-manifest.json
         cat ffmpeg-manifest.json
-        sha256sum ffmpeg-* > SHA256SUMS
+        sha256sum ffmpeg-* dav1d-* > SHA256SUMS
     - name: Release
       env:
         GH_TOKEN: ${{ github.token }}
@@ -105,7 +128,7 @@ jobs:
         REPO: ${{ github.repository }}
       run: |
         cd dist
-        gh release create "ffmpeg-$VERSION" --repo "$REPO" --prerelease \
+        gh release create "ffmpeg-$VERSION" --repo "$REPO" --prerelease --target "$GITHUB_SHA" \
           --title "ffmpeg $VERSION (Ringil component, LGPL)" \
-          --notes "FFmpeg $VERSION built from FFmpeg's signed release by components/ffmpeg/build.sh: LGPL-2.1-or-later, FFmpeg's own code alone, no network protocols. Source: https://ffmpeg.org/releases/ffmpeg-$VERSION.tar.xz. The configuration of each build is in its .buildconf.txt." \
-          ffmpeg-* SHA256SUMS
+          --notes "FFmpeg $VERSION built from FFmpeg's signed release by components/ffmpeg/build.sh: LGPL-2.1-or-later, with dav1d (VideoLAN, BSD-2-Clause) for AV1, no network protocols. The sources and licenses are among the files. The configuration of each build is in its .buildconf.txt." \
+          ffmpeg-* dav1d-* SHA256SUMS

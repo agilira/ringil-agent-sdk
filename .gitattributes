@@ -1,1 +1,3 @@
 app/src/docstyle.gen.ts text eol=lf
+# scripts run by bash on Windows too
+*.sh text eol=lf
