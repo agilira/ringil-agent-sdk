@@ -375,7 +375,7 @@ func TestPlaceLookedFor(t *testing.T) {
 	if _, at := placeOnly(p, "github/argus/Foto"); filepath.Base(at.dir) != "foto" { // in a repository, by its path
 		t.Errorf("%+v", at)
 	}
-	for said, want := range map[string]string{"foto": filepath.Join("b", "foto"), "pescheria": filepath.Join("Documenti", "pescheria")} {
+	for said, want := range map[string]string{"foto": "b/foto", "pescheria": "Documenti/pescheria"} {
 		if _, err := p.c.findPlace(p.s, said); err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "argus") {
 			t.Errorf("%s: %v", said, err)
 		}
@@ -581,7 +581,11 @@ func TestPlaceInAPlaceByName(t *testing.T) {
 	p.known("argus", "Desktop/GitHub/argus", true)
 	docs := p.dir("Desktop/GitHub/argus/Docs")
 	p.dir("altro/argus/docs")
-	for _, said := range []string{"argus / docs", "argus/docs", "Argus/Docs/"} {
+	all := []string{"argus / docs", "argus/docs", "Argus/Docs/"}
+	if runtime.GOOS == "windows" {
+		all = append(all, `argus\docs`, `Desktop\GitHub\argus\docs`, docs)
+	}
+	for _, said := range all {
 		if got, _ := p.open(said); !strings.EqualFold(got.Folder, docs) || !strings.EqualFold(got.Name, "argus / docs") {
 			t.Errorf("%s: %+v", said, got)
 		}

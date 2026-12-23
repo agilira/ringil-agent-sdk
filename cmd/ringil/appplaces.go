@@ -284,9 +284,10 @@ func (c *cli) findPlace(s *project.Store, said string) (placeAt, error) {
 }
 
 // plainPath is said with no space around its slashes: a place's name as
-// it is shown ("argus / docs") is the path of its folder too.
+// it is shown ("argus / docs") is the path of its folder too. On Windows
+// its own slashes are the same ones.
 func plainPath(said string) string {
-	parts := strings.Split(said, "/")
+	parts := strings.Split(filepath.ToSlash(said), "/")
 	for i := range parts {
 		parts[i] = strings.TrimSpace(parts[i])
 	}
@@ -317,14 +318,18 @@ func (c *cli) findFolder(s *project.Store, all []project.Project, said string) (
 	case len(found) > 0:
 		var names []string
 		for _, dir := range found {
-			names = append(names, strconv.Quote(dir))
+			names = append(names, quotedPath(dir))
 		}
 		return placeAt{}, errors.New(project.ErrInput, "these folders are called that, there may be more: "+strings.Join(names, "; ")+". Ask the user which; then call again with its whole path.")
 	}
 	return placeAt{}, errors.New(project.ErrInput, "the user has no folder or project called "+strconv.Quote(said)+
-		". Do not search the computer for it. Say so in one short line, naming no others, and offer to make the folder "+strconv.Quote(c.newFolder(said))+
+		". Do not search the computer for it. Say so in one short line, naming no others, and offer to make the folder "+quotedPath(c.newFolder(said))+
 		" (say it as a person would: \"in Documents\"), or to go where they say it is. If they say to make it, call this again with make.")
 }
+
+// quotedPath is dir as the model is told it: with plain slashes on Windows
+// too, whose own would come out doubled (CI 24/12).
+func quotedPath(dir string) string { return strconv.Quote(filepath.ToSlash(dir)) }
 
 // newFolder is where a folder said and not there would be made: from the
 // home as its path says, or in the Documents when only named.
