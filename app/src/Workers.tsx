@@ -37,6 +37,7 @@ export const noTasks: Tasks = { byTask: {}, named: {} };
 
 // tasksAfter is the tasks once e is told.
 export function tasksAfter(s: Tasks, e: RunEvent): Tasks {
+  if (e.kind === "moved") return noTasks;
   // the agent hands a task (the delegate tool, or a worker's own tool,
   // named after it): its words, kept for the worker's events to find by
   // their parent_call
@@ -200,7 +201,8 @@ function WorkerRow({
 
 // noticeOf reads a message that is not the person's (a notice): a
 // background task's report, as package delegate writes it, or a check the
-// agent set (package later). undefined for another text.
+// agent set (package later), or the chat moved to another place (serve's
+// GoOnIn). undefined for another text.
 export function noticeOf(text: string):
   | {
       kind: "task";
@@ -211,6 +213,9 @@ export function noticeOf(text: string):
       stopped?: boolean;
     }
   | { kind: "check" }
+  // moved: the chat went on in another place, to its name; none, it
+  // could not
+  | { kind: "moved"; to?: string }
   | undefined {
   const m =
     /^<task-report task="(\d+)" worker="([^"]*)">\n[^\n]*\n([\s\S]*?)\n?<\/task-report>\s*$/.exec(
@@ -229,6 +234,9 @@ export function noticeOf(text: string):
     };
   }
   if (/^<check-later[\s>]/.test(text.trim())) return { kind: "check" };
+  const moved = /^<moved to="([^"\n]*)">/.exec(text.trim());
+  if (moved) return { kind: "moved", to: moved[1] };
+  if (/^<not-moved>/.test(text.trim())) return { kind: "moved" };
   return undefined;
 }
 
@@ -284,7 +292,11 @@ export function NoticeLine({ text }: { text: string }) {
       ? t(n.stopped ? "taskStopped" : "taskReport").replace("{name}", n.worker)
       : n?.kind === "check"
         ? t("checkNotice")
-        : t("systemNotice");
+        : n?.kind === "moved"
+          ? n.to === undefined
+            ? t("notMovedNotice")
+            : t("movedNotice").replace("{name}", () => n.to!)
+          : t("systemNotice");
   const body = n?.kind === "task" ? n.report : n ? "" : text;
   if (!body) return <div className="steps-line notice-line">{label}</div>;
   return (

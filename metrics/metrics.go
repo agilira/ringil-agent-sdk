@@ -171,7 +171,7 @@ func (c *counts) toolName(name string) string {
 func stopReason(s agent.StopReason) string {
 	switch s {
 	case agent.StopEnd, agent.StopToolUse, agent.StopMaxTokens, agent.StopPaused, agent.StopFiltered, agent.StopMaxTurns, agent.StopMaxCost,
-		agent.StopCancelled, agent.StopLoop, agent.StopDenied:
+		agent.StopCancelled, agent.StopLoop, agent.StopDenied, agent.StopTool:
 		return string(s)
 	}
 	return "other"

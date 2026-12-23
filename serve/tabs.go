@@ -158,7 +158,7 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request, a artifact.A
 		s.retitle(w, r, a, strings.TrimSuffix(name, ext))
 		return
 	}
-	if s.busy(ctx, func(p string) bool { return p == a.Path }) {
+	if s.busy(ctx, "", func(p string) bool { return p == a.Path }) {
 		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this file: rename it when it is done"))
 		return
 	}

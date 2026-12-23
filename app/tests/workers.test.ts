@@ -96,6 +96,26 @@ describe("the subagents' dock", () => {
     ]);
     expect(s).toEqual(noTasks);
   });
+
+  it("resets tasks when the chat moves so a new crew does not inherit old task metadata", () => {
+    const first = tell([
+      handed,
+      { ...w, kind: "started" },
+      { ...w, kind: "model", model: "old-model" },
+      { ...w, kind: "done" },
+    ]);
+    expect(first.byTask[1].description).toBe("Find the docs");
+    expect(first.byTask[1].model).toBe("old-model");
+    const moved = tell([{ kind: "moved" }], first);
+    expect(moved).toEqual(noTasks);
+    const second = tell(
+      [{ parent: "r1", worker: "writer", task: 1, kind: "started" }],
+      moved,
+    );
+    expect(second.byTask[1].worker).toBe("writer");
+    expect(second.byTask[1].description).toBeUndefined();
+    expect(second.byTask[1].model).toBeUndefined();
+  });
 });
 
 describe("a notice in the chat", () => {
@@ -120,6 +140,13 @@ describe("a notice in the chat", () => {
     expect(
       noticeOf('<check-later id="1" n="1" of="3">\nx\n</check-later>'),
     ).toEqual({ kind: "check" });
+    expect(noticeOf('<moved to="Forno Rossi">\nx\n</moved>')).toEqual({
+      kind: "moved",
+      to: "Forno Rossi",
+    });
+    expect(noticeOf("<not-moved>\nx\n</not-moved>")).toEqual({
+      kind: "moved",
+    });
     expect(noticeOf("hello")).toBeUndefined();
   });
 });

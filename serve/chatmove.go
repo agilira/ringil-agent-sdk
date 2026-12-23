@@ -64,6 +64,14 @@ func (s *Server) MoveConversation(ctx context.Context, id, project string) (Conv
 	if err != nil {
 		return ConversationMoved{}, err
 	}
+	if err := s.idle(ctx, id); err != nil {
+		return ConversationMoved{}, err
+	}
+	return s.moveChat(ctx, id, project, folders)
+}
+
+// moveChat moves the chat id, its agent not at work, into project.
+func (s *Server) moveChat(ctx context.Context, id, project string, folders map[string]ProjectFolder) (ConversationMoved, error) {
 	// its works read first: that failing, the chat is where it was
 	works, err := s.ownWorks(ctx, id)
 	if err != nil {
@@ -79,12 +87,12 @@ func (s *Server) MoveConversation(ctx context.Context, id, project string) (Conv
 			out.Kept = append(out.Kept, KeptWork{works[dir], dir, keptNoFolder})
 			continue
 		}
-		s.moveWork(ctx, dir, works[dir], place.Dir, folders, &out)
+		s.moveWork(ctx, id, dir, works[dir], place.Dir, folders, &out)
 	}
 	return out, nil
 }
 
-// canMove: chat id, there and not working, may go into project, named
+// canMove: chat id may go into project, named
 // and not archived; the projects' folders, read for the move.
 func (s *Server) canMove(ctx context.Context, id, project string) (map[string]ProjectFolder, error) {
 	if err := agent.ValidateSessionID(id); err != nil {
@@ -93,9 +101,6 @@ func (s *Server) canMove(ctx context.Context, id, project string) (map[string]Pr
 	if project == "" {
 		return nil, fail(ErrInput, "give the project to move it into")
 	}
-	if err := s.idle(ctx, id); err != nil {
-		return nil, err
-	}
 	folders := s.projectFolders(ctx)
 	if folders[project].Archived {
 		return nil, fail(ErrInput, "an archived project takes no chat")
@@ -103,10 +108,10 @@ func (s *Server) canMove(ctx context.Context, id, project string) (map[string]Pr
 	return folders, nil
 }
 
-// moveWork moves the work in dir, of title, into the folder place, or
-// says why it stays, in out.
-func (s *Server) moveWork(ctx context.Context, dir, title, place string, folders map[string]ProjectFolder, out *ConversationMoved) {
-	to, why := s.workPlace(ctx, dir, place, folders)
+// moveWork moves the work in dir, of title, with its chat id into the
+// folder place, or says why it stays, in out.
+func (s *Server) moveWork(ctx context.Context, id, dir, title, place string, folders map[string]ProjectFolder, out *ConversationMoved) {
+	to, why := s.workPlace(ctx, id, dir, place, folders)
 	if why == "" {
 		ids, _, err := s.relocate(context.WithoutCancel(ctx), dir, to)
 		if err == nil {
@@ -170,12 +175,12 @@ func (s *Server) ownWorks(ctx context.Context, id string) (map[string]string, er
 // it stays: a folder of the person's is never written over; one that is
 // a project's or holds one (a workspace's) moves nowhere; another chat
 // working in it waits.
-func (s *Server) workPlace(ctx context.Context, dir, place string, folders map[string]ProjectFolder) (string, string) {
+func (s *Server) workPlace(ctx context.Context, id, dir, place string, folders map[string]ProjectFolder) (string, string) {
 	to := filepath.Join(place, filepath.Base(dir))
 	switch {
 	case workspace(dir, folders):
 		return "", keptFailed
-	case s.workBusy(ctx, dir):
+	case s.workBusy(ctx, dir, id):
 		return "", keptBusy
 	case s.ringils(place):
 		return freeFolder(to), ""

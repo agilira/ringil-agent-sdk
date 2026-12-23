@@ -134,7 +134,7 @@ func pendingInfo(i agent.SessionInfo, j *job) ConversationInfo {
 	if j != nil && !j.isOpened() {
 		c.Title = cmp.Or(c.Title, j.title)
 		c.Profile = cmp.Or(c.Profile, j.profile)
-		c.Project = cmp.Or(c.Project, j.project)
+		c.Project = cmp.Or(c.Project, j.where())
 		c.Mode = cmp.Or(c.Mode, j.mode)
 		c.Model = cmp.Or(c.Model, j.model)
 		c.Thinking = cmp.Or(c.Thinking, j.thinking)
@@ -153,7 +153,7 @@ func (s *Server) unlistedRunning(seen map[string]bool) []ConversationInfo {
 	for _, j := range s.runs {
 		if j.conversation != "" && !seen[strings.ToLower(j.conversation)] && !j.finished() && !j.isOpened() {
 			seen[strings.ToLower(j.conversation)] = true
-			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.project, Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Memory: j.memory, Updated: j.started, Created: j.started, Running: true})
+			out = append(out, ConversationInfo{ID: j.conversation, Title: j.title, Profile: j.profile, Project: j.where(), Mode: j.mode, Model: j.model, Thinking: j.thinking, Media: j.media, Memory: j.memory, Updated: j.started, Created: j.started, Running: true})
 		}
 	}
 	return out

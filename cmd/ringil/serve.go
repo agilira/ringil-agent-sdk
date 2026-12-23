@@ -424,6 +424,9 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 		if err := r.checkRunProject(); err != nil {
 			return serve.Instance{}, err
 		}
+		if r.projectWork != nil {
+			r.projectWork.turn.bring(serve.BroughtOf(run))
+		}
 		r.setUpTrigger(serve.SourceOf(run))
 		r.automating = serve.SourceOf(run) == channel.Automate
 		r.projecting = serve.SourceOf(run) == channel.Project

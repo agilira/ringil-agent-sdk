@@ -540,6 +540,8 @@
   "subagentFailed": "Non riuscito",
   "stopSubagent": "Ferma {name}",
   "taskReport": "Rapporto di {name}",
+  "movedNotice": "Ora in {name}",
+  "notMovedNotice": "Spostamento non riuscito",
   "checkNotice": "Controllo programmato",
   "systemNotice": "Messaggio di sistema",
   "taskStopped": "{name} fermato",

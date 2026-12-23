@@ -817,6 +817,16 @@ func (c *cli) withDelegate(ctx *orpheus.Context, model agent.Provider, tools age
 	return tools.With(append(crew.WorkerTools(), wt)...)
 }
 
+// What is said when a block the conversation holds has nothing now: the
+// chat left for a folder with none, or the one it is in has none any more
+// (rules deleted, no change since the last run). Each is true of both.
+const (
+	rulesGone     = "<project-rules>\nThe folder this conversation works in has no rules now: those given earlier do not apply any more.\n</project-rules>"
+	changesGone   = "<changes>\nNothing new changed in the folder this conversation works in now.\n</changes>"
+	workflowsGone = "<saved_workflows>\nThere are no saved workflows here now: those listed earlier cannot be run.\n</saved_workflows>"
+	notesGone     = "<notes>\nThere are no notes here now: the index given earlier does not apply any more.\n</notes>"
+)
+
 // runContext adds to every run the project's rules (AGENTS.md and the
 // other agents' files) and the notebooks' indexes.
 func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) func(context.Context) ([]agent.ContextBlock, error) {
@@ -828,7 +838,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 		blocks := []agent.ContextBlock{{Name: "environment", Text: c.environment()}}
 		blocks = append(blocks, c.planBlock(ctx))
 		if ok {
-			blocks = append(blocks, agent.ContextBlock{Name: "rules", Text: rules.Render(rules.Load(cfg))})
+			blocks = append(blocks, agent.ContextBlock{Name: "rules", Text: rules.Render(rules.Load(cfg)), Gone: rulesGone})
 		}
 		if c.catalog != nil {
 			blocks = append(blocks, agent.ContextBlock{Name: "skills", Text: c.catalog.Instructions()})
@@ -839,7 +849,9 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 			if err != nil {
 				return blocks, err
 			}
-			blocks = append(blocks, agent.ContextBlock{Name: "notes", Text: n})
+			blocks = append(blocks, agent.ContextBlock{Name: "notes", Text: n, Gone: notesGone})
+		} else {
+			blocks = append(blocks, agent.ContextBlock{Name: "notes", Gone: notesGone})
 		}
 		if !worker {
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
@@ -849,18 +861,17 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 }
 
 // projectBlocks are the blocks of the project worked on, its changes and
-// the workflows saved, those there.
+// the workflows saved, those there (changes and workflows carry Gone so a
+// move to a place without them takes back what was told before).
 func (c *cli) projectBlocks(ctx context.Context, worker, seesImages bool) []agent.ContextBlock {
 	var out []agent.ContextBlock
-	for _, b := range []agent.ContextBlock{
-		{Name: "project", Text: c.projectBlock(!worker) + c.projectLinks(ctx, seesImages)},
-		{Name: "changes", Text: c.projectChanges()},
-		{Name: "workflows", Text: c.savedList()},
-	} {
-		if b.Text != "" {
-			out = append(out, b)
-		}
+	if p := c.projectBlock(!worker) + c.projectLinks(ctx, seesImages); p != "" {
+		out = append(out, agent.ContextBlock{Name: "project", Text: p})
 	}
+	out = append(out,
+		agent.ContextBlock{Name: "changes", Text: c.projectChanges(), Gone: changesGone},
+		agent.ContextBlock{Name: "workflows", Text: c.savedList(), Gone: workflowsGone},
+	)
 	return out
 }
 

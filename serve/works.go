@@ -230,7 +230,7 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request, a artifact
 		s.oneArtifact(w, r)
 		return
 	}
-	if s.workBusy(ctx, work.Dir) {
+	if s.workBusy(ctx, work.Dir, "") {
 		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this artifact: rename it when it is done"))
 		return
 	}

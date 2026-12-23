@@ -17,7 +17,8 @@ import (
 // events for resuming a stream (Last-Event-ID). Agent events keep their
 // kind and carry their content: the API's caller owns the run. The
 // server's own kinds are "approval", "approval_decided", "artifact" (a
-// new version of one, its description) and "run_end".
+// new version of one, its description), "moved" (the chat went on in
+// another place, GoOnIn) and "run_end".
 type wireEvent struct {
 	ID     int       `json:"id"`
 	Kind   string    `json:"kind"`
@@ -53,6 +54,9 @@ type wireEvent struct {
 	Approval *Approval          `json:"approval,omitzero"`
 	Decision *Decision          `json:"decision,omitzero"`
 	Artifact *artifact.Artifact `json:"artifact,omitzero"`
+	// Moved is where the chat is now and what went with it (a moved
+	// event).
+	Moved *ConversationMoved `json:"moved,omitzero"`
 }
 
 type wireCall struct {

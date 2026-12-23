@@ -210,6 +210,29 @@ func TestHostContextOnlyWhenItChanges(t *testing.T) {
 	}
 }
 
+// A block taken back (Gone) is said once, where one is held only; the
+// block comes again when there is one again.
+func TestHostContextGone(t *testing.T) {
+	rules := ""
+	p := fake.New(fake.Reply("a"), fake.Reply("b"), fake.Reply("c"), fake.Reply("d"), fake.Reply("e"))
+	conv := agent.NewConversation()
+	a := newAgent(t, agent.Config{Provider: p, Context: func(context.Context) ([]agent.ContextBlock, error) {
+		return []agent.ContextBlock{{Name: "rules", Text: rules, Gone: "no rules now"}}, nil
+	}})
+	for i, step := range []struct {
+		rules       string
+		held, taken int
+	}{{"", 0, 0}, {"Regole", 1, 0}, {"", 1, 1}, {"", 1, 1}, {"Regole", 2, 1}} {
+		rules = step.rules
+		if _, err := a.Run(t.Context(), conv, agent.UserText("x")); err != nil {
+			t.Fatal(err)
+		}
+		if held, taken := countIn(conv.Messages(), "Regole"), countIn(conv.Messages(), "no rules now"); held != step.held || taken != step.taken {
+			t.Errorf("turn %d: rules %d times, taken back %d", i+1, held, taken)
+		}
+	}
+}
+
 func countIn(msgs []agent.Message, s string) int {
 	return strings.Count(joinModelText(msgs), s)
 }

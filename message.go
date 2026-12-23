@@ -918,6 +918,7 @@ const (
 	StopCancelled StopReason = "cancelled"  // the context was cancelled
 	StopLoop      StopReason = "loop"       // the loop detector stopped the run (LoopStop)
 	StopDenied    StopReason = "denied"     // the host's approval stopped the run (Decision.Stop)
+	StopTool      StopReason = "tool"       // a tool ended the run (EndRun): its host goes on from there
 )
 
 // latestImages is msgs with the images of the keep latest messages that

@@ -540,6 +540,8 @@
   "subagentFailed": "Failed",
   "stopSubagent": "Stop {name}",
   "taskReport": "Report from {name}",
+  "movedNotice": "Now in {name}",
+  "notMovedNotice": "Could not move",
   "checkNotice": "Scheduled check",
   "systemNotice": "System message",
   "taskStopped": "Stopped {name}",

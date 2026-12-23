@@ -355,6 +355,19 @@ func ToolSpent(ctx context.Context, usd float64) {
 	m.mu.Unlock()
 }
 
+// EndRun ends the run of the tool call on ctx once the calls of its turn
+// are answered (StopTool), the model not asked again: for a tool after
+// which the host goes on itself, in a run it sets up anew (serve's
+// GoOnIn: another working folder). A worker's tool ends the worker's run
+// only. It reports whether ctx is a tool call's.
+func EndRun(ctx context.Context) bool {
+	r, ok := ctx.Value(historyKey{}).(*run)
+	if ok {
+		r.toolStop.Store(true)
+	}
+	return ok
+}
+
 // History is the run's conversation, as recorded (not compacted: the
 // one who forks compacts it for its own window), up to the tool call on
 // ctx: what a tool that forks the agent (package delegate) starts from.
@@ -509,6 +522,7 @@ type run struct {
 	loops      *loopDetector // nil when disabled
 	loopStop   bool          // LoopStop refused a call: the run ends after this batch
 	denyStop   atomic.Bool   // Approve said Stop: the run ends after this batch
+	toolStop   atomic.Bool   // a tool called EndRun: the run ends once this turn's calls are answered
 	above      *run          // the run whose tool started this one (a worker's), nil for the first
 	opaque     *opaqueStore  // images with see-through parts, drawn on white for the model
 	batch      *loopDetector // the detector plus the calls admitted in the current batch
@@ -654,6 +668,11 @@ func (r *run) recall(ctx context.Context, query string) (string, error) {
 type ContextBlock struct {
 	Name string
 	Text string
+	// Gone, with Text empty, takes back the block of this name the
+	// conversation holds, saying so: what was told before stays in force
+	// otherwise (the rules of a folder the agent no longer works in).
+	// Nothing is said where none is held.
+	Gone string
 	// Parts are optional non-text parts (such as an ephemeral image
 	// shown for this turn). Only used when Ephemeral is true.
 	Parts []Part
@@ -702,6 +721,9 @@ func (r *run) added(recalled string, blocks []ContextBlock) []Part {
 			continue
 		}
 		text, source := strings.TrimSpace(b.Text), contextHost+b.Name
+		if _, ok := held[source]; ok && text == "" {
+			text = strings.TrimSpace(b.Gone)
+		}
 		if was, ok := held[source]; text != "" && (!ok || was != text) {
 			out = append(out, Part{Type: PartContext, Source: source, Text: text})
 		}
@@ -855,13 +877,24 @@ func (r *run) execute(ctx context.Context) error {
 		if err := r.runTools(ctx, resp.Message.Calls); err != nil {
 			return err
 		}
-		if r.loopStop {
-			return r.finish(ctx, StopLoop)
-		}
-		if r.denyStop.Load() {
-			return r.finish(ctx, StopDenied)
+		if stop := r.afterTools(); stop != "" {
+			return r.finish(ctx, stop)
 		}
 	}
+}
+
+// afterTools is why the run ends once a turn's calls are answered, ""
+// when it goes on: a loop, a person's no, before a tool's own end.
+func (r *run) afterTools() StopReason {
+	switch {
+	case r.loopStop:
+		return StopLoop
+	case r.denyStop.Load():
+		return StopDenied
+	case r.toolStop.Load():
+		return StopTool
+	}
+	return ""
 }
 
 func (r *run) callModel(ctx context.Context) (*Response, error) {

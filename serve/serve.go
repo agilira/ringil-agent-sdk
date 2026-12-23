@@ -721,20 +721,28 @@ func (s *Server) hold(conversation string, kind holdKind) (release func(), err e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := s.held[key]
+	running := s.runningLocked(conversation)
 	switch {
-	case s.paused > 0:
+	// a chat with a run going may be labelled still (GoOnIn moves its
+	// own): the pause waits for that run
+	case s.paused > 0 && !(running && kind == holdLabel):
 		return nil, fail(ErrBusy, "the server is pausing its runs (an export or an import): try again in a moment")
 	case n < 0 || (kind == holdExclude && n > 0):
 		return nil, fail(ErrBusy, "the conversation is being read or changed: try again")
-	case kind != holdLabel && s.runningLocked(conversation):
+	case kind != holdLabel && running:
 		return nil, fail(ErrBusy, "the conversation has a run going")
 	}
+	s.holdLocked(key, kind)
+	return func() { s.releaseHold(key) }, nil
+}
+
+// holdLocked counts a hold of kind on key: a delete's is alone.
+func (s *Server) holdLocked(key string, kind holdKind) {
 	if kind == holdExclude {
 		s.held[key] = -1
-	} else {
-		s.held[key]++
+		return
 	}
-	return func() { s.releaseHold(key) }, nil
+	s.held[key]++
 }
 
 func (s *Server) releaseHold(key string) {
@@ -772,17 +780,11 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		s.keepMadeLater(ctx, a) // in the gallery, as it is made (15/12)
 	}) // no conversation, no artifacts
 	ctx = delegate.Watch(ctx, j.addWorker) // the app shows who works on what
-	inst, err := p.New(ctx)
-	defer release(inst) // whatever New made, even with an error
+	inst, err := j.instance(ctx, p)
+	defer func() { release(inst) }() // whatever New made, even with an error
 	if err != nil {
 		return err
 	}
-	if inst.Agent == nil {
-		return fail(ErrConfig, "the profile made no agent")
-	}
-	j.mu.Lock()
-	j.crew = inst.Crew
-	j.mu.Unlock()
 	conv, closeConv, err := s.open(ctx, j.conversation)
 	if err != nil {
 		return err
@@ -800,7 +802,59 @@ func (s *Server) work(ctx context.Context, j *job, p Profile, input agent.Messag
 		defer s.nameConversation(j, from)()
 	}
 	j.setHistory(conv.Messages(), input)
-	return turns(ctx, j, inst, conv, input)
+	return s.parts(ctx, j, p, &inst, conv, input)
+}
+
+// parts runs inst's agent on input and, when it asked to go on in another
+// place (GoOnIn), the agent made there on what is left: inst is then that
+// one, for the caller to release.
+func (s *Server) parts(ctx context.Context, j *job, p Profile, inst *Instance, conv agent.Conversation, input agent.Message) error {
+	if err := turns(ctx, j, *inst, conv, input); err != nil {
+		return err
+	}
+	to := j.takeOnward(input.Text())
+	if to == nil {
+		return nil
+	}
+	// its workers may still write here: they end first, and their reports
+	// go to the agent of the new place
+	reports := lastReports(ctx, inst.Crew)
+	// the agent of the place left is let go before the one of the new
+	// place is made: never two at once on the run's own state
+	left := *inst
+	*inst = Instance{}
+	release(left)
+	j.mu.Lock()
+	j.crew = nil
+	j.mu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err // stopped before it moved: the chat is where it was
+	}
+	notice := s.goOn(ctx, j, *to, reports)
+	if err := ctx.Err(); err != nil {
+		return err // stopped as it moved: it is there, nothing more is done
+	}
+	next, err := j.instance(ctx, p)
+	*inst = next
+	if err != nil {
+		return err
+	}
+	return turns(ctx, j, next, conv, notice)
+}
+
+// instance makes j's agent, where j works now.
+func (j *job) instance(ctx context.Context, p Profile) (Instance, error) {
+	inst, err := p.New(ctx)
+	if err == nil && inst.Agent == nil {
+		err = fail(ErrConfig, "the profile made no agent")
+	}
+	if err != nil {
+		return inst, err
+	}
+	j.mu.Lock()
+	j.crew = inst.Crew
+	j.mu.Unlock()
+	return inst, nil
 }
 
 // compactTurn sums up conv (a run asked to compact it): its cost the
@@ -819,10 +873,25 @@ func compactTurn(ctx context.Context, j *job, a agent.Agent, conv agent.Conversa
 	return nil
 }
 
-// turns runs the agent on input, then on each report of its workers.
+// lastReports waits for crew's workers and gives their reports, one after
+// the other.
+func lastReports(ctx context.Context, crew *delegate.Crew) string {
+	var b strings.Builder
+	for crew != nil {
+		f, ok := crew.Next(ctx)
+		if !ok {
+			break
+		}
+		b.WriteString("\n" + delegate.Notice(f).Text())
+	}
+	return b.String()
+}
+
+// turns runs the agent on input, then on each report of its workers, until
+// it goes on elsewhere (GoOnIn).
 func turns(ctx context.Context, j *job, inst Instance, conv agent.Conversation, input agent.Message) error {
 	err := turn(ctx, j, inst.Agent, conv, input)
-	for err == nil && inst.Crew != nil {
+	for err == nil && inst.Crew != nil && !j.leaving() {
 		f, ok := inst.Crew.Next(ctx)
 		if !ok {
 			break

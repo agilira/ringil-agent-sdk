@@ -102,6 +102,8 @@ func ConversationOf(ctx context.Context) string {
 // conversation's), from the context its profile's New gets; "" for none.
 func ProjectOf(ctx context.Context) string {
 	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		j.mu.Lock() // a run may move (GoOnIn)
+		defer j.mu.Unlock()
 		return j.project
 	}
 	return ""
@@ -167,6 +169,26 @@ type Open struct {
 	Tabs     []string `json:"tabs,omitempty"`
 }
 
+// BroughtOf is what the person wrote in a run that went on in another
+// place (GoOnIn), from the context the New of its second agent gets: the
+// message that asked to go is that place's, not of the one left. "" for
+// any other agent.
+func BroughtOf(ctx context.Context) string {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		return j.brought
+	}
+	return ""
+}
+
+// where is the project j works on now.
+func (j *job) where() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.project
+}
+
 // maxOpenTabs bounds the tabs a run is told.
 const maxOpenTabs = 32
 
@@ -174,6 +196,8 @@ const maxOpenTabs = 32
 // context its profile's New gets; zero for nothing.
 func OpenOf(ctx context.Context) Open {
 	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		j.mu.Lock()
+		defer j.mu.Unlock()
 		return j.open
 	}
 	return Open{}
@@ -237,6 +261,9 @@ type job struct {
 	crew    *delegate.Crew      // its workers, to stop one (StopTask)
 	waiting map[string]*pending // by approval ID
 	asked   int                 // approvals so far, for their IDs
+	onward  *Onward             // where it goes on once this turn ends (GoOnIn)
+	went    bool                // it was asked to go on elsewhere: once a run
+	brought string              // the person's words, for the agent it goes on with (BroughtOf)
 }
 
 func newJob(id, profile, conversation string, s *Server) *job {

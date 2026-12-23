@@ -204,6 +204,7 @@ func TestSessionTurn(t *testing.T) {
 	done("ok", agent.Event{}, agent.UserText("Il pane costa 4 euro"))
 	done("worker's", agent.Event{Worker: "general", Parent: "run-1"}, agent.UserText("a task"))
 	done("ricevuto", agent.Event{}, agent.NoticeText("task", "report"))
+	done("", agent.Event{Stop: agent.StopTool}, agent.UserText("Vai in Natale")) // left for there: said there
 	turn.observe(agent.Event{Kind: agent.EventText, Text: "x"})
 	asked, answer := turn.get()
 	if strings.Join(asked, "|") != "Il pane costa 4 euro" || answer != "ricevuto" {

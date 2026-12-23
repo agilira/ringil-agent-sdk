@@ -486,6 +486,11 @@ FEATURES
     its sign-in; with the sessions full, the one used longest ago ends (it
     was the first signed in, the one in use). ringil serve opens the app's
     address, a sign-in link only in a container.
+  - serve: a run may go on in another project or folder (GoOnIn): the chat
+    moves with its works and the same run continues there with a new
+    agent, told what is left. A refusal or a stop leaves it where it was.
+    EndRun lets a tool end its run; ContextBlock.Gone takes back a block
+    told before, such as the rules of a folder the chat left.
   - project: an edit of a card without Index that leaves it in its
     column keeps its place (it went to the column's end).
   - ringil lives in this repository, at cmd/ringil, a module of its own

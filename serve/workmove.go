@@ -141,7 +141,7 @@ func (s *Server) moveArtifact(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusConflict, fail(ErrInput, "this artifact cannot be moved into that project"))
 		return
 	}
-	if s.workBusy(ctx, from) {
+	if s.workBusy(ctx, from, "") {
 		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this artifact: move it when it is done"))
 		return
 	}
@@ -215,25 +215,26 @@ func (s *Server) ownHistoryAway(dir string) {
 	_ = s.cfg.Delete(own) // the work is moved all the same
 }
 
-// workBusy: a chat with a file in dir is running (its agent may write
-// there still: the work would be split, audit 13/12).
-func (s *Server) workBusy(ctx context.Context, dir string) bool {
-	return s.busy(ctx, func(path string) bool {
+// workBusy: a chat with a file in dir, but the one that moves ("" for
+// none), is running (its agent may write there still: the work would be
+// split, audit 13/12).
+func (s *Server) workBusy(ctx context.Context, dir, but string) bool {
+	return s.busy(ctx, but, func(path string) bool {
 		_, in := placeIn(path, dir)
 		return in
 	})
 }
 
-// busy: a chat with a file at a path of them is running; not knowing is
-// busy.
-func (s *Server) busy(ctx context.Context, of func(path string) bool) bool {
+// busy: a chat with a file at a path of them, but the one named, is
+// running; not knowing is busy.
+func (s *Server) busy(ctx context.Context, but string, of func(path string) bool) bool {
 	convs, err := s.Conversations(ctx)
 	if err != nil {
 		return true
 	}
 	running := map[string]bool{}
 	for _, c := range convs {
-		running[c.ID] = c.Running
+		running[c.ID] = c.Running && (but == "" || c.ID != but)
 	}
 	all, err := s.cfg.Artifacts.List(ctx, "")
 	if err != nil {

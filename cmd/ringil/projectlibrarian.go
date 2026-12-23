@@ -103,20 +103,40 @@ type sessionTurn struct {
 	answer string
 }
 
-// observe keeps, of each turn of the run's own agent (not a worker's),
-// the person's messages (not a task's report) and the answer.
-func (t *sessionTurn) observe(ev agent.Event) {
-	if ev.Kind != agent.EventDone || ev.Result == nil || ev.Parent != "" || ev.Worker != "" {
+// bring adds what the person wrote before the run went on here from
+// another place.
+func (t *sessionTurn) bring(said string) {
+	if strings.TrimSpace(said) == "" {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	for _, m := range ev.Result.Messages {
+	t.asked = append(t.asked, said)
+}
+
+// observe keeps, of each turn of the run's own agent (not a worker's),
+// the person's messages (not a task's report) and the answer; not those
+// of a turn that left for another place, which go there (bring).
+func (t *sessionTurn) observe(ev agent.Event) {
+	workers := ev.Parent != "" || ev.Worker != ""
+	if ev.Kind != agent.EventDone || ev.Result == nil || workers || ev.Stop == agent.StopTool {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.asked = append(t.asked, personsWords(ev.Result.Messages)...)
+	t.answer = ev.Result.Text
+}
+
+// personsWords are the texts of the person's messages among msgs.
+func personsWords(msgs []agent.Message) []string {
+	var out []string
+	for _, m := range msgs {
 		if m.Role == agent.RoleUser && !m.Notice() && strings.TrimSpace(m.Text()) != "" {
-			t.asked = append(t.asked, m.Text())
+			out = append(out, m.Text())
 		}
 	}
-	t.answer = ev.Result.Text
+	return out
 }
 
 // get is what was asked and the last answer.

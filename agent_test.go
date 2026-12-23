@@ -883,3 +883,33 @@ func sentEphemeral(t *testing.T, i int, req *agent.Request, text string) {
 func hasImage(m agent.Message) bool {
 	return slices.ContainsFunc(m.Parts, func(p agent.Part) bool { return p.Type == agent.PartImage })
 }
+
+// A tool that ends the run: its turn's calls are all answered, the model
+// is not asked again; outside a tool call there is no run to end.
+func TestEndRun(t *testing.T) {
+	ran := 0
+	tools, err := agent.NewRegistry(
+		agent.NewTool("leave", "leave", func(ctx context.Context, _ struct{}) (string, error) {
+			if !agent.EndRun(ctx) {
+				t.Error("a tool call has a run to end")
+			}
+			return "left", nil
+		}, agent.Internal()),
+		agent.NewTool("count", "count", func(context.Context, struct{}) (string, error) { ran++; return "1", nil }, agent.Internal()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := fake.New(fake.Step{Calls: []agent.ToolCall{{Name: "leave", Input: []byte(`{}`)}, {Name: "count", Input: []byte(`{}`)}}}, fake.Reply("not asked"))
+	a := newAgent(t, agent.Config{Provider: model, Tools: tools})
+	conv := agent.NewConversation()
+	res, err := a.Run(t.Context(), conv, agent.UserText("go"))
+	if err != nil || res.Stop != agent.StopTool {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if ran != 1 || model.Remaining() != 1 || len(conv.Messages()) != 4 {
+		t.Fatalf("count ran %d, %d messages", ran, len(conv.Messages()))
+	}
+	if agent.EndRun(t.Context()) {
+		t.Error("ended a run outside one")
+	}
+}

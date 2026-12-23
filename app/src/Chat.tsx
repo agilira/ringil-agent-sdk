@@ -811,6 +811,8 @@ export function Chat({
     setFrom(page.from);
     return true;
   }
+  const projectNow = useRef(project);
+  projectNow.current = project;
   function attach(snapshot: Run) {
     stream.current?.abort();
     const controller = new AbortController();
@@ -914,6 +916,28 @@ export function Chat({
             ...(said ? [{ note: said }] : []),
             { call: e.call!, worker: e.worker },
           ]);
+        }
+        // the chat went on in another place, as asked: follow moved file
+        // IDs (deferred open, viewer, closed tabs), then update the line
+        // over the box (a chat opened again mid-run reads its events anew:
+        // there already, nothing to say)
+        if (e.kind === "moved" && e.moved) {
+          const ids = e.moved.ids;
+          if (ids && Object.keys(ids).length > 0) {
+            if (deferred.current.id)
+              deferred.current = {
+                ...deferred.current,
+                id: followed(deferred.current.id, ids),
+              };
+            setViewing((v) => followed(v, ids));
+            setClosed((s) => new Set([...s].map((id) => followed(id, ids))));
+          }
+          if (e.moved.project !== projectNow.current) {
+            const said = keptSaid(e.moved.kept, t);
+            if (said) notify("info", said);
+            onPlace?.(e.moved.project);
+            onRefresh();
+          }
         }
         // a file written or edited may be an artifact open beside: its
         // view reads it again (the agent's fix shows as it lands, 07/12)

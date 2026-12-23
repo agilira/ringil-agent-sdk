@@ -50,7 +50,7 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
 //	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume);
-//	                                             a worker's carry parent, worker and task (its done is not the run's): the run ends at run_end
+//	                                             a worker's carry parent, worker and task (its done is not the run's), a "moved" says the chat went on in another place: the run ends at run_end
 //	POST   /v1/runs/{id}/cancel                  stop it
 //	POST   /v1/runs/{id}/tasks/{task}/stop       stop one of its workers (the task's number): the agent goes on, told
 //	POST   /v1/runs/{id}/approvals/{approval}    {"allow", "remember"?, "message"?} answer a waiting tool call

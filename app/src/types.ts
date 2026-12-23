@@ -1,3 +1,4 @@
+import type { ChatMoved } from "./chatmove";
 import type { Mention } from "./mentions";
 export type Obj = Record<string, unknown>;
 export interface Profile {
@@ -200,6 +201,8 @@ export interface RunEvent {
   searches?: Search[];
   // recalled: the memories added to the run's context (a recalled event)
   recalled?: Recalled[];
+  // moved: the chat went on in another place (a moved event)
+  moved?: ChatMoved;
 }
 // Recalled is a memory recalled for a turn, as the model saw it.
 export type Recalled = { id: string; text: string };
