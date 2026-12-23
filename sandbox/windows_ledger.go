@@ -19,6 +19,8 @@ import (
 
 	"github.com/agilira/go-errors"
 	"golang.org/x/sys/windows"
+
+	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 )
 
 // The Windows sandbox works by changing file permissions, which outlive
@@ -252,7 +254,11 @@ func lockInLine(h windows.Handle, wait time.Duration) error {
 // otherwise.
 func readLedger(path string) (*ledgerState, error) {
 	st := &ledgerState{Runs: map[string]*ledgerRun{}, Cuts: map[string]*ledgerCut{}}
-	b, err := os.ReadFile(path) // #nosec G304 -- our own ledger directory
+	var b []byte
+	err := atomicfile.Retry(func() (err error) {
+		b, err = os.ReadFile(path) // #nosec G304 -- our own ledger directory
+		return err
+	})
 	if stderrors.Is(err, os.ErrNotExist) {
 		return st, nil
 	}
@@ -289,14 +295,18 @@ func writeLedger(path string, st *ledgerState) error {
 	if err := writeSynced(tmp, b); err != nil {
 		return errors.Wrap(err, ErrStart, "cannot write the sandbox's ledger: "+err.Error())
 	}
-	if err := os.Rename(tmp, path); err != nil {
+	if err := atomicfile.Retry(func() error { return os.Rename(tmp, path) }); err != nil {
 		return errors.Wrap(err, ErrStart, "cannot write the sandbox's ledger: "+err.Error())
 	}
 	return nil
 }
 
 func writeSynced(path string, b []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- our own ledger directory
+	var f *os.File
+	err := atomicfile.Retry(func() (err error) {
+		f, err = os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600) // #nosec G304 -- our own ledger directory
+		return err
+	})
 	if err != nil {
 		return err
 	}

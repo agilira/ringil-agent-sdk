@@ -58,7 +58,7 @@ func writeFrom(root *os.Root, name string, r io.Reader, perm os.FileMode, chmod 
 	if err := fill(f, r); err != nil {
 		return discard(err, root, tmp)
 	}
-	if err := root.Rename(tmp, name); err != nil {
+	if err := Retry(func() error { return root.Rename(tmp, name) }); err != nil {
 		return discard(err, root, tmp)
 	}
 	return SyncDir(root, filepath.Dir(name))
