@@ -50,6 +50,16 @@ describe("approval question", () => {
       said: ["domain"],
     });
     expect(
+      approvalQuestion(
+        {
+          ...a,
+          tool: "use_app",
+          input: { action: "place.choose", place: "/mnt/x" },
+        },
+        t as never,
+      ).said,
+    ).toEqual(["action", "place"]);
+    expect(
       approvalQuestion({ ...a, tool: "send_mail", input: {} }, t as never).text,
     ).toBe("use send mail?");
   });

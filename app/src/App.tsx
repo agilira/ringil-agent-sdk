@@ -1213,7 +1213,7 @@ export function App() {
                 projects={projects}
                 workspaces={workspaces}
                 onPlace={(id, made) => {
-                  if (made)
+                  if (made?.workspace)
                     setWorkspaces((w) => [
                       made,
                       ...w.filter((x) => x.id !== made.id),
@@ -1475,7 +1475,7 @@ export function App() {
                   projects={places}
                   recent={recentPlaces(conversations, places, 3)}
                   onPlace={(id, made) => {
-                    if (made)
+                    if (made?.workspace)
                       setWorkspaces((w) => [
                         made,
                         ...w.filter((x) => x.id !== made.id),

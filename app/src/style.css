@@ -99,7 +99,7 @@
   --card-hover: #ececec;
   --warn-bg: #fdf3dc;
   --warn-text: #6b4a00;
-  --soft-line: #ebebeb;
+  --soft-line: #d0d0d0;
   --code-label: #6f6f7f;
   /* code's colours, measured on the reference (15, 16) */
   --code-gutter: #676767;
@@ -190,7 +190,7 @@
   --card-hover: #2a2a2a;
   --warn-bg: #3a2f14;
   --warn-text: #f0d58c;
-  --soft-line: #303030;
+  --soft-line: #454545;
   --code-label: #9a9aa8;
   --code-gutter: #8b8b8b;
   --ask-hover: #3a3a3a;
@@ -10046,7 +10046,7 @@ button.cap:disabled {
   --card-hover: #ececec;
   --warn-bg: #fdf3dc;
   --warn-text: #6b4a00;
-  --soft-line: #ebebeb;
+  --soft-line: #d0d0d0;
   --code-label: #6f6f7f;
   --code-gutter: #676767;
   --ask-hover: #dcdcdc;

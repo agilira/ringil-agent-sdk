@@ -191,6 +191,7 @@ type Noun =
   | "memory_deleted"
   | "memory_file"
   | "plan"
+  | "place"
   | "context"
   | "tool";
 type Verb = {
@@ -277,6 +278,13 @@ const verbs: Record<string, Verb> = {
     summary: "stepPresented",
     noun: "plan",
     bare: true,
+  },
+  // the chat taken to another place (cmd/ringil useapp.go); where it is
+  // now is the notice's to say, for it may be refused
+  use_app: {
+    verb: "stepSearched",
+    noun: "place",
+    object: ["place"],
   },
 };
 

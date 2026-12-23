@@ -1,0 +1,20 @@
+{
+  "place.choose": {
+    "screens": ["chat"],
+    "does": "Has this chat work in a project or a folder already known: the chat moves there with its works, and the menu over the message box shows it.",
+    "needs": { "place": "the project or folder, by its ID" },
+    "last_click": "agent"
+  },
+  "place.scratch": {
+    "screens": ["chat"],
+    "does": "Has a new chat work in no project or folder. A chat that is in one stays there.",
+    "needs": {},
+    "last_click": "agent"
+  },
+  "place.folder": {
+    "screens": ["chat"],
+    "does": "Opens the computer's folder dialog, for the person to choose a folder to work in.",
+    "needs": {},
+    "last_click": "person"
+  }
+}

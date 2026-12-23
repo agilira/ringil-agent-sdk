@@ -89,7 +89,7 @@ func takenNames(parent agent.Registry) map[string]bool {
 // works it starts (a worker writes in the one the parent is on: audit
 // 14/12, two workers starting their own moved each other's files). A
 // worker gets its own scratchpad and list instead, and no memory.
-var personal = withNames(map[string]bool{notes.DefaultName: true, todo.ToolName: true, "remember": true, "recall": true, "forget": true, "import_memory": true, startWorkTool: true},
+var personal = withNames(map[string]bool{notes.DefaultName: true, todo.ToolName: true, "remember": true, "recall": true, "forget": true, "import_memory": true, startWorkTool: true, useAppTool: true},
 	artifact.ToolNames)
 
 // withNames is set with names added.

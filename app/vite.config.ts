@@ -3,5 +3,7 @@ import react from "@vitejs/plugin-react";
 export default defineConfig({
   plugins: [react()],
   test: { environment: "node", include: ["tests/**/*.test.{ts,tsx}"] },
+  // the actions' list is the program's too (src/actions.ts)
+  server: { fs: { allow: [".", "../cmd/ringil/appactions.json"] } },
   build: { chunkSizeWarningLimit: 1500 },
 });

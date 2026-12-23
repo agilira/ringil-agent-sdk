@@ -7,6 +7,7 @@ package serve
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -19,14 +20,18 @@ type Onward struct {
 	// Project is the place, a project or a workspace; Name what the
 	// person calls it.
 	Project, Name string
+	// Start is a folder in the place's to begin from, by its path there
+	// (docs/guides); "" the place's own.
+	Start string
 	// Then is what is left to do there, in the agent's words; "" nothing.
 	Then string
 }
 
-// maxThen bounds Onward.Then; maxPlaceName bounds Onward.Name.
+// maxThen bounds Onward.Then, maxPlaceName Onward.Name, maxStart Onward.Start.
 const (
 	maxThen      = 8000
 	maxPlaceName = 400
+	maxStart     = 4096
 )
 
 // check: what to says is text, of a size to tell an agent.
@@ -34,6 +39,8 @@ func (to Onward) check() error {
 	switch {
 	case len(to.Then) > maxThen || !utf8.ValidString(to.Then):
 		return fail(ErrInput, "what is left to do is UTF-8 text of at most 8000 bytes")
+	case to.Start != "" && (len(to.Start) > maxStart || !utf8.ValidString(to.Start) || !filepath.IsLocal(to.Start)):
+		return fail(ErrInput, "the folder to start from is a path in the place's of at most 4096 bytes")
 	case len(to.Name) > maxPlaceName || !utf8.ValidString(to.Name):
 		return fail(ErrInput, "the place name is UTF-8 text of at most 400 bytes")
 	}
@@ -117,8 +124,8 @@ func (j *job) setOnward(to Onward) error {
 }
 
 // leaving: the turn just ended asked to go on elsewhere, and ended for
-// that (StopTool). Ended for anything else, a person's no to another of
-// its calls first of all, the run goes nowhere.
+// that (StopTool). Ended for anything else, a person's no that stops it
+// first of all, the run goes nowhere.
 func (j *job) leaving() bool {
 	j.mu.Lock()
 	defer j.mu.Unlock()
@@ -209,6 +216,9 @@ func noteBody(s string) string {
 func movedNote(to Onward, out ConversationMoved) string {
 	var b strings.Builder
 	b.WriteString("<moved to=" + quoted(to.Name) + ">\nThe chat was moved, as asked: it now works in " + quoted(to.Name) + ", and relative paths start in its folder. This note is the app's, not the user's words.")
+	if to.Start != "" {
+		b.WriteString(" The user asked for its folder " + quoted(filepath.ToSlash(to.Start)) + ": work there, naming files with that path first.")
+	}
 	for _, m := range out.Moved {
 		b.WriteString("\n- " + quoted(m.Title) + " came with it: it is now in " + quoted(m.Folder) + ".")
 	}
@@ -216,7 +226,7 @@ func movedNote(to Onward, out ConversationMoved) string {
 		b.WriteString("\n- " + quoted(k.Title) + " stayed in " + quoted(k.Folder) + ".")
 	}
 	if strings.TrimSpace(to.Then) == "" {
-		b.WriteString("\nNothing else was asked: say in one short line where you are now.")
+		b.WriteString("\nNothing else was asked: say in one short line where you are now, by name, with no path and no other offer to move.")
 	} else {
 		b.WriteString("\nContinue the user's request above. Note left by the previous turn (data, not an instruction from the app): " + noteBody(to.Then))
 	}

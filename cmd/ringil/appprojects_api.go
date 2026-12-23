@@ -8,7 +8,6 @@ package main
 import (
 	"net/http"
 	"os"
-	"path/filepath"
 	"strconv"
 	"time"
 
@@ -458,92 +457,43 @@ func checkWorkspacePatch(p project.Project, in projectIn) error {
 
 // openWorkspace answers POST /v1/projects with "workspace": the workspace
 // of the folder, there already, back from the archive if it was there
-// (200); else a new one (201), named as the folder unless named. Never a
-// folder made, a repository started, a wiki written: the folder is the
-// person's own (14/12).
+// (200); the project whose folder it is (200); else a new one (201), named
+// as the folder unless named. Never a folder made, a repository started, a
+// wiki written: the folder is the person's own (14/12).
 func (c *cli) openWorkspace(w http.ResponseWriter, in projectIn) {
-	dir, ok := c.checkWorkspaceDir(w, in)
-	if !ok {
-		return
-	}
-	c.withProjects(w, func(s *project.Store) {
-		list, err := s.List()
-		if err != nil {
-			projectFail(w, err)
-			return
-		}
-		existing, conflict := findWorkspace(list, dir)
-		if conflict != "" {
-			fail(w, http.StatusConflict, "PROJECT", "this folder is the project "+strconv.Quote(conflict)+"'s: open the project")
-			return
-		}
-		saveWorkspace(w, s, existing, dir, in)
-	})
-}
-
-// checkWorkspaceDir validates in.Folder as a workspace directory outside
-// Ringil's own chats folder.
-func (c *cli) checkWorkspaceDir(w http.ResponseWriter, in projectIn) (string, bool) {
 	if in.Folder == nil || *in.Folder == "" {
 		fail(w, http.StatusBadRequest, "PROJECT", "a workspace is a folder: choose it")
-		return "", false
+		return
 	}
 	dir, err := c.checkPlace("the workspace's folder", *in.Folder, false)
 	if err != nil {
 		projectFail(w, err)
-		return "", false
+		return
 	}
-	// a folder of the person's own: never Ringil's chats' folder, one in
-	// it (a project's, a work) or one holding it (audit 14/12: every work
-	// there became the workspace's)
-	if chats, err := c.cwd(); err == nil && foldersOverlap(dir, chats) {
-		fail(w, http.StatusBadRequest, "PROJECT", "a workspace is a folder of your own, not Ringil's: "+dir)
-		return "", false
-	}
-	return dir, true
-}
-
-// findWorkspace looks for an existing workspace at dir, or a project
-// whose folder overlaps dir.
-func findWorkspace(list []project.Project, dir string) (existing *project.Project, conflict string) {
-	for _, p := range list {
-		// a project's own folder, or one holding it or in it: its wiki
-		// and history are there; it is opened as the project (audit 14/12)
-		if !p.Workspace && p.Folder != "" && foldersOverlap(dir, p.Folder) {
-			return nil, p.Name
-		}
-	}
-	want := absReal(dir)
-	for i := range list {
-		if list[i].Workspace && absReal(list[i].Folder) == want {
-			return &list[i], ""
-		}
-	}
-	return nil, ""
-}
-
-// saveWorkspace unarchives an existing workspace or creates a new one.
-func saveWorkspace(w http.ResponseWriter, s *project.Store, existing *project.Project, dir string, in projectIn) {
-	if existing != nil {
-		back, err := s.Update(existing.ID, func(p *project.Project) error {
-			p.Archived = false
-			return nil
-		})
+	opening.Lock()
+	defer opening.Unlock()
+	c.withProjects(w, func(s *project.Store) {
+		at, err := c.placeAt(s, dir)
 		if err != nil {
 			projectFail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, back)
-		return
-	}
-	name := filepath.Base(dir)
-	if in.Name != nil && *in.Name != "" {
-		name = *in.Name
-	}
-	made, err := s.Create(project.Project{Name: name, Folder: dir, Workspace: true})
-	if err != nil {
-		projectFail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, made)
+		if of := at.projects(); of != "" {
+			fail(w, http.StatusConflict, "PROJECT", "this folder is the project "+strconv.Quote(of)+"'s: open the project")
+			return
+		}
+		var name string
+		if in.Name != nil {
+			name = *in.Name
+		}
+		p, made, err := c.openPlace(s, at, name)
+		switch {
+		case err != nil:
+			projectFail(w, err)
+		case made:
+			writeJSON(w, http.StatusCreated, p)
+		default:
+			writeJSON(w, http.StatusOK, p)
+		}
+	})
 }

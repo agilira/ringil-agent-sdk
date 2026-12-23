@@ -491,6 +491,12 @@ FEATURES
     agent, told what is left. A refusal or a stop leaves it where it was.
     EndRun lets a tool end its run; ContextBlock.Gone takes back a block
     told before, such as the rules of a folder the chat left.
+  - ringil: "let's go to Desktop/argus" takes the chat there (use_app): a
+    project or a folder known is found by where it is on the disk, a new
+    folder becomes a place at once, named after what it belongs to
+    ("argus / site"), a folder of a project stays the project's. Out of
+    the home it asks first; one not there it offers to make. The app's
+    actions are one list, for its buttons and for Ringil (appactions.json).
   - project: an edit of a card without Index that leaves it in its
     column keeps its place (it went to the column's end).
   - ringil lives in this repository, at cmd/ringil, a module of its own

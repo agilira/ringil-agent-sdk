@@ -663,7 +663,7 @@ func TestWorkspaces(t *testing.T) {
 		mustMkdir(t, folder)
 		body := `{"workspace":true,"folder":` + strconv.Quote(folder) + `}`
 		w := newProject(t, call, body)
-		if !w.Workspace || w.Name != "My repo" || w.Folder != folder || w.Made {
+		if !w.Workspace || w.Name != filepath.Base(filepath.Dir(folder))+" / My repo" || w.Folder != folder || w.Made {
 			t.Fatalf("%+v", w)
 		}
 		if out := must(t, call, "POST", "/v1/projects", body, http.StatusOK); !strings.Contains(out, `"id":"`+w.ID+`"`) {
@@ -707,12 +707,17 @@ func checkWorkspaceGuards(t *testing.T, h *harness, call appCall, id, folder str
 	must(t, call, "PATCH", "/v1/projects/"+id, `{"name":"Repo"}`, http.StatusOK)
 	must(t, call, "PATCH", "/v1/projects/"+id, `{"links":[`+strconv.Quote(t.TempDir())+`]}`, http.StatusBadRequest)
 	must(t, call, "PATCH", "/v1/projects/"+id, `{"sources":["a.md"]}`, http.StatusBadRequest)
-	// a project's folder, or one around it, is the project's
+	// a project's folder is opened as the project (23/12); one in it or
+	// around it is refused, saying which it is
 	theirs := filepath.Join(t.TempDir(), "Theirs")
 	mustMkdir(t, theirs)
 	pb, _ := json.Marshal(map[string]string{"name": "Theirs", "folder": theirs})
 	p := newProject(t, call, string(pb))
-	for _, d := range []string{theirs, filepath.Dir(theirs)} {
+	if out := must(t, call, "POST", "/v1/projects", `{"workspace":true,"folder":`+strconv.Quote(theirs)+`}`, http.StatusOK); !strings.Contains(out, p.ID) {
+		t.Errorf("a project's folder opened as %s", out)
+	}
+	mustMkdir(t, filepath.Join(theirs, "in"))
+	for _, d := range []string{filepath.Join(theirs, "in"), filepath.Dir(theirs)} {
 		must(t, call, "POST", "/v1/projects", `{"workspace":true,"folder":`+strconv.Quote(d)+`}`, http.StatusConflict)
 	}
 	must(t, call, "DELETE", "/v1/projects/"+p.ID, "", http.StatusNoContent)

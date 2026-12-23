@@ -21,6 +21,7 @@ import {
   FolderAddIcon,
   LogoIcon,
 } from "./icons";
+import { act, opens } from "./actions";
 import { api } from "./api";
 import { SearchMenu, type Choice } from "./SearchMenu";
 import type { Project } from "./types";
@@ -190,6 +191,7 @@ export function PlacePicker({
     return (
       <button
         key={id || "scratch"}
+        {...act(id ? "place.choose" : "place.scratch")}
         type="button"
         role="menuitemradio"
         aria-checked={id === value}
@@ -211,6 +213,7 @@ export function PlacePicker({
     >
       {compact ? (
         <button
+          {...opens()}
           ref={button}
           type="button"
           className="side-add"
@@ -225,6 +228,7 @@ export function PlacePicker({
         </button>
       ) : (
         <button
+          {...opens()}
           ref={button}
           type="button"
           className="quiet place-button"
@@ -276,6 +280,7 @@ export function PlacePicker({
             {t("workspaces")}
           </p>
           <button
+            {...opens()}
             type="button"
             role="menuitem"
             className="picker-more"
@@ -298,6 +303,7 @@ export function PlacePicker({
           </button>
           {onFolder && (
             <button
+              {...act("place.folder")}
               type="button"
               role="menuitem"
               onClick={() => {

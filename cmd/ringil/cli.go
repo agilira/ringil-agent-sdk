@@ -253,6 +253,12 @@ type cli struct {
 	// id; projects the store its tools use.
 	project  string
 	projects *project.Store
+	// chatsDir, in a run of serve, is Ringil's own folder for the chats
+	// (cwd is the place's the run works in).
+	chatsDir func() (string, error)
+	// chooseFolder shows the person the system's dialog for a folder to
+	// work in ("": closed), in a run of serve; nil, no dialog here.
+	chooseFolder func(context.Context) (string, error)
 	// inWorkspace: the run's project is a workspace, its folder there
 	// (project.Project.Workspace): files go where the person's folder
 	// keeps them, no works of Ringil's (14/12).
@@ -854,6 +860,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 			blocks = append(blocks, agent.ContextBlock{Name: "notes", Gone: notesGone})
 		}
 		if !worker {
+			blocks = append(blocks, agent.ContextBlock{Name: "app", Text: c.appBlock()})
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
 		return blocks, nil
@@ -952,6 +959,7 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 	}
 	extra = append(extra, c.planTools()...)
 	extra = append(extra, c.startProjectTool()...)
+	extra = append(extra, c.useAppTools()...)
 	return append(extra, c.laterTools()...)
 }
 
