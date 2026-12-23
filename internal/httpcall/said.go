@@ -35,7 +35,7 @@ func unbroken(tok string) bool {
 }
 
 // Said is the message of an error body ({"error":{"message"}},
-// {"error":"..."} or {"message"}), short and cleaned, or "": without it
+// {"error":"..."}, {"message"} or {"detail"}), short and cleaned, or "": without it
 // "refused (400)" tells the user nothing (06/12: OpenAI's reason for
 // refusing tools beside a reasoning effort was dropped). The rest of the
 // body never goes on; long tokens, which may be a key or an echo, are
@@ -50,23 +50,37 @@ func Said(body []byte) string {
 	var e struct {
 		Error   json.RawMessage `json:"error"`
 		Message string          `json:"message"`
+		Detail  json.RawMessage `json:"detail"` // Replicate's
 	}
 	if json.Unmarshal(body, &e) != nil {
 		return ""
 	}
-	var said string
+	for _, words := range []string{errorSaid(e.Error), e.Message, textOf(e.Detail)} {
+		if words != "" {
+			return clean(words)
+		}
+	}
+	return ""
+}
+
+// errorSaid is the text of an error: itself, or its message.
+func errorSaid(raw json.RawMessage) string {
 	var inner struct {
 		Message string `json:"message"`
 	}
-	switch {
-	case json.Unmarshal(e.Error, &said) == nil:
-	case json.Unmarshal(e.Error, &inner) == nil:
-		said = inner.Message
+	if said := textOf(raw); said != "" || json.Unmarshal(raw, &inner) != nil {
+		return said
 	}
-	if said == "" {
-		said = e.Message
+	return inner.Message
+}
+
+// textOf is raw when it is a text, else "".
+func textOf(raw json.RawMessage) string {
+	var s string
+	if json.Unmarshal(raw, &s) != nil {
+		return ""
 	}
-	return clean(said)
+	return s
 }
 
 // clean is s on one line, without control characters or long tokens,

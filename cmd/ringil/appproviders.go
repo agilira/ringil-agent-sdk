@@ -539,7 +539,9 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 	if err != nil {
 		return nil, errors.New(ErrUsage, "the server's list of models is not one")
 	}
-	c.saveListing(s.endpoint.name, s.endpoint.base, format, body)
+	if format != catalog.FormatReplicate { // an account: who the user is, no models
+		c.saveListing(s.endpoint.name, s.endpoint.base, format, body)
+	}
 	return listed, nil
 }
 
@@ -644,6 +646,8 @@ func (s *setup) listingURL() (catalog.Format, string) {
 		return catalog.FormatAnthropic, cmp.Or(base, anthropicAPI) + "/v1/models?limit=1000"
 	case s.endpoint.kind == providerGemini:
 		return catalog.FormatGoogle, cmp.Or(base, gemini.DefaultBaseURL) + "/models?pageSize=1000"
+	case s.endpoint.kind == providerReplicate:
+		return catalog.FormatReplicate, base + "/account"
 	case s.endpoint.ollama:
 		return catalog.FormatOllama, strings.TrimSuffix(base, "/v1") + "/api/tags"
 	}

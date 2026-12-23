@@ -29,6 +29,7 @@ const (
 	providerAnthropic = "anthropic"
 	providerGemini    = "gemini"
 	providerVertex    = "vertex"
+	providerReplicate = "replicate" // images alone
 	// providerOllama is an Ollama server of one's own (another than the
 	// native's address): OpenAI-compatible, and its own API for embeddings.
 	providerOllama = "ollama"

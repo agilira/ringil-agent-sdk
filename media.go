@@ -16,8 +16,9 @@ import (
 
 // ImageMaker makes images from words, and from images it is given (to
 // change, or to take after). Implementations: provider/gemini (Nano
-// Banana), and any provider whose models make images. It is not a
-// Provider: the agent reaches it through a tool, never as its model.
+// Banana), provider/replicate, and any provider whose models make images.
+// It is not a Provider: the agent reaches it through a tool, never as its
+// model.
 type ImageMaker interface {
 	// MakeImages makes the images req asks for. With an error the result,
 	// when not nil, carries what was paid all the same (its Usage) and

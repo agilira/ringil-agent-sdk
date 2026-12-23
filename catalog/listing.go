@@ -31,6 +31,9 @@ const (
 	FormatElevenLabs Format = "elevenlabs" // a bare array of voices' models
 	FormatOllama     Format = "ollama"     // /api/tags
 	FormatCloudflare Format = "cloudflare" // Workers AI's model search, with tasks
+	// FormatReplicate: the account a key is of. Its models are thousands,
+	// each with an input of its own: those known are its Extra.
+	FormatReplicate Format = "replicate"
 	// FormatNone: the provider lists nothing (whisper.cpp's server); its
 	// address answering is all the list says, its models are its Extra.
 	FormatNone Format = "none"
@@ -70,7 +73,7 @@ func ParseListing(f Format, body []byte) ([]Listed, error) {
 var parsers = map[Format]func([]byte) ([]Listed, error){
 	FormatOpenAI: parseOpenAI, FormatAnthropic: parseAnthropic, FormatMistral: parseMistral,
 	FormatGoogle: parseGoogle, FormatElevenLabs: parseElevenLabs, FormatOllama: parseOllama,
-	FormatCloudflare: parseCloudflare, FormatNone: func([]byte) ([]Listed, error) { return nil, nil },
+	FormatCloudflare: parseCloudflare, FormatReplicate: parseReplicate, FormatNone: func([]byte) ([]Listed, error) { return nil, nil },
 }
 
 // clean drops empty, overlong and repeated names and sorts newest first,
@@ -289,6 +292,20 @@ func parseElevenLabs(body []byte) ([]Listed, error) {
 		out = append(out, Listed{ID: m.ID, Title: m.Name, Known: SetOf(Speech), Caps: flags(map[Capability]bool{Speech: m.Speech})})
 	}
 	return out, nil
+}
+
+// parseReplicate: an account, which says the key is good; no models.
+func parseReplicate(body []byte) ([]Listed, error) {
+	var account struct {
+		Username string `json:"username"`
+	}
+	if err := json.Unmarshal(body, &account); err != nil {
+		return nil, err
+	}
+	if account.Username == "" {
+		return nil, errors.New(ErrCatalog, "not an account")
+	}
+	return nil, nil
 }
 
 // parseOllama: a local server's models, with nothing declared.

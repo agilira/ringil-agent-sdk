@@ -7,6 +7,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -153,7 +154,7 @@ func TestListingRefuses(t *testing.T) {
 
 func TestBuiltInRules(t *testing.T) {
 	r := BuiltIn()
-	for _, name := range []string{"anthropic", "chatgpt", "openai", "google", "mistral", "elevenlabs", "ollama",
+	for _, name := range []string{"anthropic", "chatgpt", "openai", "google", "mistral", "elevenlabs", "replicate", "ollama",
 		"huggingface", "vercel", "qwen", "minimax", "bytedance", "groq", "cerebras", "together", "fireworks", "perplexity", "lmstudio"} {
 		if _, ok := r.Native(name); !ok {
 			t.Errorf("no native %s", name)
@@ -657,5 +658,32 @@ func TestResolveLeavesOutTheUseless(t *testing.T) {
 	}
 	if caps, useless := Lookup("openai", "mystery-1", Known{}, BuiltIn()); useless || caps != 0 {
 		t.Fatalf("mystery-1: %v %v", caps, useless)
+	}
+}
+
+// Replicate lists an account, which says the key is good; its models are
+// those ringil knows how to ask.
+func TestReplicateModels(t *testing.T) {
+	listed, err := ParseListing(FormatReplicate, []byte(`{"type":"user","username":"someone","name":"Some One"}`))
+	if err != nil || len(listed) != 0 {
+		t.Fatal(listed, err)
+	}
+	for _, body := range []string{`{}`, `[]`, `no`, `{"detail":"Unauthenticated"}`} {
+		if _, err := ParseListing(FormatReplicate, []byte(body)); err == nil {
+			t.Errorf("%s: an account", body)
+		}
+	}
+	models := Resolve("replicate", nil, Known{}, BuiltIn())
+	want := map[string]Set{"black-forest-labs/flux-schnell": SetOf(ImageGen), "minimax/image-01": SetOf(ImageGen)}
+	got := map[string]Set{}
+	for _, m := range models {
+		got[m.ID] = m.Caps
+	}
+	if !maps.Equal(got, want) {
+		t.Fatalf("%+v", models)
+	}
+	n, _ := BuiltIn().Native("replicate")
+	if id := Defaults(models, n.Prefer)[ImageGen]; id != "black-forest-labs/flux-schnell" {
+		t.Fatalf("proposed %q", id)
 	}
 }

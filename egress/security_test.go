@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/agilira/ringil-agent-sdk/internal/safehttp"
 )
 
 func FuzzTargetAndAllow(f *testing.F) {
@@ -117,7 +119,7 @@ func FuzzPublicIP(f *testing.F) {
 
 func checkPublicAddr(t *testing.T, a netip.Addr) {
 	t.Helper()
-	if !public(a) {
+	if !safehttp.Public(a) {
 		return
 	}
 	u := a.Unmap()
@@ -146,12 +148,12 @@ func TestSecurityNonPublicAddressesRefused(t *testing.T) {
 		"64:ff9b::7f00:1", "64:ff9b:1::1", "2001::1", "2002:7f00:1::1", "2001:db8::1", "100::1",
 	}
 	for _, s := range nonPublicCases {
-		if public(netip.MustParseAddr(s)) {
+		if safehttp.Public(netip.MustParseAddr(s)) {
 			t.Errorf("expected %s to be non-public", s)
 		}
 	}
 	for _, s := range []string{"1.1.1.1", "93.184.216.34", "2606:4700:4700::1111"} {
-		if !public(netip.MustParseAddr(s)) {
+		if !safehttp.Public(netip.MustParseAddr(s)) {
 			t.Errorf("expected %s to be public", s)
 		}
 	}

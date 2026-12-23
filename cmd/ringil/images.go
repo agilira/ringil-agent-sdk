@@ -22,6 +22,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
+	"github.com/agilira/ringil-agent-sdk/provider/replicate"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -34,26 +35,37 @@ type imageModel struct {
 	maker agent.ImageMaker
 }
 
-// imageCandidates are the models ringil can make images with (Google's,
-// for now, its key there), in the providers' order: one list for the top
-// bar's Image menu (GET /v1/media) and for generate_image, so that the
-// model shown is the model that makes and costs (audit 07/12). The
-// providers' list, never an agent's own models: a chat's generations
+// imageCandidates are the models ringil can make images with (Google's
+// and Replicate's, their keys there), in the providers' order: one list
+// for the top bar's Image menu (GET /v1/media) and for generate_image, so
+// that the model shown is the model that makes and costs (audit 07/12).
+// The providers' list, never an agent's own models: a chat's generations
 // follow its menu, whatever agent answers.
 func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imageModel {
 	var here []imageModel
 	for _, ref := range c.conf().withCap(c.caps.get(c), c.conf().listed(), catalog.ImageGen) {
 		ep, err := c.conf().endpointNamed(ref.provider)
-		if err != nil || ep.kind != providerGemini || !c.reachable(ctx, res, ep) {
+		if err != nil || !c.reachable(ctx, res, ep) {
 			continue
 		}
-		mk, err := gemini.NewImageMaker(c.geminiConfig(ctx, res, ep, ref.model))
+		mk, err := c.bareImageMaker(ctx, res, ep, ref.model)
 		if err != nil {
 			continue
 		}
 		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk)})
 	}
 	return here
+}
+
+// bareImageMaker is the client for model at ep, whose API makes images.
+func (c *cli) bareImageMaker(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.ImageMaker, error) {
+	switch ep.kind {
+	case providerGemini:
+		return gemini.NewImageMaker(c.geminiConfig(ctx, res, ep, model))
+	case providerReplicate:
+		return replicate.NewImageMaker(replicate.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")})
+	}
+	return nil, errors.New(ErrUsage, "ringil makes no images with "+ep.name)
 }
 
 // chatImageModel is the chat's image model: the one chosen for it
@@ -148,7 +160,7 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, from
 	}
 	saved, err := c.saveImages(ctx, in.Path, made.Images)
 	if len(saved) == 0 {
-		return "", err
+		return "", agent.ToolError(errPaidLost, "The image was made but could not be saved: "+describe(err))
 	}
 	for _, p := range saved {
 		c.projectWork.mark(p)
@@ -159,7 +171,7 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, from
 	for i, p := range saved {
 		names[i] = c.shownName(p) // by its name in the work (14/12)
 	}
-	out := madeLine(model, made, names, kept)
+	out := madeLine(model, made, req.Images(), names, kept)
 	if err != nil {
 		out += " The others were not saved: " + describe(err)
 	}
@@ -167,9 +179,10 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, from
 }
 
 // madeLine tells the model what was made and saved: the files saved even
-// when the next could not be (they were paid: not to be made again).
-func madeLine(by imageModel, made *agent.ImageResult, saved []string, kept bool) string {
-	out := "Made " + strconv.Itoa(len(saved)) + " of " + strconv.Itoa(len(made.Images)) + " image(s) with " + by.ref.String() + ", saved as (" + strings.Join(saved, "), (") + ")"
+// when the next could not be (they were paid: not to be made again), of
+// how many were asked.
+func madeLine(by imageModel, made *agent.ImageResult, asked int, saved []string, kept bool) string {
+	out := "Made " + strconv.Itoa(len(saved)) + " of " + strconv.Itoa(max(asked, len(made.Images))) + " image(s) with " + by.ref.String() + ", saved as (" + strings.Join(saved, "), (") + ")"
 	if kept {
 		out += ": they are among the user's artifacts already, shown in the chat (no add_artifact)."
 	} else {
@@ -253,24 +266,32 @@ func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, err
 // whose price differs; what it cost is counted, made or not.
 func (c *cli) makeWith(ctx context.Context, m imageModel, req agent.ImageRequest) (*agent.ImageResult, error) {
 	res, err := m.maker.MakeImages(ctx, req)
+	paid := 0.0
 	if res != nil {
-		c.countImages(ctx, m, res)
+		paid = c.countImages(ctx, m, res)
 	}
 	if err != nil {
-		return nil, agent.ToolError(agent.ErrToolInput, "No image was made with "+m.ref.String()+": "+describe(err))
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		code := agent.ErrToolInput
+		if paid > 0 && !errors.HasCode(err, agent.ErrMedia) { // refused: other words may do
+			code = errPaidLost
+		}
+		return nil, agent.ToolError(code, "No image was made with "+m.ref.String()+": "+describe(err))
 	}
 	return res, nil
 }
 
-// countImages puts the images' cost on the month's spend; a model with
-// no price is said, as a chat model's is.
-func (c *cli) countImages(ctx context.Context, by imageModel, made *agent.ImageResult) {
+// countImages puts the images' cost on the month's spend, and
+// returns it; a model with no price is said, as a chat model's is.
+func (c *cli) countImages(ctx context.Context, by imageModel, made *agent.ImageResult) float64 {
 	u := made.Usage
 	if u.Cost == 0 {
 		pr, ok := c.priceOf(ctx, by.ref.model)
 		if !ok {
 			c.unpriced.Store(&by.ref.model)
-			return
+			return 0
 		}
 		u.Cost = pr.Cost(u)
 	}
@@ -278,6 +299,7 @@ func (c *cli) countImages(ctx context.Context, by imageModel, made *agent.ImageR
 	if l := c.ledger(); l != nil {
 		l.Observe(agent.Event{Kind: agent.EventModel, Usage: u, Model: cmp.Or(made.Model, by.ref.model), Provider: by.ref.provider})
 	}
+	return u.Cost
 }
 
 // saveImages saves every image as a new file at path, in the kind it
@@ -345,6 +367,14 @@ func refusedStart(p string, err error) error {
 // Creative mode's).
 const chatImageSize = "1K"
 
+// errPaidLost: an image was paid and none came.
+const errPaidLost errors.ErrorCode = "IMAGE_PAID_LOST"
+
+// maxPaidLost is how many times in a run images may be paid and lost:
+// then no more are made in it (23/12: an agent asked again and again, six
+// paid, none seen).
+const maxPaidLost = 2
+
 // editGuard holds a run to a change asked of an image (21/12, Antonio:
 // in the code, never in the prompt alone): once an image to start from
 // could not be read, a new image made from nothing is refused for the
@@ -355,6 +385,7 @@ const chatImageSize = "1K"
 type editGuard struct {
 	mu     sync.Mutex
 	failed map[string]bool
+	lost   map[string]int               // times paid for nothing
 	runOf  func(context.Context) string // agent.RunID; a test's own
 }
 
@@ -367,11 +398,15 @@ func (g *editGuard) runIn(ctx context.Context) string {
 }
 
 // check refuses in, an image from nothing, in the run where an image to
-// start from failed.
+// start from failed; and any, in the run that paid too many for nothing.
 func (g *editGuard) check(ctx context.Context, in imageIn) error {
 	run := g.runIn(ctx)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	if g.lost[run] >= maxPaidLost {
+		return agent.ToolError(agent.ErrToolInput, "No more images are made now: "+strconv.Itoa(maxPaidLost)+" tries were paid and gave none. "+
+			"Do not try again or wait: tell the user, in their words, that images cannot be made at the moment.")
+	}
 	if len(in.From) == 0 && g.failed[run] {
 		return agent.ToolError(agent.ErrToolInput, "The image to change could not be used, so a new image is not made in its place: "+
 			"give it in from again, or tell the user the change could not be made, in their words.")
@@ -390,8 +425,18 @@ func (g *editGuard) fail(ctx context.Context) {
 	g.mu.Unlock()
 }
 
-// done ends the hold for ctx's run once an image is made from images again.
+// done counts what was paid for nothing, and ends the hold for ctx's run
+// once an image is made from images again.
 func (g *editGuard) done(ctx context.Context, in imageIn, err error) {
+	if errors.HasCode(err, errPaidLost) {
+		run := g.runIn(ctx)
+		g.mu.Lock()
+		if g.lost == nil {
+			g.lost = map[string]int{}
+		}
+		g.lost[run]++
+		g.mu.Unlock()
+	}
 	if err != nil || len(in.From) == 0 {
 		return
 	}

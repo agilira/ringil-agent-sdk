@@ -24,8 +24,9 @@
 # anthropic (ANTHROPIC_API_KEY), chatgpt (a subscription: no key, `ringil
 # login chatgpt` signs in), openai (OPENAI_API_KEY), google (Gemini,
 # GEMINI_API_KEY), mistral (MISTRAL_API_KEY), elevenlabs
-# (ELEVENLABS_API_KEY), openrouter (OPENROUTER_API_KEY), deepseek
-# (DEEPSEEK_API_KEY), xai (Grok, XAI_API_KEY), moonshot (MOONSHOT_API_KEY),
+# (ELEVENLABS_API_KEY), replicate (images, REPLICATE_API_TOKEN),
+# openrouter (OPENROUTER_API_KEY), deepseek (DEEPSEEK_API_KEY), xai (Grok,
+# XAI_API_KEY), moonshot (MOONSHOT_API_KEY),
 # zai (ZAI_API_KEY), nvidia (NIM, NVIDIA_API_KEY), requesty
 # (REQUESTY_API_KEY), huggingface (HUGGINGFACE_API_KEY), vercel (AI Gateway,
 # AI_GATEWAY_API_KEY), qwen (Alibaba Model Studio, DASHSCOPE_API_KEY),

@@ -42,7 +42,7 @@ type Native struct {
 	Title string `json:"title"`
 	// Kind is the API: anthropic, openai (also the compatible ones),
 	// chatgpt (a ChatGPT subscription), gemini (Google's own),
-	// elevenlabs (voice and audio).
+	// elevenlabs (voice and audio), replicate (images).
 	Kind string `json:"kind"`
 	Base string `json:"base"`
 	// Key is the name of the secret that holds the key; "" for none
@@ -114,7 +114,7 @@ const (
 var (
 	nameRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 	keyRE  = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
-	kinds  = map[string]bool{"anthropic": true, "openai": true, "chatgpt": true, "elevenlabs": true, "gemini": true, "vertex": true}
+	kinds  = map[string]bool{"anthropic": true, "openai": true, "chatgpt": true, "elevenlabs": true, "gemini": true, "vertex": true, "replicate": true}
 )
 
 // BuiltIn are the rules built into the program, for when there is no

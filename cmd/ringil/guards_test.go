@@ -42,7 +42,8 @@ var clientSites = map[string]struct{ makes, how string }{
 	"cli.endpointEmbedder":       {"bareEmbedder", "guarded"},
 	"audioModel.transcriber":     {"bareTranscriber", "guarded"},
 	"audioModel.synthesizer":     {"bareSynthesizer", "guarded"},
-	"cli.imageCandidates":        {"NewImageMaker", "guarded"},
+	"cli.imageCandidates":        {"bareImageMaker", "guarded"},
+	"cli.bareImageMaker":         {"NewImageMaker NewImageMaker", "by imageCandidates"},
 	"cli.searchTool":             {"searchService", "guarded, by guardedSearch"},
 	"cli.bareModel":              {"New NewVertex newAnthropic newChatGPT newProvider", "by newModel"},
 	"cli.newChatGPT":             {"New", "by newModel, through bareModel"},
@@ -62,7 +63,7 @@ var notClients = []string{"budget", "circuit", "fake", "fallback", "guard", "rat
 
 // clientMakers are ringil's own functions that give an unguarded client.
 var clientMakers = []string{"newProvider", "newAnthropic", "newEmbedder", "newChatGPT", "searchService",
-	"bareModel", "bareEmbedder", "bareTranscriber", "bareSynthesizer"}
+	"bareModel", "bareEmbedder", "bareTranscriber", "bareSynthesizer", "bareImageMaker"}
 
 func TestEveryProviderClientIsGuarded(t *testing.T) {
 	made := map[string]string{}

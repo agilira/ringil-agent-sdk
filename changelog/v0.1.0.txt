@@ -484,6 +484,12 @@ FEATURES
   - ringil lives in this repository, at cmd/ringil, a module of its own
     with its history: the SDK and the CLI change in one commit, the CI
     tests both.
+  - provider/replicate: images made by the models Replicate runs,
+    flux-schnell and minimax/image-01 for now: from words alone, paid by
+    the image (Replicate says no cost, the price is the model's page's), a
+    call that fails not paid. In ringil Replicate is a native provider:
+    its key is checked on its account. After two images paid and lost in a
+    run, whatever the provider, no more are made in it.
   - catalog: which models a provider has and what each can do, with no
     list of models in the code. Eleven capabilities (text, images, video,
     PDF, web search, image, video and audio making, transcription, voice,

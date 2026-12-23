@@ -236,6 +236,38 @@ func TestEditGuardRunsApart(t *testing.T) {
 	}
 }
 
+// 23/12: images paid and lost twice in a run are not asked a third time
+// in it, from an image or not; a failure not paid does not count.
+func TestEditGuardPaidLost(t *testing.T) {
+	type runKey struct{}
+	g := &editGuard{runOf: func(ctx context.Context) string { s, _ := ctx.Value(runKey{}).(string); return s }}
+	one := context.WithValue(context.Background(), runKey{}, "one")
+	h := imageCLI(t)
+	fails := func(u agent.Usage, code errors.ErrorCode) {
+		m := imageModel{ref: modelRef{"google", "gpt-5"}, maker: &fakeMaker{res: &agent.ImageResult{Usage: u}, err: errors.New(code, "no")}}
+		_, err := h.c.makeImages(one, m, imageIn{Prompt: "x", Path: "a.png"}, nil)
+		g.done(one, imageIn{Prompt: "x"}, err)
+	}
+	tokens := agent.Usage{Output: 1000} // Google's: tokens, no cost said
+	fails(agent.Usage{}, agent.ErrProviderResponse)
+	fails(agent.Usage{}, agent.ErrProviderResponse)
+	fails(tokens, agent.ErrMedia) // refused: other words may do
+	fails(tokens, agent.ErrMedia)
+	fails(tokens, agent.ErrProviderResponse)
+	if err := g.check(one, imageIn{Prompt: "x"}); err != nil {
+		t.Fatalf("held too soon: %v", err)
+	}
+	fails(agent.Usage{Cost: 0.01}, agent.ErrProviderResponse) // Replicate's: its cost
+	for _, in := range []imageIn{{Prompt: "x"}, {Prompt: "x", From: []string{"a.png"}}} {
+		if g.check(one, in) == nil {
+			t.Error("a third try let through")
+		}
+	}
+	if err := g.check(context.Background(), imageIn{Prompt: "x"}); err != nil {
+		t.Errorf("another run held: %v", err)
+	}
+}
+
 // Outside a run (no ID) the guard holds all the same.
 func TestEditGuardNoRun(t *testing.T) {
 	g := &editGuard{}
@@ -243,6 +275,30 @@ func TestEditGuardNoRun(t *testing.T) {
 	if g.check(context.Background(), imageIn{Prompt: "x"}) == nil {
 		t.Fatal("not held")
 	}
+}
+
+// Regression: canceling a run while an image is being made returns
+// context.Canceled instead of errPaidLost (so editGuard.lost is not bumped).
+func TestMakeWithCancelIsNotPaidLost(t *testing.T) {
+	h := imageCLI(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	m := imageModel{
+		ref: modelRef{provider: "replicate", model: "black-forest-labs/flux-schnell"},
+		maker: makerFunc(func(context.Context, agent.ImageRequest) (*agent.ImageResult, error) {
+			return &agent.ImageResult{Usage: agent.Usage{Cost: 0.003}}, context.Canceled
+		}),
+	}
+	if _, err := h.c.makeWith(ctx, m, agent.ImageRequest{Prompt: "x"}); err != context.Canceled {
+		t.Fatalf("got %v, want context.Canceled", err)
+	}
+}
+
+type makerFunc func(context.Context, agent.ImageRequest) (*agent.ImageResult, error)
+
+func (f makerFunc) Model() string { return "m" }
+func (f makerFunc) MakeImages(ctx context.Context, req agent.ImageRequest) (*agent.ImageResult, error) {
+	return f(ctx, req)
 }
 
 // A picture too large to start from is said so, not called damaged.

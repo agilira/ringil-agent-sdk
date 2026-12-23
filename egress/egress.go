@@ -36,6 +36,8 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/internal/safehttp"
 )
 
 // Error codes.
@@ -401,7 +403,7 @@ func (p *Proxy) openTarget(ctx context.Context, host string, port int, tlsTunnel
 func (p *Proxy) dial(ctx context.Context, host string, addrs []netip.Addr, port int) (net.Conn, int, string) {
 	usable := false
 	for _, a := range addrs {
-		if !p.cfg.Private && !public(a) {
+		if !p.cfg.Private && !safehttp.Public(a) {
 			continue
 		}
 		usable = true
@@ -427,40 +429,6 @@ func (p *Proxy) resolve(ctx context.Context, host string) ([]netip.Addr, error) 
 		addrs[i] = addrs[i].Unmap()
 	}
 	return addrs, err
-}
-
-// nonPublic are ranges no public service uses: the host, the local
-// network, carrier NAT, cloud metadata, benchmarks, documentation,
-// reserved space, and IPv6 translations that can embed any of them.
-var nonPublic = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("64:ff9b::/96"),
-	netip.MustParsePrefix("64:ff9b:1::/48"),
-	netip.MustParsePrefix("2001::/32"),
-	netip.MustParsePrefix("2002::/16"),
-	netip.MustParsePrefix("2001:db8::/32"),
-	netip.MustParsePrefix("100::/64"),
-}
-
-// public reports whether a is an address on the public internet.
-func public(a netip.Addr) bool {
-	a = a.Unmap()
-	if !a.IsGlobalUnicast() || a.IsPrivate() || a.IsLoopback() || a.IsLinkLocalUnicast() {
-		return false
-	}
-	for _, p := range nonPublic {
-		if p.Contains(a) {
-			return false
-		}
-	}
-	return true
 }
 
 func refuse(c net.Conn, status int, why string) {
