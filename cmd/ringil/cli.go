@@ -30,6 +30,7 @@ import (
 	"golang.org/x/term"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
@@ -291,6 +292,8 @@ type cli struct {
 	// links, in a run on a project, are the folders it reads and never
 	// writes (Project.Links still there).
 	links []string
+	// given, in one, is what its context refers to (Project.Context).
+	given []artifact.Context
 	// remote are the MCP and remote agents' tools, connected once when
 	// shared (under serve) for every run.
 	remote []agent.Tool
@@ -644,7 +647,8 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if reg, err = c.withRemote(ctx, reg, remote); err != nil {
 		return nil, err
 	}
-	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), OwnRead: c.contextFiles(), Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
+	own, linked := c.contextFiles()
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
 		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable()})
 	if err != nil {
 		return nil, err
@@ -658,32 +662,32 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(ws.WriteTools())), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx))...)
 }
 
-// contextFiles are the files of its own the agent reads: the context of
-// the work open beside the chat, given by the person (20/12, Antonio:
-// reading its context is no handicap); never another work's (audit
-// 20/12), none with nothing open, written only by the store.
-func (c *cli) contextFiles() []string {
-	a, ok := c.openArtifact(context.Background())
-	if !ok {
-		return nil
-	}
+// contextFiles are the files the agent reads for the context of the work
+// open beside the chat and of its project (what that refers to), given by the person (20/12, Antonio: reading its
+// context is no handicap); never another work's (audit 20/12). own are in the agent's own places (the store's),
+// linked elsewhere (the library's, the gallery's), each granted alone.
+func (c *cli) contextFiles() (own, linked []string) {
 	store, err := c.artifacts()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	d, err := store.DetailsOf(context.Background(), a.ID)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, k := range d.Context {
-		if p, err := contextPlace(store, k); err == nil && c.inOwn(p) {
-			if info, err := os.Lstat(p); err == nil && info.Mode().IsRegular() {
-				out = append(out, p)
-			}
+	files := slices.Clone(c.given)
+	if a, ok := c.openArtifact(context.Background()); ok {
+		if d, err := store.DetailsOf(context.Background(), a.ID); err == nil {
+			files = append(files, d.Context...)
 		}
 	}
-	return out
+	for _, k := range wholeWorks(store, files) {
+		p, _, ok := c.contextPlace(store, k)
+		switch {
+		case !ok:
+		case c.inOwn(p):
+			own = append(own, p)
+		case k.Linked():
+			linked = append(linked, p)
+		}
+	}
+	return own, linked
 }
 
 // inOwn: p is inside one of the agent's own places, never one of them.
@@ -829,7 +833,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 		if c.catalog != nil {
 			blocks = append(blocks, agent.ContextBlock{Name: "skills", Text: c.catalog.Instructions()})
 		}
-		blocks = append(blocks, c.projectBlocks(worker)...)
+		blocks = append(blocks, c.projectBlocks(ctx, worker, sees.images)...)
 		if nb != nil {
 			n, err := nb.Context(ctx)
 			if err != nil {
@@ -846,10 +850,10 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 
 // projectBlocks are the blocks of the project worked on, its changes and
 // the workflows saved, those there.
-func (c *cli) projectBlocks(worker bool) []agent.ContextBlock {
+func (c *cli) projectBlocks(ctx context.Context, worker, seesImages bool) []agent.ContextBlock {
 	var out []agent.ContextBlock
 	for _, b := range []agent.ContextBlock{
-		{Name: "project", Text: c.projectBlock(!worker)},
+		{Name: "project", Text: c.projectBlock(!worker) + c.projectLinks(ctx, seesImages)},
 		{Name: "changes", Text: c.projectChanges()},
 		{Name: "workflows", Text: c.savedList()},
 	} {

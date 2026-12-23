@@ -147,3 +147,44 @@ func realTemp(t *testing.T) string {
 	}
 	return d
 }
+
+// 23/12: a file granted alone (ReadFiles: what a work's context refers
+// to) is read, never written; what is beside it is not reached. One in a
+// folder granted to write stays written to.
+func TestAFileGrantedAlone(t *testing.T) {
+	work, other := realTemp(t), realTemp(t)
+	alone, beside, inWork := filepath.Join(other, "listino.md"), filepath.Join(other, "altro.md"), filepath.Join(work, "mio.md")
+	for _, p := range []string{alone, beside, inWork} {
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := New(Config{Dirs: []string{work}, Own: []string{}, ReadFiles: []string{alone, inWork, filepath.Join(other, "none.md")}}) // one gone stops nothing
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		tool, path string
+		ok         bool
+	}{
+		{"read_file", alone, true}, {"write_file", alone, false}, {"read_file", beside, false}, {"list_directory", other, false},
+		{"write_file", filepath.Join(other, "nuovo.md"), false}, {"read_file", inWork, true}, {"write_file", inWork, true},
+	} {
+		if err := callTool(t, w, c.tool, map[string]string{"path": c.path, "content": "y"}); (err == nil) != c.ok {
+			t.Errorf("%s %s: %v", c.tool, c.path, err)
+		}
+	}
+}
+
+func TestAFileGrantedAloneRefused(t *testing.T) {
+	work, other := realTemp(t), realTemp(t)
+	secret := filepath.Join(other, ".env")
+	if err := os.WriteFile(secret, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{other, secret, "rel.md"} {
+		if _, err := New(Config{Dirs: []string{work}, Own: []string{}, ReadFiles: []string{bad}}); err == nil {
+			t.Errorf("%s granted", bad)
+		}
+	}
+}

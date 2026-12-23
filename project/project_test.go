@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 func open(t *testing.T) *Store {
@@ -352,4 +354,44 @@ func TestWorkspace(t *testing.T) {
 		ok(t, !strings.Contains(got, not), "%q in a workspace's: %s", not, got)
 	}
 	ok(t, strings.Count(got, "</workspace>") == 1, "the block closed early: %s", got)
+}
+
+// A project's links follow what they refer to, no change of the project;
+// an archived one's too.
+func TestLinksFollow(t *testing.T) {
+	s := open(t)
+	p := get(s.Create(Project{Name: "Forno"}))(t)
+	dir := t.TempDir()
+	link := artifact.NewContext{Name: "Listino", Ref: artifact.Ref{Artifact: filepath.Join(dir, "a", "l.md")}}
+	p = get(s.SetContext(p.ID, nil, []artifact.NewContext{link, link}))(t)
+	ok(t, len(p.Context) == 1, "%+v", p.Context)
+	get(s.Update(p.ID, func(p *Project) error { p.Archived = true; return nil }))(t)
+	was := get(s.Get(p.ID))(t)
+	if err := s.Moved(filepath.Join(dir, "a"), filepath.Join(dir, "b")); err != nil {
+		t.Fatal(err)
+	}
+	now := get(s.Get(p.ID))(t)
+	ok(t, now.Context[0].Artifact == filepath.Join(dir, "b", "l.md") && now.Updated.Equal(was.Updated), "%+v", now)
+	_, err := s.SetContext(p.ID, []string{"none"}, nil)
+	wantCode(t, err, ErrInput, "a link not held")
+}
+
+// Audit 23/12: a project that cannot be read kept every other one's links
+// from following.
+func TestLinksFollowBesideABrokenProject(t *testing.T) {
+	s := open(t)
+	link := artifact.NewContext{Name: "Listino", Ref: artifact.Ref{Artifact: filepath.Join(t.TempDir(), "l.md")}}
+	var ids []string
+	for _, name := range []string{"A", "B", "C"} {
+		p := get(s.Create(Project{Name: name}))(t)
+		get(s.SetContext(p.ID, nil, []artifact.NewContext{link}))(t)
+		ids = append(ids, p.ID)
+	}
+	if err := s.root.WriteFile(ids[1]+"/"+projectFile, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ok(t, s.Moved(link.Artifact, link.Artifact+"2") != nil, "the broken one is not said")
+	for _, id := range []string{ids[0], ids[2]} {
+		ok(t, get(s.Get(id))(t).Context[0].Artifact == link.Artifact+"2", "%s did not follow", id)
+	}
 }

@@ -295,6 +295,24 @@ func TestDetailsGoWithTheirFolder(t *testing.T) {
 	}
 }
 
+// Regression: keeping the same context ID twice is refused in both
+// SetDetails and Relink.
+func TestDuplicateKeepIDRefused(t *testing.T) {
+	ctx := context.Background()
+	l, _, a := setUp(t, "uno.md")
+	d, err := l.SetDetails(ctx, a[0].ID, "", nil, []NewContext{{Name: "c.txt", Data: []byte("c")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := d.Context[0].ID
+	if _, err := l.SetDetails(ctx, a[0].ID, "", []string{id, id}, nil); !errors.HasCode(err, ErrInput) {
+		t.Fatalf("SetDetails accepted duplicate keep ID: %v", err)
+	}
+	if _, err := Relink(d.Context, []string{id, id}, nil); !errors.HasCode(err, ErrInput) {
+		t.Fatalf("Relink accepted duplicate keep ID: %v", err)
+	}
+}
+
 // Regression: concurrent SetDetails and ForgetWork/SetDetails serialize
 // under the index lock so a sweep never deletes newly written context files.
 func TestDetailsConcurrentSetAndForget(t *testing.T) {
@@ -408,5 +426,68 @@ func TestDescriptionLimitIsInRunes(t *testing.T) {
 	}
 	if _, err := l.SetDetails(ctx, a[0].ID, exact+"x", nil, nil); !errors.HasCode(err, ErrInput) {
 		t.Fatalf("4001 runes not refused: %v", err)
+	}
+}
+
+// 23/12, Antonio: a context refers to what is in the library or in the
+// gallery, never a copy of it: nothing is written, the same thing once.
+func TestDetailsRefer(t *testing.T) {
+	l, _, a := folderBook(t)
+	doc := Ref{Artifact: filepath.Join(t.TempDir(), "listino.md")}
+	pic := Ref{Gallery: "g1"}
+	d := setDetails(t, l, a[0].ID, "", nil, NewContext{Name: "Listino", Ref: doc}, NewContext{Name: "Forno", MediaType: "image/png", Ref: pic}, NewContext{Name: "Listino", Ref: doc})
+	if len(d.Context) != 2 || d.Context[0].Ref != doc || d.Context[1].Ref != pic || len(contextFiles(t, l)) != 0 {
+		t.Fatalf("%+v %v", d.Context, contextFiles(t, l))
+	}
+	d = setDetails(t, l, a[0].ID, "", []string{d.Context[1].ID}, NewContext{Name: "Forno", Ref: pic})
+	if len(d.Context) != 1 || d.Context[0].MediaType != "image/png" {
+		t.Fatalf("%+v", d.Context)
+	}
+}
+
+// What a context refers to is followed where it goes: renamed alone, or
+// moved with its folder.
+func TestDetailsReferAfterAMove(t *testing.T) {
+	l, top, a := setUp(t, "libro/uno.md", "nota.md")
+	book := filepath.Join(top, "libro")
+	if err := l.StartWork(context.Background(), book, "Libro"); err != nil {
+		t.Fatal(err)
+	}
+	setDetails(t, l, a[1].ID, "", nil, NewContext{Name: "Uno", Ref: Ref{Artifact: a[0].Path}})
+	at := func() string {
+		d, err := l.DetailsOf(context.Background(), a[1].ID)
+		if err != nil || len(d.Context) != 1 {
+			t.Fatalf("%+v %v", d, err)
+		}
+		return d.Context[0].Artifact
+	}
+	next := filepath.Join(book, "primo.md")
+	if _, err := l.MoveFile(context.Background(), a[0].Path, next, ""); err != nil {
+		t.Fatal(err)
+	}
+	if at() != next {
+		t.Fatalf("%s, want %s", at(), next)
+	}
+	if _, err := l.MoveWork(context.Background(), book, book+"-2"); err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(book+"-2", "primo.md"); at() != want {
+		t.Fatalf("%s, want %s", at(), want)
+	}
+}
+
+func TestDetailsReferRefused(t *testing.T) {
+	l, _, a := folderBook(t)
+	whole := filepath.Join(t.TempDir(), "a.md")
+	for name, c := range map[string]NewContext{
+		"two things":    {Name: "x", Ref: Ref{Artifact: whole, Gallery: "g"}},
+		"a copy":        {Name: "x", Data: []byte("x"), Ref: Ref{Gallery: "g"}},
+		"its text":      {Name: "x", Text: "x", Ref: Ref{Gallery: "g"}},
+		"no whole path": {Name: "x", Ref: Ref{Artifact: "a.md"}},
+		"no name":       {Ref: Ref{Gallery: "g"}},
+	} {
+		if _, err := l.SetDetails(context.Background(), a[0].ID, "", nil, []NewContext{c}); !errors.HasCode(err, ErrInput) {
+			t.Errorf("%s: %v", name, err)
+		}
 	}
 }

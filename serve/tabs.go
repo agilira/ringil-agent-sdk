@@ -229,6 +229,7 @@ func (s *Server) moveFile(ctx context.Context, a artifact.Artifact, name string)
 	if s.cfg.Gallery != nil {
 		_ = s.cfg.Gallery.Repoint(ctx, ids) // an item not followed keeps its copy
 	}
+	s.moved(a.Path, to)
 	return ids, http.StatusOK, nil
 }
 

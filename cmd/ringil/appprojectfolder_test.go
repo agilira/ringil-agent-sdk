@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -386,4 +387,60 @@ func archiveNamed(t *testing.T, c *cli, name string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// 23/12, Antonio: a project's context takes from the library and from
+// the gallery, as a document's: linked, said by their names, told to its
+// runs and read by them; followed when moved; a workspace has none.
+func TestProjectContextLinks(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, call appCall) {
+		body := func(v map[string]any) string { b, _ := json.Marshal(v); return string(b) }
+		dir, _ := filepath.EvalSymlinks(t.TempDir())
+		price := listed(t, h.c, filepath.Join(dir, "Listino.md"))
+		p := newProject(t, call, `{"name":"Forno"}`)
+		at := "/v1/projects/" + p.ID + "/context"
+		must(t, call, "PUT", at, body(map[string]any{"link": []serve.Link{{Artifact: "none"}}}), http.StatusNotFound)
+		must(t, call, "PUT", at, body(map[string]any{"link": []serve.Link{{Artifact: price.ID}}}), http.StatusOK)
+		var got ProjectContext
+		if err := json.Unmarshal([]byte(must(t, call, "GET", at, "", http.StatusOK)), &got); err != nil || len(got.Context) != 1 || got.Context[0].Name != "Listino" || got.Context[0].Missing {
+			t.Fatalf("%+v %v", got, err)
+		}
+		must(t, call, "PATCH", "/v1/artifacts/"+price.ID+"?only=file", `{"title":"Prezzi"}`, http.StatusOK)
+		moved := filepath.Join(dir, "Prezzi.md")
+		h.c.project = p.ID
+		h.c.enterProject()
+		if _, linked := h.c.contextFiles(); len(linked) != 1 || linked[0] != moved {
+			t.Fatalf("read %q, want %s", linked, moved)
+		}
+		if text := h.c.projectLinks(t.Context(), false); !strings.Contains(text, moved) {
+			t.Fatalf("not told: %q", text)
+		}
+		tooMany := make([]serve.Link, artifact.MaxContext+1)
+		for i := range tooMany {
+			tooMany[i] = serve.Link{Artifact: price.ID}
+		}
+		must(t, call, "PUT", at, body(map[string]any{"link": tooMany}), http.StatusBadRequest)
+		must(t, call, "PUT", at, body(map[string]any{"keep": []string{got.Context[0].ID}}), http.StatusOK)
+		must(t, call, "PUT", at, `{}`, http.StatusOK)
+		w := newProject(t, call, body(map[string]any{"workspace": true, "folder": t.TempDir()}))
+		must(t, call, "PUT", "/v1/projects/"+w.ID+"/context", body(map[string]any{"link": []serve.Link{{Artifact: got.Context[0].ID}}}), http.StatusNotFound)
+		must(t, call, "PUT", "/v1/projects/"+w.ID+"/context", `{}`, http.StatusBadRequest)
+	})
+}
+
+// listed is the document at path, written and listed in the app's store.
+func listed(t *testing.T, c *cli, path string) artifact.Artifact {
+	t.Helper()
+	if err := os.WriteFile(path, []byte("# x\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store, err := c.appArtifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := store.Add(context.Background(), artifact.Artifact{Path: path, Title: strings.TrimSuffix(filepath.Base(path), ".md"), Kind: artifact.Markdown, MediaType: "text/markdown", Scope: "c", Size: 4, SHA256: strings.Repeat("a", 64)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a
 }

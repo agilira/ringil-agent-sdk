@@ -108,6 +108,13 @@ FEATURES
     when another fails, and a file cut or damaged is said to be. A
     document's context takes audio and video. DELETE /v1/uploads takes
     away a file or a folder attached and not sent.
+  - A document's context, and a project's, takes works of the library and
+    items of the gallery by reference, never a copy: the agent reads them
+    as they are then, those files alone and never to write them; a work
+    is all its files. A link follows a rename or a move, and says when
+    what it is to is gone (artifact.Ref, serve.Server.KeepLinks,
+    serve.Config.Moved, tools/files Config.ReadFiles, GET and PUT
+    /v1/projects/{id}/context, ?q= on GET /v1/artifacts).
   - The app's voice mode reads a reply while it is written, sentence by
     sentence, without code or Markdown marks. It hears the end of a
     sentence with a microphone that is off zero or in a noisy room, and

@@ -145,10 +145,10 @@ func TestContextRecordingNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := contextFiles(store, d.Context, true, true); len(got) != 1 || !strings.Contains(got[0], "a recording") || !strings.Contains(got[0], viewMediaTool) {
+	if got := c.contextLines(store, d.Context, true, true); len(got) != 1 || !strings.Contains(got[0], "a recording") || !strings.Contains(got[0], viewMediaTool) {
 		t.Fatal(got)
 	}
-	if got := contextFiles(store, d.Context, true, false); len(got) != 1 || !strings.Contains(got[0], "cannot be read") {
+	if got := c.contextLines(store, d.Context, true, false); len(got) != 1 || !strings.Contains(got[0], "cannot be read") {
 		t.Fatal(got)
 	}
 }

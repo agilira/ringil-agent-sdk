@@ -148,7 +148,8 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 
 // allArtifacts is every document an agent made (never a media: its
 // chat shows it, the gallery keeps it), of one project (?project=) or
-// every one's, of one category (?type=) or all, in
+// every one's, of one category (?type=) or all, with words in its title
+// or its work's (?q=), in
 // the order asked (?sort=: changed, the default, created, name), a page
 // at a time (?offset=, ?limit=, as the conversations): the count of them
 // in X-Total-Count.
@@ -174,9 +175,9 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
-	project := q.Get("project")
+	project, words := q.Get("project"), strings.ToLower(strings.TrimSpace(q.Get("q")))
 	list.Artifacts = slices.DeleteFunc(onePerWork(onePerFile(list.Artifacts)), func(a Artifact) bool {
-		return artifactHidden(a, only, project)
+		return artifactHidden(a, only, project) || !titled(a, words)
 	})
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
@@ -198,6 +199,11 @@ func artifactCategory(v string) (artifact.Category, error) {
 		return "", fail(ErrInput, "type is one of document, web, data, code, archive, other")
 	}
 	return c, nil
+}
+
+// titled: a's title, or its work's, has words (in lower case; "" any).
+func titled(a Artifact, words string) bool {
+	return strings.Contains(strings.ToLower(a.Title), words) || a.Work != nil && strings.Contains(strings.ToLower(a.Work.Title), words)
 }
 
 func artifactHidden(a Artifact, only artifact.Category, project string) bool {

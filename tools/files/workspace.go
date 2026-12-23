@@ -77,6 +77,12 @@ type Config struct {
 	// included, still never shown. One outside Own, or no regular file,
 	// is refused: it is no opening.
 	OwnRead []string
+	// ReadFiles are files granted alone, to read and never written, by
+	// their absolute paths (ringil's: what a work's context refers to,
+	// chosen by the person, 23/12): nothing beside one is granted with
+	// it. One inside a granted directory is as that directory is; one
+	// excluded, or no regular file, is refused.
+	ReadFiles []string
 	// Ask, when set, is called for a path outside every granted directory
 	// with the directory that would be granted; true grants it for the
 	// workspace's life. The CLI asks in the terminal, an app shows a
@@ -179,15 +185,25 @@ func New(cfg Config) (Workspace, error) {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
 	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable}
-	if w.dirs, err = grantedDirs(pol, cfg.Dirs); err != nil {
+	if err := w.grant(cfg); err != nil {
 		return nil, err
 	}
-	if w.readOnly, err = grantedDirs(pol, cfg.ReadOnly); err != nil {
-		return nil, err
-	}
-	w.readOnly = withFolders(w.readOnly, pol.openings)
-	w.dirs = append(w.dirs, w.readOnly...)
 	return w, nil
+}
+
+// grant gives w what cfg grants: its directories, those only read, the
+// openings' folders and the files alone.
+func (w *workspace) grant(cfg Config) (err error) {
+	if w.dirs, err = grantedDirs(w.policy, cfg.Dirs); err != nil {
+		return err
+	}
+	if w.readOnly, err = grantedDirs(w.policy, cfg.ReadOnly); err != nil {
+		return err
+	}
+	w.readOnly = withFolders(w.readOnly, w.policy.openings)
+	w.dirs = append(w.dirs, w.readOnly...)
+	w.alone, err = w.grantedFiles(cfg.ReadFiles)
+	return err
 }
 
 // withFolders adds to readOnly the folders of the openings: of what is
@@ -218,6 +234,29 @@ func grantedDirs(pol policy, dirs []string) ([]string, error) {
 	return out, nil
 }
 
+// grantedFiles are the files granted alone, by their real paths: those in
+// no granted directory.
+func (w *workspace) grantedFiles(paths []string) (map[string]bool, error) {
+	out := map[string]bool{}
+	for _, p := range paths {
+		if !filepath.IsAbs(p) {
+			return nil, errors.New(ErrConfig, "a file granted alone is an absolute path: "+p)
+		}
+		info, err := os.Lstat(filepath.Clean(p)) // the path given: a link is no file
+		if os.IsNotExist(err) {
+			continue // gone since it was granted: nothing to read, the run goes on
+		}
+		real := filepath.Clean(pathsec.Real(p))
+		if err != nil || !info.Mode().IsRegular() || w.policy.excluded(real) {
+			return nil, errors.New(ErrConfig, "a file granted alone is a regular file the policy lets be read: "+p)
+		}
+		if _, ok := w.grantOf(real); !ok {
+			out[real] = true
+		}
+	}
+	return out, nil
+}
+
 // exactFiles indexes ProtectedFiles by where they are: their path and,
 // when it differs, their real one.
 func exactFiles(paths []string) map[string]bool {
@@ -242,8 +281,12 @@ func exactFiles(paths []string) map[string]bool {
 
 func fileKey(abs string) string { return strings.Join(components(abs), "/") }
 
-// readOnlyAt: real is inside a directory granted only to read.
+// readOnlyAt: real is inside a directory granted only to read, or a file
+// granted alone.
 func (w *workspace) readOnlyAt(real string) bool {
+	if w.alone[real] {
+		return true
+	}
 	for _, d := range w.readOnly {
 		if rel, err := filepath.Rel(d, real); err == nil && (rel == "." || filepath.IsLocal(rel)) {
 			return true
@@ -290,6 +333,9 @@ type workspace struct {
 	dirs []string
 	// readOnly are the grants (in dirs too) never written, resolved.
 	readOnly []string
+	// alone are the files granted by themselves (Config.ReadFiles), by
+	// their real paths; never changed.
+	alone map[string]bool
 	// start is where relative paths start, set by SetStart ("": dirs[0]);
 	// movable, it may be (Config.Movable).
 	start   string
@@ -382,6 +428,9 @@ func (w *workspace) grantLocked(p string) (string, bool) {
 		if rel, err := filepath.Rel(d, p); err == nil && (rel == "." || filepath.IsLocal(rel)) {
 			return d, true
 		}
+	}
+	if w.alone[p] {
+		return filepath.Dir(p), true
 	}
 	return "", false
 }

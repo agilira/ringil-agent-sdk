@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -15,13 +16,13 @@ import {
   FolderOpenIcon,
   LaptopIcon,
   ProjectIcon,
-  SearchIcon,
   SquarePenIcon,
   ChevronDownIcon,
   FolderAddIcon,
   LogoIcon,
 } from "./icons";
 import { api } from "./api";
+import { SearchMenu, type Choice } from "./SearchMenu";
 import type { Project } from "./types";
 
 // Place is where a new chat works: a project, or a workspace (a folder of
@@ -41,6 +42,12 @@ export function placeIcon(p: Place | undefined, size: number) {
   if (p.workspace) return <LaptopIcon size={size} />;
   return <ProjectIcon name={p.icon} color={p.color} size={size} />;
 }
+
+// found are the places whose name has words, as the side list shows them.
+const found = (places: Place[], words: string): Choice[] =>
+  places
+    .filter((p) => p.name.toLowerCase().includes(words.toLowerCase()))
+    .map((p) => ({ id: p.id, name: p.name, icon: placeIcon(p, 16) }));
 
 // PlacePicker chooses where a new chat works, over its box (14/12): From
 // scratch first, the latest places used, the projects in a list at the
@@ -119,7 +126,14 @@ export function PlacePicker({
       removeEventListener("resize", resized);
     };
   }, [open, compact]);
-  const projects = places.filter((p) => !p.workspace);
+  const find = useCallback(
+    (words: string) =>
+      found(
+        places.filter((p) => !p.workspace),
+        words,
+      ),
+    [places],
+  );
   useEffect(() => {
     if (!open) {
       setSide(false);
@@ -300,131 +314,20 @@ export function PlacePicker({
         </div>
       )}
       {open && !disabled && side && (
-        <ProjectSearch
+        <SearchMenu
           id={sideId}
-          projects={projects}
-          value={value}
+          label={t("projects")}
+          search={t("searchProjects")}
+          none={t("noProjectsFound")}
+          find={find}
+          chosen={(id) => id === value}
           anchor={box.current?.querySelector<HTMLElement>(".picker-more")}
           onBack={() => {
             setSide(false);
             box.current?.querySelector<HTMLElement>(".picker-more")?.focus();
           }}
-          onChosen={choose}
+          onChosen={(c) => choose(c.id)}
         />
-      )}
-    </div>
-  );
-}
-
-// ProjectSearch is the projects' list beside the menu's row, a search on
-// top: the words narrow it as they are written; arrows move from the
-// search to the list, Esc or the arrow left go back to the row.
-function ProjectSearch({
-  id,
-  projects,
-  value,
-  anchor,
-  onBack,
-  onChosen,
-}: {
-  id: string;
-  projects: Place[];
-  value: string;
-  anchor: HTMLElement | null | undefined;
-  onBack: () => void;
-  onChosen: (id: string) => void;
-}) {
-  const { t } = useI18n();
-  const list = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
-  const [words, setWords] = useState("");
-  const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
-  const shown = projects.filter((p) =>
-    p.name.toLowerCase().includes(words.trim().toLowerCase()),
-  );
-  useLayoutEffect(() => {
-    const el = list.current;
-    const menu = anchor?.closest(".picker-menu");
-    if (!el || !anchor || !menu) return;
-    const row = anchor.getBoundingClientRect();
-    const box = menu.getBoundingClientRect();
-    const gap = 4;
-    const edge = 8;
-    // at the right of the menu, which sits at the left; else at its left
-    const left =
-      box.right + gap + el.offsetWidth <= innerWidth - edge
-        ? box.right + gap
-        : Math.max(edge, box.left - gap - el.offsetWidth);
-    const top = Math.max(
-      edge,
-      Math.min(row.top, innerHeight - edge - el.offsetHeight),
-    );
-    setPlace({ left, top });
-  }, [anchor]);
-  // the search once the list is placed: a hidden field takes no focus
-  const placed = place.visibility !== "hidden";
-  useEffect(() => {
-    if (placed) search.current?.focus();
-  }, [placed]);
-  function keys(e: KeyboardEvent) {
-    const items = Array.from(
-      list.current?.querySelectorAll<HTMLElement>(
-        "input, [role=menuitemradio]",
-      ) ?? [],
-    );
-    const at = items.indexOf(document.activeElement as HTMLElement);
-    const to = { ArrowDown: at + 1, ArrowUp: at - 1 }[e.key];
-    const inSearch = document.activeElement === search.current;
-    if (e.key === "Escape" || (e.key === "ArrowLeft" && !inSearch)) {
-      e.preventDefault();
-      e.stopPropagation();
-      onBack();
-    } else if (to !== undefined) {
-      e.preventDefault();
-      items[(to + items.length) % items.length]?.focus();
-    } else if (e.key === "Enter" && inSearch && shown.length) {
-      e.preventDefault();
-      onChosen(shown[0].id);
-    }
-  }
-  return (
-    <div
-      ref={list}
-      id={id}
-      className="picker-menu picker-side place-side"
-      role="menu"
-      aria-label={t("projects")}
-      style={place}
-      onKeyDown={keys}
-    >
-      <label className="place-search">
-        <SearchIcon size={14} />
-        <input
-          ref={search}
-          type="search"
-          value={words}
-          placeholder={t("searchProjects")}
-          aria-label={t("searchProjects")}
-          onChange={(e) => setWords(e.target.value)}
-        />
-      </label>
-      {shown.map((p) => (
-        <button
-          key={p.id}
-          type="button"
-          role="menuitemradio"
-          aria-checked={p.id === value}
-          onClick={() => onChosen(p.id)}
-        >
-          <span className="place-row">
-            {placeIcon(p, 16)}
-            <span className="picker-title">{p.name}</span>
-          </span>
-          {p.id === value && <CheckIcon size={16} />}
-        </button>
-      ))}
-      {!shown.length && (
-        <p className="picker-heading place-none">{t("noProjectsFound")}</p>
       )}
     </div>
   );

@@ -7,6 +7,7 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -16,10 +17,13 @@ import (
 	"image/png"
 	"net/http"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
 
@@ -309,5 +313,149 @@ func TestDetailsTakeARecording(t *testing.T) {
 	deaf := tabAPI(t, nil)
 	if code, _ := deaf.putDetails(deaf.book[0].ID, "", nil, sent{"nota.mp3", mp3}); code != http.StatusBadRequest {
 		t.Fatal(code)
+	}
+}
+
+// linkServer is a tabServer with a gallery, and one picture in it.
+func linkServer(t *testing.T) (*tabServer, *gallery.Local, gallery.Item) {
+	t.Helper()
+	gal, err := gallery.NewLocal(filepath.Join(t.TempDir(), "gallery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	title := "Il forno"
+	it, _, err := gal.Add(context.Background(), "forno.svg", strings.NewReader("<svg xmlns='http://www.w3.org/2000/svg'/>"), gallery.Meta{Title: &title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tabAPI(t, func(cfg *Config) { cfg.Gallery = gal }), gal, it
+}
+
+// link sends the details of the artifact id with links alone.
+func (s *tabServer) link(id string, links ...Link) (int, Details) {
+	s.t.Helper()
+	in, err := json.Marshal(map[string]any{"description": "", "keep": []string{}, "link": links})
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	code, body := s.do("PUT", "/v1/artifacts/"+id+"/details", string(in))
+	var got Details
+	if code == http.StatusOK {
+		if err := json.Unmarshal([]byte(body), &got); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	return code, got
+}
+
+// 23/12: a context refers to the library's and the gallery's by ID, says
+// each by its name of now, and that it is gone when it is.
+func TestDetailsLink(t *testing.T) {
+	s, gal, it := linkServer(t)
+	price := s.docAt("chat2", filepath.Join(s.artifactServer.dir, "Listino.md"), "# Listino\n")
+	code, d := s.link(s.book[0].ID, Link{Artifact: price.ID}, Link{Gallery: it.ID})
+	if code != http.StatusOK || linkedSaid(d) != "|Listino|Il forno" {
+		t.Fatalf("%d %+v", code, d)
+	}
+	if code, _ := s.renameTab(price.ID, "Prezzi"); code != http.StatusOK {
+		t.Fatal(code)
+	}
+	if d = s.getDetails(s.book[0].ID); linkedSaid(d) != "|Prezzi|Il forno" {
+		t.Fatalf("after a rename: %+v", d)
+	}
+	if err := errors.Join(gal.Remove(context.Background(), it.ID), os.Remove(d.Context[0].Artifact)); err != nil {
+		t.Fatal(err)
+	}
+	if d = s.getDetails(s.book[0].ID); linkedSaid(d) != "|Listino gone|Il forno gone" {
+		t.Fatalf("gone: %+v", d)
+	}
+}
+
+// linkedSaid is d's context in a line: each name, and whether it is gone.
+func linkedSaid(d Details) string {
+	out := ""
+	for _, c := range d.Context {
+		out += "|" + c.Name
+		if c.Missing {
+			out += " gone"
+		}
+	}
+	return out
+}
+
+// A chapter linked is its book, once, called so, and there while a
+// chapter is; never in its own context, from any of its chapters.
+func TestDetailsLinkAWork(t *testing.T) {
+	s, _, _ := linkServer(t)
+	price := s.docAt("chat2", filepath.Join(s.artifactServer.dir, "Listino.md"), "# Listino\n")
+	if _, d := s.link(price.ID, Link{Artifact: s.book[1].ID}, Link{Artifact: s.book[0].ID}); linkedSaid(d) != "|Libro" {
+		t.Fatalf("%+v", d)
+	}
+	if code, _ := s.link(s.book[0].ID, Link{Artifact: s.book[1].ID}); code != http.StatusBadRequest {
+		t.Fatalf("in its own context: %d", code)
+	}
+	// one chapter left is called as its file, as in the library
+	for i, want := range []string{"|Capitolo 2", "|Libro gone"} {
+		if err := os.Remove(s.book[i].Path); err != nil {
+			t.Fatal(err)
+		}
+		if d := s.getDetails(price.ID); linkedSaid(d) != want {
+			t.Fatalf("%d chapters gone: %+v", i+1, d)
+		}
+	}
+}
+
+// A recording linked is told to the host once all is kept, never for a
+// save refused.
+func TestDetailsLinkRecorded(t *testing.T) {
+	var told []string
+	gal, err := gallery.NewLocal(filepath.Join(t.TempDir(), "gallery"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, _, err := gal.Add(context.Background(), "nota.mp3", strings.NewReader("\xff\xfb\x90\x64"+strings.Repeat("\x00", 64)), gallery.Meta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := tabAPI(t, func(cfg *Config) { cfg.Gallery, cfg.Recorded = gal, func(p string) { told = append(told, p) } })
+	if code, _ := s.link(s.book[0].ID, Link{Gallery: it.ID}, Link{Gallery: "none"}); code != http.StatusNotFound || told != nil {
+		t.Fatalf("%d %v", code, told)
+	}
+	if code, _ := s.link(s.book[0].ID, Link{Gallery: it.ID}); code != http.StatusOK || !slices.Equal(told, []string{gal.Path(it)}) {
+		t.Fatalf("%d %v", code, told)
+	}
+}
+
+func TestDetailsLinkRefused(t *testing.T) {
+	s, _, it := linkServer(t)
+	for name, c := range map[string]struct {
+		link Link
+		code int
+	}{
+		"nothing":     {Link{}, http.StatusBadRequest},
+		"two":         {Link{Artifact: s.book[1].ID, Gallery: it.ID}, http.StatusBadRequest},
+		"itself":      {Link{Artifact: s.book[0].ID}, http.StatusBadRequest},
+		"no artifact": {Link{Artifact: "none"}, http.StatusNotFound},
+		"no item":     {Link{Gallery: "none"}, http.StatusNotFound},
+	} {
+		if code, _ := s.link(s.book[0].ID, Link{Gallery: it.ID}, c.link); code != c.code {
+			t.Errorf("%s: %d, want %d", name, code, c.code)
+		}
+	}
+	if d := s.getDetails(s.book[0].ID); len(d.Context) != 0 {
+		t.Fatalf("something kept: %+v", d)
+	}
+}
+
+// The library is searched by title, its work's too.
+func TestArtifactsWithWords(t *testing.T) {
+	s := tabAPI(t, nil)
+	s.docAt("chat2", filepath.Join(s.artifactServer.dir, "Listino.md"), "# L\n")
+	for words, n := range map[string]int{"": 2, "LIST": 1, "libro": 1, "nulla": 0} {
+		var got Artifacts
+		s.json("GET", "/v1/artifacts?q="+words, http.StatusOK, &got)
+		if len(got.Artifacts) != n {
+			t.Errorf("%q: %d, want %d", words, len(got.Artifacts), n)
+		}
 	}
 }

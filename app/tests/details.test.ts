@@ -26,7 +26,10 @@ import {
   fieldsOf,
   refusedFile,
   refusedText,
+  linkedKeys,
   saveDetails,
+  toggled,
+  workKey,
   titleOf,
   type Details,
 } from "../src/details";
@@ -209,13 +212,21 @@ describe("details changed", () => {
     description: "prima",
     context: [{ id: "k1", name: "a.txt", size: 1 }],
   };
-  const c = { title: "x", description: "prima", keep: ["k1"], add: [] };
+  const c = {
+    title: "x",
+    description: "prima",
+    keep: ["k1"],
+    add: [],
+    link: [],
+  };
   it("say none when nothing changed", () =>
     expect(detailsChanged(was, c)).toBe(false));
   it("say a description, a file taken off or added", () => {
     expect(detailsChanged(was, { ...c, description: "dopo" })).toBe(true);
     expect(detailsChanged(was, { ...c, keep: [] })).toBe(true);
-    expect(detailsChanged(was, { ...c, add: [file("b.txt")] })).toBe(true);
+    expect(detailsChanged(was, { ...c, add: [file("b.txt")], link: [] })).toBe(
+      true,
+    );
   });
 });
 
@@ -228,11 +239,12 @@ describe("a save", () => {
       description: " Un libro ",
       keep: [],
       add: [file("n.txt")],
+      link: [],
     });
     expect(y?.id).toBe("new");
     expect(sent).toEqual([
       'PATCH /v1/artifacts/a?only=file {"title":"Nuovo"}',
-      'PUT /v1/artifacts/new/details {"description":"Un libro","keep":[],"add":[{"name":"n.txt","data":"AAAA"}]}',
+      'PUT /v1/artifacts/new/details {"description":"Un libro","keep":[],"add":[{"name":"n.txt","data":"AAAA"}],"link":[]}',
     ]);
   });
   it("renames a page's file by its work, sends no details", async () => {
@@ -241,6 +253,7 @@ describe("a save", () => {
       description: "",
       keep: [],
       add: [],
+      link: [],
     });
     expect(sent).toEqual(['PATCH /v1/artifacts/p {"title":"Altro"}']);
   });
@@ -248,7 +261,7 @@ describe("a save", () => {
     await saveDetails(
       doc,
       none,
-      { title: "Ricette", description: "", keep: [], add: [] },
+      { title: "Ricette", description: "", keep: [], add: [], link: [] },
       true,
     );
     expect(sent).toEqual(['PATCH /v1/artifacts/a {"title":"Ricette"}']);
@@ -257,7 +270,7 @@ describe("a save", () => {
     await saveDetails(
       note,
       none,
-      { title: "Nota Due", description: "", keep: [], add: [] },
+      { title: "Nota Due", description: "", keep: [], add: [], link: [] },
       true,
     );
     expect(sent).toEqual([
@@ -270,10 +283,11 @@ describe("a save", () => {
       description: "nuova",
       keep: [],
       add: [],
+      link: [],
     });
     expect(y).toBeUndefined();
     expect(sent).toEqual([
-      'PUT /v1/artifacts/a/details {"description":"nuova","keep":[],"add":[]}',
+      'PUT /v1/artifacts/a/details {"description":"nuova","keep":[],"add":[],"link":[]}',
     ]);
   });
   it("saves no details when the title is refused", async () => {
@@ -284,6 +298,7 @@ describe("a save", () => {
         description: "x",
         keep: [],
         add: [],
+        link: [],
       }),
     ).rejects.toThrow("taken");
     expect(sent.filter((x) => x.startsWith("PUT"))).toEqual([]);
@@ -431,4 +446,53 @@ describe("a context's files given", () => {
       ),
     ).toBe("2 left out · c.pdf too large");
   });
+});
+
+// 23/12: what a context links to in the library and the gallery: chosen
+// again it is taken off, kept or new; full, it takes no more
+describe("a context's links", () => {
+  const kept = [
+    { id: "k1", name: "a.txt", size: 1 },
+    { id: "k2", name: "Listino", size: 0, artifact: "/w/l.md" },
+  ];
+  const oven = { key: "g1", name: "Forno", gallery: "g1" };
+  const price = { key: "/w/l.md", name: "Listino", artifact: "a9" };
+  it("adds one, and takes it off", () => {
+    const on = toggled(kept, [], oven, 0)!;
+    expect(linkedKeys(on.kept, on.links)).toEqual(["/w/l.md", "g1"]);
+    expect(toggled(on.kept, on.links, oven, 0)).toEqual({ kept, links: [] });
+  });
+  it("takes off one kept, a file given stays", () =>
+    expect(toggled(kept, [], price, 0)?.kept).toEqual([kept[0]]));
+  it("takes no more when full, and still takes off", () => {
+    expect(toggled(kept, [], oven, 18)).toBeNull();
+    expect(toggled(kept, [], price, 18)).not.toBeNull();
+  });
+  it("are sent by their IDs alone", async () => {
+    await saveDetails(doc, none, {
+      title: "Uno",
+      description: "",
+      keep: [],
+      add: [],
+      link: [price, oven],
+    });
+    expect(sent).toEqual([
+      'PUT /v1/artifacts/a/details {"description":"","keep":[],"add":[],"link":[{"artifact":"a9"},{"gallery":"g1"}]}',
+    ]);
+  });
+});
+
+// audit 23/12: files given counted the ones kept, never the links
+it("gives files the room the links leave", () => {
+  const files = Array.from({ length: 5 }, (_, i) => file(i + ".txt"));
+  expect(addedTo([], files, [], 18)).toHaveLength(2);
+});
+
+it("links to a work by its folder, its set, else its file", () => {
+  const work = { title: "Libro", files: 2 };
+  expect(workKey({ ...doc, work: { ...work, id: "d-1", dir: "/w/l" } })).toBe(
+    "/w/l",
+  );
+  expect(workKey({ ...doc, work: { ...work, id: "s-1" } })).toBe("s-1");
+  expect(workKey({ ...doc, work: undefined })).toBe(doc.path);
 });

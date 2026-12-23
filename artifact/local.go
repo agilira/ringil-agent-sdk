@@ -79,7 +79,7 @@ type index struct {
 	// Orders are the orders a person gave a folder's work's files (T3:
 	// tabs dragged), by its folder; a set's is its files'.
 	Orders map[string][]string `json:"orders,omitempty"`
-	// Details are what a person said of works (T3b), by detailsKey.
+	// Details are what a person said of works (T3b), by Works.Key.
 	Details map[string]Details `json:"details,omitempty"`
 }
 

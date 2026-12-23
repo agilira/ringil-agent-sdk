@@ -21,6 +21,14 @@ import {
   type Pending,
 } from "./Attach";
 import { ContextBox } from "./ContextBox";
+import { LinkChip } from "./ContextSource";
+import {
+  linkBody,
+  linkedKeys,
+  toggled,
+  type Context,
+  type Link,
+} from "./details";
 import type { Project } from "./types";
 
 // Chosen is the folder picked for the project: its path, whether it is a
@@ -79,6 +87,20 @@ export function NewProjectDialog({
   const [git, setGit] = useState(false);
   const [files, setFiles] = useState<Pending[]>([]);
   const [links, setLinks] = useState<string[]>(project?.links ?? []);
+  // was: what its context links to in the library and the gallery, as
+  // the server has it (none read yet, undefined); kept and chosen: now
+  const [was, setWas] = useState<Context[] | undefined>(
+    project ? undefined : [],
+  );
+  const [kept, setKept] = useState<Context[]>([]);
+  const [chosenLinks, setChosenLinks] = useState<Link[]>([]);
+  function link(l: Link) {
+    const next = toggled(kept, chosenLinks, l, 0);
+    setError(next ? "" : t("contextTooMany"));
+    if (!next) return;
+    setKept(next.kept);
+    setChosenLinks(next.links);
+  }
   // sources: the folder's files the wiki starts from, found in it
   const [sources, setSources] = useState<string[]>(project?.sources ?? []);
   // autoName: the name the folder gave, replaced by the next folder's;
@@ -125,6 +147,13 @@ export function NewProjectDialog({
         setCanPick(!!w.pick);
       })
       .catch(() => {}); // no hint of the place: the project is made all the same
+    if (project)
+      api<{ context: Context[] }>(`/v1/projects/${enc(project.id)}/context`)
+        .then((x) => {
+          setWas(x.context);
+          setKept(x.context);
+        })
+        .catch((e) => setError(message(e))); // not read, never written over
     return () => {
       d?.close(); // the browser gives the focus back to the opener...
       if (!byKey) (document.activeElement as HTMLElement | null)?.blur();
@@ -258,6 +287,11 @@ export function NewProjectDialog({
         });
         copied.current.add(l);
       }
+      if (was && (chosenLinks.length > 0 || kept.length !== was.length))
+        await api(`/v1/projects/${enc(p.id)}/context`, "PUT", {
+          keep: kept.map((k) => k.id),
+          link: linkBody(chosenLinks),
+        });
       // the wiki is written from the context, now in the folder
       if (!project) {
         await api(`/v1/projects/${enc(p.id)}/wiki`, "POST").catch(() => {});
@@ -448,6 +482,8 @@ export function NewProjectDialog({
           disabled={!!busy}
           onFiles={(got) => setFiles((fs) => [...fs, ...got])}
           onError={setError}
+          linked={linkedKeys(kept, chosenLinks)}
+          onLink={was ? link : undefined}
           adds={[
             ...(canPick && !made.current
               ? [
@@ -489,6 +525,22 @@ export function NewProjectDialog({
                   <XIcon size={14} />
                 </button>
               </span>
+            )),
+            ...kept.map((k) => (
+              <LinkChip
+                key={"k" + k.id}
+                link={k}
+                disabled={!!busy}
+                onDrop={() => setKept(kept.filter((x) => x.id !== k.id))}
+              />
+            )),
+            ...chosenLinks.map((l) => (
+              <LinkChip
+                key={"c" + l.key}
+                link={l}
+                disabled={!!busy}
+                onDrop={() => link(l)}
+              />
             )),
             ...links.map((l) => (
               <span className="chip" key={"l" + l} title={l}>

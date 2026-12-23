@@ -14,6 +14,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trash"
@@ -32,6 +33,8 @@ func (c *cli) mountProjects(srv *serve.Server) {
 		"DELETE /v1/projects/{id}":              c.deleteProject,
 		"GET /v1/projects/{id}/removal":         c.projectRemoval,
 		"POST /v1/projects/{id}/wiki":           c.startWiki,
+		"GET /v1/projects/{id}/context":         c.getProjectContext,
+		"PUT /v1/projects/{id}/context":         c.putProjectContext,
 		"GET /v1/sidebar":                       c.listSidebar(srv),
 	}
 	for pattern, h := range routes {
@@ -331,6 +334,66 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, p)
 	})
+}
+
+// ProjectContext is a project's links as the API says them.
+type ProjectContext struct {
+	Context []serve.ContextFile `json:"context"`
+}
+
+func (c *cli) getProjectContext(w http.ResponseWriter, r *http.Request) {
+	c.withProjects(w, func(s *project.Store) {
+		p, err := s.Get(r.PathValue("id"))
+		if err != nil {
+			projectFail(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, ProjectContext{Context: c.serving.Load().srv.ContextNow(r.Context(), p.Context)})
+	})
+}
+
+// putProjectContext gives a project its links, whole: those kept, by ID,
+// and the ones added, of the library or of the gallery.
+func (c *cli) putProjectContext(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Keep []string     `json:"keep"`
+		Link []serve.Link `json:"link"`
+	}
+	if !decodeJSON(w, r, &in) {
+		return
+	}
+	if len(in.Keep)+len(in.Link) > artifact.MaxContext {
+		fail(w, http.StatusBadRequest, "PROJECT", "a context is of at most 20 files")
+		return
+	}
+	srv := c.serving.Load().srv
+	c.withProjects(w, func(s *project.Store) {
+		var p project.Project
+		code, err := srv.KeepLinks(r.Context(), in.Link, "", func(add []artifact.NewContext) (err error) {
+			p, err = s.SetContext(r.PathValue("id"), in.Keep, add)
+			return err
+		})
+		switch {
+		case code == 0:
+			projectFail(w, err)
+			return
+		case err != nil:
+			fail(w, code, "PROJECT", describe(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, ProjectContext{Context: srv.ContextNow(r.Context(), p.Context)})
+	})
+}
+
+// projectsFollow is serve's Config.Moved: the projects' links to a file
+// moved follow it; one that cannot be written says its work gone.
+func (c *cli) projectsFollow(from, to string) {
+	s, err := c.projectStore()
+	if err != nil {
+		return
+	}
+	defer closeQuietly(s)
+	_ = s.Moved(from, to)
 }
 
 // deleteProject deletes a project and its folder (09/12: Delete deletes,

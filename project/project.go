@@ -43,6 +43,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
@@ -96,6 +97,10 @@ type Project struct {
 	// there (the CLAUDE.md, AGENTS.md, DESIGN.md, MOTION.md, README.md
 	// found when the folder was chosen, 10/12).
 	Sources []string `json:"sources,omitempty"`
+	// Context is what the person gave for it that is kept elsewhere, the
+	// library's works and the gallery's media (23/12): links, never copies
+	// (what is copied is in its folder); SetContext writes it.
+	Context []artifact.Context `json:"context,omitempty"`
 	// Icon is the project's icon, by its name in the app's set.
 	Icon string `json:"icon,omitempty"`
 	// Color is its icon's colour, by its name in the app's set.
@@ -443,6 +448,51 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 		return nil
 	})
 	return out, err
+}
+
+// SetContext gives the project its links: those kept (by ID, in that
+// order), then add (artifact.Relink); a workspace, a folder alone, has none.
+func (s *Store) SetContext(id string, keep []string, add []artifact.NewContext) (Project, error) {
+	return s.Update(id, func(p *Project) error {
+		if p.Workspace {
+			return errors.New(ErrInput, "a workspace is its folder alone: no links")
+		}
+		next, err := artifact.Relink(p.Context, keep, add)
+		if err != nil {
+			return errors.Wrap(err, ErrInput, "the project's context is refused")
+		}
+		p.Context = next
+		return nil
+	})
+}
+
+// Moved has every project's links follow a file or a folder moved from
+// from to to: no change of a project, an archived one's too. One that
+// cannot be read or written stops none of the others: the first error.
+func (s *Store) Moved(from, to string) error {
+	ids, err := s.ids()
+	for _, id := range ids {
+		p, got := s.Get(id)
+		if got == nil {
+			if _, moved := artifact.Follow(p.Context, from, to); moved {
+				got = s.follow(id, from, to)
+			}
+		}
+		err = cmp.Or(err, got)
+	}
+	return err
+}
+
+// follow is Moved for the project id, read again under its lock.
+func (s *Store) follow(id, from, to string) error {
+	return s.locked(id, func() error {
+		p, err := s.Get(id)
+		if err != nil {
+			return err
+		}
+		p.Context, _ = artifact.Follow(p.Context, from, to)
+		return s.write(id, projectFile, p)
+	})
 }
 
 // placedOnly: next is p but for where it shows, its pin, its time off

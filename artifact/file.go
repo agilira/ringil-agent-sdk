@@ -33,6 +33,13 @@ const (
 // edits that kept the same byte length.
 const maxStateHash = 4 << 20
 
+// isThere: a's file is at the very path added, a regular one, through no
+// link.
+func isThere(a Artifact) bool {
+	info, err := os.Lstat(a.Path)
+	return err == nil && info.Mode().IsRegular() && unlinked(a.Path)
+}
+
 // StateOf says whether a's file is still there and as it was added: there
 // means a regular file at the very path added, through no link (a folder
 // of its path swapped for a link leads elsewhere: missing). Files up to
@@ -40,7 +47,9 @@ const maxStateHash = 4 << 20
 func StateOf(a Artifact) string {
 	info, err := os.Lstat(a.Path)
 	switch {
-	case err != nil || !info.Mode().IsRegular() || !unlinked(a.Path):
+	case !isThere(a):
+		return Missing
+	case err != nil: // gone meanwhile
 		return Missing
 	case info.Size() != a.Size:
 		return Changed

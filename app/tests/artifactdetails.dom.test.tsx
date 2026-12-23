@@ -125,7 +125,7 @@ describe("«Edit details» of a document", () => {
     );
     // its paperclip: files and a folder, never a link (20/12, Antonio)
     expect(
-      dialog.querySelector('button[aria-label="Add to the context"]'),
+      dialog.querySelector('button[aria-label="Files or folders"]'),
     ).toBeTruthy();
     expect(sent).toEqual(["GET /v1/artifacts/a/details"]);
   });
@@ -265,7 +265,7 @@ describe("«Edit details» of a document", () => {
     });
     expect(sent.filter((s) => s.startsWith("PATCH"))).toHaveLength(1);
     expect(sent.at(-1)).toBe(
-      'PUT /v1/artifacts/new/details {"description":"Aggiornato","keep":["k1"],"add":[]}',
+      'PUT /v1/artifacts/new/details {"description":"Aggiornato","keep":["k1"],"add":[],"link":[]}',
     );
     expect(onClose).toHaveBeenCalled();
   });

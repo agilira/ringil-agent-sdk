@@ -7,16 +7,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/png"
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/revision"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
@@ -201,14 +204,15 @@ func TestTheOpenWorksContextIsReadable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := c.contextFiles(); len(got) != 1 || got[0] != path {
+	got, linked := c.contextFiles()
+	if !slices.Equal(got, []string{path}) || linked != nil {
 		t.Fatalf("%q, want %q", got, path)
 	}
-	if _, err := files.New(files.Config{Dirs: []string{t.TempDir()}, Own: c.ownDirs(), OwnRead: c.contextFiles()}); err != nil {
+	if _, err := files.New(files.Config{Dirs: []string{t.TempDir()}, Own: c.ownDirs(), OwnRead: got}); err != nil {
 		t.Fatal(err)
 	}
 	c.open = serve.Open{}
-	if got := c.contextFiles(); got != nil {
+	if got, linked := c.contextFiles(); got != nil || linked != nil {
 		t.Fatalf("with nothing open: %q", got)
 	}
 }
@@ -355,6 +359,51 @@ func TestAnyKindOpenIsSaid(t *testing.T) {
 	} {
 		c.open = serve.Open{Artifact: k.id}
 		saysAll(t, openText(c, seeing{}), k.has, k.hasn)
+	}
+}
+
+// Regression: media and SVG files inside a linked work keep their
+// MediaType so contextLines points the model at view_media (or read_file
+// as a drawing for SVG) instead of read_file on raw binary bytes.
+func TestWholeWorksKeepsMediaType(t *testing.T) {
+	c, _ := showingCli(t)
+	store, err := c.artifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := filepath.Join(dir, "index.html")
+	svg := filepath.Join(dir, "chart.svg")
+	pic := filepath.Join(dir, "logo.png")
+	for _, f := range []struct{ path, data, kind, mediaType string }{
+		{page, "<html/>", artifact.HTML, "text/html"},
+		{svg, "<svg/>", artifact.SVG, "image/svg+xml"},
+		{pic, "\x89PNG", artifact.Image, "image/png"},
+	} {
+		wrote := os.WriteFile(f.path, []byte(f.data), 0o600)
+		_, err := store.Add(context.Background(), artifact.Artifact{Path: f.path, Title: filepath.Base(f.path), Kind: f.kind, MediaType: f.mediaType, Scope: "c", Size: int64(len(f.data)), SHA256: strings.Repeat("a", 64)})
+		if err := errors.Join(wrote, err); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := store.Gather(context.Background(), "Kit", page, svg); err != nil {
+		t.Fatal(err)
+	}
+	works, err := store.Works(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	joined := strings.Join(c.contextLines(store, []artifact.Context{
+		{ID: "k1", Name: "Kit", Ref: artifact.Ref{Artifact: works.Key(page)}},
+		{ID: "k2", Name: "logo", Ref: artifact.Ref{Artifact: pic}},
+	}, true, false), "\n")
+	for _, want := range []string{"logo.png", viewMediaTool, "chart.svg", "a drawing"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("%q not said: %q", want, joined)
+		}
 	}
 }
 
@@ -773,5 +822,129 @@ func TestAnOutlineSkipsCodeWhateverItsFences(t *testing.T) {
 	}
 	if got := fileOutline(path, artifact.Markdown).headings; len(got) != 1 || got[0] != "L6: # Fuori" {
 		t.Fatalf("%q", got)
+	}
+}
+
+// 23/12, Antonio: a context refers to a work of the library and a media
+// of the gallery: the agent is told where each is, reads those alone, and
+// writes neither; one gone, or of keys, is not told and stops nothing.
+func TestTheContextRefersToTheLibraryAndTheGallery(t *testing.T) {
+	c, a := openDoc(t, "# Preventivo\n")
+	other, _ := filepath.EvalSymlinks(t.TempDir())
+	price, secret := filepath.Join(other, "Listino.md"), filepath.Join(other, ".env")
+	if err := errors.Join(os.WriteFile(price, []byte("x"), 0o600), os.WriteFile(secret, []byte("x"), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	data := t.TempDir()
+	c.dataDir = func() (string, error) { return data, nil }
+	gal, err := c.appGallery()
+	if err != nil {
+		t.Fatal(err)
+	}
+	it, _, err := gal.Add(context.Background(), "forno.svg", strings.NewReader("<svg xmlns='http://www.w3.org/2000/svg'/>"), gallery.Meta{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := c.artifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetDetails(context.Background(), a.ID, "", nil, []artifact.NewContext{
+		{Name: "Listino", Ref: artifact.Ref{Artifact: price}},
+		{Name: "Forno", MediaType: it.MediaType, Ref: artifact.Ref{Gallery: it.ID}},
+		{Name: "Chiavi", Ref: artifact.Ref{Artifact: secret}},
+		{Name: "Sparito", Ref: artifact.Ref{Artifact: filepath.Join(other, "no.md")}},
+		{Name: "Tolta", Ref: artifact.Ref{Gallery: "none"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{price, secret} {
+		listAt(t, store, p, "Listino")
+	}
+	checkReads(t, c, price, gal.Path(it))
+	got := openText(c, seeing{})
+	for want, there := range map[string]bool{`"Listino"`: true, price: true, `"Forno"`: true, gal.Path(it): true, "Chiavi": false, "Sparito": false, "Tolta": false} {
+		if strings.Contains(got, want) != there {
+			t.Errorf("%q told: %v", want, !there)
+		}
+	}
+}
+
+// A work linked is all its files: a book its chapters, never one alone.
+func TestALinkedWorkIsWhole(t *testing.T) {
+	c, a := openDoc(t, "# Preventivo\n")
+	store, err := c.artifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, _ := filepath.EvalSymlinks(t.TempDir())
+	var want []string
+	for _, name := range []string{"Uno.md", "Due.md"} {
+		p := filepath.Join(other, name)
+		if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		listAt(t, store, p, name)
+		want = append(want, p)
+	}
+	if err := store.StartWork(context.Background(), other, "Libro"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.SetDetails(context.Background(), a.ID, "", nil, []artifact.NewContext{{Name: "Libro", Ref: artifact.Ref{Artifact: want[0]}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, linked := c.contextFiles()
+	slices.Sort(linked)
+	slices.Sort(want)
+	if !slices.Equal(linked, want) {
+		t.Fatalf("%q, want %q", linked, want)
+	}
+	if got := openText(c, seeing{}); !strings.Contains(got, `"Libro: Due.md"`) {
+		t.Fatalf("not told: %q", got)
+	}
+}
+
+// Audit 23/12: what the app says gone (its chat deleted, its file still
+// there) is not read.
+func TestAWorkOutOfTheLibraryIsNotRead(t *testing.T) {
+	c, a := openDoc(t, "# Preventivo\n")
+	store, err := c.artifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	p := filepath.Join(dir, "Listino.md")
+	if err := os.WriteFile(p, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	listAt(t, store, p, "Listino")
+	if _, err := store.SetDetails(context.Background(), a.ID, "", nil, []artifact.NewContext{{Name: "Listino", Ref: artifact.Ref{Artifact: p}}}); err != nil {
+		t.Fatal(err)
+	}
+	checkReads(t, c, p)
+	if err := store.RemoveScope(context.Background(), "c2"); err != nil {
+		t.Fatal(err)
+	}
+	checkReads(t, c)
+}
+
+// listAt lists the document at p, of another chat.
+func listAt(t *testing.T, store artifact.Store, p, title string) {
+	t.Helper()
+	if _, err := store.Add(context.Background(), artifact.Artifact{Path: p, Title: title, Kind: artifact.Markdown, MediaType: "text/markdown", Scope: "c2", Size: 1, SHA256: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// checkReads: the agent reads want for its context, each granted alone,
+// and the file tools take them.
+func checkReads(t *testing.T, c *cli, want ...string) {
+	t.Helper()
+	own, linked := c.contextFiles()
+	if own != nil || !slices.Equal(linked, want) {
+		t.Fatalf("own %q, linked %q, want %q", own, linked, want)
+	}
+	if _, err := files.New(files.Config{Dirs: []string{t.TempDir()}, Own: c.ownDirs(), ReadFiles: linked}); err != nil {
+		t.Fatal(err)
 	}
 }

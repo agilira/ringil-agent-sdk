@@ -40,7 +40,23 @@ type Context struct {
 	Name      string `json:"name"`
 	Size      int64  `json:"size"`
 	MediaType string `json:"media_type,omitempty"`
+	Ref
 }
+
+// Ref says a context's file is not one given but one kept elsewhere,
+// read where it is and never copied (23/12, Antonio: what is changed
+// there is what the work sees); of the two, one; neither, a file given.
+type Ref struct {
+	// Artifact is a work's of the library, by its key (Works.Key): its
+	// folder, its set's ID or a lone file's path. It follows a rename or a
+	// move, which change the artifacts' IDs; no file of it stands for it.
+	Artifact string `json:"artifact,omitempty"`
+	// Gallery is the ID of a gallery's item.
+	Gallery string `json:"gallery,omitempty"`
+}
+
+// Linked says whether r refers to something.
+func (r Ref) Linked() bool { return r != Ref{} }
 
 // Recording says whether k is a sound or a video.
 func (k Context) Recording() bool {
@@ -49,12 +65,14 @@ func (k Context) Recording() bool {
 
 // NewContext is a file given to a work's context: its name, its bytes,
 // and its text (the caller reads it: a PDF's, a sheet's); a picture, a
-// sound or a video its media type instead.
+// sound or a video its media type instead; one kept elsewhere its Ref
+// and its name, with no bytes.
 type NewContext struct {
 	Name      string
 	Data      []byte
 	Text      string
 	MediaType string
+	Ref
 }
 
 // Bounds of a work's details.
@@ -70,18 +88,6 @@ const (
 // contextDir is the store's folder of the contexts' files.
 const contextDir = "context"
 
-// detailsKey is where the details of the artifact at path are kept: its
-// folder's work's folder, its set's ID, else its own path.
-func detailsKey(works Works, path string) string {
-	if w, ok := works.Of(path); ok {
-		if w.Dir != "" {
-			return w.Dir
-		}
-		return w.ID
-	}
-	return path
-}
-
 // DetailsOf returns the details of the work of the artifact id, none
 // said empty.
 func (l *Local) DetailsOf(ctx context.Context, id string) (Details, error) {
@@ -93,7 +99,7 @@ func (l *Local) DetailsOf(ctx context.Context, id string) (Details, error) {
 	if !ok {
 		return Details{}, errors.New(ErrNotFound, "no such artifact")
 	}
-	d := idx.Details[detailsKey(NewWorks(idx.Works, idx.Sets, idx.Orders), a.Path)]
+	d := idx.Details[NewWorks(idx.Works, idx.Sets, idx.Orders).Key(a.Path)]
 	d.Context = slices.Clone(d.Context)
 	return d, nil
 }
@@ -114,18 +120,14 @@ func (l *Local) SetDetails(ctx context.Context, id, description string, keep []s
 		if !ok {
 			return false, errors.New(ErrNotFound, "no such artifact")
 		}
-		key := detailsKey(NewWorks(idx.Works, idx.Sets, idx.Orders), a.Path)
+		key := NewWorks(idx.Works, idx.Sets, idx.Orders).Key(a.Path)
 		was := idx.Details[key]
-		next := Details{Description: description}
-		for _, k := range keep {
-			at := slices.IndexFunc(was.Context, func(c Context) bool { return c.ID == k })
-			if at < 0 {
-				return false, errors.New(ErrInput, "a context's file kept is not of this work")
-			}
-			next.Context = append(next.Context, was.Context[at])
+		held, err := kept(was.Context, keep)
+		if err != nil {
+			return false, err
 		}
-		var err error
-		added, err = writeContextRoot(root, add)
+		next := Details{Description: description, Context: held}
+		added, err = writeContextRoot(root, notLinked(next.Context, add))
 		if err != nil {
 			return false, err
 		}
@@ -141,6 +143,80 @@ func (l *Local) SetDetails(ctx context.Context, id, description string, keep []s
 		return Details{}, err
 	}
 	return out, nil
+}
+
+// kept are the files of was that keep names by ID, in its order, each at
+// most once.
+func kept(was []Context, keep []string) ([]Context, error) {
+	seen := make(map[string]bool, len(keep))
+	var out []Context
+	for _, k := range keep {
+		if seen[k] {
+			return nil, errors.New(ErrInput, "a context's file is kept twice")
+		}
+		seen[k] = true
+		at := slices.IndexFunc(was, func(c Context) bool { return c.ID == k })
+		if at < 0 {
+			return nil, errors.New(ErrInput, "a context's file kept is not of this work")
+		}
+		out = append(out, was[at])
+	}
+	return out, nil
+}
+
+// Relink is a context of links alone (a project's: its files are in its
+// folder) as SetDetails makes one: those of was kept (by ID, in that
+// order), then add, each thing once.
+func Relink(was []Context, keep []string, add []NewContext) ([]Context, error) {
+	if err := checkDetails("", keep, add); err != nil {
+		return nil, err
+	}
+	out, err := kept(was, keep)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range notLinked(out, add) {
+		if !c.Linked() {
+			return nil, errors.New(ErrInput, "a context of links keeps no copy")
+		}
+		out = append(out, newContext(c))
+	}
+	return out, nil
+}
+
+// Follow is cs with the artifacts moved from from to to (a file, or a
+// folder with what is in it) followed there, and whether one was.
+func Follow(cs []Context, from, to string) ([]Context, bool) {
+	out, moved := slices.Clone(cs), false
+	for i, c := range out {
+		if c.Artifact == "" {
+			continue
+		}
+		if p, ok := under(c.Artifact, from, to); ok {
+			out[i].Artifact, moved = p, true
+		}
+	}
+	return out, moved
+}
+
+// newContext is c as a context keeps it, under a new ID.
+func newContext(c NewContext) Context {
+	var b [12]byte
+	_, _ = rand.Read(b[:]) // crypto/rand never fails (Go 1.24)
+	return Context{ID: hex.EncodeToString(b[:]), Name: contextName(c.Name), Size: int64(len(c.Data)), MediaType: c.MediaType, Ref: c.Ref}
+}
+
+// notLinked is add without what held refers to already, each once.
+func notLinked(held []Context, add []NewContext) []NewContext {
+	has := map[Ref]bool{}
+	for _, c := range held {
+		has[c.Ref] = true
+	}
+	return slices.DeleteFunc(slices.Clone(add), func(c NewContext) bool {
+		twice := c.Linked() && has[c.Ref]
+		has[c.Ref] = true
+		return twice
+	})
 }
 
 // ContextDir is the folder of the contexts' texts: the agent reads it,
@@ -208,8 +284,22 @@ func checkAdded(c NewContext) error {
 	switch {
 	case contextName(c.Name) == "":
 		return errors.New(ErrInput, "a context's file has a name")
+	case c.Linked():
+		return checkLinked(c)
 	case c.MediaType != "" && (!contextMedia[c.MediaType] || c.Text != ""):
 		return errors.New(ErrInput, "a context's picture, sound or video is of a kind kept, with no text")
+	}
+	return nil
+}
+
+// checkLinked checks what a context is to refer to: one thing, with no
+// bytes of its own, a work by its key.
+func checkLinked(c NewContext) error {
+	switch {
+	case c.Artifact != "" && c.Gallery != "", c.Text != "", len(c.Data) > 0:
+		return errors.New(ErrInput, "a context refers to one thing, and keeps no copy of it")
+	case c.Artifact != "" && !filepath.IsAbs(c.Artifact) && !setID(c.Artifact):
+		return errors.New(ErrInput, "a context refers to a work by its key")
 	}
 	return nil
 }
@@ -233,7 +323,8 @@ func contextID(id string) bool {
 }
 
 // writeContextRoot writes the files of add into root, each its copy and
-// its text (bounded), under a new ID; on a failure, none.
+// its text (bounded), under a new ID, one that refers to something its ID
+// alone; on a failure, none.
 func writeContextRoot(root *os.Root, add []NewContext) ([]Context, error) {
 	if len(add) == 0 {
 		return nil, nil
@@ -243,10 +334,11 @@ func writeContextRoot(root *os.Root, add []NewContext) ([]Context, error) {
 	}
 	var out []Context
 	for _, c := range add {
-		var b [12]byte
-		_, _ = rand.Read(b[:]) // crypto/rand never fails (Go 1.24)
-		k := Context{ID: hex.EncodeToString(b[:]), Name: contextName(c.Name), Size: int64(len(c.Data)), MediaType: c.MediaType}
+		k := newContext(c)
 		out = append(out, k)
+		if c.Linked() {
+			continue // kept where it is
+		}
 		if err := writeContextFile(root, k.ID, c); err != nil {
 			removeContextRoot(root, out)
 			return nil, err
@@ -363,7 +455,8 @@ func (idx *index) artifact(id string) (Artifact, bool) {
 }
 
 // moveDetails follows a file or a folder moved from from to to in the
-// details kept by a path (a folder's, a file's of no work).
+// details kept by a path (a folder's, a file's of no work), and in what
+// the contexts refer to.
 func (idx *index) moveDetails(from, to string) {
 	if len(idx.Details) == 0 {
 		return
@@ -373,6 +466,7 @@ func (idx *index) moveDetails(from, to string) {
 		if p, ok := under(key, from, to); ok {
 			key = p
 		}
+		d.Context, _ = Follow(d.Context, from, to)
 		next[key] = d
 	}
 	idx.Details = next

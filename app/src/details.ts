@@ -13,7 +13,55 @@ import { byFile, named, oneDocument } from "./ArtifactTabs";
 import type { Artifact } from "./types";
 
 // Context is a context's file the server keeps, by its ID.
-export type Context = { id: string; name: string; size: number };
+// One linked has the path of its artifact or its gallery's item, never a
+// copy (23/12); missing, it is there no more.
+export type Context = {
+  id: string;
+  name: string;
+  size: number;
+  artifact?: string;
+  gallery?: string;
+  missing?: boolean;
+};
+// Link is what is chosen to be linked: its key (keyOf's), its name, and
+// the ID of its artifact or of its gallery's item.
+export type Link = {
+  key: string;
+  name: string;
+  artifact?: string;
+  gallery?: string;
+};
+// workKey is what a link to a's work is known by, as the server has it
+// (artifact.Works.Key): its folder, its set's ID, else a's own path.
+export const workKey = (a: Artifact) =>
+  a.work ? a.work.dir || a.work.id : a.path;
+// keyOf tells what a context's file links to: its work's key, its item's
+// ID; "" a file given.
+export const keyOf = (c: Context) => c.artifact ?? c.gallery ?? "";
+// linkedKeys are the keys of all that a context links to.
+export const linkedKeys = (kept: Context[], links: Link[]) => [
+  ...kept.map(keyOf).filter(Boolean),
+  ...links.map((l) => l.key),
+];
+// toggled is a context with l linked, or taken off when it was; full, it
+// takes no more: null.
+export function toggled(
+  kept: Context[],
+  links: Link[],
+  l: Link,
+  others: number,
+): { kept: Context[]; links: Link[] } | null {
+  if (linkedKeys(kept, links).includes(l.key))
+    return {
+      kept: kept.filter((k) => keyOf(k) !== l.key),
+      links: links.filter((x) => x.key !== l.key),
+    };
+  if (kept.length + links.length + others >= maxContext) return null;
+  return { kept, links: [...links, l] };
+}
+// linkBody is links as the API takes them.
+export const linkBody = (links: Link[]) =>
+  links.map(({ artifact, gallery }) => (artifact ? { artifact } : { gallery }));
 export type Details = { description: string; context: Context[] };
 
 // Fields are what a Canvas's details ask (each type its own: Antonio
@@ -190,13 +238,18 @@ export const titleOf = (a: Artifact, whole = false) =>
 
 // addedTo is added with files after it: each once, one kept already of
 // its name and size too (a file dropped twice is one: T3b #14), within
-// the room the kept ones leave.
-export function addedTo(added: File[], files: File[], kept: Context[]): File[] {
+// the room the kept ones and the links leave.
+export function addedTo(
+  added: File[],
+  files: File[],
+  kept: Context[],
+  links = 0,
+): File[] {
   const next = [...added];
   for (const f of files)
     if (![...next, ...kept].some((x) => x.name === f.name && x.size === f.size))
       next.push(f);
-  return next.slice(0, Math.max(0, maxContext - kept.length));
+  return next.slice(0, Math.max(0, maxContext - kept.length - links));
 }
 
 // detailsOf reads a's work's details.
@@ -214,18 +267,20 @@ async function base64(file: File): Promise<string> {
 }
 
 // Changes are what the window saves: its title, and for a document its
-// description, the context's files kept (by ID) and added.
+// description, the context's files kept (by ID), added and linked.
 export type Changes = {
   title: string;
   description: string;
   keep: string[];
   add: File[];
+  link: Link[];
 };
 
 // detailsChanged says the description or the context changed from was.
 export const detailsChanged = (was: Details, c: Changes) =>
   c.description.trim() !== was.description ||
   c.add.length > 0 ||
+  c.link.length > 0 ||
   c.keep.length !== was.context.length ||
   c.keep.some((id, i) => was.context[i]?.id !== id);
 
@@ -256,6 +311,7 @@ export async function saveDetails(
       description: c.description.trim(),
       keep: c.keep,
       add,
+      link: linkBody(c.link),
     });
   }
   return y;

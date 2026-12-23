@@ -5,6 +5,7 @@
 // page's drop, or the desktop window's by its paths) or chosen with its
 // paperclip (files, a folder: 20/12, Antonio, the same in both) comes
 // back as files to send; what it holds is said by its owner, as chips.
+// Before the paperclip, the library and the gallery (ContextSource, 23/12).
 // Its (i) says what a context reads, the same in both.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -13,6 +14,8 @@ import { useI18n, type Key } from "./i18n";
 import { FileIcon, FolderIcon, PaperclipIcon } from "./icons";
 import { native } from "./desktop";
 import { InfoTip } from "./ui";
+import { ContextSource } from "./ContextSource";
+import type { Link } from "./details";
 import {
   PlusMenu,
   dropped,
@@ -27,6 +30,9 @@ export function ContextBox({
   chips,
   disabled = false,
   adds = [],
+  self,
+  linked,
+  onLink,
   onFiles,
   onError,
 }: {
@@ -38,6 +44,13 @@ export function ContextBox({
   // adds: more of its paperclip, after its files and its folder (a
   // project's linked folders)
   adds?: [Key, ReactNode, () => void][];
+  // self: the path of the document whose context it is
+  self?: string;
+  // linked: the keys of what it links to (details.ts, keyOf), of the
+  // library and of the gallery; onLink: one chosen, or taken off (none
+  // while what it links to is not read)
+  linked: string[];
+  onLink?: (l: Link) => void;
   onFiles: (got: Pending[]) => void;
   onError: (e: string) => void;
 }) {
@@ -107,28 +120,40 @@ export function ContextBox({
           {label}
           <InfoTip text={t("contextHint")} />
         </span>
-        <PlusMenu
-          label="addToContext"
-          disabled={disabled}
-          icon={<PaperclipIcon size={18} />}
-          kind="attach-button"
-          adds={[
-            [
-              "uploadFiles",
-              <FileIcon size={16} />,
-              () => fileInput.current?.click(),
-            ],
-            [
-              "uploadFolder",
-              <FolderIcon size={16} />,
-              () =>
-                native && canPick
-                  ? took(pickFolder())
-                  : folderInput.current?.click(),
-            ],
-            ...adds,
-          ]}
-        />
+        <span className="project-context-tools">
+          {(["library", "gallery"] as const).map((of) => (
+            <ContextSource
+              key={of}
+              of={of}
+              self={self}
+              linked={linked}
+              disabled={disabled || !onLink}
+              onLink={(l) => onLink?.(l)}
+            />
+          ))}
+          <PlusMenu
+            label="filesOrFolders"
+            disabled={disabled}
+            icon={<PaperclipIcon size={18} />}
+            kind="attach-button"
+            adds={[
+              [
+                "uploadFiles",
+                <FileIcon size={16} />,
+                () => fileInput.current?.click(),
+              ],
+              [
+                "uploadFolder",
+                <FolderIcon size={16} />,
+                () =>
+                  native && canPick
+                    ? took(pickFolder())
+                    : folderInput.current?.click(),
+              ],
+              ...adds,
+            ]}
+          />
+        </span>
       </div>
       <div className="project-drop">
         {chips.length === 0 ? (

@@ -187,10 +187,11 @@ func TestTheContextsPictureIsNamed(t *testing.T) {
 // The copy is a file view_media reads, while its work is open alone.
 func TestTheContextsPictureIsLookedAt(t *testing.T) {
 	c, copyPath := contextPicture(t)
-	if got := c.contextFiles(); len(got) != 1 || got[0] != copyPath {
+	got, _ := c.contextFiles()
+	if len(got) != 1 || got[0] != copyPath {
 		t.Fatalf("%q, want %q", got, copyPath)
 	}
-	ws, err := files.New(files.Config{Dirs: []string{t.TempDir()}, Own: c.ownDirs(), OwnRead: c.contextFiles()})
+	ws, err := files.New(files.Config{Dirs: []string{t.TempDir()}, Own: c.ownDirs(), OwnRead: got})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,7 +201,7 @@ func TestTheContextsPictureIsLookedAt(t *testing.T) {
 		t.Fatalf("%+v %v", out.Content, err)
 	}
 	c.open = serve.Open{}
-	if got := c.contextFiles(); got != nil {
+	if got, _ := c.contextFiles(); got != nil {
 		t.Fatalf("with nothing open: %q", got)
 	}
 }

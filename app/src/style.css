@@ -6708,7 +6708,16 @@ textarea.filled-input {
   right: auto;
   left: 0;
 }
-.project-context .picker-menu {
+.project-context-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+/* linked, and there no more */
+.chip.gone .chip-name {
+  text-decoration: line-through;
+}
+.project-context .picker-menu:not(.picker-side) {
   top: calc(100% + 6px);
   bottom: auto;
   left: auto;
@@ -9256,6 +9265,7 @@ button.cap:disabled {
   margin-top: 5px;
 }
 .picker-menu.place-side {
+  outline: none;
   width: 260px;
   max-height: 360px;
 }

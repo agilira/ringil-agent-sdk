@@ -186,11 +186,19 @@ func (s *Server) relocateLocked(ctx context.Context, from, to string) (map[strin
 		// copy, only its way back to the file is lost
 		_ = s.cfg.Gallery.Repoint(ctx, ids)
 	}
+	s.moved(from, to)
 	if s.cfg.Revisions != nil {
 		_ = s.cfg.Revisions.MoveFolder(from, to) // a document whose steps stay behind only loses its Back
 	}
 	s.ownHistoryAway(to)
 	return ids, http.StatusOK, nil
+}
+
+// moved tells the host of a file or a folder moved (Config.Moved).
+func (s *Server) moved(from, to string) {
+	if s.cfg.Moved != nil {
+		s.cfg.Moved(from, to)
+	}
 }
 
 // ownHistoryAway takes a work's own .git, moved into a project kept in

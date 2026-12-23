@@ -14,11 +14,14 @@ import { DialogHead } from "./DialogHead";
 import { CircleXIcon, XIcon } from "./icons";
 import { CategoryIcon, pendingCategory, type Pending } from "./Attach";
 import { ContextBox } from "./ContextBox";
+import { LinkChip } from "./ContextSource";
 import { lastInputPointer } from "./ui";
 import {
   detailsOf,
   fieldsOf,
   hasDetails,
+  keyOf,
+  linkedKeys,
   addedTo,
   batchTooLarge,
   contextFiles,
@@ -27,7 +30,10 @@ import {
   refusedText,
   saveDetails,
   titleOf,
+  toggled,
+  workKey,
   type Details,
+  type Link,
 } from "./details";
 import type { Artifact } from "./types";
 
@@ -61,6 +67,7 @@ export function ArtifactDetails({
   const [description, setDescription] = useState("");
   const [keep, setKeep] = useState<Details["context"]>([]);
   const [add, setAdd] = useState<File[]>([]);
+  const [links, setLinks] = useState<Link[]>([]);
   const [busy, setBusy] = useState(false);
   // reading: a folder of this computer read into the context, file by file
   const [reading, setReading] = useState(false);
@@ -125,7 +132,7 @@ export function ArtifactDetails({
       const y = await saveDetails(
         cur,
         was,
-        { title, description, keep: keep.map((k) => k.id), add },
+        { title, description, keep: keep.map((k) => k.id), add, link: links },
         whole,
         (moved) => {
           renamed = true;
@@ -158,7 +165,7 @@ export function ArtifactDetails({
     setError("");
     setReading(true);
     try {
-      const room = maxContext - keep.length - add.length;
+      const room = maxContext - keep.length - add.length - links.length;
       const bytesRoom = Math.max(
         0,
         maxContextBatch - add.reduce((n, f) => n + f.size, 0),
@@ -171,11 +178,11 @@ export function ArtifactDetails({
       );
       if (!live.current) return;
       const said = [refusedText(refused, t)];
-      let next = addedTo(add, files, keep);
+      let next = addedTo(add, files, keep, links.length);
       if (
         over > 0 ||
         (next.length < add.length + files.length &&
-          next.length + keep.length === maxContext)
+          next.length + keep.length + links.length === maxContext)
       )
         said.push(t("contextTooMany"));
       if (batchOver || batchTooLarge(next)) {
@@ -196,6 +203,13 @@ export function ArtifactDetails({
     } finally {
       if (live.current) setReading(false);
     }
+  }
+  function link(l: Link) {
+    const next = toggled(keep, links, l, add.length);
+    setError(next ? "" : t("contextTooMany"));
+    if (!next) return;
+    setKeep(next.kept);
+    setLinks(next.links);
   }
   const chip = (
     key: string,
@@ -285,22 +299,42 @@ export function ArtifactDetails({
             disabled={busy || loading || reading}
             onError={setError}
             onFiles={(got) => void take(got)}
+            self={workKey(cur)}
+            linked={linkedKeys(keep, links)}
+            onLink={link}
             chips={[
               ...keep.map((k) =>
-                chip(
-                  "k" + k.id,
-                  k.name,
-                  <CategoryIcon
-                    category={pendingCategory({
-                      kind: "local",
-                      path: k.name,
-                      name: k.name,
-                      folder: false,
-                    })}
-                  />,
-                  () => setKeep((ks) => ks.filter((x) => x.id !== k.id)),
+                keyOf(k) ? (
+                  <LinkChip
+                    key={"k" + k.id}
+                    link={k}
+                    disabled={busy || reading}
+                    onDrop={() => setKeep(keep.filter((x) => x.id !== k.id))}
+                  />
+                ) : (
+                  chip(
+                    "k" + k.id,
+                    k.name,
+                    <CategoryIcon
+                      category={pendingCategory({
+                        kind: "local",
+                        path: k.name,
+                        name: k.name,
+                        folder: false,
+                      })}
+                    />,
+                    () => setKeep((ks) => ks.filter((x) => x.id !== k.id)),
+                  )
                 ),
               ),
+              ...links.map((l) => (
+                <LinkChip
+                  key={"l" + l.key}
+                  link={l}
+                  disabled={busy || reading}
+                  onDrop={() => link(l)}
+                />
+              )),
               ...add.map((f, i) =>
                 chip(
                   "a" + i + f.name,

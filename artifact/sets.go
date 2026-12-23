@@ -248,3 +248,34 @@ func cleanPaths(paths []string, seen map[string]bool) []string {
 	}
 	return out
 }
+
+// Key is what the work of the file at path is known by, for what is said
+// of it (its details, a link to it): its folder, its set's ID, else, of
+// no work, the file's own path.
+func (w Works) Key(path string) string {
+	work, ok := w.Of(path)
+	switch {
+	case !ok:
+		return path
+	case work.Dir != "":
+		return work.Dir
+	}
+	return work.ID
+}
+
+// Linked is the work a link's key (Ref.Artifact) is to, as it is now: its
+// key, another's when a file linked alone is of a work since, and its
+// files among rows still there, each once; none, it is gone. One rule for
+// the app, which says so, and the agent, which reads them.
+func (w Works) Linked(rows []Artifact, key string) (string, []Artifact) {
+	if slices.ContainsFunc(rows, func(a Artifact) bool { return a.Path == key }) {
+		key = w.Key(key)
+	}
+	var out []Artifact
+	for _, a := range rows {
+		if w.Key(a.Path) == key && !slices.ContainsFunc(out, func(x Artifact) bool { return x.Path == a.Path }) && isThere(a) {
+			out = append(out, a)
+		}
+	}
+	return key, out
+}

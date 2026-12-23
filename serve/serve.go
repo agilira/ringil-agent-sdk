@@ -211,6 +211,9 @@ type Config struct {
 	// it (?forever=true) after Delete could not take it to the trash
 	// (trash.ErrNoTrash: answered as ErrNoTrash). Nil, never asked.
 	Erase func(path string) error
+	// Moved is told that an artifact's file, or a work's folder, is now at
+	// to: the host's own links to it follow (a project's). Nil, none told.
+	Moved func(from, to string)
 	// ReadDocument is the text of a document given to a work's context
 	// (T3b, «Edit details»): a Word file's, a sheet's, a PDF's, by its
 	// name's extension; ok false for a kind it does not read. The host
