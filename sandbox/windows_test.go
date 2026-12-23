@@ -16,7 +16,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -168,7 +167,9 @@ func (b bench) run(t *testing.T, ctx context.Context, spec Spec, what, arg strin
 		t.Logf("%s %s did not start: %v", what, arg, err) // most tests look at the output alone
 		return "", err
 	}
-	err = p.Wait()
+	if err = p.Wait(); err != nil {
+		t.Logf("%s %s ended: %v", what, arg, err)
+	}
 	return strings.TrimSpace(out.String()), err
 }
 
@@ -243,12 +244,7 @@ func TestWindowsHiddenAndReadOnlyPaths(t *testing.T) {
 			t.Errorf("%s %s: got %q (%v), want %q…", c.what, c.arg, out, err, c.want)
 		}
 	}
-	after := permissions(t, paths)
-	for i, p := range paths {
-		if before[i] != after[i] {
-			t.Errorf("%s: permissions not put back:\n was %s\n now %s", p, before[i], after[i])
-		}
-	}
+	putBack(t, paths, before)
 }
 
 // permissions are the paths' DACLs, as SDDL.
@@ -301,9 +297,7 @@ func TestWindowsNestedMounts(t *testing.T) {
 			}
 		}
 	}
-	if after := permissions(t, []string{b.work, inner, filepath.Join(inner, "keys")}); !slices.Equal(before, after) {
-		t.Errorf("permissions not put back:\n%v\n%v", before, after)
-	}
+	putBack(t, []string{b.work, inner, filepath.Join(inner, "keys")}, before)
 }
 
 func TestWindowsNoNetwork(t *testing.T) {

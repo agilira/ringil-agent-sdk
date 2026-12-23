@@ -8,6 +8,7 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -18,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unsafe"
 
 	"github.com/agilira/go-errors"
@@ -102,6 +104,7 @@ type windowsRun struct {
 	bridge    *loopBridge       // to the proxy, under ProxiedNetwork
 	job       windows.Handle
 	process   windows.Handle
+	wait      time.Duration // for the ledger, to undo the run; 0 is ledgerWait
 	once      sync.Once
 	released  error
 }
@@ -120,9 +123,7 @@ func (r *windowsRun) release() error {
 			errs = append(errs, r.bridge.close())
 		}
 		if r.recorded {
-			errs = append(errs, withLedger(func(st *ledgerState, _ func() error) error {
-				return r.undo(st)
-			}))
+			errs = append(errs, r.giveBack())
 		}
 		if r.container != nil {
 			_ = windows.FreeSid(r.container.sid)
@@ -132,8 +133,28 @@ func (r *windowsRun) release() error {
 	return r.released
 }
 
+// giveBack undoes the run in the ledger, later when others keep it: this
+// process alive, no other undoes it, and what the run changed would stay
+// so until the program is closed (CI 23/12). The run itself is over, so
+// that is no failure of its.
+func (r *windowsRun) giveBack() error {
+	err := r.undoInLedger()
+	if !stderrors.Is(err, errLedgerBusy) {
+		return err
+	}
+	go func() {
+		for stderrors.Is(r.undoInLedger(), errLedgerBusy) { // each waits its turn
+		}
+	}()
+	return nil
+}
+
+func (r *windowsRun) undoInLedger() error {
+	return withLedger(cmp.Or(r.wait, ledgerWait), func(st *ledgerState, _ func() error) error { return r.undo(st) })
+}
+
 // undo undoes the run in the ledger; a run whose undoing fails stays
-// there, to be undone again by a later sandbox.
+// there, to be undone again once this process is gone.
 func (r *windowsRun) undo(st *ledgerState) error {
 	run, ok := st.Runs[r.name]
 	if !ok {
@@ -155,7 +176,7 @@ func (r *windowsRun) undo(st *ledgerState) error {
 
 func (r *windowsRun) start(ctx context.Context, spec Spec, grants []windowsGrant) (Process, error) {
 	r.name = newRunName()
-	err := withLedger(func(st *ledgerState, save func() error) error {
+	err := withLedger(ledgerWait, func(st *ledgerState, save func() error) error {
 		return r.prepare(st, save, grants)
 	})
 	if err != nil {

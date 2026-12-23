@@ -10,6 +10,7 @@ package sandbox
 import (
 	"bufio"
 	"context"
+	stderrors "errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -170,7 +171,51 @@ func TestWindowsRunsAtOnce(t *testing.T) {
 	if !strings.Contains(out, "denied throughout") {
 		t.Errorf("while the other run ended: %q", out)
 	}
-	if after := permissions(t, paths); !slices.Equal(before, after) {
+	putBack(t, paths, before)
+}
+
+// A run that ends while others keep the ledger is undone once they let it
+// go, with no other run started.
+func TestWindowsGivesBackLater(t *testing.T) {
+	b := newBench(t)
+	paths := keysAndHooks(t, b.work)
+	before := permissions(t, paths)
+	sb, _ := New()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	a, err := sb.Start(ctx, Spec{Argv: []string{b.exe, "x"}, Env: map[string]string{"RINGIL_SANDBOX_HELPER": "sleep"},
+		Mounts: []Mount{{Source: b.bin}, {Source: b.work, Writable: true, Hide: []string{"keys"}, ReadOnly: []string{"hooks"}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err := ledgerDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock, err := lockLedger(filepath.Join(dir, "lock"), ledgerWait)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a.(*windowsProcess).run.wait = 200 * time.Millisecond
+	cancel()
+	err = a.Wait()
+	changed := !slices.Equal(before, permissions(t, paths))
+	unlock()
+	if stderrors.Is(err, errLedgerBusy) || !changed {
+		t.Errorf("ended with %v, permissions still changed: %v", err, changed)
+	}
+	putBack(t, paths, before)
+}
+
+// putBack waits for paths to have the permissions before: a run that
+// found the ledger busy gives them back in its turn.
+func putBack(t *testing.T, paths, before []string) {
+	t.Helper()
+	after := permissions(t, paths)
+	for until := time.Now().Add(2 * time.Minute); !slices.Equal(before, after) && time.Now().Before(until); after = permissions(t, paths) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !slices.Equal(before, after) {
 		t.Errorf("permissions not put back:\n%v\n%v", before, after)
 	}
 }
@@ -189,9 +234,7 @@ func TestWindowsRecoversAfterCrash(t *testing.T) {
 	if _, err := b.run(t, context.Background(), Spec{}, "exit", "x"); err == nil {
 		t.Fatal("want the exit error")
 	}
-	if after := permissions(t, paths); !slices.Equal(before, after) {
-		t.Errorf("permissions not put back:\n%v\n%v", before, after)
-	}
+	putBack(t, paths, before)
 	for _, p := range paths {
 		if n := containerEntries(t, p); n != 0 {
 			t.Errorf("%s keeps %d AppContainer entries", p, n)
@@ -438,9 +481,7 @@ func TestWindowsLedgerNeverKept(t *testing.T) {
 			t.Errorf("mount %v: %v", m, err)
 		}
 	}
-	if after := permissions(t, []string{dir}); !slices.Equal(before, after) {
-		t.Errorf("the ledger's folder changed:\n%v\n%v", before, after)
-	}
+	putBack(t, []string{dir}, before)
 }
 
 // ownContainerEntries counts path's own entries naming any AppContainer
@@ -515,9 +556,7 @@ func TestWindowsLinkedFilesKept(t *testing.T) {
 			t.Errorf("%s %s: %q", c.what, c.arg, out)
 		}
 	}
-	if after := permissions(t, append(paths, filepath.Join(b.private, "secret.txt"))); !slices.Equal(before, after) {
-		t.Errorf("permissions not put back:\n%v\n%v", before, after)
-	}
+	putBack(t, append(paths, filepath.Join(b.private, "secret.txt")), before)
 }
 
 // A file whose names all get the same access stays as granted: a link the
@@ -634,7 +673,7 @@ func TestWindowsLedgerLockInTurn(t *testing.T) {
 	}
 	for range 15 {
 		start := time.Now()
-		unlock, err := lockLedger(path)
+		unlock, err := lockLedger(path, ledgerWait)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -652,7 +691,7 @@ func lockOverAndOver(t *testing.T, path string, hold time.Duration, done <-chan 
 			return
 		default:
 		}
-		unlock, err := lockLedger(path)
+		unlock, err := lockLedger(path, ledgerWait)
 		if err != nil {
 			t.Error(err)
 			return
@@ -669,7 +708,7 @@ func lockOverAndOver(t *testing.T, path string, hold time.Duration, done <-chan 
 // A wait that runs out says so, and leaves the lock to be taken later.
 func TestWindowsLedgerLockGivesUp(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "lock")
-	unlock, err := lockLedger(path)
+	unlock, err := lockLedger(path, ledgerWait)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -80,8 +80,9 @@ func runsDir(dir string) string { return filepath.Join(dir, "runs") }
 
 // withLedger runs fn on the ledger, alone on this machine, after undoing
 // what dead runs left. fn writes the ledger down with save before each
-// change it makes; the ledger is saved again when fn returns.
-func withLedger(fn func(st *ledgerState, save func() error) error) error {
+// change it makes; the ledger is saved again when fn returns. Others
+// keeping it longer than wait is errLedgerBusy: nothing was done.
+func withLedger(wait time.Duration, fn func(st *ledgerState, save func() error) error) error {
 	inProcess.Lock()
 	defer inProcess.Unlock()
 	dir, err := ledgerDir()
@@ -91,7 +92,7 @@ func withLedger(fn func(st *ledgerState, save func() error) error) error {
 	if err := os.MkdirAll(runsDir(dir), 0o700); err != nil {
 		return errors.Wrap(err, ErrStart, "cannot create the sandbox's ledger: "+err.Error())
 	}
-	unlock, err := lockLedger(filepath.Join(dir, "lock"))
+	unlock, err := lockLedger(filepath.Join(dir, "lock"), wait)
 	if err != nil {
 		return err
 	}
@@ -198,10 +199,13 @@ func sweepRuns(st *ledgerState, runs string) {
 // ledger.
 const ledgerWait = 30 * time.Second
 
+// errLedgerBusy: others kept the ledger for the whole wait.
+var errLedgerBusy = stderrors.New("other sandboxes kept the ledger")
+
 // lockLedger takes the lock file's exclusive lock, waiting for it at most
-// ledgerWait. Windows keeps those who wait in line: asking again and again
+// wait. Windows keeps those who wait in line: asking again and again
 // left one out for as long as others came and went (CI 23/12).
-func lockLedger(path string) (func(), error) {
+func lockLedger(path string, wait time.Duration) (func(), error) {
 	name, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return nil, errors.Wrap(err, ErrStart, "cannot open the sandbox's ledger lock: "+err.Error())
@@ -211,7 +215,7 @@ func lockLedger(path string) (func(), error) {
 	if err != nil {
 		return nil, errors.Wrap(err, ErrStart, "cannot open the sandbox's ledger lock: "+err.Error())
 	}
-	if err := lockInLine(h, ledgerWait); err != nil {
+	if err := lockInLine(h, wait); err != nil {
 		_ = windows.CloseHandle(h)
 		return nil, errors.Wrap(err, ErrStart, "cannot lock the sandbox's ledger: "+err.Error())
 	}
@@ -238,7 +242,7 @@ func lockInLine(h windows.Handle, wait time.Duration) error {
 	_ = windows.CancelIoEx(h, ol)                                          // nothing to cancel once locked
 	var n uint32
 	if err := windows.GetOverlappedResult(h, ol, &n, true); err != nil {
-		return stderrors.Join(errors.New(ErrStart, "other sandboxes kept it for "+wait.String()), err)
+		return stderrors.Join(errLedgerBusy, err)
 	}
 	return nil
 }
