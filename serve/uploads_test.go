@@ -4,9 +4,11 @@
 package serve
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -283,5 +285,90 @@ func TestRunAudioAndVideoNotKeptAsImages(t *testing.T) {
 	}
 	if got := model.Requests()[0].Messages[0].ModelText(); strings.Contains(got, "The user's image") {
 		t.Fatalf("audio/video announced as image: %q", got)
+	}
+}
+
+// The host is told of a recording kept, and of nothing else.
+func TestUploadTellsOfARecording(t *testing.T) {
+	var told []string
+	s := &Server{cfg: Config{Uploads: t.TempDir(), Recorded: func(p string) { told = append(told, p) }}}
+	for _, name := range []string{"note/voce.OPUS", "a.txt", "film.mkv"} {
+		if _, _, err := s.KeepUpload("", name, strings.NewReader("x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(told) != 2 || filepath.Base(told[0]) != "voce.OPUS" || filepath.Base(told[1]) != "film.mkv" {
+		t.Fatal(told)
+	}
+	for _, p := range told {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// keptUp keeps a file named name in batch ("" a new one).
+func keptUp(t *testing.T, s *Server, batch, name string) string {
+	t.Helper()
+	p, _, err := s.KeepUpload(batch, name, strings.NewReader("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// A file or a folder not sent after all is removed, its batch once empty;
+// never a batch, one named as the other, or what is outside.
+func TestDropUpload(t *testing.T) {
+	dir := t.TempDir()
+	s := &Server{cfg: Config{Uploads: dir}}
+	first := keptUp(t, s, "", "voce.mp3")
+	batch, _, _ := strings.Cut(first, "/")
+	second := keptUp(t, s, batch, "note/altra.mp3")
+	const no, gone = http.StatusBadRequest, http.StatusNoContent
+	for _, c := range []struct {
+		path, folder string
+		want         int
+	}{
+		{"", "", no}, {batch, "", no}, {batch + "/note", "", no}, {"../x", "", no}, {batch + "/../../x", "", no}, {batch + "/none.mp3", "", no},
+		{batch, "true", no}, {first, "true", no}, {"..", "true", no},
+		{first, "", gone}, {second, "", gone}, {second, "", no},
+		{keptUp(t, s, "", "sub/a/nested.mp3"), "", gone},
+		{strings.TrimSuffix(keptUp(t, s, "", "cartella/a/b.mp3"), "/a/b.mp3"), "true", gone},
+	} {
+		w := httptest.NewRecorder()
+		s.dropUpload(w, httptest.NewRequest(http.MethodDelete, "/v1/uploads?folder="+c.folder+"&path="+url.QueryEscape(c.path), nil))
+		if w.Code != c.want {
+			t.Errorf("%+v: %d", c, w.Code)
+		}
+	}
+	if left, _ := os.ReadDir(dir); len(left) != 0 {
+		t.Fatalf("%v", left)
+	}
+}
+
+// The message says what the host says of a recording sent, within the room
+// of them all, after the fields the app reads; of another file nothing.
+func TestSentRecordingWords(t *testing.T) {
+	var rooms []int
+	s := &Server{cfg: Config{Uploads: t.TempDir(), Words: func(_ context.Context, path string, room int) string {
+		if _, err := os.Stat(path); err != nil {
+			t.Error(err)
+		}
+		rooms = append(rooms, room)
+		return "Path: finto"
+	}}}
+	var files []sentIn
+	for _, name := range []string{"voce.mp3", "a.txt", "clip.mp4"} {
+		files = append(files, sentIn{Path: keptUp(t, s, "", name)})
+	}
+	parts, err := s.sent(t.Context(), files, nil)
+	if err != nil || len(rooms) != 2 || rooms[1] >= rooms[0] {
+		t.Fatal(parts, rooms, err)
+	}
+	for i, said := range []bool{true, false, true} {
+		if strings.HasSuffix(parts[i].Text, "\nPath: finto") != said || strings.HasSuffix(sentField(parts[i], "Path"), "finto") {
+			t.Errorf("%d: %q", i, parts[i].Text)
+		}
 	}
 }

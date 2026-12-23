@@ -33,8 +33,8 @@ type Details struct {
 // Context is a file of a work's context: its name as it was given, its
 // size, and its ID, the name of its copy and of its text in the store's
 // folder of contexts (never in the work's folder: there it would be one
-// of its files). A picture (21/12) has its media type and no text: the
-// agent looks at its copy.
+// of its files). A picture (21/12), a sound or a video (23/12) has its
+// media type and no text: the agent looks at its copy, or reads its words.
 type Context struct {
 	ID        string `json:"id"`
 	Name      string `json:"name"`
@@ -42,9 +42,14 @@ type Context struct {
 	MediaType string `json:"media_type,omitempty"`
 }
 
+// Recording says whether k is a sound or a video.
+func (k Context) Recording() bool {
+	return strings.HasPrefix(k.MediaType, "audio/") || strings.HasPrefix(k.MediaType, "video/")
+}
+
 // NewContext is a file given to a work's context: its name, its bytes,
-// and its text (the caller reads it: a PDF's, a sheet's); a picture its
-// media type instead, its bytes as the agent is shown them.
+// and its text (the caller reads it: a PDF's, a sheet's); a picture, a
+// sound or a video its media type instead.
 type NewContext struct {
 	Name      string
 	Data      []byte
@@ -197,20 +202,23 @@ func checkDetails(description string, keep []string, add []NewContext) error {
 	return nil
 }
 
-// checkAdded checks a file given to a context: it has a name; a picture
-// is of a kind kept, with no text.
+// checkAdded checks a file given to a context: it has a name; a picture,
+// a sound or a video is of a kind kept, with no text.
 func checkAdded(c NewContext) error {
 	switch {
 	case contextName(c.Name) == "":
 		return errors.New(ErrInput, "a context's file has a name")
 	case c.MediaType != "" && (!contextMedia[c.MediaType] || c.Text != ""):
-		return errors.New(ErrInput, "a context's picture is a JPEG, a PNG, a GIF or a WebP, with no text")
+		return errors.New(ErrInput, "a context's picture, sound or video is of a kind kept, with no text")
 	}
 	return nil
 }
 
-// contextMedia are the media types of a context's pictures.
-var contextMedia = map[string]bool{"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true}
+// contextMedia are the media types a context keeps with no text.
+var contextMedia = map[string]bool{
+	"audio/wav": true, "audio/mpeg": true, "audio/aiff": true, "audio/aac": true, "audio/ogg": true, "audio/flac": true, "audio/mp4": true,
+	"video/mp4": true, "video/quicktime": true, "video/webm": true,
+	"image/jpeg": true, "image/png": true, "image/gif": true, "image/webp": true}
 
 // contextName is a context file's name as kept: its last part, one line.
 func contextName(name string) string {
@@ -248,7 +256,7 @@ func writeContextRoot(root *os.Root, add []NewContext) ([]Context, error) {
 }
 
 // writeContextFile writes one context file's copy and its text, the text
-// cut at MaxContextText on a rune's edge; a picture's copy alone.
+// cut at MaxContextText on a rune's edge; one with a media type its copy alone.
 func writeContextFile(root *os.Root, id string, c NewContext) error {
 	text := c.Text
 	if len(text) > MaxContextText {

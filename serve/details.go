@@ -14,6 +14,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 )
@@ -32,6 +33,51 @@ var textual = map[string]bool{".txt": true, ".md": true, ".markdown": true, ".cs
 
 // pictures are the context's files looked at: the pictures models take.
 var pictures = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true}
+
+// recordings are the context's files heard: sounds and videos, their words
+// transcribed by the host (Config.Recorded).
+var recordings = map[string]bool{".mp3": true, ".wav": true, ".m4a": true, ".ogg": true, ".oga": true, ".opus": true, ".flac": true, ".aac": true, ".aiff": true, ".aif": true,
+	".mp4": true, ".m4v": true, ".mov": true, ".webm": true}
+
+// IsRecording says whether name is a sound's or a video's, whose words
+// Config.Recorded is for: those a context takes, and those only
+// transcribed.
+func IsRecording(name string) bool {
+	switch ext := strings.ToLower(filepath.Ext(name)); ext {
+	case ".m4b", ".mka", ".wma", ".amr", ".mkv", ".avi", ".wmv", ".3gp", ".mpg", ".mpeg":
+		return true
+	default:
+		return recordings[ext]
+	}
+}
+
+// recorded tells the host of a recording kept at path, given as name.
+func (s *Server) recorded(name, path string) {
+	if s.cfg.Recorded != nil && IsRecording(name) {
+		s.cfg.Recorded(path)
+	}
+}
+
+// contextRecordings tells the host of the recordings of a context.
+func (s *Server) contextRecordings(files []artifact.Context) {
+	for _, k := range files {
+		if !k.Recording() {
+			continue
+		}
+		if at, err := s.cfg.Artifacts.ContextCopy(k.ID); err == nil {
+			s.recorded(k.Name, at)
+		}
+	}
+}
+
+// recordingType is the media type of a sound or a video, by its bytes.
+func recordingType(data []byte) (string, error) {
+	if p, err := agent.Video(data[:min(len(data), agent.MaxVideoBytes)]); err == nil {
+		return p.MIME, nil
+	}
+	p, err := agent.Audio(data[:min(len(data), agent.MaxAudioBytes)])
+	return p.MIME, err
+}
 
 // Details are a work's details as the API says them: never null lists.
 type Details struct {
@@ -107,12 +153,14 @@ func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
+	s.contextRecordings(d.Context)
 	respond(w, http.StatusOK, detailsAnswer(d))
 }
 
 // contextFile is a context's file named name as it is kept: a picture
 // as a model is shown it (21/12, Antonio: a phone's photo kept at 1600
-// pixels, never enlarged), else with its text (contextText).
+// pixels, never enlarged), a sound or a video as it is (its words come
+// later: Config.Recorded), else with its text (contextText).
 func (s *Server) contextFile(name string, data []byte) (artifact.NewContext, error) {
 	base := filepath.Base(strings.ReplaceAll(name, `\`, "/"))
 	if len(data) > maxContextFile {
@@ -124,9 +172,16 @@ func (s *Server) contextFile(name string, data []byte) (artifact.NewContext, err
 			if errors.HasCode(err, picture.ErrTooLarge) {
 				return artifact.NewContext{}, fail(ErrInput, base+" is too large to read (over 50 megapixels)")
 			}
-			return artifact.NewContext{}, fail(ErrInput, base+" could not be read: it is not a picture read here, or it is damaged")
+			return artifact.NewContext{}, fail(ErrUnreadable, base+" could not be read: it is not a picture read here, or it is damaged")
 		}
 		return artifact.NewContext{Name: name, Data: shown, MediaType: mediaType}, nil
+	}
+	if s.cfg.Recorded != nil && recordings[strings.ToLower(filepath.Ext(base))] {
+		mediaType, err := recordingType(data)
+		if err != nil {
+			return artifact.NewContext{}, fail(ErrUnreadable, base+" could not be read: it is not a sound or a video read here, or it is damaged")
+		}
+		return artifact.NewContext{Name: name, Data: data, MediaType: mediaType}, nil
 	}
 	text, err := s.contextText(base, data)
 	if err != nil {
@@ -150,10 +205,10 @@ func (s *Server) contextText(base string, data []byte) (string, error) {
 		text, ok, err := s.cfg.ReadDocument(base, data)
 		switch {
 		case err != nil:
-			return "", fail(ErrInput, base+" could not be read: "+err.Error())
+			return "", fail(ErrUnreadable, base+" could not be read: "+err.Error())
 		case ok:
 			return text, nil
 		}
 	}
-	return "", fail(ErrInput, base+" is not a kind of file the context reads: notes, a draft, a PDF, a sheet, a CSV or a picture")
+	return "", fail(ErrInput, base+" is not a kind of file the context reads: notes, a draft, a PDF, a sheet, a CSV, a picture, a sound or a video")
 }

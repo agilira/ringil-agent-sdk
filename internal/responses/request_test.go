@@ -43,7 +43,7 @@ var pdf = agent.Part{Type: agent.PartDocument, MIME: "application/pdf", Data: []
 // Without Documents a PDF is named, never sent as an image.
 func TestDocumentIsNamed(t *testing.T) {
 	out := string(Options{}.ToolOutput(agent.ToolResult{Content: "text", Images: []agent.Part{pdf}}))
-	if strings.Contains(out, "input_image") || strings.Contains(out, "JVBER") || !strings.Contains(out, "PDF documents here") {
+	if strings.Contains(out, "input_image") || strings.Contains(out, "JVBER") || !strings.Contains(out, "1 PDF document here") {
 		t.Fatalf("%s", out)
 	}
 }
@@ -61,7 +61,7 @@ func TestImagesNamedForABlindModel(t *testing.T) {
 	img := agent.Part{Type: agent.PartImage, MIME: "image/png", Data: []byte("png")}
 	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("look", img)}}
 	sent, _ := json.Marshal(encoded(t, req, Options{NoImages: true}))
-	if strings.Contains(string(sent), "input_image") || !strings.Contains(string(sent), "1 images here") {
+	if strings.Contains(string(sent), "input_image") || !strings.Contains(string(sent), "1 image here") {
 		t.Fatalf("%s", sent)
 	}
 	sent, _ = json.Marshal(encoded(t, req, Options{}))
@@ -75,7 +75,7 @@ func TestVideoNamed(t *testing.T) {
 	v := agent.Part{Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("mp4")}
 	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("watch", v)}}
 	sent, _ := json.Marshal(encoded(t, req, Options{Documents: true}))
-	if strings.Contains(string(sent), "bXA0") || !strings.Contains(string(sent), "1 videos here") {
+	if strings.Contains(string(sent), "bXA0") || !strings.Contains(string(sent), "1 video here") {
 		t.Fatalf("%s", sent)
 	}
 }
@@ -183,7 +183,7 @@ func TestAudioHeardOrNamed(t *testing.T) {
 		t.Fatalf("%s", sent)
 	}
 	sent, _ = json.Marshal(encoded(t, req, Options{Audio: []string{"wav", "mp3"}}))
-	for _, want := range []string{`{"audio_url":"data:audio/mpeg;base64,bXAz","type":"input_audio"}`, "1 audio files here, which this model cannot hear"} {
+	for _, want := range []string{`{"audio_url":"data:audio/mpeg;base64,bXAz","type":"input_audio"}`, "1 audio file here, which this model cannot hear"} {
 		if !strings.Contains(string(sent), want) {
 			t.Fatalf("%s lacks %s", sent, want)
 		}
@@ -199,7 +199,7 @@ func TestAudioEmptyFormatAndCap(t *testing.T) {
 	evil := agent.Part{Type: agent.PartAudio, MIME: "text/html;foo=bar", Data: []byte{1, 2, 3}}
 	req := &agent.Request{Messages: []agent.Message{agent.UserMessage("listen", evil)}}
 	sent, _ := json.Marshal(encoded(t, req, Options{Audio: []string{""}}))
-	if strings.Contains(string(sent), "data:text/html") || strings.Contains(string(sent), "input_audio") || !strings.Contains(string(sent), "1 audio files here") {
+	if strings.Contains(string(sent), "data:text/html") || strings.Contains(string(sent), "input_audio") || !strings.Contains(string(sent), "1 audio file here") {
 		t.Fatalf("evil MIME leaked: %s", sent)
 	}
 

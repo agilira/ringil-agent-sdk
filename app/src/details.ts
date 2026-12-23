@@ -45,9 +45,10 @@ export const batchTooLarge = (files: File[]): boolean =>
 
 // contextKinds are the files a context reads: notes and drafts as text,
 // documents, PDFs, sheets (the server reads their text); pictures, which
-// the server keeps as a model is shown them (21/12).
+// the server keeps as a model is shown them (21/12); sounds and videos,
+// transcribed by the server in the background (23/12).
 const contextKinds = new Set(
-  ".txt .md .markdown .csv .tsv .json .docx .docm .xlsx .xlsm .pptx .pptm .odt .ods .odp .pdf .jpg .jpeg .png .gif .webp".split(
+  ".txt .md .markdown .csv .tsv .json .docx .docm .xlsx .xlsm .pptx .pptm .odt .ods .odp .pdf .jpg .jpeg .png .gif .webp .mp3 .wav .m4a .ogg .oga .opus .flac .aac .aiff .aif .mp4 .m4v .mov .webm".split(
     " ",
   ),
 );

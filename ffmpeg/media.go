@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -96,22 +97,91 @@ func durationOf(said string) time.Duration {
 		time.Duration(frac*float64(time.Second))
 }
 
-// AudioPieces is the file's sound in pieces of about piece each (cut at
+// AudioPieces are the file's sound cut in pieces of about piece each (at
 // the next AAC frame, some hundredths of a second over), in order: one
-// channel at 16 kHz, AAC in M4A, what speech is transcribed from. ErrInput for a file with no sound.
-func (r Runner) AudioPieces(ctx context.Context, in string, piece time.Duration) ([][]byte, error) {
-	secs := strconv.Itoa(max(1, int(piece/time.Second)))
-	out, _, done, err := r.run(ctx, in, func(input string) []string {
-		return append(lead("error"), "-i", "file:"+input, "-map", "0:a:0", "-vn", "-sn", "-dn",
-			"-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "32k",
-			"-f", "segment", "-segment_time", secs, "-segment_format", "ipod", "-reset_timestamps", "1",
-			"piece-%04d.m4a")
-	})
+// channel at 16 kHz, AAC in M4A, what speech is transcribed from. Only the
+// first upTo of the file when upTo > 0. A sound that starts late, or stops
+// half way, is silent there: a piece's place says its time. length is how
+// much was read: less than the file says when it is cut or damaged.
+// ErrInput for a file with no sound.
+func (r Runner) AudioPieces(ctx context.Context, in string, piece, upTo time.Duration) (pieces [][]byte, length time.Duration, err error) {
+	return r.cut(ctx, in, func(input string) []string { return audioPieceArgs(input, piece, upTo) })
+}
+
+// cutList is where ffmpeg says when each piece starts and ends.
+const cutList = "cut.csv"
+
+// cut are the pieces a run of args cuts, in order, and when the last ends.
+func (r Runner) cut(ctx context.Context, in string, args func(input string) []string) ([][]byte, time.Duration, error) {
+	out, _, done, err := r.run(ctx, in, args)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer done()
-	return written(out)
+	length := cutLength(out)
+	_ = os.Remove(filepath.Join(out, cutList)) // not a piece
+	pieces, err := written(out)
+	return pieces, length, err
+}
+
+// cutLength is when the last piece in cutList ends; 0 when it is not said.
+func cutLength(out string) time.Duration {
+	root, err := os.OpenRoot(out)
+	if err != nil {
+		return 0
+	}
+	defer func() { _ = root.Close() }()
+	data, err := readWithin(root, cutList, 1<<20)
+	if err != nil {
+		return 0
+	}
+	last := lastLine(string(data))
+	end, err := strconv.ParseFloat(last[strings.LastIndex(last, ",")+1:], 64)
+	if err != nil || !(end > 0 && end < 1e9) {
+		return 0
+	}
+	return time.Duration(end * float64(time.Second))
+}
+
+func audioPieceArgs(input string, piece, upTo time.Duration) []string {
+	secs := strconv.Itoa(max(1, int(piece/time.Second)))
+	args := lead("error")
+	if upTo > 0 { // of the input and of the output: a file with odd times ends too
+		limit := strconv.Itoa(max(1, int(upTo/time.Second)))
+		args = append(args, "-t", limit, "-i", "file:"+input, "-t", limit)
+	} else {
+		args = append(args, "-i", "file:"+input)
+	}
+	return append(args, "-map", "0:a:0", "-vn", "-sn", "-dn",
+		"-af", "aresample=async=1:first_pts=0", "-ac", "1", "-ar", "16000", "-c:a", "aac", "-b:a", "32k",
+		"-f", "segment", "-segment_time", secs, "-segment_format", "ipod", "-reset_timestamps", "1",
+		"-segment_list", cutList, "-segment_list_type", "csv", "piece-%04d.m4a")
+}
+
+// Clips are the first upTo of the file's video in clips of about piece
+// each, in order, for a model that watches: no sound, two pictures a
+// second (what the models look at), the short side at most side pixels,
+// Motion JPEG in MP4, which any decoder reads and this ffmpeg writes.
+// length is how much was read, as AudioPieces says it. ErrInput for a file
+// with no video or invalid bounds.
+func (r Runner) Clips(ctx context.Context, in string, piece, upTo time.Duration, side int) (clips [][]byte, length time.Duration, err error) {
+	if piece < time.Second || upTo < piece {
+		return nil, 0, errors.New(ErrInput, "a clip is of a second at least, within what is read")
+	}
+	if side < minFrameHeight || side > maxFrameHeight {
+		return nil, 0, errors.New(ErrInput, "a clip's side must be between "+strconv.Itoa(minFrameHeight)+" and "+strconv.Itoa(maxFrameHeight))
+	}
+	return r.cut(ctx, in, func(input string) []string { return clipArgs(input, piece, upTo, side) })
+}
+
+func clipArgs(input string, piece, upTo time.Duration, side int) []string {
+	n := strconv.Itoa(side)
+	limit := strconv.Itoa(int(upTo / time.Second))
+	size := "scale=w='if(gt(iw,ih),-2,trunc(min(" + n + ",iw)/2)*2)':h='if(gt(iw,ih),trunc(min(" + n + ",ih)/2)*2,-2)'"
+	return append(lead("error"), "-threads", "4", "-t", limit, "-i", "file:"+input, "-t", limit, "-map", "0:V:0", "-an", "-sn", "-dn",
+		"-vf", "fps=2,"+size+",format=yuvj420p", "-filter_threads", "2", "-c:v", "mjpeg", "-threads", "1", "-q:v", "5",
+		"-f", "segment", "-segment_time", strconv.Itoa(int(piece/time.Second)), "-segment_format", "mp4", "-reset_timestamps", "1",
+		"-segment_list", cutList, "-segment_list_type", "csv", "clip-%04d.mp4")
 }
 
 // Frames are n pictures of the file's video, spread over its length, JPEG

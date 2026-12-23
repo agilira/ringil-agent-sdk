@@ -272,6 +272,16 @@ func TestTranscriptionOfSilenceIsNothingHeard(t *testing.T) {
 			want: http.StatusOK,
 		},
 		{
+			name: "400 no words",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "ASR_RESPONSE_HAVE_NO_WORDS"),
+			want: http.StatusOK,
+		},
+		{
+			name: "400 empty, not of the audio",
+			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "messages must not be empty"),
+			want: http.StatusBadGateway,
+		},
+		{
 			name: "400 invalid format",
 			err:  agent.WithProviderSaid(errors.New(agent.ErrProviderInput, "request refused (400)").WithContext("status", http.StatusBadRequest), "Invalid file format"),
 			want: http.StatusBadGateway,

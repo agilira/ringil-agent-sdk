@@ -196,11 +196,11 @@ func TestUnseenNote(t *testing.T) {
 	for _, p := range []Part{{Type: PartImage}, {Type: PartImage}, {Type: PartDocument}, {Type: PartVideo}, {Type: PartText}} {
 		u.Add(p)
 	}
-	if got, want := UnseenNote(u), "[2 images and 1 PDF documents and 1 videos here, which this model cannot see: say so.]"; got != want {
+	if got, want := UnseenNote(u), "[2 images and 1 PDF document and 1 video here, which this model cannot see: say so.]"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	u.Add(Part{Type: PartAudio})
-	if got, want := UnseenNote(u), "[2 images and 1 PDF documents and 1 videos and 1 audio files here, which this model cannot see or hear: say so.]"; got != want {
+	if got, want := UnseenNote(u), "[2 images and 1 PDF document and 1 video and 1 audio file here, which this model cannot see or hear: say so.]"; got != want {
 		t.Errorf("%q, want %q", got, want)
 	}
 	if got, want := UnseenNote(Unseen{Audio: 2}), "[2 audio files here, which this model cannot hear: say so.]"; got != want {

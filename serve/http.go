@@ -61,6 +61,7 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/messages/{index}/attachments/{n}  a message's n-th image (as itself) or PDF (downloaded)
 //	POST   /v1/conversations/{id}/messages/{index}/attachments/{n}/open  {"folder"?} opens a file or folder sent, where the host opens files
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
+//	DELETE /v1/uploads?path=                        a file kept as above and not sent after all, removed (its batch with it, once empty); 204
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?,"hidden"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model, take it off the app's sidebar until worked on again (or back)
 //	DELETE /v1/conversations/{id}                delete it
 //	POST   /v1/conversations/{id}/move           {"project"} move a chat not working into a project or a workspace, its works made in the working folder with it: {"project","moved":[{"title","folder"}],"kept":[{"title","folder","reason"}],"ids":{old:new}}; reason exists, busy, no_folder or failed
@@ -81,7 +82,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/artifacts/{id}/viewed             a person looked at it in the app (shown, played, downloaded): 204, its "opened" now
 //	POST   /v1/artifacts/{id}/documents          {"title"} the «+» of its tab: an empty document named as its title (the next free name), of its chat, in its work (its folder's folder; else beside it, in its set, one made of the two for none): 201 with it as the list has it
 //	GET    /v1/artifacts/{id}/details           what a person said of its work (T3b, «Edit details»): {"description","context":[{"id","name","size"}]}
-//	PUT    /v1/artifacts/{id}/details           {"description","keep":[ids],"add":[{"name","data"(base64)}]} its work's details, whole: the context's files kept, then the ones added, each its text read (a document, a PDF, text in UTF-8; at most 20 files of 20 MB): all or nothing; the details as GET says them
+//	PUT    /v1/artifacts/{id}/details           {"description","keep":[ids],"add":[{"name","data"(base64)}]} its work's details, whole: the context's files kept, then the ones added, each its text read (a document, a PDF, text in UTF-8), a picture, a sound or a video as it is (at most 20 files of 20 MB): all or nothing; the details as GET says them
 //	PUT    /v1/artifacts/{id}/order             {"ids"} the tabs of its work in that order (T3: dragged), its files' IDs; a work's other files after; 204
 //	PATCH  /v1/artifacts/{id}                    {"title"} rename its work, its folder renamed with it (a set's, its title alone); with ?only=file, or of no work, its file (a title is its file's name: its style, steps, rows in every chat follow, each a new ID): it as the list has it at its place, "moved" each moved row's new ID by its old; 409 while a chat with it works, 409 SERVE_TAKEN when its name is another's in its folder
 //	POST   /v1/artifacts/{id}/move               {"project"} move its work (one of the working folder itself) into that project's folder, one of its "moves": the work as it is there, a new ID, "moved" each moved row's new ID by its old
@@ -128,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/conversations/{id}/messages/{index}/attachments/{n}", s.attachment)
 	mux.HandleFunc("POST /v1/conversations/{id}/messages/{index}/attachments/{n}/open", s.openSent)
 	mux.HandleFunc("POST /v1/uploads", s.uploadFile)
+	mux.HandleFunc("DELETE /v1/uploads", s.dropUpload)
 	mux.HandleFunc("POST /v1/conversations/batch", s.batchConversations)
 	mux.HandleFunc("PATCH /v1/conversations/{id}", s.changeConversation)
 	mux.HandleFunc("DELETE /v1/conversations/{id}", s.deleteConversation)
@@ -580,7 +582,7 @@ func (s *Server) runInput(ctx context.Context, in startIn) (msg agent.Message, d
 		return compactInput(in)
 	}
 	if in.Again == nil {
-		return s.input(in)
+		return s.input(ctx, in)
 	}
 	switch {
 	case in.Input != "" || len(in.Attachments)+len(in.Files)+len(in.Links)+len(in.Mentions) > 0 || in.Work != "":
@@ -611,7 +613,7 @@ const maxCompactFocus = 2000
 
 // input is a run's input as a user message: its text and attachments,
 // then what was sent (files, folders, links).
-func (s *Server) input(in startIn) (agent.Message, func(), error) {
+func (s *Server) input(ctx context.Context, in startIn) (agent.Message, func(), error) {
 	msg, err := in.message()
 	if err == nil {
 		err = checkAttachments(msg)
@@ -622,7 +624,7 @@ func (s *Server) input(in startIn) (agent.Message, func(), error) {
 	if err != nil {
 		return msg, nil, err
 	}
-	sent, err := s.sent(in.Files, in.Links)
+	sent, err := s.sent(ctx, in.Files, in.Links)
 	if err != nil {
 		return msg, nil, err
 	}
@@ -888,7 +890,7 @@ func status(err error) int {
 		return http.StatusConflict
 	case errors.HasCode(err, ErrClosed):
 		return http.StatusServiceUnavailable
-	case errors.HasCode(err, ErrInput):
+	case errors.HasCode(err, ErrInput), errors.HasCode(err, ErrUnreadable):
 		return http.StatusBadRequest
 	}
 	return http.StatusInternalServerError

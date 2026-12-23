@@ -381,7 +381,7 @@ func TestAudioBlock(t *testing.T) {
 	if a := user[1].(map[string]any); a["type"] != "audio" || a["mime_type"] != "audio/mp3" || a["data"] != "AQID" {
 		t.Errorf("user audio %v", user)
 	}
-	if len(user) != 3 || !strings.Contains(user[2].(map[string]any)["text"].(string), "1 audio files here") {
+	if len(user) != 3 || !strings.Contains(user[2].(map[string]any)["text"].(string), "1 audio file here") {
 		t.Errorf("m4a not named: %v", user)
 	}
 }
@@ -392,7 +392,7 @@ func TestToolAudioBlock(t *testing.T) {
 	m4a := agent.Part{Type: agent.PartAudio, MIME: "audio/mp4", Data: []byte{4, 5, 6}}
 	res := toolResult(agent.ToolResult{CallID: "c", Content: "ok", Images: []agent.Part{mp3, m4a}}, "listen")
 	blocks := res.Result.([]block)
-	if len(blocks) != 3 || blocks[1].Type != blockAudio || !strings.Contains(blocks[2].Text, "1 audio files here") {
+	if len(blocks) != 3 || blocks[1].Type != blockAudio || !strings.Contains(blocks[2].Text, "1 audio file here") {
 		t.Errorf("tool result %+v", blocks)
 	}
 }
@@ -405,7 +405,7 @@ func TestAudioUnknownMIMERejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	user := s.bodies[0]["input"].([]any)[0].(map[string]any)["content"].([]any)
-	if len(user) != 2 || !strings.Contains(user[1].(map[string]any)["text"].(string), "1 audio files here") {
+	if len(user) != 2 || !strings.Contains(user[1].(map[string]any)["text"].(string), "1 audio file here") {
 		t.Fatalf("expected unknown audio MIME replaced by note, got %v", user)
 	}
 }

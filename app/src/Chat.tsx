@@ -144,6 +144,10 @@ import {
   pendingCategory,
   pendingName,
   upload,
+  uploadAhead,
+  drop,
+  gone,
+  release,
   newKept,
   type Kept,
   type Pending,
@@ -557,6 +561,12 @@ export function Chat({
   );
   // the files already on the server for the message being written
   const kept = useRef<Kept>(newKept());
+  // the chat left with a message not sent: its files go
+  useEffect(
+    () => () =>
+      drop([...filesNow.current, ...kept.current.done.keys()], kept.current),
+    [],
+  );
   const input = useRef<ComposerHandle>(null);
   const mounted = useRef(true);
   const scroller = useRef<HTMLDivElement>(null);
@@ -1322,6 +1332,7 @@ export function Chat({
       return;
     }
     setFiles((f) => [...f, ...incoming]);
+    uploadAhead(incoming, kept.current);
   }
   // searchMentions are the @ menu's choices for q (15/12, Antonio): the
   // files sent in this chat and its artifacts, the gallery's items, the
@@ -1526,6 +1537,7 @@ export function Chat({
       return;
     setSending(true);
     setError("");
+    let posted = false;
     try {
       // the document's last words saved: the agent reads the file (F0)
       await docsSaved();
@@ -1553,6 +1565,7 @@ export function Chat({
         0,
       );
       if (inlined > 45 << 20) throw new Error(t("inlineTooBig"));
+      kept.current.named = new Set(all);
       const sent = await upload(all, kept.current);
       const attachments = await Promise.all(
         all
@@ -1573,6 +1586,7 @@ export function Chat({
       const id =
         conversation ||
         "c-" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
+      posted = true;
       const r = await api<Run>("/v1/runs", "POST", {
         profile,
         input: value,
@@ -1656,8 +1670,10 @@ export function Chat({
       if (!direct) {
         input.current?.setText("");
         setWork(""); // the Create was that message's
-        setFiles([]);
-        kept.current = newKept();
+        // what was attached while it went is the next message's
+        const rest = filesNow.current.filter((p) => !all.includes(p));
+        setFiles((fs) => fs.filter((p) => !all.includes(p)));
+        kept.current = gone(all, rest, kept.current);
         setCites([]);
         setText("");
       }
@@ -1669,6 +1685,8 @@ export function Chat({
       } else attach(r);
       onRefresh();
     } catch (e) {
+      // refused before the run started, or refused by the server
+      if (!posted || e instanceof ApiError) release(kept.current);
       setError(message(e));
     } finally {
       setSending(false);
@@ -2717,9 +2735,10 @@ export function Chat({
                     <button
                       type="button"
                       aria-label={`${t("remove")} ${pendingName(f)}`}
-                      onClick={() =>
-                        setFiles((fs) => fs.filter((_, j) => i !== j))
-                      }
+                      onClick={() => {
+                        setFiles((fs) => fs.filter((_, j) => i !== j));
+                        drop([f], kept.current);
+                      }}
                     >
                       <XIcon size={14} />
                     </button>

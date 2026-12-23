@@ -235,11 +235,11 @@ func TestVertexAudioUnknownMIMERejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts := s.bodies[0]["contents"].([]any)[0].(map[string]any)["parts"].([]any)
-	if len(parts) != 2 || !strings.Contains(parts[1].(map[string]any)["text"].(string), "1 audio files here") {
+	if len(parts) != 2 || !strings.Contains(parts[1].(map[string]any)["text"].(string), "1 audio file here") {
 		t.Fatalf("expected unknown audio MIME replaced by note, got %v", parts)
 	}
 	resParts := resultParts(agent.ToolResult{CallID: "c", Content: "ok", Images: []agent.Part{evil}}, "listen")
-	if len(resParts) != 2 || !strings.Contains(resParts[1].Text, "1 audio files here") {
+	if len(resParts) != 2 || !strings.Contains(resParts[1].Text, "1 audio file here") {
 		t.Fatalf("expected tool unknown audio MIME replaced by note, got %+v", resParts)
 	}
 }

@@ -334,7 +334,7 @@ func TestVideoNamed(t *testing.T) {
 	if _, err := open(t, url, Config{}).Generate(t.Context(), req, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !has(f.sent(0), `"guarda"`, "1 videos here") || strings.Contains(f.sent(0), "bXA0") {
+	if !has(f.sent(0), `"guarda"`, "1 video here") || strings.Contains(f.sent(0), "bXA0") {
 		t.Fatalf("sent %s", f.sent(0))
 	}
 }
@@ -357,7 +357,7 @@ func TestToolResultVideoNotedAndDoesNotEvictImages(t *testing.T) {
 	if _, err := open(t, url, Config{}).Generate(t.Context(), req, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !has(f.sent(0), "1 videos here") {
+	if !has(f.sent(0), "1 video here") {
 		t.Fatalf("missing UnseenNote for tool result video: %s", f.sent(0))
 	}
 }
@@ -616,7 +616,7 @@ func TestAudioNamed(t *testing.T) {
 	if _, err := open(t, url, Config{}).Generate(t.Context(), &agent.Request{Messages: msgs}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Count(f.sent(0), "1 audio files here, which this model cannot hear") != 2 || strings.Contains(f.sent(0), "bXAz") {
+	if strings.Count(f.sent(0), "1 audio file here, which this model cannot hear") != 2 || strings.Contains(f.sent(0), "bXAz") {
 		t.Fatalf("sent %s", f.sent(0))
 	}
 }

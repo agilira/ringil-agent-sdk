@@ -125,10 +125,11 @@ type Workspace interface {
 	// media type and real path: a host hands it to tools that take a file
 	// the agent made, such as artifact.Access.Files.
 	ReadFile(ctx context.Context, path string, max int64) (Content, error)
-	// FileSize is a file's size in bytes, under read_file's rules, never
+	// Stat is a file's real path and size, under read_file's rules, never
 	// reading it: a host sizes its read by it (a video too large to be
-	// shown is not read whole to be refused).
-	FileSize(ctx context.Context, path string) (int64, error)
+	// shown is not read whole to be refused), or hands the path to what
+	// reads it a piece at a time (a recording transcribed).
+	Stat(ctx context.Context, path string) (FileInfo, error)
 	// SaveNew writes data to a new file at path, under write_file's rules
 	// (a grant, the exclusions, never a protected path), never over a file
 	// that is there: a name taken gets -2, -3… before its extension. It

@@ -95,7 +95,7 @@ func TestVideos(t *testing.T) {
 			if got != want {
 				t.Fatalf("with videos: %s", got)
 			}
-		} else if !strings.HasPrefix(got, `"`) || !strings.Contains(got, "1 videos here") || strings.Contains(got, "AQID") {
+		} else if !strings.HasPrefix(got, `"`) || !strings.Contains(got, "1 video here") || strings.Contains(got, "AQID") {
 			t.Fatalf("without videos: %s", got)
 		}
 	}
@@ -123,11 +123,11 @@ func TestAudio(t *testing.T) {
 		}
 		return string(wire.Messages[0].Content)
 	}
-	want := `[{"type":"text","text":"what is said?"},{"type":"input_audio","input_audio":{"data":"AQID","format":"mp3"}},{"type":"text","text":"[1 audio files here, which this model cannot hear: say so.]"}]`
+	want := `[{"type":"text","text":"what is said?"},{"type":"input_audio","input_audio":{"data":"AQID","format":"mp3"}},{"type":"text","text":"[1 audio file here, which this model cannot hear: say so.]"}]`
 	if got := encode([]string{"wav", "mp3"}, mp3, flac); got != want {
 		t.Fatalf("with wav, mp3: %s", got)
 	}
-	if got := encode(nil, mp3); !strings.HasPrefix(got, `"`) || !strings.Contains(got, "1 audio files here") || strings.Contains(got, "AQID") {
+	if got := encode(nil, mp3); !strings.HasPrefix(got, `"`) || !strings.Contains(got, "1 audio file here") || strings.Contains(got, "AQID") {
 		t.Fatalf("without audio: %s", got)
 	}
 }
@@ -140,7 +140,7 @@ func TestAudioEmptyFormatAndCap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s := string(data); strings.Contains(s, "input_audio") || !strings.Contains(s, "1 audio files here") {
+	if s := string(data); strings.Contains(s, "input_audio") || !strings.Contains(s, "1 audio file here") {
 		t.Fatalf("evil MIME leaked: %s", s)
 	}
 

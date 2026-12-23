@@ -363,6 +363,7 @@ func (c *cli) putProjectFile(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "PROJECT", describe(err))
 		return
 	}
+	c.recordedIn(filepath.Join(folder, filepath.FromSlash(name)))
 	writeJSON(w, http.StatusCreated, struct {
 		Path string `json:"path"`
 	}{name})

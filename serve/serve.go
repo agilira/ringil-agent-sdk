@@ -70,6 +70,9 @@ const (
 	// same folder: nothing renamed, the app says it by the name's field
 	// (19/12, Antonio: never a « 2» unasked).
 	ErrTaken errors.ErrorCode = "SERVE_TAKEN"
+	// ErrUnreadable: a file given is damaged, or not of the kind its name
+	// says; the message starts with its name.
+	ErrUnreadable errors.ErrorCode = "SERVE_UNREADABLE"
 )
 
 // taken is the refusal of a name taken in its folder.
@@ -229,6 +232,14 @@ type Config struct {
 	// with a message are kept (POST /v1/uploads): in the working directory,
 	// where the agent's tools reach them. Empty, none are taken.
 	Uploads string
+	// Recorded, when set, is told where a sound or a video given to an
+	// agent is kept, as it arrives (sent with a message, added to a work's
+	// context): the host has it transcribed. It returns at once.
+	Recorded func(path string)
+	// Words, when set, is what the agent is told of the recording at path
+	// sent with a message: its text within room bytes, or how to read it;
+	// "" for nothing. It returns at once.
+	Words func(ctx context.Context, path string, room int) string
 	// Container says the server runs in a container, whose network is its
 	// own: it may listen on every interface, as the container's port must
 	// be reached from the host. Then a request is answered only from the

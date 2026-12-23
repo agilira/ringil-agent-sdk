@@ -207,20 +207,25 @@ func (k *components) place(data string) {
 	k.placed.Do(func() { k.store.Dir = filepath.Join(data, "components") })
 }
 
-// pythonWait bounds how long a script waits for Python to be there.
-const pythonWait = 5 * time.Minute
+// componentWait bounds how long who needs a component waits for it.
+const componentWait = 5 * time.Minute
 
-// python is ringil's own Python (skills.Options.Python): with need, waited
-// for or fetched at once, whatever the background's next try.
+// python is ringil's own Python (skills.Options.Python), as exe.
 func (k *components) python(ctx context.Context, need bool) (string, error) {
+	return k.exe(ctx, "python", need)
+}
+
+// exe is the component name's executable: with need, waited for or fetched
+// at once, whatever the background's next try.
+func (k *components) exe(ctx context.Context, name string, need bool) (string, error) {
 	data, err := k.dir()
 	if err != nil {
 		return "", err
 	}
 	k.place(data)
-	at := slices.IndexFunc(k.list, func(c component.Component) bool { return c.Name == "python" })
+	at := slices.IndexFunc(k.list, func(c component.Component) bool { return c.Name == name })
 	if at < 0 {
-		return "", errors.New(component.ErrPlatform, "no Python among the components")
+		return "", errors.New(component.ErrPlatform, "no "+name+" among the components")
 	}
 	if !need {
 		if exe, ok := k.store.Path(k.list[at]); ok {
@@ -228,12 +233,12 @@ func (k *components) python(ctx context.Context, need bool) (string, error) {
 		}
 		return "", nil
 	}
-	bound, cancel := context.WithTimeout(ctx, pythonWait)
+	bound, cancel := context.WithTimeout(ctx, componentWait)
 	defer cancel()
 	exe, err := k.ensure(bound, k.list[at])
 	if err != nil && ctx.Err() == nil && !never(err) {
 		select {
-		case k.broken["python"] <- struct{}{}:
+		case k.broken[name] <- struct{}{}:
 		default:
 		}
 	}

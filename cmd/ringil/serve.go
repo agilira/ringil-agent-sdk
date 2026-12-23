@@ -208,7 +208,7 @@ func (c *cli) startBackground(ctx *orpheus.Context, run context.Context, srv *se
 	// (15/12): beside serve, which answers meanwhile
 	stopKeeping := c.keepMadeOnce(run, srv.KeepMade)
 	stopComponents := c.components.start(run, c.log)
-	return func() { stopTriggers(); stopChannels(); stopKeeping(); stopComponents() }, nil
+	return func() { stopTriggers(); stopChannels(); stopKeeping(); stopComponents(); c.recordings.Close() }, nil
 }
 
 // newServer builds the server: its token, the shared remote tools, the
@@ -245,7 +245,9 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: c.voice(ctx), Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), ReadDocument: readDocument, Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
+	voice := c.voice(ctx)
+	c.recordings = c.newRecordings(ctx, voice)
+	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: voice, Recorded: func(path string) { c.recordings.Start(path) }, Words: c.sentWords, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), ReadDocument: readDocument, Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
 		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, ProjectFolders: c.projectFolders, Title: c.titler(ctx), Notice: c.runNotice(store), Revisions: c.appRevisions(), Fonts: c.appFonts()})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
@@ -446,7 +448,7 @@ func (c *cli) forRun() *cli {
 		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, added: c.added, openWeb: c.openWeb, inImage: c.inImage, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
-		components: c.components, traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki, noTitles: c.noTitles,
+		components: c.components, recordings: c.recordings, traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki, noTitles: c.noTitles,
 		keepLock: c.keepLock, learned: &learnedRules{}, actedIn: c.actedIn, labels: c.labels, spend: c.ledger(), budget: newRunBudget()} // a run's own answers: an "always" lasts in ringil.yaml, revoked by editing it
 }
 

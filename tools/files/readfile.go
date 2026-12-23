@@ -55,24 +55,31 @@ func (w *workspace) ReadFile(ctx context.Context, p string, max int64) (Content,
 	return Content{Data: data, MediaType: mediaTypeFor(o.real, p, data), Path: o.real}, nil
 }
 
-// FileSize implements Workspace.
-func (w *workspace) FileSize(ctx context.Context, p string) (int64, error) {
+// FileInfo is what Stat says of a file.
+type FileInfo struct {
+	// Path is where the file really is: absolute, links resolved.
+	Path string
+	Size int64
+}
+
+// Stat implements Workspace.
+func (w *workspace) Stat(ctx context.Context, p string) (FileInfo, error) {
 	abs, err := w.resolve(ctx, p)
 	if err != nil {
-		return 0, err
+		return FileInfo{}, err
 	}
 	o, err := w.open(abs)
 	if err != nil {
-		return 0, err
+		return FileInfo{}, err
 	}
 	size, dir := o.info.Size(), o.info.IsDir()
 	if err := o.close(); err != nil {
-		return 0, err
+		return FileInfo{}, err
 	}
 	if dir {
-		return 0, agent.ToolError(ErrInput, "That is a directory, not a file.")
+		return FileInfo{}, agent.ToolError(ErrInput, "That is a directory, not a file.")
 	}
-	return size, nil
+	return FileInfo{Path: o.real, Size: size}, nil
 }
 
 func formatLimit(n int64) string {

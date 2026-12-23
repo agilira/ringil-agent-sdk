@@ -96,6 +96,18 @@ FEATURES
     (A2A) install nothing.
     mcp.EntryOf and skills.InstallLink check such a call before a host
     asks.
+  - Sounds and videos are text to the agent: what is said is transcribed,
+    and what is seen in a video's first ten minutes described by a model
+    that watches, in the background, as they arrive (attached to a
+    message, before it is sent; added to a document's context or a
+    project's folder), once for their content, whatever their name; long
+    ones in pieces (package transcript, ffmpeg.Runner.Clips,
+    serve.Config.Recorded). A message says the text of a recording sent
+    with it, or to read it first (serve.Config.Words); view_media gives it,
+    to any model, and an open recording says it. A part once paid is kept
+    when another fails, and a file cut or damaged is said to be. A
+    document's context takes audio and video. DELETE /v1/uploads takes
+    away a file or a folder attached and not sent.
   - The app's voice mode reads a reply while it is written, sentence by
     sentence, without code or Markdown marks. It hears the end of a
     sentence with a microphone that is off zero or in a noisy room, and

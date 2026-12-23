@@ -7,6 +7,7 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -86,7 +87,8 @@ const (
 	maxUploadPath  = 1024    // a file's path in its batch, in bytes
 	maxUploadDepth = 32
 	maxLinkBytes   = 2048
-	maxFolderWalk  = 100_000 // the files of a folder counted for the message
+	maxFolderWalk  = 100_000  // the files of a folder counted for the message
+	maxSentWords   = 24 << 10 // the texts of the recordings of a message
 )
 
 // errUploadIO is a file sent not kept for the disk's sake (500).
@@ -177,6 +179,38 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 	respond(w, http.StatusCreated, got)
 }
 
+// dropUpload removes a file or a folder kept for a message and not sent
+// with it: a recording is kept as it is attached (23/12), and the person
+// may take it away. DELETE /v1/uploads?path=[&folder=true], the path
+// uploadFile answered.
+func (s *Server) dropUpload(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Uploads == "" {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "this server keeps no files sent"))
+		return
+	}
+	root, err := os.OpenRoot(s.cfg.Uploads)
+	if err != nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "no file sent there"))
+		return
+	}
+	defer func() { _ = root.Close() }()
+	name, _, err := sentEntry(root, sentIn{Path: r.URL.Query().Get("path"), Folder: r.URL.Query().Get("folder") == "true"})
+	if err != nil {
+		failure(w, status(err), err)
+		return
+	}
+	if err := root.RemoveAll(name); err != nil {
+		failure(w, http.StatusInternalServerError, fail(errUploadIO, "cannot remove the file"))
+		return
+	}
+	for dir := path.Dir(filepath.ToSlash(name)); dir != "." && dir != "/"; dir = path.Dir(dir) {
+		if err := root.Remove(filepath.FromSlash(dir)); err != nil {
+			break // not empty
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // KeepUpload keeps a file as POST /v1/uploads does, for a host that sends
 // one of its own (a file of this computer the person chose in a native
 // dialog): rel, a path checked as that route's, in batch ("" a new one).
@@ -212,6 +246,7 @@ func (s *Server) keepIn(batch, rel string, body io.Reader) (uploadedFile, error)
 	if err != nil {
 		return uploadedFile{}, err
 	}
+	s.recorded(rel, filepath.Join(s.cfg.Uploads, batch, filepath.FromSlash(rel)))
 	return uploadedFile{Path: path.Join(batch, rel), Batch: batch, Bytes: n}, nil
 }
 
@@ -319,11 +354,11 @@ type sentIn struct {
 
 // sent are the parts that say what was sent with a message: each file or
 // folder (there, in a batch) and each link.
-func (s *Server) sent(files []sentIn, links []string) ([]agent.Part, error) {
+func (s *Server) sent(ctx context.Context, files []sentIn, links []string) ([]agent.Part, error) {
 	if len(files) == 0 && len(links) == 0 {
 		return nil, nil
 	}
-	parts, err := s.sentFiles(files)
+	parts, err := s.sentFiles(ctx, files)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +373,7 @@ func (s *Server) sent(files []sentIn, links []string) ([]agent.Part, error) {
 }
 
 // sentFiles say the files and folders sent, each checked.
-func (s *Server) sentFiles(files []sentIn) ([]agent.Part, error) {
+func (s *Server) sentFiles(ctx context.Context, files []sentIn) ([]agent.Part, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
@@ -350,15 +385,28 @@ func (s *Server) sentFiles(files []sentIn) ([]agent.Part, error) {
 		return nil, fail(ErrInput, "the files sent are not there")
 	}
 	defer func() { _ = root.Close() }()
-	parts := make([]agent.Part, 0, len(files))
+	parts, room := make([]agent.Part, 0, len(files)), maxSentWords
 	for _, f := range files {
 		p, err := s.sentPart(root, f)
 		if err != nil {
 			return nil, err
 		}
+		if words := s.sentWords(ctx, f, room); words != "" {
+			p.Text += "\n" + words
+			room = max(room-len(words), 0)
+		}
 		parts = append(parts, p)
 	}
 	return parts, nil
+}
+
+// sentWords is what the host says of a recording sent (Config.Words): an
+// agent told only where it is may answer without reading it (23/12).
+func (s *Server) sentWords(ctx context.Context, f sentIn, room int) string {
+	if f.Folder || s.cfg.Words == nil || !IsRecording(f.Path) {
+		return ""
+	}
+	return s.cfg.Words(ctx, filepath.Join(s.cfg.Uploads, filepath.FromSlash(f.Path)), room)
 }
 
 // sentPart says one file or folder: checked in a batch and there, of the

@@ -366,6 +366,7 @@ func (c *cli) importLocal(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, "LOCAL", describe(err))
 		return
 	}
+	c.recordedIn(filepath.Join(folder, filepath.FromSlash(at)))
 	writeJSON(w, http.StatusCreated, localOut{Path: at, Folder: info.IsDir()})
 }
 

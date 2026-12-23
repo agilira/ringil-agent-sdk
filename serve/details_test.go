@@ -288,3 +288,26 @@ func TestDetailsChecksLimitsBeforeReadingDocuments(t *testing.T) {
 		t.Fatalf("too long description: code=%d reads=%d", code, reads)
 	}
 }
+
+// A sound or a video of a context is kept as it is, with no text, and the
+// host told where; what is not one is refused; with no host to transcribe
+// it none is taken.
+func TestDetailsTakeARecording(t *testing.T) {
+	var told []string
+	s := tabAPI(t, func(cfg *Config) { cfg.Recorded = func(path string) { told = append(told, path) } })
+	mp3 := append([]byte{0xff, 0xfb, 0x90, 0x64}, make([]byte, 64)...)
+	code, d := s.putDetails(s.book[0].ID, "", nil, sent{"nota.mp3", mp3}, sent{"a.md", []byte("a")})
+	if code != http.StatusOK || len(d.Context) != 2 || d.Context[0].MediaType != "audio/mpeg" || len(told) != 1 {
+		t.Fatalf("%d %+v %v", code, d, told)
+	}
+	if data, err := os.ReadFile(told[0]); err != nil || len(data) != len(mp3) {
+		t.Fatal(err)
+	}
+	if code, _ := s.putDetails(s.book[0].ID, "", nil, sent{"finto.mp3", []byte("<html>")}); code != http.StatusBadRequest {
+		t.Fatal(code)
+	}
+	deaf := tabAPI(t, nil)
+	if code, _ := deaf.putDetails(deaf.book[0].ID, "", nil, sent{"nota.mp3", mp3}); code != http.StatusBadRequest {
+		t.Fatal(code)
+	}
+}

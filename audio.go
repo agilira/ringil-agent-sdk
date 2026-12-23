@@ -301,9 +301,9 @@ func UnseenNote(u Unseen) string {
 	for _, k := range []struct {
 		n    int
 		what string
-	}{{u.Images, " images"}, {u.Documents, " PDF documents"}, {u.Videos, " videos"}, {u.Audio, " audio files"}} {
+	}{{u.Images, " image"}, {u.Documents, " PDF document"}, {u.Videos, " video"}, {u.Audio, " audio file"}} {
 		if k.n > 0 {
-			what = append(what, strconv.Itoa(k.n)+k.what)
+			what = append(what, strconv.Itoa(k.n)+k.what+strings.Repeat("s", min(k.n-1, 1)))
 		}
 	}
 	if len(what) == 0 {

@@ -137,7 +137,17 @@ export function ArtifactDetails({
       onClose();
     } catch (e) {
       if (e instanceof ApiError && e.code === "SERVE_TAKEN") setTaken(true);
-      else setError(message(e));
+      else {
+        const broken =
+          e instanceof ApiError &&
+          e.code === "SERVE_UNREADABLE" &&
+          add.find((f) => e.message.startsWith(f.name));
+        setError(
+          broken
+            ? t("contextUnreadable").replace("{name}", broken.name)
+            : message(e),
+        );
+      }
       setBusy(false);
     }
   }

@@ -121,7 +121,7 @@ func (s *Server) transcribe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text, err := t.Transcribe(r.Context(), audio, media)
-	if err != nil && !isSilenceRefusal(err) {
+	if err != nil && !NothingHeard(err) {
 		failure(w, http.StatusBadGateway, fail("SERVE_VOICE", "the transcription failed: "+agent.ModelMessage(err)))
 		return
 	}
@@ -222,20 +222,20 @@ func safeAudioType(kind string) string {
 	return "application/octet-stream"
 }
 
-// isSilenceRefusal reports whether err is a provider 400 rejecting silent,
+// NothingHeard reports whether err is a provider 400 rejecting silent,
 // empty, or too-short audio input, excluding local validation errors,
 // other HTTP statuses (404/422/501), and real 400 errors (bad model,
 // unsupported format, size limit, auth).
-func isSilenceRefusal(err error) bool {
+func NothingHeard(err error) bool {
 	if !errors.HasCode(err, agent.ErrProviderInput) || providerStatus(err) != http.StatusBadRequest {
 		return false
 	}
 	said := strings.ToLower(strings.TrimSpace(agent.ProviderSaid(err)))
-	if said == "" {
+	if said == "" || strings.Contains(said, "have_no_words") { // Qwen's ASR_RESPONSE_HAVE_NO_WORDS (23/12)
 		return true
 	}
 	return !containsAny(said, "model", "format", "unsupported", "size", "limit", "large", "key", "auth") &&
-		containsAny(said, "too short", "minimum audio", "no speech", "silence", "silent", "empty")
+		containsAny(said, "too short", "minimum audio", "no speech", "silence", "silent", "empty audio", "audio is empty", "audio file is empty")
 }
 
 // providerStatus is the HTTP status the provider answered err with, 0 none.

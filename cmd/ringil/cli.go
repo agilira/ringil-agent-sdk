@@ -105,6 +105,8 @@ type cli struct {
 	// components are the programs serve fetches and runs beside itself;
 	// nil (a test's ringil) fetches none.
 	components *components
+	// recordings are the sounds and videos given to the agents, as text.
+	recordings *recordings
 	// trash moves a file or folder to the computer's trash (trash.Move);
 	// tests replace it, never the trash of the computer running them.
 	trash func(string) error

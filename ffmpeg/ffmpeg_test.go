@@ -114,7 +114,7 @@ func TestRealWorldFiles(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, info, err)
 		}
 		if want.Audio {
-			if _, err := r.AudioPieces(ctx, file, time.Minute); err != nil {
+			if _, _, err := r.AudioPieces(ctx, file, time.Minute, 0); err != nil {
 				t.Errorf("%s: pieces: %v", name, err)
 			}
 		}
@@ -129,7 +129,7 @@ func TestRealWorldFiles(t *testing.T) {
 func TestAudioPiecesCutsTheSoundInOrder(t *testing.T) {
 	r := runner(t)
 	in := video(t, "talk.mp4", 25, true)
-	pieces, err := r.AudioPieces(context.Background(), in, 10*time.Second)
+	pieces, _, err := r.AudioPieces(context.Background(), in, 10*time.Second, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +144,41 @@ func TestAudioPiecesCutsTheSoundInOrder(t *testing.T) {
 	// the last piece read back is the 5 s left, sound alone
 	if info := infoOfBytes(t, r, pieces[2]); info.Duration.Round(time.Second) != 5*time.Second || info.Video {
 		t.Fatalf("last piece: %+v", info)
+	}
+}
+
+// A sound that starts late keeps its times, silent before (audit 23/12: a
+// piece's place says when it is).
+func TestAudioPiecesKeepTheTimes(t *testing.T) {
+	r := runner(t)
+	late := made(t, "late.mkv", "-f", "lavfi", "-i", "color=c=red:s=64x64:r=5:d=20", "-itsoffset", "12", "-f", "lavfi", "-i", "sine=duration=7", "-c:a", "aac")
+	pieces, length, err := r.AudioPieces(t.Context(), late, 5*time.Second, 0)
+	if err != nil || len(pieces) != 4 || length.Round(time.Second) != 19*time.Second {
+		t.Fatalf("%d pieces, %v, %v", len(pieces), length, err)
+	}
+	if len(pieces[0]) >= len(pieces[3])/2 {
+		t.Fatalf("the first piece is not silence: %d of %d bytes", len(pieces[0]), len(pieces[3]))
+	}
+}
+
+// How much was read of a file cut is said, less than the file says.
+func TestAudioPiecesOfACutFile(t *testing.T) {
+	r := runner(t)
+	whole := made(t, "whole.webm", "-i", tone(t, "w.wav", 30), "-c:a", "libopus")
+	data, err := os.ReadFile(whole)
+	if err != nil {
+		t.Fatal(err)
+	}
+	half := filepath.Join(t.TempDir(), "half.webm")
+	if err := os.WriteFile(half, data[:len(data)/3], 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := r.Info(t.Context(), half)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, length, err := r.AudioPieces(t.Context(), half, 10*time.Second, 0); err != nil || length <= 0 || length > info.Duration/2 {
+		t.Fatalf("read %v of %v, %v", length, info.Duration, err)
 	}
 }
 
@@ -163,7 +198,7 @@ func infoOfBytes(t *testing.T, r Runner, data []byte) Info {
 
 func TestNoSoundNoPicturesSaid(t *testing.T) {
 	r := runner(t)
-	if _, err := r.AudioPieces(context.Background(), video(t, "mute.mp4", 2, false), time.Minute); !errors.HasCode(err, ErrInput) {
+	if _, _, err := r.AudioPieces(context.Background(), video(t, "mute.mp4", 2, false), time.Minute, 0); !errors.HasCode(err, ErrInput) {
 		t.Fatalf("pieces of a mute video: %v", err)
 	}
 	if _, err := r.Frames(context.Background(), tone(t, "a.wav", 2), 4, 360); !errors.HasCode(err, ErrInput) {
@@ -188,6 +223,36 @@ func TestFramesAreSpreadAndSmall(t *testing.T) {
 	short, err := r.Frames(context.Background(), video(t, "s.mp4", 2, false), 8, 240)
 	if err != nil || len(short) == 0 || len(short) > 3 {
 		t.Fatalf("a 2 s video: %d frames, %v", len(short), err)
+	}
+}
+
+// Clips are small films a model watches, in order, up to a bound.
+func TestClipsAreSmallFilms(t *testing.T) {
+	r := runner(t)
+	clips, _, err := r.Clips(t.Context(), video(t, "v.mp4", 9, true), 3*time.Second, 6*time.Second, 240)
+	if err != nil || len(clips) != 2 {
+		t.Fatalf("%d clips, want 2: %v", len(clips), err)
+	}
+	for i, c := range clips {
+		if info := infoOfBytes(t, r, c); !info.Video || info.Audio || info.Duration > 4*time.Second || info.Duration < 2*time.Second {
+			t.Fatalf("clip %d: %+v", i, info)
+		}
+	}
+}
+
+// A tall video with odd sides is cut; a sound, or a clip of no length, is
+// refused.
+func TestClipsOfOddInputs(t *testing.T) {
+	r := runner(t)
+	tall := made(t, "tall.mp4", "-f", "lavfi", "-i", "testsrc=size=361x641:rate=10:duration=2", "-pix_fmt", "yuv444p")
+	if clips, _, err := r.Clips(t.Context(), tall, time.Minute, time.Minute, 240); err != nil || len(clips) != 1 {
+		t.Fatalf("%d %v", len(clips), err)
+	}
+	if _, _, err := r.Clips(t.Context(), tone(t, "t.mp3", 1), time.Minute, time.Minute, 240); !errors.HasCode(err, ErrInput) {
+		t.Fatalf("clips of a sound: %v", err)
+	}
+	if _, _, err := r.Clips(t.Context(), tall, 0, time.Minute, 240); !errors.HasCode(err, ErrInput) {
+		t.Fatal(err)
 	}
 }
 
@@ -226,7 +291,7 @@ func TestInfoReadsPastWhatTheFileSays(t *testing.T) {
 	if err != nil || !info.Audio || info.Duration.Round(time.Second) != 10*time.Second {
 		t.Fatalf("%+v, %v", info, err)
 	}
-	if pieces, err := r.AudioPieces(context.Background(), book, 5*time.Second); err != nil || len(pieces) < 2 {
+	if pieces, _, err := r.AudioPieces(context.Background(), book, 5*time.Second, 0); err != nil || len(pieces) < 2 {
 		t.Fatalf("%d pieces, %v", len(pieces), err)
 	}
 }
@@ -254,7 +319,7 @@ func TestTheInputIsNeverChangedAndNothingLeft(t *testing.T) {
 	r := runner(t)
 	in := tone(t, "keep.mp3", 2)
 	before, _ := os.ReadFile(in)
-	if _, err := r.AudioPieces(context.Background(), in, time.Minute); err != nil {
+	if _, _, err := r.AudioPieces(context.Background(), in, time.Minute, 0); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(in)
@@ -328,7 +393,7 @@ func TestAPlaylistCannotReachOtherFiles(t *testing.T) {
 	if b, err := outside.CombinedOutput(); err != nil {
 		t.Skipf("this ffmpeg does not follow the playlist even unconfined: %v %s", err, b)
 	}
-	pieces, err := r.AudioPieces(context.Background(), list, time.Minute)
+	pieces, _, err := r.AudioPieces(context.Background(), list, time.Minute, 0)
 	if err == nil {
 		t.Fatalf("the sandboxed ffmpeg read a file outside: %d pieces", len(pieces))
 	}
@@ -355,6 +420,29 @@ func TestInfoOfOverflowDuration(t *testing.T) {
 	got := infoOf("  Duration: 9999999:00:00.00, bitrate: 128 kb/s\n")
 	if got.Duration != 0 {
 		t.Fatalf("expected 0 for overflowing duration, got %v", got.Duration)
+	}
+}
+
+// Regression: clipArgs and audioPieceArgs apply -t on both input and output
+// so long or malformed-PTS files cannot write unbounded output.
+func TestMediaArgsBoundInputAndOutputDuration(t *testing.T) {
+	countT := func(args []string) int {
+		n := 0
+		for i, a := range args {
+			if a == "-t" && i+1 < len(args) {
+				n++
+			}
+		}
+		return n
+	}
+	if got := countT(clipArgs("in.mp4", time.Minute, 10*time.Minute, 360)); got != 2 {
+		t.Fatalf("clipArgs has %d -t flags, want 2", got)
+	}
+	if got := countT(audioPieceArgs("in.mp3", 3*time.Minute, 4*time.Hour)); got != 2 {
+		t.Fatalf("audioPieceArgs (bounded) has %d -t flags, want 2", got)
+	}
+	if got := countT(audioPieceArgs("in.mp3", 3*time.Minute, 0)); got != 0 {
+		t.Fatalf("audioPieceArgs (unbounded) has %d -t flags, want 0", got)
 	}
 }
 

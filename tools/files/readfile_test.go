@@ -76,11 +76,11 @@ func TestFileSizeForHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
-	if n, err := w.FileSize(ctx, "clip.mp4"); err != nil || n != 5 {
-		t.Fatalf("%d %v", n, err)
+	if n, err := w.Stat(ctx, "clip.mp4"); err != nil || n.Size != 5 || filepath.Base(n.Path) != "clip.mp4" || !filepath.IsAbs(n.Path) {
+		t.Fatalf("%+v %v", n, err)
 	}
 	for name, p := range map[string]string{"excluded": filepath.Join(dir, ".env"), "outside": outside, "directory": filepath.Join(dir, "out"), "missing": "none.mp4"} {
-		if _, err := w.FileSize(ctx, p); err == nil {
+		if _, err := w.Stat(ctx, p); err == nil {
 			t.Errorf("%s sized", name)
 		}
 	}

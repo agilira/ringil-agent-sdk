@@ -7,7 +7,7 @@ const sent: string[] = [];
 // the next PATCH refused as a name taken (19/12)
 let refuse = false;
 let failGet = false;
-let failPut = false;
+let failPut: false | Error = false;
 const { ApiError } = vi.hoisted(() => ({
   ApiError: class extends Error {
     constructor(
@@ -35,7 +35,7 @@ vi.mock("../src/api", () => ({
       throw new ApiError(409, "SERVE_TAKEN", "the name is taken");
     if (method === "PATCH")
       return { id: "new", title: "Nuovo", moved: { a: "new" } };
-    if (method === "PUT" && failPut) throw new Error("upload failed");
+    if (method === "PUT" && failPut) throw failPut;
     if (!method && failGet) throw new Error("offline");
     return {
       description: "Un libro di ricette",
@@ -121,7 +121,7 @@ describe("«Edit details» of a document", () => {
       dialog.querySelector('button[aria-label="More information"]'),
     ).toBeTruthy();
     expect(dialog.textContent).toContain(
-      "The context reads text and notes (TXT, Markdown, CSV, JSON), PDFs, Word, Excel, PowerPoint and OpenDocument files, and pictures (JPEG, PNG, GIF, WebP), up to 20 MB each.",
+      "The context reads text and notes (TXT, Markdown, CSV, JSON), PDFs, Word, Excel, PowerPoint and OpenDocument files, pictures (JPEG, PNG, GIF, WebP), and audio and video, read as text, up to 20 MB each.",
     );
     // its paperclip: files and a folder, never a link (20/12, Antonio)
     expect(
@@ -200,11 +200,37 @@ describe("«Edit details» of a document", () => {
     expect(onClose).toHaveBeenCalled();
     expect(sent).toEqual(["GET /v1/artifacts/a/details"]);
   });
+  // Regression (audit 23/12): a damaged file is said in the person's
+  // language, by its name, never the server's words
+  it("says which file cannot be read", async () => {
+    const { dialog } = await mount(doc);
+    const pick = dialog.querySelector<HTMLInputElement>("input[type=file]")!;
+    await act(async () => {
+      Object.defineProperty(pick, "files", {
+        value: [new File(["x"], "finto.mp3")],
+      });
+      pick.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    failPut = new ApiError(
+      400,
+      "SERVE_UNREADABLE",
+      "finto.mp3 could not be read: it is damaged",
+    );
+    await act(async () => {
+      dialog.querySelector("form")!.requestSubmit();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(dialog.querySelector("[role=alert].danger")?.textContent).toBe(
+      "finto.mp3 cannot be read",
+    );
+  });
   // Regression: if rename succeeds and details PUT fails, the dialog
   // notifies onSaved immediately and retries PUT against the new ID
   // without issuing a second PATCH on the stale ID.
   it("keeps the new ID when details save fails after a rename", async () => {
-    failPut = true;
+    failPut = new Error("upload failed");
     const { dialog, onSaved, onClose } = await mount(doc);
     const title = dialog.querySelector<HTMLInputElement>(
       "label.project-brief input",

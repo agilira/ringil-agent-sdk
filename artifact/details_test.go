@@ -185,7 +185,7 @@ func TestDetailsRefused(t *testing.T) {
 		"kept unknown":     {a[0].ID, "", []string{strings.Repeat("a", 24)}, []NewContext{{Name: "n.txt"}}, ErrInput},
 		"kept not an ID":   {a[0].ID, "", []string{"../index"}, nil, ErrInput},
 		"no such artifact": {"nessuno", "", nil, []NewContext{{Name: "n.txt"}}, ErrNotFound},
-		"not a picture":    {a[0].ID, "", nil, []NewContext{{Name: "v.mp4", Data: []byte("v"), MediaType: "video/mp4"}}, ErrInput},
+		"not a kind kept":  {a[0].ID, "", nil, []NewContext{{Name: "v.avi", Data: []byte("v"), MediaType: "video/x-msvideo"}}, ErrInput},
 		"picture as text":  {a[0].ID, "", nil, []NewContext{{Name: "p.png", Data: []byte("p"), MediaType: "image/png", Text: "p"}}, ErrInput},
 	} {
 		if _, err := l.SetDetails(ctx, c.id, c.desc, c.keep, c.add); !errors.HasCode(err, c.code) {

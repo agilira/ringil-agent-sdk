@@ -173,21 +173,88 @@ export function SentCard({ a, from }: { a: Sent; from: string }) {
 // names taken in it (each before its first byte goes, so a send cut half
 // way never reuses one) and the files and folders there whole. A send
 // retried names those by their path, never sending their bytes again.
+// Uploads go one after the other (queue): a recording goes as it is
+// attached (23/12), the rest with the message. named: what a message going
+// takes, no longer to drop, unless it fails (release); dropped: what the
+// person took away.
 export interface Kept {
   batch: string;
   taken: Set<string>;
   done: Map<Pending, { path: string; folder?: boolean }>;
+  queue: Promise<unknown>;
+  named: Set<Pending>;
+  dropped: Set<Pending>;
 }
 export const newKept = (): Kept => ({
   batch: "",
   taken: new Set(),
   done: new Map(),
+  queue: Promise.resolve(),
+  named: new Set(),
+  dropped: new Set(),
 });
+
+// inTurn does work once the uploads before it have ended.
+function inTurn<T>(kept: Kept, work: () => Promise<T>): Promise<T> {
+  const mine = kept.queue.then(work);
+  kept.queue = mine.catch(() => {});
+  return mine;
+}
+
+// uploadAhead sends the recordings of items at once, for the server to
+// make their text while the message is written; one that fails goes again
+// with the message, which says why.
+export function uploadAhead(items: Pending[], kept: Kept) {
+  const now = items.filter((p) =>
+    ["audio", "video"].includes(pendingCategory(p)),
+  );
+  if (now.length) upload(now, kept).catch(() => {});
+}
+
+// drop takes away from the server what is there of items, or will be once
+// its upload ends, not sent after all. One not taken away now stays in
+// done, for the next drop (the chat left) to try again.
+export function drop(items: Pending[], kept: Kept) {
+  for (const p of items) kept.dropped.add(p);
+  void inTurn(kept, async () => {
+    for (const p of items) {
+      const there = kept.done.get(p);
+      if (!there || kept.named.has(p)) continue;
+      try {
+        await api(
+          `/v1/uploads?path=${enc(there.path)}${there.folder ? "&folder=true" : ""}`,
+          "DELETE",
+        );
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status >= 500) continue;
+      }
+      kept.done.delete(p);
+    }
+  });
+}
+
+// gone is what is kept once a message went with items: those are the
+// message's, no longer to drop; what was attached meanwhile (rest), or is
+// still to take away, stays.
+export function gone(items: Pending[], rest: Pending[], kept: Kept): Kept {
+  for (const p of items) {
+    kept.done.delete(p);
+    kept.dropped.delete(p);
+  }
+  kept.named.clear();
+  return rest.length || kept.done.size ? kept : newKept();
+}
 
 // upload sends each file and folder to the server, in one batch, and says
 // what the run names: their paths there, and the links. Every path is
 // checked before the first byte goes.
-export async function upload(
+export function upload(items: Pending[], kept: Kept, signal?: AbortSignal) {
+  // nothing to send: never behind an upload that is not this one's
+  if (items.every((p) => kept.done.has(p) || p.kind === "link"))
+    return uploadNow(items, kept, signal);
+  return inTurn(kept, () => uploadNow(items, kept, signal));
+}
+async function uploadNow(
   items: Pending[],
   kept: Kept,
   signal?: AbortSignal,
@@ -209,6 +276,7 @@ export async function upload(
     return got.path;
   };
   for (const { item, files, name } of plan) {
+    if (kept.dropped.has(item) && !kept.named.has(item)) continue;
     if (item.kind === "local") {
       // copied by the server, from where it is on this computer
       const got = await api<{ path: string; batch: string; folder?: boolean }>(
@@ -235,6 +303,13 @@ export async function upload(
     files: out,
     links: items.flatMap((p) => (p.kind === "link" ? [p.url] : [])),
   };
+}
+
+// release lets go of what a message that did not go named: what was
+// dropped meanwhile goes.
+export function release(kept: Kept) {
+  kept.named.clear();
+  drop([...kept.dropped], kept);
 }
 
 // planned are the files and folders to upload, each under a path the
