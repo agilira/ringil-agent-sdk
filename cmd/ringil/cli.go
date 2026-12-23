@@ -95,6 +95,12 @@ type cli struct {
 	// guards are the breakers and paces of the providers' calls, one set
 	// for the process (guards.go).
 	guards *guard.Guards
+	// hidden keeps the secrets from the models, one for the process
+	// (hidden.go); typed are those the person gave this run, when its chat
+	// has no name.
+	hidden  *hiding
+	typedMu sync.Mutex
+	typed   []string
 	// turnContext scopes one user turn, so Ctrl-C stops the answer, not the
 	// chat.
 	turnContext func(context.Context) (context.Context, context.CancelFunc)
@@ -427,6 +433,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		traceWarned: &atomic.Bool{},
 	}
 	c.signIns.owner = c
+	c.hidden = newHiding(c.markKeyFile)
 	return c
 }
 
@@ -655,7 +662,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	}
 	own, linked := c.contextFiles()
 	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
-		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable()})
+		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of})
 	if err != nil {
 		return nil, err
 	}
@@ -1281,7 +1288,7 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 	if err != nil {
 		return nil, err
 	}
-	return c.priced(ctx.Context(), c.guarded(ep, model).Provider(p), ep, model), nil
+	return c.priced(ctx.Context(), c.guarded(ep, model).Provider(c.filter().Provider(p)), ep, model), nil
 }
 
 // bareModel is the client for model at ep: Anthropic's API, ChatGPT's,

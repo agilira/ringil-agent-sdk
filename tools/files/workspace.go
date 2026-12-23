@@ -103,6 +103,17 @@ type Config struct {
 	// work of its own), the first grant until then: the tools'
 	// descriptions then name no folder they start in.
 	Movable bool
+	// Reveal, when set, is given what write_file and edit_file are to
+	// write or replace, and the file as it is now ("" for a new one), and
+	// returns it with the secrets the model saw as marks (package redact):
+	// a file read with a key hidden is written back with its key. ok false
+	// refuses the write: the text has a mark whose value is not known.
+	Reveal func(text, file string) (out string, ok bool)
+	// Hide, when set, is given a file read_file or grep shows a piece of,
+	// and returns what hides its secrets in that piece: a table's row with
+	// its heads on another page. It adds to what the host hides of every
+	// result; files over 1 MB are not given.
+	Hide func(file string) func(piece string) string
 }
 
 // ownOf is own, or the program's own places when nil.
@@ -184,7 +195,7 @@ func New(cfg Config) (Workspace, error) {
 	if err != nil {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
-	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable}
+	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide}
 	if err := w.grant(cfg); err != nil {
 		return nil, err
 	}
@@ -322,6 +333,8 @@ func resolveDir(d string) (string, error) {
 }
 
 type workspace struct {
+	revealed         func(text, file string) (string, bool) // Config.Reveal
+	hide             func(file string) func(string) string  // Config.Hide
 	policy           policy
 	ask              func(context.Context, string) (bool, error)
 	protected        policy

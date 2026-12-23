@@ -42,8 +42,18 @@ const (
 // commands are the commands a message can call, with what the model is
 // told for each.
 var commands = map[string]string{
-	"create-skill": "/create-skill: the user asks you to write a new skill from what they say, with create_skill; ask what you need to know first.",
+	"create-skill": createSkillSaid,
 }
+
+// createSkillSaid is how a skill is made with the person (24/12): understood,
+// written, tried on a true case, touched up, then saved.
+const createSkillSaid = `/create-skill: the user asks you to write a new skill: how they want a kind of work done, so that next time it comes out right at once. Work through these steps with them, in plain words (never "prompt", "trigger", "front matter" or the like):
+1. Understand. Take what this conversation already shows: a work just done here and the corrections they made say more than any question. Ask only what is missing, at most three short questions in one message: what it should produce and for whom, what makes it good or wrong, an example they like.
+2. Write it, short: what to do in order, what they always want and never want with the reason, one brief example of a good result. Say how to judge a new case, not only the case they gave; no names, dates or facts of one job. Its description says what it does and when to use it, with the words the user would use to ask for that work.
+3. Try it before saving: do one small, true case of theirs following it, show the result, and say in one line what the skill changed. Ask what they would change.
+4. Touch up what they say, in the skill and not only in the result; try again only if the change is large.
+5. Save it with create_skill when they are happy with it, and tell them how to call it next time.
+If the user has already said all of it, or asks to save it at once, go straight to writing and saving.`
 
 // skillName is the Agent Skills rule for a skill's name.
 var skillName = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)

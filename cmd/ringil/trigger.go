@@ -513,7 +513,8 @@ func (c *cli) triggerWorkflow(ctx context.Context, octx *orpheus.Context, t trig
 	}
 	id := workflow.NewRunID(s.Name)
 	tok := c.wfRuns.start(id)
-	res, err := r.RunSaved(ctx, id, s, firedText(t, f))
+	fired, _ := c.filter().Text(firedText(t, f))
+	res, err := r.RunSaved(ctx, id, s, fired)
 	c.wfRuns.endToken(id, tok, err)
 	if err != nil {
 		return trigger.Outcome{Run: id}, err
@@ -600,6 +601,7 @@ func (c *cli) triggerCall(octx *orpheus.Context) trigger.Call {
 		if err != nil {
 			return "", err
 		}
+		res = c.filter().Result(res) // kept with the trigger, and said in its run
 		if res.IsError {
 			return "", errors.New(ErrUsage, "tool "+tool+": "+oneLine(res.Content, 300))
 		}

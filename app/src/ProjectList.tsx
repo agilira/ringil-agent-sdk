@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api, enc, message, response } from "./api";
+import { ApiError, api, enc, goneIsDone, message, response } from "./api";
 import type { Project } from "./types";
 import { useI18n } from "./i18n";
 import { useErrorNote } from "./notify";
@@ -108,11 +108,13 @@ export function ProjectList({
   };
   function pin(p: Project) {
     api(`/v1/projects/${enc(p.id)}`, "PATCH", { pinned: !p.pinned })
+      .catch(goneIsDone)
       .then(changed)
       .catch((e) => setError(message(e)));
   }
   function archive(p: Project) {
     api(`/v1/projects/${enc(p.id)}`, "PATCH", { archived: !p.archived })
+      .catch(goneIsDone)
       .then(changed)
       .catch((e) => setError(message(e)));
   }
@@ -296,6 +298,7 @@ export function useDeleteProject() {
         name?: string;
       }>(`/v1/projects/${enc(id)}/removal`));
     } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return true;
       setError(message(e));
       return false;
     }
@@ -317,6 +320,7 @@ export function useDeleteProject() {
     try {
       return await erase(`/v1/projects/${enc(id)}${goes ? "" : "?keep=true"}`);
     } catch (e) {
+      if (e instanceof ApiError && e.status === 404) return true;
       setError(message(e));
       return false;
     }
@@ -327,7 +331,9 @@ export function useDeleteProject() {
     if (!(await ask(t("removeProjectConfirm"), t("removeProject"), true)))
       return false;
     try {
-      await api(`/v1/projects/${enc(id)}?keep=true`, "DELETE");
+      await api(`/v1/projects/${enc(id)}?keep=true`, "DELETE").catch(
+        goneIsDone,
+      );
       return true;
     } catch (e) {
       setError(message(e));

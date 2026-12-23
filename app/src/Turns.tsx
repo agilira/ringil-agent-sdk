@@ -9,6 +9,7 @@ import type {
   Search,
 } from "./types";
 import { SentCard } from "./Attach";
+import { dotted } from "./hiddenkeys";
 import { useI18n, type Key } from "./i18n";
 import { Markdown, siteOf } from "./ui";
 import type { Mention } from "./mentions";
@@ -495,7 +496,7 @@ export function stepWords(
   if (v?.bare && !object) return { verb: t(v.verb), object: "" };
   if (!v || !object) return { verb: t("stepUsed"), object: call.name };
   // a long command or path: its start, on one line
-  const line = object.split("\n")[0];
+  const line = dotted(object).split("\n")[0];
   return {
     verb: t(v.verb),
     object: line.length > 80 ? line.slice(0, 79) + "…" : line,
@@ -657,7 +658,7 @@ export function StepsLine({
             !s.result?.is_error &&
             s.call.id !== lastListID ? null : s.kind === "note" ? (
               <li key={i} className="step-note">
-                {s.text}
+                {dotted(s.text)}
               </li>
             ) : (
               <StepRow
@@ -817,6 +818,7 @@ export function UserBubble({
   onAgain?: () => void;
 }) {
   const { t } = useI18n();
+  text = dotted(text);
   return (
     <div className="user-turn">
       {!text && files && <p className="sr-only">{who}</p>}
@@ -908,6 +910,7 @@ export function Answer({
   suggestions?: string[];
 }) {
   const { t } = useI18n();
+  text = dotted(text);
   return (
     <div className="answer">
       <p className="sr-only">{who}</p>

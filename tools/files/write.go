@@ -84,10 +84,14 @@ func (w *workspace) write(ctx context.Context, in writeIn) (string, error) {
 	defer t.close()
 	unlock := w.lock(t.real)
 	defer unlock()
+	var now []byte
 	if t.exists {
-		if _, err := w.current(t, true); err != nil {
+		if now, err = w.current(t, true); err != nil {
 			return "", err
 		}
+	}
+	if err := w.reveal(string(now), &in.Content); err != nil {
+		return "", err
 	}
 	if err := w.commit(ctx, t, []byte(in.Content)); err != nil {
 		return "", err
@@ -117,7 +121,7 @@ func (w *workspace) edit(ctx context.Context, in editIn) (string, error) {
 	if !utf8.Valid(data) {
 		return "", agent.ToolError(ErrBinary, "That is not a text file.")
 	}
-	next, n, line, err := replace(string(data), in)
+	next, n, line, err := w.replaced(string(data), in)
 	if err != nil {
 		return "", err
 	}
@@ -128,6 +132,30 @@ func (w *workspace) edit(ctx context.Context, in editIn) (string, error) {
 		return "", err
 	}
 	return "Edited " + w.display(t.real) + ": " + strconv.Itoa(n) + " replacement(s), the first at line " + strconv.Itoa(line) + ".", nil
+}
+
+// reveal puts back in texts the secrets the model saw as marks
+// (Config.Reveal), from the file they are for.
+func (w *workspace) reveal(file string, texts ...*string) error {
+	if w.revealed == nil {
+		return nil
+	}
+	for _, t := range texts {
+		out, ok := w.revealed(*t, file)
+		if !ok {
+			return agent.ToolError(ErrInput, "The text has a [hidden-key:…] mark that stands for no secret of this file. A mark is a secret hidden from you: keep it where you read it, or leave a clear blank and tell the person to put the key there.")
+		}
+		*t = out
+	}
+	return nil
+}
+
+// replaced is text with in applied, the secrets it names put back.
+func (w *workspace) replaced(text string, in editIn) (string, int, int, error) {
+	if err := w.reveal(text, &in.OldString, &in.NewString); err != nil {
+		return "", 0, 0, err
+	}
+	return replace(text, in)
 }
 
 // replace applies an edit. In a file with CRLF line ends, the text the

@@ -156,7 +156,7 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 		if err != nil {
 			return nil, err
 		}
-		return c.guarded(ep, m.model).Embedder(emb), nil
+		return c.guarded(ep, m.model).Embedder(c.filter().Embedder(emb)), nil
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
@@ -171,7 +171,7 @@ func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep en
 	if err != nil {
 		return nil, err
 	}
-	return c.guarded(ep, model).Embedder(emb), nil
+	return c.guarded(ep, model).Embedder(c.filter().Embedder(emb)), nil
 }
 
 func (c *cli) bareEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {

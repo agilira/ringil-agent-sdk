@@ -505,3 +505,18 @@ func TestCommandsReachTheAllowedNetwork(t *testing.T) {
 		}
 	}
 }
+
+// When capture drops middle output, a partial word straddling the end of
+// head is trimmed so half a key is not left visible.
+func TestCaptureTrimsHeadPartialWord(t *testing.T) {
+	c := &capture{max: 32}
+	_, _ = c.Write([]byte("prefix sk-proj-1234567890 middle_bytes_dropped sk-tail-999"))
+	out := c.String()
+	headPart := strings.SplitN(out, "\n[... ", 2)[0]
+	if strings.Contains(headPart, "sk-proj") {
+		t.Fatalf("partial trailing word leaked at end of head: %q", out)
+	}
+	if !strings.Contains(headPart, "prefix ") {
+		t.Fatalf("expected intact prefix in head: %q", out)
+	}
+}

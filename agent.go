@@ -657,6 +657,7 @@ func (r *run) recall(ctx context.Context, query string) (string, error) {
 	if len(recs) == 1 {
 		what = "1 memory"
 	}
+	recs = r.cfg.Hooks.recalled(recs)
 	block := memoryBlock(recs, recalledBefore(r.msgs))
 	added := RecalledMemories(Message{Parts: []Part{{Type: PartContext, Source: ContextMemory, Text: block}}})
 	return block, r.emit(Event{Kind: EventRecalled, Text: what, Err: err, Memories: added})
@@ -792,16 +793,26 @@ func (r *run) recover(ctx context.Context) error {
 // survives cancellation: what happened must be written down even when the
 // caller has stopped waiting.
 func (r *run) add(ctx context.Context, msg Message) error {
+	_, err := r.recorded(ctx, msg)
+	return err
+}
+
+// recorded is add, and returns the message as it was kept.
+func (r *run) recorded(ctx context.Context, msg Message) (Message, error) {
 	if msg.At.IsZero() {
 		msg.At = time.Now().UTC()
 	}
+	msg, err := r.cfg.Hooks.record(msg)
+	if err != nil {
+		return msg, err
+	}
 	if err := r.conv.Append(context.WithoutCancel(ctx), msg); err != nil {
-		return err
+		return msg, err
 	}
 	r.histMu.Lock()
 	r.msgs = append(r.msgs, msg)
 	r.histMu.Unlock()
-	return nil
+	return msg, nil
 }
 
 func (r *run) emit(ev Event) error {
@@ -1245,12 +1256,17 @@ func (r *run) record(ctx context.Context, call *ToolCall, o outcome, quiet bool)
 	msg := ToolMessage(res)
 	msg.Cost = min(o.spent, maxCost)
 	r.result.Usage.Cost = validCost(r.result.Usage.Cost + msg.Cost)
-	if err := r.add(ctx, msg); err != nil {
+	msg, err := r.recorded(ctx, msg)
+	if err != nil {
 		return err
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil || quiet {
 		return ctxErr
 	}
+	if msg.Result != nil {
+		res = *msg.Result
+	}
+	call = r.cfg.Hooks.told(call)
 	if o.loop != "" {
 		if err := r.emit(Event{Kind: EventLoop, Call: call, Text: o.loop, UnknownTool: r.unknown(call.Name)}); err != nil {
 			return err

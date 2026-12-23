@@ -447,7 +447,7 @@ func (c *cli) runInstance(ctx *orpheus.Context, name string) func(context.Contex
 func (c *cli) forRun() *cli {
 	shelf, _ := c.revisions() // none: each run says so again, and writes without steps
 	return &cli{chatsDir: c.cwd, chooseFolder: c.folderChooser(), revisionShelf: shelf, in: strings.NewReader(""), out: io.Discard, errOut: io.Discard, log: c.log, getenv: c.getenv,
-		newProvider: c.newProvider, newAnthropic: c.newAnthropic, guards: c.guards, turnContext: c.turnContext, configDir: c.configDir, dataDir: c.dataDir, newEmbedder: c.newEmbedder,
+		newProvider: c.newProvider, newAnthropic: c.newAnthropic, guards: c.guards, hidden: c.hidden, turnContext: c.turnContext, configDir: c.configDir, dataDir: c.dataDir, newEmbedder: c.newEmbedder,
 		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, added: c.added, openWeb: c.openWeb, inImage: c.inImage, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,

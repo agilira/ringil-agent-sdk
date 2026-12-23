@@ -22,7 +22,7 @@ import { IconPill } from "./ui";
 import { altKeys } from "./keys";
 import { mac } from "./desktop";
 import { excerpt, shortTitle } from "./titles";
-import { api, enc, message, response } from "./api";
+import { api, enc, goneIsDone, message, response } from "./api";
 import {
   PlacePicker,
   pickWorkspace,
@@ -316,6 +316,7 @@ export function Sidebar({
   // hide takes a line off the sidebar, until it is worked on again
   const hide = (path: string) =>
     api(path, "PATCH", { hidden: true })
+      .catch(goneIsDone)
       .then(onChanged)
       .catch((e) => onError(message(e)));
   // scrolled: the list has gone under the controls at the top, and a line
@@ -521,6 +522,7 @@ export function Sidebar({
                     api(`/v1/projects/${enc(it.place!.id)}`, "PATCH", {
                       pinned: !it.place!.pinned,
                     })
+                      .catch(goneIsDone)
                       .then(onChanged)
                       .catch((e) => onError(message(e)))
                   }

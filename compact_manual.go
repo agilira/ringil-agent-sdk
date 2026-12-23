@@ -130,10 +130,18 @@ func (l *loop) Compact(ctx context.Context, conv Conversation, focus string) (*C
 	}
 	said := Message{Role: RoleAssistant, Parts: []Part{{Type: PartText, Text: out.Summary, Source: compactionSource}},
 		Model: out.Model, Provider: out.Provider, Cost: validCost(out.Usage.Cost)}
-	if err := conv.Append(ctx, CompactNotice(focus), said); err != nil {
-		return nil, err
+	return out, l.keep(ctx, conv, CompactNotice(focus), said)
+}
+
+// keep records msgs in conv, as Hooks.Record has them.
+func (l *loop) keep(ctx context.Context, conv Conversation, msgs ...Message) error {
+	for i := range msgs {
+		var err error
+		if msgs[i], err = l.cfg.Hooks.record(msgs[i]); err != nil {
+			return err
+		}
 	}
-	return out, nil
+	return conv.Append(ctx, msgs...)
 }
 
 // CompactNotice returns the notice message recorded when a person asks

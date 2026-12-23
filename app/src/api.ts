@@ -76,6 +76,15 @@ export const enc = encodeURIComponent;
 // artifactContent is where an artifact's file is read (its own bytes).
 export const artifactContent = (id: string) =>
   `/v1/artifacts/${enc(id)}/content`;
+// message is what an error says to a person: never the code before it
+// ("[PROJECT_NOT_FOUND]: …").
 export function message(e: unknown) {
-  return e instanceof Error ? e.message : String(e);
+  const said = e instanceof Error ? e.message : String(e);
+  return said.replace(/^(\[[A-Z][A-Z0-9_]*\]:\s*)+/, "") || said;
+}
+// goneIsDone takes the error of a change to something no longer there
+// (deleted from another window, by Ringil) as the change done: the lists
+// read again drop it. Any other is thrown.
+export function goneIsDone(e: unknown) {
+  if (!(e instanceof ApiError && e.status === 404)) throw e;
 }

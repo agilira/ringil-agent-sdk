@@ -446,12 +446,34 @@ func (c *capture) Write(p []byte) (int, error) {
 	return n, nil
 }
 
+// restOfWord is where the word ends that s begins in the middle of, 0 for
+// one too long.
+func restOfWord(s string) int {
+	if i := strings.IndexAny(s[:min(len(s), 512)], " \t\r\n\"',;"); i > 0 {
+		return i
+	}
+	return 0
+}
+
+// headWord is where the last partial word at the end of s begins,
+// len(s) when s ends at a boundary or the trailing word is too long.
+func headWord(s string) int {
+	from := max(0, len(s)-512)
+	if i := strings.LastIndexAny(s[from:], " \t\r\n\"',;"); i >= 0 {
+		return from + i + 1
+	}
+	return len(s)
+}
+
 func (c *capture) String() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s := string(c.head)
+	s, tail := string(c.head), string(c.tail)
 	if c.dropped > 0 {
+		// a word cut in two is half a key no one would know for one
+		s = s[:headWord(s)]
+		tail = tail[restOfWord(tail):]
 		s += "\n[... " + strconv.Itoa(c.dropped) + " bytes of output left out ...]\n"
 	}
-	return shellOutput(strings.ToValidUTF8(s+string(c.tail), "�"), c.dir)
+	return shellOutput(strings.ToValidUTF8(s+tail, "�"), c.dir)
 }

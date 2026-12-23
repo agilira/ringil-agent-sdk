@@ -650,7 +650,15 @@ export function App() {
   const [deleting, setDeleting] = useState("");
   // renaming: the chat's title is a field in the bar above it
   const [renaming, setRenaming] = useState(false);
-  function refresh() {
+  // listSeq numbers the readings of the lists, listShown is the last one
+  // shown: an answer older than it, come late, changes nothing
+  const listSeq = useRef(0);
+  const listShown = useRef(0);
+  const refresh = () => readLists(false);
+  // quiet: read on the app's own, not for something the person did: an
+  // error is not said, nor one shown taken away
+  function readLists(quiet: boolean) {
+    const seq = ++listSeq.current;
     Promise.all([
       api<Conversation[]>("/v1/conversations?pinned=true"),
       response(`/v1/conversations?pinned=false&limit=${latest}`).then(
@@ -664,7 +672,9 @@ export function App() {
       api<Project[]>("/v1/projects?workspace=true"),
     ])
       .then(([pinned, others, p, j, w]) => {
-        setError("");
+        if (seq < listShown.current) return;
+        listShown.current = seq;
+        if (!quiet) setError("");
         setConversations([...(pinned ?? []), ...others.list]);
         // The main agent first, then the others as the server lists them.
         setProfiles(
@@ -676,7 +686,7 @@ export function App() {
         setProjects(j ?? []);
         setWorkspaces(w ?? []);
       })
-      .catch((e) => setError(message(e)));
+      .catch((e) => seq > listShown.current && !quiet && setError(message(e)));
   }
   // naming: the chat just made whose title is being written, with its
   // first message's words. The server writes it beside the first run,
@@ -718,12 +728,28 @@ export function App() {
     window.addEventListener(restarted, refresh);
     return () => window.removeEventListener(restarted, refresh);
   }, []);
+  // back on the window: what changed elsewhere meanwhile (another window,
+  // an automation, Telegram) shows, what was deleted goes (24/12: places
+  // no longer there stayed in the sidebar)
+  const signedoutNow = useRef(signedout);
+  signedoutNow.current = signedout;
+  useEffect(() => {
+    let last = Date.now();
+    const back = () => {
+      if (signedoutNow.current || Date.now() - last < 3000) return;
+      last = Date.now();
+      readLists(true);
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
   useEffect(() => {
     const handler = (e: Event) => {
       // the desktop app signs its window in again itself: no page to
       // read, a moment and it is back (11/12)
       if (
         !signInStuck(e) &&
+        signedoutNow.current !== "out" &&
         (e as CustomEvent).detail !== "out" &&
         signInAgain()
       )

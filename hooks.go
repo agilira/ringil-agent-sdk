@@ -49,6 +49,14 @@ type Hooks struct {
 	// one the model gets (to redact it, shorten it, add to it). Its CallID
 	// is kept whatever it returns; its images pass the tools' check.
 	AfterTool func(ctx context.Context, call ToolCall, result ToolResult) ToolResult
+	// Record sees every message before it is kept in the conversation, and
+	// returns it as it is kept, and as the model reads it: the input with
+	// the context added to it, the answers, the results of the calls that
+	// ran and of those that did not, what a compaction asks and says. It
+	// changes texts only (to redact them), never the role, the calls or
+	// what they answer. It is asked of what the memory recalls too, before
+	// the run says it. A panic keeps the message out: the run fails.
+	Record func(Message) Message
 	// AfterRun is told how the run ended, once: its Result, or the error
 	// it failed with (res nil). It is called before the run's last event
 	// (EventDone or EventFailed) goes out, so that what it does is done
@@ -127,6 +135,46 @@ func (h Hooks) afterTool(ctx context.Context, call ToolCall, res ToolResult) (ou
 		}
 	}()
 	return h.AfterTool(ctx, call, res), true
+}
+
+// record runs Hooks.Record; a panic is an error.
+func (h Hooks) record(msg Message) (out Message, err error) {
+	if h.Record == nil {
+		return msg, nil
+	}
+	defer func() {
+		if recover() != nil {
+			err = errors.New(ErrAgentHook, "the Record hook panicked")
+		}
+	}()
+	return h.Record(msg.Clone()), nil
+}
+
+// told is call as Hooks.Record would keep it: a hook may have changed what
+// the model asked.
+func (h Hooks) told(call *ToolCall) *ToolCall {
+	msg, err := h.record(Message{Role: RoleAssistant, Calls: []ToolCall{*call}})
+	if err != nil || len(msg.Calls) != 1 {
+		return &ToolCall{ID: call.ID, Name: call.Name}
+	}
+	return &msg.Calls[0]
+}
+
+// recalled is recs as Hooks.Record would keep them, before they are said
+// and compared with what the conversation has; without those it fails on.
+func (h Hooks) recalled(recs []MemoryRecord) []MemoryRecord {
+	if h.Record == nil {
+		return recs
+	}
+	var out []MemoryRecord
+	for _, m := range recs {
+		msg, err := h.record(Message{Role: RoleUser, Parts: []Part{{Type: PartText, Text: m.Content}}})
+		if err == nil {
+			m.Content = msg.Text()
+			out = append(out, m)
+		}
+	}
+	return out
 }
 
 // afterRun runs Hooks.AfterRun; a panic in it is swallowed: the run has

@@ -411,8 +411,9 @@ func (c *cli) runSaved(octx *orpheus.Context, life context.Context) http.Handler
 			return
 		}
 		id := workflow.NewRunID(s.Name)
+		input, _ := c.filter().Text(in.Input) // its journal is kept, and its steps are models' work
 		c.wfRuns.launch(id, func() error {
-			_, err := runner.RunSaved(life, id, s, in.Input)
+			_, err := runner.RunSaved(life, id, s, input)
 			return err
 		})
 		writeJSON(w, http.StatusAccepted, map[string]string{"id": id})

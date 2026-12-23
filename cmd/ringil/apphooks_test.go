@@ -42,21 +42,6 @@ func hook(event, path string, extra ...string) string {
 // tool result.
 func lastText(req *agent.Request) string { return req.Messages[len(req.Messages)-1].Text() }
 
-func lastResult(req *agent.Request) *agent.ToolResult {
-	return req.Messages[len(req.Messages)-1].Result
-}
-
-func fileIn(t *testing.T, path string, want ...string) string {
-	t.Helper()
-	data, _ := os.ReadFile(path) // #nosec G304 -- the test's own file
-	for _, w := range want {
-		if !strings.Contains(string(data), w) {
-			t.Fatalf("%s lacks %q: %s", filepath.Base(path), w, data)
-		}
-	}
-	return string(data)
-}
-
 // before_run changes what the model reads; before_tool blocks a call with
 // its reason; after_tool changes a result; after_run is told. Each reads
 // the event as JSON, without the process's keys.

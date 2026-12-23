@@ -21,6 +21,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/fonts"
+	"github.com/agilira/ringil-agent-sdk/redact"
 )
 
 // State is where a run is.
@@ -651,7 +652,8 @@ func (j *job) settle(p *pending, answer agent.Answer, how string) agent.Answer {
 	if how != "caller" && p.decided {
 		answer, how = <-p.decide, "caller" // buffered: already there
 	}
-	p.decided = true // no decision is accepted after this
+	p.decided = true                             // no decision is accepted after this
+	answer.Message = redact.Dots(answer.Message) // told, kept and read by the model
 	if j.waiting[p.approval.ID] == p {
 		delete(j.waiting, p.approval.ID)
 	}

@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"unicode"
 
 	"github.com/agilira/go-errors"
@@ -494,14 +495,14 @@ func (g *grepRun) search(ctx context.Context, o *opened) error {
 		g.skipped++
 		return nil
 	}
-	return g.scan(ctx, r, g.w.display(o.real))
+	return g.scan(ctx, r, g.w.display(o.real), sync.OnceValue(func() func(string) string { return g.w.hiderOf(o) }))
 }
 
-func (g *grepRun) scan(ctx context.Context, r *bufio.Reader, name string) error {
+func (g *grepRun) scan(ctx context.Context, r *bufio.Reader, name string, hider func() func(string) string) error {
 	header := name + ":\n"
 	_, err := scanLines(ctx, r, func(n int, line []byte, _ int) error {
 		if g.re.Match(line) {
-			g.page.add(fmt.Sprintf("  %d: %s", n, clipMatch(string(line))), header)
+			g.page.add(fmt.Sprintf("  %d: %s", n, clipMatch(hider()(string(line)))), header)
 			header = ""
 		}
 		return nil

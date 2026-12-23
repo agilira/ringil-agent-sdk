@@ -497,6 +497,25 @@ FEATURES
     ("argus / site"), a folder of a project stays the project's. Out of
     the home it asks first; one not there it offers to make. The app's
     actions are one list, for its buttons and for Ringil (appactions.json).
+  - app: a place deleted elsewhere leaves the sidebar when the window is
+    back in front, and taking it off is no error; errors show no code.
+  - redact: a package that finds the secrets in a text (API keys by the
+    form of 40 services or by the name beside them, passwords, private
+    keys, tokens; also broken over lines, in base64, hex or percent) and
+    writes a mark in their place; Filter.Provider and Filter.Embedder
+    keep them from any model. files.Config.Reveal puts a file's own back
+    when it is written.
+    A secret found once is known wherever it is told again in the same
+    Filter. Hooks.Record sees every message before a conversation keeps
+    it, and events tell a call and its result as they were kept;
+    files.Config.Hide hides in a page or a grep what the whole file says
+    is a secret.
+  - ringil: no key reaches a model, a saved chat, its title or a trace:
+    what a tool reads, a file's name, the rules, a message. An edited
+    file keeps its keys; one typed in the chat goes only in the file
+    asked for. The app shows dots.
+  - ringil: /create-skill makes a skill with the person: understood from
+    the work just done, written, tried on a true case, touched up, saved.
   - project: an edit of a card without Index that leaves it in its
     column keeps its place (it went to the column's end).
   - ringil lives in this repository, at cmd/ringil, a module of its own

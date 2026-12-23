@@ -66,6 +66,7 @@ func (w *workspace) read(ctx context.Context, in readIn) (string, error) {
 	// look that could see a later change.
 	h := sha256.New()
 	out, err := pg.read(ctx, io.TeeReader(o.f, h), w.display(o.real))
+	out = w.hiderOf(o)(out)
 	if err == nil && o.info.Size() <= maxWrite {
 		var s stamp
 		copy(s.sum[:], h.Sum(nil))
@@ -76,6 +77,22 @@ func (w *workspace) read(ctx context.Context, in readIn) (string, error) {
 		err = cerr
 	}
 	return out, err
+}
+
+// maxHide bounds the files Config.Hide is given.
+const maxHide = 1 << 20
+
+// hiderOf is Config.Hide for the open file o.
+func (w *workspace) hiderOf(o *opened) func(string) string {
+	same := func(piece string) string { return piece }
+	if w.hide == nil || o.info.Size() > maxHide {
+		return same
+	}
+	b, err := io.ReadAll(io.NewSectionReader(o.f, 0, maxHide))
+	if err != nil {
+		return same
+	}
+	return w.hide(string(b))
 }
 
 // linePage collects the lines of one page.

@@ -21,6 +21,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/collation"
+	"github.com/agilira/ringil-agent-sdk/redact"
 )
 
 // Bounds of a page of history.
@@ -823,8 +824,11 @@ func (s *Server) mediaOf(ctx context.Context, conversation string, asked map[str
 	return l.Media, err
 }
 
-// firstTitle is a new conversation's title from its first message.
-func firstTitle(input agent.Message) string {
+// firstTitle is a new conversation's title from its first message, a key
+// in it as dots: a title is kept, and read in the list.
+func firstTitle(input agent.Message) string { return redact.Dots(rawTitle(input)) }
+
+func rawTitle(input agent.Message) string {
 	if title := input.Text(); strings.TrimSpace(title) != "" {
 		return title
 	}
