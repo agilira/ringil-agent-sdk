@@ -121,7 +121,8 @@ jobs:
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: CLI (ringil)
       working-directory: cmd/ringil
-      run: go mod verify && go vet ./... && go test -race -timeout 8m ./...
+      # macOS runners take over 7 minutes on it (24/12: 429 s, then over 8)
+      run: go mod verify && go vet ./... && go test -race -timeout 15m ./...
     - name: Network in the sandbox (live)
       # The terminal, and a skill's script run by ringil's own Python,
       # over HTTPS: each system keeps its certificates its own way.

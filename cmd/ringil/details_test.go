@@ -33,7 +33,11 @@ func withThings(t *testing.T, fn func(c *cli, ids map[string]string)) {
 	appAPI(t, "models: [openai:m]\n", []fake.Step{fake.Reply("ciao"), fake.Reply("Titolo")}, func(h *harness, srv *serve.Server, call appCall) {
 		overRun(t, call, runID(must(t, call, "POST", "/v1/runs", `{"profile":"default","input":"ciao","conversation":"c-1"}`, 201)))
 		p := newProject(t, call, `{"name":"Forno Rossi"}`)
-		doc := filepath.Join(t.TempDir(), "Listino.md")
+		dir, err := filepath.EvalSymlinks(t.TempDir()) // the store keeps real paths (macOS /var, Windows short names)
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := filepath.Join(dir, "Listino.md")
 		if err := os.WriteFile(doc, []byte("# Listino\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
