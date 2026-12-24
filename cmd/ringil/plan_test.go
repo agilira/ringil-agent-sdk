@@ -51,7 +51,7 @@ func TestAPlanApprovedIsCarriedOut(t *testing.T) {
 func carriedOut(t *testing.T, h *harness) {
 	t.Helper()
 	r := toolResults(h)
-	if len(r) != 3 || !strings.Contains(r[0], "Plan mode") || !strings.Contains(r[1], "approved") || strings.Contains(r[2], "Plan mode") {
+	if len(r) != 3 || !strings.Contains(r[0], "plan mode is on") || !strings.Contains(r[1], "approved") || strings.Contains(r[2], "plan mode is on") {
 		t.Fatalf("the calls: %q", r)
 	}
 	if !strings.Contains(firstContext(h), "Plan mode: the user chose to plan") {
@@ -91,7 +91,7 @@ func TestNoPlanOutsidePlanMode(t *testing.T) {
 		if r := toolResults(h); len(r) != 1 || !strings.Contains(r[0], "not in plan mode") {
 			t.Fatalf("%q", r)
 		}
-		if ctx := firstContext(h); strings.Contains(ctx, "Plan mode:") || !strings.Contains(ctx, "Plan mode is off") {
+		if ctx := firstContext(h); strings.Contains(ctx, "Plan mode") {
 			t.Fatalf("the mode said outside plan: %q", ctx)
 		}
 	})

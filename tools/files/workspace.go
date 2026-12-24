@@ -154,8 +154,8 @@ type Workspace interface {
 	// files (an image made).
 	SaveNew(ctx context.Context, path string, data []byte) (string, error)
 	// CanSave reports whether SaveNew would accept path (inside a grant,
-	// not excluded, not protected, valid file name) without creating
-	// directories or files.
+	// not excluded, not protected, a valid name, in a folder that takes
+	// files); it leaves nothing behind. Asked before paying for the data.
 	CanSave(ctx context.Context, path string) error
 	// SetStart makes dir, a directory there inside a grant written to,
 	// where relative paths and searches start: the work a host has the

@@ -91,7 +91,8 @@ func splitList(s string) []string {
 // one: in the terminal, or under serve through the API.
 func (c *cli) confirmCommand(ctx context.Context, req bash.Request) (bool, error) {
 	if _, decided := c.triggerAllowed("bash"); decided {
-		return false, nil // a trigger's runs run commands in the sandbox only: no one sees the others
+		// a trigger's runs run commands in the sandbox only: no one sees the others
+		return false, agent.ToolError(bash.ErrRefused, "Not run: this command needs the user's approval, and there is no one to ask now. Do the work without it, or say what is missing.")
 	}
 	if c.unasked() {
 		return true, nil

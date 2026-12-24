@@ -197,7 +197,7 @@ func TestAMediaFileIsRead(t *testing.T) {
 		if err := json.Unmarshal([]byte(detail(t, c, detailsIn{Kind: "media", ID: ids["media"]})), &said); err != nil || said.File != filepath.Join(dir, ids["media"]+".svg") {
 			t.Errorf("file %q: %v", said.File, err)
 		}
-		if out := detail(t, c, detailsIn{Kind: "library", ID: ids["library"]}); strings.Contains(out, `"file"`) {
+		if out := detail(t, c, detailsIn{Kind: "library", ID: ids["library"]}); !strings.Contains(out, `Listino.md"`) {
 			t.Errorf("a work's: %s", out)
 		}
 		c.server = nil

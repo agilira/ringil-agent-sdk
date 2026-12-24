@@ -305,12 +305,12 @@ func TestPlanModeExplicitDenyMessage(t *testing.T) {
 		{call("write_file", `{"path":".env"}`), writeSpec},
 	} {
 		d, err := p.Approve(context.Background(), tc.c, tc.s)
-		if d.Allow || err != nil || strings.Contains(d.Message, "Plan mode") {
+		if d.Allow || err != nil || strings.Contains(d.Message, "plan mode") {
 			t.Fatalf("%s: %+v %v", tc.c.Name, d, err)
 		}
 	}
 	d, _ := p.Approve(context.Background(), call("write_file", `{"path":"a.go"}`), writeSpec)
-	if !strings.Contains(d.Message, "Plan mode") {
+	if !strings.Contains(d.Message, "plan mode is on") {
 		t.Fatalf("expected plan mode message, got %q", d.Message)
 	}
 }

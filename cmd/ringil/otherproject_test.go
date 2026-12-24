@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/serve"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
 // "My shop's newsletter" does not touch a project's until its name was said
@@ -117,7 +118,16 @@ func TestOtherFolders(t *testing.T) {
 		if got := c.otherFolders(t.Context()); len(got) != 1 || got[0] != other.Folder {
 			t.Errorf("%q", got)
 		}
-		if c.imagePlace(t.Context(), filepath.Join(other.Folder, "a.png")) == nil || c.imagePlace(t.Context(), filepath.Join(inner, "a.png")) != nil {
+		ws, err := files.New(files.Config{Dirs: []string{outer.Folder, other.Folder}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.ws = ws
+		goes := func(dir string) bool {
+			_, err := c.imagePlace(t.Context(), imageIn{Path: filepath.Join(dir, "a.png")})
+			return err == nil
+		}
+		if goes(other.Folder) || !goes(inner) {
 			t.Error("a picture made in another project, or refused in its own")
 		}
 	})

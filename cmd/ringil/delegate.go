@@ -26,6 +26,12 @@ const exploreRole = "You are a research sub-agent. Search and read to answer the
 
 const generalRole = "You are a sub-agent working on one task for another agent. Do the task with your tools, then report concisely what you did, what you found and anything left open. Your report is all the asking agent will see."
 
+// workerRules are Ringil's rules for work a worker does in its place: it
+// is told no others (audit 24/12: a site given to one could have prices
+// made up and pictures of stock).
+const workerRules = "Do what the task asks and nothing more. Do not invent facts, prices, dates or names: write the text without them, and say in your report what is missing. " +
+	"Do not leave placeholders. Say you did something only if you did it. " + dataTold
+
 // delegateTool gives the agent two kinds of worker: explore, read-only,
 // for searches that would fill its context, and general, with the same
 // tools as the parent but no delegation of its own. Each task gets a
@@ -61,8 +67,8 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 			Loop:          agent.Loop{Action: agent.LoopWarn},
 		},
 		Workers: append([]delegate.Worker{
-			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole, Tools: explore, Prepare: c.prepareWorker(false, false)},
-			{Name: "general", Description: "does a self-contained task with the same tools as you, except delegating and your own notes, task list and memory", Role: generalRole, Tools: general, Prepare: c.prepareWorker(true, false)},
+			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole + " " + dataTold, Tools: explore, Prepare: c.prepareWorker(false, false)},
+			{Name: "general", Description: "does a self-contained task with your tools for files, commands, images and the web; it writes in the work you have open", Role: generalRole + "\n\n" + workerRules, Tools: general, Prepare: c.prepareWorker(true, false)},
 		}, mine...),
 		Model: c.modelMaker(ctx),
 	})

@@ -72,7 +72,7 @@ func (c *cli) agentWorker(name string, p profile, general agent.Registry, taken 
 	w := delegate.Worker{
 		Name:         wn,
 		Description:  cmp.Or(p.Description, "the user's agent "+title) + " (" + title + ", an agent the user made)",
-		Role:         strings.Replace(agentRole, "%s", title, 1),
+		Role:         strings.Replace(agentRole, "%s", title, 1) + "\n\n" + workerRules,
 		Instructions: instructions,
 		Tools:        tools,
 		MaxTurns:     p.MaxTurns,
@@ -138,7 +138,7 @@ func (c *cli) modelMaker(ctx *orpheus.Context) func(context.Context, string) (ag
 		if err != nil {
 			return nil, err
 		}
-		return retry.Wrap(p, retry.Config{}), nil
+		return telling{retry.Wrap(p, retry.Config{}), c}, nil
 	}
 }
 

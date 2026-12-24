@@ -20,7 +20,7 @@ const pageFor: Record<Page, string> = {
   gallery:
     "all the user's images, videos and sounds, made here or uploaded; only the user deletes them for good",
   automations:
-    "work done by itself, at set times or when something happens; also asked for in a chat",
+    "work done by itself, at set times or when something happens: the user makes and changes them there, not in a chat",
   workflows:
     "work in fixed steps, and its runs: no menu opens it, a chat makes and runs them",
   connections:

@@ -439,7 +439,7 @@ func wantCommitted(t *testing.T, folder, author string, files []string) {
 // folder's files, never said out of date (prova 6).
 func wantProjectLine(t *testing.T, req *agent.Request) {
 	t.Helper()
-	for _, want := range []string{projectWorkLine, "before what any file in the folder says", "nor a file out of date (unless the person asks)"} {
+	for _, want := range []string{projectWorkLine, "use that before what a file in the folder says"} {
 		if !strings.Contains(req.System, want) {
 			t.Fatalf("%q not in the run's system", want)
 		}
@@ -601,7 +601,7 @@ func TestOnlyTheOwnersChatIsTheOwner(t *testing.T) {
 
 func TestAProjectsRunMakesFiles(t *testing.T) {
 	c := &cli{project: "forno", projectWork: &projectWork{}}
-	if !strings.Contains(c.projectSystem(basePrompt), "goes before your rules") {
+	if !strings.Contains(c.projectSystem(basePrompt), "drafts too") {
 		t.Error("a project's run not told its work is files")
 	}
 	// none, or one whose folder it is not in (none, not usable)
@@ -612,7 +612,7 @@ func TestAProjectsRunMakesFiles(t *testing.T) {
 
 // 11/12: every run delivers finished work, in a project or not.
 func TestEveryRunDeliversFinishedWork(t *testing.T) {
-	for _, want := range []string{"is finished, ready to use as it is", "copied in beside it", "no placeholder", "never stood in for", "a folder of its own"} {
+	for _, want := range []string{"Write finished content without placeholders", "copy its images into that folder", "Leave out missing information"} {
 		if !strings.Contains(writeTold, want) {
 			t.Errorf("%q not told of write_file", want)
 		}
@@ -621,7 +621,7 @@ func TestEveryRunDeliversFinishedWork(t *testing.T) {
 
 // 11/12: "ai clienti diamo del Lei" made the agent call its user Lei.
 func TestTheUserIsTalkedToAsTheyTalk(t *testing.T) {
-	if !strings.Contains(basePrompt, "in the tone they use with you") || !strings.Contains(basePrompt, "is that text's only") {
+	if !strings.Contains(basePrompt, "match the user's tone") || !strings.Contains(basePrompt, "uses the tone that text needs") {
 		t.Error("the form of a text for others not kept from the chat")
 	}
 }

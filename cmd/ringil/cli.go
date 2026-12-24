@@ -335,6 +335,9 @@ type cli struct {
 	// automating: a run started with /automate or `ringil automate`, the
 	// only kind that may make triggers.
 	automating bool
+	// pictures: the run has a model that makes images; edits, one that
+	// starts from an image too.
+	pictures, edits bool
 	// projecting: a run started with /project, to make a project.
 	projecting bool
 	// roleName is the profile a run of serve talks with; finalTools the
@@ -586,7 +589,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		return nil, err
 	}
 	model := retry.Wrap(p, retry.Config{})
-	if tools, err = c.finishTools(ctx, model, tools); err != nil {
+	if tools, err = c.finishTools(ctx, telling{model, c}, tools); err != nil {
 		return nil, err
 	}
 	c.judge = model

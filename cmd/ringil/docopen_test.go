@@ -302,7 +302,7 @@ func TestTheAgentKnowsTheCanvasFromTheChatsMode(t *testing.T) {
 	read := openText(c, seeing{})
 	c.open = serve.Open{Artifact: a.ID, Canvas: true}
 	edited := openText(c, seeing{})
-	if !strings.Contains(edited, "by hand in the Canvas") || !strings.Contains(edited, "as it is now") || strings.Contains(read, "by hand in the Canvas") || !strings.Contains(read, "by asking you") {
+	if !strings.Contains(edited, "by hand in the Canvas") || !strings.Contains(edited, "as it is now") || strings.Contains(read, "by hand in the Canvas") || !strings.Contains(read, "ask you to change it") {
 		t.Fatalf("read %q\nedited %q", read, edited)
 	}
 }

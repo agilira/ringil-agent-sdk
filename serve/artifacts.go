@@ -12,6 +12,7 @@ import (
 	"encoding/hex"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -211,7 +212,7 @@ func titled(a Artifact, words string) bool {
 
 func artifactHidden(a Artifact, only artifact.Category, project string) bool {
 	c := artifact.Category(a.Category)
-	return c.Media() || (only != "" && c != only) || (project != "" && a.Project != project)
+	return !artifact.Written(a.Artifact) || (only != "" && c != only) || (project != "" && a.Project != project)
 }
 
 // onePerFile is list with one row per file (12/12, Antonio: the same
@@ -665,9 +666,18 @@ func (s *Server) renameArtifact(w http.ResponseWriter, r *http.Request) {
 	case ok && a.Kind != artifact.Markdown:
 		// a page's file: its links name it (Antonio 19/12)
 		failure(w, http.StatusConflict, fail(ErrInput, "a page's file is named by its links: rename its work"))
+	case !artifact.Written(a):
+		// a picture's file keeps its name: pages show it by it, and the
+		// agent was told it (audit 24/12: a site lost its photo)
+		s.retitle(w, r, a, strings.TrimSuffix(in.Title, filepath.Ext(a.Path)))
 	default:
 		s.renameFile(w, r, a, in.Title)
 	}
+}
+
+// ownMedia: a is an image of its own of a chat of no project.
+func (s *Server) ownMedia(a artifact.Artifact) bool {
+	return s.cfg.Workdir != "" && samePath(filepath.Dir(a.Path), filepath.Join(s.cfg.Workdir, MediaFolder))
 }
 
 // renameAlike gives title to every media of content sha, the chats' and

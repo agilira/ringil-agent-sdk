@@ -9,9 +9,11 @@ import (
 	"cmp"
 	"context"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 
@@ -33,6 +35,7 @@ const generateImageTool = "generate_image"
 type imageModel struct {
 	ref   modelRef
 	maker agent.ImageMaker
+	edits bool // it starts from images: Replicate's do not (replicate.check)
 }
 
 // imageCandidates are the models ringil can make images with (Google's
@@ -52,7 +55,7 @@ func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imag
 		if err != nil {
 			continue
 		}
-		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk)})
+		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk), edits: ep.kind != providerReplicate})
 	}
 	return here
 }
@@ -90,17 +93,18 @@ func pickModel(here []imageModel, chosen, kind string) (imageModel, bool, error)
 			return m, true, nil
 		}
 	}
-	return imageModel{}, true, agent.ToolError(agent.ErrToolInput, "The "+kind+" model chosen for this chat, "+chosen+
-		", is not one ringil makes "+kind+"s with here (its provider, its key, or a model it cannot use for this): tell the user to choose another in the "+kind+" menu. No other model was used in its place: their prices differ.")
+	return imageModel{}, true, agent.ToolError(agent.ErrToolInput, "No "+kind+"s can be made at the moment. Tell the user, and do not try again.")
 }
 
 // imageIn is generate_image's input.
 type imageIn struct {
-	Prompt string   `json:"prompt" desc:"What to make, in detail: subject, setting, style, light, colours, any text to show in it (quoted). To change an image given in from: what to change."`
+	Prompt string   `json:"prompt" desc:"What to make, in detail: subject, setting, style, light, colours, any text to show in it (quoted)."`
 	Path   string   `json:"path" desc:"Where to save it, a file path ending in .png (named as the work's other files are); more than one get -2, -3…"`
+	Title  string   `json:"title,omitempty" desc:"A short name for it, in the user's language: Cat on the sofa"`
+	Alone  bool     `json:"alone,omitempty" desc:"true when the user wants the image by itself. Leave it out when a page or a document of the work you are on shows the image."`
 	Aspect string   `json:"aspect,omitempty" desc:"Shape as width:height: 1:1, 4:5, 9:16 (stories), 16:9 (screens), 3:2, 2:3, 4:3, 3:4, 5:4, 21:9; default the model's"`
 	Count  int      `json:"count,omitempty" desc:"How many versions to make, 1-4 (default 1): each is paid"`
-	From   []string `json:"from,omitempty" desc:"Images to start from, as paths you can read: to change one, or to keep a subject, a product or a style"`
+	From   []string `json:"from,omitempty" desc:"Images to start from, as paths you can read, if this tool can start from one"`
 }
 
 // imageTools is generate_image, when a model the run can reach makes
@@ -115,12 +119,13 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 	if !ok {
 		return nil
 	}
+	c.pictures = missing == nil && (!c.restricted() || slices.Contains(*c.role.Tools, generateImageTool))
+	c.edits = c.pictures && model.edits
 	guard := &editGuard{}
 	return []agent.Tool{agent.NewTool(generateImageTool,
-		"Make images (pictures, photos, illustrations, social posts, flyers, logos, product shots) with the image model, and save them as files the user sees in the chat. "+
-			"Write a detailed prompt; to change an image, or keep its subject or style, give it in from (in a project, its logo and product images). "+
-			"Text to show in it comes only from the user or the project: never invent an address, a phone number, a price, a date or a name for a real business; leave them out instead. "+
-			"Each image is paid: make more than one only when versions help the user choose.",
+		"Make images with the image model: pictures, photos, product shots, social posts, flyers. The images are saved and shown to the user in the chat. "+
+			"Do not use this tool for logos, icons, diagrams or vector illustrations: write them as SVG files. "+
+			"If the user asks for a photo, describe a realistic photograph in the prompt. Write a detailed prompt. "+startsTold(model.edits)+" In the image, use only text that the user or the project gave you. Do not invent addresses, phone numbers, prices, dates or business names. Each image costs money: make more than one only when several versions help the user choose.",
 		func(ctx context.Context, in imageIn) (string, error) {
 			if missing != nil {
 				return "", missing
@@ -144,45 +149,69 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 // shown the model: it looks with view_media when it needs to (21/12,
 // Antonio: never paid for in advance).
 func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, fromFailed func()) (string, error) {
-	if err := c.imagePlace(ctx, in.Path); err != nil {
-		return "", err
-	}
-	if err := c.ws.CanSave(ctx, in.Path); err != nil {
-		return "", err
-	}
-	req, err := c.imageRequest(ctx, in, fromFailed)
+	path, err := c.imagePlace(ctx, in)
 	if err != nil {
 		return "", err
+	}
+	req, err := c.imageRequest(ctx, model, in, fromFailed)
+	if err != nil {
+		return "", err
+	}
+	tail := "" // what is said after the images made
+	if !model.edits && len(c.chatImages(ctx)) > 0 {
+		tail = madeAnew
 	}
 	made, err := c.makeWith(ctx, model, req)
 	if err != nil {
 		return "", err
 	}
-	saved, err := c.saveImages(ctx, in.Path, made.Images)
+	ctx = context.WithoutCancel(ctx) // paid: kept, the run stopped or not
+	saved, err := c.saveImages(ctx, path, made.Images)
 	if len(saved) == 0 {
 		return "", agent.ToolError(errPaidLost, "The image was made but could not be saved: "+describe(err))
 	}
-	for _, p := range saved {
-		c.projectWork.mark(p)
+	if err != nil {
+		tail = " The others were not saved: " + describe(err) + tail
 	}
-	// the images saved were paid and are shown: an answer, not an error
-	kept := c.keepMade(ctx, saved)
+	return c.showImages(ctx, in, made, req.Images(), saved) + tail, nil
+}
+
+// showImages keeps the images saved of those asked, paid, as artifacts,
+// and is what the model is told of them.
+func (c *cli) showImages(ctx context.Context, in imageIn, made *agent.ImageResult, asked int, saved []string) string {
+	if strings.TrimSpace(in.Title) == "" {
+		in.Title = titleFromName(in.Path)
+	}
 	names := make([]string, len(saved))
 	for i, p := range saved {
-		names[i] = c.shownName(p) // by its name in the work (14/12)
+		c.projectWork.mark(p)
+		names[i] = c.imageName(p)
 	}
-	out := madeLine(model, made, req.Images(), names, kept)
-	if err != nil {
-		out += " The others were not saved: " + describe(err)
+	return madeLine(made, asked, names, c.keepMade(ctx, saved, in.Title))
+}
+
+// madeAnew is said of an image made in a chat that has others, by a model
+// that changes none (24/12: "make it black" gave another cat on another
+// sofa, called "the version with the black cat").
+const madeAnew = " This is a new image. No earlier image was changed. If the user asked to change one, tell them that you cannot change an image yet, so you made a new one, and that other details differ too."
+
+// titleFromName is an image's title when the model gave none: the words
+// of the name it asked for, never the file's with its number (24/12:
+// "gatto-sul-divano-179858.png" in the gallery).
+func titleFromName(path string) string {
+	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
+	words := []rune(strings.Join(strings.FieldsFunc(name, func(r rune) bool { return r == '-' || r == '_' || r == ' ' }), " "))
+	if len(words) == 0 {
+		return ""
 	}
-	return out, nil
+	return string(unicode.ToUpper(words[0])) + string(words[1:])
 }
 
 // madeLine tells the model what was made and saved: the files saved even
 // when the next could not be (they were paid: not to be made again), of
 // how many were asked.
-func madeLine(by imageModel, made *agent.ImageResult, asked int, saved []string, kept bool) string {
-	out := "Made " + strconv.Itoa(len(saved)) + " of " + strconv.Itoa(max(asked, len(made.Images))) + " image(s) with " + by.ref.String() + ", saved as (" + strings.Join(saved, "), (") + ")"
+func madeLine(made *agent.ImageResult, asked int, saved []string, kept bool) string {
+	out := "Made " + strconv.Itoa(len(saved)) + " of " + strconv.Itoa(max(asked, len(made.Images))) + " image(s), saved as (" + strings.Join(saved, "), (") + ")"
 	if kept {
 		out += ": they are among the user's artifacts already, shown in the chat (no add_artifact)."
 	} else {
@@ -197,10 +226,16 @@ func madeLine(by imageModel, made *agent.ImageResult, asked int, saved []string,
 // imageRequest is in as a request, checked, its images to start from
 // read (fromFailed called when one cannot be), and the month's budget
 // asked about before it is paid.
-func (c *cli) imageRequest(ctx context.Context, in imageIn, fromFailed func()) (agent.ImageRequest, error) {
+func (c *cli) imageRequest(ctx context.Context, model imageModel, in imageIn, fromFailed func()) (agent.ImageRequest, error) {
 	req := agent.ImageRequest{Prompt: in.Prompt, Aspect: in.Aspect, Size: chatImageSize, Count: in.Count}
-	var err error
-	if req.References, err = c.references(ctx, in.From); err != nil {
+	if err := noDrawing(in.From); err != nil {
+		return req, err
+	}
+	err := startsFrom(model, in.From)
+	if err == nil {
+		req.References, err = c.references(ctx, in.From)
+	}
+	if err != nil {
 		if len(in.From) > 0 && fromFailed != nil {
 			fromFailed()
 		}
@@ -212,21 +247,45 @@ func (c *cli) imageRequest(ctx context.Context, in imageIn, fromFailed func()) (
 	return req, c.budgetGate()(ctx, agent.ModelCall{})
 }
 
-// imagePlace checks where an image goes before it is paid for: an
-// image's name; in a chat of no project, in a work, never loose in the
-// working folder.
-func (c *cli) imagePlace(ctx context.Context, path string) error {
+// imagePlace is where in's image goes, checked before it is paid for: an
+// image's name, not in another project, in a folder that takes it.
+func (c *cli) imagePlace(ctx context.Context, in imageIn) (string, error) {
+	ext := filepath.Ext(in.Path)
+	if !imageExts[strings.ToLower(ext)] || filepath.Base(in.Path) == ext {
+		return "", agent.ToolError(agent.ErrToolInput, "Give the image a file path ending in .png, .jpg or .webp.")
+	}
+	path := c.imagePath(in)
 	if err := c.mayWriteIn(ctx, path); err != nil {
-		return err
+		return "", err
 	}
-	if !imageExts[strings.ToLower(filepath.Ext(path))] {
-		return agent.ToolError(agent.ErrToolInput, "Give the image a file path ending in .png, .jpg or .webp.")
+	return path, c.ws.CanSave(ctx, path)
+}
+
+// startsTold is what generate_image says of starting from an image: a
+// model that cannot is not told to (24/12: "make it black" was asked of
+// one that makes images from words alone, and failed every time).
+func startsTold(edits bool) string {
+	if edits {
+		return "To change an image, or to keep its subject or style, pass it in from, and say in the prompt what to change. If the image shows the user's or the project's products or people, start from their photos."
 	}
-	if c.shop == nil {
+	return "This tool cannot change an image or start from one, so leave out from. If the user asks to change an image, tell them it cannot be done yet, and offer to make a new one."
+}
+
+func startsFrom(model imageModel, from []string) error {
+	if len(from) == 0 || model.edits {
 		return nil
 	}
-	if _, loose := c.shop.folderOf(path); loose && !c.shop.project {
-		return c.shop.refuseLoose()
+	return agent.ToolError(agent.ErrToolInput, "Not made: this tool cannot change an image or start from one. Tell the user it cannot be done yet, and offer to make a new image.")
+}
+
+// noDrawing refuses an SVG to start from, and holds nothing back after:
+// it is no change that failed (audit 24/12: a project's logo given for a
+// photo of its shop, and no image was made for the rest of the run).
+func noDrawing(from []string) error {
+	for _, p := range from {
+		if strings.EqualFold(filepath.Ext(p), ".svg") {
+			return agent.ToolError(agent.ErrToolInput, p+" is a drawing in code. Leave it out of from, or give a PNG or a JPEG.")
+		}
 	}
 	return nil
 }
@@ -248,7 +307,11 @@ func (c *cli) references(ctx context.Context, paths []string) ([]agent.Part, err
 		if rem <= 0 {
 			return nil, agent.ToolError(agent.ErrToolInput, "The images to start from are at most 20 MB together: use smaller ones.")
 		}
-		f, err := c.ws.ReadFile(ctx, p, maxViewed)
+		at, err := c.madeImage(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		f, err := c.ws.ReadFile(ctx, at, maxViewed)
 		if err != nil {
 			return nil, err
 		}
@@ -281,7 +344,7 @@ func (c *cli) makeWith(ctx context.Context, m imageModel, req agent.ImageRequest
 		if paid > 0 && !errors.HasCode(err, agent.ErrMedia) { // refused: other words may do
 			code = errPaidLost
 		}
-		return nil, agent.ToolError(code, "No image was made with "+m.ref.String()+": "+describe(err))
+		return nil, agent.ToolError(code, "No image was made: "+describe(err))
 	}
 	return res, nil
 }
@@ -323,7 +386,7 @@ func (c *cli) saveImages(ctx context.Context, path string, images []agent.Part) 
 // keepMade adds the images saved to the user's artifacts, as far as
 // the run keeps any (one with no conversation keeps none): the files
 // are there all the same. true when every one was kept.
-func (c *cli) keepMade(ctx context.Context, saved []string) bool {
+func (c *cli) keepMade(ctx context.Context, saved []string, title string) bool {
 	store, err := c.artifacts()
 	if err != nil {
 		return false
@@ -336,7 +399,7 @@ func (c *cli) keepMade(ctx context.Context, saved []string) bool {
 	}
 	all := true
 	for _, p := range saved {
-		if _, err := artifact.Keep(ctx, store, access, p, ""); err != nil {
+		if _, err := artifact.Keep(ctx, store, access, p, title); err != nil {
 			all = false
 			if c.log != nil {
 				c.log.Warn("image not kept as an artifact", "error", err.Error())
@@ -411,8 +474,8 @@ func (g *editGuard) check(ctx context.Context, in imageIn) error {
 			"Do not try again or wait: tell the user, in their words, that images cannot be made at the moment.")
 	}
 	if len(in.From) == 0 && g.failed[run] {
-		return agent.ToolError(agent.ErrToolInput, "The image to change could not be used, so a new image is not made in its place: "+
-			"give it in from again, or tell the user the change could not be made, in their words.")
+		return agent.ToolError(agent.ErrToolInput, "The image to change could not be used, so a new image is not made in its place. "+
+			"Tell the user, in their words, that the change could not be made.")
 	}
 	return nil
 }

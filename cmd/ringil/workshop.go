@@ -21,6 +21,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"golang.org/x/text/unicode/norm"
 )
@@ -52,9 +53,10 @@ type workshop struct {
 	// titles.
 	works     func() map[string]string
 	chatWorks func() map[string]string
-	// mu guards begun and title: the work the run is on in a chat of no
-	// project, the one started or written in last; the next starts once
-	// it has a file.
+	howTo     func(kind string) string // how a work of kind is made (cli.howTo)
+	// mu guards begun and title: the work the run is on, the one started
+	// or, in a chat of no project, written in last; there the next starts
+	// once it has a file.
 	mu           sync.Mutex
 	begun, title string
 }
@@ -107,11 +109,11 @@ type startWorkIn struct {
 
 // tool is start_work: a new work, its folder's name made unique.
 func (w *workshop) tool() agent.Tool {
-	d := "Start a new piece of work, before writing its first file: each piece asked is one, even one like an earlier work. Given the title of a work of this chat, it goes back to that one, to change it. Name its files alone afterwards (index.html, img/logo.svg): they are this work's, in the chat's next requests too, until you start another. Two pieces in one request are two works. An earlier work is changed only when the user asks to change that one."
+	d := "Start a new piece of work before you write its first file. Each piece the user asks for is a separate work, even if it is similar to an earlier one. To change an earlier work of this chat, call start_work with its title. Then name the work's files without a folder path, such as index.html or img/logo.svg. New files go in this work, also in later messages, until you start another. Do not call start_work for a photo or a picture by itself."
 	if w.project {
-		d = "Start a new piece of several files (a site, an app, a set of posts) in the project, in a folder of its own: write its files in the folder it gives. A file on its own (a report, a post) needs none: it goes where the project's block says files of its kind go, else where the project keeps such files already, else in the project's folder itself."
+		d = "Start a new piece of several files in the project, such as a site, an app or a set of posts. It gets a folder of its own: write its files in the folder that the result names. Do not call start_work for a single file, such as a report or a post. Put a single file where the project's block says files of its kind go. If the block does not say, put it where the project keeps similar files, or in the project's folder."
 	}
-	d += " Its kind gives you how such a piece is made well: follow it. The kinds, and what each is for: " + kindsSaid() + "."
+	d += " Choose the kind that fits: the result tells you how to make it. Kinds: " + kindsSaid() + "."
 	// asked for a work, its folder is asked too (Antonio 05/12: "il
 	// permesso è implicito"): it runs without asking, as it only makes
 	// an empty folder of a free name; never in plan mode, where nothing
@@ -124,23 +126,36 @@ func (w *workshop) tool() agent.Tool {
 // listed is started all the same (24/12: refused for a kind "newsletter",
 // the agent went on without a work, and the user saw none).
 func (w *workshop) make(_ context.Context, in startWorkIn) (string, error) {
-	said, err := w.begin(strings.TrimSpace(in.Title))
-	if how := works[in.Kind]; err == nil && how != "" {
-		said += "\n\n" + how
+	title := strings.TrimSpace(in.Title)
+	said, err := w.begin(title)
+	if err == nil && w.howTo != nil {
+		if how := w.howTo(in.Kind); how != "" {
+			said += "\n\n" + how
+		}
 	}
 	return said, err
 }
 
-// begin starts a work of title, or goes back to the chat's.
+// stillEmpty: the work just started is title's and has no file yet; its
+// folder is made again if it is gone.
+func (w *workshop) stillEmpty(title string) bool {
+	return w.begun != "" && strings.EqualFold(w.title, title) && empty(w.begun) && os.MkdirAll(w.begun, 0o750) == nil
+}
+
+// begin starts a work of title, keeps the current one if empty with the same
+// title, or goes back to the chat's.
 func (w *workshop) begin(title string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.stillEmpty(title) {
+		return w.startedSaid(), nil
+	}
 	if dir, ok := w.ofChat(title); ok {
 		if w.start(dir) != nil {
 			return "", agent.ToolError(agent.ErrToolInput, "That work cannot be changed now: start a new one.")
 		}
 		w.begun, w.title = dir, title
-		return "Back on «" + title + "»: name its files alone. " + doneSaid, nil
+		return "Back on «" + title + "». Name its files without a folder path. " + doneSaid, nil
 	}
 	if err := w.mayStart(title); err != nil {
 		return "", err
@@ -149,23 +164,28 @@ func (w *workshop) begin(title string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if w.project {
-		return "Started «" + title + "»: write its files in " + name + "/, there already. " + doneSaid, nil
-	}
 	dir := filepath.Join(w.root, name)
-	if w.start != nil {
+	if !w.project && w.start != nil {
 		if err := w.start(dir); err != nil {
 			return "", err
 		}
 	}
 	w.begun, w.title = dir, title
-	return "Started «" + title + "»: name its files alone, such as index.html, never by a whole path. Its folder is there already, make no other; your commands start in it, with no cd. " + doneSaid, nil
+	return w.startedSaid(), nil
+}
+
+// startedSaid is what is said of the work just started. mu is held.
+func (w *workshop) startedSaid() string {
+	if w.project {
+		return "Started «" + w.title + "». Its folder exists: write its files in " + filepath.Base(w.begun) + "/. " + doneSaid
+	}
+	return "Started «" + w.title + "». Its folder exists, and your files and commands start there. Name files such as index.html, without a folder path. " + doneSaid
 }
 
 // doneSaid is when a work is done: without it the agent went on trying the
 // page as a programmer does, a browser looked for, a test tool to install
 // from the net, and never ended (24/12).
-const doneSaid = "Once its files are written the work is done: tell the user in a line or two. Do not look for, install or run a browser or a test tool to try it."
+const doneSaid = "When the files are written, the work is done: tell the user in one or two sentences. Do not install or run a browser or a test tool to check it, unless the user asks."
 
 // onto has the run on the work in dir, of title, when it is a work of
 // the root's other than the one it is on: a work changed (its files
@@ -212,7 +232,7 @@ func (w *workshop) mayStart(title string) error {
 		return agent.ToolError(agent.ErrToolInput, "Give the work a title.")
 	}
 	if !w.project && w.begun != "" && empty(w.begun) {
-		return agent.ToolError(agent.ErrToolInput, "Write the files of «"+w.title+"» first: start the next work after.")
+		return agent.ToolError(agent.ErrToolInput, "Not started. The work «"+w.title+"» has no files yet. Write its files, then start the next work.")
 	}
 	return nil
 }
@@ -250,6 +270,9 @@ const maxSame = 99
 func (w *workshop) mkdir(base string) (string, error) {
 	for i := 1; i <= maxSame; i++ {
 		name := base
+		if i == 1 && serve.Reserved(name) {
+			continue
+		}
 		if i > 1 {
 			name += "-" + strconv.Itoa(i)
 		}
@@ -310,30 +333,47 @@ func (g guarded) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 		return g.Tool.Call(ctx, input) // the tool says what is wrong
 	}
 	name, loose := g.w.folderOf(in.Path)
-	if loose && !g.w.project && g.Spec().Name == "write_file" {
-		return agent.ToolOutput{}, g.w.refuseLoose()
+	_, worker := delegate.Current(ctx)
+	if loose && g.Spec().Name == "write_file" && !g.w.has(in.Path) {
+		return agent.ToolOutput{}, g.w.refuseLoose(worker)
 	}
 	out, err := g.Tool.Call(ctx, input)
-	if _, worker := delegate.Current(ctx); err == nil && name != "" && !worker {
+	if err == nil && name != "" && !worker {
 		g.w.onto(filepath.Join(g.w.root, name)) // a work changed: the run is on it (a worker's moves it not: audit 14/12)
 	}
 	return out, err
 }
 
+// has: a file loose at path may be written: a project's may, and one there
+// already, that the person points at.
+func (w *workshop) has(path string) bool {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(w.from(), path)
+	}
+	return w.project || there(path)
+}
+
 // refuseLoose says a file goes in a work: the one begun, when there is one
 // (24/12: told to start it again, the agent that had named its files by
 // their whole path did, was refused, and went looking around).
-func (w *workshop) refuseLoose() error {
+func (w *workshop) refuseLoose(worker bool) error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if worker && w.begun == "" { // it has no start_work (personal)
+		return agent.ToolError(agent.ErrToolInput, "Not written: no work is open. Stop here and report it: the agent that gave you the task must call "+startWorkTool+" first, then give you the task again.")
+	}
 	if w.begun != "" {
-		return agent.ToolError(agent.ErrToolInput, "«"+w.title+"» is started: name its files alone, such as index.html, not by a whole path. Another piece of work, if that is what is asked, starts with "+startWorkTool+".")
+		another := " For a different piece, call " + startWorkTool + "."
+		if worker {
+			another = ""
+		}
+		return agent.ToolError(agent.ErrToolInput, "Not written. The work «"+w.title+"» is open: write the file with its name only, such as index.html."+another)
 	}
 	return agent.ToolError(agent.ErrToolInput, looseRefused)
 }
 
 // looseRefused is said with no work begun.
-const looseRefused = "Start the work first with " + startWorkTool + ", then name its files alone (or, to change a work you made, write its files where they are)."
+const looseRefused = "Not written. Call " + startWorkTool + " first, then write the file with its name only."
 
 // openShop opens the run's workshop under serve, in its working folder
 // (the first granted directory): serve's own, the artifacts' folder, or
@@ -346,6 +386,7 @@ func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 	}
 	c.shop = newWorkshop(dirs[0])
 	c.shop.project = c.projectWork != nil
+	c.shop.howTo = c.howTo
 	c.shop.started = func(dir, title string) error {
 		store, err := c.artifacts()
 		if err != nil {

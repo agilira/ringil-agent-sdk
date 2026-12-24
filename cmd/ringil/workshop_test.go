@@ -18,6 +18,7 @@ import (
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
 func TestSlugOf(t *testing.T) {
@@ -137,13 +138,13 @@ func TestGuardKeepsLooseFilesOut(t *testing.T) {
 // an earlier request would have taken the new one's files).
 func TestLooseOnceBegunIsToldTheName(t *testing.T) {
 	w := shopIn(t)
-	if err := w.refuseLoose(); !strings.Contains(err.Error(), startWorkTool) {
+	if err := w.refuseLoose(false); !strings.Contains(err.Error(), startWorkTool) {
 		t.Errorf("none begun: %v", err)
 	}
 	w.begun, w.title = filepath.Join(w.root, "conto"), "Conto"
 	in := json.RawMessage(`{"path":"` + filepath.ToSlash(filepath.Join(w.root, "index.html")) + `","content":"x"}`)
 	_, err := w.guard(&fakeWrite{name: "write_file"}).Call(context.Background(), in)
-	if err == nil || !strings.Contains(err.Error(), "«Conto» is started") || !strings.Contains(err.Error(), "Another piece of work") {
+	if err == nil || !strings.Contains(err.Error(), "with its name only") || !strings.Contains(err.Error(), "For a different piece") {
 		t.Errorf("begun: %v", err)
 	}
 }
@@ -353,5 +354,25 @@ func TestStartWorkResumesTheChats(t *testing.T) {
 	// audit 14/12: one moved into a project, or gone, is a new work
 	if _, err := w.make(context.Background(), startWorkIn{Title: "News"}); err != nil || at != filepath.Join(w.root, "news") {
 		t.Fatalf("%v, on %q", err, at)
+	}
+}
+
+// A restricted external/A2A profile that lists write_file does not implicitly
+// receive start_work (ownersOnly + SelfConfirms).
+func TestRestrictedExternalProfileNoStartWork(t *testing.T) {
+	write := agent.NewTool("write_file", "write", func(context.Context, struct{}) (string, error) { return "", nil })
+	start := agent.NewTool(startWorkTool, "start", func(context.Context, struct{}) (string, error) { return "", nil }, agent.SelfConfirms())
+	reg, err := agent.NewRegistry(write, start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []string{"write_file"}
+	c := &cli{role: &profile{Tools: &tools}, inA2A: true, server: &serve.Server{}, runConversation: "c-1"}
+	got, err := c.onlyTools(reg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Has(startWorkTool) {
+		t.Fatal("restricted external/A2A profile was granted start_work")
 	}
 }

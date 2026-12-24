@@ -31,7 +31,21 @@ func (s *Server) keepMade(ctx context.Context, a artifact.Artifact) {
 	if s.cfg.Gallery == nil || !madeMedia(a) {
 		return
 	}
-	_, _, _ = s.cfg.Gallery.Save(ctx, a, gallery.Meta{})
+	_, _, _ = s.cfg.Gallery.Save(ctx, a, s.madeIn(ctx, a.Scope))
+}
+
+// madeIn is what a media made in chat is given in the gallery: its
+// project's name as a tag (24/12, Antonio), which the person changes or
+// takes away as any other.
+func (s *Server) madeIn(ctx context.Context, chat string) gallery.Meta {
+	project, err := s.conversationProject(ctx, chat)
+	if err != nil || project == "" {
+		return gallery.Meta{}
+	}
+	if tag := s.projectFolders(ctx)[project].Tag; tag != "" {
+		return gallery.Meta{Tags: &[]string{tag}}
+	}
+	return gallery.Meta{}
 }
 
 // keepMadeLater keeps a in the gallery beside the run, never in the way

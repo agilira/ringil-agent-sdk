@@ -25,17 +25,33 @@ func TestRulesComeWithTheirTools(t *testing.T) {
 			t.Fatal(err)
 		}
 		req := script.Requests()[i]
-		if told := strings.Contains(req.System, marksTold); told != (i == 1) {
-			t.Errorf("%q: of the keys %v", said, told)
+		if told := strings.Contains(requestText(req), marksTold); told != (i == 1) || req.System != "S" {
+			t.Errorf("%q: of the keys %v, system %q", said, told, req.System)
 		}
-		if req.Tools[0].Description != "Run."+commandsTold || req.Tools[1].Description != "Write."+writeTold+shownTold || req.Tools[2].Description != "Find." {
+		if req.Tools[0].Description != "Run."+commandsTold || req.Tools[1].Description != "Write."+p.c.toldOf("write_file") || req.Tools[2].Description != "Find." {
 			t.Errorf("%+v", req.Tools)
 		}
 	}
 	if tools[0].Description != "Run." {
 		t.Error("told again at each request")
 	}
-	if !holdsMark(agent.Message{Result: &agent.ToolResult{Content: mark}}) {
-		t.Error("a key in a file not told")
+}
+
+// The keys are told of once, where the first is, so that what a provider
+// has kept of the chat stays good; the chat itself is not changed.
+func TestTheKeysAreToldOfWhereTheFirstIs(t *testing.T) {
+	mark := "[hidden-key:anthropic:abc234]"
+	chat := []agent.Message{agent.UserText("ciao"),
+		{Role: agent.RoleAssistant, Parts: []agent.Part{{Type: agent.PartText, Text: mark}}},
+		{Role: agent.RoleTool, Result: &agent.ToolResult{Content: mark}}, agent.UserText(mark)}
+	got := marksSaid(chat)
+	if got[2].Result.Content != mark+"\n\n"+marksTold || chat[2].Result.Content != mark {
+		t.Errorf("%q, the chat %q", got[2].Result.Content, chat[2].Result.Content)
+	}
+	if len(got[1].Parts) != 1 || len(got[3].Parts) != 1 {
+		t.Error("told more than once")
+	}
+	if two := marksSaid(chat[3:]); len(two[0].Parts) != 2 || len(chat[3].Parts) != 1 {
+		t.Errorf("%+v", two)
 	}
 }

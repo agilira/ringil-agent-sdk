@@ -12,7 +12,6 @@ const forAnyone = [
   "images",
   "web research",
   "data analysis",
-  "automations",
   "projects",
 ];
 

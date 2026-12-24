@@ -887,7 +887,8 @@ func lastReports(ctx context.Context, crew *delegate.Crew) string {
 		if !ok {
 			break
 		}
-		b.WriteString("\n" + delegate.Notice(f).Text())
+		b.WriteByte('\n')
+		b.WriteString(delegate.Notice(f).Text())
 	}
 	return b.String()
 }

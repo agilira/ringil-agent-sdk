@@ -22,6 +22,9 @@ import (
 type ProjectFolder struct {
 	Dir      string
 	Archived bool
+	// Tag is what a media made in the project's chats is found by in the
+	// gallery: the project's name, "" for none (a workspace).
+	Tag string
 }
 
 // projectFolders are the projects' folders, by project (Config.ProjectFolders);
@@ -64,6 +67,17 @@ func placeIn(path, dir string) (string, bool) {
 
 // projectsDir is where the projects' folders are, in the working folder.
 const projectsDir = "Projects"
+
+// MediaFolder is the folder, in the working folder and beside projectsDir,
+// of the images made in the chats of no project that are no work's.
+const MediaFolder = "Media"
+
+// Reserved: name, whatever its case, is a folder's of the working folder
+// that no work may have (audit 24/12: a work renamed Media took every
+// chat's images in, and with it into a project).
+func Reserved(name string) bool {
+	return strings.EqualFold(name, MediaFolder) || strings.EqualFold(name, projectsDir)
+}
 
 // generic: the work in folder dir ("" for none) is one in the working
 // folder itself (Documents/Ringil/<work>): one made for no project, the

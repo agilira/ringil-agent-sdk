@@ -224,10 +224,10 @@ func TestBashShowsOnce(t *testing.T) {
 
 // 11/12: in the app a reply linked the files it made as on a web page.
 func TestTheAppsFilesAreNotLinked(t *testing.T) {
-	if got := (&cli{shared: true}).toldOf("write_file"); !strings.Contains(got, "never link it") {
+	if got := (&cli{shared: true}).toldOf("write_file"); !strings.Contains(got, "Do not link it") {
 		t.Errorf("the app's run not told: %q", got)
 	}
-	if got := (&cli{}).toldOf("write_file"); strings.Contains(got, "never link it") {
+	if got := (&cli{}).toldOf("write_file"); strings.Contains(got, "Do not link it") {
 		t.Errorf("the terminal's run told: %q", got)
 	}
 }

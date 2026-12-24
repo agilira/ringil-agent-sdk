@@ -28,23 +28,23 @@ const maxPlan = 32 << 10
 // text changes, so plan mode and its end alternate (a plan mode said
 // earlier is never taken as still in force, nor a second one missed).
 const (
-	planOn = "Plan mode: the user chose to plan before acting. Read, search and think; memory and notes are yours as always. Do not change files, run commands or reach outside: those calls are refused. When the plan is ready, call present_plan with it: the user approves it there, and then you carry it out."
+	planOn = "Plan mode: the user chose to plan before acting. Read, search and think. You can read your notes and use your memory. Do not change files, run commands or reach outside: those calls are refused. When the plan is ready, call present_plan. The user approves it there, and then you carry it out."
 	// planWorker: a worker plans too, and reports; the plan is presented
 	// by the agent the user talks to
 	planWorker = "Plan mode: read, search and think; do not change files, run commands or reach outside: those calls are refused. Report what you found and what you would do."
-	planOff    = "Plan mode is off: carry out the work as asked."
+	planOff    = "Plan mode is off. Do the work the user asked for."
 )
 
 type planIn struct {
-	Plan string `json:"plan" desc:"The plan, in Markdown: the steps, the files each one changes, how the result will be checked"`
+	Plan string `json:"plan" desc:"The plan, in Markdown, in the user's words: the steps, and what the user will have at the end"`
 }
 
-// planBlock is the mode said to the model. Out of plan mode it is one
-// line, sent once: a conversation that never planned holds only that.
+// planBlock is the mode said to the model; its end is said only where it
+// was on.
 func (c *cli) planBlock(ctx context.Context) agent.ContextBlock {
 	switch {
 	case c.modeNow(ctx) != agent.ModePlan:
-		return agent.ContextBlock{Name: "mode", Text: planOff}
+		return agent.ContextBlock{Name: "mode", Gone: planOff}
 	case isWorker(ctx):
 		return agent.ContextBlock{Name: "mode", Text: planWorker}
 	}

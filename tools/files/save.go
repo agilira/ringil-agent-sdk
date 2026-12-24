@@ -7,6 +7,7 @@ package files
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"errors"
 	"io/fs"
@@ -20,7 +21,7 @@ import (
 )
 
 // Bounds of SaveNew: a file it writes (a 4K image, a clip), and the
-// names it tries.
+// names it tries before one no other has.
 const (
 	maxSave   = 256 << 20
 	maxNumber = 99
@@ -43,7 +44,11 @@ func (w *workspace) SaveNew(ctx context.Context, path string, data []byte) (stri
 			return real, err
 		}
 	}
-	return "", agent.ToolError(ErrInput, "There are already "+strconv.Itoa(maxNumber)+" files of that name: choose another.")
+	real, taken, err := w.saveAs(ctx, stem+"-"+strings.ToLower(rand.Text()[:8])+ext, data)
+	if taken {
+		return "", agent.ToolError(ErrInput, "There are too many files of that name: choose another.")
+	}
+	return real, err
 }
 
 // saveAs creates the file at name with data; taken when something,
@@ -97,8 +102,60 @@ func writeAll(f *os.File, data []byte) error {
 
 // CanSave implements [Workspace].
 func (w *workspace) CanSave(ctx context.Context, path string) error {
-	_, _, err := w.checkNew(ctx, path)
-	return err
+	abs, base, err := w.checkNew(ctx, path)
+	if err != nil {
+		return err
+	}
+	if len(base) > maxNewName {
+		return agent.ToolError(ErrInput, "That file name is too long: give a shorter one.")
+	}
+	return w.takesFiles(filepath.Dir(abs))
+}
+
+// maxNewName is the longest name of a new file, in bytes: disks take 255,
+// and one already there adds -2, -3… (24/12: an image paid, then lost).
+const maxNewName = 240
+
+// takesFiles: a file can be made in dir. The folder there is (dir, or the
+// one it would be made in) is tried with a file of ours, taken away at
+// once: rights and disks are not told otherwise (audit 24/12: a folder
+// read-only, a file in its place, and the image was paid and lost).
+func (w *workspace) takesFiles(dir string) error {
+	top, rel, err := w.grantRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer closeRoot(top)
+	if rel, err = folderThere(top, rel); err != nil {
+		return err
+	}
+	probe := filepath.Join(rel, ".ringil-"+strings.ToLower(rand.Text()))
+	f, err := top.OpenFile(probe, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return statError(err)
+	}
+	return errors.Join(f.Close(), top.Remove(probe))
+}
+
+// folderThere is rel, or the nearest folder above it that is there, the
+// ones between of names that can be made.
+func folderThere(top *os.Root, rel string) (string, error) {
+	for rel != "." && !isFolder(top, rel) {
+		// looked at again: another save may have just made it
+		if _, err := top.Lstat(rel); err == nil && !isFolder(top, rel) {
+			return "", agent.ToolError(ErrInput, "That path goes through something that is not a folder: give another.")
+		}
+		if name := filepath.Base(rel); len(name) > maxNewName || shortName(name) != nil {
+			return "", agent.ToolError(ErrInput, "A folder in that path has a name that cannot be made: give another.")
+		}
+		rel = filepath.Dir(rel)
+	}
+	return rel, nil
+}
+
+func isFolder(top *os.Root, rel string) bool {
+	info, err := top.Stat(rel)
+	return err == nil && info.IsDir()
 }
 
 // checkNew resolves path and validates that a new file can be created

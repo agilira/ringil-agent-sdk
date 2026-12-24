@@ -86,7 +86,10 @@ func (c *cli) openBlocks(ctx context.Context, sees seeing) []agent.ContextBlock 
 	if c.open.Canvas {
 		b.WriteString(" They are editing it by hand in the Canvas, as you may: it can change between your turns and while you work, so work from it as it is now (below, or read again), never from what you remember of it.")
 	} else {
-		b.WriteString(" They read it beside the chat: they change it by asking you.")
+		b.WriteString(" They read it beside the chat, and ask you to change it.")
+		if a.Kind == artifact.Image && c.edits {
+			b.WriteString(" To change it, call " + generateImageTool + " with this path in from.")
+		}
 	}
 	var parts []agent.Part
 	if !artifact.Textual(a.Kind) {

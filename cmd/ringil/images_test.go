@@ -63,7 +63,7 @@ func imageCLI(t *testing.T) *harness {
 func TestImagesNoFallBackAndCount(t *testing.T) {
 	h := imageCLI(t)
 	failed := &fakeMaker{res: &agent.ImageResult{Usage: agent.Usage{Cost: 0.01}}, err: errors.New(agent.ErrProviderResponse, "no")}
-	if _, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil); err == nil || !strings.Contains(err.Error(), "google:a") {
+	if _, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil); err == nil || strings.Contains(err.Error(), "google") {
 		t.Fatalf("made: %v", err)
 	}
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}}, Usage: agent.Usage{Cost: 0.02}}}
@@ -97,7 +97,7 @@ func TestImagesPickModel(t *testing.T) {
 		{nil, "", "", false, false},              // none makes images
 	} {
 		m, ok, err := pickModel(c.here, c.chosen, "image")
-		said := err != nil && strings.Contains(err.Error(), c.chosen) && strings.Contains(err.Error(), "No other model")
+		said := err != nil && !strings.Contains(err.Error(), c.chosen) && strings.Contains(err.Error(), "Tell the user")
 		if m.ref.model != c.want || ok != c.ok || (err != nil) != c.refused || (c.refused && !said) {
 			t.Errorf("%q: %+v %v %v", c.chosen, m, ok, err)
 		}
@@ -341,7 +341,7 @@ func TestImagesChatSize(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"prompt":"x","path":"a.png","size":"4K"}`), &in); err != nil {
 		t.Fatal(err)
 	}
-	if req, err := h.c.imageRequest(context.Background(), in, nil); err != nil || req.Size != "1K" {
+	if req, err := h.c.imageRequest(context.Background(), imageModel{edits: true}, in, nil); err != nil || req.Size != "1K" {
 		t.Fatalf("%q %v", req.Size, err)
 	}
 }

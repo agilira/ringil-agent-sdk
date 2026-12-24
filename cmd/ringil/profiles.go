@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -161,7 +162,11 @@ func (c *cli) onlyTools(tools agent.Registry) (agent.Registry, error) {
 			return nil, errors.New(ErrUsage, "the profile lists a tool it does not have: "+name)
 		}
 	}
-	return tools.Select(withCompanions(*c.role.Tools)...)
+	names := withCompanions(*c.role.Tools)
+	if c.ownersChat() && slices.Contains(names, "write_file") && tools.Has(startWorkTool) {
+		names = append(names, startWorkTool) // where a file goes in a work, it can start one
+	}
+	return tools.Select(names...)
 }
 
 // companions come with a tool listed: bash's background commands are read

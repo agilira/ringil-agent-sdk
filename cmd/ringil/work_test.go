@@ -33,7 +33,7 @@ func TestWorkSystem(t *testing.T) {
 		t.Error("a kind of work is not said")
 	}
 	c.chosenWork = "animation"
-	if !strings.Contains(c.workSystem(""), "never a generated video") {
+	if !strings.Contains(c.workSystem(""), "Do not use a generated video") {
 		t.Error("an animation is not a generated video")
 	}
 }
@@ -45,10 +45,11 @@ func TestStartWorkSaysHowItsKindIsMade(t *testing.T) {
 	w := newWorkshop(t.TempDir())
 	w.project = true
 	w.started = func(string, string) error { return nil }
+	w.howTo = (&cli{}).howTo
 	d := w.tool().Spec().Description
 	for _, kind := range agent.WorkKinds {
 		said, err := w.make(t.Context(), startWorkIn{Title: "A " + kind, Kind: kind})
-		if err != nil || !strings.HasSuffix(said, works[kind]) || !strings.Contains(d, kind) {
+		if err != nil || !strings.Contains(said, works[kind]) || !strings.Contains(d, kind) {
 			t.Errorf("%s: %q %v", kind, said, err)
 		}
 	}

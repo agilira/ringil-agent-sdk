@@ -235,7 +235,7 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request, a artifact
 		s.oneArtifact(w, r)
 		return
 	}
-	to, err := folderTo(work.Dir, name)
+	to, err := s.folderTo(work.Dir, name)
 	if err != nil {
 		failure(w, http.StatusConflict, renameFailed("folder", err))
 		return
@@ -273,12 +273,12 @@ func (s *Server) folderNow(ctx context.Context, a artifact.Artifact) (artifact.A
 // folderTo is where the folder dir renamed name goes: beside it,
 // refused when taken (ErrTaken); the same folder by another case (a disk
 // that tells none) in place.
-func folderTo(dir, name string) (string, error) {
+func (s *Server) folderTo(dir, name string) (string, error) {
 	to := filepath.Join(filepath.Dir(dir), name)
 	if strings.EqualFold(name, filepath.Base(dir)) && samePath(dir, to) {
 		return to, nil
 	}
-	if exists(to) {
+	if exists(to) || Reserved(name) && (s.generic(to) || s.ringils(filepath.Dir(to))) {
 		return "", taken()
 	}
 	return to, nil

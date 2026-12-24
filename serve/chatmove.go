@@ -8,13 +8,17 @@ package serve
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 
+	goerrors "github.com/agilira/go-errors"
+
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 // ConversationMoved says what moving a chat did (16/12, Antonio: a chat
@@ -28,7 +32,8 @@ type ConversationMoved struct {
 	IDs     map[string]string `json:"ids"`
 }
 
-// MovedWork is a work that went with its chat: its title, its folder now.
+// MovedWork is a work that went with its chat: its title, its folder now;
+// or an image of no work: its title, its file.
 type MovedWork struct {
 	Title  string `json:"title"`
 	Folder string `json:"folder"`
@@ -36,7 +41,7 @@ type MovedWork struct {
 
 // KeptWork is a work that stayed where it was, with why: exists (the
 // place has a folder of its name: never written over), busy (another
-// chat is working in it), no_folder (the project has none), failed (it
+// chat is working in it, or shows it), no_folder (the project has none), failed (it
 // could not be moved).
 type KeptWork struct {
 	Title  string `json:"title"`
@@ -77,6 +82,10 @@ func (s *Server) moveChat(ctx context.Context, id, project string, folders map[s
 	if err != nil {
 		return ConversationMoved{}, err
 	}
+	images, err := s.ownImages(ctx, id)
+	if err != nil {
+		return ConversationMoved{}, err
+	}
 	if err := s.ChangeConversation(ctx, id, ConversationChange{Project: &project}); err != nil {
 		return ConversationMoved{}, err
 	}
@@ -89,7 +98,111 @@ func (s *Server) moveChat(ctx context.Context, id, project string, folders map[s
 		}
 		s.moveWork(ctx, id, dir, works[dir], place.Dir, folders, &out)
 	}
+	s.moveImages(context.WithoutCancel(ctx), id, images, place.Dir, &out)
 	return out, nil
+}
+
+// moveImages takes a chat's own images, of no work, into the folder of
+// the media of place; those that stay are said in out (audit 24/12: they
+// stayed behind, unsaid, and the agent could not read them any more).
+func (s *Server) moveImages(ctx context.Context, id string, images []artifact.Artifact, place string, out *ConversationMoved) {
+	s.places.Lock()
+	defer s.places.Unlock()
+	for _, a := range images {
+		why, to := keptFailed, filepath.Join(place, MediaFolder, filepath.Base(a.Path))
+		switch {
+		case place == "":
+			why = keptNoFolder
+		case s.othersToo(ctx, id, a):
+			why = keptBusy
+		default:
+			if ids, err := s.moveImage(ctx, a, place, to); err == nil {
+				maps.Copy(out.IDs, ids)
+				out.Moved = append(out.Moved, MovedWork{a.Title, to})
+				continue
+			} else if goerrors.HasCode(err, ErrTaken) {
+				why = keptExists
+			}
+		}
+		out.Kept = append(out.Kept, KeptWork{a.Title, a.Path, why})
+	}
+}
+
+// othersToo: another chat than id shows a too, or has it open while running,
+// and keeps it where it is.
+func (s *Server) othersToo(ctx context.Context, id string, a artifact.Artifact) bool {
+	if s.openInRuns(id)[a.ID] {
+		return true
+	}
+	all, err := s.cfg.Artifacts.List(ctx, "")
+	return err != nil || slices.ContainsFunc(all, func(x artifact.Artifact) bool { return x.Path == a.Path && x.Scope != id })
+}
+
+// moveImage moves a's file to to (inside place's real MediaFolder, never
+// through a symlink or over an existing file), its rows and the gallery's
+// item with it; the rows not moved, the file is put back.
+func (s *Server) moveImage(ctx context.Context, a artifact.Artifact, place, to string) (map[string]string, error) {
+	if err := mediaFolderIn(place); err != nil {
+		return nil, err
+	}
+	if err := moveNew(a.Path, to); err != nil {
+		return nil, err
+	}
+	ids, err := s.cfg.Artifacts.MoveFile(ctx, a.Path, to, "")
+	if err != nil {
+		return nil, errors.Join(err, os.Rename(to, a.Path)) // #nosec G703 -- the same file, back
+	}
+	if s.cfg.Gallery != nil {
+		_ = s.cfg.Gallery.Repoint(ctx, ids) // an item not followed keeps its copy
+	}
+	s.moved(a.Path, to)
+	return ids, nil
+}
+
+// mediaFolderIn makes place's MediaFolder, a real folder, no symlink.
+func mediaFolderIn(place string) error {
+	root, err := os.OpenRoot(place)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = root.Close() }()
+	if err := root.MkdirAll(MediaFolder, 0o750); err != nil {
+		return err
+	}
+	if info, err := root.Lstat(MediaFolder); err != nil || !info.IsDir() {
+		return fail(ErrInput, "media folder is not a directory")
+	}
+	return nil
+}
+
+// moveNew moves the file from to to, never over one there: by a hard link,
+// which refuses it, or a rename on a disk that has none.
+func moveNew(from, to string) error {
+	if exists(to) {
+		return taken()
+	}
+	err := os.Link(from, to) // #nosec G703 -- a file of the artifacts' rows, into a checked MediaFolder
+	switch {
+	case err == nil:
+		if err := os.Remove(from); err != nil { // #nosec G703 -- source of the link just created
+			return errors.Join(err, os.Remove(to)) // #nosec G703 -- roll back new link
+		}
+		return nil
+	case os.IsExist(err) || exists(to):
+		return taken()
+	}
+	return os.Rename(from, to) // #nosec G703 -- the same, where there are no hard links
+}
+
+// ownImages are the chat id's images of no work, still there.
+func (s *Server) ownImages(ctx context.Context, id string) ([]artifact.Artifact, error) {
+	if s.cfg.Artifacts == nil {
+		return nil, nil
+	}
+	list, err := s.cfg.Artifacts.List(ctx, id)
+	return slices.DeleteFunc(list, func(a artifact.Artifact) bool {
+		return !s.ownMedia(a) || artifact.StateOf(a) == artifact.Missing
+	}), err
 }
 
 // canMove: chat id may go into project, named

@@ -165,7 +165,7 @@ func (p *Policy) byMode(a Annotations) Effect {
 // refusal is what the model is told of a call the policy refused.
 func (p *Policy) refusal(call ToolCall, spec ToolSpec) string {
 	if p.Mode == ModePlan && !spec.Annotations.ReadOnly && !spec.Annotations.Internal && !matchAny(p.rules(), EffectDeny, call, spec) {
-		return "Plan mode: only reading is allowed. Present the plan; the user switches mode to carry it out."
+		return "Not run: plan mode is on, and only reading is allowed. Finish the plan and present it. When the user approves it, carry it out."
 	}
 	return "A rule of the user refuses this call: do not try it another way."
 }

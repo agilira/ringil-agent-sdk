@@ -251,10 +251,8 @@ func (c *cli) projectSystem(system string) string {
 }
 
 // projectWorkLine is the system's line in a project's run.
-const projectWorkLine = "This conversation works on a project (its block below): what you make for it, a draft too, is a file in its folder. " +
-	"What you know of it is in its block: use it, before what any file in the folder says; what the person tells you that changes it is taken in on its own, never recorded by you anywhere, nor in your memory. " +
-	"This goes before your rules on drafts, on files not asked for, on doing only what was asked and on asking first; " +
-	"your lines while you work and your summary never mention notes, pages, cards, where a fact comes from, nor a file out of date (unless the person asks)."
+const projectWorkLine = "This conversation works on a project. The project's block below says what you know of it: use that before what a file in the folder says. " +
+	"In a project, save every text you make as a file in its folder, drafts too, instead of only in your reply."
 
 // cmdProjects lists the projects: name, id, cards by status.
 func (c *cli) cmdProjects(*orpheus.Context) error {
@@ -378,7 +376,11 @@ func (c *cli) projectFolders(context.Context) (map[string]serve.ProjectFolder, e
 			continue
 		}
 		if real, err := filepath.EvalSymlinks(p.Folder); err == nil {
-			out[p.ID] = serve.ProjectFolder{Dir: real, Archived: p.Archived}
+			f := serve.ProjectFolder{Dir: real, Archived: p.Archived}
+			if !p.Workspace {
+				f.Tag = p.Name
+			}
+			out[p.ID] = f
 		}
 	}
 	return out, nil
