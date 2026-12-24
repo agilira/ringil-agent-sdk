@@ -84,7 +84,7 @@ func (h *hiding) key() ([]byte, bool) {
 }
 
 func readMarkKey(path string) ([]byte, bool) {
-	key, err := os.ReadFile(path) // #nosec G304 -- our own data directory
+	key, err := os.ReadFile(path) // #nosec G304 G703 -- our own data directory
 	return key, err == nil && len(key) == markKeySize
 }
 
@@ -95,7 +95,7 @@ func makeMarkKey(path string) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
+	defer func() { _ = os.Remove(f.Name()) }() // #nosec G703 -- the file made above
 	key := make([]byte, markKeySize)
 	_, _ = rand.Read(key) // never fails (crypto/rand)
 	_, err = f.Write(key)
@@ -108,7 +108,7 @@ func makeMarkKey(path string) error {
 	if _, ok := readMarkKey(path); ok {
 		return nil // the other's
 	}
-	return os.Rename(f.Name(), path)
+	return os.Rename(f.Name(), path) // #nosec G703 -- our own data directory
 }
 
 // keep remembers a text of conversation chat that holds keys.
