@@ -1,0 +1,41 @@
+{
+  "canvas": [
+    {
+      "kind": "document",
+      "does": "documents"
+    },
+    {
+      "kind": "presentation",
+      "does": "presentations"
+    },
+    {
+      "kind": "spreadsheet",
+      "does": "spreadsheets"
+    },
+    {
+      "kind": "illustration",
+      "does": "illustrations"
+    },
+    {
+      "kind": "animation",
+      "does": "motion graphics"
+    },
+    {
+      "kind": "web",
+      "does": "websites, web apps, newsletters"
+    },
+    {
+      "kind": "dashboard",
+      "does": "dashboards"
+    }
+  ],
+  "creative": [],
+  "app": [
+    "copywriting",
+    "images",
+    "web research",
+    "data analysis",
+    "automations",
+    "projects"
+  ]
+}

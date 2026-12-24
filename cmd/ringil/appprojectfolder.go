@@ -25,6 +25,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/project"
+	"github.com/agilira/ringil-agent-sdk/redact"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"github.com/agilira/ringil-agent-sdk/trash"
@@ -236,6 +237,9 @@ func (c *cli) checkPlace(what, raw string, missing bool) (string, error) {
 // checkPlaces checks the folder and the linked folders an edit sets;
 // missing: the folder may be one to make (at creation).
 func (c *cli) checkPlaces(in *projectIn, missing bool) error {
+	if in.Brief != nil && redact.HasMark(*in.Brief) { // it would take the key's place
+		return errors.New(project.ErrInput, "a [hidden-key:...] only stands for a key: write the key, or leave it out")
+	}
 	if in.Folder != nil && *in.Folder != "" {
 		dir, err := c.checkPlace("the project's folder", *in.Folder, missing)
 		if err != nil {

@@ -117,13 +117,13 @@ func TestATerminalCheckDoesNotAsk(t *testing.T) {
 	h := newHarness(t, "y\n",
 		fake.Call("check_later", `{"what":"the notes","every":"10ms","for":"1s","times":1}`),
 		fake.Reply("I will look."),
-		fake.Call("notes", `{"command":"delete","path":"/project/INDEX.md"}`),
-		fake.Reply("Could not delete the notes."))
+		fake.Call("create_skill", `{"name":"x","description":"y","instructions":"z"}`),
+		fake.Reply("Could not make it."))
 	h.c.laterLimits = later.Limits{MinEvery: time.Millisecond}
 	if code := h.run("run", "watch"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
-	if notes := h.err.String(); !strings.Contains(notes, "a check may not ask in the terminal: notes refused") || strings.Contains(notes, "wants to run notes") {
+	if notes := h.err.String(); !strings.Contains(notes, "a check may not ask in the terminal: create_skill refused") || strings.Contains(notes, "wants to run create_skill") {
 		t.Fatalf("%q", notes)
 	}
 }

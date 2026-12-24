@@ -520,3 +520,25 @@ func TestCaptureTrimsHeadPartialWord(t *testing.T) {
 		t.Fatalf("expected intact prefix in head: %q", out)
 	}
 }
+
+// Kept folders are read and not written, by their very paths: one of the
+// same name elsewhere is written; one not there is nothing; asked at each
+// command.
+func TestKeptFolders(t *testing.T) {
+	box, dir := boxOrSkip(t), t.TempDir()
+	for _, d := range []string{"img", "a/img"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	kept := []string{filepath.Join(dir, "img"), filepath.Join(dir, "gone"), dir, os.TempDir()}
+	tl := newBash(t, Config{Dir: dir, Sandbox: box, Read: []string{}, Kept: func(context.Context) []string { return kept }})
+	const try = "echo x > a/img/f && echo own; echo x > img/f && echo other; true"
+	if out := mustCall(t, tl, try); !strings.Contains(out, "own") || strings.Contains(out, "other") {
+		t.Errorf("%s", out)
+	}
+	kept = nil
+	if out := mustCall(t, tl, try); !strings.Contains(out, "other") {
+		t.Errorf("still kept: %s", out)
+	}
+}

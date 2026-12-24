@@ -52,8 +52,8 @@ func TestStartWorkSaysHowItsKindIsMade(t *testing.T) {
 			t.Errorf("%s: %q %v", kind, said, err)
 		}
 	}
-	if _, err := w.make(t.Context(), startWorkIn{Title: "x", Kind: "spaceship"}); err == nil {
-		t.Error("a kind there is not was taken")
+	if said, err := w.make(t.Context(), startWorkIn{Title: "x", Kind: "spaceship"}); err != nil || strings.Contains(said, "working on") {
+		t.Errorf("of a kind there is not: %q %v", said, err)
 	}
 	if said, err := w.make(t.Context(), startWorkIn{Title: "An app"}); err != nil || strings.Contains(said, "working on") {
 		t.Errorf("of no kind: %q %v", said, err)

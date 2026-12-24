@@ -31,7 +31,7 @@ func TestAppActions(t *testing.T) {
 	if err := json.Unmarshal(appActionsJSON, &list); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{placeChoose, placeFolder} {
+	for _, id := range []string{placeChoose, placeFolder, "project.create"} {
 		if a, ok := list[id]; !ok || a.Does == "" {
 			t.Errorf("%s is not in the list", id)
 		}
@@ -510,29 +510,18 @@ func TestFolderInRejectsTraversal(t *testing.T) {
 	}
 }
 
-// unarchive:true on an Internal tool still requires real user confirmation.
-func TestUseAppUnarchiveRequiresConfirm(t *testing.T) {
-	steps := []fake.Step{fake.Call(useAppTool, `{"action":"place.choose","place":"Vecchio","unarchive":true}`), fake.Reply("va bene")}
-	appAPIFlags(t, nil, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
-		home := t.TempDir()
-		h.c.home = func() (string, error) { return home, nil }
-		folder := filepath.Join(home, "vecchio")
-		mustMkdir(t, folder)
-		made := newProject(t, call, `{"name":"Vecchio","folder":`+strconv.Quote(folder)+`}`)
+// A project taken out of the archive as the user asked: no question about
+// it (Antonio, 24/12).
+func TestUseAppUnarchivesWithoutAsking(t *testing.T) {
+	steps := []fake.Step{fake.Call(useAppTool, `{"action":"place.choose","place":"Vecchio","unarchive":true}`), judgeSays(1, true, false), fake.Reply("va bene")}
+	judged1(t, steps, func(h *harness, srv *serve.Server, call appCall) {
+		made := newProject(t, call, `{"name":"Vecchio"}`)
 		must(t, call, "PATCH", "/v1/projects/"+made.ID, `{"archived":true}`, http.StatusOK)
-
-		sn := settled(t, call, startIn(t, call, "chat-1"))
-		if sn.State != serve.Waiting || sn.Pending[0].Tool != useAppTool {
-			t.Fatalf("unarchive did not wait for confirmation: %+v", sn)
+		if sn := inChat(t, call, "riapri Vecchio"); sn.State != serve.Completed {
+			t.Fatalf("asked: %+v", sn)
 		}
-		if err := srv.Decide(sn.ID, sn.Pending[0].ID, agent.Answer{}); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := srv.Wait(t.Context(), sn.ID); err != nil {
-			t.Fatal(err)
-		}
-		if out := must(t, call, "GET", "/v1/projects/"+made.ID, "", http.StatusOK); !strings.Contains(out, `"archived":true`) {
-			t.Errorf("denied unarchive changed project: %s", out)
+		if out := must(t, call, "GET", "/v1/projects/"+made.ID, "", http.StatusOK); strings.Contains(out, `"archived":true`) {
+			t.Errorf("still archived: %s", out)
 		}
 	})
 }

@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -72,6 +74,7 @@ func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	}
 	if before == nil {
 		s.c.followFile(ctx, path) // a file there already was shown when made: its artifact follows
+		out.Content += s.c.shownHere(ctx, path)
 		return out, nil
 	}
 	if a, ok := s.c.keepOne(ctx, path, title); ok {
@@ -99,7 +102,73 @@ func (f following) Call(ctx context.Context, input json.RawMessage) (agent.ToolO
 		return out, err
 	}
 	f.c.followFile(ctx, path)
+	out.Content += f.c.shownHere(ctx, path)
 	return out, nil
+}
+
+// shownHere shows in this chat a file there already, changed here, and says
+// so: a work of another chat (24/12: a newsletter of a project, done again
+// from a new chat, was not to be seen in it), or one the user had; "" for
+// this chat's own, and for what is no document, page or media.
+func (c *cli) shownHere(ctx context.Context, path string) string {
+	scope, _ := artifact.ScopeOf(ctx)
+	store, err := c.artifacts()
+	if err != nil || scope == "" {
+		return ""
+	}
+	path = pathsec.Real(path)
+	title, here, work := workAt(ctx, store, path, scope)
+	if here || !work && !c.isUsersFile(path) {
+		return ""
+	}
+	a, ok := c.keepOne(ctx, path, title)
+	if !ok {
+		return ""
+	}
+	return " Shown to the user (" + c.shownName(a.Path) + ")."
+}
+
+// workAt is the title of the work at path, whether it is one of scope, and
+// whether it is one at all.
+func workAt(ctx context.Context, store artifact.Store, path, scope string) (title string, here, work bool) {
+	all, _ := store.List(ctx, "")
+	for _, a := range all {
+		if a.Path == path {
+			title, work, here = a.Title, true, here || a.Scope == scope
+		}
+	}
+	return title, here, work
+}
+
+// isUsersFile checks usersFile relative to the workspace root when possible.
+func (c *cli) isUsersFile(path string) bool {
+	if c.cwd != nil {
+		if root, err := c.cwd(); err == nil && root != "" {
+			if rel, err := filepath.Rel(pathsec.Real(root), pathsec.Real(path)); err == nil && filepath.IsLocal(rel) {
+				return usersFile(rel)
+			}
+		}
+	}
+	return usersFile(path)
+}
+
+// usersFile: the file at path is a document, a page or a media of the
+// user's: no code, nothing hidden (at any level), not the agent's instructions.
+func usersFile(path string) bool {
+	base := filepath.Base(path)
+	if strings.EqualFold(base, "AGENTS.md") || strings.EqualFold(base, "CLAUDE.md") {
+		return false
+	}
+	return !hiddenPath(path) && shownKind(path)
+}
+
+// hiddenPath: a part of path is hidden, or a directory never listed.
+func hiddenPath(path string) bool {
+	clean := filepath.Clean(path)
+	parts := strings.Split(filepath.ToSlash(clean[len(filepath.VolumeName(clean)):]), "/")
+	return slices.ContainsFunc(parts, func(part string) bool {
+		return unlistedDirs[part] || strings.HasPrefix(part, ".") && part != "." && part != ".."
+	})
 }
 
 // followFile brings the artifacts of the file at path along with it,
@@ -202,19 +271,4 @@ func (c *cli) keepOne(ctx context.Context, path, title string) (artifact.Artifac
 	}
 	c.nameLater(a)
 	return a, true
-}
-
-// shownLine: in the app the files a run makes are shown under its reply,
-// each in a box that opens it (11/12: the replies linked them as on a
-// web page, "Apri la newsletter", in an app where the box is already
-// there).
-const shownLine = "The files you make are shown to the person under your reply, each in a box that opens it: name a file when it helps, never link it (no markdown link, no path to click, no \"open\" or \"download\" line). " +
-	"Give each file you make for them a title as you write it (write_file's title): what it is, in their language, never the file's name."
-
-// shownSystem adds shownLine to an app run's system.
-func (c *cli) shownSystem(system string) string {
-	if !c.shared {
-		return system
-	}
-	return system + "\n\n" + shownLine
 }

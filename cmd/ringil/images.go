@@ -144,7 +144,7 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 // shown the model: it looks with view_media when it needs to (21/12,
 // Antonio: never paid for in advance).
 func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, fromFailed func()) (string, error) {
-	if err := c.imagePlace(in.Path); err != nil {
+	if err := c.imagePlace(ctx, in.Path); err != nil {
 		return "", err
 	}
 	if err := c.ws.CanSave(ctx, in.Path); err != nil {
@@ -215,7 +215,10 @@ func (c *cli) imageRequest(ctx context.Context, in imageIn, fromFailed func()) (
 // imagePlace checks where an image goes before it is paid for: an
 // image's name; in a chat of no project, in a work, never loose in the
 // working folder.
-func (c *cli) imagePlace(path string) error {
+func (c *cli) imagePlace(ctx context.Context, path string) error {
+	if err := c.mayWriteIn(ctx, path); err != nil {
+		return err
+	}
 	if !imageExts[strings.ToLower(filepath.Ext(path))] {
 		return agent.ToolError(agent.ErrToolInput, "Give the image a file path ending in .png, .jpg or .webp.")
 	}

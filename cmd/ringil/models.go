@@ -65,10 +65,13 @@ func (f *config) checkModels(where string, entries []string) error {
 	return nil
 }
 
-// checkAllModels: the profiles' models and the service model.
+// checkAllModels: the profiles' models, the service and the opening ones.
 func (f *config) checkAllModels() error {
-	if f.ServiceModel != "" {
-		if err := f.checkModels("service_model: ", []string{f.ServiceModel}); err != nil {
+	for _, m := range [][2]string{{"service_model: ", f.ServiceModel}, {"opening_model: ", f.OpeningModel}} {
+		if m[1] == "" {
+			continue
+		}
+		if err := f.checkModels(m[0], []string{m[1]}); err != nil {
 			return err
 		}
 	}

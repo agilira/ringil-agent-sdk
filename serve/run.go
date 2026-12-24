@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	stderrors "errors"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -168,6 +169,17 @@ type Open struct {
 	Artifact string   `json:"artifact,omitempty"`
 	Canvas   bool     `json:"canvas,omitempty"`
 	Tabs     []string `json:"tabs,omitempty"`
+}
+
+// ChatOf is the chat of the run on ctx as it was when it began, the
+// person's message last; nil outside one.
+func ChatOf(ctx context.Context) []HistoryMessage {
+	if j, ok := ctx.Value(jobKey{}).(*job); ok {
+		j.mu.Lock()
+		defer j.mu.Unlock()
+		return slices.Clone(j.history)
+	}
+	return nil
 }
 
 // BroughtOf is what the person wrote in a run that went on in another
@@ -668,10 +680,13 @@ func (j *job) settle(p *pending, answer agent.Answer, how string) agent.Answer {
 			Remember: rememberName[answer.Remember], Message: answer.Message}})
 	}
 	if !answer.Allow && answer.Message != "" { // the person's words, said as theirs
-		answer.Message = "The user did not approve this call, and said: " + answer.Message
+		answer.Message = SaidNo + answer.Message
 	}
 	return answer
 }
+
+// SaidNo begins the message of a refusal the person gave words to.
+const SaidNo = "The user did not approve this call, and said: "
 
 // MaxExplain bounds what a refusal tells the agent.
 const MaxExplain = 4000

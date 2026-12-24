@@ -46,6 +46,9 @@ type config struct {
 	// the background: chats' titles, and the projects' wiki and cards. It
 	// is ours, as the embedding model: none, the chat's model titles it.
 	ServiceModel string `argus:"service_model"`
+	// OpeningModel (provider:model) gives the first answer of the app's
+	// chats (opening.go); none, the chat's model.
+	OpeningModel string `argus:"opening_model"`
 	// MaxContext bounds the context a conversation grows to before it is
 	// shortened, in tokens; zero means defaultMaxContext.
 	MaxContext     int      `argus:"max_context"`

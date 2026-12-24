@@ -11,6 +11,18 @@
     "needs": {},
     "last_click": "agent"
   },
+  "project.create": {
+    "screens": ["projects", "chat"],
+    "does": "Makes a project, with its name, its instructions and what it starts from, and has this chat go on in it.",
+    "needs": { "project": "its name and instructions; its icon, color, folder and context if any" },
+    "last_click": "agent"
+  },
+  "project.change": {
+    "screens": ["projects"],
+    "does": "Changes a project's name, icon, color, instructions and context.",
+    "needs": { "project": "the project, by its ID" },
+    "last_click": "agent"
+  },
   "place.folder": {
     "screens": ["chat"],
     "does": "Opens the computer's folder dialog, for the person to choose a folder to work in.",

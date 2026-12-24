@@ -36,19 +36,6 @@ import (
 // startWorkTool is the tool that starts a work.
 const startWorkTool = "start_work"
 
-// workshopPrompt tells the model, in a chat of no project, how its work
-// is kept: a work at a time, its files named alone (14/12, Antonio: it
-// told the person of its folders; the code keeps them, it never hears of
-// them).
-const workshopPrompt = `## Your works
-Each piece of work you make (a page, a site, a document, an app, a comparison) is a work: call start_work before writing its first file, then name its files alone (index.html, style.css, img/logo.svg). Each piece asked is a work of its own, two in one request too (a site and a newsletter: two works). A new request is a new work, even one like an earlier work: never change an earlier work unless the user asks to change that work. The work you are on stays so in the chat's next requests: to change it, name its files alone again; to change another work of this chat, call start_work with its title (each file shown to the user is said with its work's title), then name its files alone. Change files in place: never a copy under another name (the open view shows each change; a copy is one more artifact).`
-
-// projectWorkshopPrompt is how a project's run keeps its works: the
-// project's own places first (14/12, Antonio: a report goes in its
-// folder of reports, no folder of its own).
-const projectWorkshopPrompt = `## Your works in the project
-A piece of several files (a site, an app, a set of posts) starts with start_work, which gives it a folder of its own in the project. A file on its own (a report, a post, a document) goes where the project's block says files of its kind go; if it says nothing, where the project already keeps files of its kind; else in the project's folder itself.`
-
 // workshop is where a run's works go: the working folder of a chat of no
 // project, a project's folder.
 type workshop struct {
@@ -120,11 +107,11 @@ type startWorkIn struct {
 
 // tool is start_work: a new work, its folder's name made unique.
 func (w *workshop) tool() agent.Tool {
-	d := "Start a new piece of work, before writing its first file: each piece asked is one, even one like an earlier work. Given the title of a work of this chat, it goes back to that one, to change it. Name its files alone afterwards: they are this work's until you start another."
+	d := "Start a new piece of work, before writing its first file: each piece asked is one, even one like an earlier work. Given the title of a work of this chat, it goes back to that one, to change it. Name its files alone afterwards (index.html, img/logo.svg): they are this work's, in the chat's next requests too, until you start another. Two pieces in one request are two works. An earlier work is changed only when the user asks to change that one."
 	if w.project {
-		d = "Start a new piece of several files (a site, an app, a set of posts) in the project, in a folder of its own: write its files in the folder it gives."
+		d = "Start a new piece of several files (a site, an app, a set of posts) in the project, in a folder of its own: write its files in the folder it gives. A file on its own (a report, a post) needs none: it goes where the project's block says files of its kind go, else where the project keeps such files already, else in the project's folder itself."
 	}
-	d += " Its kind (" + strings.Join(agent.WorkKinds, ", ") + ") gives you how such a piece is made well: follow it."
+	d += " Its kind gives you how such a piece is made well: follow it. The kinds, and what each is for: " + kindsSaid() + "."
 	// asked for a work, its folder is asked too (Antonio 05/12: "il
 	// permesso è implicito"): it runs without asking, as it only makes
 	// an empty folder of a free name; never in plan mode, where nothing
@@ -133,11 +120,10 @@ func (w *workshop) tool() agent.Tool {
 }
 
 // make starts the work asked, and says how one of its kind is made: the
-// same words as when the person chose the kind (works).
+// same words as when the person chose the kind (works). One of no kind
+// listed is started all the same (24/12: refused for a kind "newsletter",
+// the agent went on without a work, and the user saw none).
 func (w *workshop) make(_ context.Context, in startWorkIn) (string, error) {
-	if !agent.LabelWork(in.Kind) {
-		return "", agent.ToolError(agent.ErrToolInput, "The kinds are "+strings.Join(agent.WorkKinds, ", ")+": give one of them, or none.")
-	}
 	said, err := w.begin(strings.TrimSpace(in.Title))
 	if how := works[in.Kind]; err == nil && how != "" {
 		said += "\n\n" + how
@@ -467,6 +453,7 @@ func (c *cli) shopTools() []agent.Tool {
 
 // shopWrites are the write tools, guarded by the workshop when there is one.
 func (c *cli) shopWrites(tools []agent.Tool) []agent.Tool {
+	tools = c.otherWrites(tools)
 	if c.shop == nil {
 		return tools
 	}
@@ -475,16 +462,4 @@ func (c *cli) shopWrites(tools []agent.Tool) []agent.Tool {
 		out[i] = c.shop.guard(t)
 	}
 	return out
-}
-
-// workshopSystem tells the model how its works are kept, when it can
-// start them.
-func (c *cli) workshopSystem(system string) string {
-	if c.shop == nil || c.finalTools == nil || !c.finalTools.Has(startWorkTool) {
-		return system
-	}
-	if c.shop.project {
-		return system + "\n\n" + projectWorkshopPrompt
-	}
-	return system + "\n\n" + workshopPrompt
 }

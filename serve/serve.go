@@ -184,6 +184,9 @@ type Config struct {
 	// under /v1/artifacts. A store of its own: every scope in it is a
 	// conversation's.
 	Artifacts artifact.Store
+	// Deleted is told of a conversation deleted, for what the host keeps
+	// of it apart; nil, no one.
+	Deleted func(id string)
 	// Revisions keeps the steps of the documents (markdown artifacts):
 	// with it, the app writes a document's text (PUT content) and walks
 	// its steps back and forward; nil, documents are read only.

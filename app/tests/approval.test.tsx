@@ -59,17 +59,6 @@ describe("approval question", () => {
         t as never,
       ).said,
     ).toEqual(["action", "place"]);
-    // the new instructions stay to be read under the question
-    expect(
-      approvalQuestion(
-        {
-          ...a,
-          tool: "project_instructions",
-          input: { project: "Forno", instructions: "x" },
-        },
-        t as never,
-      ).said,
-    ).toEqual(["project"]);
     expect(
       approvalQuestion({ ...a, tool: "send_mail", input: {} }, t as never).text,
     ).toBe("use send mail?");

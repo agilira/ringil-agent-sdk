@@ -1,3 +1,4 @@
+import { BriefChanged, briefChanged } from "./BriefChanged";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   Call,
@@ -73,6 +74,10 @@ export type By = { model: string; provider?: string; switched: ModelSwitch[] };
 // TOOL_UNKNOWN): nothing was done, so there is no step to tell.
 const madeUp = (r?: { content: string; is_error?: boolean }) =>
   !!r?.is_error && r.content.trimEnd().endsWith("[TOOL_UNKNOWN]");
+
+// untold: the start of the workflow that makes a project; what it does has
+// rows of its own (two would count two projects).
+export const untold = (c: { name: string }) => c.name === "create_project";
 
 // turns groups a conversation's messages: each user message opens one;
 // the agent's text before its last call is a step, the text after it
@@ -154,6 +159,7 @@ export function turns(messages: Message[]): Turn[] {
       for (const c of m.calls) {
         const result = results.get(c.id);
         if (madeUp(result)) continue;
+        if (untold(c)) continue;
         turn.steps.push({ kind: "call", call: c, result });
         turn.calls.push(c);
       }
@@ -200,6 +206,7 @@ type Noun =
   | "memory_file"
   | "plan"
   | "place"
+  | "project"
   | "details"
   | "context"
   | "tool";
@@ -295,15 +302,28 @@ const verbs: Record<string, Verb> = {
     noun: "place",
     object: ["place"],
   },
+  // a project made in the chat (newproject.go)
+  start_project: {
+    verb: "stepMadeProject",
+    summary: "stepCreated",
+    noun: "project",
+    bare: true,
+  },
   // the user's things found, read or written about (details.go)
   details: {
     verb: "stepDetails",
-    summary: "stepUsed",
+    summary: "stepLooked",
     noun: "details",
     bare: true,
   },
 };
 
+const changedDetails: Verb = {
+  verb: "stepChangedDetails",
+  summary: "stepUpdated",
+  noun: "details",
+  bare: true,
+};
 // a fact corrected (remember with the id of the one it replaces), and the
 // files of the memory (notes under /memory/): read, written, deleted
 const updatedMemory: Verb = {
@@ -344,6 +364,7 @@ function verbOf(call: Call): Verb | undefined {
     typeof input.command === "string"
   )
     return memoryFiles[input.command];
+  if (call.name === "details" && input.set) return changedDetails;
   return verbs[call.name];
 }
 
@@ -704,6 +725,7 @@ function StepRow({
 }) {
   const { t } = useI18n();
   const w = stepWords(step.call, t, known);
+  const brief = briefChanged(step);
   const todos = step.result?.is_error ? undefined : todosOf(step.call);
   return (
     <li className={"step" + (step.result?.is_error ? " failed" : "")}>
@@ -728,6 +750,7 @@ function StepRow({
       {step.call.name === "recall" && step.result && !step.result.is_error && (
         <Memories found={step.memories ?? memories(step.result.content)} />
       )}
+      {brief && <BriefChanged brief={brief} />}
     </li>
   );
 }

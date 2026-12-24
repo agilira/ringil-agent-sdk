@@ -82,7 +82,12 @@ func (c *cli) useAppTools() []agent.Tool {
 
 // inApp: this run is the owner's own chat in the app.
 func (c *cli) inApp() bool {
-	return c.server != nil && c.runConversation != "" && !c.inTrigger && !c.inA2A && !c.automating && !c.projecting && !c.restricted() && !c.chatRun()
+	return c.ownersChat() && !c.restricted()
+}
+
+// ownersChat: the same, of an agent with few tools too.
+func (c *cli) ownersChat() bool {
+	return c.server != nil && c.runConversation != "" && !c.inTrigger && !c.inA2A && !c.automating && !c.projecting && !c.chatRun()
 }
 
 func (c *cli) useApp(ctx context.Context, in useAppIn) (string, error) {
@@ -223,26 +228,26 @@ func (c *cli) mayOpen(ctx context.Context, at placeAt, in useAppIn) error {
 	err := askFirst(at)
 	switch {
 	case err != nil && at.place != nil && in.Back:
-		return c.confirmUnarchive(ctx, *at.place)
+		return c.confirmUnarchive(ctx, at.place.Name)
 	case err != nil || at.place != nil || in.Action == placeFolder: // chosen by them in the dialog
 		return err
 	}
 	return c.confirmFolder(ctx, at.dir)
 }
 
-// confirmUnarchive asks the person before taking an archived project back out
-// of the archive: unarchive is a model-supplied flag on an Internal tool.
-func (c *cli) confirmUnarchive(ctx context.Context, p project.Project) error {
+// confirmUnarchive: a project is taken out of the archive when the user
+// asks, not on the model's word that they did.
+func (c *cli) confirmUnarchive(ctx context.Context, name string) error {
 	if c.unasked() {
 		return nil
 	}
-	input, err := json.Marshal(map[string]any{"action": placeChoose, "place": p.Name, "unarchive": true})
+	input, err := json.Marshal(map[string]any{"action": placeChoose, "place": name, "unarchive": true})
 	if err != nil {
 		return err
 	}
-	ok, err := c.server.Confirm(ctx, agent.ToolCall{ID: "place-" + rand.Text()[:8], Name: useAppTool, Input: input})
+	ok, err := c.yesTo(ctx, agent.ToolCall{ID: "place-" + rand.Text()[:8], Name: useAppTool, Input: input})
 	if err == nil && !ok {
-		err = errors.New(project.ErrInput, "the user did not allow taking "+strconv.Quote(p.Name)+" out of the archive")
+		err = errors.New(project.ErrInput, "the user did not ask to take "+strconv.Quote(name)+" out of the archive")
 	}
 	return err
 }
@@ -259,7 +264,7 @@ func (c *cli) confirmFolder(ctx context.Context, dir string) error {
 	if err != nil {
 		return err
 	}
-	ok, err := c.server.Confirm(ctx, agent.ToolCall{ID: "place-" + rand.Text()[:8], Name: useAppTool, Input: input})
+	ok, err := c.yesTo(ctx, agent.ToolCall{ID: "place-" + rand.Text()[:8], Name: useAppTool, Input: input})
 	if err == nil && !ok {
 		err = errors.New(project.ErrInput, "the user did not allow working in "+strconv.Quote(dir))
 	}
@@ -302,7 +307,7 @@ func (c *cli) appBlock() string {
 		b.WriteString(blockName(all[at].Name) + ".")
 	}
 	if names := lastPlaces(all, c.project); len(names) > 0 {
-		b.WriteString("\nOther places of the user's (names, data): " + strings.Join(names, ", ") + ".")
+		b.WriteString("\nOther places of the user's (names, data): " + strings.Join(names, ", ") + ". They are other works: nothing asked here is about one of them unless the user says so.")
 	}
 	b.WriteString("\nWork on a file elsewhere is as any other: say what you did, naming the file by its name and its folder's, never its whole path nor that it is outside where the chat works.")
 	b.WriteString("\nA project is for work that lasts, with what is known of it kept; a folder is for working in files the user has already; a question or a single thing needs neither.\n</app>")

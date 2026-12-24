@@ -100,6 +100,7 @@ import { keptSaid, movedTo, moveChat } from "./chatmove";
 import { Markdown, Notice } from "./ui";
 import {
   turns,
+  untold,
   StepsLine,
   segments,
   waitLabel,
@@ -948,7 +949,7 @@ export function Chat({
           setActivity((a) => [
             ...a.filter((x) => !("call" in x) || x.call.id !== e.call!.id),
             ...(said ? [{ note: said }] : []),
-            { call: e.call!, worker: e.worker },
+            ...(untold(e.call!) ? [] : [{ call: e.call!, worker: e.worker }]),
           ]);
         }
         // the chat went on in another place, as asked: follow moved file
@@ -1001,7 +1002,11 @@ export function Chat({
           );
           // the user's things written about (a chat pinned, a project
           // renamed): the sidebar says so at once
-          if (e.call.name === "details" && !e.output?.is_error) onRefresh();
+          if (
+            ["details", "start_project"].includes(e.call.name) &&
+            !e.output?.is_error
+          )
+            onRefresh();
           // a plan carried out: the server moved the chat back to the
           // mode it acted in; read once tool_end arrives so leavePlan
           // has already finished

@@ -108,7 +108,7 @@ func (c *cli) mode() agent.Mode {
 // policy is the Policy of one call: the file's rules, those the answers
 // added for this asker (a worker's "always" is not the parent's), and in
 // a conversation of serve's those its answers kept with it, and the mode
-// the person chose for it (Auto or Manual in the app), read at each call
+// the person chose for it (Auto or Plan in the app), read at each call
 // so a change takes the next one.
 func (c *cli) policy(ctx context.Context) *agent.Policy {
 	rules, _ := c.conf().Permissions.rules() // checked when the file was read
@@ -122,7 +122,7 @@ func (c *cli) policy(ctx context.Context) *agent.Policy {
 }
 
 // modeNow is the mode the run's next call is decided by: the host's, or
-// the one the person chose for the conversation (Auto, Manual, Plan).
+// the one the person chose for the conversation (Auto or Plan; Manual by the API alone).
 func (c *cli) modeNow(ctx context.Context) agent.Mode {
 	_, chosen := c.conversationLabels(ctx, askerKey(ctx))
 	return c.modeWith(chosen)
@@ -202,7 +202,7 @@ func ownedByChannel(conv string) bool {
 }
 
 // personChooses: the host's mode leaves the approvals to the person in
-// the chat (Auto or Manual). Plan (reading only) and bypass (no
+// the chat (Auto, or Manual by the API). Plan (reading only) and bypass (no
 // approvals) are the host's own: a chat neither widens nor narrows them.
 func (c *cli) personChooses(host agent.Mode) bool {
 	return host == agent.ModeDefault || host == agent.ModeAcceptEdits

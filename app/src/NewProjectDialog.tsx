@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { act } from "./actions";
 import { api, enc, message, response } from "./api";
 import { DialogHead } from "./DialogHead";
 import { useI18n, type Key } from "./i18n";
@@ -582,7 +583,11 @@ export function NewProjectDialog({
           <button type="button" disabled={!!busy} onClick={close}>
             {t("cancel")}
           </button>
-          <button className="primary" disabled={!!busy || !name.trim()}>
+          <button
+            className="primary"
+            disabled={!!busy || !name.trim()}
+            {...act(project ? "project.change" : "project.create")}
+          >
             {busy || t(project ? "update" : "create")}
           </button>
         </div>

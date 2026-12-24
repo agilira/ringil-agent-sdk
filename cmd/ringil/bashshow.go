@@ -18,6 +18,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
@@ -74,6 +75,7 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return s.Tool.Call(ctx, input)
 	}
+	written := s.c.writtenAt(before)
 	out, err := s.Tool.Call(ctx, input)
 	if err != nil {
 		return out, err
@@ -83,7 +85,7 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return out, nil
 	}
-	out.Content += s.c.showNew(ctx, newFiles(before, after))
+	out.Content += s.c.showNew(ctx, newFiles(before, after)) + s.c.showChanged(ctx, rewrittenFiles(written, s.c.writtenAt(after)))
 	return out, nil
 }
 
@@ -115,6 +117,49 @@ func (c *cli) showNew(ctx context.Context, paths []string) string {
 		}
 	}
 	return b.String()
+}
+
+// showChanged shows the files there already that a command changed, as
+// edit_file's are.
+func (c *cli) showChanged(ctx context.Context, paths []string) string {
+	said := ""
+	for _, path := range paths {
+		c.followFile(ctx, path)
+		if s := c.shownHere(ctx, path); s != "" {
+			said += "\n" + strings.TrimSpace(s)
+		}
+	}
+	return said
+}
+
+// writtenAt is when each of the user's files in got was last written.
+func (c *cli) writtenAt(got map[string]int64) map[string]time.Time {
+	out := map[string]time.Time{}
+	for path := range got {
+		if !c.isUsersFile(path) {
+			continue
+		}
+		if info, err := os.Lstat(path); err == nil {
+			out[path] = info.ModTime()
+		}
+	}
+	return out
+}
+
+// rewrittenFiles are the files in before written again in after, by path;
+// none when a command writes too many (a build, a checkout).
+func rewrittenFiles(before, after map[string]time.Time) []string {
+	var out []string
+	for path, at := range after {
+		if was, ok := before[path]; ok && !was.Equal(at) {
+			out = append(out, path)
+		}
+	}
+	if len(out) > maxShownAtOnce {
+		return nil
+	}
+	slices.Sort(out)
+	return out
 }
 
 // keptPaths are the paths of the conversation's artifacts.

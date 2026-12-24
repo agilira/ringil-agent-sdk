@@ -165,26 +165,34 @@ func (c *cli) keepSeen(id, head string) {
 	_ = s.SetSeen(id, head) // at worst the next run is told more
 }
 
-// keptDirs are the folders of a run's project only Ringil writes: its
+// keptDirs are the folders of the projects only Ringil writes: their
 // .ringil, the wiki and the cards it keeps (11/12: an agent that wrote
 // them told the person so). Read by the tools, never written.
 func (c *cli) keptDirs() []string {
-	if c.projectWork == nil {
-		return nil
+	var folders, out []string
+	if c.projectWork != nil {
+		folders = append(folders, c.projectWork.folder)
 	}
-	if _, err := project.WikiFolder(c.projectWork.folder); err != nil {
-		return nil // no .ringil of the folder's own: nothing kept there
+	for _, p := range c.allProjects() { // a chat outside them wrote in their wikis (audit 24/12)
+		if !p.Workspace { // the user's own folder: nothing of Ringil's in it
+			folders = append(folders, p.Folder)
+		}
 	}
-	return []string{filepath.Join(c.projectWork.folder, filepath.FromSlash(ringilDir))}
+	for _, f := range folders {
+		if _, err := project.WikiFolder(f); err != nil {
+			continue // no .ringil of the folder's own: nothing kept there
+		}
+		if at := filepath.Join(f, filepath.FromSlash(ringilDir)); !slices.Contains(out, at) {
+			out = append(out, at)
+		}
+	}
+	return out[:min(len(out), maxOther)]
 }
 
 // excluded are the paths the file tools never show: the defaults, and in
 // a project's run its .ringil, Ringil's own (11/12: the agent read and
 // spoke of it; what it knows comes in the project's context).
 func (c *cli) excluded() []string {
-	if c.projectWork == nil {
-		return files.DefaultExclude
-	}
 	return append(slices.Clone(files.DefaultExclude), ringilDir)
 }
 

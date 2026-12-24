@@ -341,11 +341,35 @@ func (t *tool) workMount(ctx context.Context) (sandbox.Mount, repoState, error) 
 	for _, p := range found {
 		ro = append(ro, readOnly(t.cfg.Dir, p)...)
 	}
+	ro = append(ro, t.kept(ctx)...)
 	repos, err := scanRepos(ctx, t.cfg.Dir, t.workFind)
 	if err != nil {
 		return sandbox.Mount{}, nil, err
 	}
 	return sandbox.Mount{Source: t.cfg.Dir, Writable: true, Hide: hide, ReadOnly: ro}, repos, nil
+}
+
+// kept are the folders of Kept there are in the working directory, relative
+// to it.
+func (t *tool) kept(ctx context.Context) []string {
+	if t.cfg.Kept == nil {
+		return nil
+	}
+	dir := t.cfg.Dir
+	if real, err := filepath.EvalSymlinks(dir); err == nil {
+		dir = real
+	}
+	var out []string
+	for _, p := range t.cfg.Kept(ctx) {
+		real, err := filepath.EvalSymlinks(p)
+		if err != nil {
+			continue // not there
+		}
+		if rel, err := filepath.Rel(dir, real); err == nil && rel != "." && filepath.IsLocal(rel) {
+			out = append(out, filepath.ToSlash(rel))
+		}
+	}
+	return out
 }
 
 // readOnly maps a protected path to what stays read-only: of a repository

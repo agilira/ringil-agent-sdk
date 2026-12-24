@@ -99,6 +99,9 @@ type Labels struct {
 	// short one after the first message), not taken from the first
 	// message: a title written is never replaced by one made.
 	Titled bool `json:"titled,omitempty"`
+	// Given is the title last written for the person: the same as Title,
+	// no title of their own is lost by writing a better one.
+	Given string `json:"given,omitempty"`
 	// Pinned keeps the session at the top of the list.
 	Pinned bool `json:"pinned,omitempty"`
 	// Archived keeps the session out of the list, in the archived ones.

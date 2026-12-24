@@ -20,6 +20,9 @@ export type Create = {
   icon: (size: number) => ReactNode;
   label: Key;
   color: string;
+  // does is what it makes, for Ringil to know (capabilities.ts): its bare
+  // name, for a phrase is repeated as it is (24/12, Antonio).
+  does: string;
 };
 
 const create = (
@@ -27,19 +30,48 @@ const create = (
   label: Key,
   color: string,
   Icon: (p: { size?: number }) => ReactNode,
-): Create => ({ kind, label, color, icon: (s) => <Icon size={s} /> });
+  does: string,
+): Create => ({ kind, label, color, does, icon: (s) => <Icon size={s} /> });
 
 // creates are in the server's order (16/12, Antonio): the office's three,
 // then the pictures, then the web, then the figures.
 export const creates: Create[] = [
-  create("document", "createDocument", "blue", FileIcon),
-  create("presentation", "createPresentation", "orange", PresentationIcon),
-  create("spreadsheet", "createSpreadsheet", "green", SheetIcon),
-  create("illustration", "createIllustration", "pink", PenLineIcon),
-  create("animation", "createAnimation", "violet", FilmIcon),
-  create("web", "createWeb", "teal", GlobeIcon),
-  create("dashboard", "createDashboard", "amber", ChartIcon),
+  create("document", "createDocument", "blue", FileIcon, "documents"),
+  create(
+    "presentation",
+    "createPresentation",
+    "orange",
+    PresentationIcon,
+    "presentations",
+  ),
+  create(
+    "spreadsheet",
+    "createSpreadsheet",
+    "green",
+    SheetIcon,
+    "spreadsheets",
+  ),
+  create(
+    "illustration",
+    "createIllustration",
+    "pink",
+    PenLineIcon,
+    "illustrations",
+  ),
+  create("animation", "createAnimation", "violet", FilmIcon, "motion graphics"),
+  create(
+    "web",
+    "createWeb",
+    "teal",
+    GlobeIcon,
+    "websites, web apps, newsletters",
+  ),
+  create("dashboard", "createDashboard", "amber", ChartIcon, "dashboards"),
 ];
+
+// creativeApps are the apps of Creative: none yet. One added is known to
+// Ringil, as a Create is (24/12, Antonio).
+export const creativeApps: Create[] = [];
 
 // CreateIcon is a Create's icon in its colour (anything, its own icon
 // coloured so: the wand while one is chosen).

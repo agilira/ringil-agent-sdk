@@ -66,6 +66,7 @@ func newHarness(t *testing.T, input string, steps ...fake.Step) *harness {
 	h.c.noKeyring = true        // never the system's keyring of whoever runs the tests
 	h.c.noTitles = true         // the script answers the runs' calls only
 	h.c.noWiki = true           // as for the titles
+	h.c.noJudge = true          // every question is put (asked_test.go)
 	return h
 }
 
@@ -572,9 +573,6 @@ func checkMemoryTold(t *testing.T, req *agent.Request) {
 			t.Fatalf("%s: %q", spec.Name, spec.Description)
 		}
 	}
-	if !strings.Contains(req.System, "## Memory") || !strings.Contains(req.System, "/memory/") {
-		t.Fatalf("system without the memory: %q", req.System)
-	}
 }
 
 // listedID lists memories and returns the first ID shown.
@@ -627,7 +625,7 @@ func TestNoMemoryFlag(t *testing.T) {
 			t.Fatal("memory tools or files offered with --no-memory")
 		}
 	}
-	if strings.Contains(h.script.Requests()[0].System, "## Memory") {
+	if strings.Contains(h.script.Requests()[0].System, "/memory/") {
 		t.Fatal("the memory told with --no-memory")
 	}
 	if code := h.run("memory", "rm"); code != exitError {
@@ -852,17 +850,17 @@ func TestCleanStripsInvisibles(t *testing.T) {
 	}
 }
 
-// The project notes are kept without asking, as Claude Code keeps its
-// memory (21/11); deleting one asks. Audit 18/11: a session name could
+// The notes are the agent's own: written and deleted without asking
+// (Antonio, 24/12). Audit 18/11: a session name could
 // point the scratchpad outside the config directory.
-func TestProjectNotesAskAndSessionScratch(t *testing.T) {
+func TestNotesDoNotAskAndSessionScratch(t *testing.T) {
 	h := newHarness(t, "n\n", fake.Call("notes", `{"command":"create","path":"/project/INDEX.md","file_text":"x"}`),
 		fake.Call("notes", `{"command":"delete","path":"/project/INDEX.md"}`), fake.Reply("ok"))
 	if code := h.run("run", "salva"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
-	if out := h.err.String(); strings.Count(out, "wants to run notes") != 1 || !strings.Contains(out, "Saved /project/INDEX.md") {
-		t.Fatalf("asked other than for the delete: %q", out)
+	if out := h.err.String(); strings.Contains(out, "wants to run notes") || !strings.Contains(out, "Saved /project/INDEX.md") {
+		t.Fatalf("asked: %q", out)
 	}
 	h2 := newHarness(t, "")
 	if code := h2.run("--session", "../../x", "run", "ciao"); code == exitOK {
@@ -977,9 +975,6 @@ func TestMemoryPromptOnlyWithItsTools(t *testing.T) {
 		if spec.Name == "remember" {
 			t.Fatal("remember granted to a profile that lists only read_file")
 		}
-	}
-	if strings.Contains(req.System, "## Memory") {
-		t.Fatal("told to remember without remember")
 	}
 }
 

@@ -15,7 +15,11 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/provider/fake"
+	"github.com/agilira/ringil-agent-sdk/sandbox"
+	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
+	"net/http"
 )
 
 // 11/12: a file the agent makes is shown in the chat, whether it says so
@@ -94,8 +98,8 @@ func callShell(t *testing.T, c *cli, work string, fn func()) string {
 
 // prova 7: a file a bash command makes (a heredoc, a cp) is shown as
 // write_file's is; a copy of a file already there (an image copied into
-// the newsletter's folder), a file changed and what is hidden or excluded
-// are not.
+// the newsletter's folder) and what is hidden or excluded are not; one
+// changed is, as edit_file's is (24/12).
 func TestAFileBashMakesIsShown(t *testing.T) {
 	c, work := showingCli(t)
 	c.projectWork = newProjectWork(work)
@@ -103,7 +107,7 @@ func TestAFileBashMakesIsShown(t *testing.T) {
 	got := callShell(t, c, work, func() {
 		writeTexts(t, work, map[string]string{"newsletter/index.html": "<h1>Natale</h1>", "newsletter/mail.eml": "Subject: hi\n\nhi", "newsletter/logo.png": "PNG-logo", "note.txt": "changed", ".env": "K=v", "node_modules/a.js": "x", ".git/y": "y"})
 	})
-	if !strings.Contains(got, "done\nShown to the user (") || !strings.Contains(got, "index.html)") || !strings.Contains(got, "mail.eml)") || strings.Count(got, "Shown to the user") != 2 {
+	if !strings.Contains(got, "done\nShown to the user (") || !strings.Contains(got, "index.html)") || !strings.Contains(got, "mail.eml)") || !strings.Contains(got, "note.txt)") || strings.Count(got, "Shown to the user") != 3 {
 		t.Fatalf("output %q", got)
 	}
 	if paths := strings.Join(c.projectWork.paths(), ","); paths != "newsletter/index.html,newsletter/mail.eml" {
@@ -220,10 +224,10 @@ func TestBashShowsOnce(t *testing.T) {
 
 // 11/12: in the app a reply linked the files it made as on a web page.
 func TestTheAppsFilesAreNotLinked(t *testing.T) {
-	if got := (&cli{shared: true}).shownSystem("base"); !strings.Contains(got, "never link it") {
+	if got := (&cli{shared: true}).toldOf("write_file"); !strings.Contains(got, "never link it") {
 		t.Errorf("the app's run not told: %q", got)
 	}
-	if got := (&cli{}).shownSystem("base"); got != "base" {
+	if got := (&cli{}).toldOf("write_file"); strings.Contains(got, "never link it") {
 		t.Errorf("the terminal's run told: %q", got)
 	}
 }
@@ -267,5 +271,85 @@ func TestWorkerMovesNotTheParent(t *testing.T) {
 	ctx := delegate.WithCurrent(context.Background(), delegate.Info{Worker: "general"})
 	if _, err := w.guard(&fakeWrite{name: "edit_file"}).Call(ctx, json.RawMessage(`{"path":`+strconv.Quote(filepath.Join(sito, "a.md"))+`}`)); err != nil || moved {
 		t.Fatalf("%v, moved %v", err, moved)
+	}
+}
+
+// 24/12: a work of another chat changed in this one is shown in this one
+// too, once; code, and what is the agent's own, never.
+func TestAWorkOfAnotherChatIsShownHere(t *testing.T) {
+	c, work := showingCli(t)
+	path := filepath.Join(work, "news.html")
+	if err := os.WriteFile(path, []byte("<p>x</p>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in := func(chat string) context.Context { return artifact.WithScope(context.Background(), chat) }
+	for _, name := range []string{"main.go", "AGENTS.md", "CLAUDE.md", ".ringil/wiki/index.md", ".cursor/rules/style.md", ".claude/notes.md", ".note.md"} {
+		if usersFile(filepath.Join(work, name)) {
+			t.Errorf("%s is shown", name)
+		}
+	}
+	if _, ok := c.keepOne(in("conv-1"), path, "Newsletter"); !ok {
+		t.Fatal("not kept")
+	}
+	if got := c.shownHere(in("conv-1"), path); got != "" {
+		t.Errorf("shown again in its chat: %q", got)
+	}
+	if got := c.shownHere(in("conv-2"), path); !strings.Contains(got, "Shown to the user (") {
+		t.Errorf("not shown here: %q", got)
+	}
+	if got := c.shownHere(in("conv-2"), path) + c.shownHere(context.Background(), path); got != "" {
+		t.Errorf("twice, or in no chat: %q", got)
+	}
+}
+
+// A page the user had already, changed here by any tool, is seen here, once
+// (audit 24/12: it was changed and nothing was to be seen).
+func TestAUsersOwnFileChangedIsShown(t *testing.T) {
+	for tool, input := range map[string]string{
+		"edit_file":  `{"path":"news.html","old_string":"old","new_string":"new"}`,
+		"write_file": `{"path":"news.html","content":"<p>new</p>"}`,
+		"bash":       `{"command":"echo '<p>new</p>' > news.html"}`,
+	} {
+		t.Run(tool, func(t *testing.T) {
+			if _, err := sandbox.Posix(); err != nil && tool == "bash" {
+				t.Skip(err)
+			}
+			steps := []fake.Step{fake.Call("read_file", `{"path":"news.html"}`), fake.Call(tool, input), fake.Reply("fatto")}
+			appAPI(t, "models: [openai:m]\n", steps, func(_ *harness, srv *serve.Server, call appCall) {
+				p := newProject(t, call, `{"name":"Forno"}`)
+				file := filepath.Join(p.Folder, "news.html")
+				if err := os.WriteFile(file, []byte("<p>old</p>"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				says(t, srv, p.ID, "cambia la pagina")
+				if got, _ := os.ReadFile(file); !strings.Contains(string(got), "new") {
+					t.Fatalf("not changed: %s", got)
+				}
+				if n := strings.Count(must(t, call, "GET", "/v1/artifacts", "", http.StatusOK), `news.html"`); n == 0 {
+					t.Error("not shown")
+				}
+			})
+		})
+	}
+}
+
+// A project in a hidden folder, or one never listed, has its pages shown:
+// what counts is where they are in it, for a command's as for the others.
+func TestAProjectInAHiddenFolderIsShown(t *testing.T) {
+	root := filepath.Join(t.TempDir(), ".clienti", "vendor", "forno")
+	c := &cli{cwd: func() (string, error) { return root, nil }}
+	if err := os.MkdirAll(filepath.Join(root, ".note"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int64{}
+	for _, name := range []string{"news.html", ".note/a.md"} {
+		path := filepath.Join(root, filepath.FromSlash(name))
+		if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		got[path] = 1
+	}
+	if at := c.writtenAt(got); len(at) != 1 || at[filepath.Join(root, "news.html")].IsZero() {
+		t.Errorf("%v", at)
 	}
 }

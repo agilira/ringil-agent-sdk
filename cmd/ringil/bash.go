@@ -38,6 +38,7 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 		Confirm: c.confirmCommand,
 		// ringil.yaml and active instructions stay read-only in the sandbox too.
 		Protected: bashProtected(dirs[0], c.protectedFiles(ctx)),
+		Kept:      c.otherFolders,
 	}
 	if c.movable() && c.ws != nil {
 		cfg.Start = c.ws.Start // the work begun (14/12)
@@ -52,8 +53,13 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 	}
 	// Its background commands end with the session or the server's run,
 	// checked (audit 21/11: they outlived both).
-	c.addCloser(sh.Close)
-	return sh.Tools(), nil
+	held, atEnd := c.holdRules(sh.Tools(), dirs[0])
+	c.addCloser(func() error {
+		err := sh.Close()
+		atEnd() // what a background command left
+		return err
+	})
+	return held, nil
 }
 
 func bashProtected(dir string, extra []string) []string {
@@ -99,7 +105,7 @@ func (c *cli) confirmCommand(ctx context.Context, req bash.Request) (bool, error
 		if err != nil {
 			return false, err
 		}
-		return c.server.Confirm(ctx, agent.ToolCall{ID: "bash-" + rand.Text()[:8], Name: "bash_" + string(req.Reason), Input: input})
+		return c.yesTo(ctx, agent.ToolCall{ID: "bash-" + rand.Text()[:8], Name: "bash_" + string(req.Reason), Input: input})
 	}
 	if !c.holdTerminal(ctx) {
 		return false, ctx.Err()
@@ -149,7 +155,7 @@ func (c *cli) askDomain(ctx context.Context, host string) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		return c.server.Confirm(ctx, agent.ToolCall{ID: "net-" + rand.Text()[:8], Name: "network_domain", Input: input})
+		return c.yesTo(ctx, agent.ToolCall{ID: "net-" + rand.Text()[:8], Name: "network_domain", Input: input})
 	}
 	if !c.holdTerminal(ctx) {
 		return false, ctx.Err()

@@ -50,7 +50,7 @@ type options struct {
 // knows; the files are read only when needed).
 func WithNotes(dir string) Option { return func(o *options) { o.notes = dir } }
 
-const rememberDesc = "Keep a fact for future conversations. Store facts the user would expect you to know next time, on your own when you learn them; one fact per call. " +
+const rememberDesc = "Keep a fact for future conversations. Store what the user would expect you to know next time (a preference, a person, a decision, a deadline, a fact about a client or a project), on your own when you learn it, without being asked; one fact per call. " +
 	"When a fact changes, update it (its id) instead of adding one that contradicts it."
 
 // WithImport tells the model that what another assistant remembers,

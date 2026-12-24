@@ -24,8 +24,6 @@ export function approvalQuestion(
     return say("askEdit", field("path"), ["path"]);
   if (a.tool === "use_app" && field("place"))
     return say("askPlace", field("place"), ["action", "place"]);
-  if (a.tool === "project_instructions" && field("project"))
-    return say("askBrief", field("project"), ["project"]);
   if (/^bash/.test(a.tool)) return say("askCommand", "", []);
   return say("askTool", humanName(a.tool), []);
 }

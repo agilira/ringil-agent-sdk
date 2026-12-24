@@ -254,3 +254,37 @@ func TestHistorySaysWhen(t *testing.T) {
 		}
 	}
 }
+
+// Retitle validates the session ID, refuses missing conversations without
+// leaving orphan label files, and preserves a user-cleared title.
+func TestRetitleGuards(t *testing.T) {
+	dir := t.TempDir()
+	store, err := file.New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := newAPI(t, Config{
+		Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New(fake.Reply("ok"))})},
+		Store:    store,
+	})
+	if err := a.srv.Retitle(t.Context(), "../bad", "New"); err == nil {
+		t.Fatal("expected Retitle to reject invalid session ID")
+	}
+	if err := a.srv.Retitle(t.Context(), "missing", "New"); err == nil {
+		t.Fatal("expected Retitle to refuse missing conversation")
+	}
+	if l, err := store.(agent.LabelStore).Labels(t.Context(), "missing"); err != nil || !l.IsZero() {
+		t.Fatalf("orphan labels written for missing conversation: %+v %v", l, err)
+	}
+	a.ran("chat-1", "Original")
+	empty := ""
+	if err := a.srv.ChangeConversation(t.Context(), "chat-1", ConversationChange{Title: &empty}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.srv.Retitle(t.Context(), "chat-1", "Auto Title"); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.titleOf("chat-1"); got != "" {
+		t.Fatalf("Retitle overwrote user-cleared title: %q", got)
+	}
+}

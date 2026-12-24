@@ -20,6 +20,20 @@ const call = (id: string, name: string, input: unknown) => ({
 });
 
 describe("turns", () => {
+  it("tells one project made, not the start of its workflow too", () => {
+    const steps = turns([
+      { role: "user", text: "creiamo un progetto" },
+      {
+        role: "assistant",
+        calls: [
+          call("a", "create_project", {}),
+          call("b", "start_project", { name: "B&B" }),
+        ],
+      },
+    ] as Message[])[0].steps;
+    expect(steps.map((s) => s.kind === "call" && s.call.id)).toEqual(["b"]);
+  });
+
   it("says who answered, and every reserve on the way", () => {
     const m: Message[] = [
       { role: "user", text: "ciao" },

@@ -156,7 +156,7 @@ type createIn struct {
 func CreateTool(dir string, created func(Info)) agent.Tool {
 	return agent.NewTool("create_skill",
 		"Write a skill: instructions for a task, kept for later runs and triggers, loaded with load_skill when the task comes. "+
-			"Use it when the user asks for a lasting procedure. Instructions only: no scripts.",
+			"Use it when the user asks for a lasting procedure, and replace one only when they speak of changing it: what they want remembered is remembered, not written in a skill. Instructions only: no scripts.",
 		func(ctx context.Context, in createIn) (string, error) {
 			info := Info{Name: in.Name, Description: strings.TrimSpace(in.Description)}
 			if err := Create(ctx, dir, info, in.Instructions, in.Replace); err != nil {

@@ -26,9 +26,10 @@ const (
 	addServerTool    = "add_mcp_server"
 )
 
-// installs: under serve, call installs something. It is the person's to
-// decide each time, whatever the chat's mode or its rules: the idea may be
-// a page's or a mail's. One question says what it is and what it may do.
+// installs: under serve, call installs something. When it is
+// not what the person asked for (yesTo), it is theirs to decide each time,
+// whatever the chat's rules: the idea may be a page's or a mail's. One
+// question says what it is and what it may do.
 func (c *cli) installs(call agent.ToolCall) bool {
 	return c.server != nil && (call.Name == installSkillTool || call.Name == addServerTool)
 }
@@ -48,15 +49,20 @@ func (c *cli) installed(call agent.ToolCall) (any, error) {
 
 // confirmInstall asks the person, once; not about a call that would fail,
 // which the model corrects by itself.
-func (c *cli) confirmInstall(ctx context.Context, call agent.ToolCall) (agent.Decision, error) {
+func (c *cli) confirmInstall(ctx context.Context, p *agent.Policy, call agent.ToolCall, spec agent.ToolSpec) (agent.Decision, error) {
 	what, err := c.installed(call)
 	if err != nil {
 		return agent.Deny("Not asked, the call is not right: " + describe(err)), nil
 	}
+	askedByRule := p.AskedByRule(call, spec) // on the original call and real spec
 	if call.Input, err = json.Marshal(what); err != nil {
 		return agent.Decision{}, err
 	}
-	ok, err := c.server.Confirm(ctx, call)
+	ask := c.yesTo
+	if askedByRule {
+		ask = c.putTo // their own rule: asked, whoever's the idea
+	}
+	ok, err := ask(ctx, call)
 	if err != nil || ok {
 		return agent.Decision{Allow: ok}, err
 	}

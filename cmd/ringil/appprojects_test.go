@@ -483,32 +483,6 @@ func TestProjectsRefuse(t *testing.T) {
 	})
 }
 
-// An agent makes a project of the conversation: it has a folder of its
-// own, the conversation moves into it; the tool is not in a run already
-// on a project.
-func TestStartProjectFromAChat(t *testing.T) {
-	steps := []fake.Step{
-		fake.Call("start_project", `{"name":"Q1 plan","brief":"Plan Q1"}`),
-		fake.Reply("made it"),
-		fake.Reply("on the project"),
-	}
-	appAPI(t, "models: [openai:m]\n", steps, func(h *harness, srv *serve.Server, call appCall) {
-		runOn(t, srv, serve.Request{Profile: "default", Conversation: "chat-1", Input: agent.UserText("this is getting big")})
-		var list []project.Project
-		if err := json.Unmarshal([]byte(must(t, call, "GET", "/v1/projects", "", http.StatusOK)), &list); err != nil || len(list) != 1 || !isDir(list[0].Folder) {
-			t.Fatalf("%v %+v", err, list)
-		}
-		id := list[0].ID
-		if out := must(t, call, "GET", "/v1/conversations?project="+id, "", http.StatusOK); !strings.Contains(out, `"id":"chat-1"`) {
-			t.Fatalf("the conversation was not moved: %s", out)
-		}
-		runOn(t, srv, serve.Request{Profile: "default", Conversation: "chat-1", Project: id, Input: agent.UserText("go on")})
-		if !hasTool(h.script.Requests()[0], "start_project") || hasTool(h.script.Requests()[2], "start_project") {
-			t.Fatal("start_project offered where it should not, or not where it should")
-		}
-	})
-}
-
 // runOn runs r on srv to its end.
 func runOn(t *testing.T, srv *serve.Server, r serve.Request) {
 	t.Helper()
@@ -627,7 +601,7 @@ func TestOnlyTheOwnersChatIsTheOwner(t *testing.T) {
 
 func TestAProjectsRunMakesFiles(t *testing.T) {
 	c := &cli{project: "forno", projectWork: &projectWork{}}
-	if !strings.Contains(c.projectSystem(basePrompt), "goes before the rules above") {
+	if !strings.Contains(c.projectSystem(basePrompt), "goes before your rules") {
 		t.Error("a project's run not told its work is files")
 	}
 	// none, or one whose folder it is not in (none, not usable)
@@ -639,15 +613,15 @@ func TestAProjectsRunMakesFiles(t *testing.T) {
 // 11/12: every run delivers finished work, in a project or not.
 func TestEveryRunDeliversFinishedWork(t *testing.T) {
 	for _, want := range []string{"is finished, ready to use as it is", "copied in beside it", "no placeholder", "never stood in for", "a folder of its own"} {
-		if !strings.Contains(basePrompt, want) {
-			t.Errorf("%q not in the base prompt", want)
+		if !strings.Contains(writeTold, want) {
+			t.Errorf("%q not told of write_file", want)
 		}
 	}
 }
 
 // 11/12: "ai clienti diamo del Lei" made the agent call its user Lei.
 func TestTheUserIsTalkedToAsTheyTalk(t *testing.T) {
-	if !strings.Contains(basePrompt, "Talk with the user as they talk with you") || !strings.Contains(basePrompt, "is that text's only") {
+	if !strings.Contains(basePrompt, "in the tone they use with you") || !strings.Contains(basePrompt, "is that text's only") {
 		t.Error("the form of a text for others not kept from the chat")
 	}
 }

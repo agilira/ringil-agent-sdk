@@ -44,20 +44,19 @@ var coreTools = []string{
 	"web_search",      // when a search provider has a key; found through tool_search, it cost a step (03/12)
 	generateImageTool, // when a model makes images: a creative suite's everyday work (06/12)
 	useAppTool,        // "let's work in X" is said in any chat; searched for, the agent would only read the folder (23/12)
+	createProjectTool, // "let's make a project": said in any chat (24/12)
+	startProject,      // the workflow's own, hidden from the model (railed)
 	detailsTool,       // "pin this", "tag that photo": said in any chat (24/12)
 	viewMediaTool,     // when the models see pictures: looking at them is that work too (21/12)
 }
 
 // core are the tools sent whole for this run: coreTools, and the one a
-// /automate or /project run is told to call, with its parameters (audit
+// /automate run is told to call, with its parameters (audit
 // 02/12: a light entry left the model guessing them).
 func (c *cli) core() []string {
 	out := slices.Clone(coreTools)
 	if c.automating {
 		out = append(out, "create_trigger", "create_skill")
-	}
-	if c.projecting {
-		out = append(out, "start_project")
 	}
 	return out
 }

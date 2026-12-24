@@ -598,7 +598,7 @@ func (c ConversationChange) hide(l *agent.Labels) {
 // apply makes the change on l.
 func (c ConversationChange) apply(l *agent.Labels) {
 	if c.Title != nil {
-		l.Title, l.Titled = *c.Title, true
+		l.Title, l.Titled, l.Given = *c.Title, true, "" // the person's, even when it says the same
 	}
 	c.place(l)
 	if c.Project != nil {
@@ -667,6 +667,9 @@ func (s *Server) deleteConversationIf(ctx context.Context, id string, exists fun
 		// conversation is gone whatever happens here.
 		_ = s.cfg.Artifacts.RemoveScope(ctx, id)
 	}
+	if s.cfg.Deleted != nil {
+		s.cfg.Deleted(id)
+	}
 	return nil
 }
 
@@ -716,7 +719,7 @@ func runLabels(l *agent.Labels, fresh bool, title string, j *job) {
 	if fresh {
 		// a new conversation's title is its message's, to be written
 		// short: never one a conversation of the same id left
-		l.Title, l.Titled = title, false
+		l.Title, l.Titled, l.Given = title, false, ""
 		// labels a conversation of the same id left are not its; its mode
 		// is the one asked with its first message, else the host's
 		l.Allowed, l.Mode, l.Model, l.Thinking = nil, j.mode, j.askedModel, j.askedThinking

@@ -202,10 +202,11 @@ func (c *cli) projectWiki() (string, bool) {
 // of its folder.
 
 // startProjectTool is start_project, in a run of serve of the owner's that
-// is on no project (not a trigger's, not a chat member's): it asks before
+// is on no project (not a trigger's, not a chat member's) and out of the
+// app's own chats (a chat app's, one started with /project): it asks before
 // it makes one, and moves the conversation into it.
 func (c *cli) startProjectTool() []agent.Tool {
-	if c.server == nil || c.project != "" || c.inTrigger || c.restricted() {
+	if c.server == nil || c.project != "" || c.inTrigger || c.restricted() || c.inApp() { // in the app, createProjectTools
 		return nil
 	}
 	store, err := c.projectStore()
@@ -252,7 +253,7 @@ func (c *cli) projectSystem(system string) string {
 // projectWorkLine is the system's line in a project's run.
 const projectWorkLine = "This conversation works on a project (its block below): what you make for it, a draft too, is a file in its folder. " +
 	"What you know of it is in its block: use it, before what any file in the folder says; what the person tells you that changes it is taken in on its own, never recorded by you anywhere, nor in your memory. " +
-	"This goes before the rules above on drafts, on files not asked for, on doing only what was asked and on asking first; " +
+	"This goes before your rules on drafts, on files not asked for, on doing only what was asked and on asking first; " +
 	"your lines while you work and your summary never mention notes, pages, cards, where a fact comes from, nor a file out of date (unless the person asks)."
 
 // cmdProjects lists the projects: name, id, cards by status.

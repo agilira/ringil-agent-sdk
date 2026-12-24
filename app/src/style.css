@@ -3395,6 +3395,27 @@ span.picker {
   text-align: center;
   pointer-events: none;
 }
+/* a project's instructions the agent wrote (BriefChanged) */
+.brief-changed {
+  margin: 6px 0;
+}
+.brief-changed header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brief-changed p {
+  max-height: 12em;
+  margin: 4px 0 8px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.brief-changed small,
+.brief-changed .brief-before {
+  color: var(--muted);
+}
 /* the videos and sounds a turn made, in the chat (MadeMedia) */
 .made-media {
   display: flex;

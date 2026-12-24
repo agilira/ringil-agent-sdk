@@ -268,29 +268,8 @@ func (c *cli) roleInstructions() string {
 	return c.role.Instructions
 }
 
-// commandsSystem adds how commands run, when the agent has them.
-func (c *cli) commandsSystem(system string) string {
-	if c.finalTools == nil || !c.finalTools.Has("bash") {
-		return system
-	}
-	return system + "\n\n" + commandsPrompt
-}
-
 // chatSystem is system with what an agent should know to talk in a chat
 // app, in a run of a Telegram chat.
-// memorySystem adds how to use the memory, when the agent has its tools
-// (a profile may list others: audit 05/12).
-func (c *cli) memorySystem(system string) string {
-	if c.finalTools == nil || !c.finalTools.Has("remember") {
-		return system
-	}
-	system += "\n\n" + memoryPrompt
-	if c.memoryNotesOn && c.finalTools.Has("notes") {
-		system += memoryNotesPrompt
-	}
-	return system
-}
-
 func (c *cli) chatSystem(system string) string {
 	if !c.chatRun() {
 		return system

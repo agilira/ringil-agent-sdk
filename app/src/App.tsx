@@ -46,6 +46,7 @@ import {
 } from "./desktop";
 import { notify, Toaster } from "./notify";
 import { restarted } from "./restart";
+import { briefUndone } from "./BriefChanged";
 import {
   Sidebar,
   FrameControls,
@@ -726,7 +727,11 @@ export function App() {
   // a restart from anywhere: the lists read again from the new server
   useEffect(() => {
     window.addEventListener(restarted, refresh);
-    return () => window.removeEventListener(restarted, refresh);
+    window.addEventListener(briefUndone, refresh);
+    return () => {
+      window.removeEventListener(restarted, refresh);
+      window.removeEventListener(briefUndone, refresh);
+    };
   }, []);
   // back on the window: what changed elsewhere meanwhile (another window,
   // an automation, Telegram) shows, what was deleted goes (24/12: places

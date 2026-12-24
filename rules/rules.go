@@ -61,6 +61,8 @@ type Config struct {
 	// Stop is where the walk up from Dir ends; default the nearest
 	// directory holding .git, or Dir alone when there is none.
 	Stop string
+	// Skip, when set, leaves out the file at path that says text.
+	Skip func(path, text string) bool
 }
 
 // File is one rules file that was read.
@@ -170,11 +172,13 @@ func (l *loader) read(p, within string) {
 	}
 	l.seen[real] = true
 	text, ok := readRegular(real, l.cfg.MaxFile)
-	if text = strings.TrimSpace(text); ok && text != "" && !l.seen["text:"+text] {
+	if text = strings.TrimSpace(text); ok && text != "" && !l.seen["text:"+text] && !l.skipped(p, text) {
 		l.seen["text:"+text] = true
 		l.out = append(l.out, File{Path: p, Text: text})
 	}
 }
+
+func (l *loader) skipped(p, text string) bool { return l.cfg.Skip != nil && l.cfg.Skip(p, text) }
 
 func (l *loader) allowed(p, real, within string) bool {
 	if files.Excluded(real, nil) {

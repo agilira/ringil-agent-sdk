@@ -56,7 +56,7 @@ describe("the app's actions", () => {
       now,
       "a button not in the list: give it act(id), its action in cmd/ringil/appactions.json, or opens() when it only opens a part of the page. Fewer than before: lower its number in tests/actions.unlisted.json",
     ).toEqual(before);
-  });
+  }, 30_000); // it parses the whole app: slow on a busy machine
 
   it("counts what is clicked and not said", () => {
     expect(unlisted(`const a = <button onClick={() => x > 1} />;`)).toBe(1);

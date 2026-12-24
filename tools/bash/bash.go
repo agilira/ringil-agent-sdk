@@ -114,6 +114,9 @@ type Config struct {
 	// when nil. A repository stays usable: of .git only the hooks, the
 	// configuration and info/ are read-only, so committing works.
 	Protected []string
+	// Kept are folders in Dir, by their paths, that the command about to run
+	// on ctx may read and not write; nil, none.
+	Kept func(ctx context.Context) []string
 	// Read are host files and directories a sandboxed command may read,
 	// at their own paths: toolchains, ~/.gitconfig, the home. The secrets
 	// where they lie in them are hidden (files.Anchored: their top, and

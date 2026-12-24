@@ -56,8 +56,8 @@ func TestNoModelIsNamedToTheModel(t *testing.T) {
 
 // What it may do alone and what needs a yes is told (Antonio, 24/12).
 func TestToldWhatNeedsAYes(t *testing.T) {
-	for _, want := range []string{"in a sandbox", "never without the user's explicit yes", "you choose the model that suits it best", "developed by Ringil Technologies", "Promise nothing you have no tool for"} {
-		if !strings.Contains(basePrompt+commandsPrompt, want) {
+	for _, want := range []string{"outside the sandbox without their yes", "the app asks for their yes", "you choose the model that suits it best", "developed by Ringil Technologies", "Promise nothing beyond your capabilities"} {
+		if !strings.Contains(basePrompt+commandsTold, want) {
 			t.Errorf("%q not in the base prompt", want)
 		}
 	}

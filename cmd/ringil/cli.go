@@ -8,7 +8,6 @@ package main
 import (
 	"bufio"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	stderrors "errors"
 	"io"
@@ -342,6 +341,12 @@ type cli struct {
 	// run's tools once made; triggers the runner serve runs (shared).
 	roleName   string
 	finalTools agent.Registry
+	// judge tells whether the user asked for what a question would be put
+	// about (asked.go); noJudge, in tests: every question is put.
+	judge   agent.Provider
+	noJudge bool
+	// answers are the user's to the questions put, shared by serve's runs
+	answers *userAnswers
 	// live are the agent's tools, where add_mcp_server adds a server's;
 	// catalog the skills install_skill reloads; added the servers added
 	// while serve runs, for every run (nil in the terminal).
@@ -400,6 +405,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		keyMarks:     &keyChecks{},
 		imports:      &importing{},
 		wikis:        &wikiJobs{},
+		answers:      &userAnswers{},
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},
 		actedIn:      &actModes{},
@@ -583,13 +589,14 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 	if tools, err = c.finishTools(ctx, model, tools); err != nil {
 		return nil, err
 	}
+	c.judge = model
 	c.finalTools, c.live, c.catalog = tools, agent.NewLiveRegistry(tools), cat
 	system, instructions, err := c.prompts()
 	if err != nil {
 		return nil, err
 	}
 	return agent.New(agent.Config{
-		Provider: model,
+		Provider: railed{telling{model, c}, c, telling{c.opened(ctx, model), c}},
 		Tools:    c.live,
 		// a small set always whole, the rest found with tool_search
 		Core: c.core(),
@@ -620,7 +627,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(c.commandsSystem(basePrompt))))))))
+	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(basePrompt))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -678,7 +685,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(ws.WriteTools())), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx))...)
+	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(sayWrites(c, ws.WriteTools()))), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work
@@ -857,6 +864,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 		blocks := []agent.ContextBlock{{Name: "environment", Text: c.environment()}}
 		blocks = append(blocks, c.planBlock(ctx))
 		if ok {
+			cfg.Skip = c.notFollowed()
 			blocks = append(blocks, agent.ContextBlock{Name: "rules", Text: rules.Render(rules.Load(cfg)), Gone: rulesGone})
 		}
 		if c.catalog != nil {
@@ -874,6 +882,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 		}
 		if !worker {
 			blocks = append(blocks, agent.ContextBlock{Name: "app-map", Text: c.appMapBlock()})
+			blocks = append(blocks, agent.ContextBlock{Name: "capabilities", Text: c.capabilitiesBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "app", Text: c.appBlock()})
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
@@ -974,6 +983,7 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 	extra = append(extra, c.planTools()...)
 	extra = append(extra, c.startProjectTool()...)
 	extra = append(extra, c.useAppTools()...)
+	extra = append(extra, c.createProjectTools()...)
 	extra = append(extra, c.detailsTools()...)
 	return append(extra, c.laterTools()...)
 }
@@ -1029,9 +1039,9 @@ func (c *cli) decide(ctx context.Context, call agent.ToolCall, spec agent.ToolSp
 		return d, nil
 	}
 	if c.installs(call) {
-		return c.confirmInstall(ctx, call)
+		return c.confirmInstall(ctx, p, call, spec)
 	}
-	if c.notesFree(ctx, p, call, spec) {
+	if c.notesFree(p, call, spec) {
 		return agent.Allow(), nil
 	}
 	return p.Approve(ctx, call, spec)
@@ -1067,15 +1077,28 @@ func isNotesView(input json.RawMessage) bool {
 	return json.Unmarshal(input, &in) == nil && in.Command == "view"
 }
 
-func (c *cli) notesFree(ctx context.Context, p *agent.Policy, call agent.ToolCall, spec agent.ToolSpec) bool {
-	return call.Name == notes.DefaultName && !p.AskedByRule(call, spec) && !c.notesMustAsk(ctx, call)
+// notesFree: the notes and the memory's files are the agent's own: it
+// writes and deletes them without a question, as remember and forget do
+// (Antonio, 24/12: "forget that client" asked for a yes). A rule of the
+// person's still holds.
+func (c *cli) notesFree(p *agent.Policy, call agent.ToolCall, spec agent.ToolSpec) bool {
+	return call.Name == notes.DefaultName && !p.AskedByRule(call, spec)
 }
 
 // askPerson asks whoever decides this run: the API's caller under serve
 // (a chat's owner), else the terminal.
 func (c *cli) askPerson(ctx context.Context, call agent.ToolCall, spec agent.ToolSpec) (agent.Answer, error) {
 	if c.server != nil { // the app's four answers: yes, this conversation, always, no and why
-		return c.server.Ask(ctx, call, spec)
+		if call.Name != budgetTool && !c.policy(ctx).AskedByRule(call, spec) {
+			if a, ok := c.forThem(ctx, call); ok {
+				return a, nil
+			}
+		}
+		a, err := c.server.Ask(ctx, call, spec)
+		if err == nil && ctx.Err() == nil && call.Name != budgetTool {
+			c.keepAnswer(ctx, call, a.Allow, a.Message)
+		}
+		return a, err
 	}
 	return c.askTerminal(ctx, call, spec)
 }
@@ -1160,11 +1183,7 @@ func (c *cli) confirmProtected(ctx context.Context, path string) (bool, error) {
 		return false, nil
 	}
 	if c.server != nil {
-		input, err := json.Marshal(map[string]string{"path": path})
-		if err != nil {
-			return false, err
-		}
-		return c.server.Confirm(ctx, agent.ToolCall{ID: "protected-" + rand.Text()[:8], Name: "write_protected_file", Input: input})
+		return c.yesToWrite(ctx, path)
 	}
 	if !c.holdTerminal(ctx) {
 		return false, ctx.Err()
@@ -1191,20 +1210,6 @@ func (c *cli) chatRun() bool {
 		}
 	}
 	return false
-}
-
-// notesMustAsk reports whether a notes call changes something its scope
-// wants confirmed (project notes or deletions).
-func (c *cli) notesMustAsk(ctx context.Context, call agent.ToolCall) bool {
-	if _, worker := delegate.Current(ctx); worker {
-		// A worker writes only its own scratchpad (the project is read
-		// only for it): only deleting is confirmed.
-		var in struct {
-			Command string `json:"command"`
-		}
-		return json.Unmarshal(call.Input, &in) != nil || in.Command == "delete" // what cannot be read is asked
-	}
-	return c.notes != nil && c.notes.NeedsApproval(call)
 }
 
 // showCall shows, before asking, what a call would do in full when a

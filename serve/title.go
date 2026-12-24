@@ -131,7 +131,32 @@ func (s *Server) writeTitle(ls agent.LabelStore, ask TitleAsk) {
 	}
 	_ = ls.Label(ctx, ask.Conversation, func(l *agent.Labels) {
 		if !l.Titled { // the person's own, written meanwhile, stays
-			l.Title, l.Titled = title, true
+			l.Title, l.Titled, l.Given = title, true, title
+		}
+	})
+}
+
+// Retitle gives a conversation a better title than the one written for it
+// (what it is about has changed); one the person wrote stays.
+func (s *Server) Retitle(ctx context.Context, conversation, title string) error {
+	if err := agent.ValidateSessionID(conversation); err != nil {
+		return err
+	}
+	ls, ok := s.cfg.Store.(agent.LabelStore)
+	if title = ShortTitle(title); !ok || title == "" {
+		return fail(ErrInput, "no title of a few words, or no labels kept")
+	}
+	release, err := s.hold(conversation, holdLabel)
+	if err != nil {
+		return err
+	}
+	defer release()
+	if !s.exists(ctx, conversation) {
+		return fail(ErrNotFound, "no conversation "+conversation)
+	}
+	return ls.Label(ctx, conversation, func(l *agent.Labels) {
+		if !l.Titled || (l.Given != "" && l.Title == l.Given) {
+			l.Title, l.Titled, l.Given = title, true, title
 		}
 	})
 }

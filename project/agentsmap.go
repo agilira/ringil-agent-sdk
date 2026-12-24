@@ -100,6 +100,16 @@ func refreshMap(root *os.Root, folder, name string) []string {
 	return []string{AgentsFile, mapSum}
 }
 
+// OwnMap: folder's AGENTS.md is the map Ringil wrote, not changed since.
+func OwnMap(folder string) bool {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = root.Close() }()
+	return isOurMap(root)
+}
+
 // isOurMap: AGENTS.md is a writable file whose sum is the one kept.
 func isOurMap(root *os.Root) bool {
 	info, err := root.Lstat(AgentsFile)
