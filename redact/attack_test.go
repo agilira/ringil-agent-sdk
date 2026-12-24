@@ -539,14 +539,30 @@ func TestAttackMarks(t *testing.T) {
 // name's value runs to the end of the line, looked at again from the next.
 func TestAttackInTime(t *testing.T) {
 	for _, unit := range []string{"key=", "key=1&token=2&", "this.token=e.token,", "a.token=", "a.key=b.key||c.d&&"} {
-		var took []time.Duration
-		for _, n := range []int{4 << 10, 8 << 10, 16 << 10} {
-			start := time.Now()
-			Find(strings.Repeat(unit, n/len(unit)))
-			took = append(took, time.Since(start).Round(time.Millisecond))
+		// the least of each size: a pause of the machine is not the filter's
+		// (24/12: a macOS runner took 3.8 times as long once)
+		took := findTimes(unit)
+		for range 3 {
+			if took[2] <= 3*took[1] {
+				break
+			}
+			for i, again := range findTimes(unit) {
+				took[i] = min(took[i], again)
+			}
 		}
 		if took[2] > 300*time.Millisecond && took[2] > 3*took[1] {
 			t.Errorf("quadratic: %q 4K/8K/16K take %v", unit, took)
 		}
 	}
+}
+
+// findTimes is how long Find takes on 4K, 8K and 16K of unit.
+func findTimes(unit string) []time.Duration {
+	var took []time.Duration
+	for _, n := range []int{4 << 10, 8 << 10, 16 << 10} {
+		start := time.Now()
+		Find(strings.Repeat(unit, n/len(unit)))
+		took = append(took, time.Since(start).Round(time.Millisecond))
+	}
+	return took
 }
