@@ -130,6 +130,7 @@ import {
   inTurn,
   artifactFile,
 } from "./Artifacts";
+import { FoundMedia, foundMedia } from "./FoundMedia";
 import { linked, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
 import { categoryOf } from "./category";
 import { AskBar, AskRingilButton, type Corner } from "./AskRingil";
@@ -184,7 +185,7 @@ import { thumb } from "./Gallery";
 import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
-import { followed } from "./renamed";
+import { followed, movedFiles } from "./renamed";
 import {
   afterClose,
   openDocs,
@@ -271,6 +272,10 @@ const panelMin = 320;
 // scrollKeys: the keys that move the chat up (not a space: it opens a
 // card)
 const scrollKeys = new Set(["ArrowUp", "PageUp", "Home"]);
+
+// chosenIn are the runs going in which the person opened or closed the
+// panel: theirs to keep, the chat left and come back to (audit 24/12).
+const chosenIn = new Set<string>();
 
 export function Chat({
   conversation,
@@ -577,7 +582,6 @@ export function Chat({
   // last: how long the model has been silent, and whose
   const [lastAt, setLastAt] = useState(0);
   const [now, setNow] = useState(0);
-  const [provider, setProvider] = useState("");
   // liveBy: who answers the run going on, until its messages are read
   const [liveBy, setLiveBy] = useState<By>();
   useEffect(() => {
@@ -704,15 +708,35 @@ export function Chat({
   // meanwhile, theirs to keep
   const deferred = useRef({ id: "", page: false });
   const chose = useRef(false);
+  // choose: theirs, in this run also once back in the chat (chosenIn): a
+  // panel closed, whenever; one opened or its file changed, when something
+  // waits to be shown there. runID: the run going, "" none
+  const runID = useRef("");
+  function choose(closed = false) {
+    if (!runID.current || !(closed || deferred.current.id)) return;
+    chose.current = true;
+    chosenIn.add(runID.current);
+  }
   // ours: the panel opened by the run itself (a document it made), no
   // choice of the person's (audit 14/12: it stopped the site opening)
   const ours = useRef(false);
+  // sideOf: the chat side was of, to tell the person's click from a chat
+  // that takes its place
+  const sideOf = useRef<string | undefined>(undefined);
   const sideNow = useRef(side);
   sideNow.current = side;
   useEffect(() => {
+    const same = sideOf.current === conversation;
+    sideOf.current = conversation;
     if (ours.current) ours.current = false;
-    else if (deferred.current.id) chose.current = true;
-  }, [side]);
+    else if (same) {
+      // opened again before anything was made: the run may show it there
+      if (side && !deferred.current.id) {
+        chose.current = false;
+        chosenIn.delete(runID.current);
+      } else choose(!side);
+    }
+  }, [side, conversation]);
   // wait keeps for the run's end what it made: a page over a CSS or a
   // script, the first page made over the next
   function wait(id: string, page: boolean) {
@@ -721,17 +745,26 @@ export function Chat({
   }
   // openWaiting opens the panel on the page the run made, its work's
   // main page (tabsOf): the run is over, its files are
-  // all there; not if the person chose meanwhile
-  async function openWaiting(id: string, signal: AbortSignal) {
+  // all there; not if the person chose meanwhile. over: the run is; before
+  // it (a permission asked), what waits and their choice stay
+  async function openWaiting(id: string, signal: AbortSignal, over = true) {
+    if (signal.aborted) return;
     const wait = deferred.current.id;
-    const theirs = chose.current;
-    deferred.current = { id: "", page: false };
-    chose.current = false;
-    if (!wait || theirs) return;
+    if (over) {
+      const theirs = chose.current;
+      chosenIn.delete(runID.current);
+      runID.current = "";
+      deferred.current = { id: "", page: false };
+      chose.current = false;
+      if (theirs) return;
+    } else if (chose.current) return;
+    if (!wait) return;
     const list = await loadArtifacts(id).catch(() => false as const);
     const a = list ? list.find((x) => x.id === wait) : undefined;
     if (!list || !a || signal.aborted || canvasNow.current) return;
+    if (!over && chose.current) return; // while it loaded
     setShown(tabsOf(list, a)[0].id);
+    if (!sideNow.current) ours.current = true;
     onSide(true);
   }
   // artifactsOf are the artifacts a call added (addedBy)
@@ -820,13 +853,13 @@ export function Chat({
     // a run before it that ended without its end (stopped, failed) left
     // nothing waiting for this one (audit 14/12)
     deferred.current = { id: "", page: false };
-    chose.current = false;
+    runID.current = snapshot.id;
+    chose.current = chosenIn.has(snapshot.id);
     let ended = false; // its end read: what comes after opens at once
     setRun(snapshot);
     setApprovals(snapshot.pending ?? []);
     setProfile(snapshot.profile);
     let final = "";
-    setProvider(""); // known again from this run's first answer
     setLiveBy(undefined);
     setTasks(noTasks);
     setLastAt(Date.now());
@@ -835,11 +868,12 @@ export function Chat({
       snapshot.id,
       (e: RunEvent) => {
         setApprovals((a) => approvalsAfter(a, e));
+        // the run waits for the person: the page made so far is shown,
+        // not held until an end that is theirs to give (24/12)
+        if (e.kind === "approval" && snapshot.conversation)
+          void openWaiting(snapshot.conversation, controller.signal, false);
         setTasks((s) => tasksAfter(s, e));
         setLastAt(Date.now());
-        // the main agent's provider (a worker's is its own)
-        if (e.kind === "model" && e.provider && !e.parent)
-          setProvider(e.provider);
         if (e.kind === "model" && e.model && !e.parent)
           setLiveBy((b) => ({
             model: e.model!,
@@ -924,6 +958,7 @@ export function Chat({
         if (e.kind === "moved" && e.moved) {
           const ids = e.moved.ids;
           if (ids && Object.keys(ids).length > 0) {
+            movedFiles(ids);
             if (deferred.current.id)
               deferred.current = {
                 ...deferred.current,
@@ -964,6 +999,9 @@ export function Chat({
                 : x,
             ),
           );
+          // the user's things written about (a chat pinned, a project
+          // renamed): the sidebar says so at once
+          if (e.call.name === "details" && !e.output?.is_error) onRefresh();
           // a plan carried out: the server moved the chat back to the
           // mode it acted in; read once tool_end arrives so leavePlan
           // has already finished
@@ -997,22 +1035,23 @@ export function Chat({
           // a file changed opens when the run ends, whatever it is (audit
           // 14/12: each edit of a document moved the panel mid-run)
           const changed = known.current.has(id);
+          // it waits from now, not from when the list is read: a
+          // permission asked right after opens it (audit 24/12)
+          const waits =
+            !ended && (changed || category === "web" || category === "code");
+          if (waits && beside && !canvasNow.current)
+            wait(id, category === "web");
           loadArtifacts(snapshot.conversation)
             .then((still) => {
               if (
                 !still ||
                 !beside ||
+                waits ||
                 controller.signal.aborted ||
-                canvasNow.current
+                canvasNow.current ||
+                chose.current
               )
                 return;
-              if (
-                !ended &&
-                (changed || category === "web" || category === "code")
-              ) {
-                wait(id, category === "web");
-                return;
-              }
               setShown(id);
               if (!sideNow.current) ours.current = true;
               onSide(true);
@@ -1041,7 +1080,8 @@ export function Chat({
                   setActivity([]);
                   setText("");
                 }
-                await openWaiting(snapshot.conversation, controller.signal);
+                if (!controller.signal.aborted)
+                  await openWaiting(snapshot.conversation, controller.signal);
               }
               onRefresh();
               if (r.state === "cancelled" || r.state === "failed" || r.error) {
@@ -1083,6 +1123,7 @@ export function Chat({
     setShown("");
     deferred.current = { id: "", page: false };
     chose.current = false;
+    runID.current = "";
     setProfile("default");
     stream.current?.abort();
     const abort = new AbortController();
@@ -2328,12 +2369,11 @@ export function Chat({
                 const stepGoing = turn.steps.some(
                   (st) => st.kind === "call" && st.running,
                 );
-                // the model's call going on, silent: whom it waits for
+                // the model's call going on, silent: for how long
                 const wait =
                   live && !waiting && !stepGoing
                     ? waitLabel(
                         Math.max(0, Math.floor((now - lastAt) / 1000)),
-                        provider,
                         t,
                       )
                     : undefined;
@@ -2515,6 +2555,9 @@ export function Chat({
                         onChanged={changed}
                       />
                     )}
+                    {!live && foundMedia(turn.steps).length > 0 && (
+                      <FoundMedia ids={foundMedia(turn.steps)} />
+                    )}
                     {rows.map((r) => {
                       const a = r.a;
                       // each file its own card, a work's too (19/12)
@@ -2528,7 +2571,7 @@ export function Chat({
                           busy={last && active}
                           open={arts.open}
                           onOpen={() => {
-                            if (deferred.current.id) chose.current = true;
+                            choose();
                             // shown in the mode the panel is in (S)
                             if (canvas) onCanvas?.(a.id);
                             setShown(a.id);
@@ -2905,6 +2948,7 @@ export function Chat({
           const docs = openDocs(all, closed, a.id);
           // show: a tab shown, in the mode it is in
           const show = (id: string) => {
+            choose();
             setShown(id);
             if (canvas) onCanvas?.(id);
           };

@@ -52,6 +52,29 @@ describe("turns", () => {
     });
     expect(two.by).toBeUndefined();
   });
+  it("tells no step of a tool that does not exist", () => {
+    const [one] = turns([
+      { role: "user", text: "fai" },
+      {
+        role: "assistant",
+        calls: [call("a", "made_up", {}), call("b", "read_file", {})],
+      },
+      {
+        role: "tool",
+        result: {
+          call_id: "a",
+          content: "No tool named made_up. [TOOL_UNKNOWN]",
+          is_error: true,
+        },
+      },
+      { role: "tool", result: { call_id: "b", content: "ok" } },
+      { role: "assistant", text: "Fatto." },
+    ]);
+    expect(one.steps.map((s) => s.kind === "call" && s.call.name)).toEqual([
+      "read_file",
+    ]);
+    expect(one.calls).toHaveLength(1);
+  });
   it("adds up what each answer of a turn cost, as it kept it", () => {
     const [one, two] = turns([
       { role: "user", text: "leggi" },
@@ -204,21 +227,14 @@ describe("segments", () => {
   });
 });
 
-// 02/12: a silent model shows whom it waits for and for how long.
+// 02/12: a silent model shows for how long; 24/12: never whom it waits for.
 describe("waitLabel", () => {
-  const t = (k: string) =>
-    ({ waitingFor: "Waiting for {p}", waitingModel: "Waiting for the model" })[
-      k
-    ] ?? k;
+  const t = (k: string) => k;
   it("is nothing for the first seconds", () => {
-    expect(waitLabel(2, "cloudflare", t as never)).toBeUndefined();
+    expect(waitLabel(2, t as never)).toBeUndefined();
   });
-  it("names the provider and counts", () => {
-    expect(waitLabel(23, "cloudflare", t as never)).toEqual({
-      who: "Waiting for cloudflare",
-      secs: 23,
-    });
-    expect(waitLabel(5, "", t as never)?.who).toBe("Waiting for the model");
+  it("says it is working and counts", () => {
+    expect(waitLabel(23, t as never)).toEqual({ who: "working", secs: 23 });
   });
 });
 

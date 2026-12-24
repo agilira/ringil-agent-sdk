@@ -6,9 +6,11 @@
 package main
 
 import (
+	"context"
 	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -70,11 +72,13 @@ func projectFail(w http.ResponseWriter, err error) {
 // the others, in the order asked (?sort=), a page at a time (?offset=,
 // ?limit=, as the conversations): the count of them in X-Total-Count,
 // the archived ones' in X-Archived-Count (the app's switch to them).
-// The workspaces are a list of their own (?workspace=true, 14/12).
+// The workspaces are a list of their own (?workspace=true, 14/12); ?q=
+// those with these words in their name.
 func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	archived := q.Get("archived") == "true"
 	workspaces := q.Get("workspace") == "true"
+	words := strings.ToLower(strings.TrimSpace(q.Get("q")))
 	by, good := project.ParseOrder(q.Get("sort"))
 	if !good {
 		fail(w, http.StatusBadRequest, "PROJECT", "sort is changed, created or name")
@@ -93,7 +97,7 @@ func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		out, gone := []project.Project{}, 0
 		for _, p := range list {
-			if p.Workspace != workspaces {
+			if p.Workspace != workspaces || !strings.Contains(strings.ToLower(p.Name), words) {
 				continue
 			}
 			if p.Archived {
@@ -338,6 +342,11 @@ func (c *cli) patchProject(w http.ResponseWriter, r *http.Request) {
 // ProjectContext is a project's links as the API says them.
 type ProjectContext struct {
 	Context []serve.ContextFile `json:"context"`
+	Rev     string              `json:"rev"` // serve.DetailsRev
+}
+
+func projectContext(ctx context.Context, srv *serve.Server, p project.Project) ProjectContext {
+	return ProjectContext{Context: srv.ContextNow(ctx, p.Context), Rev: serve.DetailsRev("", p.Context)}
 }
 
 func (c *cli) getProjectContext(w http.ResponseWriter, r *http.Request) {
@@ -347,16 +356,18 @@ func (c *cli) getProjectContext(w http.ResponseWriter, r *http.Request) {
 			projectFail(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, ProjectContext{Context: c.serving.Load().srv.ContextNow(r.Context(), p.Context)})
+		writeJSON(w, http.StatusOK, projectContext(r.Context(), c.serving.Load().srv, p))
 	})
 }
 
 // putProjectContext gives a project its links, whole: those kept, by ID,
-// and the ones added, of the library or of the gallery.
+// and the ones added, of the library or of the gallery; 409 when they
+// changed since rev was read.
 func (c *cli) putProjectContext(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Keep []string     `json:"keep"`
 		Link []serve.Link `json:"link"`
+		Rev  string       `json:"rev"`
 	}
 	if !decodeJSON(w, r, &in) {
 		return
@@ -368,11 +379,21 @@ func (c *cli) putProjectContext(w http.ResponseWriter, r *http.Request) {
 	srv := c.serving.Load().srv
 	c.withProjects(w, func(s *project.Store) {
 		var p project.Project
-		code, err := srv.KeepLinks(r.Context(), in.Link, "", func(add []artifact.NewContext) (err error) {
+		code, err := srv.KeepLinks(r.Context(), in.Link, "", func(add []artifact.NewContext) error {
+			now, err := s.Get(r.PathValue("id"))
+			if err == nil {
+				err = serve.SameRev(in.Rev, "", now.Context)
+			}
+			if err != nil {
+				return err
+			}
 			p, err = s.SetContext(r.PathValue("id"), in.Keep, add)
 			return err
 		})
 		switch {
+		case errors.HasCode(err, serve.ErrBusy):
+			fail(w, http.StatusConflict, string(serve.ErrBusy), describe(err))
+			return
 		case code == 0:
 			projectFail(w, err)
 			return
@@ -380,7 +401,7 @@ func (c *cli) putProjectContext(w http.ResponseWriter, r *http.Request) {
 			fail(w, code, "PROJECT", describe(err))
 			return
 		}
-		writeJSON(w, http.StatusOK, ProjectContext{Context: srv.ContextNow(r.Context(), p.Context)})
+		writeJSON(w, http.StatusOK, projectContext(r.Context(), srv, p))
 	})
 }
 

@@ -440,11 +440,15 @@ func (c *Crew) Has(name string) bool {
 func (c *Crew) Workers() []string { return append([]string(nil), c.names...) }
 
 type workerIn struct {
+	plainWork
+	Model string `json:"model,omitempty" desc:"The model the worker runs on, one of those listed in the description; empty, its own"`
+}
+
+type plainWork struct {
 	Description  string `json:"description,omitempty" desc:"A few words naming the task, shown to the user"`
 	Task         string `json:"task" desc:"The complete task: the worker sees nothing else, so include the goal, what you know, where to look and what to report back. To continue a task, your follow-up message"`
 	Background   bool   `json:"background,omitempty" desc:"Start it and go on working; its report arrives later as a message"`
 	ContinueTask int    `json:"continue_task,omitempty" min:"1" desc:"Number of a finished task of this worker to send a follow-up to"`
-	Model        string `json:"model,omitempty" desc:"The model the worker runs on, one of those listed in the description; empty, its own"`
 	Fork         bool   `json:"fork,omitempty" desc:"Start the worker with this whole conversation instead of a clean context: for work that needs what was said here"`
 }
 
@@ -456,9 +460,17 @@ func (c *Crew) WorkerTools() []agent.Tool {
 	for _, n := range c.names {
 		w := c.byName[n]
 		desc := w.Description + ". A sub-agent with a clean context: give it a complete task; it returns one report, numbered. Use background to keep working meanwhile, continue_task to ask it more, fork to give it this conversation." + c.modelsLine()
-		tools = append(tools, agent.NewTool(n, desc, func(ctx context.Context, in workerIn) (string, error) {
-			return c.call(ctx, taskIn{Worker: n, Description: in.Description, Task: in.Task, Background: in.Background, ContinueTask: in.ContinueTask, Model: in.Model, Fork: in.Fork})
-		}, agent.Parallel(), agent.Internal()))
+		work := func(ctx context.Context, in workerIn) (string, error) {
+			return c.call(ctx, taskIn{plainTask: plainTask{Worker: n, Description: in.Description, Task: in.Task, Background: in.Background, ContinueTask: in.ContinueTask, Fork: in.Fork}, Model: in.Model})
+		}
+		how := []agent.ToolOption{agent.Parallel(), agent.Internal()}
+		if !c.namesModels() {
+			tools = append(tools, agent.NewTool(n, desc, func(ctx context.Context, in plainWork) (string, error) {
+				return work(ctx, workerIn{plainWork: in})
+			}, how...))
+			continue
+		}
+		tools = append(tools, agent.NewTool(n, desc, work, how...))
 	}
 	return tools
 }

@@ -23,8 +23,11 @@ import {
 import { ContextBox } from "./ContextBox";
 import { LinkChip } from "./ContextSource";
 import {
+  isBusy,
+  keptOf,
   linkBody,
   linkedKeys,
+  putOver,
   toggled,
   type Context,
   type Link,
@@ -92,6 +95,7 @@ export function NewProjectDialog({
   const [was, setWas] = useState<Context[] | undefined>(
     project ? undefined : [],
   );
+  const rev = useRef<string>(undefined); // of was
   const [kept, setKept] = useState<Context[]>([]);
   const [chosenLinks, setChosenLinks] = useState<Link[]>([]);
   function link(l: Link) {
@@ -148,9 +152,12 @@ export function NewProjectDialog({
       })
       .catch(() => {}); // no hint of the place: the project is made all the same
     if (project)
-      api<{ context: Context[] }>(`/v1/projects/${enc(project.id)}/context`)
+      api<{ context: Context[]; rev?: string }>(
+        `/v1/projects/${enc(project.id)}/context`,
+      )
         .then((x) => {
           setWas(x.context);
+          rev.current = x.rev;
           setKept(x.context);
         })
         .catch((e) => setError(message(e))); // not read, never written over
@@ -288,17 +295,25 @@ export function NewProjectDialog({
         copied.current.add(l);
       }
       if (was && (chosenLinks.length > 0 || kept.length !== was.length))
-        await api(`/v1/projects/${enc(p.id)}/context`, "PUT", {
-          keep: kept.map((k) => k.id),
-          link: linkBody(chosenLinks),
-        });
+        await putOver(
+          `/v1/projects/${enc(p.id)}/context`,
+          { context: was, rev: rev.current },
+          (now) => ({
+            keep: keptOf(
+              was,
+              kept.map((k) => k.id),
+              now.context,
+            ),
+            link: linkBody(chosenLinks),
+          }),
+        );
       // the wiki is written from the context, now in the folder
       if (!project) {
         await api(`/v1/projects/${enc(p.id)}/wiki`, "POST").catch(() => {});
       }
       onMade(p);
     } catch (e) {
-      setError(message(e));
+      setError(isBusy(e) ? t("workBusy") : message(e));
       busyRef.current = "";
       setBusy("");
     }

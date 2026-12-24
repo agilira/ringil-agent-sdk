@@ -137,6 +137,8 @@ func TestShortTitle(t *testing.T) {
 		"### Weekly plan.":           "Weekly plan",
 		"Titles of books":            "Titles of books",
 		" \"\" ":                     "",
+		"}Salvataggio foto":          "Salvataggio foto",
+		"[Bozza] Listino (2026)":     "[Bozza] Listino (2026)",
 		// an answer, not a title (16/12): too many words, too long
 		"Ecco una pagina HTML di base con boilerplate HTML5":                                                    "",
 		"Piano di viaggio in Giappone per aprile":                                                               "Piano di viaggio in Giappone per aprile",                         // seven: kept

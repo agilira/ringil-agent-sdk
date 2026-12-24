@@ -8,6 +8,9 @@ package serve
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -86,6 +89,29 @@ func recordingType(data []byte) (string, error) {
 type Details struct {
 	Description string        `json:"description"`
 	Context     []ContextFile `json:"context"`
+	// Rev is what a change sends back, for it to be of these (DetailsRev).
+	Rev string `json:"rev"`
+}
+
+// DetailsRev tells a description and a context from what they were: a
+// change is sent whole, and one made meanwhile by another (the app, a
+// chat) would go with it (audit 24/12).
+func DetailsRev(description string, files []artifact.Context) string {
+	h := sha256.New()
+	_, _ = io.WriteString(h, description)
+	for _, f := range files {
+		_, _ = io.WriteString(h, "\x00"+f.ID)
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// SameRev refuses a change of what is no longer as it was read; one that
+// says no rev is taken as it is.
+func SameRev(rev, description string, files []artifact.Context) error {
+	if rev == "" || rev == DetailsRev(description, files) {
+		return nil
+	}
+	return fail(ErrBusy, "the details changed since they were read")
 }
 
 // ContextFile is a context's file as the API says it: one that refers to
@@ -98,7 +124,7 @@ type ContextFile struct {
 
 // detailsAnswer is d as the API says it.
 func (s *Server) detailsAnswer(ctx context.Context, d artifact.Details) Details {
-	return Details{Description: d.Description, Context: s.ContextNow(ctx, d.Context)}
+	return Details{Description: d.Description, Context: s.ContextNow(ctx, d.Context), Rev: DetailsRev(d.Description, d.Context)}
 }
 
 // ContextNow is files, a context's, as the API says them now.
@@ -291,7 +317,8 @@ func (s *Server) detailsOf(w http.ResponseWriter, r *http.Request) {
 // description, the context's files kept (by ID), the ones added (each
 // its text read now: a PDF's, a sheet's, a note's; a picture made as a
 // model is shown it), and what it is to refer to (link: the library's or
-// the gallery's, by ID). One refused, none is kept and nothing changes.
+// the gallery's, by ID). One refused, none is kept and nothing changes;
+// nor when they changed since rev was read (409).
 func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 	a, ok := s.anchored(w, r)
 	if !ok {
@@ -302,6 +329,7 @@ func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 		Keep        []string `json:"keep"`
 		Add         []given  `json:"add"`
 		Link        []Link   `json:"link"`
+		Rev         string   `json:"rev"`
 	}
 	if !readJSONLimit(w, r, &in, maxDetailsBody) {
 		return
@@ -321,7 +349,11 @@ func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var d artifact.Details
-	code, err := s.KeepLinks(r.Context(), in.Link, a.Path, func(links []artifact.NewContext) (err error) {
+	code, err := s.KeepLinks(r.Context(), in.Link, a.Path, func(links []artifact.NewContext) error {
+		if err := s.stillAt(r.Context(), a.ID, in.Rev); err != nil {
+			return err
+		}
+		var err error
 		d, err = s.cfg.Artifacts.SetDetails(context.WithoutCancel(r.Context()), a.ID, desc, in.Keep, append(add, links...))
 		return err
 	})
@@ -331,6 +363,15 @@ func (s *Server) writeDetails(w http.ResponseWriter, r *http.Request) {
 	}
 	s.contextRecordings(d.Context)
 	respond(w, http.StatusOK, s.detailsAnswer(r.Context(), d))
+}
+
+// stillAt refuses a change of the details of the artifact id, read as rev.
+func (s *Server) stillAt(ctx context.Context, id, rev string) error {
+	now, err := s.cfg.Artifacts.DetailsOf(ctx, id)
+	if err != nil {
+		return err
+	}
+	return SameRev(rev, now.Description, now.Context)
 }
 
 // given is a file sent to a context: its name and its bytes.

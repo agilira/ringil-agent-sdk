@@ -14,12 +14,12 @@ import (
 )
 
 // checkThinking says what is wrong with a level, "" for nothing: one of
-// agent.ThinkingLevels, "" each model's default.
+// agent.ThinkingLevels, "" the least the model takes (leastEffort).
 func checkThinking(level string) string {
 	if level == "" || slices.Contains(agent.ThinkingLevels, level) {
 		return ""
 	}
-	return "thinking is low, medium, high, extra or max, or left out for each model's default"
+	return "thinking is low, medium, high, extra or max, or left out for the least the work needs"
 }
 
 // effortFor is level in the words of a provider of kind, for a model
@@ -94,11 +94,34 @@ func (c *cli) takesThinking(ep endpoint, model string) bool {
 	return effortFor(ep.kind, model, "high", reasons) != ""
 }
 
+// leastEffort is the least a model at ep says it can think, for one no one
+// chose a level for: told nothing it thinks at high or max, the whole of a
+// small page drafted in its thoughts, two minutes, and then written again
+// (24/12; at low as much). Only OpenRouter says what each model takes; for
+// another place, or a model that does not say, "": its own default, as a
+// level it refuses would fail its every answer.
+func (c *cli) leastEffort(ep endpoint, model string) string {
+	if !statesCost(ep.base) {
+		return ""
+	}
+	takes := c.conf().knownCaps(c.caps.get(c), modelRef{ep.name, model})
+	switch {
+	case takes.Has(catalog.EffortNone):
+		return "none"
+	case takes.Has(catalog.EffortLow):
+		return "low"
+	}
+	return ""
+}
+
 // effortAt is thinking in the words of model at ep, "" when it takes no
 // level (the catalog's word, never a choice saved with the provider).
 func (c *cli) effortAt(ep endpoint, model, thinking string) string {
 	if !c.takesThinking(ep, model) {
 		return ""
+	}
+	if thinking == "" || thinking == "auto" {
+		return c.leastEffort(ep, model)
 	}
 	return effortFor(ep.kind, model, thinking, true)
 }

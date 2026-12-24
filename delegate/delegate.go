@@ -107,13 +107,19 @@ type Team struct {
 	MaxBackground int
 }
 
+// taskIn is a task as the model gives it: with the model it runs on where
+// there are some to name (Team.Models), else plainTask alone.
 type taskIn struct {
+	plainTask
+	Model string `json:"model,omitempty" desc:"The model the worker runs on, one of those listed; empty, its own"`
+}
+
+type plainTask struct {
 	Worker       string `json:"worker,omitempty" desc:"Which kind of worker; not needed to continue a task"`
 	Description  string `json:"description,omitempty" desc:"A few words naming the task, shown to the user"`
 	Task         string `json:"task" desc:"The complete task: the worker sees nothing else, so include the goal, what you know, where to look and what to report back. To continue a task, your follow-up message"`
 	Background   bool   `json:"background,omitempty" desc:"Start it and go on working; its report arrives later as a message"`
 	ContinueTask int    `json:"continue_task,omitempty" min:"1" desc:"Number of a finished task to send a follow-up to; the worker keeps its context"`
-	Model        string `json:"model,omitempty" desc:"The model the worker runs on, one of those listed; empty, its own"`
 	Fork         bool   `json:"fork,omitempty" desc:"Start the worker with this whole conversation instead of a clean context: for work that needs what was said here"`
 }
 
@@ -128,8 +134,17 @@ func Tool(t Team) (agent.Tool, error) {
 
 // Tool is the crew's delegate tool.
 func (c *Crew) Tool() agent.Tool {
-	return agent.NewTool(ToolName, c.describe(), c.call, agent.Parallel(), agent.Internal()) // a worker's own calls pass the policy
+	how := []agent.ToolOption{agent.Parallel(), agent.Internal()} // a worker's own calls pass the policy
+	if !c.namesModels() {
+		return agent.NewTool(ToolName, c.describe(), func(ctx context.Context, in plainTask) (string, error) {
+			return c.call(ctx, taskIn{plainTask: in})
+		}, how...)
+	}
+	return agent.NewTool(ToolName, c.describe(), c.call, how...)
 }
+
+// namesModels: a task may be given a model by its name.
+func (c *Crew) namesModels() bool { return c.Model != nil && len(c.Models) > 0 }
 
 func validName(n string) bool {
 	if n == "" || len(n) > 32 {
@@ -158,7 +173,7 @@ func (c *Crew) describe() string {
 
 // modelsLine offers the models a task may run on, when there are any.
 func (c *Crew) modelsLine() string {
-	if c.Model == nil || len(c.Models) == 0 {
+	if !c.namesModels() {
 		return ""
 	}
 	return "\nModels a task may run on (model): " + strings.Join(c.Models, ", ") + ". Without one, the worker's own. A cheaper one fits a simple search, a stronger one hard work."
@@ -261,6 +276,9 @@ func (c *Crew) own(ctx context.Context, w Worker) (agent.Provider, error) {
 func (c *Crew) model(ctx context.Context, name string) (agent.Provider, error) {
 	if name == "" {
 		return nil, nil
+	}
+	if len(c.Models) == 0 {
+		return nil, agent.ToolError(agent.ErrToolInput, "No model can be chosen here: leave model out.")
 	}
 	if c.Model == nil || !slices.Contains(c.Models, name) {
 		return nil, agent.ToolError(agent.ErrToolInput, "No model named "+strconv.Quote(name)+"; the models are: "+strings.Join(c.Models, ", ")+".")

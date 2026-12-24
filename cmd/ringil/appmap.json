@@ -1,0 +1,95 @@
+{
+  "pages": [
+    {
+      "en": "New session",
+      "it": "Nuova sessione",
+      "for": "a new chat, to ask for anything"
+    },
+    {
+      "en": "Sessions",
+      "it": "Sessioni",
+      "for": "every chat so far, to find and open again: the clock in the top bar"
+    },
+    {
+      "en": "Projects",
+      "it": "Progetti",
+      "for": "lasting work, each with its chats, files, instructions and what is known of it",
+      "sidebar": true
+    },
+    {
+      "en": "Library",
+      "it": "Libreria",
+      "for": "the documents, pages, images and other files made in the chats, to open, edit and share",
+      "sidebar": true
+    },
+    {
+      "en": "Gallery",
+      "it": "Galleria",
+      "for": "all the user's images, videos and sounds, made here or uploaded; only the user deletes them for good",
+      "sidebar": true
+    },
+    {
+      "en": "Automations",
+      "it": "Automazioni",
+      "for": "work done by itself, at set times or when something happens; also asked for in a chat",
+      "sidebar": true
+    },
+    {
+      "en": "Workflows",
+      "it": "Workflow",
+      "for": "work in fixed steps, and its runs: no menu opens it, a chat makes and runs them"
+    },
+    {
+      "en": "Plugins",
+      "it": "Plugin",
+      "for": "the connectors and skills added, to see and remove: in the top bar"
+    },
+    {
+      "en": "Extensions",
+      "it": "Estensioni",
+      "for": "parts of the app installed when needed: at the sidebar's foot"
+    },
+    {
+      "en": "Settings",
+      "it": "Impostazioni",
+      "for": "the app's settings, by section: at the sidebar's foot"
+    }
+  ],
+  "settings": [
+    {
+      "en": "LLM providers",
+      "it": "Provider LLM",
+      "for": "the services the app works with"
+    },
+    {
+      "en": "Search providers",
+      "it": "Provider di ricerca",
+      "for": "the services for searching the web"
+    },
+    {
+      "en": "Budget",
+      "it": "Budget",
+      "for": "what is spent, and the most to spend in a month"
+    },
+    {
+      "en": "Your Ringil",
+      "it": "Il tuo Ringil",
+      "for": "the instructions every chat starts from, what is remembered of the user, and the archive of everything to take away or bring back"
+    },
+    {
+      "en": "Chat apps",
+      "it": "App di chat",
+      "for": "the chat apps Ringil answers in, such as Telegram and Slack"
+    },
+    {
+      "en": "Composio",
+      "it": "Composio",
+      "for": "the connection to the user's other online services"
+    },
+    {
+      "en": "General",
+      "it": "Generale",
+      "for": "language, font, how wide a chat is, how new sessions start, signing out"
+    }
+  ]
+}

@@ -48,6 +48,9 @@ type orModel struct {
 	} `json:"architecture"`
 	// Parameters are those it takes: "reasoning" when it thinks
 	Parameters []string `json:"supported_parameters"`
+	// Reasoning is read by effortsOf: another form of it, one model's,
+	// is no reason to lose the list
+	Reasoning json.RawMessage `json:"reasoning"`
 }
 
 // ParseOpenRouter reads OpenRouter's list. Variants (":free") are left
@@ -78,6 +81,7 @@ func (m Modalities) add(om orModel, shared map[string]bool) {
 		return
 	}
 	caps := thinks(modalities(om.Architecture.Input, om.Architecture.Output), slices.Contains(om.Parameters, "reasoning"))
+	caps |= effortsOf(caps, om.Reasoning)
 	if caps == 0 {
 		return
 	}
@@ -85,12 +89,38 @@ func (m Modalities) add(om orModel, shared map[string]bool) {
 	if full := modelname.Normal(om.ID); full != own {
 		m[full] = caps
 	}
-	if c, seen := m[own]; seen && c != caps || shared[own] {
+	c, seen := m[own]
+	if seen && !alike(c, caps) || shared[own] {
 		shared[own] = true
 		delete(m, own)
 		return
 	}
+	if seen {
+		caps &= c // the levels both take
+	}
 	m[own] = caps
+}
+
+// alike: the same capabilities, whatever levels each takes.
+func alike(a, b Set) bool { return (a^b)&^efforts == 0 }
+
+// effortsOf are the levels said, as traits, of a model with caps that
+// reasons.
+func effortsOf(caps Set, raw json.RawMessage) Set {
+	var s Set
+	var in struct {
+		Efforts []string `json:"supported_efforts"`
+	}
+	if !caps.Has(Reasoning) || json.Unmarshal(raw, &in) != nil {
+		return s
+	}
+	if slices.Contains(in.Efforts, "none") {
+		s |= SetOf(EffortNone)
+	}
+	if slices.Contains(in.Efforts, "low") {
+		s |= SetOf(EffortLow)
+	}
+	return s
 }
 
 // modalities are the capabilities of what a model reads and makes. What a

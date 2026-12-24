@@ -639,6 +639,60 @@ func TestOnlyThoughtIsAskedForTheAnswer(t *testing.T) {
 	}
 }
 
+// 24/12: a call the model wrote as text ended the run there. It is asked
+// for again; the words before it, shown, stay.
+func TestACallWrittenAsTextIsAskedAgain(t *testing.T) {
+	for _, said := range []string{"", "I look."} {
+		calls := 0
+		p := fake.New(fake.Step{Chunks: []string{said}, CallAsText: true}, fake.Reply("done"))
+		conv := agent.NewConversation()
+		res, err := newAgent(t, agent.Config{Provider: p, Tools: tools(t, adder(&calls))}).Run(context.Background(), conv, agent.UserText("x"))
+		if err != nil || res.Text != "done" || len(p.Requests()) != 2 {
+			t.Fatalf("%q: result %q %v", said, res.Text, err)
+		}
+		last := p.Requests()[1].Messages
+		if !strings.Contains(last[len(last)-1].Text(), "tool call written as text") {
+			t.Fatalf("%q: %q", said, last[len(last)-1].Text())
+		}
+		if kept := conv.Messages()[1].Text() == said; kept != (said != "") {
+			t.Fatalf("%q: kept %v", said, kept)
+		}
+	}
+}
+
+// Written as text twice, the run fails, never ends in silence; at the last
+// turn it is not asked again.
+func TestACallWrittenAsTextTwice(t *testing.T) {
+	raw := fake.Step{Chunks: []string{"I look."}, CallAsText: true}
+	calls := 0
+	_, err := newAgent(t, agent.Config{Provider: fake.New(raw, raw), Tools: tools(t, adder(&calls))}).Run(context.Background(), nil, agent.UserText("x"))
+	if !errors.HasCode(err, agent.ErrProviderResponse) {
+		t.Errorf("twice: %v", err)
+	}
+	p := fake.New(raw, fake.Reply("done"))
+	res, err := newAgent(t, agent.Config{Provider: p, Tools: tools(t, adder(&calls)), MaxTurns: 1}).Run(context.Background(), nil, agent.UserText("x"))
+	if len(p.Requests()) != 1 || res == nil || res.Turns != 1 || res.Stop != agent.StopMaxTurns {
+		t.Errorf("last turn: %+v %v, %d requests", res, err, len(p.Requests()))
+	}
+}
+
+// With nothing said before it, nor with NoEmptyRetry, nor with no tools.
+func TestACallWrittenAsTextIsNeverSilent(t *testing.T) {
+	raw := fake.Step{CallAsText: true}
+	calls := 0
+	p := fake.New(raw, fake.Reply("done"))
+	res, err := newAgent(t, agent.Config{Provider: p, Tools: tools(t, adder(&calls)), MaxTurns: 1}).Run(context.Background(), nil, agent.UserText("x"))
+	if len(p.Requests()) != 1 || res == nil || res.Stop != agent.StopMaxTurns {
+		t.Errorf("last turn, nothing said: %+v %v, %d requests", res, err, len(p.Requests()))
+	}
+	for _, cfg := range []agent.Config{{Tools: tools(t, adder(&calls)), NoEmptyRetry: true}, {}} {
+		cfg.Provider = fake.New(raw, raw)
+		if _, err := newAgent(t, cfg).Run(context.Background(), nil, agent.UserText("x")); !errors.HasCode(err, agent.ErrProviderResponse) {
+			t.Errorf("ended in silence: %v", err)
+		}
+	}
+}
+
 func TestNoEmptyRetry(t *testing.T) {
 	calls := 0
 	p := fake.New(fake.Reply(""), fake.Reply("ok"))
@@ -911,5 +965,23 @@ func TestEndRun(t *testing.T) {
 	}
 	if agent.EndRun(t.Context()) {
 		t.Error("ended a run outside one")
+	}
+}
+
+// noAnswer stops with StopMaxCost instead of issuing an askAgain retry when
+// the first call already reached Config.MaxCost.
+func TestNoAnswerRespectsMaxCost(t *testing.T) {
+	model := fake.New(
+		fake.Step{Chunks: []string{"before"}, CallAsText: true, Usage: agent.Usage{Input: 10, Output: 10, Cost: 0.50}},
+		fake.Reply("should not be asked"),
+	)
+	a := newAgent(t, agent.Config{Provider: model, MaxCost: 0.50})
+	conv := agent.NewConversation()
+	res, err := a.Run(t.Context(), conv, agent.UserText("go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Stop != agent.StopMaxCost || model.Remaining() != 1 {
+		t.Fatalf("got stop=%s remaining=%d, want %s and 1", res.Stop, model.Remaining(), agent.StopMaxCost)
 	}
 }

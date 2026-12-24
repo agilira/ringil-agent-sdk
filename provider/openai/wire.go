@@ -72,7 +72,8 @@ type wireMessage struct {
 	Content    any            `json:"content"` // *string, or []wirePart for a user message with images
 	ToolCalls  []wireToolCall `json:"tool_calls,omitempty"`
 	ToolCallID string         `json:"tool_call_id,omitempty"`
-	Reasoning  string         `json:"reasoning_content,omitempty"`
+	Thinking   string         `json:"reasoning_content,omitempty"`
+	Reasoning  string         `json:"reasoning,omitempty"`
 }
 
 type wireToolCall struct {
@@ -182,6 +183,32 @@ var ownFields = map[string]bool{"model": true, "messages": true, "tools": true, 
 // (22 MiB raw ≈ 29 MiB base64, leaving room for text and JSON framing).
 const maxAttached = 22 << 20
 
+// thought is a reply's reasoning, by either of the names servers give it:
+// DeepSeek's reasoning_content, OpenRouter's and vLLM's reasoning. Left
+// unread, a model called back after a tool had forgotten what it thought
+// and thought it all again (24/12).
+type thought struct {
+	Thinking  *string         `json:"reasoning_content"`
+	Reasoning json.RawMessage `json:"reasoning"`
+}
+
+// asReasoning is the Signature of a thought that came named reasoning: it
+// goes back by the name it had, the other refused by some servers (Groq,
+// Cerebras; audit 24/12).
+const asReasoning = "reasoning"
+
+// said is the reasoning, once when a server sends it under both names, and
+// its Signature; "" for none, and for one that is no text.
+func (t thought) said() (text, signature string) {
+	if t.Thinking != nil && *t.Thinking != "" {
+		return *t.Thinking, ""
+	}
+	if json.Unmarshal(t.Reasoning, &text) != nil {
+		return "", ""
+	}
+	return text, asReasoning
+}
+
 // encodeMessages is the conversation in the API's messages. The model's
 // reasoning goes back to it only within the current round of tool calls,
 // and only to the model that made it: that is what servers that send it
@@ -215,7 +242,12 @@ func (p *provider) encodeMessages(req *agent.Request) []wireMessage {
 func (p *provider) encodeTurn(msg agent.Message, inRound bool) wireMessage {
 	wire := encodeMessage(msg, p.reads())
 	if inRound && msg.Role == agent.RoleAssistant {
-		wire.Reasoning = joinReasoning(msg.Reasoning(p.source()))
+		parts := msg.Reasoning(p.source())
+		if len(parts) > 0 && parts[0].Signature == asReasoning {
+			wire.Reasoning = joinReasoning(parts)
+		} else {
+			wire.Thinking = joinReasoning(parts)
+		}
 	}
 	return wire
 }
@@ -461,12 +493,12 @@ func decodeStop(finish string, calls int) agent.StopReason {
 	}
 }
 
-// assistant is the model's message: its reasoning (reasoning_content, as
-// DeepSeek and others send it) first, then its text.
-func assistant(reasoning, body string, calls []agent.ToolCall) agent.Message {
+// assistant is the model's message: its reasoning first (thought.said),
+// then its text.
+func assistant(reasoning, signature, body string, calls []agent.ToolCall) agent.Message {
 	msg := agent.Message{Role: agent.RoleAssistant, Calls: calls}
 	if reasoning != "" {
-		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartReasoning, Text: reasoning})
+		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartReasoning, Text: reasoning, Signature: signature})
 	}
 	if body != "" {
 		msg.Parts = append(msg.Parts, agent.Part{Type: agent.PartText, Text: body})

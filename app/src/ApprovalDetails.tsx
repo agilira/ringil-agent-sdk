@@ -11,7 +11,7 @@ export function approvalQuestion(
   const field = (k: string) =>
     typeof input[k] === "string" ? (input[k] as string) : "";
   const say = (key: Key, value: string, said: string[]) => ({
-    text: t(key).replace("{}", value),
+    text: t(key).replace("{}", () => value),
     said,
   });
   const what = installOf(a);
@@ -24,6 +24,8 @@ export function approvalQuestion(
     return say("askEdit", field("path"), ["path"]);
   if (a.tool === "use_app" && field("place"))
     return say("askPlace", field("place"), ["action", "place"]);
+  if (a.tool === "project_instructions" && field("project"))
+    return say("askBrief", field("project"), ["project"]);
   if (/^bash/.test(a.tool)) return say("askCommand", "", []);
   return say("askTool", humanName(a.tool), []);
 }
@@ -212,11 +214,12 @@ export function ApprovalDetails({
 // Fields are a call's arguments as words: each its name and its value,
 // nothing left out, no braces or quotes.
 function Fields({ obj }: { obj: Obj }) {
+  const { t } = useI18n();
   return (
     <dl className="call-fields">
       {Object.entries(obj).map(([k, v]) => (
         <div key={k}>
-          <dt>{fieldName(k)}</dt>
+          <dt>{k === "instructions" ? t("instructions") : fieldName(k)}</dt>
           <dd>
             <Value v={v} />
           </dd>

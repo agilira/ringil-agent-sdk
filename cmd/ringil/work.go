@@ -16,8 +16,7 @@ var works = map[string]string{
 	"dashboard":    "The user is working on a dashboard: figures for people to check, laid out to be read at a glance.",
 	"presentation": "The user is working on a presentation: slides, one idea each, made as a page of HTML and CSS unless they ask for a file (PPTX or PDF).",
 	"spreadsheet":  "The user is working on a spreadsheet: data in rows and columns, with formulas where they help, as a file (XLSX or CSV) unless they ask otherwise.",
-	"email":        "The user is working on an email or a newsletter: HTML made for mail programs (tables for the layout, inline styles, no scripts, images with alt text, about 600 pixels wide), with a plain text version.",
-	"website":      "The user is working on a website: plain HTML and CSS (and only the JavaScript it needs), no build tools or frameworks unless they ask; accessible, fast, and responsive.",
+	"web":          "The user is working on something made as a web page: a site, a web app, an email or a newsletter. Plain HTML and CSS (and only the JavaScript it needs), no build tools or frameworks unless they ask; accessible, fast, and responsive. A web app works at once, opened as a file: its buttons do what they say. An email is for mail programs instead: tables for the layout, inline styles, no scripts, images with alt text, about 600 pixels wide, with a plain text version.",
 }
 
 // workSystem adds to system what the run's message asks to make, when it

@@ -54,7 +54,7 @@ type profile struct {
 	// else sees it), "off" none.
 	Memory string `argus:"memory"`
 	// Thinking is how much its text models think before they answer:
-	// low, medium, high, extra or max; "" each model's default. Its own,
+	// low, medium, high, extra or max; "" the least the model takes (leastEffort). Its own,
 	// the main agent's too: it holds whichever model the router picks.
 	Thinking string `argus:"thinking"`
 }
@@ -266,6 +266,14 @@ func (c *cli) roleInstructions() string {
 		return c.conf().Agent.Instructions
 	}
 	return c.role.Instructions
+}
+
+// commandsSystem adds how commands run, when the agent has them.
+func (c *cli) commandsSystem(system string) string {
+	if c.finalTools == nil || !c.finalTools.Has("bash") {
+		return system
+	}
+	return system + "\n\n" + commandsPrompt
 }
 
 // chatSystem is system with what an agent should know to talk in a chat

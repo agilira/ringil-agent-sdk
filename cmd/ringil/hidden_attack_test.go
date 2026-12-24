@@ -33,20 +33,6 @@ func holders(dir, secret string) (out []string) {
 	return out
 }
 
-func overRun(t *testing.T, call appCall, id string) string {
-	t.Helper()
-	var s string
-	eventually.True(t, "not over", func() bool {
-		s = must(t, call, "GET", "/v1/runs/"+id, "", 200)
-		var sn serve.Snapshot
-		_ = json.Unmarshal([]byte(s), &sn)
-		return !sn.Finished.IsZero()
-	})
-	return s
-}
-
-func runID(snap string) string { return strings.Split(strings.Split(snap, `"id":"`)[1], `"`)[0] }
-
 func saysNoKey(t *testing.T, h *harness, said string) {
 	t.Helper()
 	if i := strings.Index(said, fakeKey); i >= 0 {

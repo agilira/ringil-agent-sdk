@@ -764,7 +764,9 @@ func (s *Server) execute(ctx context.Context, cancel context.CancelFunc, j *job,
 		s.mu.Unlock()
 	}()
 	defer cancel()
-	j.end(s.work(ctx, j, p, input))
+	err := s.work(ctx, j, p, input)
+	s.renameAtEnd(ctx, j)
+	j.end(err)
 }
 
 // work makes the run's agent and runs it, then on each background

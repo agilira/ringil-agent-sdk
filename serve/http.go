@@ -50,7 +50,7 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/runs                              the runs kept
 //	GET    /v1/runs/{id}                         a run
 //	GET    /v1/runs/{id}/events                  its events, as Server-Sent Events (Last-Event-ID or ?after= to resume);
-//	                                             a worker's carry parent, worker and task (its done is not the run's), a "moved" says the chat went on in another place: the run ends at run_end
+//	                                             a worker's carry parent, worker and task (its done is not the run's), a "moved" says the chat went on in another place, or what it renamed has its new IDs: the run ends at run_end
 //	POST   /v1/runs/{id}/cancel                  stop it
 //	POST   /v1/runs/{id}/tasks/{task}/stop       stop one of its workers (the task's number): the agent goes on, told
 //	POST   /v1/runs/{id}/approvals/{approval}    {"allow", "remember"?, "message"?} answer a waiting tool call
@@ -113,6 +113,22 @@ var writeTimeout = 30 * time.Second
 // path served without the token, still to the loopback name only and
 // not to web pages.
 func (s *Server) Handler() http.Handler {
+	guarded := s.Guard(jsonMuxErrors(s.routes()))
+	if s.cfg.App == nil {
+		return s.fromPeers(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/health" {
+				s.health(w, r)
+				return
+			}
+			guarded.ServeHTTP(w, r)
+		}))
+	}
+	return s.fromPeers(s.withApp(s.mountMatcher(), guarded))
+}
+
+// routes are the API's, the mounted ones too, with no guard: Handler puts
+// it before them.
+func (s *Server) routes() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/profiles", func(w http.ResponseWriter, _ *http.Request) { respond(w, http.StatusOK, s.profilesForApp()) })
 	mux.HandleFunc("POST /v1/runs", s.start)
@@ -178,17 +194,7 @@ func (s *Server) Handler() http.Handler {
 		mux.Handle(pattern, h)
 	}
 	s.mu.Unlock()
-	guarded := s.Guard(jsonMuxErrors(mux))
-	if s.cfg.App == nil {
-		return s.fromPeers(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == "/health" {
-				s.health(w, r)
-				return
-			}
-			guarded.ServeHTTP(w, r)
-		}))
-	}
-	return s.fromPeers(s.withApp(s.mountMatcher(), guarded))
+	return mux
 }
 
 // fromPeers, in a container, answers only the loopback and Config.Peers:

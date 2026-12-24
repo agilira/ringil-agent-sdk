@@ -38,6 +38,8 @@ type Step struct {
 	// Searches are web searches the model ran by itself, kept before its
 	// text (agent.PartSearch).
 	Searches []agent.Part
+	// CallAsText: a call written as text was taken out of the reply.
+	CallAsText bool
 }
 
 // Reply is a step that streams text in one chunk and ends the turn.
@@ -175,7 +177,7 @@ func (p *script) response(step Step) *agent.Response {
 			stop = agent.StopToolUse
 		}
 	}
-	return &agent.Response{Message: msg, Usage: step.Usage, Stop: stop}
+	return &agent.Response{Message: msg, Usage: step.Usage, Stop: stop, CallAsText: step.CallAsText}
 }
 
 func (p *script) number(calls []agent.ToolCall) []agent.ToolCall {

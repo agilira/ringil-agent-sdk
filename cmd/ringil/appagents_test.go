@@ -24,6 +24,7 @@ import (
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trigger"
@@ -57,6 +58,22 @@ func appAPIDesktop(t *testing.T, fn func(h *harness, srv *serve.Server, call app
 	t.Helper()
 	appAPISetup(t, []string{"--no-approvals"}, "models: [openai:m]\n", nil, func(c *cli) { c.embeddedApp = fstest.MapFS{} }, fn)
 }
+
+// overRun is run id once over, as the API says it.
+func overRun(t *testing.T, call appCall, id string) string {
+	t.Helper()
+	var s string
+	eventually.True(t, "not over", func() bool {
+		s = must(t, call, "GET", "/v1/runs/"+id, "", 200)
+		var sn serve.Snapshot
+		_ = json.Unmarshal([]byte(s), &sn)
+		return !sn.Finished.IsZero()
+	})
+	return s
+}
+
+// runID is the id of a run just started.
+func runID(snap string) string { return strings.Split(strings.Split(snap, `"id":"`)[1], `"`)[0] }
 
 // appAPISetup is appAPIFlags with the cli set up before serve starts.
 func appAPISetup(t *testing.T, flags []string, body string, steps []fake.Step, setup func(*cli), fn func(h *harness, srv *serve.Server, call appCall)) {

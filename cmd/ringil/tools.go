@@ -44,6 +44,7 @@ var coreTools = []string{
 	"web_search",      // when a search provider has a key; found through tool_search, it cost a step (03/12)
 	generateImageTool, // when a model makes images: a creative suite's everyday work (06/12)
 	useAppTool,        // "let's work in X" is said in any chat; searched for, the agent would only read the folder (23/12)
+	detailsTool,       // "pin this", "tag that photo": said in any chat (24/12)
 	viewMediaTool,     // when the models see pictures: looking at them is that work too (21/12)
 }
 

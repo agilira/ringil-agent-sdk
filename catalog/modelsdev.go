@@ -23,7 +23,7 @@ const ModelsDevURL = "https://models.dev/api.json"
 // devKnows are the capabilities models.dev has a word for: a model it
 // lists without one of them does not have it. A model's own web search is
 // not among them.
-const devKnows = withTraits &^ (1 << WebSearch)
+const devKnows = withTraits &^ (1<<WebSearch | efforts)
 
 // Bounds of models.dev's catalog.
 const (

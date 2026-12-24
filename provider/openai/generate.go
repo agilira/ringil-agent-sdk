@@ -48,7 +48,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if err != nil {
 		return httpcall.Finish(ctx, nil, err)
 	}
-	out, err := p.read(resp, sink, cancel)
+	out, err := p.read(resp, sink, len(req.Tools) > 0, cancel)
 	if out != nil {
 		p.stamp(&out.Message)
 		out.Usage.Cost = p.statedCost(out.Usage.Cost)
@@ -103,15 +103,15 @@ func (p *provider) sendInWords(ctx context.Context, req *agent.Request, stream b
 // read decodes the body and closes it. A close error is not dropped: it
 // means the connection broke, so the call counts as interrupted even when
 // the body looked complete.
-func (p *provider) read(resp *http.Response, sink agent.TextSink, cancel context.CancelCauseFunc) (*agent.Response, error) {
+func (p *provider) read(resp *http.Response, sink agent.TextSink, tools bool, cancel context.CancelCauseFunc) (*agent.Response, error) {
 	reader := httpcall.NewStallReader(resp.Body, p.stall, cancel)
 	defer reader.Stop()
 	var out *agent.Response
 	var err error
 	if sink == nil {
-		out, err = decodeBody(reader)
+		out, err = decodeBody(reader, tools)
 	} else {
-		out, err = decodeStream(reader, sink)
+		out, err = decodeStream(reader, sink, tools)
 	}
 	if closeErr := resp.Body.Close(); closeErr != nil {
 		return nil, httpcall.WithSecondary(err, httpcall.Interrupted(closeErr))
@@ -159,8 +159,8 @@ func (p *provider) setHeaders(req *http.Request, key string) {
 type wireResponse struct {
 	Choices []struct {
 		Message struct {
-			Content   *string        `json:"content"`
-			Reasoning *string        `json:"reasoning_content"`
+			Content *string `json:"content"`
+			thought
 			ToolCalls []wireToolCall `json:"tool_calls"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
@@ -168,7 +168,7 @@ type wireResponse struct {
 	Usage *wireUsage `json:"usage"`
 }
 
-func decodeBody(r io.Reader) (*agent.Response, error) {
+func decodeBody(r io.Reader, tools bool) (*agent.Response, error) {
 	data, err := io.ReadAll(io.LimitReader(r, maxBody+1))
 	if err != nil {
 		return nil, httpcall.Interrupted(err)
@@ -176,10 +176,10 @@ func decodeBody(r io.Reader) (*agent.Response, error) {
 	if len(data) > maxBody {
 		return nil, errors.New(agent.ErrProviderResponse, "response body exceeds the size bound")
 	}
-	return parseBody(data)
+	return parseBody(data, tools)
 }
 
-func parseBody(data []byte) (*agent.Response, error) {
+func parseBody(data []byte, tools bool) (*agent.Response, error) {
 	var wire wireResponse
 	if err := json.Unmarshal(data, &wire); err != nil {
 		return nil, errors.New(agent.ErrProviderResponse, "response is not valid JSON")
@@ -196,16 +196,15 @@ func parseBody(data []byte) (*agent.Response, error) {
 	if choice.Message.Content != nil {
 		body = *choice.Message.Content
 	}
+	body, raw := withoutRaw(body, tools, decodeStop(choice.FinishReason, 0) == agent.StopMaxTokens)
 	if len(calls) == 0 {
 		calls = nil
 	}
-	reasoning := ""
-	if choice.Message.Reasoning != nil {
-		reasoning = *choice.Message.Reasoning
-	}
+	reasoning, signature := choice.Message.said()
 	return &agent.Response{
-		Message: assistant(reasoning, body, calls),
-		Usage:   decodeUsage(wire.Usage),
-		Stop:    decodeStop(choice.FinishReason, len(calls)),
+		Message:    assistant(reasoning, signature, body, calls),
+		Usage:      decodeUsage(wire.Usage),
+		Stop:       decodeStop(choice.FinishReason, len(calls)),
+		CallAsText: raw,
 	}, nil
 }

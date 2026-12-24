@@ -313,7 +313,7 @@ func TestUnencodableRequest(t *testing.T) {
 }
 
 func TestBodyReadFailureIsInterrupted(t *testing.T) {
-	if _, err := decodeBody(io.MultiReader(strings.NewReader(`{"choi`), errReader{})); !errors.HasCode(err, agent.ErrProviderInterrupted) {
+	if _, err := decodeBody(io.MultiReader(strings.NewReader(`{"choi`), errReader{}), true); !errors.HasCode(err, agent.ErrProviderInterrupted) {
 		t.Fatalf("read failure: %v", err)
 	}
 }
@@ -334,12 +334,12 @@ func TestCloseFailureMakesCallInterrupted(t *testing.T) {
 	p := mustNew(t, Config{BaseURL: "https://x.test", Model: "m"})
 	body := `{"choices":[{"message":{"content":"ok"}}]}`
 	resp := &http.Response{Body: brokenBody{strings.NewReader(body), stderrors.New("reset")}}
-	_, err := p.read(resp, nil, func(error) {})
+	_, err := p.read(resp, nil, true, func(error) {})
 	if !errors.HasCode(err, agent.ErrProviderInterrupted) || !isRetryable(err) {
 		t.Fatalf("close failure: %v", err)
 	}
 	resp = &http.Response{Body: brokenBody{strings.NewReader(`garbage`), stderrors.New("reset")}}
-	if _, err := p.read(resp, nil, func(error) {}); !errors.HasCode(err, agent.ErrProviderResponse) {
+	if _, err := p.read(resp, nil, true, func(error) {}); !errors.HasCode(err, agent.ErrProviderResponse) {
 		t.Fatalf("decode failure lost its code behind the close failure: %v", err)
 	}
 }
@@ -371,6 +371,38 @@ func TestReasoningGoesBackWithinTheRound(t *testing.T) {
 	}
 	req.Messages = append(req.Messages, agent.AssistantText("done"), agent.UserText("next"))
 	notAfterTheRound(t, p, req, &bodies)
+}
+
+// OpenRouter and vLLM name it reasoning; under both names it is read once,
+// and what is no text is no error.
+func TestReasoningByEitherName(t *testing.T) {
+	for in, want := range map[string]string{
+		`"reasoning":"B"`:                         "B",
+		`"reasoning_content":"A"`:                 "A",
+		`"reasoning":"A","reasoning_content":"A"`: "A",
+		`"reasoning":null`:                        "",
+		`"reasoning":{"x":1}`:                     "",
+	} {
+		whole, err := parseBody([]byte(`{"choices":[{"message":{"content":"ok",`+in+`},"finish_reason":"stop"}]}`), true)
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		live, err := decodeStream(strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"ok\","+in+"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), func(string) error { return nil }, true)
+		if err != nil {
+			t.Fatalf("%s: %v", in, err)
+		}
+		for _, m := range []agent.Message{whole.Message, live.Message} {
+			got := ""
+			for _, p := range m.Parts {
+				if p.Type == agent.PartReasoning {
+					got += p.Text
+				}
+			}
+			if got != want {
+				t.Errorf("%s: %q, want %q", in, got, want)
+			}
+		}
+	}
 }
 
 // notAfterTheRound: once the user writes again, the reasoning goes to no
@@ -438,5 +470,22 @@ func TestRequestOptions(t *testing.T) {
 	}
 	if oai := mustNew(t, Config{BaseURL: "https://api.openai.com/v1", Model: "gpt-5", APIKey: "k"}); !oai.cfg.MaxCompletionTokens {
 		t.Fatal("api.openai.com sends max_tokens")
+	}
+}
+
+// It goes back by the name it came by: servers that say reasoning may refuse
+// reasoning_content (Groq, Cerebras; audit 24/12).
+func TestReasoningGoesBackByItsName(t *testing.T) {
+	p := &provider{cfg: Config{Model: "m"}}
+	for _, name := range []string{"reasoning", "reasoning_content"} {
+		resp, err := parseBody([]byte(`{"choices":[{"message":{"content":"ok","`+name+`":"think"},"finish_reason":"stop"}]}`), true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p.stamp(&resp.Message)
+		b, err := json.Marshal(p.encodeTurn(resp.Message, true))
+		if err != nil || strings.Count(string(b), "think") != 1 || !strings.Contains(string(b), `"`+name+`":"think"`) {
+			t.Errorf("%s: %s %v", name, b, err)
+		}
 	}
 }

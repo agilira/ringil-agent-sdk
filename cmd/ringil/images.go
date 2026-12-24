@@ -97,7 +97,7 @@ func pickModel(here []imageModel, chosen, kind string) (imageModel, bool, error)
 // imageIn is generate_image's input.
 type imageIn struct {
 	Prompt string   `json:"prompt" desc:"What to make, in detail: subject, setting, style, light, colours, any text to show in it (quoted). To change an image given in from: what to change."`
-	Path   string   `json:"path" desc:"Where to save it, a file path ending in .png (in the work's folder: <folder>/<name>.png); more than one get -2, -3…"`
+	Path   string   `json:"path" desc:"Where to save it, a file path ending in .png (named as the work's other files are); more than one get -2, -3…"`
 	Aspect string   `json:"aspect,omitempty" desc:"Shape as width:height: 1:1, 4:5, 9:16 (stories), 16:9 (screens), 3:2, 2:3, 4:3, 3:4, 5:4, 21:9; default the model's"`
 	Count  int      `json:"count,omitempty" desc:"How many versions to make, 1-4 (default 1): each is paid"`
 	From   []string `json:"from,omitempty" desc:"Images to start from, as paths you can read: to change one, or to keep a subject, a product or a style"`
@@ -223,7 +223,7 @@ func (c *cli) imagePlace(path string) error {
 		return nil
 	}
 	if _, loose := c.shop.folderOf(path); loose && !c.shop.project {
-		return agent.ToolError(agent.ErrToolInput, looseRefused)
+		return c.shop.refuseLoose()
 	}
 	return nil
 }

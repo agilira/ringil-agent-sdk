@@ -184,7 +184,7 @@ type input struct {
 	Command     string `json:"command" desc:"The command line, run in the working directory by the shell the tool's description names."`
 	Timeout     int    `json:"timeout,omitempty" desc:"Seconds before the command is stopped (the tool's description says the default and the most)." min:"1"`
 	Background  bool   `json:"background,omitempty" desc:"Run in the background (a server, a watcher, a long build): the tool returns at once with a job ID; read the output with bash_output, stop it with bash_kill."`
-	Unsandboxed bool   `json:"unsandboxed,omitempty" desc:"Run outside the sandbox, with the user's rights. Only when the command failed because of the sandbox (no network to a domain, a path it cannot write); the user must approve."`
+	Unsandboxed bool   `json:"unsandboxed,omitempty" desc:"Run outside the sandbox, with the user's rights. Only for what the sandbox stops: a command that failed because of it (no network to a domain, a path it cannot write), or the system's installer for a program the user asked for. The user must approve."`
 	Reason      string `json:"reason,omitempty" desc:"With unsandboxed: why the sandbox is not enough, shown to the user."`
 }
 
@@ -288,7 +288,7 @@ func (t *tool) description() string {
 		d += "The network reaches only allowed domains, through a proxy (HTTP_PROXY is set); others are refused or asked about. "
 	}
 	return d + shellNotes + "Deleting trees, discarding changes, rewriting history and pushing need the user's approval. " +
-		"Set unsandboxed only when a command failed because of the sandbox."
+		"Set unsandboxed only for what the sandbox stops: a command that failed because of it, or the system's installer for a program the user asked for."
 }
 
 func (t *tool) call(ctx context.Context, in input) (agent.ToolOutput, error) {

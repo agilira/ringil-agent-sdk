@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -60,5 +62,31 @@ func TestAppAgentsThinking(t *testing.T) {
 			return len(list) == 2 && list[0].Thinking == "max" && list[1].Thinking == "high"
 		})
 		fileHas(t, filepath.Join(h.dir, "ringil", "ringil.yaml"), "thinking: high", "thinking: max")
+	})
+}
+
+// A model no one chose a level for thinks the least it says it takes, at
+// OpenRouter alone; a level chosen is kept (24/12).
+func TestTheLeastEffort(t *testing.T) {
+	or, err := catalog.ParseOpenRouter([]byte(`{"data":[
+		{"id":"a/off","architecture":{"output_modalities":["text"]},"supported_parameters":["reasoning"],"reasoning":{"supported_efforts":["high","low","none"]}},
+		{"id":"a/always","architecture":{"output_modalities":["text"]},"supported_parameters":["reasoning"],"reasoning":{"supported_efforts":["max","low"]}},
+		{"id":"a/odd","architecture":{"output_modalities":["text"]},"supported_parameters":["reasoning"],"reasoning":true},
+		{"id":"a/silent","architecture":{"output_modalities":["text"]},"supported_parameters":["reasoning"]},
+		{"id":"a/plain","architecture":{"output_modalities":["text"]}}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	appAPI(t, "models: [openai:m]\n", []fake.Step{}, func(h *harness, _ *serve.Server, _ appCall) {
+		h.c.caps = &savedCaps{at: time.Now(), known: catalog.Known{OpenRouter: or}}
+		here := endpoint{name: "openrouter", base: "https://openrouter.ai/api/v1"}
+		for _, x := range []struct{ base, model, level, want string }{
+			{here.base, "a/off", "", "none"}, {here.base, "a/always", "", "low"}, {here.base, "a/silent", "", ""}, {here.base, "a/odd", "", ""}, {here.base, "a/plain", "", ""},
+			{here.base, "a/off", "high", "high"}, {here.base, "a/off", "auto", "none"}, {"https://api.example.com/v1", "a/off", "", ""},
+		} {
+			if got := h.c.effortAt(endpoint{name: here.name, base: x.base}, x.model, x.level); got != x.want {
+				t.Errorf("%s at %s, %q: %q, want %q", x.model, x.base, x.level, got, x.want)
+			}
+		}
 	})
 }

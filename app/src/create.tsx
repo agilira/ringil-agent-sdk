@@ -5,7 +5,6 @@ import {
   FileIcon,
   FilmIcon,
   GlobeIcon,
-  MailIcon,
   PenLineIcon,
   PresentationIcon,
   SheetIcon,
@@ -38,8 +37,7 @@ export const creates: Create[] = [
   create("spreadsheet", "createSpreadsheet", "green", SheetIcon),
   create("illustration", "createIllustration", "pink", PenLineIcon),
   create("animation", "createAnimation", "violet", FilmIcon),
-  create("website", "createWebsite", "teal", GlobeIcon),
-  create("email", "createEmail", "red", MailIcon),
+  create("web", "createWeb", "teal", GlobeIcon),
   create("dashboard", "createDashboard", "amber", ChartIcon),
 ];
 

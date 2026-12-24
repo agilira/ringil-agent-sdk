@@ -66,6 +66,9 @@ type Artifact struct {
 	// place's), is each moved row's new ID by its old, every chat's: the
 	// app follows its open tabs by it (T2).
 	Moved map[string]string `json:"moved,omitempty"`
+	// Later, in the answer of a rename a run asked (202): done when the run
+	// is over.
+	Later bool `json:"later,omitempty"`
 }
 
 // listedArtifact is a as the app lists it, made in conv; kept is the

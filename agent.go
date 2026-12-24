@@ -883,7 +883,7 @@ func (r *run) execute(ctx context.Context) error {
 		}
 		if len(resp.Message.Calls) == 0 {
 			r.result.Text = resp.Message.Text()
-			return r.finish(ctx, resp.Stop)
+			return r.finish(ctx, r.endOf(resp))
 		}
 		if err := r.runTools(ctx, resp.Message.Calls); err != nil {
 			return err
@@ -892,6 +892,15 @@ func (r *run) execute(ctx context.Context) error {
 			return r.finish(ctx, stop)
 		}
 	}
+}
+
+// endOf is why the run ends on resp, which calls nothing: a limit, when it
+// had more to do and wrote its call as text.
+func (r *run) endOf(resp *Response) StopReason {
+	if stop := r.limit(); stop != "" && unread(resp) {
+		return stop
+	}
+	return resp.Stop
 }
 
 // afterTools is why the run ends once a turn's calls are answered, ""
@@ -912,28 +921,60 @@ func (r *run) callModel(ctx context.Context) (*Response, error) {
 	r.refreshTools()
 	r.modelStart = time.Now()
 	resp, err := r.request(ctx, r.system)
-	if err == nil && empty(resp) && !r.cfg.NoEmptyRetry && r.cfg.Tools != nil && len(r.toolSpecs()) > 0 {
-		// An empty answer after a turn is often a tool call the provider
-		// dropped (a name not in the list): ask once more, saying so. The
-		// empty call is reported and counted, not recorded.
+	if err == nil && r.noAnswer(resp) {
+		resp, err = r.askAgain(ctx, resp)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if resp, err = r.keep(ctx, resp); err == nil && unread(resp) && r.limit() == "" {
+		// never a silent end: the work was not done
+		return nil, errors.New(ErrProviderResponse, "the model wrote its tool calls as text, twice")
+	}
+	return resp, err
+}
+
+// noAnswer: resp holds neither an answer nor a call, or a call written as
+// text; asked for again, once.
+func (r *run) noAnswer(resp *Response) bool {
+	if r.cfg.MaxCost > 0 && r.result.Usage.Cost+validCost(resp.Usage.Cost) >= r.cfg.MaxCost {
+		return false
+	}
+	if unread(resp) {
+		return r.cfg.MaxTurns <= 0 || r.result.Turns+1 < r.cfg.MaxTurns // the last turn there is: its words are kept
+	}
+	return empty(resp) && !r.cfg.NoEmptyRetry && r.cfg.Tools != nil && len(r.toolSpecs()) > 0
+}
+
+// unread: resp's call, written as text, did not reach the run.
+func unread(resp *Response) bool { return resp.CallAsText && len(resp.Message.Calls) == 0 }
+
+// askAgain asks once more, saying why. An empty answer after a turn is
+// often a tool call the provider dropped (a name not in the list): it is
+// reported and counted, not recorded. The words before a call written as
+// text were shown: they are kept.
+func (r *run) askAgain(ctx context.Context, resp *Response) (*Response, error) {
+	if empty(resp) {
 		r.result.Usage = r.result.Usage.Add(resp.Usage)
 		model, provider, switched := answeredBy(resp, r.cfg.Provider)
 		if err := r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: model, Provider: provider, Switched: switched}); err != nil { // an empty answer's searches go with it: it is not kept
 			return nil, err
 		}
-		r.modelStart = time.Now()
-		// The nudge joins the conversation as a system message, after
-		// what it concerns: the system prompt and the history stay as
-		// they were (21/11: it rebuilt the system prompt, a cache miss).
-		if err := r.add(ctx, SystemText(r.emptyNudge(resp.Message))); err != nil {
-			return nil, err
-		}
-		resp, err = r.request(ctx, r.system)
-	}
-	if err != nil {
+	} else if _, err := r.keep(ctx, resp); err != nil {
 		return nil, err
 	}
-	return r.keep(ctx, resp)
+	r.modelStart = time.Now()
+	// The nudge joins the conversation as a system message, after
+	// what it concerns: the system prompt and the history stay as
+	// they were (21/11: it rebuilt the system prompt, a cache miss).
+	nudge := r.emptyNudge(resp.Message)
+	if resp.CallAsText {
+		nudge = "Your last reply held a tool call written as text: it did not run, and the user did not see it. Go on: make the call as a tool call, or answer the user in plain words."
+	}
+	if err := r.add(ctx, SystemText(nudge)); err != nil {
+		return nil, err
+	}
+	return r.request(ctx, r.system)
 }
 
 // emptyNudge names the tools: a model that invented a name (create_note

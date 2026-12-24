@@ -184,6 +184,9 @@ func (j *job) moved(out ConversationMoved) {
 		open.Tabs = append(open.Tabs, follow(t))
 	}
 	j.open = open
+	for i := range j.later {
+		j.later[i].id = follow(j.later[i].id)
+	}
 	j.append(wireEvent{Kind: "moved", Moved: &out})
 }
 

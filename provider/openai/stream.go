@@ -28,8 +28,8 @@ const (
 type streamChunk struct {
 	Choices []struct {
 		Delta struct {
-			Content   *string        `json:"content"`
-			Reasoning *string        `json:"reasoning_content"`
+			Content *string `json:"content"`
+			thought
 			ToolCalls []wireToolCall `json:"tool_calls"`
 		} `json:"delta"`
 		FinishReason *string `json:"finish_reason"`
@@ -53,10 +53,12 @@ type streamState struct {
 	finish    *string
 	done      bool
 	size      int
+	raw       rawGate
+	signature string // the reasoning's
 }
 
-func decodeStream(r io.Reader, sink agent.TextSink) (*agent.Response, error) {
-	s := &streamState{sink: sink, byIndex: map[int]*partialCall{}}
+func decodeStream(r io.Reader, sink agent.TextSink, tools bool) (*agent.Response, error) {
+	s := &streamState{sink: sink, byIndex: map[int]*partialCall{}, raw: rawGate{off: !tools}}
 	err := httpcall.Events(r, maxLine, func(data []byte) (bool, error) {
 		if err := s.dispatch(data); err != nil {
 			return true, err
@@ -103,7 +105,7 @@ func (s *streamState) choices(chunk streamChunk) error {
 			return err
 		}
 	}
-	if err := s.reasoningDelta(choice.Delta.Reasoning); err != nil {
+	if err := s.reasoningDelta(choice.Delta.said()); err != nil {
 		return err
 	}
 	if choice.Delta.Content == nil || *choice.Delta.Content == "" {
@@ -112,14 +114,15 @@ func (s *streamState) choices(chunk streamChunk) error {
 	return s.textDelta(*choice.Delta.Content)
 }
 
-func (s *streamState) reasoningDelta(r *string) error {
-	if r == nil || *r == "" {
+func (s *streamState) reasoningDelta(r, signature string) error {
+	if r == "" {
 		return nil
 	}
-	if err := s.grow(len(*r)); err != nil {
+	if err := s.grow(len(r)); err != nil {
 		return err
 	}
-	s.reasoning.WriteString(*r)
+	s.reasoning.WriteString(r)
+	s.signature = signature
 	return nil
 }
 
@@ -135,8 +138,7 @@ func (s *streamState) textDelta(delta string) error {
 	if err := s.grow(len(delta)); err != nil {
 		return err
 	}
-	s.text.WriteString(delta)
-	return s.sink(delta)
+	return s.show(s.raw.pass(delta))
 }
 
 // callDelta merges a tool call fragment. Fragments are keyed by index; some
@@ -183,17 +185,21 @@ func (s *streamState) result() (*agent.Response, error) {
 	if s.finish == nil && !s.done {
 		return nil, errors.New(agent.ErrProviderInterrupted, "stream ended without a finish marker").AsRetryable()
 	}
-	var calls []agent.ToolCall
-	for _, call := range s.calls {
-		calls = append(calls, decodeCall(call.id, call.name, call.args.String()))
-	}
 	finish := ""
 	if s.finish != nil {
 		finish = *s.finish
 	}
+	if err := s.show(s.raw.rest(decodeStop(finish, 0) == agent.StopMaxTokens)); err != nil {
+		return nil, err
+	}
+	var calls []agent.ToolCall
+	for _, call := range s.calls {
+		calls = append(calls, decodeCall(call.id, call.name, call.args.String()))
+	}
 	return &agent.Response{
-		Message: assistant(s.reasoning.String(), s.text.String(), calls),
-		Usage:   s.usage,
-		Stop:    decodeStop(finish, len(calls)),
+		Message:    assistant(s.reasoning.String(), s.signature, s.text.String(), calls),
+		Usage:      s.usage,
+		Stop:       decodeStop(finish, len(calls)),
+		CallAsText: s.raw.cut,
 	}, nil
 }

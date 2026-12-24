@@ -7,6 +7,7 @@ package main
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"strconv"
 
@@ -50,6 +51,24 @@ func (c *cli) appGallery() (*gallery.Local, error) {
 		return nil, errors.Wrap(err, ErrUsage, "no user data directory")
 	}
 	return gallery.NewLocal(filepath.Join(data, "gallery"))
+}
+
+// galleryFiles is the folder of the gallery's copies, which the owner's
+// own chat reads and never writes (24/12, Antonio: it takes a media from
+// the gallery when asked); none elsewhere, or before the first is kept.
+func (c *cli) galleryFiles() []string {
+	if c.dataDir == nil || !c.inApp() {
+		return nil
+	}
+	data, err := c.dataDir()
+	if err != nil {
+		return nil
+	}
+	dir := filepath.Join(data, "gallery", "files")
+	if st, err := os.Lstat(dir); err != nil || !st.IsDir() {
+		return nil
+	}
+	return []string{dir}
 }
 
 func (c *cli) artifactStore(name string) (*artifact.Local, error) {

@@ -132,6 +132,22 @@ func TestGuardKeepsLooseFilesOut(t *testing.T) {
 	}
 }
 
+// A file named by its whole path once a work is begun: told how to name
+// it, and that another work is started first (audit 24/12: one resumed from
+// an earlier request would have taken the new one's files).
+func TestLooseOnceBegunIsToldTheName(t *testing.T) {
+	w := shopIn(t)
+	if err := w.refuseLoose(); !strings.Contains(err.Error(), startWorkTool) {
+		t.Errorf("none begun: %v", err)
+	}
+	w.begun, w.title = filepath.Join(w.root, "conto"), "Conto"
+	in := json.RawMessage(`{"path":"` + filepath.ToSlash(filepath.Join(w.root, "index.html")) + `","content":"x"}`)
+	_, err := w.guard(&fakeWrite{name: "write_file"}).Call(context.Background(), in)
+	if err == nil || !strings.Contains(err.Error(), "«Conto» is started") || !strings.Contains(err.Error(), "Another piece of work") {
+		t.Errorf("begun: %v", err)
+	}
+}
+
 // 13/12, Antonio: a work has no git history of its own (history is a
 // project's): its folder is no repository, and the agent is told nothing
 // of one.

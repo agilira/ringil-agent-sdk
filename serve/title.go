@@ -162,10 +162,11 @@ func ShortTitle(s string) string {
 }
 
 // trimMarks is s without the spaces, quotes, Markdown and stops around it.
+// A bracket that closes begins no title (24/12: "}Salvataggio foto").
 // Leading dots (".gitignore") and trailing "#" ("C#") stay as part of the title.
 func trimMarks(s string) string {
 	s = strings.TrimLeftFunc(s, func(r rune) bool {
-		return unicode.IsSpace(r) || strings.ContainsRune(`"'«»“”‘’*#_`+"`", r)
+		return unicode.IsSpace(r) || strings.ContainsRune(`"'«»“”‘’*#_})]`+"`", r)
 	})
 	return strings.TrimRightFunc(s, func(r rune) bool {
 		return unicode.IsSpace(r) || strings.ContainsRune(`"'«»“”‘’*_.:`+"`", r)

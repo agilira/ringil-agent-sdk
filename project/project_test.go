@@ -395,3 +395,12 @@ func TestLinksFollowBesideABrokenProject(t *testing.T) {
 		ok(t, get(s.Get(id))(t).Context[0].Artifact == link.Artifact+"2", "%s did not follow", id)
 	}
 }
+
+// A name is one line, read the way it is written.
+func TestANameIsOneLine(t *testing.T) {
+	for name, ok := range map[string]bool{"Forno è 👩‍🍳": true, "a\nb": false, "a\u2028b": false, "\u202eabc": false, " ": false} {
+		if validName(name) != ok {
+			t.Errorf("%q", name)
+		}
+	}
+}

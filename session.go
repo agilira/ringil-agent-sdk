@@ -156,10 +156,10 @@ var MediaKinds = []string{"image", "video", "audio"}
 
 // WorkKinds are what a message may ask to make, in the order the app
 // offers them: a document, a presentation, a spreadsheet, an illustration
-// drawn in code, motion graphics made in HTML, a website, an email or a
-// newsletter, a dashboard (16/12: an image, a video or music is asked in
-// words).
-var WorkKinds = []string{"document", "presentation", "spreadsheet", "illustration", "animation", "website", "email", "dashboard"}
+// drawn in code, motion graphics made in HTML, a web page of any use (a
+// site, a web app, an email: one kind, 24/12), a dashboard (16/12: an
+// image, a video or music is asked in words).
+var WorkKinds = []string{"document", "presentation", "spreadsheet", "illustration", "animation", "web", "dashboard"}
 
 // LabelMedia: m may be a session's Media (kinds of MediaKinds, each a
 // provider:model).

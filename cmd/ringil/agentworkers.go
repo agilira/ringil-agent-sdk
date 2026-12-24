@@ -121,18 +121,9 @@ func agentTools(general agent.Registry, only *[]string) (agent.Registry, error) 
 	return general.Select(names...)
 }
 
-// pickable are the models a task may be given: the run's own that write
-// text (a role kept on its models offers those alone).
-func (c *cli) pickable() []string {
-	var out []string
-	for _, m := range c.capModels(catalog.Text) {
-		out = append(out, m.String())
-	}
-	return out
-}
-
-// modelMaker makes a task's model: one of pickable, or an agent's own
-// list (agentModel), routed and retried as the run's.
+// modelMaker makes a task's model: an agent's own list (agentModel),
+// routed and retried as the run's. The model is offered none to choose
+// from: their names are not for it to know (24/12).
 func (c *cli) modelMaker(ctx *orpheus.Context) func(context.Context, string) (agent.Provider, error) {
 	return func(_ context.Context, name string) (agent.Provider, error) {
 		list, err := c.modelsNamed(name)

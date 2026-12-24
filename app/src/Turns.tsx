@@ -69,6 +69,11 @@ export type Turn = {
 // By is who answered a turn.
 export type By = { model: string; provider?: string; switched: ModelSwitch[] };
 
+// madeUp: a call of a tool that does not exist, refused (agent's
+// TOOL_UNKNOWN): nothing was done, so there is no step to tell.
+const madeUp = (r?: { content: string; is_error?: boolean }) =>
+  !!r?.is_error && r.content.trimEnd().endsWith("[TOOL_UNKNOWN]");
+
 // turns groups a conversation's messages: each user message opens one;
 // the agent's text before its last call is a step, the text after it
 // the answer.
@@ -147,7 +152,9 @@ export function turns(messages: Message[]): Turn[] {
       if (turn.answer) turn.steps.push({ kind: "note", text: turn.answer });
       turn.answer = undefined;
       for (const c of m.calls) {
-        turn.steps.push({ kind: "call", call: c, result: results.get(c.id) });
+        const result = results.get(c.id);
+        if (madeUp(result)) continue;
+        turn.steps.push({ kind: "call", call: c, result });
         turn.calls.push(c);
       }
     }
@@ -193,6 +200,7 @@ type Noun =
   | "memory_file"
   | "plan"
   | "place"
+  | "details"
   | "context"
   | "tool";
 type Verb = {
@@ -286,6 +294,13 @@ const verbs: Record<string, Verb> = {
     verb: "stepSearched",
     noun: "place",
     object: ["place"],
+  },
+  // the user's things found, read or written about (details.go)
+  details: {
+    verb: "stepDetails",
+    summary: "stepUsed",
+    noun: "details",
+    bare: true,
   },
 };
 
@@ -751,23 +766,20 @@ function WebResults({ results }: { results: WebResult[] }) {
 // Wait is whom the run waits for and for how many seconds.
 export type Wait = { who: string; secs: number };
 
-// waitLabel: after 3 s with nothing from the model, whom it waits for and
+// waitLabel: after 3 s with nothing from the model, that it is working and
 // for how long, the seconds going up (02/12: a provider's queue looked
-// like a frozen app).
+// like a frozen app); never whom it waits for: a model thinking two
+// minutes read as stuck, and a provider is no name for a person (24/12).
 export function waitLabel(
   quiet: number,
-  provider: string,
   t: (k: Key) => string,
 ): Wait | undefined {
   if (quiet < 3) return undefined;
-  const who = provider
-    ? t("waitingFor").replace("{p}", provider)
-    : t("waitingModel");
-  return { who, secs: quiet };
+  return { who: t("working"), secs: quiet };
 }
 
 // WaitText shows a wait: the seconds are for the eyes only, so a screen
-// reader says "Waiting for X" once, not each second.
+// reader says "Working" once, not each second.
 function WaitText({ wait }: { wait: Wait }) {
   return (
     <>

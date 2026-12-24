@@ -5,7 +5,7 @@
 // one window says a work's title and, for a document, its description
 // and its context, saved once; the views then read the list again.
 
-import { api, enc, response } from "./api";
+import { api, ApiError, enc, response } from "./api";
 import type { Key } from "./i18n";
 import type { Pending } from "./Attach";
 import { renameArtifact } from "./renamed";
@@ -62,7 +62,12 @@ export function toggled(
 // linkBody is links as the API takes them.
 export const linkBody = (links: Link[]) =>
   links.map(({ artifact, gallery }) => (artifact ? { artifact } : { gallery }));
-export type Details = { description: string; context: Context[] };
+// rev is what a change sends back, for it to be of these.
+export type Details = {
+  description: string;
+  context: Context[];
+  rev?: string;
+};
 
 // Fields are what a Canvas's details ask (each type its own: Antonio
 // 19/12): a document, its description and its context; any other, its
@@ -284,6 +289,40 @@ export const detailsChanged = (was: Details, c: Changes) =>
   c.keep.length !== was.context.length ||
   c.keep.some((id, i) => was.context[i]?.id !== id);
 
+// keptOf is what a context keeps, now being now: what the person kept, and
+// what another (a chat) put there since they read was.
+export function keptOf(was: Context[], keep: string[], now: Context[]) {
+  const there = new Set(now.map((k) => k.id));
+  const read = new Set(was.map((k) => k.id));
+  return [
+    ...keep.filter((id) => there.has(id)),
+    ...now.filter((k) => !read.has(k.id)).map((k) => k.id),
+  ];
+}
+
+// isBusy: refused for now: a chat works on it, or others keep changing it.
+export const isBusy = (e: unknown) =>
+  e instanceof ApiError && e.code === "SERVE_BUSY";
+
+// putOver puts a context whole, over what it was read as; changed since
+// (409), it is read again and the person's change made on it: nothing of
+// either is lost.
+export async function putOver<D extends { rev?: string }>(
+  path: string,
+  was: D,
+  body: (now: D) => object,
+) {
+  let now = was;
+  for (let left = 4; ; left--) {
+    try {
+      return await api<D>(path, "PUT", { ...body(now), rev: now.rev });
+    } catch (e) {
+      if (!isBusy(e) || left === 0) throw e;
+      now = await api<D>(path);
+    }
+  }
+}
+
 // saveDetails saves c for a: the title first (a document by its own
 // file, a page's file by its work: byFile), so a title refused (taken,
 // a chat at work) saves nothing; then the details, on its new ID. It
@@ -307,12 +346,15 @@ export async function saveDetails(
     const add = await Promise.all(
       c.add.map(async (f) => ({ name: f.name, data: await base64(f) })),
     );
-    await api<Details>(`/v1/artifacts/${enc((y ?? a).id)}/details`, "PUT", {
-      description: c.description.trim(),
-      keep: c.keep,
+    await putOver(`/v1/artifacts/${enc((y ?? a).id)}/details`, was, (now) => ({
+      description:
+        c.description.trim() === was.description
+          ? now.description
+          : c.description.trim(),
+      keep: keptOf(was.context, c.keep, now.context),
       add,
       link: linkBody(c.link),
-    });
+    }));
   }
   return y;
 }

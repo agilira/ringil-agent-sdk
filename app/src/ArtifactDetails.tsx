@@ -34,6 +34,7 @@ import {
   workKey,
   type Details,
   type Link,
+  isBusy,
 } from "./details";
 import type { Artifact } from "./types";
 
@@ -152,7 +153,9 @@ export function ArtifactDetails({
         setError(
           broken
             ? t("contextUnreadable").replace("{name}", broken.name)
-            : message(e),
+            : isBusy(e)
+              ? t("workBusy")
+              : message(e),
         );
       }
       setBusy(false);

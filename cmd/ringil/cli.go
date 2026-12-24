@@ -140,7 +140,9 @@ type cli struct {
 	readTools []agent.Tool
 	// ws is the file tools' workspace, once made: what the agent may read,
 	// for the tools that take a file it made (add_artifact).
-	ws files.Workspace
+	ws             files.Workspace
+	toolsSet       bool
+	galleryGranted bool
 	// imports is the import the app asked for, applied when serve ends;
 	// restart starts the process again after it (a test's does not).
 	imports *importing
@@ -236,6 +238,8 @@ type cli struct {
 	// shop is serve's working folder for one run: each artifact in its
 	// own folder, committed when the run ends (workshop.go).
 	shop *workshop
+	// read are the user's things as the agent read them (details.go).
+	read sync.Map
 	// picking: one folder dialog at a time.
 	picking sync.Mutex
 	// scanner reads the terminal; see readLine.
@@ -616,7 +620,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(basePrompt)))))))
+	system = c.shownSystem(c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(c.workshopSystem(c.memorySystem(c.commandsSystem(basePrompt))))))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -661,7 +665,9 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 		return nil, err
 	}
 	own, linked := c.contextFiles()
-	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: c.links, Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
+	gf := c.galleryFiles()
+	c.toolsSet, c.galleryGranted = true, len(gf) > 0
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
 		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of})
 	if err != nil {
 		return nil, err
@@ -867,6 +873,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 			blocks = append(blocks, agent.ContextBlock{Name: "notes", Gone: notesGone})
 		}
 		if !worker {
+			blocks = append(blocks, agent.ContextBlock{Name: "app-map", Text: c.appMapBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "app", Text: c.appBlock()})
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
@@ -967,6 +974,7 @@ func (c *cli) extraTools(mem agent.Memory, cat *skills.Catalog) []agent.Tool {
 	extra = append(extra, c.planTools()...)
 	extra = append(extra, c.startProjectTool()...)
 	extra = append(extra, c.useAppTools()...)
+	extra = append(extra, c.detailsTools()...)
 	return append(extra, c.laterTools()...)
 }
 

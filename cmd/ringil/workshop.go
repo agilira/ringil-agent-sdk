@@ -113,6 +113,9 @@ func capSlug(s string) string {
 
 type startWorkIn struct {
 	Title string `json:"title" desc:"A short name for the work, as the user would call it: Pizzeria site"`
+	// Kind is one of agent.WorkKinds: the description lists them, so that
+	// one added is offered with no change here (24/12).
+	Kind string `json:"kind,omitempty" desc:"What it is, one of the kinds listed; left out when it is none of them"`
 }
 
 // tool is start_work: a new work, its folder's name made unique.
@@ -121,6 +124,7 @@ func (w *workshop) tool() agent.Tool {
 	if w.project {
 		d = "Start a new piece of several files (a site, an app, a set of posts) in the project, in a folder of its own: write its files in the folder it gives."
 	}
+	d += " Its kind (" + strings.Join(agent.WorkKinds, ", ") + ") gives you how such a piece is made well: follow it."
 	// asked for a work, its folder is asked too (Antonio 05/12: "il
 	// permesso è implicito"): it runs without asking, as it only makes
 	// an empty folder of a free name; never in plan mode, where nothing
@@ -128,16 +132,29 @@ func (w *workshop) tool() agent.Tool {
 	return agent.NewTool(startWorkTool, d, w.make, agent.SelfConfirms())
 }
 
+// make starts the work asked, and says how one of its kind is made: the
+// same words as when the person chose the kind (works).
 func (w *workshop) make(_ context.Context, in startWorkIn) (string, error) {
+	if !agent.LabelWork(in.Kind) {
+		return "", agent.ToolError(agent.ErrToolInput, "The kinds are "+strings.Join(agent.WorkKinds, ", ")+": give one of them, or none.")
+	}
+	said, err := w.begin(strings.TrimSpace(in.Title))
+	if how := works[in.Kind]; err == nil && how != "" {
+		said += "\n\n" + how
+	}
+	return said, err
+}
+
+// begin starts a work of title, or goes back to the chat's.
+func (w *workshop) begin(title string) (string, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	title := strings.TrimSpace(in.Title)
 	if dir, ok := w.ofChat(title); ok {
 		if w.start(dir) != nil {
 			return "", agent.ToolError(agent.ErrToolInput, "That work cannot be changed now: start a new one.")
 		}
 		w.begun, w.title = dir, title
-		return "Back on «" + title + "»: name its files alone.", nil
+		return "Back on «" + title + "»: name its files alone. " + doneSaid, nil
 	}
 	if err := w.mayStart(title); err != nil {
 		return "", err
@@ -147,7 +164,7 @@ func (w *workshop) make(_ context.Context, in startWorkIn) (string, error) {
 		return "", err
 	}
 	if w.project {
-		return "Started «" + title + "»: write its files in " + name + "/.", nil
+		return "Started «" + title + "»: write its files in " + name + "/, there already. " + doneSaid, nil
 	}
 	dir := filepath.Join(w.root, name)
 	if w.start != nil {
@@ -156,8 +173,13 @@ func (w *workshop) make(_ context.Context, in startWorkIn) (string, error) {
 		}
 	}
 	w.begun, w.title = dir, title
-	return "Started «" + title + "»: name its files alone, such as index.html.", nil
+	return "Started «" + title + "»: name its files alone, such as index.html, never by a whole path. Its folder is there already, make no other; your commands start in it, with no cd. " + doneSaid, nil
 }
+
+// doneSaid is when a work is done: without it the agent went on trying the
+// page as a programmer does, a browser looked for, a test tool to install
+// from the net, and never ended (24/12).
+const doneSaid = "Once its files are written the work is done: tell the user in a line or two. Do not look for, install or run a browser or a test tool to try it."
 
 // onto has the run on the work in dir, of title, when it is a work of
 // the root's other than the one it is on: a work changed (its files
@@ -250,7 +272,7 @@ func (w *workshop) mkdir(base string) (string, error) {
 			return name, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
-			return "", agent.ToolError(agent.ErrToolInput, "The folder could not be made: "+err.Error())
+			return "", agent.ToolError(agent.ErrToolInput, "The folder could not be made: try another title.")
 		}
 	}
 	return "", agent.ToolError(agent.ErrToolInput, "There are already "+strconv.Itoa(maxSame)+" works of that name: choose another title.")
@@ -303,7 +325,7 @@ func (g guarded) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	}
 	name, loose := g.w.folderOf(in.Path)
 	if loose && !g.w.project && g.Spec().Name == "write_file" {
-		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, looseRefused)
+		return agent.ToolOutput{}, g.w.refuseLoose()
 	}
 	out, err := g.Tool.Call(ctx, input)
 	if _, worker := delegate.Current(ctx); err == nil && name != "" && !worker {
@@ -312,7 +334,19 @@ func (g guarded) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	return out, err
 }
 
-// looseRefused says a file goes in a work.
+// refuseLoose says a file goes in a work: the one begun, when there is one
+// (24/12: told to start it again, the agent that had named its files by
+// their whole path did, was refused, and went looking around).
+func (w *workshop) refuseLoose() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.begun != "" {
+		return agent.ToolError(agent.ErrToolInput, "«"+w.title+"» is started: name its files alone, such as index.html, not by a whole path. Another piece of work, if that is what is asked, starts with "+startWorkTool+".")
+	}
+	return agent.ToolError(agent.ErrToolInput, looseRefused)
+}
+
+// looseRefused is said with no work begun.
 const looseRefused = "Start the work first with " + startWorkTool + ", then name its files alone (or, to change a work you made, write its files where they are)."
 
 // openShop opens the run's workshop under serve, in its working folder

@@ -187,7 +187,8 @@ func headBefore(a, b Artifact) bool {
 // it (a page's style renamed would break it; 13/12, Antonio). A folder's
 // folder is renamed with it (Antonio 18/12: a title changed renames
 // what it names), its name its title's, refused when taken, its
-// title that name; refused while a chat with a file in it works. A set
+// title that name; refused while a chat with a file in it works, done later
+// for a run that asks (renamesNow). A set
 // has no folder: its title alone. It answers a as it is listed now.
 func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, a artifact.Artifact, work artifact.Work, title string) {
 	name := artifact.FileName(title, "", 0)
@@ -200,6 +201,9 @@ func (s *Server) renameWork(w http.ResponseWriter, r *http.Request, a artifact.A
 	case name != filepath.Base(work.Dir):
 		s.renameFolder(w, r, a, work, name)
 		return
+	}
+	if work.Dir != "" && name == filepath.Base(work.Dir) {
+		s.cancelRename(r, a.ID)
 	}
 	if err := s.cfg.Artifacts.RenameWork(r.Context(), work.ID, name); err != nil {
 		failure(w, artifactStatus(err), err)
@@ -223,6 +227,7 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request, a artifact
 		return
 	}
 	if name == filepath.Base(work.Dir) {
+		s.cancelRename(r, a.ID)
 		if err := s.cfg.Artifacts.RenameWork(ctx, work.ID, name); err != nil {
 			failure(w, artifactStatus(err), err)
 			return
@@ -230,13 +235,12 @@ func (s *Server) renameFolder(w http.ResponseWriter, r *http.Request, a artifact
 		s.oneArtifact(w, r)
 		return
 	}
-	if s.workBusy(ctx, work.Dir, "") {
-		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this artifact: rename it when it is done"))
-		return
-	}
 	to, err := folderTo(work.Dir, name)
 	if err != nil {
 		failure(w, http.StatusConflict, renameFailed("folder", err))
+		return
+	}
+	if !s.renamesNow(w, r, a, name, to, inFolder(work.Dir)) {
 		return
 	}
 	ids, code, err := s.relocateLocked(ctx, work.Dir, to)
@@ -283,7 +287,7 @@ func folderTo(dir, name string) (string, error) {
 // samePath: a and b are one file or folder on disk.
 func samePath(a, b string) bool {
 	x, errA := os.Lstat(a)
-	y, errB := os.Lstat(b)
+	y, errB := os.Lstat(b) // #nosec G703 -- a look alone, beside a listed file, its name ours (artifact.FileName)
 	return errA == nil && errB == nil && os.SameFile(x, y)
 }
 

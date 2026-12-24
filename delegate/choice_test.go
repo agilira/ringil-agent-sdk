@@ -143,3 +143,23 @@ func TestModelAndForkOnlyForANewTask(t *testing.T) {
 		}
 	}
 }
+
+// With no model to name, the tools ask for none: one asked made the model
+// invent a name (24/12).
+func TestNoModelAskedWithNoneToName(t *testing.T) {
+	for _, models := range [][]string{nil, {"p:cheap"}} {
+		crew, err := NewCrew(Team{
+			Workers: []Worker{{Name: "w", Description: "x", Instructions: "x", Provider: fake.New()}},
+			Models:  models,
+			Model:   func(context.Context, string) (agent.Provider, error) { return fake.New(), nil },
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tool := range append(crew.WorkerTools(), crew.Tool()) {
+			if s := tool.Spec(); strings.Contains(string(s.InputSchema), `"model"`) != (models != nil) || !strings.Contains(string(s.InputSchema), `"continue_task"`) {
+				t.Errorf("%s with %v: %s", s.Name, models, s.InputSchema)
+			}
+		}
+	}
+}

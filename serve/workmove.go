@@ -219,14 +219,18 @@ func (s *Server) ownHistoryAway(dir string) {
 // none), is running (its agent may write there still: the work would be
 // split, audit 13/12).
 func (s *Server) workBusy(ctx context.Context, dir, but string) bool {
-	return s.busy(ctx, but, func(path string) bool {
-		_, in := placeIn(path, dir)
-		return in
-	})
+	return s.busy(ctx, but, inFolder(dir))
 }
 
-// busy: a chat with a file at a path of them, but the one named, is
-// running; not knowing is busy.
+func inFolder(dir string) func(path string) bool {
+	return func(path string) bool {
+		_, in := placeIn(path, dir)
+		return in
+	}
+}
+
+// busy: a chat with a file at a path of them, or with one open beside it,
+// but the one named, is running; not knowing is busy.
 func (s *Server) busy(ctx context.Context, but string, of func(path string) bool) bool {
 	convs, err := s.Conversations(ctx)
 	if err != nil {
@@ -240,7 +244,32 @@ func (s *Server) busy(ctx context.Context, but string, of func(path string) bool
 	if err != nil {
 		return true
 	}
-	return slices.ContainsFunc(all, func(x artifact.Artifact) bool { return of(x.Path) && running[x.Scope] })
+	open := s.openInRuns(but)
+	return slices.ContainsFunc(all, func(x artifact.Artifact) bool { return of(x.Path) && (running[x.Scope] || open[x.ID]) })
+}
+
+// openInRuns are the artifacts open beside the chats running, but the one
+// named: its agent is told to change them where they are.
+func (s *Server) openInRuns(but string) map[string]bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]bool{}
+	for _, j := range s.runs {
+		if j.finished() || but != "" && j.conversation == but {
+			continue
+		}
+		j.mu.Lock()
+		if j.open.Artifact != "" {
+			out[j.open.Artifact] = true
+		}
+		for _, id := range j.open.Tabs {
+			if id != "" {
+				out[id] = true
+			}
+		}
+		j.mu.Unlock()
+	}
+	return out
 }
 
 // movedArtifact answers a, of its chat, now at path, with ids, each

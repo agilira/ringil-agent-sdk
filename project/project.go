@@ -39,6 +39,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
@@ -138,8 +139,8 @@ func (p Project) Check() error {
 	switch {
 	case !validID.MatchString(p.ID):
 		return errors.New(ErrInput, "a project's id is 1-80 letters, digits, . _ -, from a letter or digit")
-	case !text(p.Name, maxName) || strings.TrimSpace(p.Name) == "":
-		return errors.New(ErrInput, "a project's name is 1-120 bytes of text")
+	case !validName(p.Name):
+		return errors.New(ErrInput, "a project's name is 1-120 bytes of text, on one line")
 	case !text(p.Brief, maxBrief):
 		return errors.New(ErrInput, "a project's brief is at most 16 KiB of text")
 	case p.Folder != "" && !filepath.IsAbs(p.Folder):
@@ -220,6 +221,26 @@ func checkLink(folder, l string, seen map[string]bool) error {
 func within(p, dir string) bool {
 	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(p))
 	return err == nil && (rel == "." || filepath.IsLocal(rel))
+}
+
+// validName: a name is some text on one line.
+func validName(s string) bool {
+	return text(s, maxName) && strings.TrimSpace(s) != "" && !strings.ContainsFunc(s, breaks)
+}
+
+// onOneLine is a name kept before names were of one line, as one.
+func onOneLine(name string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if breaks(r) {
+			return ' '
+		}
+		return r
+	}, name))
+}
+
+// breaks: r ends a line, or turns the way the ones after it are read.
+func breaks(r rune) bool {
+	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r >= '\u202a' && r <= '\u202e' || r >= '\u2066' && r <= '\u2069'
 }
 
 // text: s is UTF-8 of at most max bytes, without NUL.
@@ -437,6 +458,9 @@ func (s *Store) Update(id string, change func(*Project) error) (Project, error) 
 		}
 		if p.Archived && next.Archived {
 			return errors.New(ErrInput, "project "+id+" is archived: unarchive it first")
+		}
+		if next.Name == p.Name {
+			next.Name = onOneLine(p.Name)
 		}
 		if err := next.Check(); err != nil {
 			return err

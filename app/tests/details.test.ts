@@ -27,6 +27,7 @@ import {
   refusedFile,
   refusedText,
   linkedKeys,
+  keptOf,
   saveDetails,
   toggled,
   workKey,
@@ -232,6 +233,20 @@ describe("details changed", () => {
 
 // T3b #3, #5, #6, #9: one Save: the title first, so one refused saves
 // nothing; then the details, on its new ID
+describe("a context changed meanwhile", () => {
+  const file = (id: string) => ({ id, name: id, size: 1 });
+  it("keeps what the person kept and what a chat added", () => {
+    const was = [file("a"), file("b")];
+    // the person took off b; a chat took off a and added c
+    expect(keptOf(was, ["a"], [file("b"), file("c")])).toEqual(["c"]);
+    expect(keptOf(was, ["b", "a"], [...was, file("c")])).toEqual([
+      "b",
+      "a",
+      "c",
+    ]);
+  });
+});
+
 describe("a save", () => {
   it("renames a document by its own file, then sends its details", async () => {
     const y = await saveDetails(doc, none, {

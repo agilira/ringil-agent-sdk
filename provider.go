@@ -88,6 +88,10 @@ type Response struct {
 	Model    string
 	Provider string
 	Switched []ModelSwitch
+	// CallAsText: the model wrote a tool call as text, in its own markup:
+	// the provider took it out of Message, and the run asks for it again.
+	// Never with no tools in the request.
+	CallAsText bool
 }
 
 // ToolSpec describes a tool to the model.

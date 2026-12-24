@@ -805,7 +805,7 @@ func TestConversationMediaAndWork(t *testing.T) {
 		return Instance{Agent: a}, err
 	}}
 	a := newAPI(t, Config{Profiles: []Profile{p}, Store: store})
-	a.runBody(`{"profile":"default","conversation":"c1","media":{"image":"google:nano","video":"google:veo"},"work":"website","input":"hi"}`, http.StatusCreated)
+	a.runBody(`{"profile":"default","conversation":"c1","media":{"image":"google:nano","video":"google:veo"},"work":"web","input":"hi"}`, http.StatusCreated)
 	a.runBody(`{"profile":"default","conversation":"c1","media":{},"input":"again"}`, http.StatusCreated)
 	if code, out := a.do("PATCH", "/v1/conversations/c1", `{"media":{"video":"minimax:h3","image":""}}`); code != http.StatusNoContent {
 		t.Fatalf("%d %s", code, out)
@@ -814,10 +814,10 @@ func TestConversationMediaAndWork(t *testing.T) {
 	if got := first(t, a.conversations(), "c1", false); !reflect.DeepEqual(got.Media, map[string]string{"video": "minimax:h3"}) {
 		t.Fatalf("listed %+v", got)
 	}
-	historyWorks(t, a, "c1", "website,,animation")
+	historyWorks(t, a, "c1", "web,,animation")
 	a.runBody(`{"profile":"default","conversation":"c1","again":4,"input":""}`, http.StatusCreated) // the last message once more, as kept
-	historyWorks(t, a, "c1", "website,,animation,animation")
-	a.runBody(`{"profile":"default","conversation":"c1","again":6,"work":"website"}`, http.StatusBadRequest) // as it was, or nothing
+	historyWorks(t, a, "c1", "web,,animation,animation")
+	a.runBody(`{"profile":"default","conversation":"c1","again":6,"work":"web"}`, http.StatusBadRequest) // as it was, or nothing
 	a.runBody(`{"profile":"default","conversation":"c2","input":"a new chat"}`, http.StatusCreated)
 	for _, body := range []string{`{"profile":"default","media":{"music":"x:y"},"input":"x"}`, `{"profile":"default","media":{"image":"Bad"},"input":"x"}`, `{"profile":"default","work":"novel","input":"x"}`, `{"profile":"default","work":"video","input":"x"}`} {
 		a.runBody(body, http.StatusBadRequest)
@@ -827,7 +827,7 @@ func TestConversationMediaAndWork(t *testing.T) {
 			t.Fatalf("%s changed: %d", body, code)
 		}
 	}
-	if strings.Join(seen, ",") != "google:nano|google:veo|website,google:nano|google:veo|,|minimax:h3|animation,|minimax:h3|animation,||" {
+	if strings.Join(seen, ",") != "google:nano|google:veo|web,google:nano|google:veo|,|minimax:h3|animation,|minimax:h3|animation,||" {
 		t.Fatalf("MediaOf, WorkOf %q", seen)
 	}
 }
@@ -924,5 +924,18 @@ func TestAudioAttachmentOverHTTP(t *testing.T) {
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK || !strings.Contains(resp.Header.Get("Content-Disposition"), "attachment-0.mp3") {
 		t.Fatalf("download status=%d disposition=%q", resp.StatusCode, resp.Header.Get("Content-Disposition"))
+	}
+}
+
+// A kind there is no more (a site, an email: "web" since 24/12) is no label
+// in the chats that had it.
+func TestAWorkKindGoneIsNoLabel(t *testing.T) {
+	for _, kind := range []string{"website", "email", "novel"} {
+		if got := workOf([]agent.Part{{Type: agent.PartContext, Source: askedWork, Text: workSaid + kind + "."}}); got != "" {
+			t.Errorf("%s: %q", kind, got)
+		}
+	}
+	if got := workOf(withWork(agent.UserText("x"), "web").Parts); got != "web" {
+		t.Errorf("web: %q", got)
 	}
 }

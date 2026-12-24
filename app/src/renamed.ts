@@ -26,11 +26,15 @@ export async function renameArtifact(a: Artifact, title: string, file = false) {
     "PATCH",
     { title },
   );
-  // its pages open hand what is written meanwhile to its new ID
-  follow(y.moved ?? {});
-  for (const [from, to] of Object.entries(y.moved ?? {}))
-    renamedAs.set(from, to);
+  movedFiles(y.moved ?? {});
   return y;
+}
+
+// movedFiles: files renamed or moved, by the person or by a chat (each new
+// ID by its old): their pages open hand what is written meanwhile to them.
+export function movedFiles(moved: Record<string, string>) {
+  follow(moved);
+  for (const [from, to] of Object.entries(moved)) renamedAs.set(from, to);
 }
 
 // deleteFile is the path that deletes a's file alone (a Canvas's tab),

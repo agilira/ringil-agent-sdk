@@ -137,7 +137,8 @@ func styled(root *os.Root, name string) bool {
 // renames the file): its name its title's (artifact.FileName, its
 // extension kept), refused when taken (ErrTaken); a document's style with
 // it, its steps, every chat's row of it (each its new ID), the gallery's
-// items saved from it; refused while a chat with it works. It answers
+// items saved from it; refused while a chat with it works, done
+// later for a run that asks (renamesNow). It answers
 // a as the list has it at its new place. The same name is a title only.
 func (s *Server) renameFile(w http.ResponseWriter, r *http.Request, a artifact.Artifact, title string) {
 	ext := filepath.Ext(a.Path)
@@ -155,11 +156,11 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request, a artifact.A
 		return
 	}
 	if name == filepath.Base(a.Path) {
+		s.cancelRename(r, a.ID)
 		s.retitle(w, r, a, strings.TrimSuffix(name, ext))
 		return
 	}
-	if s.busy(ctx, "", func(p string) bool { return p == a.Path }) {
-		failure(w, http.StatusConflict, fail(ErrBusy, "a session is working on this file: rename it when it is done"))
+	if !s.fileRenamesNow(w, r, a, title, filepath.Join(filepath.Dir(a.Path), name)) {
 		return
 	}
 	ids, code, err := s.moveFile(ctx, a, name)
@@ -176,6 +177,15 @@ func (s *Server) renameFile(w http.ResponseWriter, r *http.Request, a artifact.A
 		s.renameAlike(ctx, moved.SHA256, moved.Title)
 	}
 	s.answer(w, r, moved, http.StatusOK, ids)
+}
+
+// fileRenamesNow is renamesNow for the file a, refused when to is taken.
+func (s *Server) fileRenamesNow(w http.ResponseWriter, r *http.Request, a artifact.Artifact, title, to string) bool {
+	if exists(to) && !samePath(a.Path, to) {
+		failure(w, http.StatusConflict, taken())
+		return false
+	}
+	return s.renamesNow(w, r, a, title, to, func(p string) bool { return p == a.Path })
 }
 
 // nameOf is the name title gives the file a (artifact.FileName, its
@@ -306,7 +316,7 @@ func sameFile(root *os.Root, a, b string) bool {
 
 // exists: something is at path.
 func exists(path string) bool {
-	_, err := os.Lstat(path)
+	_, err := os.Lstat(path) // #nosec G703 -- a look alone, beside a listed file, its name ours (artifact.FileName)
 	return err == nil
 }
 

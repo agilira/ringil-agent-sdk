@@ -265,6 +265,8 @@ type job struct {
 	onward  *Onward             // where it goes on once this turn ends (GoOnIn)
 	went    bool                // it was asked to go on elsewhere: once a run
 	brought string              // the person's words, for the agent it goes on with (BroughtOf)
+	later   []laterName         // what it renamed, for when it is over
+	naming  bool                // it is over: they are being renamed
 }
 
 func newJob(id, profile, conversation string, s *Server) *job {
@@ -300,6 +302,9 @@ func (j *job) cancelRun() {
 
 // add appends an agent event to the log.
 func (j *job) add(ev agent.Event) {
+	if ev.UnknownTool { // a tool made up: refused, nothing was done to tell of (Antonio, 24/12)
+		return
+	}
 	j.mu.Lock()
 	defer j.mu.Unlock()
 	if ev.Kind == agent.EventDone && ev.Result != nil {
@@ -313,7 +318,7 @@ func (j *job) add(ev agent.Event) {
 // end, not its words as they come (the report reaches the agent, and the
 // log keeps room for the run's own events).
 func (j *job) addWorker(ev agent.Event) {
-	if ev.Kind == agent.EventText {
+	if ev.Kind == agent.EventText || ev.UnknownTool {
 		return
 	}
 	w := wire(ev)

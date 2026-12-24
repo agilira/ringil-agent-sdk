@@ -2668,6 +2668,50 @@ span.picker {
     transition: none;
   }
 }
+/* not loaded: its place, with a picture's sign in the middle */
+.media-broken {
+  position: relative;
+  min-width: 48px;
+  min-height: 48px;
+  color: var(--muted);
+  background: var(--bubble);
+}
+/* unseen, its name still read aloud */
+.media-broken > :is(img, video) {
+  opacity: 0;
+}
+.media-broken > svg {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+.media-alt {
+  display: none;
+}
+/* in an answer its words too: they are nowhere else */
+.media-told.media-broken {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 12px;
+}
+.media-told.media-broken > img {
+  position: absolute;
+  inset: 0;
+}
+.media-told.media-broken > svg {
+  position: static;
+  margin: 0;
+}
+.media-told > .media-alt {
+  display: block;
+  max-width: 100%;
+  font-size: 13px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 /* in a panel: the panel's whole height, a tall video in it unscrolled */
 .artifact-media {
   height: 100%;
@@ -2745,6 +2789,10 @@ span.picker {
   border: 0;
   background: none;
   cursor: pointer;
+}
+/* inside: the picture's place cuts what is out of it */
+:root[data-keys] .made-image-view:focus-visible {
+  outline-offset: -3px;
 }
 .made-image-view img {
   display: block;
@@ -3309,6 +3357,42 @@ span.picker {
   color: #ffffffa6;
   font-size: clamp(11px, 4.6cqw, 14px);
   font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+/* the gallery's media the agent shows (FoundMedia): each with its number,
+   to be chosen by it; a sound the whole row */
+.found-audio {
+  grid-column: 1 / -1;
+}
+.found-media .made-image-view video {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+/* more than one: to choose from, all of a size, no holes beside a tall one
+   (24/12); whole on the whole screen */
+.found-media:not(.made-one) .made-image-view > .media {
+  aspect-ratio: 1;
+}
+.found-media:not(.made-one) .made-image-view > .media > :is(img, video) {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.found-number {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 12px;
+  color: #fff;
+  background: #0000008c;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
   pointer-events: none;
 }
 /* the videos and sounds a turn made, in the chat (MadeMedia) */
@@ -3950,6 +4034,9 @@ span.picker {
 .image-viewer-media.media-loading {
   background: none;
   animation: none;
+}
+.image-viewer-media.media-broken {
+  background: none;
 }
 .image-viewer-image {
   width: auto;
@@ -9763,6 +9850,10 @@ button.cap:disabled {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+.gc-strip-item .media-broken {
+  min-width: 0;
+  min-height: 0;
 }
 .gc-strip-mark {
   display: flex;

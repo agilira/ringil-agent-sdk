@@ -46,8 +46,20 @@ const (
 // JSON, nor in AllCaps.
 const Reasoning = count
 
-// withTraits are the capabilities and the traits.
-const withTraits = AllCaps | 1<<Reasoning
+// EffortNone and EffortLow are traits too, of a model that reasons: it
+// takes "none" (no thinking at all), "low". OpenRouter's list alone says
+// it, of the model as OpenRouter serves it.
+const (
+	EffortNone = Reasoning + 1 + iota
+	EffortLow
+)
+
+// efforts are the levels a model says it takes; withTraits the
+// capabilities and the traits.
+const (
+	efforts    = Set(1)<<EffortNone | Set(1)<<EffortLow
+	withTraits = AllCaps | 1<<Reasoning | efforts
+)
 
 // names are the capabilities' names.
 var names = [count]string{
@@ -93,7 +105,7 @@ const AllCaps = Set(1)<<count - 1
 func SetOf(cs ...Capability) Set {
 	var s Set
 	for _, c := range cs {
-		if c <= Reasoning {
+		if c <= EffortLow {
 			s |= 1 << c
 		}
 	}
@@ -101,7 +113,7 @@ func SetOf(cs ...Capability) Set {
 }
 
 // Has says whether s holds c.
-func (s Set) Has(c Capability) bool { return c <= Reasoning && s&(1<<c) != 0 }
+func (s Set) Has(c Capability) bool { return c <= EffortLow && s&(1<<c) != 0 }
 
 // Len is the number of capabilities in s.
 func (s Set) Len() int { return bits.OnesCount16(uint16(s & AllCaps)) }

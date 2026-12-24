@@ -64,8 +64,7 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole, Tools: explore, Prepare: c.prepareWorker(false, false)},
 			{Name: "general", Description: "does a self-contained task with the same tools as you, except delegating and your own notes, task list and memory", Role: generalRole, Tools: general, Prepare: c.prepareWorker(true, false)},
 		}, mine...),
-		Models: c.pickable(),
-		Model:  c.modelMaker(ctx),
+		Model: c.modelMaker(ctx),
 	})
 	if err != nil {
 		return nil, err
@@ -89,7 +88,7 @@ func takenNames(parent agent.Registry) map[string]bool {
 // works it starts (a worker writes in the one the parent is on: audit
 // 14/12, two workers starting their own moved each other's files). A
 // worker gets its own scratchpad and list instead, and no memory.
-var personal = withNames(map[string]bool{notes.DefaultName: true, todo.ToolName: true, "remember": true, "recall": true, "forget": true, "import_memory": true, startWorkTool: true, useAppTool: true},
+var personal = withNames(map[string]bool{notes.DefaultName: true, todo.ToolName: true, "remember": true, "recall": true, "forget": true, "import_memory": true, startWorkTool: true, useAppTool: true, detailsTool: true},
 	artifact.ToolNames)
 
 // withNames is set with names added.

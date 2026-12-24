@@ -70,7 +70,7 @@ func TestStreamToolCallFragments(t *testing.T) {
 		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 		`[DONE]`,
 	)
-	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil })
+	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil }, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestStreamCallsWithoutIndex(t *testing.T) {
 		`{"choices":[{"delta":{"tool_calls":[{"id":"b","function":{"name":"y","arguments":"{}"}}]}}]}`,
 		`{"choices":[{"delta":{},"finish_reason":"tool_calls"}]}`,
 	)
-	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil })
+	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil }, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -113,11 +113,11 @@ func TestStreamEndMarkers(t *testing.T) {
 		"data:" + text + "\r\n\r\ndata: [DONE]", // CRLF, no space, no final blank line
 	}
 	for i, body := range complete {
-		if _, err := decodeStream(strings.NewReader(body), func(string) error { return nil }); err != nil {
+		if _, err := decodeStream(strings.NewReader(body), func(string) error { return nil }, true); err != nil {
 			t.Errorf("complete stream %d refused: %v", i, err)
 		}
 	}
-	_, err := decodeStream(strings.NewReader(sse(text)), func(string) error { return nil })
+	_, err := decodeStream(strings.NewReader(sse(text)), func(string) error { return nil }, true)
 	if !errors.HasCode(err, agent.ErrProviderInterrupted) {
 		t.Fatalf("cut stream accepted: %v", err)
 	}
@@ -125,7 +125,7 @@ func TestStreamEndMarkers(t *testing.T) {
 
 func TestStreamIgnoresCommentsAndOtherFields(t *testing.T) {
 	body := ": keep-alive\n\nevent: message\nid: 7\nretry: 100\ndata: {\"choices\":[{\"delta\":{\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\n"
-	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil })
+	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil }, true)
 	if err != nil || resp.Message.Text() != "x" {
 		t.Fatalf("resp %+v err %v", resp, err)
 	}
@@ -133,7 +133,7 @@ func TestStreamIgnoresCommentsAndOtherFields(t *testing.T) {
 
 func TestStreamMultiLineData(t *testing.T) {
 	body := "data: {\"choices\":[{\"delta\":\ndata: {\"content\":\"x\"},\"finish_reason\":\"stop\"}]}\n\n"
-	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil })
+	resp, err := decodeStream(strings.NewReader(body), func(string) error { return nil }, true)
 	if err != nil || resp.Message.Text() != "x" {
 		t.Fatalf("resp %+v err %v", resp, err)
 	}
@@ -150,7 +150,7 @@ func TestStreamFailures(t *testing.T) {
 		{"data: " + strings.Repeat("a", maxLine/2+1) + "\ndata: " + strings.Repeat("a", maxLine/2+1) + "\n\n", agent.ErrProviderResponse},
 	}
 	for i, c := range cases {
-		if _, err := decodeStream(strings.NewReader(c.body), func(string) error { return nil }); !errors.HasCode(err, c.code) {
+		if _, err := decodeStream(strings.NewReader(c.body), func(string) error { return nil }, true); !errors.HasCode(err, c.code) {
 			t.Errorf("case %d: %v", i, err)
 		}
 	}
@@ -158,7 +158,7 @@ func TestStreamFailures(t *testing.T) {
 
 func TestStreamErrorNullIsNotAnError(t *testing.T) {
 	body := sse(`{"error":null,"choices":[{"delta":{"content":"x"},"finish_reason":"stop"}]}`)
-	if _, err := decodeStream(strings.NewReader(body), func(string) error { return nil }); err != nil {
+	if _, err := decodeStream(strings.NewReader(body), func(string) error { return nil }, true); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -167,7 +167,7 @@ func TestStreamSinkErrorAborts(t *testing.T) {
 	stop := stderrors.New("ui closed")
 	body := sse(`{"choices":[{"delta":{"content":"a"}}]}`, `{"choices":[{"delta":{"content":"b"},"finish_reason":"stop"}]}`)
 	calls := 0
-	_, err := decodeStream(strings.NewReader(body), func(string) error { calls++; return stop })
+	_, err := decodeStream(strings.NewReader(body), func(string) error { calls++; return stop }, true)
 	if !stderrors.Is(err, stop) || calls != 1 {
 		t.Fatalf("err %v after %d deltas", err, calls)
 	}
@@ -175,7 +175,7 @@ func TestStreamSinkErrorAborts(t *testing.T) {
 
 func TestStreamCutIsInterrupted(t *testing.T) {
 	r := io.MultiReader(strings.NewReader(sse(`{"choices":[{"delta":{"content":"a"}}]}`)), errReader{})
-	if _, err := decodeStream(r, func(string) error { return nil }); !errors.HasCode(err, agent.ErrProviderInterrupted) {
+	if _, err := decodeStream(r, func(string) error { return nil }, true); !errors.HasCode(err, agent.ErrProviderInterrupted) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -207,7 +207,7 @@ func FuzzDecodeStream(f *testing.F) {
 	f.Add([]byte("data: [DONE]\n\n"))
 	f.Add([]byte(": x\n\ndata:{\"choices\":null}\r\n\r\n"))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		resp, err := decodeStream(strings.NewReader(string(body)), func(string) error { return nil })
+		resp, err := decodeStream(strings.NewReader(string(body)), func(string) error { return nil }, true)
 		if err == nil {
 			checkResponse(t, resp)
 		}
@@ -219,7 +219,7 @@ func FuzzParseBody(f *testing.F) {
 	f.Add([]byte(`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`))
 	f.Add([]byte(`{"choices":[{"message":{"tool_calls":[{"function":{"name":"t","arguments":"x"}}]}}],"usage":{"prompt_tokens":-1}}`))
 	f.Fuzz(func(t *testing.T, body []byte) {
-		resp, err := parseBody(body)
+		resp, err := parseBody(body, true)
 		if err == nil {
 			checkResponse(t, resp)
 		}

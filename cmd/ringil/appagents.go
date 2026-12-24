@@ -72,7 +72,7 @@ type ProfileOut struct {
 	Memory   string    `json:"memory,omitzero"`
 	MaxTurns int       `json:"max_turns,omitzero"`
 	// Thinking is how much its models think: low, medium, high, extra or
-	// max; "" each model's default.
+	// max; "" the least the model takes (leastEffort).
 	Thinking string `json:"thinking,omitzero"`
 }
 

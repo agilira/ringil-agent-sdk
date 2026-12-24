@@ -95,8 +95,8 @@ type Config struct {
 	// which OpenAI's reasoning models want in place of max_tokens (most
 	// other servers take either). New sets it for api.openai.com.
 	MaxCompletionTokens bool
-	// ReasoningEffort is sent as reasoning_effort (minimal, low, medium,
-	// high) for the models that take it; empty sends none.
+	// ReasoningEffort is sent as reasoning_effort (none, minimal, low,
+	// medium, high) for the models that take it; empty sends none.
 	ReasoningEffort string
 	// Responses speaks OpenAI's Responses API (BaseURL + "/responses") in
 	// place of chat completions: nothing stored at OpenAI, a reasoning
