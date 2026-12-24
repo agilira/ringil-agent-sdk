@@ -16,6 +16,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/internal/eventually"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
@@ -175,7 +176,7 @@ func TestAChatMovedTakesItsImages(t *testing.T) {
 		p := newProject(t, call, `{"name":"Natale"}`)
 		must(t, call, "POST", "/v1/conversations/c-1/move", `{"project":"`+p.ID+`"}`, http.StatusOK)
 		now := picturesOf(t, call, "c-1")[0]
-		if !strings.HasPrefix(now.Path, p.Folder) || now.Title != "Gatto" || now.State == "missing" || there(was.Path) {
+		if !strings.HasPrefix(now.Path, pathsec.Real(p.Folder)) || now.Title != "Gatto" || now.State == "missing" || there(was.Path) {
 			t.Errorf("%+v", now)
 		}
 		for _, from := range []string{"gatto.png", was.Path} {
