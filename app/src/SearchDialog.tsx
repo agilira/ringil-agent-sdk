@@ -253,6 +253,11 @@ export function SearchDialog({
   };
   // page: the one list shown, read on as it scrolls; none under All
   const page = tag in pages ? pages[tag as keyof typeof pages] : undefined;
+  // failed: what went wrong of what is shown, one list of All's enough
+  const failed =
+    tag === "all"
+      ? (all.find((p) => p.end.failed)?.end.failed ?? "")
+      : (page?.end.failed ?? "");
   // other words or another tag, from the top
   const results = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -382,7 +387,7 @@ export function SearchDialog({
               ))}
             </div>
           )}
-          {read && groups.length === 0 && !page?.end.failed && (
+          {read && groups.length === 0 && !failed && (
             <p className="muted search-none">{t("searchNothing")}</p>
           )}
           {read &&
@@ -432,9 +437,7 @@ export function SearchDialog({
                 )}
               </section>
             ))}
-          {read && page?.end.failed && (
-            <p className="muted search-none">{page.end.failed}</p>
-          )}
+          {read && failed && <p className="muted search-none">{failed}</p>}
           {read && page && <PageEnd {...page.end} />}
         </div>
       </div>

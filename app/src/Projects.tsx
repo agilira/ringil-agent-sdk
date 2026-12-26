@@ -3,6 +3,7 @@ import { ProjectList, useDeleteProject } from "./ProjectList";
 import { GalleryPage } from "./Gallery";
 import { ArtifactsPage } from "./Artifacts";
 import { api, ApiError, enc, message } from "./api";
+import { PageMore, pageAsk, pageFrom, usePages, type Find } from "./pages";
 import type { Conversation, GalleryItem, Project } from "./types";
 import { useI18n } from "./i18n";
 import { type PathSetter } from "./state";
@@ -10,6 +11,17 @@ import { BackButton, FadingTitle, usePolling, Notice, AddButton } from "./ui";
 import { notify, useErrorNote } from "./notify";
 import { oneAtATime } from "./oneAtATime";
 import { LoaderIcon, RefreshIcon, TrashIcon, UnlinkIcon } from "./icons";
+// findChats are a project's chats; none asked, none.
+const findChats: Find<Conversation> = (project, ask) =>
+  project
+    ? api<Conversation[]>(
+        `/v1/conversations?project=${enc(project)}&${pageAsk(ask)}`,
+        "GET",
+        undefined,
+        ask.signal,
+      ).then((x) => pageFrom(x ?? [], ask, (c) => c))
+    : { rows: [] };
+
 // Projects: the list, or the project the address names ([id, tab]).
 export function Projects({
   path,
@@ -50,19 +62,14 @@ export function Projects({
   const [error, setError] = useErrorNote();
   const selectedProject = useRef(id);
   selectedProject.current = id;
-  const [chats, setChats] = useState<Conversation[]>([]);
+  const chats = usePages(findChats, id);
   const [deleteDialog, deleteProject, takeOffProject] = useDeleteProject();
   const base = `/v1/projects/${enc(id)}`;
   function reload() {
     if (!id) return;
-    Promise.all([
-      api<Project>(base),
-      api<Conversation[]>(`/v1/conversations?project=${enc(id)}`),
-    ])
-      .then(([p, c]) => {
-        if (selectedProject.current !== id) return;
-        setProject(p);
-        setChats(c ?? []);
+    api<Project>(base)
+      .then((p) => {
+        if (selectedProject.current === id) setProject(p);
       })
       .catch((e) => {
         if (selectedProject.current !== id) return;
@@ -75,11 +82,17 @@ export function Projects({
   }
   useEffect(() => {
     setProject(undefined);
-    setChats([]);
     setError("");
     reload();
   }, [id]);
-  usePolling(reload, 7000, [id]); // reload does nothing without a project
+  useEffect(() => {
+    if (chats.end.failed) setError(chats.end.failed);
+  }, [chats.end.failed]);
+  const poll = () => {
+    reload();
+    if (id) chats.again();
+  };
+  usePolling(poll, 7000, [id]); // reload does nothing without a project
   if (!id)
     return (
       <ProjectList
@@ -165,13 +178,14 @@ export function Projects({
       {/* the project's views come here, its context first (10/12); for
           now, its sessions */}
       <div className="surface">
-        {chats.map((c) => (
+        {(chats.settled ? chats.rows : undefined)?.map((c) => (
           <div className="list-row" key={c.id}>
             <button className="quiet" onClick={() => onChat(c.id, id)}>
               {c.title || c.id}
             </button>
           </div>
         ))}
+        {chats.settled && <PageMore {...chats.end} />}
       </div>
       {/* its artifacts (13/12): those in its folder, else made in its
           chats; one opened is the Artifacts' page's */}

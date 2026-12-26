@@ -39,11 +39,10 @@ import {
   webpOffered,
   type Shape,
 } from "./gallerySizes";
+import { PageEnd, pageAsk, pageFrom, usePages, type Find } from "./pages";
 import { SelectField } from "./AgentPicker";
 import { Thinking } from "./Turns";
 
-// perPage: the tiles one step brings, the next asked as the end nears.
-const perPage = 60;
 // kinds are the side's first group, in its order.
 const kinds = ["all", "saved", "image", "video", "audio"] as const;
 type Kind = (typeof kinds)[number];
@@ -61,16 +60,10 @@ const kindLabel = (k: Kind): Key =>
       ? "savedOnly"
       : (("gallery_" + k) as Key);
 
-// listURL is the server's list for what the chooser shows.
-export function listURL(p: {
-  order: Order;
-  kind: Kind;
-  q: string;
-  offset: number;
-  limit: number;
-}) {
+// listQuery is the server's query for what the chooser shows.
+export function listQuery(p: { order: Order; kind: Kind; q: string }) {
   return (
-    `/v1/gallery?sort=${p.order}&offset=${p.offset}&limit=${p.limit}` +
+    `sort=${p.order}` +
     (p.kind === "saved"
       ? "&saved=1"
       : p.kind !== "all"
@@ -79,6 +72,14 @@ export function listURL(p: {
     (p.q.trim() ? `&q=${enc(p.q.trim())}` : "")
   );
 }
+
+const findMedia: Find<GalleryItem> = (query, ask) =>
+  api<GalleryList>(
+    `/v1/gallery?${query}&${pageAsk(ask)}`,
+    "GET",
+    undefined,
+    ask.signal,
+  ).then((x) => pageFrom(x.items, ask, (i) => i));
 
 // toggled is chosen with it added, or taken away when it was there; it
 // alone when not many: one at a time, the size beside it is its own
@@ -123,14 +124,11 @@ export function GalleryChooser({
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const end = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   // words: q once the typing pauses, what the server is asked
   const [words, setWords] = useState("");
   const [kind, setKind] = useState<Kind>("all");
   const [order, setOrder] = useState<Order>("opened");
-  const [items, setItems] = useState<GalleryItem[] | null>(null);
-  const [total, setTotal] = useState(0);
   const [counts, setCounts] = useState<Partial<Record<Kind, number>>>({});
   const [chosen, setChosen] = useState<GalleryItem[]>([]);
   // many: several chosen at once, asked for (15/12, Antonio): one at a
@@ -145,8 +143,6 @@ export function GalleryChooser({
   const [hovered, setHovered] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const asked = useRef(0);
-  const loading = useRef(false);
 
   useEffect(() => {
     const d = dialog.current;
@@ -163,44 +159,27 @@ export function GalleryChooser({
     return () => clearTimeout(wait);
   }, [q]);
 
-  function load(offset: number) {
-    const mine = offset === 0 ? ++asked.current : asked.current;
-    loading.current = true;
-    response(listURL({ order, kind, q: words, offset, limit: perPage }))
-      .then(async (r) => {
-        const got = (await r.json()) as GalleryList;
-        if (asked.current !== mine) return;
-        const n = Number(r.headers.get("X-Total-Count") ?? 0);
-        setTotal(got.items.length ? n : offset);
-        setItems((was) => {
-          const before = offset === 0 || !was ? [] : was;
-          const ids = new Set(before.map((i) => i.id));
-          return [...before, ...got.items.filter((i) => !ids.has(i.id))];
-        });
-      })
-      .catch((e) => {
-        if (asked.current === mine) setError(message(e));
-      })
-      .finally(() => {
-        if (asked.current === mine) loading.current = false;
-      });
-  }
-  const next = useRef(() => {});
-  next.current = () => {
-    if (items) load(items.length);
-  };
+  const query = listQuery({ order, kind, q: words });
+  const { rows, settled, end, change } = usePages(findMedia, query);
+  // another list asked, or none given: its ghosts, never the one before
+  // nor an empty gallery (audit 26/12)
+  const items = settled && (rows?.length || !end.failed) ? rows : undefined;
   useEffect(() => {
-    setItems(null);
+    if (end.failed) setError(end.failed);
+  }, [end.failed]);
+  useEffect(() => {
     grid.current?.scrollTo({ top: 0 });
-    load(0);
-  }, [order, kind, words]);
+  }, [query]);
   // the side's numbers: each kind's, with the words
   useEffect(() => {
     const stop = new AbortController();
     for (const k of kinds)
-      response(listURL({ order, kind: k, q: words, offset: 0, limit: 1 }), {
-        signal: stop.signal,
-      })
+      response(
+        `/v1/gallery?${listQuery({ order, kind: k, q: words })}&limit=1`,
+        {
+          signal: stop.signal,
+        },
+      )
         .then((r) =>
           setCounts((c) => ({
             ...c,
@@ -210,21 +189,6 @@ export function GalleryChooser({
         .catch(() => {});
     return () => stop.abort();
   }, [words]);
-  // the end of the grid near: the next step, while there is one
-  const more = !!items && items.length < total;
-  useEffect(() => {
-    const el = end.current;
-    if (!el || !more) return;
-    const seen = new IntersectionObserver(
-      (e) => {
-        if (e[0]?.isIntersecting && !loading.current) next.current();
-      },
-      { root: grid.current, rootMargin: "600px" },
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [more, items?.length]);
-
   function pick(it: GalleryItem) {
     const now = picked(chosen, looked, it, many);
     setChosen(now.chosen);
@@ -233,7 +197,7 @@ export function GalleryChooser({
   // renamed: the item as the server keeps it now, wherever it shows
   function renamed(kept: GalleryItem) {
     const as = (x: GalleryItem) => (x.id === kept.id ? kept : x);
-    setItems((l) => l && l.map(as));
+    change((l) => l.map(as));
     setChosen((c) => c.map(as));
     setLooked((l) => l && as(l));
   }
@@ -416,10 +380,8 @@ export function GalleryChooser({
                             it={it}
                             hovered={hovered === it.id}
                             onKept={(kept) =>
-                              setItems(
-                                (l) =>
-                                  l &&
-                                  l.map((x) => (x.id === kept.id ? kept : x)),
+                              change((l) =>
+                                l.map((x) => (x.id === kept.id ? kept : x)),
                               )
                             }
                           />
@@ -431,7 +393,7 @@ export function GalleryChooser({
                     ))}
               </div>
             )}
-            <div ref={end} aria-hidden="true" />
+            <PageEnd {...end} />
           </div>
           <aside className="gc-details">
             {looked ? (

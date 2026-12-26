@@ -91,7 +91,7 @@ it("marks what is linked, and closes at Esc alone", async () => {
   });
   document.removeEventListener("keydown", outer);
   expect(rows()).toHaveLength(0);
-  expect(asked).toEqual(["/v1/gallery?sort=opened&offset=0&limit=50&q="]);
+  expect(asked).toEqual(["/v1/gallery?sort=opened&offset=0&limit=51&q="]);
 });
 
 const write = async (words: string) => {

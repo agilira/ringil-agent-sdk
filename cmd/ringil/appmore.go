@@ -7,6 +7,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"net/url"
@@ -34,7 +35,7 @@ import (
 //	GET    /v1/settings/memory                where the memory is kept
 //	PUT    /v1/settings/memory                {"kind":"sqlite"|"chroma"|"mem0","url"?,...}: the next runs use it
 //	PUT    /v1/settings/memory/on             {"on"} every chat recalls and keeps, or none (its memories stay)
-//	GET    /v1/memories?q=&limit=             the user's memories: the latest, or those about q
+//	GET    /v1/memories?q=&offset=&limit=     the user's memories: the latest, or those about q
 //	POST   /v1/memories                       {"content"} remember one
 //	DELETE /v1/memories/{id}                  forget one
 //	POST   /v1/memories/import                {"text"} what another assistant remembers: its new facts kept
@@ -329,27 +330,36 @@ func (c *cli) withMemory(w http.ResponseWriter, octx *orpheus.Context, fn func(a
 	}
 }
 
+// maxMemoryOffset bounds how far the memories are read: a page is found
+// with all those before it.
+const maxMemoryOffset = 100_000
+
+// memoriesFound are the memories about some words, all its pages of one
+// search: how many are asked changes their order, and one could be on no
+// page.
+const memoriesFound = 500
+
+// listMemories is a page of the memories (?offset=, ?limit=, 50 with
+// none): the latest, or those about ?q=, the most relevant first.
 func (c *cli) listMemories(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		limit := 50
-		if v := r.URL.Query().Get("limit"); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n < 1 || n > 500 {
-				fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "limit is 1 to 500")
-				return
-			}
-			limit = n
+		offset, limit, err := serve.ListPage(r.URL.Query())
+		if err != nil || offset > maxMemoryOffset {
+			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "offset is 0 to 100000, limit 1 to 200")
+			return
+		}
+		limit = cmp.Or(limit, 50)
+		q, read := r.URL.Query().Get("q"), offset+limit
+		if strings.TrimSpace(q) != "" {
+			read = memoriesFound
 		}
 		c.withMemory(w, octx, func(mem agent.Memory) {
-			recs, err := mem.Search(r.Context(), r.URL.Query().Get("q"), limit)
+			recs, err := mem.Search(r.Context(), q, read)
 			if err != nil && !errors.HasCode(err, agent.ErrMemoryPartial) {
 				fail(w, http.StatusBadGateway, "MEMORY", describe(err))
 				return
 			}
-			if recs == nil {
-				recs = []agent.MemoryRecord{}
-			}
-			writeJSON(w, http.StatusOK, recs)
+			writeJSON(w, http.StatusOK, serve.Page(recs, offset, limit))
 		})
 	}
 }

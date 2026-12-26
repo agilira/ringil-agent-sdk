@@ -1,31 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { listURL, picked, toggled } from "../src/GalleryChooser";
+import { listQuery, picked, toggled } from "../src/GalleryChooser";
 import type { GalleryItem } from "../src/types";
 
 const base = {
   order: "opened" as const,
   kind: "all" as const,
   q: "",
-  offset: 0,
-  limit: 60,
 };
 
-describe("listURL", () => {
+describe("listQuery", () => {
   it("asks the whole gallery with no filter", () => {
-    expect(listURL(base)).toBe("/v1/gallery?sort=opened&offset=0&limit=60");
+    expect(listQuery(base)).toBe("sort=opened");
   });
   it("asks the kind, the words, the words trimmed", () => {
     expect(
-      listURL({
+      listQuery({
         ...base,
         kind: "video",
         q: "  torrone nocciole ",
-        offset: 60,
       }),
-    ).toBe(
-      "/v1/gallery?sort=opened&offset=60&limit=60&type=video" +
-        "&q=torrone%20nocciole",
-    );
+    ).toBe("sort=opened&type=video" + "&q=torrone%20nocciole");
   });
 });
 

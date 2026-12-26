@@ -55,7 +55,16 @@ vi.mock("../src/api", () => ({
 }));
 
 import { ProjectChoice } from "../src/ConversationMenu";
-import { matches, pageFrom, pageOf, pageQuery, type Ask } from "../src/pages";
+import {
+  matches,
+  pageFrom,
+  PageMore,
+  pageOf,
+  pageQuery,
+  usePages,
+  type Ask,
+  type Find,
+} from "../src/pages";
 import { SearchDialog } from "../src/SearchDialog";
 import { SearchMenu, type Choice } from "../src/SearchMenu";
 
@@ -185,7 +194,7 @@ it("keeps as many rows when the list is made again", async () => {
 it("asks a server for no more than it gives, and goes on from there", () => {
   const ask = { from: 0, size: 300, signal: new AbortController().signal };
   expect(pageQuery("è", ask)).toBe("offset=0&limit=200&q=%C3%A8");
-  expect(pageFrom(Array(200).fill(0), ask, (x) => x).next).toBe(200);
+  expect(pageFrom(Array(200).fill(0), ask, (x) => x).next).toBe(199);
   expect(pageFrom(Array(199).fill(0), ask, (x) => x).next).toBeUndefined();
 });
 
@@ -361,4 +370,324 @@ it("resets SearchMenu scrollTop to 0 when search words change", async () => {
   menuEl.scrollTop = 400;
   await write("caffe 1");
   expect(menuEl.scrollTop).toBe(0);
+});
+
+// a list as a page of the app has it: read again, changed in place
+type Row = { id: string };
+let list: ReturnType<typeof usePages<Row>>;
+function Listed({ find, what = "" }: { find: Find<Row>; what?: string }) {
+  list = usePages(find, what);
+  return (
+    <div>
+      {list.rows?.map((r) => (
+        <i key={r.id}>{r.id}</i>
+      ))}
+      <PageMore {...list.end} />
+    </div>
+  );
+}
+const server = (kept: Row[], late: (() => void)[] | null = null) => {
+  const calls: number[] = [];
+  const find: Find<Row> = async (_, ask) => {
+    calls.push(ask.from);
+    if (late) await new Promise<void>((r) => late.push(r));
+    return pageOf(kept, ask);
+  };
+  return { find, calls };
+};
+const row = (i: number) => ({ id: `r${i}` });
+const ids = () => all("i").map((x) => x.textContent);
+
+it("asks for more by a button, where more of the page comes under", async () => {
+  await show(
+    <Listed find={server(Array.from({ length: 70 }, (_, i) => row(i))).find} />,
+  );
+  expect(ids()).toHaveLength(50);
+  await act(async () => host.querySelector("button")!.click());
+  expect(ids()).toHaveLength(70);
+  expect(all("button")).toHaveLength(0);
+});
+
+it("skips none after one deleted, the next page a place back", async () => {
+  const kept = Array.from({ length: 70 }, (_, i) => row(i));
+  const s = server(kept);
+  await show(<Listed find={s.find} />);
+  kept.splice(3, 1);
+  await act(async () => list.change((x) => x.filter((r) => r.id !== "r3")));
+  await act(async () => void list.end.grow());
+  expect(s.calls).toEqual([0, 49]);
+  expect(ids()).toEqual(kept.map((r) => r.id));
+});
+
+it("never brings back one deleted while a page was on its way", async () => {
+  const kept = Array.from({ length: 70 }, (_, i) => row(i));
+  const late: (() => void)[] = [];
+  await show(<Listed find={server(kept, late).find} />);
+  await act(async () => late.shift()!());
+  await act(async () => list.again()); // read again, late
+  kept.splice(3, 1);
+  await act(async () => list.change((x) => x.filter((r) => r.id !== "r3")));
+  await act(async () => late.splice(0).forEach((go) => go()));
+  await act(async () => late.splice(0).forEach((go) => go())); // asked anew
+  expect(ids()).toHaveLength(50);
+  expect(ids()).not.toContain("r3");
+});
+
+it("keeps what is read when reading it again fails", async () => {
+  let broken = false;
+  const find: Find<Row> = async (_, ask) => {
+    if (broken) throw new Error("spento");
+    return pageOf([row(1), row(2)], ask);
+  };
+  await show(<Listed find={find} />);
+  broken = true;
+  await act(async () => list.again());
+  expect(ids()).toEqual(["r1", "r2"]);
+  expect(list.end.failed).toContain("spento");
+});
+
+it("starts from the first page when something else is asked", async () => {
+  const s = server(Array.from({ length: 200 }, (_, i) => row(i)));
+  await show(<Listed find={s.find} what="a" />);
+  await act(async () => void list.end.grow());
+  expect(ids()).toHaveLength(100);
+  await show(<Listed find={s.find} what="b" />);
+  expect(ids()).toHaveLength(50);
+});
+
+it("says under All that one of the lists failed", async () => {
+  failFirst = { status: 500, message: "boom" };
+  await dialog(vi.fn(), "all");
+  expect(host.textContent).toContain("boom");
+  expect(host.textContent).not.toContain("Nothing found");
+});
+
+// audit 26/12, all of them:
+const long = (n: number) => Array.from({ length: n }, (_, i) => row(i));
+
+it("does what is called late on the list asked now, not the one of then", async () => {
+  const asks: string[] = [];
+  const find: Find<Row> = async (what, ask) => {
+    asks.push(what);
+    return pageOf(long(200), ask);
+  };
+  await show(<Listed find={find} what="old" />);
+  const then = list; // an upload begun now, ended after the order changed
+  await show(<Listed find={find} what="new" />);
+  await act(async () => {
+    then.again();
+    then.change((x) => x.slice(1));
+  });
+  expect(asks.at(-1)).toBe("new");
+  expect(list.settled).toBe(true);
+  await act(async () => void list.end.grow());
+  expect(ids()).toHaveLength(100);
+});
+
+it("keeps every row past what a server gives at once", async () => {
+  const find: Find<Row> = async (_, ask) =>
+    pageFrom(
+      long(500).slice(ask.from, ask.from + Math.min(200, ask.size + 1)),
+      ask,
+      (x) => x,
+    );
+  await show(<Listed find={find} />);
+  for (let i = 0; i < 6; i++) await act(async () => void list.end.grow());
+  expect(ids()).toHaveLength(350);
+  await act(async () => list.again());
+  expect(ids()).toEqual(long(350).map((r) => r.id));
+});
+
+it("reads the next page asked while the list is read again, and after", async () => {
+  const late: (() => void)[] = [];
+  const flush = async () => {
+    while (late.length) await act(async () => late.shift()!());
+  };
+  const s = server(long(300), late);
+  await show(<Listed find={s.find} />);
+  await flush();
+  await act(async () => {
+    list.again();
+    list.end.grow();
+  });
+  await flush();
+  expect(ids()).toHaveLength(100);
+  await act(async () => {
+    list.end.grow();
+    list.again();
+  });
+  await flush();
+  expect(ids()).toHaveLength(150);
+});
+
+it("asks once more, not once a change, when many come at once", async () => {
+  const late: (() => void)[] = [];
+  const s = server(long(300), late);
+  await show(<Listed find={s.find} />);
+  await act(async () => late.shift()!());
+  await act(async () => {
+    list.again();
+    for (let i = 0; i < 30; i++) list.change((x) => [...x]);
+  });
+  while (late.length) await act(async () => late.shift()!());
+  expect(s.calls).toHaveLength(3);
+});
+
+it("shows the next ones when all those shown are taken away", async () => {
+  const kept = long(120);
+  await show(<Listed find={server(kept).find} />);
+  kept.splice(0, 50);
+  await act(async () => list.change(() => []));
+  expect(ids()).toEqual(kept.slice(0, 50).map((r) => r.id));
+});
+
+it("offers no more after a last page that is full", async () => {
+  await show(
+    <Listed
+      find={async (_, ask) =>
+        pageFrom(
+          long(50).slice(ask.from, ask.from + ask.size + 1),
+          ask,
+          (x) => x,
+        )
+      }
+    />,
+  );
+  expect(ids()).toHaveLength(50);
+  expect(all("button")).toHaveLength(0);
+});
+
+it("asks the first page again when it failed", async () => {
+  let broken = true;
+  const find: Find<Row> = async (_, ask) => {
+    if (broken) throw new Error("spento");
+    return pageOf(long(3), ask);
+  };
+  await show(<Listed find={find} />);
+  expect(list.end.failed).toContain("spento");
+  broken = false;
+  await act(async () => host.querySelector("button")!.click());
+  expect(ids()).toHaveLength(3);
+  expect(all("button")).toHaveLength(0);
+});
+
+// audit 26/12, the second
+it("never shows twice one moved while a long list is read again", async () => {
+  const kept = long(400);
+  let born = false;
+  const find: Find<Row> = async (_, ask) => {
+    if (born && ask.from) {
+      born = false;
+      kept.unshift({ id: "new" }); // between two reads
+    }
+    return pageFrom(
+      kept.slice(ask.from, ask.from + Math.min(200, ask.size + 1)),
+      ask,
+      (x) => x,
+    );
+  };
+  await show(<Listed find={find} />);
+  for (let i = 0; i < 5; i++) await act(async () => void list.end.grow());
+  born = true;
+  await act(async () => list.again());
+  expect(new Set(ids()).size).toBe(ids().length);
+  expect(ids()).toHaveLength(299); // the one moved past the end comes next
+  await act(async () => list.again());
+  expect(ids().slice(0, 2)).toEqual(["new", "r0"]);
+  expect(new Set(ids()).size).toBe(ids().length);
+});
+
+it("stops waiting for a server that never answers, and asks again", async () => {
+  vi.useFakeTimers();
+  try {
+    let hung = false;
+    const find: Find<Row> = (_, ask) =>
+      new Promise((ok, no) => {
+        if (!hung) return ok(pageOf(long(120), ask));
+        ask.signal.addEventListener("abort", () => no(ask.signal.reason));
+      });
+    await show(<Listed find={find} />);
+    hung = true;
+    await act(async () => list.again());
+    await act(async () => vi.advanceTimersByTime(31_000));
+    expect(list.end.failed).not.toBe("");
+    expect(ids()).toHaveLength(50);
+    hung = false;
+    await act(async () => void list.end.grow());
+    expect(ids()).toHaveLength(50);
+    expect(list.end.failed).toBe("");
+    await act(async () => void list.end.grow());
+    expect(ids()).toHaveLength(100);
+    expect(list.end.failed).toBe("");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never lets change() make next negative", async () => {
+  const seen: number[] = [];
+  let fail = true;
+  const find: Find<Row> = async (_, ask) => {
+    seen.push(ask.from);
+    if (fail) throw new Error("spento");
+    return { rows: [{ id: "r0" }] };
+  };
+  await show(<Listed find={find} />);
+  fail = false;
+  await act(async () => list.change(() => []));
+  expect(seen.every((n) => n >= 0)).toBe(true);
+});
+
+it("retries from 0 after a failed again() on short and long lists", async () => {
+  // short list: next === undefined, Try again must still render and retry offset 0
+  const shortSeen: number[] = [];
+  let broken = false;
+  const shortFind: Find<Row> = async (_, ask) => {
+    shortSeen.push(ask.from);
+    if (broken) throw new Error("spento");
+    return pageOf(long(3), ask);
+  };
+  await show(<Listed find={shortFind} />);
+  expect(all("button")).toHaveLength(0);
+  broken = true;
+  await act(async () => list.again());
+  expect(list.end.failed).toContain("spento");
+  expect(all("button")).toHaveLength(1);
+  broken = false;
+  shortSeen.length = 0;
+  await act(async () => host.querySelector("button")!.click());
+  expect(shortSeen).toEqual([0]);
+  expect(list.end.failed).toBe("");
+  expect(all("button")).toHaveLength(0);
+
+  // long list: failed again() retries from offset 0, not the previous next offset
+  const longSeen: number[] = [];
+  let longBroken = false;
+  const longFind: Find<Row> = async (_, ask) => {
+    longSeen.push(ask.from);
+    if (longBroken) throw new Error("spento");
+    return pageOf(long(150), ask);
+  };
+  await show(<Listed find={longFind} />);
+  await act(async () => void list.end.grow());
+  expect(ids()).toHaveLength(100);
+  longBroken = true;
+  await act(async () => list.again());
+  expect(list.end.failed).toContain("spento");
+  longBroken = false;
+  longSeen.length = 0;
+  await act(async () => host.querySelector("button")!.click());
+  expect(longSeen).toEqual([0]);
+  expect(list.end.failed).toBe("");
+});
+
+it("stops step() when Find returns a non-advancing next offset", async () => {
+  let calls = 0;
+  const find: Find<Row> = (_, ask) => {
+    calls++;
+    return { rows: [{ id: `r${ask.from}` }], next: ask.from };
+  };
+  await show(<Listed find={find} />);
+  await act(async () => list.again());
+  expect(calls).toBeLessThan(10);
 });

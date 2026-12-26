@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, enc, message, response } from "./api";
 import { useI18n } from "./i18n";
 import { InstructionsField } from "./InstructionsField";
 import { notify } from "./notify";
 import { waitForServer } from "./restart";
+import { PageMore, pageFrom, pageQuery, usePages, type Ask } from "./pages";
 import { Scratchpads } from "./SettingsSections";
 import { DownloadIcon, MemoryIcon, TrashIcon, UploadIcon } from "./icons";
 import { ImportMemory } from "./ImportMemory";
@@ -96,24 +97,32 @@ function MemorySection({
   onError: (e: string) => void;
 }) {
   const { t } = useI18n();
-  const [memories, setMemories] = useState<Memory[]>([]);
   const [query, setQuery] = useState("");
-  // read: the list asked was answered; none: no memory on this server
-  const [read, setRead] = useState(false);
+  // words: those searched for, once asked
+  const [words, setWords] = useState("");
+  // none: no memory on this server
   const [none, setNone] = useState(false);
+  const find = useCallback(
+    (q: string, ask: Ask) =>
+      api<Memory[]>(
+        `/v1/memories?${pageQuery(q, ask)}`,
+        "GET",
+        undefined,
+        ask.signal,
+      )
+        .then((x) => pageFrom(x ?? [], ask, (m) => m))
+        .catch((e) => {
+          if (!(e instanceof ApiError && e.status === 409)) throw e;
+          setNone(true);
+          return { rows: [] };
+        }),
+    [],
+  );
+  const { rows: memories, end, again, change } = usePages(find, words);
   const [importing, setImporting] = useState(false);
-  function search(q = query) {
-    api<Memory[]>(`/v1/memories?q=${enc(q)}`)
-      .then((m) => {
-        setMemories(m ?? []);
-        setRead(true);
-      })
-      .catch((e) => {
-        if (e instanceof ApiError && e.status === 409) setNone(true);
-        else onError(message(e));
-      });
-  }
-  useEffect(() => search(""), []);
+  useEffect(() => {
+    if (end.failed) onError(end.failed);
+  }, [end.failed]);
   if (none) return null;
   return (
     <section className="surface stack">
@@ -121,7 +130,7 @@ function MemorySection({
         <ImportMemory
           onClose={() => {
             setImporting(false);
-            search();
+            again();
           }}
         />
       )}
@@ -152,7 +161,9 @@ function MemorySection({
         className="search-memories"
         onSubmit={(e) => {
           e.preventDefault();
-          search();
+          // the same words: read again (audit 26/12)
+          if (query.trim() === words) again();
+          else setWords(query.trim());
         }}
       >
         <input
@@ -163,10 +174,10 @@ function MemorySection({
         />
         <button>{t("search")}</button>
       </form>
-      {read && memories.length === 0 && (
+      {memories?.length === 0 && end.next === undefined && (
         <p className="muted">{t("noMemories")}</p>
       )}
-      {memories.map((m) => (
+      {memories?.map((m) => (
         <div className="list-row" key={m.id}>
           <p>{m.content}</p>
           <button
@@ -176,7 +187,7 @@ function MemorySection({
               api(`/v1/memories/${enc(m.id)}`, "DELETE")
                 .then(() => {
                   notify("success", t("removed"));
-                  search();
+                  change((l) => l.filter((x) => x.id !== m.id));
                 })
                 .catch((e) => onError(message(e)))
             }
@@ -186,6 +197,7 @@ function MemorySection({
           </button>
         </div>
       ))}
+      <PageMore {...end} />
     </section>
   );
 }

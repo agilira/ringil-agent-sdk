@@ -1,5 +1,6 @@
 import { Media } from "./Media";
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -16,6 +17,7 @@ import {
   type SelectAction,
 } from "./ListTools";
 import { GalleryRows } from "./GalleryRows";
+import { PageEnd, pageAsk, pageFrom, usePages, type Ask } from "./pages";
 import { Pages, pageCount, perPage as rowsPerPage } from "./ui";
 import { CardMenu, toggled } from "./ConversationMenu";
 import { fileItems } from "./MediaMenu";
@@ -67,9 +69,6 @@ const shownOf = (type: "all" | GalleryType) =>
 // noItems is a list not read yet: one, never a new one each render.
 const noItems: GalleryItem[] = [];
 
-// perPage is how many come with each step of the scroll.
-const perPage = 60;
-
 export const content = (it: GalleryItem) => `/v1/gallery/${enc(it.id)}/content`;
 
 // soundRatio is a sound's tile: square, as a record's cover (12/12).
@@ -117,9 +116,6 @@ export function GalleryPage({
 }) {
   const { t } = useI18n();
   const [, setError] = useErrorNote();
-  const [list, setList] = useState<GalleryList>({ open: false, items: [] });
-  const [total, setTotal] = useState(0);
-  const [loaded, setLoaded] = useState(false);
   // the last opened first, unless chosen otherwise (12/12)
   const [order, setOrder] = useKept(
     "ringil.galleryOrder",
@@ -152,59 +148,29 @@ export function GalleryPage({
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [all, setAll] = useState(false);
   const [busy, setBusy] = useState(false);
-  // asked: the last step asked; an older answer (another order or type)
-  // never joins the list
-  const asked = useRef(0);
-  const loading = useRef(false);
-  // read: how many of the server's list are read, shown or not (one
-  // there already is read all the same): the next step's offset, so a
-  // step of those alone never asks itself again (audit 11/12)
-  const read = useRef(0);
-  // steps: each step answered: the end's watch starts again after it,
-  // the end still in sight asks the next; a step failed does not (the
-  // scroll asks it again)
-  const [steps, setSteps] = useState(0);
-  function load(from: number) {
-    const mine = from === 0 ? ++asked.current : asked.current;
-    loading.current = true;
-    const q =
-      `/v1/gallery?sort=${order}&offset=${from}&limit=${perPage}` +
-      shownOf(type) +
-      inProject;
-    response(q)
-      .then(async (r) => {
-        const got = (await r.json()) as GalleryList;
-        if (asked.current !== mine) return;
-        read.current = from + got.items.length;
-        // an empty step is the end, whatever the count said (some
-        // deleted meanwhile): never asked again
-        const n = Number(r.headers.get("X-Total-Count") ?? 0);
-        setTotal(got.items.length ? n : Math.min(n, from));
-        // one saved meanwhile moves the rest a place: never twice
-        setList((x) => {
-          const before = from === 0 ? [] : x.items;
-          const ids = new Set(before.map((i) => i.id));
-          return {
-            open: got.open,
-            items: [...before, ...got.items.filter((i) => !ids.has(i.id))],
-          };
-        });
-        setLoaded(true);
-        setSteps((n) => n + 1);
-      })
-      .catch((e) => {
-        if (asked.current === mine) setError(message(e));
-      })
-      .finally(() => {
-        if (asked.current === mine) loading.current = false;
-      });
-  }
-  // next: the step after those loaded, with the order and the type of
-  // now (audit 11/12: the watch kept the first render's, and a type
-  // changed asked its next step of the type before)
-  const next = useRef(() => {});
-  next.current = () => load(read.current);
-  useEffect(() => load(0), [order, type, project]);
+  // opens: this server opens the files (else the app downloads them)
+  const [opens, setOpens] = useState(false);
+  const find = useCallback(async (query: string, ask: Ask) => {
+    const got = await api<GalleryList>(
+      `/v1/gallery?${query}&${pageAsk(ask)}`,
+      "GET",
+      undefined,
+      ask.signal,
+    );
+    setOpens(got.open);
+    return pageFrom(got.items, ask, (i) => i);
+  }, []);
+  const {
+    rows: read,
+    end,
+    again,
+    change,
+  } = usePages(find, `sort=${order}${shownOf(type)}${inProject}`);
+  const loaded = !!read;
+  const tiles = read ?? noItems;
+  useEffect(() => {
+    if (end.failed) setError(end.failed);
+  }, [end.failed]);
   // another order or type: the list's first page, nothing chosen
   useEffect(() => {
     setPage(1);
@@ -238,21 +204,6 @@ export function GalleryPage({
       });
     return () => stop.abort();
   }, [listed, page, order, type, project, rowsAgain]);
-  // the end of the grid in sight: the next step, while there is one
-  const end = useRef<HTMLDivElement>(null);
-  const more = read.current < total;
-  useEffect(() => {
-    const el = end.current;
-    if (!el || !more) return;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting && !loading.current) next.current();
-      },
-      { rootMargin: "600px" },
-    );
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [more, steps, listed]);
   // heading: the page's own (a project's gallery its Media), where the
   // keyboard goes on from once a tile or the selection's bar is gone; its
   // own, never looked up (audit 14/12: a project's page found its
@@ -260,7 +211,7 @@ export function GalleryPage({
   const headingRef = useRef<HTMLHeadingElement>(null);
   const heading = () => headingRef.current;
   // shown: what the page shows, the list's page or the grid's
-  const shown = listed ? (rows ?? noItems) : list.items;
+  const shown = listed ? (rows ?? noItems) : tiles;
   // the one the address names: among those loaded, else read alone
   const id = path.length === 1 ? path[0] : "";
   // the whole screen closed: in "last opened" the ones just looked at
@@ -270,7 +221,7 @@ export function GalleryPage({
     // the list's rows, else the grid: one read, after the "looked at"
     if (wasShown.current && !id && order === "opened")
       void seenSaid().then(() =>
-        listed ? setRowsAgain((n) => n + 1) : load(0),
+        listed ? setRowsAgain((n) => n + 1) : again(),
       );
     wasShown.current = id;
   }, [id]);
@@ -303,10 +254,7 @@ export function GalleryPage({
   // editing: the item whose words are written (its ⋯, Edit)
   const [editing, setEditing] = useState<GalleryItem | null>(null);
   const replace = (kept: GalleryItem) => {
-    setList((x) => ({
-      ...x,
-      items: x.items.map((i) => (i.id === kept.id ? kept : i)),
-    }));
+    change((x) => x.map((i) => (i.id === kept.id ? kept : i)));
     setRows((x) => x && x.map((i) => (i.id === kept.id ? kept : i)));
   };
   // link saves an item's projects; out of this project's gallery, it
@@ -317,7 +265,7 @@ export function GalleryPage({
   // Once drawn, the page's own are the truth again (a change from
   // elsewhere, the selection's bar, never toggled from an old save).
   const linkedNow = useRef(new Map<string, string[]>());
-  useEffect(() => linkedNow.current.clear(), [list.items, rows, alone]);
+  useEffect(() => linkedNow.current.clear(), [tiles, rows, alone]);
   async function link(it: GalleryItem, to: string[]) {
     const kept = await api<GalleryItem>(`/v1/gallery/${enc(it.id)}`, "PATCH", {
       projects: to,
@@ -325,9 +273,7 @@ export function GalleryPage({
     linkedNow.current.set(it.id, kept.projects ?? []);
     if (project && !to.includes(project)) {
       if (id === it.id) onPath([], { replace: true });
-      setList((x) => ({ ...x, items: x.items.filter((i) => i.id !== it.id) }));
-      setTotal((n) => n - 1);
-      read.current = Math.max(0, read.current - 1);
+      change((x) => x.filter((i) => i.id !== it.id));
       setRowsAgain((n) => n + 1);
       // the focus to the heading, the tile gone with its menu, as a
       // delete's (audit 14/12: left on the page, the keys lost their place)
@@ -348,7 +294,7 @@ export function GalleryPage({
       );
       replace(kept);
       if (alone?.id === kept.id) setAlone(kept);
-      load(0);
+      again();
       setRowsAgain((n) => n + 1);
       // out of the bookmarked list, its tile goes with its menu: the
       // focus to the heading, as a delete's (audit 15/12)
@@ -367,9 +313,7 @@ export function GalleryPage({
       return;
     }
     if (id === it.id) onPath([], { replace: true });
-    setList((x) => ({ ...x, items: x.items.filter((i) => i.id !== it.id) }));
-    setTotal((n) => n - 1);
-    read.current = Math.max(0, read.current - 1); // the rest a place back
+    change((x) => x.filter((i) => i.id !== it.id));
     setRowsAgain((n) => n + 1);
     // the focus to the page's heading, the tile gone, as the artifacts'
     requestAnimationFrame(() => heading()?.focus());
@@ -448,7 +392,7 @@ export function GalleryPage({
                 },
               ]
             : []),
-          ...(list.open ? [files.open, files.folder] : [files.download]),
+          ...(opens ? [files.open, files.folder] : [files.download]),
           // a project's page never deletes: out of it, above (12/12,
           // Antonio: the gallery is the person's vault)
           ...(project
@@ -518,7 +462,7 @@ export function GalleryPage({
         setError(t("someNotDone").replace("{n}", String(done.failed.length)));
       endChoosing();
       setRowsAgain((x) => x + 1);
-      load(0); // the grid's too
+      again(); // the grid's too
     } catch (e) {
       setError(message(e)); // not made: what is chosen stays
     } finally {
@@ -566,12 +510,12 @@ export function GalleryPage({
     setUploading(0);
     if (failed === 1) setError(message(last));
     else if (failed) setError(t("someNotDone").replace("{n}", String(failed)));
-    load(0);
+    again();
     setRowsAgain((x) => x + 1);
   }
   const empty = listed
     ? rows !== null && rows.length === 0
-    : loaded && list.items.length === 0;
+    : loaded && end.next === undefined && tiles.length === 0;
   return (
     <>
       <div
@@ -716,12 +660,12 @@ export function GalleryPage({
       ) : (
         <>
           <Masonry
-            items={list.items}
+            items={tiles}
             onView={(i) => onPath([i])}
             onKept={replace}
             menu={menu}
           />
-          <div ref={end} aria-hidden="true" />
+          <PageEnd {...end} />
         </>
       )}
       {editing && (

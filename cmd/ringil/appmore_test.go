@@ -8,6 +8,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -60,6 +61,7 @@ func TestAppMemory(t *testing.T) {
 		}
 		must(t, call, "POST", "/v1/memories", `{"content":"  "}`, http.StatusBadRequest)
 		must(t, call, "GET", "/v1/memories?limit=0", "", http.StatusBadRequest)
+		must(t, call, "GET", "/v1/memories?offset=-1", "", http.StatusBadRequest)
 		must(t, call, "DELETE", "/v1/memories/"+rec.ID, "", http.StatusNoContent)
 		if out := must(t, call, "GET", "/v1/memories", "", http.StatusOK); out != "[]\n" {
 			t.Fatalf("after forgetting: %s", out)
@@ -162,5 +164,31 @@ func TestChannelsSlackStoreOnlyAndValidation(t *testing.T) {
 		}
 		must(t, call, "PUT", "/v1/settings/channels", `{"telegram":{"owners":[],"members":["222"]}}`, http.StatusBadRequest)
 		must(t, call, "PUT", "/v1/settings/channels", `{"telegram":{"owners":[],"member_phones":["12345"]},"member_profile":"team"}`, http.StatusBadRequest)
+	})
+}
+
+// Every memory is reached, a page at a time (26/12: those past the
+// fiftieth were never shown, nor forgotten).
+func TestAppMemoryPages(t *testing.T) {
+	appAPI(t, "models: [openai:m]\n", nil, func(_ *harness, _ *serve.Server, call appCall) {
+		for i := range 5 {
+			must(t, call, "POST", "/v1/memories", fmt.Sprintf(`{"content":"fact number %d"}`, i), http.StatusCreated)
+		}
+		seen := map[string]bool{}
+		for offset, want := range map[int]int{0: 2, 2: 2, 4: 1, 6: 0} {
+			var got []struct{ Content string }
+			if err := json.Unmarshal([]byte(must(t, call, "GET", fmt.Sprintf("/v1/memories?limit=2&offset=%d", offset), "", http.StatusOK)), &got); err != nil || len(got) != want {
+				t.Fatalf("from %d: %v %+v, want %d", offset, err, got, want)
+			}
+			for _, g := range got {
+				seen[g.Content] = true
+			}
+		}
+		if len(seen) != 5 {
+			t.Fatalf("%v", seen)
+		}
+		if out := must(t, call, "GET", "/v1/memories?q=fact&limit=2&offset=4", "", http.StatusOK); strings.Count(out, "fact number") != 1 {
+			t.Fatalf("the last page of a search: %s", out)
+		}
 	})
 }
