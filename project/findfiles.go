@@ -7,11 +7,8 @@ import (
 	"path"
 	"slices"
 	"strings"
-	"unicode"
 
-	"golang.org/x/text/runes"
-	"golang.org/x/text/transform"
-	"golang.org/x/text/unicode/norm"
+	"github.com/agilira/ringil-agent-sdk/internal/match"
 )
 
 // The walk of a folder for its files is bounded: so many entries looked
@@ -40,7 +37,7 @@ func FindFiles(folder, q string, limit int) ([]string, error) {
 		return nil, err
 	}
 	defer func() { _ = root.Close() }()
-	w := &fileWalk{words: strings.Fields(foldName(q))}
+	w := &fileWalk{words: strings.Fields(match.Fold(q))}
 	if err := fs.WalkDir(root.FS(), ".", w.visit); err != nil {
 		return nil, err
 	}
@@ -105,9 +102,9 @@ func (w *fileWalk) match(p string) (int, bool) {
 	if len(w.words) == 0 {
 		return strings.Count(p, "/"), true
 	}
-	name := foldName(path.Base(p))
+	name := match.Fold(path.Base(p))
 	switch {
-	case !containsAll(foldName(p), w.words):
+	case !containsAll(match.Fold(p), w.words):
 		return 0, false
 	case strings.HasPrefix(name, w.words[0]) && containsAll(name, w.words):
 		return 0, true
@@ -133,14 +130,4 @@ func skipEntry(d fs.DirEntry) error {
 		return fs.SkipDir
 	}
 	return nil
-}
-
-// foldName is s lower case, its accents off (Caffè, caffe).
-func foldName(s string) string {
-	t := transform.Chain(norm.NFD, runes.Remove(runes.In(unicode.Mn)), norm.NFC)
-	out, _, err := transform.String(t, s)
-	if err != nil {
-		out = s
-	}
-	return strings.ToLower(out)
 }

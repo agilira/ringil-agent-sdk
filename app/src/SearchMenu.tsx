@@ -3,7 +3,8 @@
 // The projects' list of the sidebar (14/12), one for all who choose so
 // (23/12, Antonio: the same, never a window): a context's library and
 // gallery too. The words narrow it as they are written; arrows move from
-// the search to the list, Esc or the arrow left go back.
+// the search to the list, Esc or the arrow left go back. It is drawn a
+// page at a time (pages.tsx).
 
 import {
   useEffect,
@@ -14,8 +15,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from "react";
-import { message } from "./api";
 import { CheckIcon, SearchIcon } from "./icons";
+import { PageEnd, usePages, type Find } from "./pages";
 
 export type Choice = { id: string; name: string; icon: ReactNode };
 
@@ -62,7 +63,7 @@ export function SearchMenu<C extends Choice>({
   none: string;
   // find: what has the words, at once or from the server; another
   // function, the list is asked for again
-  find: (words: string, signal: AbortSignal) => C[] | Promise<C[]>;
+  find: Find<C>;
   chosen: (id: string) => boolean;
   // many: more than one is chosen, the list stays open
   many?: boolean;
@@ -75,33 +76,24 @@ export function SearchMenu<C extends Choice>({
   const [words, setWords] = useState("");
   const [place, setPlace] = useState<CSSProperties>({ visibility: "hidden" });
   // shown: none asked yet, undefined: nothing is said to be missing
-  const [shown, setShown] = useState<C[]>();
-  const [failed, setFailed] = useState("");
-  // late: the answer to the words is not here yet; entered: Enter was
-  // pressed meanwhile, for the first of it, never of the list before
-  const late = useRef(false);
+  const { rows: shown, settled, end } = usePages(find, words.trim());
+  const { failed, next } = end;
+  // entered: Enter was pressed before the answer to the words, for the
+  // first of it, never of the list before
   const entered = useRef(false);
   const choosing = useRef(onChosen);
   choosing.current = onChosen;
+  // known: the first of the words is, or that there is none (a page may
+  // show nothing, and the next have it)
+  const known = settled && (!!shown?.length || next === undefined);
   useLayoutEffect(() => {
-    const ask = new AbortController();
+    if (!known) return;
+    if (entered.current && shown?.length) choosing.current(shown[0]);
     entered.current = false;
-    const answer = (x: C[], error = "") => {
-      if (ask.signal.aborted) return;
-      late.current = false;
-      setShown(x);
-      setFailed(error);
-      if (entered.current && x.length) choosing.current(x[0]);
-      entered.current = false;
-    };
-    const got = find(words.trim(), ask.signal);
-    if (Array.isArray(got)) answer(got);
-    else {
-      late.current = true;
-      got.then(answer, (e) => answer([], message(e)));
-    }
-    return () => ask.abort();
-  }, [words, find]);
+  }, [known, shown]);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [words]);
   useLayoutEffect(() => {
     if (anchor && list.current) setPlace(placed(anchor, list.current));
   }, [anchor, shown]);
@@ -124,10 +116,12 @@ export function SearchMenu<C extends Choice>({
       onBack();
     } else if (to !== undefined) {
       e.preventDefault();
+      // past the last drawn: the next page first, never round to the top
+      if (to === items.length && end.grow()) return;
       items[(to + items.length) % items.length]?.focus();
     } else if (e.key === "Enter" && inSearch) {
       e.preventDefault(); // never the form's around it
-      if (late.current) entered.current = true;
+      if (!known) entered.current = true;
       else if (shown?.length) onChosen(shown[0]);
     }
   }
@@ -150,7 +144,10 @@ export function SearchMenu<C extends Choice>({
           value={words}
           placeholder={search}
           aria-label={search}
-          onChange={(e) => setWords(e.target.value)}
+          onChange={(e) => {
+            entered.current = false;
+            setWords(e.target.value);
+          }}
         />
       </label>
       {shown?.map((c) => (
@@ -168,9 +165,10 @@ export function SearchMenu<C extends Choice>({
           {chosen(c.id) && <CheckIcon size={16} />}
         </button>
       ))}
-      {shown?.length === 0 && (
+      {(failed || (shown?.length === 0 && next === undefined)) && (
         <p className="picker-heading place-none">{failed || none}</p>
       )}
+      <PageEnd {...end} />
     </div>
   );
 }

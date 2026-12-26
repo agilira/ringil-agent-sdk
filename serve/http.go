@@ -55,7 +55,7 @@ var writeTimeout = 30 * time.Second
 //	POST   /v1/runs/{id}/tasks/{task}/stop       stop one of its workers (the task's number): the agent goes on, told
 //	POST   /v1/runs/{id}/approvals/{approval}    {"allow", "remember"?, "message"?} answer a waiting tool call
 //	DELETE /v1/runs/{id}                         forget a finished run
-//	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest changed first (?sort=created|name), the archived ones apart (?archived=true; X-Archived-Count), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count)
+//	GET    /v1/conversations                     the conversations kept: the pinned first, each part the latest changed first (?sort=created|name), the archived ones apart (?archived=true, any: both, those last; X-Archived-Count), of a project (?project=), with words (?q=), a page at a time (?offset=&limit=, X-Total-Count)
 //	POST   /v1/conversations/batch               {"action":"pin|unpin|archive|unarchive|delete","ids"|"all":{"q","archived"}} several at once: {"done","failed":[{"id","error"}]}
 //	GET    /v1/conversations/{id}/messages       a page of its messages (?from=&limit=; the last 200 by default)
 //	GET    /v1/conversations/{id}/messages/{index}/attachments/{n}  a message's n-th image (as itself) or PDF (downloaded)
@@ -65,7 +65,7 @@ var writeTimeout = 30 * time.Second
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?,"hidden"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model, take it off the app's sidebar until worked on again (or back)
 //	DELETE /v1/conversations/{id}                delete it
 //	POST   /v1/conversations/{id}/move           {"project"} move a chat not working into a project or a workspace, its works made in the working folder with it: {"project","moved":[{"title","folder"}],"kept":[{"title","folder","reason"}],"ids":{old:new}}; reason exists, busy, no_folder or failed
-//	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one project (?project=: where it is, else its chat's) and of one category (?type=), whose names have some words (?q=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
+//	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one project (?project=: where it is, else its chat's) and of one category (?type=), whose names, or their chat's, have some words (?q=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
 //	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download

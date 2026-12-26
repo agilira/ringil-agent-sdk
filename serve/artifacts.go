@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/internal/collation"
+	"github.com/agilira/ringil-agent-sdk/internal/match"
 	"github.com/agilira/ringil-agent-sdk/trash"
 )
 
@@ -152,8 +153,8 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 
 // allArtifacts is every document an agent made (never a media: its
 // chat shows it, the gallery keeps it), of one project (?project=) or
-// every one's, of one category (?type=) or all, with words in its title
-// or its work's (?q=), in
+// every one's, of one category (?type=) or all, with words in its title,
+// its work's or its chat's (?q=), in
 // the order asked (?sort=: changed, the default, created, name), a page
 // at a time (?offset=, ?limit=, as the conversations): the count of them
 // in X-Total-Count.
@@ -179,9 +180,9 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, artifactStatus(err), err)
 		return
 	}
-	project, words := q.Get("project"), strings.ToLower(strings.TrimSpace(q.Get("q")))
+	project, has := q.Get("project"), match.Finder(q.Get("q"))
 	list.Artifacts = slices.DeleteFunc(onePerWork(onePerFile(list.Artifacts)), func(a Artifact) bool {
-		return artifactHidden(a, only, project) || !titled(a, words)
+		return artifactHidden(a, only, project) || !titled(a, has)
 	})
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
@@ -205,9 +206,14 @@ func artifactCategory(v string) (artifact.Category, error) {
 	return c, nil
 }
 
-// titled: a's title, or its work's, has words (in lower case; "" any).
-func titled(a Artifact, words string) bool {
-	return strings.Contains(strings.ToLower(a.Title), words) || a.Work != nil && strings.Contains(strings.ToLower(a.Work.Title), words)
+// titled: a's title, its work's and its chat's have the words searched
+// (match.Finder).
+func titled(a Artifact, has func(...string) bool) bool {
+	work := ""
+	if a.Work != nil {
+		work = a.Work.Title
+	}
+	return has(a.Title, work, a.ConversationTitle)
 }
 
 func artifactHidden(a Artifact, only artifact.Category, project string) bool {

@@ -31,6 +31,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/match"
 )
 
 // Error codes.
@@ -275,14 +276,9 @@ func cut(s string, max int) string {
 	return strings.TrimSpace(s[:at])
 }
 
-// Matches says whether it holds every word of q in its title, tags or
-// file's name, case aside.
-func Matches(it Item, q string) bool {
-	hay := strings.ToLower(strings.Join(append([]string{it.Title, it.Name}, it.Tags...), "\n"))
-	for w := range strings.FieldsSeq(strings.ToLower(q)) {
-		if !strings.Contains(hay, w) {
-			return false
-		}
-	}
-	return true
+// Matcher says which items hold every word of q in their title, tags or
+// file's name, case and accents aside.
+func Matcher(q string) func(Item) bool {
+	has := match.Finder(q)
+	return func(it Item) bool { return has(append([]string{it.Title, it.Name}, it.Tags...)...) }
 }

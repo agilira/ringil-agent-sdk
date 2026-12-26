@@ -108,7 +108,7 @@ type galleryQuery struct {
 }
 
 func readGalleryQuery(v url.Values) (galleryQuery, error) {
-	q := galleryQuery{galleryFilter: galleryFilter{words: v.Get("q"), project: v.Get("project")}, by: v.Get("sort")}
+	q := galleryQuery{galleryFilter: galleryFilter{has: gallery.Matcher(v.Get("q")), project: v.Get("project")}, by: v.Get("sort")}
 	var ok bool
 	if q.kinds, ok = galleryTypes[v.Get("type")]; !ok && v.Get("type") != "" {
 		return q, fail(ErrInput, "type is image, video or audio")

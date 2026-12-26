@@ -103,7 +103,7 @@ func (s *Server) galleryChosen(ctx context.Context, b GalleryBatch) ([]string, e
 	if err != nil {
 		return nil, err
 	}
-	f := galleryFilter{kinds: kinds, words: b.All.Q, project: b.All.Project, saved: b.All.Saved}
+	f := galleryFilter{kinds: kinds, has: gallery.Matcher(b.All.Q), project: b.All.Project, saved: b.All.Saved}
 	var ids []string
 	for _, it := range items {
 		if f.shows(it) {
@@ -116,13 +116,15 @@ func (s *Server) galleryChosen(ctx context.Context, b GalleryBatch) ([]string, e
 // galleryFilter is what a list of the gallery shows: of kinds (nil:
 // any), with words, of a project, the bookmarked only.
 type galleryFilter struct {
-	kinds          []string
-	words, project string
-	saved          bool
+	kinds   []string
+	project string
+	saved   bool
+	// has: the words are in it (gallery.Matcher)
+	has func(gallery.Item) bool
 }
 
 func (f galleryFilter) shows(it gallery.Item) bool {
-	return (f.kinds == nil || slices.Contains(f.kinds, it.Kind)) && gallery.Matches(it, f.words) &&
+	return (f.kinds == nil || slices.Contains(f.kinds, it.Kind)) && f.has(it) &&
 		(f.project == "" || gallery.InProject(it, f.project)) && (!f.saved || !it.Saved.IsZero())
 }
 

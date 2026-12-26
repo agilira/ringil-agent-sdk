@@ -10,12 +10,12 @@ import (
 	"net/http"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/internal/match"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trash"
@@ -73,12 +73,12 @@ func projectFail(w http.ResponseWriter, err error) {
 // ?limit=, as the conversations): the count of them in X-Total-Count,
 // the archived ones' in X-Archived-Count (the app's switch to them).
 // The workspaces are a list of their own (?workspace=true, 14/12); ?q=
-// those with these words in their name.
+// those with these words in their name or their brief.
 func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	archived := q.Get("archived") == "true"
 	workspaces := q.Get("workspace") == "true"
-	words := strings.ToLower(strings.TrimSpace(q.Get("q")))
+	has := match.Finder(q.Get("q"))
 	by, good := project.ParseOrder(q.Get("sort"))
 	if !good {
 		fail(w, http.StatusBadRequest, "PROJECT", "sort is changed, created or name")
@@ -97,7 +97,7 @@ func (c *cli) listProjects(w http.ResponseWriter, r *http.Request) {
 		}
 		out, gone := []project.Project{}, 0
 		for _, p := range list {
-			if p.Workspace != workspaces || !strings.Contains(strings.ToLower(p.Name), words) {
+			if p.Workspace != workspaces || !has(p.Name, p.Brief) {
 				continue
 			}
 			if p.Archived {

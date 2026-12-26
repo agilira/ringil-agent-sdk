@@ -1,6 +1,20 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { api, ApiError, enc, message } from "./api";
 import { useI18n, type Key } from "./i18n";
+import {
+  matches,
+  PageEnd,
+  pageFrom,
+  pageQuery,
+  usePages,
+  type Find,
+} from "./pages";
 import { Segmented } from "./ui";
 import {
   ClockIcon,
@@ -82,16 +96,54 @@ type Memory = { id: string; content: string; created: string };
 // shown: the results of each kind shown under All.
 const shown = 6;
 
-// matches: every word of q is in text, case and accents aside.
-function matches(text: string, q: string) {
-  const fold = (s: string) =>
-    s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const hay = fold(text);
-  return fold(q)
-    .split(/\s+/)
-    .filter(Boolean)
-    .every((w) => hay.includes(w));
-}
+// listed is a list of the server's, searched there, a page at a time; one
+// it does not keep (no gallery) has nothing.
+const listed =
+  <G, X>(path: string, list: (x: X) => G[], as: (g: G) => Found): Find<Found> =>
+  (words, ask) =>
+    api<X>(path + pageQuery(words, ask), "GET", undefined, ask.signal)
+      .then((x) => pageFrom(list(x) ?? [], ask, as))
+      .catch((e) => {
+        if (
+          ask.from === 0 &&
+          e instanceof ApiError &&
+          (e.status === 404 || e.status === 409 || e.status === 501)
+        )
+          return { rows: [] }; // feature not kept here
+        throw e;
+      });
+// the archived chats too, last: found, they open as any (11/12)
+const findChats = listed(
+  "/v1/conversations?archived=any&",
+  (x: Conversation[]) => x,
+  (c) => ({ kind: "chats", id: c.id, title: c.title || c.id }),
+);
+const findArtifacts = listed(
+  "/v1/artifacts?",
+  (x: { artifacts: Artifact[] }) => x.artifacts,
+  (a) => ({
+    kind: "artifacts",
+    id: a.id,
+    title: a.title,
+    detail: a.conversation_title,
+  }),
+);
+const findGallery = listed(
+  "/v1/gallery?",
+  (x: { items: GalleryItem[] }) => x.items,
+  (g) => ({
+    kind: "gallery",
+    id: g.id,
+    title: g.title,
+    detail: g.tags.join(", "),
+    icon: mediaIcon(g.kind),
+  }),
+);
+const findProjects = listed(
+  "/v1/projects?",
+  (x: Project[]) => x,
+  (p) => ({ kind: "projects", id: p.id, title: p.name, detail: p.brief }),
+);
 
 // SearchDialog is the app's search (the lens at the top left, Ctrl/⌘+K):
 // one field over the chats' titles, the memories (by meaning, as the
@@ -121,15 +173,23 @@ export function SearchDialog({
   const [q, setQ] = useState("");
   const [tag, setTag] = useState<Kind | "all">(first);
   const [error, setError] = useState("");
-  const [lists, setLists] = useState<{
-    chats: Conversation[];
-    artifacts: Artifact[];
-    gallery: GalleryItem[];
-    projects: Project[];
-    automations: { name: string; prompt?: string }[];
-  }>({ chats: [], artifacts: [], gallery: [], projects: [], automations: [] });
+  // words: what the lists are asked for, a moment after the typing stops
+  const [words, setWords] = useState("");
+  useEffect(() => {
+    const wait = setTimeout(() => setWords(q.trim()), 120);
+    return () => clearTimeout(wait);
+  }, [q]);
+  const pages = {
+    chats: usePages(findChats, words),
+    artifacts: usePages(findArtifacts, words),
+    gallery: usePages(findGallery, words),
+    projects: usePages(findProjects, words),
+  };
+  const all = Object.values(pages);
+  const [automations, setAutomations] =
+    useState<{ name: string; prompt?: string }[]>();
   // read: the lists are in; until then no "nothing found" (14/12)
-  const [read, setRead] = useState(false);
+  const read = !!automations && all.every((p) => p.rows);
   const [memories, setMemories] = useState<Memory[]>([]);
   // memoryOff: the memory is off here (--no-memory): no tag, no error
   const [memoryOff, setMemoryOff] = useState(false);
@@ -138,31 +198,10 @@ export function SearchDialog({
     const back = document.activeElement as HTMLElement | null;
     d?.showModal();
     field.current?.focus();
-    // what is searched by its words: read once, filtered here
-    Promise.all([
-      // the archived ones too: found, they open as any (11/12)
-      Promise.all([
-        api<Conversation[]>("/v1/conversations").catch(() => []),
-        api<Conversation[]>("/v1/conversations?archived=true").catch(() => []),
-      ]).then(([live, archived]) => [...(live ?? []), ...(archived ?? [])]),
-      api<{ artifacts: Artifact[] }>("/v1/artifacts")
-        .then((x) => x.artifacts)
-        .catch(() => []),
-      api<Project[]>("/v1/projects").catch(() => []),
-      api<{ name: string; prompt?: string }[]>("/v1/triggers").catch(() => []),
-      api<{ items: GalleryItem[] }>("/v1/gallery")
-        .then((x) => x.items)
-        .catch(() => []),
-    ]).then(([chats, artifacts, projects, automations, gallery]) => {
-      setLists({
-        chats: chats ?? [],
-        artifacts: artifacts ?? [],
-        gallery: gallery ?? [],
-        projects: projects ?? [],
-        automations: automations ?? [],
-      });
-      setRead(true);
-    });
+    // few, read once, filtered here
+    api<{ name: string; prompt?: string }[]>("/v1/triggers")
+      .then((x) => setAutomations(x ?? []))
+      .catch(() => setAutomations([]));
     return () => {
       d?.close(); // the browser gives the focus back to the lens, or...
       if (byKey && !opening.current) back?.focus();
@@ -193,52 +232,58 @@ export function SearchDialog({
       clearTimeout(timer);
     };
   }, [q, tag, memoryOff]);
-  const found = useMemo(() => {
-    const out: Record<Kind, Found[]> = {
-      chats: lists.chats
-        .filter((c) => matches(c.title || c.id, q))
-        .map((c) => ({ kind: "chats", id: c.id, title: c.title || c.id })),
-      memory: memories.map((m) => ({
-        kind: "memory",
-        id: m.id,
-        title: m.content,
+  const found: Record<Kind, Found[]> = {
+    chats: pages.chats.rows ?? [],
+    memory: memories.map((m) => ({
+      kind: "memory",
+      id: m.id,
+      title: m.content,
+    })),
+    artifacts: pages.artifacts.rows ?? [],
+    gallery: pages.gallery.rows ?? [],
+    projects: pages.projects.rows ?? [],
+    automations: (automations ?? [])
+      .filter((a) => matches(a.name + " " + (a.prompt ?? ""), words))
+      .map((a) => ({
+        kind: "automations",
+        id: a.name,
+        title: a.name,
+        detail: a.prompt,
       })),
-      artifacts: lists.artifacts
-        .filter((a) => matches(a.title + " " + (a.conversation_title ?? ""), q))
-        .map((a) => ({
-          kind: "artifacts",
-          id: a.id,
-          title: a.title,
-          detail: a.conversation_title,
-        })),
-      gallery: lists.gallery
-        .filter((g) => matches([g.title, g.name, ...g.tags].join(" "), q))
-        .map((g) => ({
-          kind: "gallery",
-          id: g.id,
-          title: g.title,
-          detail: g.tags.join(", "),
-          icon: mediaIcon(g.kind),
-        })),
-      projects: lists.projects
-        .filter((p) => matches(p.name + " " + (p.brief ?? ""), q))
-        .map((p) => ({
-          kind: "projects",
-          id: p.id,
-          title: p.name,
-          detail: p.brief,
-        })),
-      automations: lists.automations
-        .filter((a) => matches(a.name + " " + (a.prompt ?? ""), q))
-        .map((a) => ({
-          kind: "automations",
-          id: a.name,
-          title: a.name,
-          detail: a.prompt,
-        })),
-    };
-    return out;
-  }, [lists, memories, q]);
+  };
+  // page: the one list shown, read on as it scrolls; none under All
+  const page = tag in pages ? pages[tag as keyof typeof pages] : undefined;
+  // other words or another tag, from the top
+  const results = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (results.current) results.current.scrollTop = 0;
+  }, [words, tag]);
+  // entered: Enter was pressed; the first of the words written opens once
+  // it is known, never of the list before, never waiting for the lists
+  // under it (audit 26/12)
+  const entered = useRef(false);
+  useEffect(() => {
+    if (entered.current) openFirst();
+  });
+  const resultButtons = () =>
+    Array.from(
+      dialog.current?.querySelectorAll<HTMLButtonElement>(".search-result") ??
+        [],
+    );
+  // openFirst: the first result that opens: never a memory's bin (Enter
+  // would forget it, audit 07/12)
+  function openFirst() {
+    if (!read || q.trim() !== words) return;
+    for (const kind of tag === "all" ? kinds : [tag]) {
+      if (kind === "memory") continue;
+      if (kind !== "automations" && !pages[kind].settled) return;
+      if (found[kind].length) break;
+    }
+    entered.current = false;
+    resultButtons()
+      .find((x) => !x.closest(".search-row"))
+      ?.click();
+  }
   const groups = (tag === "all" ? kinds : [tag])
     .map((k) => ({
       kind: k,
@@ -254,21 +299,18 @@ export function SearchDialog({
       .catch((e) => setError(message(e)));
   }
   function move(e: React.KeyboardEvent) {
-    const items = Array.from(
-      dialog.current?.querySelectorAll<HTMLButtonElement>(".search-result") ??
-        [],
-    );
+    const items = resultButtons();
     const at = items.indexOf(document.activeElement as HTMLButtonElement);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       const to = e.key === "ArrowDown" ? at + 1 : at - 1;
+      if (to === items.length) page?.end.grow();
       if (to < 0) field.current?.focus();
       else items[Math.min(to, items.length - 1)]?.focus();
     } else if (e.key === "Enter" && e.target === field.current) {
       e.preventDefault();
-      // the first result that opens: never a memory's bin (Enter would
-      // forget it, audit 07/12)
-      items.find((x) => !x.closest(".search-row"))?.click();
+      entered.current = true;
+      openFirst();
     }
   }
   return (
@@ -294,7 +336,10 @@ export function SearchDialog({
             value={q}
             placeholder={t(placeholder[tag])}
             aria-label={t("search")}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              entered.current = false;
+              setQ(e.target.value);
+            }}
           />
           <button
             type="button"
@@ -315,10 +360,13 @@ export function SearchDialog({
               value: k,
               label: t(tagLabel[k]),
             }))}
-          onChange={(v) => setTag(v as Kind | "all")}
+          onChange={(v) => {
+            entered.current = false;
+            setTag(v as Kind | "all");
+          }}
         />
         {error && <p className="danger">{error}</p>}
-        <div className="search-results">
+        <div className="search-results" ref={results}>
           {/* until the lists are in, their rows' skeleton (15/12,
               Antonio): nothing found, or found only in part, is not said */}
           {!read && (
@@ -334,7 +382,7 @@ export function SearchDialog({
               ))}
             </div>
           )}
-          {read && groups.length === 0 && (
+          {read && groups.length === 0 && !page?.end.failed && (
             <p className="muted search-none">{t("searchNothing")}</p>
           )}
           {read &&
@@ -384,6 +432,10 @@ export function SearchDialog({
                 )}
               </section>
             ))}
+          {read && page?.end.failed && (
+            <p className="muted search-none">{page.end.failed}</p>
+          )}
+          {read && page && <PageEnd {...page.end} />}
         </div>
       </div>
     </dialog>

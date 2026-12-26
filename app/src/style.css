@@ -6909,6 +6909,12 @@ textarea.filled-input {
   outline: none;
   box-shadow: none;
 }
+/* the end of a list read a page at a time (pages.tsx) */
+.page-end {
+  display: block;
+  height: 1px;
+  flex: none;
+}
 .search-results {
   overflow: hidden auto;
   min-height: 0;

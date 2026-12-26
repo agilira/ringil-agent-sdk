@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useId,
   useLayoutEffect,
@@ -10,6 +11,7 @@ import {
   type ReactNode,
 } from "react";
 import { api, enc, message } from "./api";
+import { matches, PageEnd, pageOf, usePages, type Ask } from "./pages";
 import type { Conversation, Project } from "./types";
 import { useI18n } from "./i18n";
 import {
@@ -459,7 +461,7 @@ export function ConversationMenu({
 // to, beside the menu: searched as typed. With linked, those a media is
 // in, ticked, each click one linked or unlinked (a click at a time: the
 // next waits for the last's answer).
-function ProjectChoice({
+export function ProjectChoice({
   id,
   label,
   anchor,
@@ -502,6 +504,8 @@ function ProjectChoice({
     const inSearch = e.target instanceof HTMLInputElement;
     if (to !== undefined) {
       e.preventDefault();
+      // past the last drawn: the next page first, never round to the top
+      if (to === items.length && end.grow()) return;
       items[(to + items.length) % items.length]?.focus();
     } else if (e.key === "ArrowLeft" && !inSearch) {
       e.preventDefault();
@@ -512,8 +516,20 @@ function ProjectChoice({
     }
   }
   const live = choosable(projects, linked);
-  const q = query.trim().toLowerCase();
-  const found = live.filter((p) => p.name.toLowerCase().includes(q));
+  const find = useCallback(
+    (words: string, ask: Ask) =>
+      pageOf(
+        choosable(projects, linked).filter((p) => matches(p.name, words)),
+        ask,
+      ),
+    [projects, linked],
+  );
+  const { rows: found = [], end } = usePages(find, query.trim());
+  // other words, from the top
+  const list = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (list.current) list.current.scrollTop = 0;
+  }, [query]);
   // top: beside its item, raised when it would pass the window's bottom
   const box = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(anchor.top - 4);
@@ -554,7 +570,7 @@ function ProjectChoice({
           {found.length === 0 && (
             <p className="menu-note">{t("noProjectFound")}</p>
           )}
-          <div className="menu-list">
+          <div className="menu-list" ref={list}>
             {found.map((p) => {
               const on = linked?.includes(p.id);
               return (
@@ -575,6 +591,7 @@ function ProjectChoice({
                 </button>
               );
             })}
+            <PageEnd {...end} />
           </div>
         </>
       )}

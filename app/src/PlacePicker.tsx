@@ -23,6 +23,7 @@ import {
 } from "./icons";
 import { act, opens } from "./actions";
 import { api } from "./api";
+import { matches, pageOf, type Ask } from "./pages";
 import { SearchMenu, type Choice } from "./SearchMenu";
 import type { Project } from "./types";
 
@@ -47,7 +48,7 @@ export function placeIcon(p: Place | undefined, size: number) {
 // found are the places whose name has words, as the side list shows them.
 const found = (places: Place[], words: string): Choice[] =>
   places
-    .filter((p) => p.name.toLowerCase().includes(words.toLowerCase()))
+    .filter((p) => matches(p.name, words))
     .map((p) => ({ id: p.id, name: p.name, icon: placeIcon(p, 16) }));
 
 // PlacePicker chooses where a new chat works, over its box (14/12): From
@@ -128,10 +129,13 @@ export function PlacePicker({
     };
   }, [open, compact]);
   const find = useCallback(
-    (words: string) =>
-      found(
-        places.filter((p) => !p.workspace),
-        words,
+    (words: string, ask: Ask) =>
+      pageOf(
+        found(
+          places.filter((p) => !p.workspace),
+          words,
+        ),
+        ask,
       ),
     [places],
   );

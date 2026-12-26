@@ -634,6 +634,7 @@ func TestConversationsSearchedAndPaged(t *testing.T) {
 	a := trips(t)
 	for path, want := range map[string]string{
 		"?q=TRIP":                             "2 chat-2,chat-1",
+		"?q=trip+bùdget":                      "1 chat-2", // every word, any order, accents aside
 		"?offset=1&limit=1":                   "3 chat-2",
 		"?offset=1":                           "3 chat-2,chat-1",
 		"?offset=9&limit=5":                   "3 ",
@@ -937,5 +938,26 @@ func TestAWorkKindGoneIsNoLabel(t *testing.T) {
 	}
 	if got := workOf(withWork(agent.UserText("x"), "web").Parts); got != "web" {
 		t.Errorf("web: %q", got)
+	}
+}
+
+// The app's search asks both the archived chats and the others: the
+// archived come last, whatever changed last.
+func TestConversationsArchivedOrNot(t *testing.T) {
+	a := trips(t)
+	if code, body := a.do("POST", "/v1/conversations/batch", `{"action":"archive","ids":["chat-3"]}`); code != http.StatusOK {
+		t.Fatalf("archive: %d %s", code, body)
+	}
+	for path, want := range map[string]string{
+		"":                               "2 chat-2,chat-1",
+		"?archived=true":                 "1 chat-3",
+		"?archived=any":                  "3 chat-2,chat-1,chat-3",
+		"?archived=any&limit=2":          "3 chat-2,chat-1",
+		"?archived=any&q=password":       "1 chat-3",
+		"?archived=any&offset=2&limit=2": "3 chat-3",
+	} {
+		if total, ids := a.listed("/v1/conversations" + path); total+" "+ids != want {
+			t.Errorf("%s: %s %s, want %s", path, total, ids, want)
+		}
 	}
 }

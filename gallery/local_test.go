@@ -312,12 +312,12 @@ func TestLeftoversRemoved(t *testing.T) {
 }
 
 // Found by every word, in its title, tags or name.
-func TestMatches(t *testing.T) {
+func TestMatcher(t *testing.T) {
 	it := Item{Title: "Panettone classico", Tags: []string{"Natale", "post"}, Name: "pane.png"}
 	for q, want := range map[string]bool{
 		"": true, "panettone": true, "natale post": true, "PANE.PNG": true, "natale video": false,
 	} {
-		if Matches(it, q) != want {
+		if Matcher(q)(it) != want {
 			t.Errorf("%q: %v", q, !want)
 		}
 	}

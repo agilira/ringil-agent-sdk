@@ -6,7 +6,7 @@
 // more than one is chosen; one chosen again is taken off.
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-import { api, enc } from "./api";
+import { api } from "./api";
 import { named } from "./ArtifactTabs";
 import { CategoryIcon } from "./Attach";
 import { categoryOf } from "./category";
@@ -14,17 +14,15 @@ import { workKey, type Context, type Link } from "./details";
 import { thumb } from "./Gallery";
 import { useI18n } from "./i18n";
 import { GalleryIcon, LibraryBigIcon, XIcon } from "./icons";
+import { pageFrom, pageQuery, type Ask, type Page } from "./pages";
 import { SearchMenu, type Choice } from "./SearchMenu";
 import type { Artifacts, GalleryItem, GalleryList } from "./types";
-
-// rows bounds what a list shows: the words find the rest.
-const rows = 50;
 
 type LinkChoice = Choice & { link: Link };
 
 const itemIcon = (it: GalleryItem) =>
   it.kind === "image" || it.kind === "svg" || it.poster ? (
-    <img className="mention-thumb" src={thumb(it)} alt="" />
+    <img className="mention-thumb" src={thumb(it)} alt="" loading="lazy" />
   ) : (
     <CategoryIcon category={categoryOf({ kind: it.kind, path: it.name })} />
   );
@@ -33,36 +31,37 @@ const itemIcon = (it: GalleryItem) =>
 // but self, the work whose context it is.
 async function fromLibrary(
   words: string,
-  signal: AbortSignal,
+  ask: Ask,
   self?: string,
-): Promise<LinkChoice[]> {
+): Promise<Page<LinkChoice>> {
   const got = await api<Artifacts>(
-    `/v1/artifacts?sort=opened&limit=${rows}&q=${enc(words)}`,
+    `/v1/artifacts?sort=opened&${pageQuery(words, ask)}`,
     "GET",
     undefined,
-    signal,
+    ask.signal,
   );
-  return got.artifacts
-    .filter((a) => workKey(a) !== self && categoryOf(a) !== "archive")
-    .map((a) => ({
-      id: workKey(a),
-      name: named(a),
-      icon: <CategoryIcon category={categoryOf(a)} />,
-      link: { key: workKey(a), name: named(a), artifact: a.id },
-    }));
+  const page = pageFrom(got.artifacts, ask, (a) => a);
+  return {
+    next: page.next,
+    rows: page.rows
+      .filter((a) => workKey(a) !== self && categoryOf(a) !== "archive")
+      .map((a) => ({
+        id: workKey(a),
+        name: named(a),
+        icon: <CategoryIcon category={categoryOf(a)} />,
+        link: { key: workKey(a), name: named(a), artifact: a.id },
+      })),
+  };
 }
 
-async function fromGallery(
-  words: string,
-  signal: AbortSignal,
-): Promise<LinkChoice[]> {
+async function fromGallery(words: string, ask: Ask): Promise<Page<LinkChoice>> {
   const got = await api<GalleryList>(
-    `/v1/gallery?sort=opened&limit=${rows}&q=${enc(words)}`,
+    `/v1/gallery?sort=opened&${pageQuery(words, ask)}`,
     "GET",
     undefined,
-    signal,
+    ask.signal,
   );
-  return got.items.map((it) => ({
+  return pageFrom(got.items, ask, (it) => ({
     id: it.id,
     name: it.title || it.name,
     icon: itemIcon(it),
@@ -92,8 +91,8 @@ export function ContextSource({
   const id = useId();
   const library = of === "library";
   const find = useCallback(
-    (words: string, signal: AbortSignal) =>
-      library ? fromLibrary(words, signal, self) : fromGallery(words, signal),
+    (words: string, ask: Ask) =>
+      library ? fromLibrary(words, ask, self) : fromGallery(words, ask),
     [library, self],
   );
   const name = t(library ? "artifacts" : "gallery");

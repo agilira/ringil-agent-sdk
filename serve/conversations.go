@@ -21,6 +21,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/collation"
+	"github.com/agilira/ringil-agent-sdk/internal/match"
 	"github.com/agilira/ringil-agent-sdk/redact"
 )
 
@@ -897,16 +898,17 @@ func (s *Server) listConversations(w http.ResponseWriter, r *http.Request) {
 }
 
 // filterConversations keeps the conversations of list a query names:
-// the archived ones (archived=true) or the others, those of a project
+// the archived ones (archived=true), the others, or both (archived=any:
+// the app's search), those of a project
 // (project=, "" none), pinned or not (pinned=), whose title holds q's
 // words; archived is how many are archived, for the app's switch to them.
 func filterConversations(list []ConversationInfo, q url.Values) (kept []ConversationInfo, archived int) {
-	only := q.Get("archived") == "true"
+	which := q.Get("archived")
 	list = keep(list, func(c ConversationInfo) bool {
 		if c.Archived {
 			archived++
 		}
-		return c.Archived == only
+		return which == "any" || c.Archived == (which == "true")
 	})
 	if p, ok := q["project"]; ok { // ?project= : those of none
 		list = keep(list, func(c ConversationInfo) bool { return c.Project == p[0] })
@@ -915,12 +917,8 @@ func filterConversations(list []ConversationInfo, q url.Values) (kept []Conversa
 		pinned := v == "true"
 		list = keep(list, func(c ConversationInfo) bool { return c.Pinned == pinned })
 	}
-	if words := strings.ToLower(strings.TrimSpace(q.Get("q"))); words != "" {
-		list = keep(list, func(c ConversationInfo) bool {
-			return strings.Contains(strings.ToLower(cmp.Or(c.Title, c.ID)), words)
-		})
-	}
-	return list, archived
+	has := match.Finder(q.Get("q"))
+	return keep(list, func(c ConversationInfo) bool { return has(cmp.Or(c.Title, c.ID)) }), archived
 }
 
 // conversationOrder reads ?sort= of the conversations: "" is "changed".
@@ -939,6 +937,12 @@ func conversationOrder(word string) (string, error) {
 // (case and accents aside); ties keep the latest changed first.
 func sortConversations(list []ConversationInfo, by string) {
 	slices.SortStableFunc(list, func(a, b ConversationInfo) int {
+		if a.Archived != b.Archived { // both asked: the archived last
+			if b.Archived {
+				return -1
+			}
+			return 1
+		}
 		if a.Pinned != b.Pinned {
 			if a.Pinned {
 				return -1
