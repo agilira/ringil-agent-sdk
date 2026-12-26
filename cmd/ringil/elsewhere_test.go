@@ -21,6 +21,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/gallery"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -187,9 +188,10 @@ func TestWhatIsTheChats(t *testing.T) {
 func seesIn(t *testing.T, c *cli, chat []serve.HistoryMessage, path string) bool {
 	t.Helper()
 	c.refreshOthers(t.Context())
-	c.others.open = append(c.others.open, c.ownWorks(t.Context(), chat)...)
-	c.others.open = append(c.others.open, sentIn(chat)...)
-	return c.closed(path) == nil
+	for _, p := range append(c.ownWorks(t.Context(), chat), sentIn(chat)...) {
+		c.others.open = append(c.others.open, pathsec.Real(p))
+	}
+	return c.closed(pathsec.Real(path)) == nil // as the file tools say it
 }
 
 // Of several works alike the agent is told to ask which, and opens none; of
@@ -405,7 +407,7 @@ func TestACommandThatGoesElsewhere(t *testing.T) {
 		"find ~ -iname '*aurora*'": true, "ls $HOME": true, "ls \"${HOME}/\"": true, "ls ~/Documents": true, "find / -name x": true, "ls /h": true,
 		"grep -r x ~/Documents/Ringil/logo": true, "ls ~/Desktop": false, "cd && ls -R": true, "cd; ls": true, "cd sito && ls": false, "tr '/' '-'": false, "echo 3 / 4": false, "sed 's/ / /' f": false, "cat /etc/hosts": false, "sed s/a~b/c/ f": false, "ls": false,
 	} {
-		if got := namesShared(c.homeSaid(in), "/h/anna/Documents/Ringil"); got != want {
+		if got := namesShared(oneWay(c.homeSaid(in)), "/h/anna/Documents/Ringil"); got != want {
 			t.Errorf("%q: %v", in, got)
 		}
 	}
@@ -528,7 +530,7 @@ func TestElsewhereGuardsAndSanitization(t *testing.T) {
 func catInGallery(t *testing.T, c *cli) gallery.Item {
 	t.Helper()
 	root, _ := c.cwd()
-	mediaDir := filepath.Join(root, serve.MediaFolder)
+	mediaDir := filepath.Join(pathsec.Real(root), serve.MediaFolder)
 	mustMkdir(t, mediaDir)
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {

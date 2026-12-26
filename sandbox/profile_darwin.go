@@ -84,7 +84,10 @@ func buildProfile(spec Spec, grants []grant, tmp, proxy string) string {
 
 func grantRules(g grant) string {
 	if g.closed {
-		return "(deny file-read-data file-write* file-link (subpath " + quote(g.real) + "))\n"
+		// The same operations its parts are allowed after it: a rule on
+		// file-read-data alone wins over a later one on file-read* (CI
+		// 26/12: a chat's own work was closed to it).
+		return "(deny file-read* file-write* (subpath " + quote(g.real) + "))\n(allow file-read-metadata (subpath " + quote(g.real) + "))\n"
 	}
 	filter := "(literal " + quote(g.real) + ")"
 	if g.dir {

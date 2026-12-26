@@ -104,7 +104,7 @@ func (r *darwinRun) start(ctx context.Context, spec Spec) (Process, error) {
 	if cmd.Dir == "" {
 		cmd.Dir = "/"
 	}
-	cmd.Env = darwinEnv(spec, r.tmp, proxy)
+	cmd.Env = append(darwinEnv(spec, r.tmp, proxy), "PWD="+cmd.Dir) // a folder that cannot be listed does not tell where it is
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = spec.Stdin, spec.Stdout, spec.Stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

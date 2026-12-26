@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"math"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -442,20 +443,43 @@ func (c *cli) commandGoes(command string) bool {
 	}
 	c.others.mu.Lock()
 	defer c.others.mu.Unlock()
-	command = c.others.withoutOwn(c.homeSaid(command))
+	command = c.others.withoutOwn(c.byRealPaths(c.homeSaid(command)))
 	if slices.ContainsFunc(c.others.shared, func(d string) bool { return d != "" && namesShared(command, d) }) {
 		return true
 	}
 	list, _ := os.ReadDir(c.others.shared[0])
 	return slices.ContainsFunc(list, func(d os.DirEntry) bool {
-		return len(d.Name()) > 3 && strings.Contains(command, d.Name()+"/") && c.others.closes(filepath.Join(c.others.shared[0], d.Name()))
+		return len(d.Name()) > 3 && strings.Contains(command, oneWay(d.Name())+"/") && c.others.closes(filepath.Join(c.others.shared[0], d.Name()))
 	})
 }
 
-// namesShared: the command names the shared folder dir, or one above it.
+// oneWay is s with its paths written one way: on Windows \ and / are the
+// same, and so are capitals and small letters.
+func oneWay(s string) string {
+	if filepath.Separator == '/' {
+		return s
+	}
+	return strings.ToLower(filepath.ToSlash(s))
+}
+
+// byRealPaths is command, written one way, with the shared folders by
+// their real paths when it has them by another (a link, a short name).
+func (c *cli) byRealPaths(command string) string {
+	command = oneWay(command)
+	for _, d := range append(c.galleryFiles(), c.sharedFolder()) {
+		if said, real := oneWay(d), oneWay(pathsec.Real(d)); d != "" && !strings.Contains(command, real) {
+			command = strings.ReplaceAll(command, said, real)
+		}
+	}
+	return command
+}
+
+// namesShared: the command, written one way, names the shared folder dir,
+// or one above it.
 func namesShared(command, dir string) bool {
-	short := filepath.Join(filepath.Base(filepath.Dir(dir)), filepath.Base(dir))
-	return namesAbove(command, dir) || strings.Contains(filepath.ToSlash(command), filepath.ToSlash(dir)) || strings.Contains(command, short)
+	dir = oneWay(dir)
+	short := path.Join(path.Base(path.Dir(dir)), path.Base(dir))
+	return namesAbove(command, dir) || strings.Contains(command, dir) || strings.Contains(command, short)
 }
 
 // homeWords are the home, as a command writes it.
@@ -478,9 +502,9 @@ func (c *cli) homeSaid(command string) string {
 }
 
 // namesAbove: the command names a folder dir is in, itself, not a thing in
-// it.
+// it; both written one way.
 func namesAbove(command, dir string) bool {
-	for up := filepath.Dir(dir); filepath.Dir(up) != up; up = filepath.Dir(up) {
+	for up := path.Dir(dir); path.Dir(up) != up; up = path.Dir(up) {
 		if ok, _ := regexp.MatchString(`(^|[\s"'=:(])`+regexp.QuoteMeta(up)+`[/\\]?(\*|["'\s;|&)]|$)`, command); ok {
 			return true
 		}
@@ -491,11 +515,14 @@ func namesAbove(command, dir string) bool {
 // rootNamed: the whole disk, listed or searched.
 var rootNamed = regexp.MustCompile(`\b(ls|find|grep|rg|fd|du|tree|cd)\b[^;|&\n]*\s["']?/(\*|["'\s;|&)]|$)`)
 
-// withoutOwn is command with the ways to the chat's own things taken out:
+// withoutOwn is command, written one way, with the ways to the chat's own things taken out:
 // naming them is no look at the others'. mu is held.
 func (o *elsewhere) withoutOwn(command string) string {
 	for _, p := range slices.Concat(o.open, o.made) {
-		if !strings.Contains(command, p) || slices.Contains(o.shared, p) {
+		if slices.Contains(o.shared, p) {
+			continue
+		}
+		if p = oneWay(p); !strings.Contains(command, p) {
 			continue
 		}
 		if own, err := regexp.Compile(regexp.QuoteMeta(p) + `(/|["'\s;|&)]|$)`); err == nil {
