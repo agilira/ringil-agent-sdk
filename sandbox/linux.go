@@ -169,30 +169,44 @@ func (l *launch) mountArgs(spec Spec) ([]string, error) {
 		// First, so that mounts inside it land on it.
 		args = append(args, "--size", strconv.Itoa(256<<20), "--perms", "0700", "--tmpfs", spec.Home)
 	}
+	var closed []string
 	for _, m := range spec.Mounts {
-		f, dir, err := openSource(m.Source)
-		if err != nil {
-			return nil, err
+		if m.Show != nil {
+			// an empty folder over what another mount shows there; read-only
+			// once every mount has its place in it
+			args = append(args, "--perms", "0700", "--tmpfs", targetOf(m))
+			closed = append(closed, "--remount-ro", targetOf(m))
 		}
-		fd := l.add(f)
-		if err := checkProtected(f, m, spec.Protected); err != nil {
-			return nil, err
+		for _, p := range parts(m) {
+			bound, err := l.bindArgs(p, spec.Protected)
+			if err != nil {
+				return nil, err
+			}
+			args = append(args, bound...)
 		}
-		if !dir && len(m.Hide)+len(m.ReadOnly) > 0 {
-			return nil, configError("hidden and read-only paths need a directory mount: " + m.Source)
-		}
-		bind := "--ro-bind-fd"
-		if m.Writable {
-			bind = "--bind-fd"
-		}
-		args = append(args, bind, fd, targetOf(m))
-		masks, err := l.innerArgs(m)
-		if err != nil {
-			return nil, err
-		}
-		args = append(args, masks...)
 	}
-	return args, nil
+	return append(args, closed...), nil
+}
+
+// bindArgs opens m's source and binds it, with what it hides and keeps.
+func (l *launch) bindArgs(m Mount, protected []string) ([]string, error) {
+	f, dir, err := openSource(m.Source)
+	if err != nil {
+		return nil, err
+	}
+	fd := l.add(f)
+	if err := checkProtected(f, m, protected); err != nil {
+		return nil, err
+	}
+	if !dir && len(m.Hide)+len(m.ReadOnly) > 0 {
+		return nil, configError("hidden and read-only paths need a directory mount: " + m.Source)
+	}
+	bind := "--ro-bind-fd"
+	if m.Writable {
+		bind = "--bind-fd"
+	}
+	masks, err := l.innerArgs(m)
+	return append([]string{bind, fd, targetOf(m)}, masks...), err
 }
 
 // innerArgs keeps a mount's read-only paths read-only, then masks its

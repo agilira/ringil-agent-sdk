@@ -183,6 +183,9 @@ type HistoryMessage struct {
 	Work string `json:"work,omitzero"`
 	// Mentions are what a user's message named with @ (Mention).
 	Mentions []Mention `json:"mentions,omitzero"`
+	// Sent are where the files, the folders and the images sent with it
+	// are kept: the host's to know, never told the app.
+	Sent []string `json:"-"`
 	// At is when it was recorded (agent.Message.At): zero for a message
 	// of before.
 	At time.Time `json:"at,omitzero"`
@@ -377,7 +380,7 @@ func compactionOf(m agent.Message) string {
 }
 
 func historyMessage(i int, m agent.Message) HistoryMessage {
-	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), Mentions: mentionsOf(m.Parts), At: m.At,
+	h := HistoryMessage{Index: i, Role: m.Role, Text: m.Text(), Attachments: attachments(m.Parts), Work: workOf(m.Parts), Mentions: mentionsOf(m.Parts), Sent: sentPaths(m.Parts), At: m.At,
 		Model: m.Model, Provider: m.Provider, Switched: m.Switched, Searches: wireSearches(m.Parts), Cost: m.Cost, Notice: m.Notice(), Recalled: wireMemories(agent.RecalledMemories(m)), Summarized: m.Summarized}
 	h.Compaction = compactionOf(m)
 	for _, c := range m.Calls {
@@ -398,6 +401,20 @@ func attachments(parts []agent.Part) []Attachment {
 			out = append(out, Attachment{Type: p.Type, MIME: p.MIME, Bytes: int64(len(p.Data))})
 		case isSent(p):
 			out = append(out, sentAttachment(p))
+		}
+	}
+	return out
+}
+
+// sentPaths are where the things sent in parts are kept.
+func sentPaths(parts []agent.Part) []string {
+	var out []string
+	for _, p := range parts {
+		if !isSent(p) && (p.Type != agent.PartContext || p.Source != attachedImage) {
+			continue
+		}
+		if at := sentField(p, "Path"); at != "" {
+			out = append(out, at)
 		}
 	}
 	return out

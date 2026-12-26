@@ -392,7 +392,11 @@ func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 		if err != nil {
 			return err
 		}
-		return store.StartWork(context.Background(), dir, title)
+		if err := store.StartWork(artifact.WithScope(context.Background(), c.runConversation), dir, title); err != nil {
+			return err
+		}
+		c.madeHere(dir)
+		return nil
 	}
 	c.shop.chatWorks = c.chatWorks
 	// the workshop's works are folders: a set's never (18/12)

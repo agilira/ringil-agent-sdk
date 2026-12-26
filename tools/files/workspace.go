@@ -114,6 +114,11 @@ type Config struct {
 	// its heads on another page. It adds to what the host hides of every
 	// result; files over 1 MB are not given.
 	Hide func(file string) func(piece string) string
+	// Closed, when set, is why the agent may not see what is at abs, a real
+	// path in a grant, now; nil when it may. Asked at every look, it may
+	// change; what it closes is not listed either (ringil's: the works of
+	// the user's other chats, 25/12).
+	Closed func(abs string) error
 }
 
 // ownOf is own, or the program's own places when nil.
@@ -195,7 +200,7 @@ func New(cfg Config) (Workspace, error) {
 	if err != nil {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
-	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide}
+	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed}
 	if err := w.grant(cfg); err != nil {
 		return nil, err
 	}
@@ -335,6 +340,7 @@ func resolveDir(d string) (string, error) {
 type workspace struct {
 	revealed         func(text, file string) (string, bool) // Config.Reveal
 	hide             func(file string) func(string) string  // Config.Hide
+	closed           func(abs string) error                 // Config.Closed
 	policy           policy
 	ask              func(context.Context, string) (bool, error)
 	protected        policy
@@ -465,12 +471,23 @@ func (w *workspace) resolve(ctx context.Context, p string) (string, error) {
 	if w.policy.excluded(abs) {
 		return "", excludedError()
 	}
+	if err := w.isClosed(abs); err != nil {
+		return "", err
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if _, ok := w.grantLocked(abs); ok {
 		return abs, nil
 	}
 	return abs, w.request(ctx, abs)
+}
+
+// isClosed is Config.Closed's answer for abs.
+func (w *workspace) isClosed(abs string) error {
+	if w.closed == nil {
+		return nil
+	}
+	return w.closed(abs)
 }
 
 // request asks the host to grant the directory holding p (p itself if it

@@ -52,6 +52,7 @@ type Works struct {
 	sets    []Set
 	member  map[string]int // a set's file, its set's index in sets
 	orders  map[string][]string
+	begun   map[string]string // the scope each folder's was started in
 }
 
 // NewWorks are the works of folders (titles by folder) and sets, as an
@@ -69,6 +70,18 @@ func NewWorks(folders map[string]string, sets []Set, orders map[string][]string)
 // Folders are the works of a folder, their titles by their folders
 // (the agent's workshop, the moves into a project: never a set's).
 func (w Works) Folders() map[string]string { return w.folders }
+
+// BegunIn are the folders of the works started in scope.
+func (w Works) BegunIn(scope string) []string {
+	var out []string
+	for dir, in := range w.begun {
+		if in == scope && scope != "" {
+			out = append(out, dir)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
 
 // Sets are the works of files kept together.
 func (w Works) Sets() []Set { return w.sets }

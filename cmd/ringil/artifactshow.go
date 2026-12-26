@@ -258,6 +258,7 @@ func (c *cli) keepOne(ctx context.Context, path, title string) (artifact.Artifac
 	if err != nil {
 		return artifact.Artifact{}, false
 	}
+	c.madeHere(path)
 	by := "agent"
 	if _, ok := delegate.Current(ctx); ok {
 		by = "worker"

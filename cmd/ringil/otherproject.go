@@ -104,12 +104,18 @@ func (c *cli) pointedAt(ctx context.Context, chat []serve.HistoryMessage, p proj
 	called := worksCalled(chat)
 	at := pathsec.Real(p.Folder)
 	return slices.ContainsFunc(all, func(a artifact.Artifact) bool {
-		before := slices.Contains(shown, a.ID) || a.Scope == c.runConversation || slices.Contains(called, a.Title)
+		before := slices.Contains(shown, a.ID) || a.Scope == c.runConversation || calledBy(called, a)
 		return before && dirs.Within(pathsec.Real(a.Path), at)
 	})
 }
 
-// worksCalled are the titles of the works the chat named with @.
+// calledBy: a is named with @, by where it is or was (its title may be
+// another's too).
+func calledBy(called []string, a artifact.Artifact) bool {
+	return slices.Contains(called, a.Path) || slices.ContainsFunc(a.Before, func(p string) bool { return slices.Contains(called, p) })
+}
+
+// worksCalled are the paths of the works the chat named with @.
 func worksCalled(chat []serve.HistoryMessage) []string {
 	var out []string
 	for _, m := range chat {

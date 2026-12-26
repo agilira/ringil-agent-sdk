@@ -311,3 +311,45 @@ func keptWhileListed(t *testing.T, l *Local, a Artifact, dir string) {
 		t.Fatalf("kept after its last file: %v", w)
 	}
 }
+
+// A work is known by the scope it was begun in, until it is gone.
+func TestBegunIn(t *testing.T) {
+	dir, top := t.TempDir(), t.TempDir()
+	a, b := filepath.Join(top, "a"), filepath.Join(top, "b")
+	l := begun(t, dir, map[string]string{a: "c-1", b: "c-2"})
+	in := func(scope string) []string {
+		again, err := NewLocal(dir) // read from the disk
+		if err != nil {
+			t.Fatal(err)
+		}
+		works, err := again.Works(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return works.BegunIn(scope)
+	}
+	if got := in("c-1"); !slices.Equal(got, []string{a}) || in("") != nil {
+		t.Errorf("%v", got)
+	}
+	if err := l.ForgetWork(t.Context(), FolderID(a)); err != nil {
+		t.Fatal(err)
+	}
+	if in("c-1") != nil || len(in("c-2")) != 1 {
+		t.Error("a work gone is still begun")
+	}
+}
+
+// begun is a store in dir with a work begun in each folder's scope.
+func begun(t *testing.T, dir string, scopes map[string]string) *Local {
+	t.Helper()
+	l, err := NewLocal(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for at, scope := range scopes {
+		if err := l.StartWork(WithScope(t.Context(), scope), at, "Conti"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return l
+}

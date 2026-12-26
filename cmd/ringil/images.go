@@ -378,6 +378,7 @@ func (c *cli) saveImages(ctx context.Context, path string, images []agent.Part) 
 		if err != nil {
 			return saved, err
 		}
+		c.madeHere(real)
 		saved = append(saved, real)
 	}
 	return saved, nil

@@ -85,8 +85,18 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return out, nil
 	}
-	out.Content += s.c.showNew(ctx, newFiles(before, after)) + s.c.showChanged(ctx, rewrittenFiles(written, s.c.writtenAt(after)))
+	out.Content += s.c.showNew(ctx, s.took(input, newFiles(before, after))) + s.c.showChanged(ctx, s.took(input, rewrittenFiles(written, s.c.writtenAt(after))))
 	return out, nil
+}
+
+// took are those of paths that are the command's, not of a chat working at
+// the same time.
+func (s bashShowing) took(input json.RawMessage, paths []string) []string {
+	var in struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return slices.DeleteFunc(paths, func(p string) bool { return !s.c.tookPart(p, in.Command) })
 }
 
 // lockWindow takes dir's lock.

@@ -39,6 +39,7 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 		// ringil.yaml and active instructions stay read-only in the sandbox too.
 		Protected: bashProtected(dirs[0], c.protectedFiles(ctx)),
 		Kept:      c.otherFolders,
+		Parts:     c.parts,
 	}
 	if c.movable() && c.ws != nil {
 		cfg.Start = c.ws.Start // the work begun (14/12)

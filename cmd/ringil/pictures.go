@@ -149,6 +149,6 @@ func (c *cli) chatImages(ctx context.Context) []artifact.Artifact {
 }
 
 func there(path string) bool {
-	_, err := os.Lstat(path)
+	_, err := os.Lstat(path) // #nosec G703 -- only whether it is there: nothing is opened
 	return err == nil
 }

@@ -8,6 +8,7 @@ package bash
 import (
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,11 +22,19 @@ import (
 // certificates in module caches and SDKs (1296 measured 21/11), which
 // would otherwise keep every command from starting.
 func fit(mounts []sandbox.Mount) {
+	fitKeep(mounts, nil)
+}
+
+func fitKeep(mounts []sandbox.Mount, keep map[string][]string) {
 	for over := hiddenCount(mounts) - sandbox.MaxHidden; over > 0; over = hiddenCount(mounts) - sandbox.MaxHidden {
 		i := mostHidden(mounts)
 		before := len(mounts[i].Hide)
+		t := filepath.ToSlash(target(mounts[i]))
+		kept := keep[t]
 		mounts[i].Hide = compact(mounts[i].Hide, before-over, func(dir string) bool {
-			return holdsMount(path.Join(filepath.ToSlash(target(mounts[i])), dir), mounts, i)
+			return holdsMount(path.Join(t, dir), mounts, i) ||
+				slices.ContainsFunc(mounts[i].Show, func(s string) bool { return s == dir || strings.HasPrefix(s, dir+"/") }) ||
+				slices.ContainsFunc(kept, func(s string) bool { return s == dir || strings.HasPrefix(s, dir+"/") })
 		})
 		if len(mounts[i].Hide) >= before {
 			return // nothing more to fold: the sandbox says it does not fit
@@ -36,7 +45,7 @@ func fit(mounts []sandbox.Mount) {
 func hiddenCount(mounts []sandbox.Mount) int {
 	n := 0
 	for _, m := range mounts {
-		n += len(m.Hide) + len(m.ReadOnly)
+		n += len(m.Hide) + len(m.ReadOnly) + len(m.Show)
 	}
 	return n
 }

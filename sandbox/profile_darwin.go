@@ -83,6 +83,9 @@ func buildProfile(spec Spec, grants []grant, tmp, proxy string) string {
 }
 
 func grantRules(g grant) string {
+	if g.closed {
+		return "(deny file-read-data file-write* file-link (subpath " + quote(g.real) + "))\n"
+	}
 	filter := "(literal " + quote(g.real) + ")"
 	if g.dir {
 		filter = "(subpath " + quote(g.real) + ")"
@@ -99,6 +102,9 @@ func grantRules(g grant) string {
 // a path, so renaming a parent would carry a path out of it. Hard links
 // out of either are refused too: a link elsewhere is the same file.
 func denyRules(g grant) string {
+	if g.closed {
+		return ""
+	}
 	var b strings.Builder
 	pins := map[string]bool{}
 	pin := func(rel string) {

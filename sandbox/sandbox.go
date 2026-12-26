@@ -24,6 +24,7 @@ import (
 	"path"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -80,6 +81,11 @@ type Mount struct {
 	// slash-separated, that stay read-only: a repository's hooks, say.
 	// Paths that do not exist are skipped: the program can create them.
 	ReadOnly []string
+	// Show, when not nil, are the only paths inside Source there are for
+	// the program, relative and slash-separated: the rest of Source is not
+	// there, not even by name, whatever other mount holds it, and nothing
+	// new is made beside them. Those that do not exist are skipped.
+	Show []string
 }
 
 // Limits are per-process resource limits. Zero means the default given.
@@ -266,7 +272,7 @@ func validateMounts(mounts []Mount) error {
 		if seen[pathKey(target)] {
 			return configError("mount targets must be distinct, clean, absolute paths with a source")
 		}
-		if hidden += len(m.Hide) + len(m.ReadOnly); hidden > MaxHidden {
+		if hidden += len(m.Hide) + len(m.ReadOnly) + len(m.Show); hidden > MaxHidden {
 			return configError("too many hidden paths across the mounts")
 		}
 		seen[pathKey(target)] = true
@@ -284,7 +290,7 @@ func validateMount(m Mount) (string, error) {
 	if reserved(target) {
 		return "", configError("mount target " + target + " is reserved")
 	}
-	if err := validateHide(m.Hide); err != nil {
+	if err := validateHide(slices.Concat(m.Hide, m.Show)); err != nil {
 		return "", err
 	}
 	if err := validateHide(m.ReadOnly); err != nil || len(m.ReadOnly) > 0 && !m.Writable {

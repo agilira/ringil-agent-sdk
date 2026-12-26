@@ -133,6 +133,9 @@ type grant struct {
 	Mount
 	real string
 	dir  bool
+	// closed: a mount of which some paths alone are shown (Show), their
+	// grants after it: what another grant shows there is not seen.
+	closed bool
 }
 
 // resolveGrants resolves every mount, refuses those that overlap protected
@@ -148,11 +151,20 @@ func resolveGrants(spec Spec) ([]grant, error) {
 	}
 	var out []grant
 	for _, m := range spec.Mounts {
-		g, err := resolveGrant(m, protected)
-		if err != nil {
-			return nil, err
+		if m.Show != nil {
+			real, err := resolve(m.Source)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, grant{real: real, dir: true, closed: true})
 		}
-		out = append(out, g)
+		for _, p := range parts(m) {
+			g, err := resolveGrant(p, protected)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, g)
+		}
 	}
 	return out, nil
 }

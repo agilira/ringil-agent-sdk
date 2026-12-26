@@ -207,7 +207,7 @@ func TestWritesTheUserPointedAt(t *testing.T) {
 		}
 		c.open, c.runConversation = serve.Open{}, "c-1"
 		at := func(kind string) []serve.HistoryMessage {
-			return []serve.HistoryMessage{{Role: agent.RoleUser, Mentions: []serve.Mention{{Kind: kind, Name: "News"}}}}
+			return []serve.HistoryMessage{{Role: agent.RoleUser, Mentions: []serve.Mention{{Text: "@News", Kind: kind, Name: a.Path}}}}
 		}
 		if p, _ := c.otherProject(page); !c.pointedAt(t.Context(), at("artifact"), p) || c.pointedAt(t.Context(), at("upload"), p) {
 			t.Error("a work named with @ refused, or a file sent of its name taken for it")

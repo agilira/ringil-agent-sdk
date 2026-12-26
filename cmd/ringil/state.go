@@ -112,6 +112,9 @@ func (c *cli) artifactTools(worker, canAdd bool) []agent.Tool {
 			return nil
 		}
 	}
+	if c.keepsApart() {
+		return c.lookGuards(artifact.Tools(ownStore{store, c}, access))
+	}
 	return artifact.Tools(store, access)
 }
 

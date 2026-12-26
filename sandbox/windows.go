@@ -357,8 +357,9 @@ func grantsOf(spec Spec, protected []string) ([]windowsGrant, error) {
 		return nil, err
 	}
 	ledger := canonical(dir)
-	out := make([]windowsGrant, 0, len(spec.Mounts))
-	for _, m := range spec.Mounts {
+	mounts := allParts(spec.Mounts)
+	out := make([]windowsGrant, 0, len(mounts))
+	for _, m := range mounts {
 		g, err := resolveWindowsGrant(m, protected, ledger)
 		if err != nil {
 			return nil, err

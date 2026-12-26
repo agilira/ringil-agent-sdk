@@ -105,7 +105,7 @@ func (w *workspace) walkDir(ctx context.Context, dir *opened, depth, level int, 
 // visit reports one entry and descends into it when it is a directory
 // within depth; excluded names are neither reported nor entered.
 func (w *workspace) visit(ctx context.Context, e entry, depth, level int, fn func(entry) error) error {
-	if w.policy.excludedLeaf(e.abs) { // its ancestors were checked on the way down
+	if w.policy.excludedLeaf(e.abs) || w.isClosed(e.abs) != nil { // its ancestors were checked on the way down
 		return nil
 	}
 	if err := fn(e); err != nil {

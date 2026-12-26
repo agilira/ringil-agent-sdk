@@ -84,6 +84,9 @@ func (w *workspace) verify(f *os.File) (*opened, error) {
 	if w.policy.excluded(real) {
 		return nil, excludedError()
 	}
+	if err := w.isClosed(real); err != nil {
+		return nil, err
+	}
 	info, err := f.Stat()
 	if err != nil {
 		return nil, statError(err)

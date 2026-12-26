@@ -270,10 +270,14 @@ func (t *tool) mounts(ctx context.Context) ([]sandbox.Mount, repoState, error) {
 			mounts = append(mounts, m)
 		}
 	}
+	var keep map[string][]string
+	if mounts, keep, err = t.inParts(mounts); err != nil {
+		return nil, nil, err
+	}
 	mounts = linksInside(mounts)
 	sort.SliceStable(mounts, func(i, j int) bool { return depth(target(mounts[i])) < depth(target(mounts[j])) })
 	hideLinkTargets(mounts)
-	fit(mounts)
+	fitKeep(mounts, keep)
 	return mounts, repos, nil
 }
 

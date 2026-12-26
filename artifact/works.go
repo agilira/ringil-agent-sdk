@@ -30,10 +30,13 @@ func (l *Local) Works(ctx context.Context) (Works, error) {
 	for i, s := range idx.Sets {
 		sets[i] = Set{ID: s.ID, Title: s.Title, Paths: slices.Clone(s.Paths)}
 	}
-	return NewWorks(folders, sets, cloneOrders(idx.Orders)), nil
+	works := NewWorks(folders, sets, cloneOrders(idx.Orders))
+	works.begun = maps.Clone(idx.Begun)
+	return works, nil
 }
 
-// StartWork implements Store: the title as an artifact's (cleanTitle).
+// StartWork implements Store: the title as an artifact's (cleanTitle), the
+// scope it is begun in ctx's (WithScope).
 func (l *Local) StartWork(ctx context.Context, dir, title string) error {
 	title = cleanTitle(title)
 	if title == "" || !filepath.IsAbs(dir) {
@@ -44,6 +47,12 @@ func (l *Local) StartWork(ctx context.Context, dir, title string) error {
 			idx.Works = map[string]string{}
 		}
 		idx.Works[filepath.Clean(dir)] = title
+		if scope, ok := ScopeOf(ctx); ok && scope != "" {
+			if idx.Begun == nil {
+				idx.Begun = map[string]string{}
+			}
+			idx.Begun[filepath.Clean(dir)] = scope
+		}
 		return true, nil
 	})
 }
@@ -87,6 +96,7 @@ func (l *Local) ForgetWork(ctx context.Context, id string) error {
 			if FolderID(dir) == id {
 				delete(idx.Works, dir)
 				delete(idx.Details, dir)
+				delete(idx.Begun, dir)
 				changed = true
 			}
 		}
@@ -130,6 +140,7 @@ func (l *Local) MoveWork(ctx context.Context, from, to string) (map[string]strin
 			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
 		}
 		idx.Works = moveWorkTitles(idx.Works, from, to)
+		idx.Begun = moveWorkTitles(idx.Begun, from, to)
 		idx.moveSetPaths(from, to)
 		idx.moveOrders(from, to)
 		idx.moveDetails(from, to)
@@ -209,6 +220,7 @@ func (idx *index) keepWorks() {
 			delete(idx.Works, dir)
 		}
 	}
+	maps.DeleteFunc(idx.Begun, func(dir, _ string) bool { return idx.Works[dir] == "" })
 	idx.keepOrders(listed)
 	idx.keepDetails(listed)
 }

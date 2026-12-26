@@ -348,6 +348,9 @@ type cli struct {
 	// about (asked.go); noJudge, in tests: every question is put.
 	judge   agent.Provider
 	noJudge bool
+	// others is what the run may see of the other chats' things
+	// (elsewhere.go), nil out of the app.
+	others *elsewhere
 	// answers are the user's to the questions put, shared by serve's runs
 	answers *userAnswers
 	// live are the agent's tools, where add_mcp_server adds a server's;
@@ -678,17 +681,17 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	gf := c.galleryFiles()
 	c.toolsSet, c.galleryGranted = true, len(gf) > 0
 	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
-		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of})
+		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed})
 	if err != nil {
 		return nil, err
 	}
-	c.readTools, c.ws = ws.ReadTools(), ws
+	c.readTools, c.ws = c.lookGuards(ws.ReadTools()), ws
 	c.bindShop(ws)
 	sh, err := c.bashTool(ctx, dirs)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.showMade(c.projectWrites(c.shopWrites(sayWrites(c, ws.WriteTools()))), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx))...)
+	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.showMade(c.projectWrites(c.shopWrites(sayWrites(c, ws.WriteTools()))), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx))))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work

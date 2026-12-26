@@ -117,6 +117,10 @@ type Config struct {
 	// Kept are folders in Dir, by their paths, that the command about to run
 	// on ctx may read and not write; nil, none.
 	Kept func(ctx context.Context) []string
+	// Parts are folders of which the command about to run sees some paths
+	// alone, wherever they show (Dir itself, a Read directory above them);
+	// asked before each command. Nil, none.
+	Parts func() []Part
 	// Read are host files and directories a sandboxed command may read,
 	// at their own paths: toolchains, ~/.gitconfig, the home. The secrets
 	// where they lie in them are hidden (files.Anchored: their top, and
@@ -159,6 +163,12 @@ type Config struct {
 	// Description replaces the tool's own description, which assumes the
 	// file tools are there: a host with other tools says what fits.
 	Description string
+}
+
+// Part is a folder of which a command sees some paths alone.
+type Part struct {
+	Dir  string
+	Show []string // absolute, in Dir
 }
 
 type tool struct {
