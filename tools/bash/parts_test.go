@@ -8,7 +8,6 @@ package bash
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,15 +67,6 @@ func saw(t *testing.T, out string, yes, no []string) {
 	}
 }
 
-func TestRestOf(t *testing.T) {
-	root := t.TempDir()
-	write(t, root, map[string]string{"a/1": "", "a/2": "", "a/d/3": "", "b/4": "", "c": ""})
-	got := restOf(root, "", []string{"a/1", "c", "a/d"})
-	if !slices.Equal(got, []string{"a/2", "b"}) {
-		t.Errorf("%q", got)
-	}
-}
-
 // A write beside its own fails loudly, never kept nowhere; many files in
 // one folder count as the folder; too many apart refuse the command.
 func TestPartsWritesAndBounds(t *testing.T) {
@@ -128,21 +118,6 @@ func TestPartsNoDuplicateMountAndTrimmedRules(t *testing.T) {
 	saw(t, out, []string{"mine"}, []string{"theirs"})
 }
 
-func TestFitKeepProtectsWindowsShownPaths(t *testing.T) {
-	var hide []string
-	for i := range sandbox.MaxHidden + 20 {
-		hide = append(hide, "Media/other-"+strconv.Itoa(i)+".png")
-	}
-	mounts := []sandbox.Mount{{Source: "/w", Target: "/w", Hide: hide}}
-	keep := map[string][]string{"/w": {"Media/mine.png"}}
-	fitKeep(mounts, keep)
-	for _, h := range mounts[0].Hide {
-		if h == "Media" {
-			t.Fatalf("fitKeep folded parent Media holding kept path: %v", mounts[0].Hide[:min(5, len(mounts[0].Hide))])
-		}
-	}
-}
-
 // A folder granted by a link to it too shows its part by every way.
 func TestPartsByEveryWay(t *testing.T) {
 	boxOrSkip(t)
@@ -165,4 +140,16 @@ func TestPartsByEveryWay(t *testing.T) {
 			saw(t, out, []string{"mine"}, []string{"theirs\n"})
 		}
 	}
+}
+
+// The shared folder inside the working directory: its own is read and
+// written there, its secrets hidden and its hooks kept.
+func TestPartsInsideTheWork(t *testing.T) {
+	boxOrSkip(t)
+	top := t.TempDir()
+	root := filepath.Join(top, "chats")
+	write(t, root, map[string]string{"mine/a.txt": "mine", "mine/sub/.env": "key", "mine/.git/config": "[core]", "mine/.git/hooks/pre-commit": "hook", "theirs/b.txt": "theirs", "theirs/.env": "key"})
+	b := newBash(t, Config{Dir: top, Read: []string{}, Parts: func() []Part { return []Part{{Dir: root, Show: []string{filepath.Join(root, "mine")}}} }})
+	out := mustCall(t, b, "ls chats; cat chats/mine/a.txt; echo made > chats/mine/new.txt && cat chats/mine/new.txt; cat chats/mine/sub/.env chats/theirs/b.txt 2>/dev/null; echo x > chats/mine/.git/hooks/pre-commit || echo KEPT")
+	saw(t, out, []string{"mine", "made", "KEPT"}, []string{"theirs", "key"})
 }

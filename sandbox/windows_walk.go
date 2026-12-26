@@ -72,6 +72,9 @@ type scan struct {
 func scanMounts(grants []windowsGrant, protected []string) (scan, error) {
 	s := scan{existing: map[objectID]bool{}, zones: zones{grants: grants, protected: protected}}
 	for _, g := range grants {
+		if g.closed {
+			continue // what it shows are grants of their own
+		}
 		if err := s.walk(g); err != nil {
 			return s, err
 		}

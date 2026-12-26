@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -367,5 +368,51 @@ func TestScanAgreesWithPowerShell(t *testing.T) {
 				t.Errorf("%q: PowerShell runs %q, the check does not see it", commands[i], n)
 			}
 		}
+	}
+}
+
+// A shared folder shows a command its own alone, however much the others
+// hold there: nothing of theirs is counted, named or changed (26/12: past
+// 1500 of their files no command ran).
+func TestPowerShellSeesItsPart(t *testing.T) {
+	box := windowsBox(t)
+	files := map[string]string{"mine/a.txt": "mine", "mine/sub/b.txt": "b", "mine/.env": "key", "theirs/b.txt": "theirs", "theirs/.env": "key", "theirs/.git/config": "[core]", "Media/x.png": "x", "loose.md": "loose"}
+	for i := range sandbox.MaxHidden + 500 {
+		files["Media/other-"+strconv.Itoa(i)+".png"] = ""
+	}
+	root := work(t, files)
+	home := filepath.Dir(root)
+	write(t, home, map[string]string{"notes.md": "notes"})
+	mine, picture := filepath.Join(root, "mine"), filepath.Join(root, "Media", "x.png")
+	in := strings.NewReplacer("{}", strings.NewReplacer("'", "''", "‘", "‘‘", "’", "’’").Replace(root))
+	try := func(p string) string { return "try { " + p + " } catch { 'refused' }; " }
+	look := in.Replace(try("Get-ChildItem '{}' -Name -EA Stop") + try("Get-ChildItem '{}\\Media' -Name -EA Stop") + try("Get-Content '{}\\theirs\\b.txt' -EA Stop") +
+		try("Get-Content '{}\\Media\\other-7.png' -EA Stop; 'read'") + try("Get-Content '{}\\mine\\.env' -EA Stop") + try("'x' | Set-Content '{}\\new.txt' -EA Stop"))
+	refused := strings.TrimSpace(strings.Repeat("refused\n", 6))
+	own := in.Replace("; Get-Content '{}\\mine\\a.txt'; Get-Content '{}\\Media\\x.png'; 'made' > '{}\\mine\\made.txt'; Get-Content '{}\\mine\\made.txt'")
+	for name, c := range map[string]struct {
+		dir, start string
+		read, show []string
+		command    string
+		want       string
+	}{
+		"in its work":      {root, mine, []string{}, []string{mine, picture}, look + "Get-Content a.txt; cd sub; Get-Content b.txt; cd ..; Get-ChildItem *.txt | % Name" + own, refused + "\nmine\nb\na.txt\nmine\nx\nmade"},
+		"begun nowhere":    {root, root, []string{}, nil, look + "(pwd).Path.Length -gt 3", refused + "\nTrue"},
+		"from the root":    {root, root, []string{}, []string{mine, picture}, look + "cd mine; Get-Content a.txt; 'y' > y; rm y; Test-Path y", refused + "\nmine\nFalse"},
+		"from above":       {home, home, []string{}, []string{mine, picture}, look + in.Replace("Get-Content '{}\\mine\\a.txt'; 'y' > '{}\\mine\\y'; Get-Content '{}\\mine\\y'"), refused + "\nmine\ny"},
+		"through the home": {mine, mine, []string{home}, []string{mine, picture}, look + in.Replace("Get-Content '{}\\..\\notes.md'; Get-Content a.txt; Get-Content '{}\\Media\\x.png'"), refused + "\nnotes\nmine\nx"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tl := newBash(t, Config{Dir: c.dir, Sandbox: box, Read: c.read, Start: func() string { return c.start },
+				Parts:   func() []Part { return []Part{{Dir: root, Show: c.show}} },
+				Confirm: func(context.Context, Request) (bool, error) { return true, nil }})
+			began := time.Now()
+			out := mustCall(t, tl, c.command)
+			t.Log(time.Since(began))
+			if strings.TrimSpace(out) != c.want {
+				t.Errorf("got\n%s\nwant\n%s", out, c.want)
+			}
+			_ = os.Remove(filepath.Join(mine, "made.txt"))
+		})
 	}
 }

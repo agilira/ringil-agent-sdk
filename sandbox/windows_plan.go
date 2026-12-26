@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/sys/windows"
@@ -58,7 +59,7 @@ func planOf(grants []windowsGrant, linked []string) grantPlan {
 		}
 		p.set(rootGrant(g))
 		for _, k := range keptPaths(g) {
-			p.keep(g, k)
+			p.keep(g, k, grants)
 		}
 	}
 	for _, f := range linked {
@@ -69,12 +70,17 @@ func planOf(grants []windowsGrant, linked []string) grantPlan {
 }
 
 // keep plans k, inside g: kept from inheriting, readable alone if it is
-// read-only, and the directories leading to it guarded.
-func (p *grantPlan) keep(g windowsGrant, k keptPath) {
+// read-only, and the directories leading to it guarded. In a closed folder
+// inside g nothing is given on g's account (audit 26/12: a secret in
+// another's folder opened that folder): what it shows has its own grants.
+func (p *grantPlan) keep(g windowsGrant, k keptPath, grants []windowsGrant) {
 	full := filepath.Join(g.real, filepath.FromSlash(k.rel))
 	info, err := os.Lstat(full)
 	if err != nil {
 		return // not there: nothing to keep
+	}
+	if k.readOnly && shutIn(full, g, grants) && nearest(full, grants).closed {
+		return // no grant reaches it
 	}
 	p.cut(full)
 	if k.readOnly {
@@ -84,6 +90,9 @@ func (p *grantPlan) keep(g windowsGrant, k keptPath) {
 	}
 	for dir := path.Dir(k.rel); dir != "."; dir = path.Dir(dir) {
 		d := filepath.Join(g.real, filepath.FromSlash(dir))
+		if shutIn(d, g, grants) {
+			continue
+		}
 		p.cut(d)
 		if access, ok := guardAccess(g, dir); ok {
 			p.set(aclGrant{path: d, self: access &^ windows.DELETE, inherited: access, dir: true})
@@ -131,6 +140,9 @@ func (p *grantPlan) set(a aclGrant) {
 // rootGrant is a mount's own path: its access but deletion, and all of it
 // on what a directory holds.
 func rootGrant(g windowsGrant) aclGrant {
+	if g.closed {
+		return aclGrant{path: g.real, self: passAccess, dir: true}
+	}
 	access := accessOf(g.Writable)
 	a := aclGrant{path: g.real, self: access &^ windows.DELETE, dir: g.dir}
 	if g.dir {
@@ -139,14 +151,28 @@ func rootGrant(g windowsGrant) aclGrant {
 	return a
 }
 
-// nestedIn says whether g lies inside another of the grants.
-func nestedIn(g windowsGrant, grants []windowsGrant) bool {
+// nestedIn says whether g lies inside another of the grants and would
+// inherit from it: from the nearest, which when closed gives nothing and
+// lets nothing from above through.
+func nestedIn(g windowsGrant, grants []windowsGrant) bool { return !nearest(g.real, grants).closed }
+
+// nearest is the innermost of the grants that holds path, not at path
+// itself; a closed one when none does.
+func nearest(path string, grants []windowsGrant) windowsGrant {
+	near := windowsGrant{closed: true}
 	for _, o := range grants {
-		if !strings.EqualFold(o.real, g.real) && within(g.real, o.real) {
-			return true
+		if !strings.EqualFold(o.real, path) && within(path, o.real) && len(o.real) > len(near.real) {
+			near = o
 		}
 	}
-	return false
+	return near
+}
+
+// shutIn says whether path is, or lies in, a closed folder inside g.
+func shutIn(path string, g windowsGrant, grants []windowsGrant) bool {
+	return slices.ContainsFunc(grants, func(c windowsGrant) bool {
+		return c.closed && !strings.EqualFold(c.real, g.real) && within(c.real, g.real) && within(path, c.real)
+	})
 }
 
 type keptPath struct {

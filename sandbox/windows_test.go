@@ -531,3 +531,55 @@ func TestWindowsProgramPrefersExe(t *testing.T) {
 		t.Fatalf("program picked %q, want %q", got, exe)
 	}
 }
+
+// Of a folder that shows some paths alone the rest is out of reach, inside
+// a wider mount too: neither listed nor written; and nothing of what the
+// others hold there has its permissions changed.
+func TestWindowsShow(t *testing.T) {
+	b := newBench(t)
+	at := func(rel string) string { return filepath.Join(b.work, filepath.FromSlash(rel)) }
+	for _, f := range []string{"notes.txt", "shared/mine/f.txt", "shared/mine/keys/f.txt", "shared/theirs/f.txt", "shared/theirs/sub/.env", "shared/theirs/ro/f.txt", "shared/media/x.png", "shared/media/y.png"} {
+		if err := os.MkdirAll(filepath.Dir(at(f)), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(at(f), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Link(at("shared/theirs/f.txt"), at("shared/mine/linked.txt")); err != nil {
+		t.Fatal(err)
+	}
+	paths := []string{b.work, at("shared"), at("shared/mine"), at("shared/mine/f.txt"), at("shared/theirs"), at("shared/theirs/f.txt"), at("shared/media"), at("shared/media/x.png")}
+	before := permissions(t, paths)
+	shown := Mount{Source: at("shared"), Writable: true, Hide: []string{"mine/keys"}, Show: []string{"mine", "media/x.png", "gone"}}
+	wide := Mount{Source: b.work, Writable: true}
+	keeps := Mount{Source: b.work, Writable: true, Hide: []string{"shared/theirs/sub/.env", "shared/mine/keys/f.txt"}, ReadOnly: []string{"shared/theirs/ro", "shared/theirs/f.txt"}}
+	bin := Mount{Source: b.bin}
+	for _, mounts := range [][]Mount{{bin, shown}, {bin, wide, shown}, {bin, keeps, shown}, {bin, shown, keeps}} {
+		for _, c := range []struct{ what, arg, want string }{
+			{"read", "shared/mine/f.txt", "ok"},
+			{"write", "shared/mine/new.txt", "ok"},
+			{"read", "shared/media/x.png", "ok"},
+			{"list", "shared/mine", "ok"},
+			{"read", "shared/mine/keys/f.txt", "denied"},
+			{"read", "shared/mine/linked.txt", "denied"},
+			{"list", "shared", "denied"},
+			{"write", "shared/new.txt", "denied"},
+			{"rename", "shared", "denied"},
+			{"list", "shared/theirs", "denied"},
+			{"read", "shared/theirs/f.txt", "denied"},
+			{"write", "shared/theirs/f.txt", "denied"},
+			{"remove", "shared/theirs/f.txt", "denied"},
+			{"list", "shared/theirs/sub", "denied"},
+			{"read", "shared/theirs/ro/f.txt", "denied"},
+			{"write", "shared/theirs/new.txt", "denied"},
+			{"list", "shared/media", "denied"},
+			{"read", "shared/media/y.png", "denied"},
+		} {
+			if out, err := b.run(t, context.Background(), Spec{Mounts: mounts}, c.what, at(c.arg)); !strings.HasPrefix(out, c.want) {
+				t.Errorf("%d mounts, %s %s: got %q (%v), want %q…", len(mounts), c.what, c.arg, out, err, c.want)
+			}
+		}
+	}
+	putBack(t, paths, before)
+}

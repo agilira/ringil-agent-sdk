@@ -31,7 +31,7 @@ func TestParts(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	m.Show = []string{}
-	if got := allParts([]Mount{m, {Source: "/x"}}); len(got) != 1 || got[0].Source != "/x" {
+	if got := parts(m); len(got) != 0 {
 		t.Errorf("nothing shown: %+v", got)
 	}
 	if err := validate(Spec{Argv: []string{"true"}, Mounts: []Mount{{Source: src, Target: tgt("/w"), Show: []string{"../x"}}}}); !errors.HasCode(err, ErrConfig) {

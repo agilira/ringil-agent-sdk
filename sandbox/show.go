@@ -58,15 +58,6 @@ func part(root *os.Root, m Mount, rel string) (Mount, bool) {
 	return p, true
 }
 
-// allParts are the parts of every mount, in order.
-func allParts(mounts []Mount) []Mount {
-	out := make([]Mount, 0, len(mounts))
-	for _, m := range mounts {
-		out = append(out, parts(m)...)
-	}
-	return out
-}
-
 // inside: rel is one of dirs or lies under one.
 func inside(rel string, dirs []string) bool { return hiddenBy(pathKey(rel), dirs) }
 

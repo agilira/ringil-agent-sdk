@@ -8,12 +8,15 @@
 package sandbox
 
 import (
+	"cmp"
 	"context"
 	stderrors "errors"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
+	"strings"
 	"syscall"
 	"time"
 
@@ -166,6 +169,11 @@ func resolveGrants(spec Spec) ([]grant, error) {
 			out = append(out, g)
 		}
 	}
+	// A folder before what it holds, by their real paths: /private/var/x is
+	// as deep as /var/x/y, and came after it, closing it (CI 26/12).
+	slices.SortStableFunc(out, func(a, b grant) int {
+		return cmp.Compare(strings.Count(a.real, "/"), strings.Count(b.real, "/"))
+	})
 	return out, nil
 }
 

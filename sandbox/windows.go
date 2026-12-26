@@ -307,6 +307,8 @@ func (r *windowsRun) note(run *ledgerRun, save func() error, grants []windowsGra
 // in an entry is not mapped on the object itself.
 const (
 	readAccess = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE
+	// passAccess stands in a folder and goes through it, never lists it.
+	passAccess = windows.FILE_TRAVERSE | windows.FILE_READ_ATTRIBUTES | windows.READ_CONTROL | windows.SYNCHRONIZE
 	// Not FILE_DELETE_CHILD (an entry is deleted through its own DELETE),
 	// nor the rights to change permissions or owners.
 	writeAccess = windows.FILE_WRITE_DATA | windows.FILE_APPEND_DATA | windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES | windows.DELETE
@@ -325,6 +327,10 @@ type windowsGrant struct {
 	real           string // final name
 	dir            bool
 	hide, readOnly []string // Hide and ReadOnly by their final names
+	// closed: a mount of which some paths alone are shown (Show), their
+	// grants after it: the folder itself can be stood in and passed
+	// through, not listed nor written, and gives nothing to what it holds.
+	closed bool
 }
 
 // resolveWindowsGrants resolves every mount, refuses one placed
@@ -357,16 +363,36 @@ func grantsOf(spec Spec, protected []string) ([]windowsGrant, error) {
 		return nil, err
 	}
 	ledger := canonical(dir)
-	mounts := allParts(spec.Mounts)
-	out := make([]windowsGrant, 0, len(mounts))
-	for _, m := range mounts {
-		g, err := resolveWindowsGrant(m, protected, ledger)
-		if err != nil {
-			return nil, err
+	out := make([]windowsGrant, 0, len(spec.Mounts))
+	for _, m := range spec.Mounts {
+		if m.Show != nil {
+			g, err := closedGrant(m)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, g)
 		}
-		out = append(out, g)
+		for _, p := range parts(m) {
+			g, err := resolveWindowsGrant(p, protected, ledger)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, g)
+		}
 	}
 	return out, nil
+}
+
+// closedGrant is the folder of m, a mount with Show, by its final name.
+func closedGrant(m Mount) (windowsGrant, error) {
+	real, err := filepath.EvalSymlinks(m.Source)
+	if err == nil {
+		real, err = finalPath(real)
+	}
+	if info, serr := os.Stat(m.Source); err != nil || serr != nil || !info.IsDir() {
+		return windowsGrant{}, errors.New(ErrGrant, "cannot open granted folder "+m.Source)
+	}
+	return windowsGrant{Mount: Mount{Source: m.Source}, real: real, dir: true, closed: true}, nil
 }
 
 // resolveWindowsGrant is m by the final names of its path and of its kept

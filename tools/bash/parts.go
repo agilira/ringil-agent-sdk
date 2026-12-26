@@ -22,40 +22,30 @@ import (
 const MaxShown = 600
 
 // inParts are mounts, the work first, with Config.Parts' folders showing
-// only what they say, and (where a path cannot be shown on its own) the
-// relative paths each mount must keep visible during compaction.
-func (t *tool) inParts(mounts []sandbox.Mount) ([]sandbox.Mount, map[string][]string, error) {
+// only what they say.
+func (t *tool) inParts(mounts []sandbox.Mount) ([]sandbox.Mount, error) {
 	if t.cfg.Parts == nil {
-		return mounts, nil, nil
-	}
-	var keep map[string][]string
-	if !placeable {
-		keep = map[string][]string{}
+		return mounts, nil
 	}
 	work := pathsec.Real(t.cfg.Dir)
 	for _, p := range t.cfg.Parts() {
 		dir := pathsec.Real(p.Dir)
 		show := shownIn(dir, p.Show)
 		if len(show) > MaxShown {
-			return nil, nil, agent.ToolError(ErrConfig, "This command cannot run: too many separate files are open to it. Use the file tools.")
+			return nil, agent.ToolError(ErrConfig, "This command cannot run: too many separate files are open to it. Use the file tools.")
 		}
 		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
 			continue
 		}
-		mounts = t.inPart(mounts, dir, work, show, keep)
+		mounts = t.inPart(mounts, dir, work, show)
 	}
-	return mounts, keep, nil
+	return mounts, nil
 }
 
-// inPart are mounts with dir showing only show. Where a path cannot be
-// shown on its own (Windows), the rest is hidden in each mount that has it.
-func (t *tool) inPart(mounts []sandbox.Mount, dir, work string, show []string, keep map[string][]string) []sandbox.Mount {
-	if !placeable {
-		hideRest(mounts, dir, work, show, keep)
-		return mounts
-	}
+// inPart are mounts with dir showing only show.
+func (t *tool) inPart(mounts []sandbox.Mount, dir, work string, show []string) []sandbox.Mount {
 	placed := dir == work // by its own path; a link to it, granted too, is another way in
-	if !placed {
+	if !placed && within(work, dir) {
 		show = slices.DeleteFunc(show, func(rel string) bool { return within(filepath.Join(dir, filepath.FromSlash(rel)), work) })
 	}
 	for i := range mounts {
@@ -67,12 +57,36 @@ func (t *tool) inPart(mounts []sandbox.Mount, dir, work string, show []string, k
 	if placed || !slices.ContainsFunc(mounts, func(m sandbox.Mount) bool { return within(dir, pathsec.Real(m.Source)) }) {
 		return mounts // no mount shows it
 	}
+	return append(mounts, t.partMount(mounts[0], dir, work, show))
+}
+
+// partMount is dir showing only show; in the work, written as the work is.
+func (t *tool) partMount(whole sandbox.Mount, dir, work string, show []string) sandbox.Mount {
 	m := sandbox.Mount{Source: dir, Show: []string{}}
-	if hide, err := t.readHidden(dir); err == nil {
-		m.Hide = hide
-		filterForShow(&m, show)
+	hide, err := t.readHidden(dir)
+	if err != nil {
+		return m // nothing of it
 	}
-	return append(mounts, m)
+	m.Hide = hide
+	if rel, err := filepath.Rel(work, dir); err == nil && filepath.IsLocal(rel) {
+		rel = filepath.ToSlash(rel)
+		m.Writable = true
+		m.Hide = append(m.Hide, under(whole.Hide, rel)...)
+		m.ReadOnly = under(whole.ReadOnly, rel)
+	}
+	filterForShow(&m, show)
+	return m
+}
+
+// under are the paths of rels in dir, relative to it.
+func under(rels []string, dir string) []string {
+	var out []string
+	for _, r := range rels {
+		if in, ok := strings.CutPrefix(r, dir+"/"); ok {
+			out = append(out, in)
+		}
+	}
+	return out
 }
 
 // filterForShow sets m.Show to show and keeps only Hide/ReadOnly entries
@@ -89,29 +103,6 @@ func relatesTo(rel string, show []string) bool {
 	return slices.ContainsFunc(show, func(s string) bool {
 		return rel == s || strings.HasPrefix(rel, s+"/") || strings.HasPrefix(s, rel+"/")
 	})
-}
-
-// hideRest hides in mounts what dir holds but show and the work, and
-// records the kept paths so compaction never folds a parent holding them.
-func hideRest(mounts []sandbox.Mount, dir, work string, show []string, keep map[string][]string) {
-	if rel, err := filepath.Rel(dir, work); err == nil && rel != "." && filepath.IsLocal(rel) {
-		show = append(slices.Clone(show), filepath.ToSlash(rel))
-	}
-	rest := restOf(dir, "", show)
-	for i, m := range mounts {
-		at, err := filepath.Rel(pathsec.Real(m.Source), dir)
-		if err != nil || !filepath.IsLocal(at) {
-			continue
-		}
-		prefix := filepath.ToSlash(at)
-		for _, r := range rest {
-			mounts[i].Hide = append(mounts[i].Hide, path.Join(prefix, r))
-		}
-		tk := filepath.ToSlash(target(mounts[i]))
-		for _, s := range show {
-			keep[tk] = append(keep[tk], path.Join(prefix, s))
-		}
-	}
 }
 
 // shownIn are the paths of show in dir, relative to it, those in another
@@ -137,22 +128,4 @@ func shownIn(dir string, show []string) []string {
 		}
 		return false
 	})
-}
-
-// restOf is what there is in root's folder at but show, by its topmost
-// paths.
-func restOf(root, at string, show []string) []string {
-	list, _ := os.ReadDir(filepath.Join(root, filepath.FromSlash(at)))
-	var out []string
-	for _, d := range list {
-		rel := path.Join(at, d.Name())
-		switch {
-		case slices.Contains(show, rel):
-		case slices.ContainsFunc(show, func(s string) bool { return strings.HasPrefix(s, rel+"/") }):
-			out = append(out, restOf(root, rel, show)...)
-		default:
-			out = append(out, rel)
-		}
-	}
-	return out
 }
