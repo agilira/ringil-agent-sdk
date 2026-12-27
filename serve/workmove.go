@@ -318,7 +318,7 @@ func freeFolder(dir string) string {
 // inGit: dir is in a git repository (its own .git, or a folder's above).
 func inGit(dir string) bool {
 	for d := filepath.Clean(dir); ; d = filepath.Dir(d) {
-		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil {
+		if _, err := os.Lstat(filepath.Join(d, ".git")); err == nil { // #nosec G703 -- a look alone: whether a chat's own work folder, or one above, has a .git
 			return true
 		}
 		if filepath.Dir(d) == d {
