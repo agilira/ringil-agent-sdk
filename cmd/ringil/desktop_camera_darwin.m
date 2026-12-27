@@ -16,6 +16,26 @@
 
 extern void ringilShot(uint64_t id, char *title, void *pixels, int width, int height, char *failed);
 
+// WebKit's own, not in its public headers: asked for before they are used
+@interface NSObject (RingilWebKit)
+- (id)initNonPersistentConfiguration;
+- (void)setAllowsServerPreconnect:(BOOL)allowed;
+- (id)_initWithConfiguration:(id)c;
+@end
+
+// ringil_shot_store keeps nothing, has nothing of the app's, and opens no
+// connection ahead: a page's policy stops neither one it asks for
+// (preconnect) nor the one WebKit makes as a link is followed, before it
+// asks whether it may be (CI 27/12: past the proxy too)
+static WKWebsiteDataStore *ringil_shot_store(void) {
+	id c = [[[NSClassFromString(@"_WKWebsiteDataStoreConfiguration") alloc] initNonPersistentConfiguration] autorelease];
+	if (![c respondsToSelector:@selector(setAllowsServerPreconnect:)] ||
+	    ![WKWebsiteDataStore instancesRespondToSelector:@selector(_initWithConfiguration:)])
+		return [WKWebsiteDataStore nonPersistentDataStore];
+	[c setAllowsServerPreconnect:NO];
+	return [[[WKWebsiteDataStore alloc] _initWithConfiguration:c] autorelease];
+}
+
 @interface RingilShot : NSObject <WKNavigationDelegate, WKScriptMessageHandler> {
 @public
 	uint64_t number;
@@ -39,10 +59,9 @@ static RingilShot *ringil_now; // one at a time: camera.go
 
 - (void)begin {
 	WKWebViewConfiguration *c = [[WKWebViewConfiguration alloc] init];
-	WKWebsiteDataStore *store = [WKWebsiteDataStore nonPersistentDataStore]; // nothing kept, nothing of the app's
+	WKWebsiteDataStore *store = ringil_shot_store();
 	if (@available(macOS 14.0, *)) {
-		// all but this computer goes to a proxy that is not there: a page's
-		// policy does not stop a connection made ahead (preconnect)
+		// all but this computer goes to a proxy that is not there
 		nw_endpoint_t nowhere = nw_endpoint_create_host("127.0.0.1", "1");
 		nw_proxy_config_t proxy = nw_proxy_config_create_http_connect(nowhere, NULL);
 		nw_proxy_config_add_excluded_domain(proxy, "127.0.0.1");
