@@ -119,7 +119,7 @@ const (
 // running its own scripts and styles but reaching nothing, not even this
 // server; its scripts beside it come in as data: URLs (13/12).
 const (
-	pageCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
+	pageCSP = "sandbox allow-scripts allow-forms; form-action 'none'; default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
 	svgCSP  = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
 	// emailCSP is an email's page: someone else's HTML, as a mail
 	// reader shows it, its styles and its pictures in it, but no script

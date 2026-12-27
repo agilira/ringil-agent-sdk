@@ -184,7 +184,7 @@ func TestViewMediaTallAndInner(t *testing.T) {
 }
 
 func TestShownDrawnRejectsEmptyImage(t *testing.T) {
-	if _, err := shownDrawn("p.html", "html", shot{Width: 1280, Height: 720}, "720 1280 0 0 0 0 0", image.NewNRGBA(image.Rectangle{}), 1); err == nil {
+	if _, err := shownDrawn("p.html", nil, shot{Width: 1280, Height: 720}, drawnPage{tall: 720, wide: 1280}, image.NewNRGBA(image.Rectangle{}), 1); err == nil {
 		t.Fatal("expected error for empty image")
 	}
 }

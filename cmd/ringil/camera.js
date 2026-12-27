@@ -4,9 +4,11 @@
 // A window never shown draws nothing by itself: no frame comes, nothing
 // comes into view, its timers are slowed (26/12). The page is given a
 // clock of its own instead, run ahead: its first seconds pass at once.
-((ready, tallest, most) => {
+((ready, tallest, most, steps, trying) => {
   // What a page names its own way later is taken now: a class Event, a
-  // function scrollTo of its own (audit 26/12).
+  // function scrollTo of its own (audit 26/12), a class Map (27/12).
+  const { Map, Set, WeakSet, Promise, Object, Math, JSON, Number, Infinity, Element, Animation, HTMLCanvasElement, SVGSVGElement, TextDecoder, Uint8Array, DOMParser } = window;
+  const { stringify } = JSON;
   const { Event, DOMRect, AnimationEvent, TransitionEvent, AnimationPlaybackEvent, CSSStyleSheet, innerWidth, innerHeight } = window;
   const realWait = setTimeout.bind(window), realNow = performance.now.bind(performance), RealDate = Date, realDate = Date.now;
   const style = getComputedStyle.bind(window), scroll = scrollTo.bind(window), halt = stop.bind(window), listen = addEventListener.bind(window);
@@ -18,10 +20,15 @@
   const opened = clock, shift = realDate() - clock;
   const now = () => (clock += 0.01); // it goes on for a script that waits by looking at it
   const quietly = (f) => { try { return f(); } catch { /* the page's own */ } };
+  // theirs runs what is the page's: its errors are told, and stop nothing
+  const theirs = (f) => { try { return f(); } catch (e) { tried.wrong(e); } };
   // every element, those inside web components too
   const roots = [document], attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (how) { const root = attach.call(this, how); roots.push(root); return root; };
   const every = (what) => roots.flatMap((root) => [...root.querySelectorAll(what)]);
+
+  const own = document.currentScript, tried = trying({ every, style, scroll, listen, realNow, line: own.textContent.split("\n").length - 1 });
+  own.remove(); // a page that read it could answer in its place
 
   // hidden from a script made by the page's own markup: found once it is there
   const adopt = () => {
@@ -67,7 +74,7 @@
         this.told.set(target, now);
         if (was === null || !this.silent(was, now)) entries.push(entry);
       }
-      if (entries.length) quietly(() => this.f.call(this, entries, this));
+      if (entries.length) theirs(() => this.f.call(this, entries, this));
     }
   }
   const watchers = new Set();
@@ -264,7 +271,7 @@
         continue;
       }
       clock = Math.max(clock, at);
-      quietly(run);
+      theirs(run);
       await turn();
     }
     place();
@@ -290,6 +297,19 @@
     if (clock < until) short = 1;
     smil();
   };
+
+  // used: the steps done, and the page let go on after each
+  const used = () => tried.used(steps, async (ms, end) => {
+    const until = clock + ms;
+    deadline = Math.min(end, realNow() + patience);
+    adopt();
+    look();
+    // what goes by the computer's own time: a place in the page gone to, a file read
+    for (const real = realNow() + 25; realNow() < real; ) await turn();
+    await pass(until);
+    smil();
+    return clock >= until;
+  });
 
   // drawing puts an SVG in the page: read as the XML it has to be, none of
   // its scripts run, and all that moves in it within reach
@@ -362,7 +382,7 @@
     if (begun) return;
     begun = true;
     const page = document.documentElement;
-    let valid = false;
+    let valid = false, did = [];
     try {
       valid = drawing();
       const bare = new CSSStyleSheet();
@@ -373,8 +393,10 @@
       meet();
       await loaded();
       await lived();
+      if (steps.length) did = await used();
     } catch { /* drawn as it is */ }
     const past = page.scrollWidth > innerWidth && sideways(page) ? page.scrollWidth : 0;
+    const seems = quietly(tried.measured) ?? [];
     const more = quietly(still) ?? 0; // it may be shorter then
     const height = Math.max(page.scrollHeight, document.body ? document.body.scrollHeight : 0), wide = page.scrollWidth;
     const missing = every("img").filter((p) => p.complete && !p.naturalWidth && (p.getAttribute("src") || p.srcset)).length +
@@ -387,7 +409,7 @@
       void page.scrollWidth; // laid out again before its picture
       await turn();
     }
-    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short].join(" ");
+    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did })].join(" ");
     Object.defineProperty(window, ready, { value: said });
     messages?.postMessage(ready + " " + said);
   };

@@ -48,6 +48,7 @@ var coreTools = []string{
 	startProject,      // the workflow's own, hidden from the model (railed)
 	detailsTool,       // "pin this", "tag that photo": said in any chat (24/12)
 	viewMediaTool,     // when the models see pictures: looking at them is that work too (21/12)
+	tryPageTool,       // where pages are drawn: an app made is tried before it is said done (27/12)
 }
 
 // core are the tools sent whole for this run: coreTools, and the one a

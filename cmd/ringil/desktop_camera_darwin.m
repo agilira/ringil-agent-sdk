@@ -96,7 +96,7 @@ static RingilShot *ringil_now; // one at a time: camera.go
 // the page's own link and no other: it goes nowhere, opens nothing
 - (void)webView:(WKWebView *)v decidePolicyForNavigationAction:(WKNavigationAction *)a decisionHandler:(void (^)(WKNavigationActionPolicy))decide {
 	NSString *to = a.request.URL.absoluteString;
-	BOOL own = a.targetFrame && ([to isEqualToString:link] || [to isEqualToString:@"about:srcdoc"]);
+	BOOL own = a.targetFrame && ([to isEqualToString:link] || [to hasPrefix:[link stringByAppendingString:@"#"]] || [to isEqualToString:@"about:srcdoc"]);
 	decide(own ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 

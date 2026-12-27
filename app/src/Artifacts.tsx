@@ -1840,7 +1840,7 @@ export function Preview({
         key={rev}
         ref={frame}
         className="artifact-frame"
-        sandbox="allow-scripts"
+        sandbox="allow-scripts allow-forms"
         allow="microphone 'none'; camera 'none'; geolocation 'none'"
         src={content(a) + "?view"}
         title={a.title}

@@ -6,6 +6,8 @@
 package serve
 
 import (
+	"cmp"
+	"encoding/base64"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,6 +54,25 @@ func TestDrawRunsNothingOfTheirs(t *testing.T) {
 		}
 		if n := strings.Count(string(d.Page), "n1"); n != 1 || !strings.Contains(string(d.Page), "run()") {
 			t.Errorf("%s: %q", kind, d.Page)
+		}
+	}
+}
+
+// A page's scripts are given so that their errors are told, with the line
+// they have in the page; what is not a script, or only looks like one, is
+// left as it is (audit 27/12).
+func TestDrawScriptsTellTheirErrors(t *testing.T) {
+	src := func(text string) string {
+		return `<script src="data:text/javascript;charset=utf-8;base64,` + base64.StdEncoding.EncodeToString([]byte(text)) + `"`
+	}
+	for page, want := range map[string]string{
+		"<p>\n<script type=\"module\" async>è()</script><p>":  "<p>\n" + src("\nè()") + ` type="module" async="">è()</script><p>`,
+		"<script defer id=s>a()</script><script>b()</script>": src("a()") + ` id="s">a()</script>` + src("b()") + ">b()</script>",
+		`<!-- <script> --><title>Il <script> in HTML</title><iframe srcdoc="<script>x()</script>"></iframe><script type="text/markdown">a</script><script type="importmap">{}</script><script src="x.js"></script><script></script><p>`: "",
+	} {
+		got := string(Draw(artifact.HTML, "/w/p.html", "/w", []byte("<!doctype html>"+page), "own()", "n", nil).Page)
+		if _, after, _ := strings.Cut(got, "own()</script>"); after != cmp.Or(want, page) {
+			t.Errorf("%q\nnot %q", after, cmp.Or(want, page))
 		}
 	}
 }

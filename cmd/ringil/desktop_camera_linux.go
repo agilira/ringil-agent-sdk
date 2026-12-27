@@ -85,13 +85,19 @@ static void ringil_shot_said(WebKitUserContentManager *m, JSCValue *value, gpoin
 	g_free(said);
 }
 
+// the page's own link, or a place in it
+static gboolean ringil_shot_own(const char *to) {
+	size_t n = strlen(ringil_now->link);
+	return to && strncmp(to, ringil_now->link, n) == 0 && (to[n] == 0 || to[n] == '#');
+}
+
 // the page's own link and no other: it goes nowhere, opens nothing
 static gboolean ringil_shot_policy(WebKitWebView *v, WebKitPolicyDecision *d, WebKitPolicyDecisionType type, gpointer u) {
 	if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
 	WebKitNavigationAction *a = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(d));
 	const char *to = webkit_uri_request_get_uri(webkit_navigation_action_get_request(a));
 	if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION && ringil_now && ringil_now->view == v &&
-	    (g_strcmp0(to, ringil_now->link) == 0 || g_strcmp0(to, "about:srcdoc") == 0))
+	    (ringil_shot_own(to) || g_strcmp0(to, "about:srcdoc") == 0))
 		webkit_policy_decision_use(d);
 	else
 		webkit_policy_decision_ignore(d);
@@ -108,6 +114,7 @@ static void ringil_shot_died(WebKitWebView *v, WebKitWebProcessTerminationReason
 }
 
 static gboolean ringil_shot_not_loaded(WebKitWebView *v, WebKitLoadEvent e, char *uri, GError *err, gpointer d) {
+	if (g_error_matches(err, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE)) return TRUE; // asked for anew, answered that it stays (camera.go)
 	if (ringil_now && ringil_now->view == v && g_strcmp0(uri, ringil_now->link) == 0) ringil_shot_failed(err->message);
 	return TRUE;
 }

@@ -6,10 +6,14 @@
 package serve
 
 import (
+	"bytes"
 	"encoding/base64"
-	"html"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strings"
+
+	"golang.org/x/net/html"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 )
@@ -42,13 +46,79 @@ func Draw(kind, path, root string, data []byte, script, nonce string, may func(s
 		page := inlineAllowed(data, root, pageFolder(root, path), func(name string) bool {
 			return may == nil || may(filepath.Join(root, filepath.FromSlash(name)))
 		})
-		return Drawn{Page: runFirst(page, own), Policy: pageCSP}
+		return Drawn{Page: runFirst(outspoken(page), own), Policy: pageCSP}
 	case artifact.Email:
 		return Drawn{Page: runFirst(artifact.EmailPage(data, maxEmailPage), own), Policy: withOwn(emailCSP)}
 	}
 	// put in the page by the script (camera.js), as the XML it has to be
 	return Drawn{Policy: withOwn(svgCSP), Page: []byte("<!doctype html>" + string(own) +
 		`<style>body{margin:0}</style><body><script type="text/plain" id="ringil-drawing">` + base64.StdEncoding.EncodeToString(data) + `</script>`)}
+}
+
+// scriptKinds are the types of the scripts a browser runs.
+var scriptKinds = map[string]bool{"": true, "module": true, "text/javascript": true, "application/javascript": true, "text/ecmascript": true, "application/ecmascript": true, "application/x-javascript": true}
+
+// outspoken is page with its scripts given as addresses of their own
+// text, at the same place and run at the same time: of a script written in
+// a page of no origin WebKit says only that there was an error, not which.
+// The text stays where it was too, not run, for a script that reads it.
+// Each begins after as many lines as it has before it in the page, so its
+// errors say the page's own line.
+func outspoken(page []byte) []byte {
+	var out bytes.Buffer
+	z, lines := html.NewTokenizer(bytes.NewReader(page)), 0
+	for {
+		kind := z.Next()
+		if kind == html.ErrorToken {
+			out.Write(z.Raw())
+			return out.Bytes()
+		}
+		tag := bytes.Clone(z.Raw())
+		lines += bytes.Count(tag, []byte("\n"))
+		if kind != html.StartTagToken {
+			out.Write(tag)
+			continue
+		}
+		t := z.Token()
+		if t.Data != "script" || !ownScript(t.Attr) {
+			out.Write(tag)
+			continue
+		}
+		if kind = z.Next(); kind == html.TextToken {
+			tag = []byte(apart(t.Attr, lines, z.Raw()))
+		}
+		text := z.Raw() // or, of an empty one, its end
+		out.Write(tag)
+		out.Write(text)
+		lines += bytes.Count(text, []byte("\n"))
+	}
+}
+
+// ownScript: a script with these attributes is run, from its own text.
+func ownScript(attrs []html.Attribute) bool {
+	for _, a := range attrs {
+		if a.Key == "src" || a.Key == "type" && !scriptKinds[strings.ToLower(strings.TrimSpace(a.Val))] {
+			return false
+		}
+	}
+	return true
+}
+
+// apart is the tag of the script text, lines down its page, given by
+// address: defer and async, which say nothing of a script written in the
+// page unless it is a module, would then move it.
+func apart(attrs []html.Attribute, lines int, text []byte) string {
+	module := slices.ContainsFunc(attrs, func(a html.Attribute) bool {
+		return a.Key == "type" && strings.EqualFold(strings.TrimSpace(a.Val), "module")
+	})
+	script := append(bytes.Repeat([]byte("\n"), lines), text...)
+	t := html.Token{Type: html.StartTagToken, Data: "script", Attr: []html.Attribute{{Key: "src", Val: "data:text/javascript;charset=utf-8;base64," + base64.StdEncoding.EncodeToString(script)}}}
+	for _, a := range attrs {
+		if module || a.Key != "defer" && a.Key != "async" {
+			t.Attr = append(t.Attr, a)
+		}
+	}
+	return t.String()
 }
 
 // doctype is a page's, with what may come before it.

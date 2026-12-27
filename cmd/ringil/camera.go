@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"image"
 	"math"
@@ -24,6 +25,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -74,11 +76,24 @@ const drawnDesc = " A web page (HTML), an SVG or an email is drawn for you as th
 //go:embed camera.js
 var cameraJS string
 
+//go:embed camera_try.js
+var cameraTryJS string
+
+// cameraScript is what a page is drawn with: camera.js, told the word it
+// is ready by and the steps to do in the page.
+func cameraScript(ready string, steps []pageStep) string {
+	does, err := json.Marshal(append([]pageStep{}, steps...)) // < is written \u003c: it ends no script
+	if err != nil {
+		does = []byte("[]")
+	}
+	return fmt.Sprintf("%s(%q, %d, %d, %s, %s)", strings.TrimSpace(cameraJS), ready, maxTall, maxPixels, does, strings.TrimSpace(cameraTryJS))
+}
+
 // oneShot: a picture at a time, whoever asks.
 var oneShot = make(chan struct{}, 1)
 
 // drawn is the page or the drawing at path, of kind, as it looks.
-func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in viewIn) (agent.ToolOutput, error) {
+func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in viewIn, steps ...pageStep) (agent.ToolOutput, error) {
 	name := filepath.Base(path)
 	if c.camera == nil {
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" cannot be drawn here: only the Ringil app draws pages. Read it with read_file, and do not look for a program that draws it.")
@@ -91,12 +106,12 @@ func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in view
 		root = w.Dir
 	}
 	s := windowOf(kind, in.Width)
-	page := serve.Draw(kind, path, root, data, fmt.Sprintf("%s(%q, %d, %d)", strings.TrimSpace(cameraJS), s.Ready, maxTall, maxPixels), rand.Text(), func(file string) bool {
+	page := serve.Draw(kind, path, root, data, cameraScript(s.Ready, steps), rand.Text(), func(file string) bool {
 		_, err := c.ws.Stat(ctx, file) // what the chat may see alone
 		return err == nil
 	})
 	img, said, err := c.take(ctx, s, page)
-	if more := readPage(said).inner; err == nil && more > 0 && s.Height+more <= maxWindow {
+	if more := said.inner; err == nil && more > 0 && s.Height+more <= maxWindow {
 		s.Height += more // what scrolls by itself is seen whole in a window as tall
 		img, said, err = c.take(ctx, s, page)
 	}
@@ -106,7 +121,7 @@ func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in view
 		}
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" could not be drawn: "+err.Error())
 	}
-	return shownDrawn(name, kind, s, said, img, max(in.Part, 1))
+	return shownDrawn(name, steps, s, said, img, max(in.Part, 1))
 }
 
 // windowOf is the window what is of kind is drawn in, width wide (0 unsaid).
@@ -123,23 +138,29 @@ func windowOf(kind string, width int) shot {
 
 // take has the page drawn, given at an address of its own on this
 // computer, nobody else knows, for as long as the picture takes.
-func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, string, error) {
+func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, drawnPage, error) {
 	select {
 	case oneShot <- struct{}{}:
 		defer func() { <-oneShot }()
 	case <-ctx.Done():
-		return nil, "", ctx.Err()
+		return nil, drawnPage{}, ctx.Err()
 	}
 	ctx, cancel := context.WithTimeout(ctx, shotTime)
 	defer cancel()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, "", errors.Wrap(err, ErrUsage, "no address for the page")
+		return nil, drawnPage{}, errors.Wrap(err, ErrUsage, "no address for the page")
 	}
 	at := "/" + rand.Text()
+	var given, again atomic.Bool
 	srv := &http.Server{ReadHeaderTimeout: shotTime, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != at {
 			http.NotFound(w, r)
+			return
+		}
+		if given.Swap(true) { // it opens itself anew: all would be done again, with no end
+			again.Store(true)
+			w.WriteHeader(http.StatusNoContent) // it stays as it was
 			return
 		}
 		h := w.Header()
@@ -159,13 +180,14 @@ func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, 
 	if err != nil && ctx.Err() != nil {
 		err = errors.New(ErrUsage, "it took over 20 seconds: a script of the page does not end, or there is too much in it")
 	}
-	return img, said, err
+	read := readPage(said)
+	read.again = again.Load()
+	return img, read, err
 }
 
 // shownDrawn is a drawn page given to the model, whole, or of a very tall
 // one the parts from part on.
-func shownDrawn(name, kind string, s shot, told string, img image.Image, part int) (agent.ToolOutput, error) {
-	page := readPage(told)
+func shownDrawn(name string, steps []pageStep, s shot, page drawnPage, img image.Image, part int) (agent.ToolOutput, error) {
 	if page.broken < 0 {
 		return agent.ToolOutput{Content: name + " is not a valid SVG: a browser draws nothing of it. Check its XML (every element closed, quotes, & written &amp;, the xmlns)."}, nil
 	}
@@ -196,7 +218,7 @@ func shownDrawn(name, kind string, s shot, told string, img image.Image, part in
 	case parts > 1:
 		out.Content += fmt.Sprintf(", whole, in %d pictures from the top down", parts)
 	}
-	out.Content += "." + page.faults(s.Width, height)
+	out.Content += "." + page.faults(s.Width, height) + page.did(steps)
 	return out, nil
 }
 
@@ -204,11 +226,19 @@ func shownDrawn(name, kind string, s shot, told string, img image.Image, part in
 // its pictures that do not show (-1: a drawing that is not one), how much
 // more there is in a part of it that scrolls by itself, its frames, how
 // wide it is when one can scroll sideways to what is past the window, and
-// 1 when it was too slow to be taken to its third second.
-type drawnPage struct{ tall, wide, broken, inner, frames, sideways, short int }
+// 1 when it was too slow to be taken to its third second; then, as JSON,
+// what camera_try.js found.
+type drawnPage struct {
+	tall, wide, broken, inner, frames, sideways, short int
+	again                                              bool // it tried to open itself anew
+	pageFound
+}
 
 func readPage(said string) (p drawnPage) {
 	_, _ = fmt.Sscan(said, &p.tall, &p.wide, &p.broken, &p.inner, &p.frames, &p.sideways, &p.short)
+	if at := strings.IndexByte(said, '{'); at >= 0 {
+		_ = json.Unmarshal([]byte(said[at:]), &p.pageFound)
+	}
 	return p
 }
 
@@ -227,11 +257,14 @@ func (p drawnPage) faults(width, height int) string {
 	if p.short > 0 {
 		said += " It is heavy to draw: this is how it is before its third second."
 	}
+	if p.again {
+		said += " It asked to be opened anew (location.reload), which is not done here: its user sees it begin again."
+	}
 	if p.frames > 0 {
 		said += " What moves inside a frame (iframe) is as it begins."
 	}
 	if p.broken > 0 {
 		said += fmt.Sprintf(" Pictures that do not show: %d (a page here shows the pictures of its own folder as <img>, nothing from the web).", p.broken)
 	}
-	return said
+	return said + p.wrong()
 }
