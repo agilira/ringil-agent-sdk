@@ -56,6 +56,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	again := &signInAgain{key: rand.Text()}
 	notes := newWindowNotes(&win)
 	c.desktopNotes = notes
+	c.camera = windowCamera()
 	wa := application.New(application.Options{ // a second launch exits in here, before any serve starts
 		Name: "Ringil",
 		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {

@@ -399,16 +399,36 @@ func (c *cli) runEndpoint(ctx *orpheus.Context, res secrets.Resolver) (endpoint,
 	return c.conf().endpointNamed(list[0].provider)
 }
 
-// keepImages is how many of the latest messages send their images: all
-// to Claude and Gemini; to an OpenAI-compatible server only the latest, as local ones
-// (llama.cpp, some vLLM builds) take one image per request.
+// hostedImages is how many of the latest messages send their images to a
+// service we know: enough to look at a work's parts, or before and after.
+// With one, what was seen last is out of sight at the next look, and the
+// agent looks again, for ever (26/12: 19 looks at one page).
+const hostedImages = 6
+
+// keepImages is how many of the latest messages send their images: all to
+// Claude and Gemini, hostedImages to the other services we know, and to a
+// server of one's own only the latest, for some (llama.cpp, some vLLM
+// builds) take one image per request.
 func (c *cli) keepImages(ctx *orpheus.Context) int {
 	res, err := c.resolver(ctx)
 	if err != nil {
 		return 1
 	}
-	if ep, err := c.runEndpoint(ctx, res); err == nil && (ep.kind == providerAnthropic || ep.kind == providerGemini || ep.kind == providerVertex) {
+	ep, err := c.runEndpoint(ctx, res)
+	if err != nil {
+		return 1
+	}
+	return ep.keptImages()
+}
+
+func (ep endpoint) keptImages() int {
+	switch ep.kind {
+	case providerAnthropic, providerGemini, providerVertex:
 		return 0
 	}
-	return 1
+	at, err := url.Parse(ep.base)
+	if _, known := native(ep.name); !known || ep.ollama || err != nil || at.Hostname() == "localhost" || loopback(at.Hostname()) {
+		return 1
+	}
+	return hostedImages
 }

@@ -89,6 +89,18 @@ func ForModel(data []byte) ([]byte, string, error) { return within(data, ModelSi
 // past MaxImageBytes, and the agent made another instead of the edit).
 func ForEdit(data []byte) ([]byte, string, error) { return within(data, EditSide) }
 
+// Shown is the part cut of a picture made here, as a model is shown it: a
+// PNG, its text sharp.
+func Shown(m image.Image, cut image.Rectangle) ([]byte, string, error) {
+	cut = cut.Intersect(m.Bounds())
+	if cut.Empty() {
+		return nil, "", errors.New(ErrInput, "no such part of the picture")
+	}
+	part := image.NewNRGBA(image.Rect(0, 0, cut.Dx(), cut.Dy()))
+	draw.Draw(part, part.Rect, m, cut.Min, draw.Src)
+	return encode(Fit(part, ModelSide), true)
+}
+
 // knownFormats are the image formats decoded and re-encoded here.
 var knownFormats = map[string]bool{"jpeg": true, "png": true, "gif": true, "webp": true}
 

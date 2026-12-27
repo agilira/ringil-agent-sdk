@@ -237,12 +237,18 @@ const linkTeller = `<script>addEventListener("click",function(e){var a=e.target.
 // dir itself), the files it names in dir, through a Root: a name that
 // leaves dir (.., a link) is not read.
 func inlineAssets(page []byte, dir, at string) []byte {
+	return inlineAllowed(page, dir, at, nil)
+}
+
+// inlineAllowed is inlineAssets of the files may lets in alone (their
+// name in dir), nil all.
+func inlineAllowed(page []byte, dir, at string, may func(name string) bool) []byte {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return page
 	}
 	defer func() { _ = root.Close() }()
-	in := &inliner{root: root, made: map[string]string{}, page: at, base: at}
+	in := &inliner{root: root, made: map[string]string{}, page: at, base: at, may: may}
 	// the page's own references first: a stylesheet's, put in after, are
 	// its own already, from its folder (audit 13/12: read again from the
 	// page's, sub/b.css's p.png became the page's p.png)
@@ -276,6 +282,7 @@ type inliner struct {
 	// stamps, when set, takes nothing in: each file a view would take is
 	// noted by its stamp (pageVersion)
 	stamps map[string]string
+	may    func(name string) bool // nil: every file of the folder
 }
 
 // style is a stylesheet's <link> as a <style> of its file, its own url()
@@ -417,6 +424,9 @@ func from(base, ref string) string {
 // it is opened (opening a FIFO would wait for a writer forever), and the
 // same file once open.
 func (in *inliner) read(name string) ([]byte, bool) {
+	if in.may != nil && !in.may(name) {
+		return nil, false
+	}
 	return readIn(in.root, name)
 }
 

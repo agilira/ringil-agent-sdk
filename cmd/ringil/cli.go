@@ -205,7 +205,10 @@ type cli struct {
 	// embeddedApp is the app built into the desktop binary (desktop.go):
 	// served when serve.app names no folder; nil in the CLI build.
 	embeddedApp fs.FS
-	keepLock    *sync.Mutex
+	// camera draws a page to be looked at (camera.go): the desktop app's
+	// window sets it, nil elsewhere.
+	camera   shooter
+	keepLock *sync.Mutex
 	// newSandbox returns the platform sandbox; tests may replace it.
 	newSandbox func() (sandbox.Sandbox, error)
 	// cwd is where the CLI was started, home the user's home; tests

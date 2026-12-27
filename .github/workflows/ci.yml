@@ -61,13 +61,18 @@ jobs:
         echo "os=[${list#,}]" >> "$GITHUB_OUTPUT"
 
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }}, ${{ matrix.part }})
     needs: plan
     strategy:
       fail-fast: false
       matrix:
         # Three first-class platforms: Harness must run on Windows.
         os: ${{ fromJSON(needs.plan.outputs.os) }}
+        # Each system's tests on five machines at once (26/12: one after
+        # the other they took 25 minutes): the library, the other modules,
+        # the CLI's in three. Five is also how many macOS machines run at
+        # the same time.
+        part: [ library, modules, cli 1, cli 2, cli 3 ]
     runs-on: ${{ matrix.os }}
     steps:
     - uses: actions/checkout@v4
@@ -89,41 +94,68 @@ jobs:
       if: runner.os == 'macOS'
       run: echo "RINGIL_REQUIRE_SANDBOX=1" >> "$GITHUB_ENV"
     - name: Library
+      if: matrix.part == 'library'
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: MCP
+      if: matrix.part == 'modules'
       working-directory: mcp
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: OpenTelemetry
+      if: matrix.part == 'modules'
       working-directory: otel
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: A2A
+      if: matrix.part == 'modules'
       working-directory: a2a
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: Channel (Slack)
+      if: matrix.part == 'modules'
       working-directory: channel/slack
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: Git history
+      if: matrix.part == 'modules'
       working-directory: gitrepo
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: Memory (SQLite)
+      if: matrix.part == 'modules'
       working-directory: memory/sqlite
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: Provider (Anthropic)
+      if: matrix.part == 'modules'
       working-directory: provider/anthropic
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
     - name: Secrets (keyring)
+      if: matrix.part == 'modules'
       working-directory: secrets/keyring
       # The live tests use the runner's own keychain or credential
       # manager, with a service of their own; Linux runners have none.
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./... && go test -tags live,nodynamic -run Live -timeout 5m ./...
     - name: Secrets (store)
+      if: matrix.part == 'modules'
       working-directory: secrets/store
       run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
-    - name: CLI (ringil)
+    - name: CLI (ringil), the package
+      if: matrix.part == 'cli 1'
       working-directory: cmd/ringil
-      # macOS runners take over 7 minutes on it (24/12: 429 s, then over 8)
-      run: go mod verify && go vet ./... && go test -race -timeout 15m ./...
+      run: go mod verify && go vet ./...
+    - name: CLI (ringil)
+      if: startsWith(matrix.part, 'cli')
+      working-directory: cmd/ringil
+      shell: bash
+      env:
+        PART: ${{ matrix.part }}
+      run: ../../.github/part.sh "${PART#cli }" 3
+    - name: Camera (live)
+      # The window's browser takes pages' pictures: WKWebView, WebView2.
+      # WebKitGTK is tried where the app is made: Linux runners lack it.
+      if: matrix.part == 'modules' && runner.os != 'Linux'
+      working-directory: cmd/ringil
+      shell: bash
+      run: |
+        mkdir -p appdist && touch appdist/index.html
+        RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -tags desktop,nodynamic -run LiveCamera -v -timeout 5m .
     - name: Network in the sandbox (live)
+      if: matrix.part == 'modules'
       # The terminal, and a skill's script run by ringil's own Python,
       # over HTTPS: each system keeps its certificates its own way.
       shell: bash
@@ -133,7 +165,7 @@ jobs:
     - name: Secrets (Vault, live)
       # A Vault dev server on the Linux runner: the store against the real
       # API at every push.
-      if: runner.os == 'Linux'
+      if: matrix.part == 'modules' && runner.os == 'Linux'
       run: |
         docker run -d --name vault --cap-add=IPC_LOCK -p 127.0.0.1:8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=ci-root hashicorp/vault:1.19
         for i in $(seq 30); do curl -sf http://127.0.0.1:8200/v1/sys/health >/dev/null && break; sleep 1; done
