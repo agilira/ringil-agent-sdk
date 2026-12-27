@@ -98,7 +98,7 @@ func (p pageFound) wrong() string {
 		list []string
 	}{
 		{"Errors of its scripts", p.Errors},
-		{"It asks for what it does not get here (nothing comes from the web: put it in the page, or in a file of its folder)", p.Asked},
+		{"It asks for what it does not get here (nothing comes from the web: put it in the page, or in a file of its folder; Google Fonts by the <link> their site gives)", p.Asked},
 		{"To look at", p.Seems},
 	} {
 		if len(x.list) > 0 {

@@ -200,6 +200,7 @@ type Noun =
   | "search"
   | "web"
   | "page"
+  | "fonts"
   | "memory_saved"
   | "memory_searched"
   | "memory_deleted"
@@ -226,6 +227,7 @@ const verbs: Record<string, Verb> = {
   read_document: { verb: "stepRead", noun: "file", object: ["path"] },
   view_media: { verb: "stepLooked", noun: "file", object: ["path"] },
   try_page: { verb: "stepTried", noun: "page", object: ["path"] },
+  pick_fonts: { verb: "stepChoseFonts", noun: "fonts", bare: true },
   write_file: { verb: "stepCreated", noun: "file", object: ["path"] },
   edit_file: { verb: "stepEdited", noun: "file", object: ["path"] },
   list_directory: {

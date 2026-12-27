@@ -264,6 +264,7 @@ type Config struct {
 // Server runs the profiles' agents for the API.
 type Server struct {
 	cfg       Config
+	pageFonts *PageFonts
 	profileMu sync.RWMutex
 	profiles  map[string]Profile
 	ctx       context.Context
@@ -316,7 +317,7 @@ func New(cfg Config) (*Server, error) {
 	cfg.Peers = slices.Clone(cfg.Peers)
 	cfg.Fonts = routed(cfg.Fonts)
 	ctx, stop := context.WithCancel(context.Background())
-	s := &Server{cfg: cfg, profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
+	s := &Server{cfg: cfg, pageFonts: NewPageFonts(cfg.Fonts, pageFontsPath(cfg.Token)), profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
 	s.app = newAppAuth(cfg.Sessions, func() time.Time { return s.now() })
 	if cfg.Notice != nil {
 		s.notices = &noticeQueue{wake: make(chan struct{}, 1)}

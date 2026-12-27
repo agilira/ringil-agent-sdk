@@ -55,6 +55,13 @@ type entry struct {
 	Upright []int  `json:"w,omitempty"`
 	Italic  []int  `json:"i,omitempty"`
 	Axis    []int  `json:"a,omitempty"`
+	// Axes are its others: opsz, wdth.
+	Axes []string `json:"x,omitempty"`
+	// Scripts are its alphabets, Of the one it is made for when it is not
+	// the Latin; Tags are what it looks like, each of 100 (pick.go).
+	Scripts []string       `json:"s,omitempty"`
+	Of      string         `json:"o,omitempty"`
+	Tags    map[string]int `json:"t,omitempty"`
 }
 
 var (
@@ -99,7 +106,7 @@ func lookup(name string) (entry, bool) {
 	entries()
 	i, ok := byName[name]
 	if !ok {
-		return entry{}, false
+		return lookupUnlisted(name)
 	}
 	return catalog[i], true
 }
@@ -109,7 +116,7 @@ func lookupSlug(slug string) (entry, bool) {
 	entries()
 	i, ok := bySlug[slug]
 	if !ok {
-		return entry{}, false
+		return lookupUnlisted(slug)
 	}
 	return catalog[i], true
 }

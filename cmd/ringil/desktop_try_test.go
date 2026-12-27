@@ -9,10 +9,13 @@
 package main
 
 import (
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/fonts"
 )
 
 const (
@@ -102,4 +105,51 @@ func TestLiveCameraTriesReachNothing(t *testing.T) {
 			t.Errorf("%s: the page reached outside %d times", on, n)
 		}
 	}
+}
+
+// A page has the Google Fonts it asks for, by <link>, by @import and by a script, in
+// every weight and alphabet it uses (this test asks them of Google).
+func TestLiveCameraFonts(t *testing.T) {
+	c, work, dir := liveCamera(t)
+	c.fonts = &fonts.Cache{Dir: t.TempDir()}
+	const page = `<!doctype html><meta charset=utf-8><link rel="preconnect" href="https://fonts.googleapis.com">
+<link id=gf href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,900;1,400&family=Pacifico&display=swap" rel="stylesheet">
+<style>@import url('https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap');
+body{margin:40px;font:22px 'Space Mono'}h1{font:900 64px 'Playfair Display';margin:0}em{font:italic 32px 'Playfair Display'}h2{font:44px Pacifico;margin:10px 0}</style>
+<h1>Pagine Ribelli</h1><em>corsivo, perché no: Привет</em><h2>Buongiorno Pacifico</h2><p>Space Mono, <b>grassetto 0123</b></p><button id=b>Ok</button><p id=o></p>
+<p style="font:30px 'Caveat'">scritto a mano</p><i class="material-icons">home</i><link rel=stylesheet href="https://fonts.googleapis.com/icon?family=Material+Icons">
+<script>for(const n of ['Caveat']){const l=document.createElement('link');l.rel='stylesheet';l.href='https://fonts.googleapis.com/css2?family='+n;document.head.append(l)}
+document.body.insertAdjacentHTML('beforeend','<link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Lora:wght@700&amp;display=swap"><p style="font:700 30px Lora">Titolo nero</p>');
+gf.media='screen';b.onclick=()=>{o.textContent=[...new Set([...document.fonts].filter(f=>f.status=='loaded').map(f=>f.family.replace(/["']/g,'')+' '+(f.style=='italic'?'italic ':'')+f.weight.split(' ')[0]))].sort().join(', ')}</script>`
+	for _, when := range []string{"da Google", "dal computer"} {
+		began := time.Now()
+		out, err := c.tryPage(t.Context(), tryIn{Path: written(t, work, "caratteri.html", []byte(page)), Steps: []pageStep{{"click", "Ok", ""}}}, seeing{images: true})
+		t.Logf("%s: %s, %v", when, out.Content, time.Since(began).Round(time.Millisecond))
+		if err != nil {
+			t.Fatal(err)
+		}
+		saysAll(t, out.Content, []string{"Caveat 400", "Lora 700", "Material Icons 400", "Pacifico 400", "Playfair Display italic 400", "Playfair Display 900", "Space Mono 400", "Space Mono 700"}, []string{"googleapis", "Errors", "typefaces", "does not get"})
+		looksAs(t, out, filepath.Join(dir, "prova-caratteri.png"), nil)
+	}
+}
+
+// slowNet is a network whose every first answer is late.
+type slowNet struct{ late time.Duration }
+
+func (n slowNet) RoundTrip(r *http.Request) (*http.Response, error) {
+	time.Sleep(n.late)
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// However late its typefaces are, a page is not stopped half read: its
+// scripts run, and it is drawn with them.
+func TestLiveCameraLateFonts(t *testing.T) {
+	c, work, _ := liveCamera(t)
+	c.fonts = &fonts.Cache{Dir: t.TempDir(), Client: &http.Client{Transport: slowNet{2500 * time.Millisecond}}}
+	const page = `<!doctype html><style>@import url('https://fonts.googleapis.com/css2?family=Lora');p{font:30px Lora}</style><p>ciao</p><button id=b>Ok</button><i id=o></i><script>b.onclick=()=>o.textContent=[...document.fonts].some(f=>f.status=='loaded')?'arrivato':'manca'</script>`
+	out, err := c.tryPage(t.Context(), tryIn{Path: written(t, work, "lenta.html", []byte(page)), Steps: []pageStep{{"click", "Ok", ""}}}, seeing{images: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	saysAll(t, out.Content, []string{"arrivato"}, []string{"does not get"})
 }

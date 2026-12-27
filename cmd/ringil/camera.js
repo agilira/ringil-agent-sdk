@@ -238,9 +238,31 @@
         quietly(() => { s.pauseAnimations(); s.setCurrentTime((clock - opened) / 1000); });
   };
 
+  // Its typefaces come from Google the first time. The address they come
+  // from says when none is on its way (camera.go, quietFonts): browsers do
+  // not, each says another thing of a stylesheet it waits for. True when
+  // they were waited for.
+  const onTheWay = () => new Promise((r) => {
+    const l = Object.assign(document.createElement("link"), { rel: "stylesheet", href: location.href.replace(/#.*/, "") + "/quiet?" + realNow() });
+    l.onload = l.onerror = () => { l.remove(); r(); };
+    (document.head ?? document.documentElement).append(l);
+    realWait(r, 8000);
+  });
+  const typefaces = async () => {
+    const began = realNow();
+    if (!document.documentElement.outerHTML.includes("/fonts.googleapis.com/")) return false;
+    for (let quiet = 0; quiet < 2 && realNow() - began < 9000;) {
+      void document.documentElement.offsetHeight; // a font is asked for once its text is laid out
+      const at = realNow();
+      await onTheWay();
+      quiet = document.fonts.status === "loading" || realNow() - at > 200 ? 0 : quiet + 1;
+    }
+    return realNow() - began > 400;
+  };
   const loaded = async () => {
     const pictures = every("img");
     for (const p of pictures) p.loading = "eager";
+    await typefaces();
     const all = [document.fonts.ready, ...pictures.map((p) => p.decode().catch(() => {}))];
     await Promise.race([Promise.all(all), new Promise((r) => realWait(r, 1500))]);
   };
@@ -416,5 +438,10 @@
   listen("DOMContentLoaded", () => { adopt(); meet(); });
   listen("load", drawn);
   // a page that tried to go elsewhere never says it is loaded
-  realWait(() => { if (!begun) { halt(); drawn(); } }, 2000);
+  realWait(async () => {
+    while (!begun && (await typefaces())) await new Promise((r) => realWait(r, 300)); // it was waiting for them: it goes on now
+    if (begun) return;
+    halt();
+    drawn();
+  }, 2000);
 })

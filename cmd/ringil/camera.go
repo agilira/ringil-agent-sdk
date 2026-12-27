@@ -71,7 +71,7 @@ type drawnIn struct {
 }
 
 // drawnDesc is what view_media says of pages, where they can be drawn.
-const drawnDesc = " A web page (HTML), an SVG or an email is drawn for you as the user sees it: look at one you made or changed before you say it is done, and never look for a program that would draw it."
+const drawnDesc = " A web page (HTML), an SVG or an email is drawn for you as the user sees it: look at one you made or changed before you say it is done, and never look for a program that would draw it. A page has any family of Google Fonts it asks for by its usual <link>, and nothing else from the web; draw its icons as inline SVG."
 
 //go:embed camera.js
 var cameraJS string
@@ -101,19 +101,13 @@ func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in view
 	if strings.TrimSpace(string(data)) == "" {
 		return agent.ToolOutput{Content: name + " is empty: there is nothing to draw."}, nil
 	}
-	root := filepath.Dir(path)
-	if w, _ := c.allWorks().Of(path); w.Dir != "" {
-		root = w.Dir
-	}
 	s := windowOf(kind, in.Width)
-	page := serve.Draw(kind, path, root, data, cameraScript(s.Ready, steps), rand.Text(), func(file string) bool {
-		_, err := c.ws.Stat(ctx, file) // what the chat may see alone
-		return err == nil
-	})
-	img, said, err := c.take(ctx, s, page)
+	file := c.toDraw(ctx, path, kind, data)
+	file.Script, file.Nonce = cameraScript(s.Ready, steps), rand.Text()
+	img, said, err := c.take(ctx, s, file)
 	if more := said.inner; err == nil && more > 0 && s.Height+more <= maxWindow {
 		s.Height += more // what scrolls by itself is seen whole in a window as tall
-		img, said, err = c.take(ctx, s, page)
+		img, said, err = c.take(ctx, s, file)
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -121,7 +115,11 @@ func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in view
 		}
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" could not be drawn: "+err.Error())
 	}
-	return shownDrawn(name, steps, s, said, img, max(in.Part, 1))
+	out, err := shownDrawn(name, steps, s, said, img, max(in.Part, 1))
+	if err == nil {
+		out.Content += wrongFonts(file)
+	}
+	return out, err
 }
 
 // windowOf is the window what is of kind is drawn in, width wide (0 unsaid).
@@ -136,9 +134,9 @@ func windowOf(kind string, width int) shot {
 	return s
 }
 
-// take has the page drawn, given at an address of its own on this
+// take has the file drawn, its page given at an address of its own on this
 // computer, nobody else knows, for as long as the picture takes.
-func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, drawnPage, error) {
+func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image, drawnPage, error) {
 	select {
 	case oneShot <- struct{}{}:
 		defer func() { <-oneShot }()
@@ -152,10 +150,13 @@ func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, 
 		return nil, drawnPage{}, errors.Wrap(err, ErrUsage, "no address for the page")
 	}
 	at := "/" + rand.Text()
+	s.Link = "http://" + l.Addr().String() + at
+	file.FontsAt = s.Link + "/"
+	page, typefaces := file.Draw(), &quietFonts{fonts: serve.NewPageFonts(file.Fonts, at+"/"), said: at + "/quiet"}
 	var given, again atomic.Bool
 	srv := &http.Server{ReadHeaderTimeout: shotTime, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != at {
-			http.NotFound(w, r)
+			typefaces.ServeHTTP(w, r)
 			return
 		}
 		if given.Swap(true) { // it opens itself anew: all would be done again, with no end
@@ -175,7 +176,6 @@ func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, 
 	})}
 	go func() { _ = srv.Serve(l) }()
 	defer func() { _ = srv.Close() }()
-	s.Link = "http://" + l.Addr().String() + at
 	img, said, err := c.camera(ctx, s)
 	if err != nil && ctx.Err() != nil {
 		err = errors.New(ErrUsage, "it took over 20 seconds: a script of the page does not end, or there is too much in it")
@@ -183,6 +183,31 @@ func (c *cli) take(ctx context.Context, s shot, page serve.Drawn) (image.Image, 
 	read := readPage(said)
 	read.again = again.Load()
 	return img, read, err
+}
+
+// quietFonts gives a page its typefaces, and says when none is on its way:
+// at said, answered only then.
+type quietFonts struct {
+	fonts http.Handler
+	said  string
+	going atomic.Int32
+}
+
+func (q *quietFonts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != q.said {
+		q.going.Add(1)
+		defer q.going.Add(-1)
+		q.fonts.ServeHTTP(w, r)
+		return
+	}
+	for quiet := 0; quiet < 3 && r.Context().Err() == nil; quiet++ { // the next is asked for as one comes
+		time.Sleep(15 * time.Millisecond)
+		if q.going.Load() > 0 {
+			quiet = -1
+		}
+	}
+	w.Header().Set("Content-Type", "text/css")
+	w.Header().Set("Cache-Control", "no-store")
 }
 
 // shownDrawn is a drawn page given to the model, whole, or of a very tall

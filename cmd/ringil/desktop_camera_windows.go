@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -337,7 +338,7 @@ func (w *webShot) requested(said string) {
 		return
 	}
 	method, answer := "Fetch.fulfillRequest", map[string]any{"requestId": asked.ID, "responseCode": 204}
-	if asked.Request.URL == w.shot.Link {
+	if asked.Request.URL == w.shot.Link || strings.HasPrefix(asked.Request.URL, w.shot.Link+"/") && slices.Contains([]string{"Stylesheet", "Font"}, asked.Kind) { // its typefaces: serve.PageFonts
 		method, answer = "Fetch.continueRequest", map[string]any{"requestId": asked.ID}
 	}
 	w.left = w.left || method == "Fetch.fulfillRequest" && asked.Kind == "Document"

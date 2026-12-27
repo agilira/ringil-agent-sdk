@@ -73,6 +73,7 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/fonts                             {"system","google"}: the typefaces a document may take, [{"name","kind"?,"source"}] each: the computer's (kind mono or none), then Google Fonts' (sans, serif, mono, display, handwriting; most used first; none without Config.Fonts)
 //	GET    /v1/fonts/css?family=[&preview]       a Google family's CSS, its files served here (fetched once, then kept: Config.Fonts); preview: its name alone, under "<family> preview"; 404 not Google's, 502 Google not answering
 //	GET    /v1/fonts/file/{family}/{name}        a file of a family's, as its CSS names it: fetched the first time
+//	GET    /v1/pagefonts/{key}/...               what the pages shown ask of Google Fonts, stylesheets and files, kept here; no session, the key is theirs
 //	GET    /v1/artifacts/{id}/style             a document's style as its page is laid out, {"style","problems"?,"version"}: its .style.json over the default (the default alone when it has problems), version its file's digest
 //	PUT    /v1/artifacts/{id}/style             change it from the app: a JSON merge patch (null: the default's again) over what the file says, with If-Match the version read: 409 {"error","version"} if it changed since, 428 without; 400 {"error","problems"} when the style made has some; a step of the person's; {"version"}
 //	GET    /v1/artifacts/{id}/steps              a document's steps, {"at","steps":[{"by","run","at"}]}: by person (the writing between two turns), agent (one turn, its run) or outside (as found)
@@ -115,15 +116,27 @@ var writeTimeout = 30 * time.Second
 func (s *Server) Handler() http.Handler {
 	guarded := s.Guard(jsonMuxErrors(s.routes()))
 	if s.cfg.App == nil {
-		return s.fromPeers(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return s.fromPeers(s.besidePageFonts(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path == "/health" {
 				s.health(w, r)
 				return
 			}
 			guarded.ServeHTTP(w, r)
-		}))
+		})))
 	}
-	return s.fromPeers(s.withApp(s.mountMatcher(), guarded))
+	return s.fromPeers(s.besidePageFonts(s.withApp(s.mountMatcher(), guarded)))
+}
+
+// besidePageFonts is next, but for the typefaces of the pages shown, which
+// have no session to ask with (PageFonts).
+func (s *Server) besidePageFonts(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if loopbackHost(r.Host) && strings.HasPrefix(r.URL.Path, s.pageFonts.path) {
+			s.pageFonts.ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // routes are the API's, the mounted ones too, with no guard: Handler puts

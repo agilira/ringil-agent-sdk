@@ -25,6 +25,7 @@ import (
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/fonts"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -238,7 +239,7 @@ func TestLiveCameraWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.ws, c.camera = ws, windowCamera()
+	c.ws, c.camera, c.fonts = ws, windowCamera(), &fonts.Cache{Dir: t.TempDir()}
 	for _, end := range []string{"html", "svg"} {
 		found, _ := filepath.Glob(filepath.Join(works, "*", "*."+end))
 		for _, at := range found {

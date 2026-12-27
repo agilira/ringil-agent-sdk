@@ -31,7 +31,8 @@
   }, true);
   listen("unhandledrejection", (e) => wrong(e.reason ?? "a promise was refused"));
   const gone = [], note = (what) => once(gone, what, 3); // what the step being done came to
-  listen("securitypolicyviolation", (e) => { if (/^form-action/.test(e.violatedDirective)) return note("the form is sent away, and nothing receives it here: the page has to do its own with it"); if (/^(https?|wss?)/.test(e.blockedURI)) once(asked, short(e.blockedURI.replace(here, "").replace(/\?.*/, ""), 120), 6); });
+  // Google Fonts are had: one a script writes in a <style> is asked again (serve/pagefonts.js)
+  listen("securitypolicyviolation", (e) => { if (/^form-action/.test(e.violatedDirective)) return note("the form is sent away, and nothing receives it here: the page has to do its own with it"); if (/^(https?|wss?)/.test(e.blockedURI) && !/^https?:\/\/fonts\.googleapis\.com\/(css|icon)/.test(e.blockedURI)) once(asked, short(e.blockedURI.replace(here, "").replace(/\?.*/, ""), 120), 6); });
   listen("invalid", (e) => note(`not sent, the browser tells the user of ${known(e.target)}: ${short(e.target.validationMessage)}`), true);
   const said = console.error;
   console.error = (...what) => { wrong(what.find((x) => x instanceof Error) ?? what.map(String).join(" ")); said.apply(console, what); };

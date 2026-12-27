@@ -16,6 +16,7 @@ import (
 	"golang.org/x/net/html"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/fonts"
 )
 
 // Drawn is a page to draw: its bytes, everything it needs in them, and
@@ -32,27 +33,52 @@ func Draws(kind string) bool {
 	return kind == artifact.HTML || kind == artifact.SVG || kind == artifact.Email
 }
 
-// Draw is the file at path, of kind and bytes data, as a page to draw, as
-// the app shows it: a page with the files it names in root that may lets
-// in, an SVG as wide as the page, an email as it reads. script is run
-// first; nonce is its own, where the page may run none.
-func Draw(kind, path, root string, data []byte, script, nonce string, may func(string) bool) Drawn {
-	own := []byte(`<script nonce="` + html.EscapeString(nonce) + `">` + script + `</script>`)
+// ToDraw is a file to draw: at Path, of Kind and bytes Data.
+type ToDraw struct {
+	Kind, Path string
+	Data       []byte
+	// Root is the folder whose files a page may name, those May lets in;
+	// nil, all.
+	Root string
+	May  func(string) bool
+	// Fonts gives a page the Google Fonts it asks for, by a PageFonts at
+	// the address FontsAt, which ends with a /; nil or "", none.
+	Fonts   *fonts.Cache
+	FontsAt string
+	// Script is run first; Nonce is its own, where the page may run none.
+	Script, Nonce string
+}
+
+// may lets in the files of Root, by their name in it, that May does.
+func (d ToDraw) may() func(string) bool {
+	return func(name string) bool {
+		return d.May == nil || d.May(filepath.Join(d.Root, filepath.FromSlash(name)))
+	}
+}
+
+// Draw is the file as a page to draw, as the app shows it: a page with the
+// files and the typefaces it names, an SVG as wide as the page, an email
+// as it reads.
+func (d ToDraw) Draw() Drawn {
+	root, nonce := d.Root, d.Nonce
+	own := []byte(`<script nonce="` + html.EscapeString(nonce) + `">` + d.Script + `</script>`)
 	withOwn := func(policy string) string {
 		return "sandbox allow-scripts; script-src 'nonce-" + nonce + "'" + policy[len("sandbox"):]
 	}
-	switch kind {
+	switch d.Kind {
 	case artifact.HTML:
-		page := inlineAllowed(data, root, pageFolder(root, path), func(name string) bool {
-			return may == nil || may(filepath.Join(root, filepath.FromSlash(name)))
-		})
-		return Drawn{Page: runFirst(outspoken(page), own), Policy: pageCSP}
+		page := inlineAllowed(d.Data, root, pageFolder(root, d.Path), d.may())
+		at := d.FontsAt
+		if d.Fonts == nil {
+			at = ""
+		}
+		return Drawn{Page: runFirst(outspoken(withFonts(page, at)), own), Policy: pagePolicy(at)}
 	case artifact.Email:
-		return Drawn{Page: runFirst(artifact.EmailPage(data, maxEmailPage), own), Policy: withOwn(emailCSP)}
+		return Drawn{Page: runFirst(artifact.EmailPage(d.Data, maxEmailPage), own), Policy: withOwn(emailCSP)}
 	}
 	// put in the page by the script (camera.js), as the XML it has to be
 	return Drawn{Policy: withOwn(svgCSP), Page: []byte("<!doctype html>" + string(own) +
-		`<style>body{margin:0}</style><body><script type="text/plain" id="ringil-drawing">` + base64.StdEncoding.EncodeToString(data) + `</script>`)}
+		`<style>body{margin:0}</style><body><script type="text/plain" id="ringil-drawing">` + base64.StdEncoding.EncodeToString(d.Data) + `</script>`)}
 }
 
 // scriptKinds are the types of the scripts a browser runs.

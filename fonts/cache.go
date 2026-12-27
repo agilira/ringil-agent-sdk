@@ -13,6 +13,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -75,6 +76,11 @@ type Cache struct {
 	locks   sync.Map     // key → *sync.Mutex: one fetch of each thing at a time
 	written atomic.Int64 // bytes kept since the last trim
 	trimMu  sync.Mutex
+	refused sync.Map // what Google did not give → when (unlessRefused)
+	// the styles asked for the first time since newSince (mayAsk)
+	newMu    sync.Mutex
+	newSince time.Time
+	newAsked int
 }
 
 // recent: a family used or written this lately is never taken away
@@ -192,7 +198,7 @@ func (c *Cache) fetchCSS(ctx context.Context, dir, slug string, q url.Values, as
 	if err != nil {
 		return "", err
 	}
-	css, files, err := c.rewrite(string(raw), slug)
+	css, files, err := c.rewrite(string(facesAlone(raw, slug)), slug)
 	if err != nil {
 		return "", err
 	}
@@ -214,6 +220,15 @@ func (c *Cache) fetchCSS(ctx context.Context, dir, slug string, q url.Values, as
 		}
 	}
 	return css, nil
+}
+
+// facesAlone is the CSS of an icon family without its class, which comes
+// with it: ours is given (entry.class). Of the others, as it is.
+func facesAlone(css []byte, slug string) []byte {
+	if e, _ := lookupSlug(slug); e.Kind != kindIcon {
+		return css
+	}
+	return bytes.Join(faceBlock.FindAll(css, -1), []byte("\n"))
 }
 
 var (
@@ -318,13 +333,42 @@ func fontData(b []byte) bool {
 	return false
 }
 
+// prompt gives up on a connection that says nothing: Google answers in
+// less than a second, and one that hung was waited for a minute (27/12).
+var prompt = sync.OnceValue(func() http.RoundTripper {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return http.DefaultTransport
+	}
+	t = t.Clone()
+	t.DialContext = (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext
+	t.TLSHandshakeTimeout = 5 * time.Second
+	t.ResponseHeaderTimeout = 6 * time.Second
+	return t
+})
+
+// get is what addr answers, asked a second time when nothing did.
 func (c *Cache) get(ctx context.Context, addr string, limit int64) ([]byte, error) {
+	data, err := c.getOnce(ctx, addr, limit)
+	if errors.HasCode(err, errSilent) && ctx.Err() == nil {
+		data, err = c.getOnce(ctx, addr, limit)
+	}
+	if errors.HasCode(err, errSilent) {
+		return nil, errors.Wrap(err, ErrFetch, "Google Fonts cannot be reached")
+	}
+	return data, err
+}
+
+// errSilent: no answer came.
+const errSilent errors.ErrorCode = "FONT_SILENT"
+
+func (c *Cache) getOnce(ctx context.Context, addr string, limit int64) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, addr, nil)
 	if err != nil {
 		return nil, errors.Wrap(err, ErrFetch, "cannot ask Google Fonts")
 	}
 	req.Header.Set("User-Agent", userAgent)
-	client := http.Client{Timeout: time.Minute}
+	client := http.Client{Timeout: time.Minute, Transport: prompt()}
 	if c.Client != nil {
 		client = *c.Client
 	}
@@ -333,9 +377,12 @@ func (c *Cache) get(ctx context.Context, addr string, limit int64) ([]byte, erro
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	r, err := client.Do(req)
 	if err != nil {
-		return nil, errors.Wrap(err, ErrFetch, "Google Fonts cannot be reached")
+		return nil, errors.Wrap(err, errSilent, "no answer")
 	}
 	defer func() { _ = r.Body.Close() }()
+	if r.StatusCode == http.StatusBadRequest {
+		return nil, errors.New(ErrFont, "not a style of the family") // its answer, whenever asked
+	}
 	if r.StatusCode != http.StatusOK {
 		return nil, errors.New(ErrFetch, "Google Fonts answered "+r.Status)
 	}

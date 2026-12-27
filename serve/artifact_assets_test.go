@@ -150,11 +150,12 @@ func TestPageTellsLinks(t *testing.T) {
 	}
 	s := &Server{}
 	a := artifact.Artifact{Kind: artifact.HTML, Path: page}
-	got := string(s.withAssets(a, []byte(`<a href="about.html">About</a>`), url.Values{"view": {""}}))
+	shown := s.withAssets(a, []byte(`<a href="about.html">About</a>`), url.Values{"view": {""}}, "")
+	got := string(shown)
 	if !strings.HasPrefix(got, `<a href="about.html">About</a><script>`) || !strings.Contains(got, "ringilLink") {
 		t.Fatal(got)
 	}
-	if raw := string(s.withAssets(a, []byte("x"), url.Values{})); raw != "x" {
+	if raw := s.withAssets(a, []byte("x"), url.Values{}, ""); string(raw) != "x" {
 		t.Fatalf("the file as it is, not shown: %q", raw)
 	}
 }

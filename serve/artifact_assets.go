@@ -60,8 +60,9 @@ var (
 // URLs, and its stylesheets as <style>: the page loads nothing from
 // anywhere (pageCSP), and a page made with its files beside it shows as
 // it was made (07/12 its pictures; 13/12 its CSS and script, a page of
-// three files showed nothing). Anything else is as it is.
-func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []byte {
+// three files showed nothing), with the Google Fonts it asks for at that
+// address (27/12). Anything else is as it is.
+func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values, at string) []byte {
 	if a.Kind != artifact.HTML || !q.Has("view") || q.Has("download") {
 		return data
 	}
@@ -70,7 +71,7 @@ func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values) []by
 	// its own folder's alone (18/12: never a folder above its files, the
 	// home it may be)
 	root := cmp.Or(s.workDir(context.Background(), a), filepath.Dir(a.Path))
-	return append(inlineAssets(data, root, pageFolder(root, a.Path)), linkTeller...)
+	return append(withFonts(inlineAssets(data, root, pageFolder(root, a.Path)), at), linkTeller...)
 }
 
 // pageVersion is the version of a's view, and whether that view may be
@@ -94,7 +95,7 @@ func (s *Server) pageVersion(a artifact.Artifact, workDir string) (string, bool)
 		return base, false
 	}
 	h := sha256.New()
-	_, _ = io.WriteString(h, base+"\n")
+	_, _ = io.WriteString(h, s.pageFonts.path+"\n"+base+"\n") // where its typefaces are: elsewhere, it is asked again
 	for _, name := range slices.Sorted(maps.Keys(stamps)) {
 		_, _ = io.WriteString(h, name+"\x00"+stamps[name]+"\n")
 	}
@@ -261,12 +262,17 @@ func inlineAllowed(page []byte, dir, at string, may func(name string) bool) []by
 // scripts): what its look reads its colours from (14/12: a page whose
 // CSS is a file beside it; 16/12: in a folder of its work).
 func pageStyles(page []byte, dir, at string) []byte {
+	return pageStylesAllowed(page, dir, at, nil)
+}
+
+// pageStylesAllowed is pageStyles of the files may lets in alone, nil all.
+func pageStylesAllowed(page []byte, dir, at string, may func(name string) bool) []byte {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return page
 	}
 	defer func() { _ = root.Close() }()
-	in := &inliner{root: root, made: map[string]string{}, page: at, base: at, bare: true}
+	in := &inliner{root: root, made: map[string]string{}, page: at, base: at, bare: true, may: may}
 	return linkedStyles.ReplaceAllFunc(page, in.style)
 }
 

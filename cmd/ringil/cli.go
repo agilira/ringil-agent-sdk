@@ -36,6 +36,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/egress"
+	"github.com/agilira/ringil-agent-sdk/fonts"
 	"github.com/agilira/ringil-agent-sdk/later"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/metrics"
@@ -113,6 +114,8 @@ type cli struct {
 	components *components
 	// recordings are the sounds and videos given to the agents, as text.
 	recordings *recordings
+	// fonts keeps Google Fonts' families, one for the app and the runs.
+	fonts *fonts.Cache
 	// trash moves a file or folder to the computer's trash (trash.Move);
 	// tests replace it, never the trash of the computer running them.
 	trash func(string) error
@@ -694,7 +697,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.showMade(c.projectWrites(c.shopWrites(sayWrites(c, ws.WriteTools()))), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)))))...)
+	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(sayWrites(c, ws.WriteTools())))), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)), c.fontTools())))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work

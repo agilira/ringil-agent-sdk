@@ -12,6 +12,7 @@ import (
 	"image"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -187,4 +188,31 @@ func TestShownDrawnRejectsEmptyImage(t *testing.T) {
 	if _, err := shownDrawn("p.html", nil, shot{Width: 1280, Height: 720}, drawnPage{tall: 720, wide: 1280}, image.NewNRGBA(image.Rectangle{}), 1); err == nil {
 		t.Fatal("expected error for empty image")
 	}
+}
+
+// The page is told its typefaces are all there once none is on its way.
+func TestQuietFonts(t *testing.T) {
+	came := make(chan struct{})
+	q := &quietFonts{said: "/quiet", fonts: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-came })}
+	ask := func(path string) chan struct{} {
+		done := make(chan struct{})
+		go func() {
+			q.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
+			close(done)
+		}()
+		return done
+	}
+	font := ask("/lora")
+	for q.going.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	quiet := ask("/quiet")
+	select {
+	case <-quiet:
+		t.Fatal("quiet while a font was on its way")
+	case <-time.After(120 * time.Millisecond):
+	}
+	close(came)
+	<-font
+	<-quiet
 }

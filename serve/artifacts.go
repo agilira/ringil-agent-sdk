@@ -117,7 +117,8 @@ const (
 
 // pageCSP is a page's when the app shows it: a sandbox of no origin,
 // running its own scripts and styles but reaching nothing, not even this
-// server; its scripts beside it come in as data: URLs (13/12).
+// server, but for its typefaces (pagePolicy; 27/12); its scripts beside it
+// come in as data: URLs (13/12).
 const (
 	pageCSP = "sandbox allow-scripts allow-forms; form-action 'none'; default-src 'none'; script-src 'unsafe-inline' data:; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data:"
 	svgCSP  = "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:"
@@ -367,7 +368,11 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 // answerShown answers what a's bytes show, or that it is the same as the
 // app keeps (revalidated).
 func (s *Server) answerShown(w http.ResponseWriter, r *http.Request, a artifact.Artifact, data []byte) {
-	data = s.shown(a, data, r.URL.Query())
+	at := s.fontsAt(r)
+	if a.Kind == artifact.HTML && r.URL.Query().Has("view") && !r.URL.Query().Has("download") {
+		w.Header().Set("Content-Security-Policy", pagePolicy(at))
+	}
+	data = s.shown(a, data, r.URL.Query(), at)
 	if revalidated(w, r, data) {
 		return
 	}
@@ -376,12 +381,13 @@ func (s *Server) answerShown(w http.ResponseWriter, r *http.Request, a artifact.
 }
 
 // shown is what a view shows of a file's bytes: a page with its pictures
-// in it, an email as the page it reads as; else the bytes as they are.
-func (s *Server) shown(a artifact.Artifact, data []byte, q url.Values) []byte {
+// in it, its typefaces asked at that address (withFonts), an email as the
+// page it reads as; else the bytes as they are.
+func (s *Server) shown(a artifact.Artifact, data []byte, q url.Values, at string) []byte {
 	if a.Kind == artifact.Email && q.Has("view") && !q.Has("download") {
 		return artifact.EmailPage(data, maxEmailPage)
 	}
-	return s.withAssets(a, data, q)
+	return s.withAssets(a, data, q, at)
 }
 
 // revalidated tags a view (?view) by what it shows, its site's files in

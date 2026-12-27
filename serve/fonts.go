@@ -61,8 +61,12 @@ func (s *Server) fontFile(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusNotFound, fail(ErrNotFound, "this server keeps no fonts"))
 		return
 	}
-	name := r.PathValue("name")
-	path, err := s.cfg.Fonts.File(r.Context(), r.PathValue("family"), name)
+	fontAt(w, r, s.cfg.Fonts, r.PathValue("family"), r.PathValue("name"))
+}
+
+// fontAt answers with a file of a family's of kept.
+func fontAt(w http.ResponseWriter, r *http.Request, kept *fonts.Cache, family, name string) {
+	path, err := kept.File(r.Context(), family, name)
 	if err != nil {
 		failure(w, fontStatus(err), err)
 		return
