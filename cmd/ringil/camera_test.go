@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/tools/files"
@@ -215,4 +216,29 @@ func TestQuietFonts(t *testing.T) {
 	close(came)
 	<-font
 	<-quiet
+}
+
+// The browser's opening is not the page's time (CI, 28/12: its first on
+// Windows took all of it, and the page was blamed).
+func TestTheBrowsersOpeningIsNotThePagesTime(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, asked, stop := shotClock(t.Context(), time.Minute, 20*time.Second)
+		defer stop()
+		time.Sleep(50 * time.Second)
+		asked()
+		time.Sleep(19 * time.Second)
+		if ctx.Err() != nil {
+			t.Fatal("its opening was counted:", context.Cause(ctx))
+		}
+		time.Sleep(2 * time.Second)
+		if context.Cause(ctx) != error(errPageSlow) {
+			t.Error(context.Cause(ctx))
+		}
+		never, _, end := shotClock(t.Context(), time.Minute, 20*time.Second)
+		defer end()
+		time.Sleep(61 * time.Second)
+		if context.Cause(never) != error(errBrowserSlow) {
+			t.Error(context.Cause(never))
+		}
+	})
 }

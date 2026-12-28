@@ -194,8 +194,7 @@ func (s *Store) updateTx(ctx context.Context, id, content, hash string, always *
 		return agent.MemoryRecord{}, false, ioError(err, "cannot write the memory")
 	}
 	defer func() { _ = tx.Rollback() }()
-	seen, args := s.seen()
-	rec, err := readVisibleTx(ctx, tx, id, seen, args)
+	rec, err := s.readVisibleTx(ctx, tx, id)
 	if err != nil {
 		return agent.MemoryRecord{}, false, err
 	}
@@ -212,11 +211,11 @@ func (s *Store) updateTx(ctx context.Context, id, content, hash string, always *
 	return next, false, nil
 }
 
-func readVisibleTx(ctx context.Context, tx *sql.Tx, id, seen string, args []any) (agent.MemoryRecord, error) {
+func (s *Store) readVisibleTx(ctx context.Context, tx *sql.Tx, id string) (agent.MemoryRecord, error) {
 	var rec agent.MemoryRecord
 	var created int64
-	err := tx.QueryRowContext(ctx, `SELECT id, content, created, project, always FROM records WHERE id = ? AND `+seen,
-		append([]any{id}, args...)...).Scan(&rec.ID, &rec.Content, &created, &rec.Project, &rec.Always)
+	err := tx.QueryRowContext(ctx, `SELECT id, content, created, project, always FROM records WHERE id = ? AND (? OR project IN ('', ?))`,
+		id, !s.scoped, s.project).Scan(&rec.ID, &rec.Content, &created, &rec.Project, &rec.Always)
 	if err == sql.ErrNoRows {
 		return rec, agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID.")
 	}

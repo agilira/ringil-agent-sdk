@@ -62,8 +62,12 @@ const (
 	// window: one of 40000 by 12000 took 4.5 GB, and stopped the app 24
 	// seconds (audit 26/12).
 	maxPixels = 32 << 20
-	// shotTime bounds a picture: a page may never end.
+	// shotTime bounds a picture, from when the page is asked for: a page
+	// may never end. openTime is the browser's, to open and ask for it: its
+	// first time after the computer starts is slow (28/12: 6 to 10 seconds
+	// on Windows, once over 20, and the page was blamed).
 	shotTime = 20 * time.Second
+	openTime = time.Minute
 )
 
 type drawnIn struct {
@@ -143,8 +147,8 @@ func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image,
 	case <-ctx.Done():
 		return nil, drawnPage{}, ctx.Err()
 	}
-	ctx, cancel := context.WithTimeout(ctx, shotTime)
-	defer cancel()
+	ctx, asked, stop := shotClock(ctx, openTime, shotTime)
+	defer stop()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, drawnPage{}, errors.Wrap(err, ErrUsage, "no address for the page")
@@ -164,6 +168,7 @@ func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image,
 			w.WriteHeader(http.StatusNoContent) // it stays as it was
 			return
 		}
+		asked()
 		h := w.Header()
 		h.Set("Content-Type", "text/html; charset=utf-8")
 		h.Set("Content-Security-Policy", page.Policy)
@@ -178,11 +183,30 @@ func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image,
 	defer func() { _ = srv.Close() }()
 	img, said, err := c.camera(ctx, s)
 	if err != nil && ctx.Err() != nil {
-		err = errors.New(ErrUsage, "it took over 20 seconds: a script of the page does not end, or there is too much in it")
+		err = context.Cause(ctx)
 	}
 	read := readPage(said)
 	read.again = again.Load()
 	return img, read, err
+}
+
+var (
+	errPageSlow    = errors.New(ErrUsage, "it took over 20 seconds: a script of the page does not end, or there is too much in it")
+	errBrowserSlow = errors.New(ErrUsage, "the browser took over a minute to open: it is not the page, try again")
+)
+
+// shotClock ends ctx when the browser has not asked for the page in open,
+// or its picture is not there in page from when it did (asked).
+func shotClock(ctx context.Context, open, page time.Duration) (_ context.Context, asked, stop func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	opening := time.AfterFunc(open, func() { cancel(errBrowserSlow) })
+	asked = func() {
+		if opening.Stop() {
+			drawing := time.AfterFunc(page, func() { cancel(errPageSlow) })
+			context.AfterFunc(ctx, func() { drawing.Stop() })
+		}
+	}
+	return ctx, asked, func() { opening.Stop(); cancel(context.Canceled) }
 }
 
 // quietFonts gives a page its typefaces, and says when none is on its way:
