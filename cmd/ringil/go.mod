@@ -18,7 +18,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/wailsapp/go-webview2 v1.0.23
-	github.com/wailsapp/wails/v3 v3.1.0
+	github.com/wailsapp/wails/v3 v3.2.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
