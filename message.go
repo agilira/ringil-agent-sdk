@@ -692,6 +692,8 @@ type ToolResult struct {
 	// Images are the result's attachments (parts whose [Part.Attached]
 	// holds).
 	Images []Part `json:"images,omitempty"`
+	// Shows is what Images are a look at (ToolOutput.Shows).
+	Shows string `json:"shows,omitempty"`
 }
 
 // Message is one turn of a conversation. Assistant messages may carry tool
@@ -942,6 +944,27 @@ func latestImages(msgs []Message, keep int) []Message {
 		if n := out[i].Images(); n > 0 {
 			out[i] = imagesAsNote(out[i], n)
 		}
+	}
+	return out
+}
+
+// lastLooks is msgs with a note in place of the images of a tool's result
+// that a later one shows anew (ToolResult.Shows). msgs is not changed.
+func lastLooks(msgs []Message) []Message {
+	out, seen := msgs, map[string]bool{}
+	for i := len(msgs) - 1; i >= 0; i-- {
+		res := msgs[i].Result
+		if res == nil || res.Shows == "" || len(res.Images) == 0 {
+			continue
+		}
+		if !seen[res.Shows] {
+			seen[res.Shows] = true
+			continue
+		}
+		if &out[0] == &msgs[0] {
+			out = append([]Message(nil), msgs...)
+		}
+		out[i] = imagesAsNote(msgs[i], len(res.Images))
 	}
 	return out
 }

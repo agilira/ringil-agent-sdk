@@ -17,7 +17,8 @@ const most = 24;
 // came to are given up.
 const idle = 6;
 // late: so many calls ended after an image's, and it is not awaited in the
-// chat's list any more.
+// chat's list any more. An image's own call counts once it is in the list:
+// those made together end together, before the list is read.
 const late = 2;
 
 // imageCalls are the images a model's answer asks for at once.
@@ -108,7 +109,9 @@ export function placesOf(
       return;
     }
     others = c.running || c.ok ? 0 : others + 1;
-    const ended = all.slice(i + 1).filter((x) => !x.running).length;
+    const ended = all
+      .slice(i + 1)
+      .filter((x) => !x.running && (x.call.name !== tool || x.listed)).length;
     slots.call(c, !c.listed && ended <= late);
   });
   return slots.end(live, others < idle);
@@ -174,7 +177,9 @@ class Slots {
       s.state = "coming"; // no other of this call's
     }
     taken.forEach((s, i) => {
-      if (c.running) s.state = c.held ? "held" : "coming";
+      // one made with others is there before their calls are over
+      if (c.running && images[i]) this.put(s, images[i]);
+      else if (c.running) s.state = c.held ? "held" : "coming";
       else if (!c.ok) s.state = "open";
       else if (images[i]) this.put(s, images[i]);
       else s.state = awaited ? "coming" : "gone";

@@ -120,6 +120,9 @@ type ToolSpec struct {
 	Description string          `json:"description"`
 	InputSchema json.RawMessage `json:"input_schema"`
 	Annotations Annotations     `json:"annotations,omitzero"`
+	// Alone, of a Parallel tool, says a call of this input runs after those
+	// before it are over: it needs what they make. nil, none does.
+	Alone func(input json.RawMessage) bool `json:"-"`
 }
 
 // Annotations are hints about a tool's effects. The agent loop uses them to
@@ -132,7 +135,8 @@ type Annotations struct {
 	// Deferrable: the tool may be listed by name only (see Discovery).
 	Deferrable bool `json:"deferrable,omitempty"`
 	// Parallel: calls may run at the same time as other parallel or
-	// read-only calls of the same turn, such as sub-agents.
+	// read-only calls of the same turn, such as sub-agents; of a tool that
+	// Edits too, with its own calls only: another may read what they make.
 	Parallel bool `json:"parallel,omitempty"`
 	// Edits: the tool changes files of the workspace (accept-edits allows
 	// it without asking).

@@ -34,6 +34,10 @@ type Tool interface {
 type ToolOutput struct {
 	Content string
 	Images  []Part
+	// Shows names what Images are a look at (a page, at a width), when a
+	// later look takes their place: the model is sent the last one alone,
+	// not each at every call after it. "" keeps them all.
+	Shows string
 }
 
 // ToolOption refines a tool's spec.
@@ -48,8 +52,13 @@ func ReadOnly() ToolOption { return func(s *ToolSpec) { s.Annotations.ReadOnly =
 func Destructive() ToolOption { return func(s *ToolSpec) { s.Annotations.Destructive = true } }
 
 // Parallel marks a tool whose calls may run at the same time as others of
-// the same turn; read-only tools always may.
+// the same turn (Annotations.Parallel); read-only tools always may.
 func Parallel() ToolOption { return func(s *ToolSpec) { s.Annotations.Parallel = true } }
+
+// Alone has the calls alone is true of run by themselves (ToolSpec.Alone).
+func Alone(alone func(input json.RawMessage) bool) ToolOption {
+	return func(s *ToolSpec) { s.Alone = alone }
+}
 
 // OpenWorld marks a tool that reaches outside the host (network, email).
 func OpenWorld() ToolOption { return func(s *ToolSpec) { s.Annotations.OpenWorld = true } }

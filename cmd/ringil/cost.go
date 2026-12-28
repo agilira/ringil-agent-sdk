@@ -7,6 +7,8 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"maps"
 	"math"
 	"net"
@@ -255,6 +257,28 @@ func takesAudio(ep endpoint) bool {
 func statesCost(base string) bool {
 	u, err := url.Parse(base)
 	return err == nil && u.Scheme == "https" && u.Hostname() == "openrouter.ai"
+}
+
+// wantsCacheMarks: OpenRouter keeps in the prompt cache only what is marked
+// for Claude and for the Qwen that have an explicit cache: those it asks
+// more to write there. Every other model is cached by itself, or not at all.
+func (c *cli) wantsCacheMarks(ctx context.Context, ep endpoint, model string) bool {
+	maker, _, _ := strings.Cut(strings.TrimPrefix(model, "~"), "/")
+	if !statesCost(ep.base) || maker != "anthropic" && maker != "qwen" {
+		return false
+	}
+	p, ok := c.priceOf(ctx, model)
+	return ok && p.CacheWrite > p.Input
+}
+
+// routedSession names the chat to OpenRouter, which then sends each of its
+// requests to the same server, where the cache is: a digest, never the ID.
+func (c *cli) routedSession(base string) string {
+	if c.runConversation == "" || !statesCost(base) {
+		return ""
+	}
+	sum := sha256.Sum256([]byte("ringil session " + c.runConversation))
+	return hex.EncodeToString(sum[:16])
 }
 
 // checkLimits refuses a dollar limit on a model with no price: it would

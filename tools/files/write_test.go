@@ -200,7 +200,7 @@ func TestConcurrentEditsBothLand(t *testing.T) {
 			wg.Add(1)
 			go func() {
 				defer wg.Done()
-				_, errs[i] = ws.edit(context.Background(), editIn{Path: "f.txt", OldString: pair[0], NewString: pair[1]})
+				_, errs[i] = ws.edit(context.Background(), editIn{Path: "f.txt", OldString: pair[0], NewString: new(pair[1])})
 			}()
 		}
 		wg.Wait()
@@ -435,4 +435,42 @@ func TestMarkSeenAllowsEditWithoutReadAndDetectsDiskChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	failCall(t, r, "edit_file", map[string]any{"path": p, "old_string": "on disk", "new_string": "again"}, ErrChanged)
+}
+
+// Several changes go in one call, all or none: a script a model wrote for
+// them said nothing of a text that was not there (28/12).
+func TestSeveralEditsInOneCall(t *testing.T) {
+	dir := tree(t, map[string]string{"p.html": "<h1>Ciao</h1>\r\n<p>uno</p>\r\n<p>due</p>\r\n"})
+	r := openRW(t, Config{Dirs: []string{dir}})
+	mustCall(t, r, "read_file", map[string]any{"path": "p.html"})
+	edit := func(old, next string) map[string]any { return map[string]any{"old_string": old, "new_string": next} }
+	call := func(edits ...map[string]any) map[string]any { return map[string]any{"path": "p.html", "edits": edits} }
+	for _, bad := range []struct {
+		in   map[string]any
+		code errors.ErrorCode
+	}{
+		{call(edit("uno", "1"), edit("tre", "3")), ErrNoMatch},
+		{call(edit("uno", "1"), edit("", "due")), ErrInput},
+		{call(edit("uno", "uno")), ErrInput},
+		{map[string]any{"path": "p.html"}, ErrInput},
+		{map[string]any{"path": "p.html", "old_string": "uno"}, ErrInput}, // no new text is no empty one: it was deleted
+		{map[string]any{"path": "p.html", "new_string": "", "edits": []any{edit("due", "2")}}, ErrInput},
+		{map[string]any{"path": "p.html", "old_string": "uno", "new_string": "1", "edits": []any{edit("due", "2")}}, ErrInput},
+	} {
+		if out := failCall(t, r, "edit_file", bad.in, bad.code); bad.code == ErrNoMatch && !strings.Contains(out, "Change 2 of 2, so none was made") {
+			t.Error(out)
+		}
+	}
+	if got := content(t, filepath.Join(dir, "p.html")); !strings.Contains(got, "uno") {
+		t.Fatalf("a change of a refused call was made: %q", got)
+	}
+	// the second finds what the first wrote
+	all := map[string]any{"old_string": "p>", "new_string": "li>", "replace_all": true}
+	out := mustCall(t, r, "edit_file", call(edit("<p>uno</p>\n<p>due", "<p>uno e due"), edit("tutto", "tutto"), edit("uno e due", "tutti"), all))
+	if !strings.Contains(out, "4 replacement(s), the first at line 2") {
+		t.Error(out)
+	}
+	if got := content(t, filepath.Join(dir, "p.html")); got != "<h1>Ciao</h1>\r\n<li>tutti</li>\r\n" {
+		t.Errorf("%q", got)
+	}
 }

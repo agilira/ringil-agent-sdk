@@ -1161,7 +1161,7 @@ func (r *run) generate(ctx context.Context, full *Request, budget int) (*Respons
 		}
 	}
 	req.Tools = r.withHistory(req.Tools)
-	req.Messages = latestImages(req.Messages, r.cfg.KeepImages)
+	req.Messages = latestImages(lastLooks(req.Messages), r.cfg.KeepImages)
 	if r.opaque == nil {
 		r.opaque = newOpaqueStore()
 	}
@@ -1199,10 +1199,8 @@ func (r *run) uniqueIDs(calls []ToolCall) {
 func (r *run) runTools(ctx context.Context, calls []ToolCall) error {
 	for i := 0; i < len(calls); {
 		j := i + 1
-		if r.parallel(calls[i]) {
-			for j < len(calls) && r.parallel(calls[j]) {
-				j++
-			}
+		for j < len(calls) && r.together(calls[i], calls[j]) {
+			j++
 		}
 		if err := r.runBatch(ctx, calls[i:j]); err != nil {
 			return err
@@ -1212,9 +1210,22 @@ func (r *run) runTools(ctx context.Context, calls []ToolCall) error {
 	return nil
 }
 
-func (r *run) parallel(call ToolCall) bool {
+// together says b may run at the same time as a, before it in the turn.
+func (r *run) together(a, b ToolCall) bool {
+	makesA, okA := r.parallel(a)
+	makesB, okB := r.parallel(b)
+	return okA && okB && (a.Name == b.Name || !makesA && !makesB)
+}
+
+// parallel says whether call may run with others, and whether it makes
+// files, which others may be waiting for.
+func (r *run) parallel(call ToolCall) (makes, ok bool) {
 	spec, ok := r.spec(call.Name)
-	return ok && (spec.Annotations.ReadOnly || spec.Annotations.Parallel)
+	if !ok || spec.Alone != nil && spec.Alone(call.Input) {
+		return false, false
+	}
+	a := spec.Annotations
+	return a.Edits && !a.ReadOnly, a.ReadOnly || a.Parallel
 }
 
 type outcome struct {

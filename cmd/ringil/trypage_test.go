@@ -38,6 +38,25 @@ func TestTryPageTellsWhatCame(t *testing.T) {
 	}
 }
 
+// A page after other steps is another look, that takes no other's place
+// (audit 28/12: the menu open took away the page as it opens).
+func TestEachStateOfAPageIsItsOwnLook(t *testing.T) {
+	c, work := showingCli(t)
+	c.camera = saying(&fakeCamera{tall: 700}, `{}`)
+	at := written(t, work, "p.html", []byte("<!doctype html><p>ciao"))
+	seen := map[string]int{}
+	for _, steps := range [][]pageStep{nil, {{"click", "Menu", ""}}, {{"click", "Carrello", ""}}, {{"click", "Menu", ""}}} {
+		out, err := c.tryPage(t.Context(), tryIn{Path: at, Steps: steps}, seeing{images: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[out.Shows]++
+	}
+	if len(seen) != 3 || seen[""] != 0 {
+		t.Errorf("%v", seen)
+	}
+}
+
 // A page that answers in the place of what looks at it does not flood the model.
 func TestTryPageBoundsWhatAPageSays(t *testing.T) {
 	c, work := showingCli(t)

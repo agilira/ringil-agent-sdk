@@ -54,6 +54,10 @@ const (
 	EditSide = 4096
 	// Quality is a JPEG's made here.
 	Quality = 85
+	// sharpBytes is the most a PNG shown to a model takes, else it is a
+	// JPEG: a chat's pictures go up again at each call, and a page's four
+	// of 3 MB made each step last 17 seconds on a home line (28/12).
+	sharpBytes = 256 << 10
 )
 
 // slot lets one picture be decoded for a model at a time: each takes up
@@ -81,16 +85,18 @@ func Orientation(head []byte, format string) int {
 // in the chat) and always written again: what a file carries besides its
 // pixels (a phone's EXIF and where it was taken, a comment, a second
 // picture after its end: audit 21/12) never goes to a model's provider.
-// A PNG stays one, a screenshot's text sharp; a GIF is its first frame.
-func ForModel(data []byte) ([]byte, string, error) { return within(data, ModelSide) }
+// A PNG within sharpBytes stays one, its text sharp; a GIF is its first frame.
+func ForModel(data []byte) ([]byte, string, error) { return within(data, ModelSide, sharpBytes) }
 
 // ForEdit is data as an image model starts from it: as ForModel, within
 // EditSide (21/12: a 2K image made here, a PNG of 12 MB, was refused as
 // past MaxImageBytes, and the agent made another instead of the edit).
-func ForEdit(data []byte) ([]byte, string, error) { return within(data, EditSide) }
+func ForEdit(data []byte) ([]byte, string, error) {
+	return within(data, EditSide, agent.MaxImageBytes)
+}
 
 // Shown is the part cut of a picture made here, as a model is shown it: a
-// PNG, its text sharp.
+// PNG within sharpBytes, its text sharp, else a JPEG.
 func Shown(m image.Image, cut image.Rectangle) ([]byte, string, error) {
 	cut = cut.Intersect(m.Bounds())
 	if cut.Empty() {
@@ -98,14 +104,15 @@ func Shown(m image.Image, cut image.Rectangle) ([]byte, string, error) {
 	}
 	part := image.NewNRGBA(image.Rect(0, 0, cut.Dx(), cut.Dy()))
 	draw.Draw(part, part.Rect, m, cut.Min, draw.Src)
-	return encode(Fit(part, ModelSide), true)
+	return encodeLimit(Fit(part, ModelSide), sharpBytes, agent.MaxImageBytes, ModelSide)
 }
 
 // knownFormats are the image formats decoded and re-encoded here.
 var knownFormats = map[string]bool{"jpeg": true, "png": true, "gif": true, "webp": true}
 
-// within is data within side on its long side, as ForModel says.
-func within(data []byte, side int) ([]byte, string, error) {
+// within is data within side on its long side, as ForModel says, a PNG
+// within sharp bytes.
+func within(data []byte, side, sharp int) ([]byte, string, error) {
 	c, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil || !knownFormats[format] {
 		if err != nil {
@@ -125,7 +132,11 @@ func within(data []byte, side int) ([]byte, string, error) {
 	if m.Bounds().Empty() {
 		return nil, "", errors.New(ErrInput, "the picture is damaged")
 	}
-	return encode(Upright(Fit(NRGBA(m), side), Orientation(data, format)), format == "png")
+	shown := Upright(Fit(NRGBA(m), side), Orientation(data, format))
+	if format != "png" && shown.Opaque() {
+		sharp = 0
+	}
+	return encodeLimit(shown, sharp, agent.MaxImageBytes, ModelSide)
 }
 
 // release frees the slot of a picture of c's size decoded; a large one's
@@ -157,25 +168,24 @@ func Fit(src *image.NRGBA, side int) *image.NRGBA {
 	return Shrink(src, max(1, int(int64(w)*int64(side)/int64(long))), max(1, int(int64(h)*int64(side)/int64(long))))
 }
 
-// encode is m as a PNG where it has transparency or asPNG (a PNG's, its
-// text sharp), else as a JPEG; a PNG past MaxImageBytes as a JPEG, laid
-// on white; and its media type.
-func encode(m *image.NRGBA, asPNG bool) ([]byte, string, error) {
-	return encodeLimit(m, asPNG, agent.MaxImageBytes, ModelSide)
-}
-
-func encodeLimit(m *image.NRGBA, asPNG bool, limit, fallbackSide int) ([]byte, string, error) {
-	if asPNG || !m.Opaque() {
+// encodeLimit is m as a PNG of at most sharp bytes (0 none), else as a
+// JPEG within limit; and its media type. One with clear pixels is a PNG up to
+// limit: laid on white, a white logo is gone.
+func encodeLimit(m *image.NRGBA, sharp, limit, fallbackSide int) ([]byte, string, error) {
+	if !m.Opaque() {
+		sharp = limit
+	}
+	if sharp > 0 {
 		var b bytes.Buffer
 		if err := png.Encode(&b, m); err != nil {
 			return nil, "", errors.Wrap(err, ErrEncode, "cannot write the picture")
 		}
-		if b.Len() <= limit {
+		if b.Len() <= sharp {
 			return b.Bytes(), "image/png", nil
 		}
-		if !m.Opaque() {
-			m = onWhite(m)
-		}
+	}
+	if !m.Opaque() {
+		m = onWhite(m)
 	}
 	data, err := encodeJPEG(m, limit)
 	if errors.HasCode(err, ErrEncode) && max(m.Rect.Dx(), m.Rect.Dy()) > fallbackSide {

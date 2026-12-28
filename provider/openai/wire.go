@@ -126,6 +126,9 @@ func (p *provider) encodeWith(req *agent.Request, stream, inWords bool) ([]byte,
 		format = nil
 	}
 	messages := p.encodeMessages(req)
+	if p.cfg.CacheMarks {
+		markCache(messages)
+	}
 	wire := wireRequest{
 		Model:       p.cfg.Model,
 		Messages:    messages,
@@ -319,6 +322,46 @@ type wirePart struct {
 	// InputAudio is a sound: its bytes in base64 and its format's word.
 	InputAudio *wireAudio `json:"input_audio,omitempty"`
 	File       *wireFile  `json:"file,omitempty"`
+	Cache      *cacheMark `json:"cache_control,omitempty"`
+}
+
+// cacheMark says the prompt up to its part is to be kept in the cache.
+type cacheMark struct {
+	Type string `json:"type"`
+}
+
+// markCache marks the system prompt and the last message that is the
+// user's or a tool's: the next request, longer, finds what comes before.
+func markCache(messages []wireMessage) {
+	if len(messages) > 0 && messages[0].Role == "system" {
+		markMessage(&messages[0])
+	}
+	for i := len(messages) - 1; i >= 0; i-- {
+		if m := &messages[i]; m.Role != "assistant" && m.Role != "system" && markMessage(m) {
+			return
+		}
+	}
+}
+
+// markMessage marks m's last text; false when it has none.
+func markMessage(m *wireMessage) bool {
+	mark := &cacheMark{Type: "ephemeral"}
+	switch c := m.Content.(type) {
+	case *string:
+		if c == nil || *c == "" {
+			return false
+		}
+		m.Content = []wirePart{{Type: "text", Text: *c, Cache: mark}}
+		return true
+	case []wirePart:
+		for i := len(c) - 1; i >= 0; i-- {
+			if c[i].Type == "text" && c[i].Text != "" {
+				c[i].Cache = mark
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // wireFile is a PDF sent inline, as OpenAI's Chat Completions take it.

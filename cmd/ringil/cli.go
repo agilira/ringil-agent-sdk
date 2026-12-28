@@ -1348,6 +1348,8 @@ func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint,
 		Videos:       c.servedCaps(modelRef{ep.name, model}, ep).Has(catalog.Video),
 		Audio:        c.heardFormats(modelRef{ep.name, model}, ep),
 		StatesCost:   statesCost(ep.base),
+		CacheMarks:   c.wantsCacheMarks(ctx.Context(), ep, model),
+		Session:      c.routedSession(ep.base),
 		Documents:    readsPDF(ep.base),
 		StallTimeout: stallFor(ep.base),
 		// only to a model that reasons (effortFor)

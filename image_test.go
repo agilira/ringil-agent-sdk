@@ -116,6 +116,28 @@ func TestImagesAreKeptUnlessToldOtherwise(t *testing.T) {
 	}
 }
 
+// A page looked at again after a change is sent as it is now: its looks
+// before went up again at each call (28/12: 12 pictures, 58 seconds).
+func TestALookTakesThePlaceOfTheOneBefore(t *testing.T) {
+	img := Part{Type: PartImage, MIME: "image/png", Data: []byte{1}}
+	look := func(shows string) Message {
+		return Message{Role: RoleTool, Result: &ToolResult{Content: "p", Images: []Part{img, img}, Shows: shows}}
+	}
+	msgs := []Message{UserMessage("mine", img), look("p 1280"), look("p 390"), look(""), look("p 390"), look("")}
+	out := lastLooks(msgs)
+	for i, want := range []int{1, 2, 0, 2, 2, 2} {
+		if got := out[i].Images(); got != want {
+			t.Errorf("message %d: %d images, want %d", i, got, want)
+		}
+	}
+	if !strings.Contains(out[2].Result.Content, "no longer shown") || msgs[2].Images() != 2 {
+		t.Error("no note, or the conversation was changed")
+	}
+	if got := lastLooks(nil); len(got) != 0 {
+		t.Error(got)
+	}
+}
+
 type shotTool struct{ out ToolOutput }
 
 func (s shotTool) Spec() ToolSpec {

@@ -8,6 +8,7 @@ package main
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -100,7 +101,7 @@ func pickModel(here []imageModel, chosen, kind string) (imageModel, bool, error)
 type imageIn struct {
 	// Set is read by the app alone, which holds the places of all from the
 	// first (28/12: left out, and they moved at each image)
-	Set    []string `json:"set,omitempty" ask:"true" desc:"The aspect of every image you will make for this request, this one included, in the order you make them (give each its own in aspect too): [\"16:9\",\"1:1\",\"1:1\"] for three images, [\"1:1\"] for one. Decide it before the first image, and give the same list in each call. The app holds their places in the chat."`
+	Set    []string `json:"set,omitempty" ask:"true" desc:"The aspect of every image you will make for this request, this one included, in the order you make them (give each its own in aspect too): [\"16:9\",\"1:1\",\"1:1\"] for three images, [\"1:1\"] for one. Decide it before the first image, and give the same list in each call. The app holds their places in the chat. Make all these calls in one answer: do not wait for the first image."`
 	Prompt string   `json:"prompt" desc:"What to make, in detail: subject, setting, style, light, colours, any text to show in it (quoted)."`
 	Path   string   `json:"path" desc:"Where to save it, a file path ending in .png (named as the work's other files are); more than one get -2, -3…"`
 	Title  string   `json:"title,omitempty" desc:"A short name for it, in the user's language: Cat on the sofa"`
@@ -124,104 +125,150 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 	}
 	c.pictures = missing == nil && (!c.restricted() || slices.Contains(*c.role.Tools, generateImageTool))
 	c.edits = c.pictures && model.edits
-	guard, sets := &editGuard{}, &imageSets{}
+	guard, line := &editGuard{}, &imageLine{}
 	return []agent.Tool{agent.NewTool(generateImageTool,
 		"Make images with the image model: pictures, photos, product shots, social posts, flyers. The images are saved and shown to the user in the chat. "+
 			"Do not use this tool for logos, icons, diagrams or vector illustrations: write them as SVG files. "+
-			"If the user asks for a photo, describe a realistic photograph in the prompt. Write a detailed prompt. "+startsTold(model.edits)+" In the image, use only text that the user or the project gave you. Do not invent addresses, phone numbers, prices, dates or business names. Each image costs money: make more than one only when several versions help the user choose.",
+			"If the user asks for a photo, describe a realistic photograph in the prompt. Write a detailed prompt. "+startsTold(model.edits)+" In the image, use only text that the user or the project gave you. Do not invent addresses, phone numbers, prices, dates or business names. Each image costs money: make more than one only when several versions help the user choose. "+
+			"When you need several different images, call this tool once for each, with all the calls in the same answer: they are made at the same time, and the user waits for one. Only an image that starts from another waits for it.",
 		func(ctx context.Context, in imageIn) (string, error) {
 			if missing != nil {
 				return "", missing
 			}
-			if err := guard.check(ctx, in); err != nil {
-				return "", err
-			}
-			in.Aspect = sets.aspect(guard.runIn(ctx), in)
-			out, err := c.makeImages(ctx, model, in, func() { guard.fail(ctx) })
-			guard.done(ctx, in, err)
-			sets.done(guard.runIn(ctx), in, err)
-			return out, err
+			return c.oneImage(ctx, model, in, guard, line)
 		},
 		// an edit: under Auto it runs, as making files is the work asked
 		// for (asking at each image would make a creative suite unusable);
-		// the month's limit is asked about before each (06/12)
-		agent.Edits())}
+		// the month's limit is asked about before each (06/12). Those of one
+		// answer are made together: six in a row took a minute and a half
+		agent.Edits(), agent.Parallel(), agent.Alone(startsFromOne))}
 }
 
-// imageSets are the images each run said it makes, and how many it made of
-// them: one asked for without its aspect has the one it has there (28/12: a
-// tall photo said in the set alone came square, and was paid for again).
-type imageSets struct {
-	mu   sync.Mutex
-	seq  uint64
-	runs map[string]imageSet
-}
-
-type imageSet struct {
-	said string
-	made int
-	at   uint64
-}
-
-// of is run's set as in says it: said otherwise, or again once all of it was
-// made, it starts anew. mu is held.
-func (s *imageSets) of(run string, in imageIn) imageSet {
-	said := strings.Join(in.Set, " ")
-	if set := s.runs[run]; set.said == said && set.made < len(in.Set) {
-		return set
+// oneImage is one call of generate_image, among those made at once.
+func (c *cli) oneImage(ctx context.Context, model imageModel, in imageIn, guard *editGuard, line *imageLine) (string, error) {
+	var err error
+	if in.Aspect, err = setAspect(in); err != nil {
+		return "", err
 	}
-	return imageSet{said: said}
+	guard.begin(ctx, in, 1)
+	ok := false
+	defer func() {
+		if !ok {
+			guard.begin(ctx, in, -1)
+		}
+	}()
+	leave, err := line.enter(ctx, func(going int) bool { return guard.losing(ctx) || c.nearLimit(going) })
+	if err != nil {
+		return "", err
+	}
+	defer leave()
+	if err := guard.check(ctx, in); err != nil {
+		return "", err
+	}
+	out, err := c.makeImages(ctx, model, in, func() { guard.fail(ctx) })
+	guard.done(ctx, in, err)
+	if err != nil {
+		return "", err
+	}
+	ok = true
+	return out + setLeft(guard.left(ctx, in)), nil
 }
 
-func (s *imageSets) aspect(run string, in imageIn) string {
-	if in.Aspect != "" || len(in.Set) == 0 {
-		return in.Aspect
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	want := in.Set[s.of(run, in).made]
-	if !slices.Contains(agent.ImageAspects, want) {
+// setLeft is said while n images of the set the agent decided are not
+// asked for yet: told in the tool's words alone, five runs in nine still
+// waited for each before the next (28/12).
+func setLeft(n int) string {
+	if n <= 0 {
 		return ""
 	}
-	return want
+	return " Of the images in your set, " + strconv.Itoa(n) + " are still to make. If the user still needs them, call this tool for all of them now, in this one answer: they are made at the same time."
 }
 
-func (s *imageSets) done(run string, in imageIn, err error) {
-	if err != nil {
-		return
+// startsFromOne: the call starts from an image, maybe one the calls before
+// it make.
+func startsFromOne(input json.RawMessage) bool {
+	var in struct {
+		From []string `json:"from"`
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	set := s.of(run, in)
-	set.made += max(in.Count, 1)
-	if set.made >= len(in.Set) {
-		delete(s.runs, run)
-		return
-	}
-	if s.runs == nil {
-		s.runs = map[string]imageSet{}
-	}
-	if _, ok := s.runs[run]; !ok {
-		s.prune()
-	}
-	s.seq++
-	set.at = s.seq
-	s.runs[run] = set
+	return json.Unmarshal(input, &in) != nil || len(in.From) > 0
 }
 
-// prune drops the oldest tracked run once the map is full. mu is held.
-func (s *imageSets) prune() {
-	if len(s.runs) < 64 {
-		return
-	}
-	var oldest string
-	var minAt uint64
-	for k, v := range s.runs {
-		if oldest == "" || v.at < minAt {
-			oldest, minAt = k, v.at
+const (
+	// imagesAtOnce are the calls that make images at the same time: more,
+	// and a provider refuses some.
+	imagesAtOnce = 4
+	// dearestCall is more than a call for images costs, in dollars.
+	dearestCall = 0.5
+)
+
+// imageLine is where the images made at once wait their turn.
+type imageLine struct {
+	mu    sync.Mutex
+	going int
+	freed chan struct{} // closed when one is made
+}
+
+// enter waits for a place among those made at once: with none going, when
+// careful says one at a time (a limit that is seen only when each is paid).
+func (l *imageLine) enter(ctx context.Context, careful func(going int) bool) (leave func(), err error) {
+	for {
+		l.mu.Lock()
+		if l.going == 0 || l.going < imagesAtOnce && !careful(l.going) {
+			l.going++
+			l.mu.Unlock()
+			return l.leave, nil
+		}
+		if l.freed == nil {
+			l.freed = make(chan struct{})
+		}
+		freed := l.freed
+		l.mu.Unlock()
+		select {
+		case <-freed:
+		case <-ctx.Done():
+			return nil, ctx.Err()
 		}
 	}
-	delete(s.runs, oldest)
+}
+
+func (l *imageLine) leave() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.going--
+	if l.freed != nil {
+		close(l.freed)
+		l.freed = nil
+	}
+}
+
+// nearLimit: with going calls being paid, one more might pass the month's
+// limit with nobody asked.
+func (c *cli) nearLimit(going int) bool {
+	l, limit := c.ledger(), c.monthlyLimit()
+	if l == nil || limit <= 0 {
+		return false
+	}
+	s := l.Spent()
+	return s.Allowed != limit && s.Total+float64(going)*dearestCall >= limit
+}
+
+// setAspect is in's shape: its own, else the one its set says when all are
+// the same. Which of a mixed set it is nobody knows, several being made at
+// once: it is asked before it is paid (28/12: a tall photo said in the set
+// alone came square, and was paid for again).
+func setAspect(in imageIn) (string, error) {
+	if in.Aspect != "" || len(in.Set) == 0 {
+		return in.Aspect, nil
+	}
+	for _, a := range in.Set {
+		if a != in.Set[0] {
+			return "", agent.ToolError(agent.ErrToolInput, "No image was made: say this one's shape in aspect, one of its set's "+strings.Join(in.Set[:min(len(in.Set), 24)], ", ")+".")
+		}
+	}
+	if !slices.Contains(agent.ImageAspects, in.Set[0]) {
+		return "", nil
+	}
+	return in.Set[0], nil
 }
 
 // makeImages makes in's images with the chat's model, counts what it
@@ -542,6 +589,7 @@ type editGuard struct {
 	mu     sync.Mutex
 	failed map[string]bool
 	lost   map[string]int               // times paid for nothing
+	begun  map[string]int               // images asked for, of each run's set
 	runOf  func(context.Context) string // agent.RunID; a test's own
 }
 
@@ -568,6 +616,38 @@ func (g *editGuard) check(ctx context.Context, in imageIn) error {
 			"Tell the user, in their words, that the change could not be made.")
 	}
 	return nil
+}
+
+// begin counts in's images among those of its set asked for, in ctx's run;
+// with -1, no more: they were not made.
+func (g *editGuard) begin(ctx context.Context, in imageIn, sign int) {
+	set := g.setIn(ctx, in)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.begun == nil {
+		g.begun = map[string]int{}
+	}
+	g.begun[set] += sign * max(in.Count, 1)
+}
+
+// left are the images of in's set not asked for yet, in ctx's run.
+func (g *editGuard) left(ctx context.Context, in imageIn) int {
+	set := g.setIn(ctx, in)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return len(in.Set) - g.begun[set]
+}
+
+func (g *editGuard) setIn(ctx context.Context, in imageIn) string {
+	return g.runIn(ctx) + " " + strings.Join(in.Set, ",")
+}
+
+// losing: the run paid for an image that did not come.
+func (g *editGuard) losing(ctx context.Context) bool {
+	run := g.runIn(ctx)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.lost[run] > 0
 }
 
 // fail marks an image to start from not read, in ctx's run.

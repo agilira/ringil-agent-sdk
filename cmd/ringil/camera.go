@@ -122,6 +122,7 @@ func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in view
 	out, err := shownDrawn(name, steps, s, said, img, max(in.Part, 1))
 	if err == nil {
 		out.Content += wrongFonts(file)
+		out.Shows = fmt.Sprintf("%s %d %d %s", path, s.Width, max(in.Part, 1), saidJSON(steps)) // after other steps it is another look
 	}
 	return out, err
 }

@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -241,6 +242,52 @@ func TestListArtifacts(t *testing.T) {
 	out = call(t, ctx, reg, "list_artifacts", `{}`)
 	expect(t, strings.Contains(out, "no longer there") && strings.Contains(out, "this conversation"), "gone: %s", out)
 }
+
+// Of thousands of artifacts the model is given an index: the latest few, how
+// many more, and those it looks for (28/12, Antonio).
+func TestListArtifactsIsAnIndex(t *testing.T) {
+	var all []Artifact
+	for i := range 3000 {
+		all = append(all, Artifact{Title: "Photo " + strconv.Itoa(i), Path: "/w/photos/p" + strconv.Itoa(i) + ".png", Kind: Image})
+	}
+	all = append(all, Artifact{Title: "Caffè Fiorista", Path: "/w/il-tuo-fiorista/index.html", Kind: HTML})
+	for name, x := range map[string]struct {
+		in    listIn
+		n     int
+		first string
+	}{
+		"all":        {listIn{}, 3001, "Photo 0"},
+		"accents":    {listIn{Query: "FIORISTA caffe"}, 1, "Caffè Fiorista"},
+		"the folder": {listIn{Query: "tuo-fiorista"}, 1, "Caffè Fiorista"},
+		"any word":   {listIn{Query: "fiorista roma"}, 1, "Caffè Fiorista"},
+		"the kind":   {listIn{Kind: "HTML"}, 1, "Caffè Fiorista"},
+		"both":       {listIn{Kind: "html", Query: "photo"}, 0, ""},
+		"none":       {listIn{Query: "zebra"}, 0, ""},
+	} {
+		got := matching(all, x.in)
+		if len(got) != x.n || x.n > 0 && got[0].Title != x.first {
+			t.Errorf("%s: %d", name, len(got))
+		}
+	}
+	reg := byName(Tools(listed{all: all}, Access{Scope: "s"}))
+	out := call(t, context.Background(), reg, "list_artifacts", `{}`)
+	expect(t, strings.Count(out, "\n") == maxListed+1 && len(out) < 3000, "%d bytes", len(out))
+	expect(t, strings.Contains(out, "2986 older ones (2985 image, 1 html)") && strings.Contains(out, "skip 15"), "%s", out)
+	out = call(t, context.Background(), reg, "list_artifacts", `{"skip":3000}`)
+	expect(t, strings.Contains(out, "Fiorista") && !strings.Contains(out, "older"), "the last: %s", out)
+	out = call(t, context.Background(), reg, "list_artifacts", `{"skip":9999}`)
+	expect(t, strings.Contains(out, "No more"), "past the end: %s", out)
+	out = call(t, context.Background(), reg, "list_artifacts", `{"query":"zebra"}`)
+	expect(t, strings.Contains(out, "None of the 3001"), "none: %s", out)
+}
+
+// listed is a store of all.
+type listed struct {
+	Store
+	all []Artifact
+}
+
+func (l listed) List(context.Context, string) ([]Artifact, error) { return l.all, nil }
 
 // Without Files there is only list_artifacts.
 func TestToolsWithoutFiles(t *testing.T) {

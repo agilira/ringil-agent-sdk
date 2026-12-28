@@ -282,7 +282,7 @@ func TestForModelTransparentTooLarge(t *testing.T) {
 	if b := encoded(t, m, "png"); len(b) <= agent.MaxImageBytes {
 		t.Skipf("the noise compressed to %d bytes", len(b))
 	}
-	got, mime, err := encode(m, false)
+	got, mime, err := encodeLimit(m, sharpBytes, agent.MaxImageBytes, ModelSide)
 	if err != nil || mime != "image/jpeg" || len(got) > agent.MaxImageBytes {
 		t.Fatalf("%q %d %v", mime, len(got), err)
 	}
@@ -295,6 +295,51 @@ func TestForModelTransparentTooLarge(t *testing.T) {
 func white(c color.Color) bool {
 	r, g, b, _ := c.RGBA()
 	return r>>8 >= 0xf0 && g>>8 >= 0xf0 && b>>8 >= 0xf0
+}
+
+// A page's picture goes up again at each call of its chat: past
+// sharpBytes it is a JPEG; an image to edit keeps all it has.
+func TestAHeavyPNGIsShownLight(t *testing.T) {
+	m := noise(600)
+	for i := 3; i < len(m.Pix); i += 4 {
+		m.Pix[i] = 255
+	}
+	heavy := encoded(t, m, "png")
+	for name, x := range map[string]struct {
+		show func() ([]byte, string, error)
+		mime string
+		most int
+	}{
+		"Shown":       {func() ([]byte, string, error) { return Shown(m, m.Rect) }, "image/jpeg", len(heavy) / 2},
+		"ForModel":    {func() ([]byte, string, error) { return ForModel(heavy) }, "image/jpeg", len(heavy) / 2},
+		"ForEdit":     {func() ([]byte, string, error) { return ForEdit(heavy) }, "image/png", len(heavy)},
+		"a light one": {func() ([]byte, string, error) { return Shown(filled(600, 600, 255), image.Rect(0, 0, 600, 600)) }, "image/png", len(heavy) / 2},
+	} {
+		if got, mime, err := x.show(); err != nil || mime != x.mime || len(got) > x.most {
+			t.Errorf("%s: %q, %d bytes of %d, %v", name, mime, len(got), len(heavy), err)
+		}
+	}
+}
+
+// A heavy picture with clear pixels stays a PNG: laid on white, a white
+// logo was gone (audit 28/12).
+func TestAClearPictureKeepsItsGround(t *testing.T) {
+	m := noise(400)
+	for i := range m.Pix {
+		if i%4 != 3 {
+			m.Pix[i] = 255
+		}
+	}
+	data := encoded(t, m, "png")
+	if len(data) <= sharpBytes/2 {
+		t.Fatalf("a light one: %d bytes", len(data))
+	}
+	big := noise(600)
+	for _, d := range [][]byte{data, encoded(t, big, "png")} {
+		if _, mime, err := ForModel(d); err != nil || mime != "image/png" {
+			t.Errorf("%d bytes: %q %v", len(d), mime, err)
+		}
+	}
 }
 
 // What is not a picture, or is damaged, is refused as
@@ -376,7 +421,7 @@ func TestForEditHighEntropy4K(t *testing.T) {
 		t.Fatalf("expected full image Q45 (%d) > shrunk Q45 (%d)", big, small)
 	}
 	limit := (big + small) / 2
-	got, mime, err := encodeLimit(m, false, limit, fallbackSide)
+	got, mime, err := encodeLimit(m, 0, limit, fallbackSide)
 	if err != nil || mime != "image/jpeg" || len(got) > limit {
 		t.Fatalf("expected fallback JPEG <= %d bytes, got mime=%q len=%d err=%v", limit, mime, len(got), err)
 	}

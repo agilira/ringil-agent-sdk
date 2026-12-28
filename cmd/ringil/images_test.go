@@ -9,7 +9,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -18,7 +17,9 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -410,59 +411,200 @@ func TestSetIsAskedFor(t *testing.T) {
 	}
 }
 
-// An image asked for without its aspect has the one its set says; one that
-// failed is still to make, and another set starts anew.
+// An image asked for without its aspect has its set's, when that is one; of
+// a mixed set it is asked, never paid for at a guess.
 func TestAnImagesAspectIsItsSets(t *testing.T) {
-	var s imageSets
-	set := []string{"16:9", "2:3", "1:1"}
-	next := func(run string, in imageIn, err error) string {
-		got := s.aspect(run, in)
-		s.done(run, in, err)
-		return got
-	}
 	for i, x := range []struct {
-		run  string
 		in   imageIn
-		err  error
 		want string
+		asks bool
 	}{
-		{"r", imageIn{Set: set}, nil, "16:9"},
-		{"r", imageIn{Set: set}, context.Canceled, "2:3"},
-		{"other", imageIn{Set: set}, nil, "16:9"},
-		{"r", imageIn{Set: set, Aspect: "3:4"}, nil, "3:4"},
-		{"r", imageIn{Set: set}, nil, "1:1"},
-		{"r", imageIn{Set: set}, nil, "16:9"}, // the same set once more
-		{"r", imageIn{Set: []string{"2:3"}}, nil, "2:3"},
-		{"r", imageIn{Set: []string{"wide", "2:3"}}, nil, ""},
-		{"r", imageIn{Set: []string{"wide", "2:3"}}, nil, "2:3"},
-		{"r", imageIn{}, nil, ""},
+		{imageIn{Set: []string{"16:9", "2:3"}, Aspect: "3:4"}, "3:4", false},
+		{imageIn{Set: []string{"2:3", "2:3"}}, "2:3", false},
+		{imageIn{Set: []string{"16:9", "2:3"}}, "", true},
+		{imageIn{Set: []string{"wide"}}, "", false},
+		{imageIn{}, "", false},
 	} {
-		if got := next(x.run, x.in, x.err); got != x.want {
-			t.Errorf("%d: %q, want %q", i, got, x.want)
+		if got, err := setAspect(x.in); got != x.want || (err != nil) != x.asks {
+			t.Errorf("%d: %q %v, want %q", i, got, err, x.want)
 		}
 	}
 }
 
-// When more than 64 runs accumulate, only the oldest entry is evicted so
-// recent active runs keep their place, and completed sets are removed.
-func TestImageSetsEvictsOldestNotActive(t *testing.T) {
-	var s imageSets
-	in := imageIn{Set: []string{"16:9", "2:3"}}
-	for i := range 65 {
-		s.done(fmt.Sprintf("r%d", i), in, nil)
+// The images of one answer are made together, so many at once and no more,
+// each saved under its own name (28/12: six in a row took a minute and a
+// half).
+func TestImagesAreMadeTogether(t *testing.T) {
+	h := imageCLI(t)
+	var mu sync.Mutex
+	going, most := 0, 0
+	full := make(chan struct{})
+	model := imageModel{ref: modelRef{"google", "a"}, maker: makerFunc(func(ctx context.Context, _ agent.ImageRequest) (*agent.ImageResult, error) {
+		mu.Lock()
+		if going++; going > most {
+			if most = going; most == imagesAtOnce {
+				close(full)
+			}
+		}
+		mu.Unlock()
+		select {
+		case <-full:
+		case <-time.After(10 * time.Second):
+		}
+		mu.Lock()
+		going--
+		mu.Unlock()
+		return &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}}, Usage: agent.Usage{Cost: 0.01}}, nil
+	})}
+	guard, line := &editGuard{}, &imageLine{}
+	const all = imagesAtOnce + 2
+	var wg sync.WaitGroup
+	for range all {
+		wg.Go(func() {
+			if _, err := h.c.oneImage(t.Context(), model, imageIn{Prompt: "x", Path: "foto.png"}, guard, line); err != nil {
+				t.Error(err)
+			}
+		})
 	}
-	s.done("active", in, nil)
-	for i := 65; i <= 70; i++ {
-		s.done(fmt.Sprintf("r%d", i), in, nil)
+	wg.Wait()
+	if most != imagesAtOnce {
+		t.Errorf("%d at once, want %d", most, imagesAtOnce)
 	}
-	if len(s.runs) > 64 {
-		t.Fatalf("runs grew to %d, want <= 64", len(s.runs))
+	if got, _ := filepath.Glob(filepath.Join(h.dir, "foto*.png")); len(got) != all {
+		t.Errorf("saved %v", got)
 	}
-	if got := s.aspect("active", in); got != "2:3" {
-		t.Fatalf("active aspect = %q, want %q", got, "2:3")
+}
+
+// One at a time when it must be seen what each cost, and when a wait is
+// over: the run stopped.
+func TestTheImageLine(t *testing.T) {
+	l := &imageLine{}
+	free, one := func(int) bool { return false }, func(int) bool { return true }
+	leave, err := l.enter(t.Context(), one)
+	if err != nil {
+		t.Fatal("the first waits")
 	}
-	s.done("active", in, nil)
-	if _, ok := s.runs["active"]; ok {
-		t.Fatal("completed set was not removed from runs")
+	stopped, stop := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer stop()
+	if _, err := l.enter(stopped, one); err == nil {
+		t.Fatal("two at once, told one at a time")
+	}
+	if _, err := l.enter(t.Context(), free); err != nil {
+		t.Fatal(err)
+	}
+	next := make(chan error, 1)
+	go func() {
+		_, err := l.enter(t.Context(), func(going int) bool { return going > 1 })
+		next <- err
+	}()
+	leave()
+	if err := <-next; err != nil || l.going != 2 {
+		t.Fatalf("%v, %d going", err, l.going)
+	}
+	for in, want := range map[string]bool{`{"path":"a.png"}`: false, `{"from":["a.png"]}`: true, `no`: true} {
+		if startsFromOne(json.RawMessage(in)) != want {
+			t.Errorf("%s: %v", in, !want)
+		}
+	}
+}
+
+// Near the month's limit the images are paid one at a time, so that the
+// question comes before the one that passes it.
+func TestNearTheMonthsLimit(t *testing.T) {
+	for _, x := range []struct {
+		limit, spent float64
+		going        int
+		want         bool
+	}{{0, 99, 3, false}, {100, 1, 3, false}, {100, 99, 1, false}, {100, 99, 2, true}, {100, 100, 1, true}} {
+		c := &cli{settings: &settings{}, spend: newLedger(t.TempDir())}
+		c.settings.current.Store(&config{MonthlyLimit: x.limit})
+		c.spend.Observe(agent.Event{Kind: agent.EventModel, Usage: agent.Usage{Cost: x.spent}})
+		if got := c.nearLimit(x.going); got != x.want {
+			t.Errorf("%+v: %v", x, got)
+		}
+		if c.spend.allow(x.limit); x.limit > 0 && c.nearLimit(3) {
+			t.Errorf("%+v: held back after a yes", x)
+		}
+	}
+}
+
+// Images paid and lost: those going when the first is lost, and no more.
+func TestLostImagesStop(t *testing.T) {
+	g := &editGuard{}
+	if g.losing(t.Context()) {
+		t.Fatal("losing, nothing made")
+	}
+	g.done(t.Context(), imageIn{}, errors.New(errPaidLost, "x"))
+	if !g.losing(t.Context()) || g.check(t.Context(), imageIn{}) != nil {
+		t.Fatal("one lost: the next one waits, and may be made")
+	}
+	g.done(t.Context(), imageIn{}, errors.New(errPaidLost, "x"))
+	if g.check(t.Context(), imageIn{}) == nil {
+		t.Fatal("two lost: another was made")
+	}
+}
+
+// An agent that makes one image of its set and waits is told of the
+// others; none is told to one that asked for all, or gave no set.
+func TestTheSetsImagesLeft(t *testing.T) {
+	g, set := &editGuard{}, imageIn{Set: []string{"3:2", "1:1", "1:1", "1:1"}}
+	twice := set
+	twice.Count = 2
+	for _, x := range []struct {
+		in         imageIn
+		sign, left int
+	}{{set, 1, 3}, {twice, 1, 1}, {set, 1, 0}, {set, -1, 1}, {imageIn{}, 1, -1}, {imageIn{Set: []string{"1:1"}}, 1, 0}} {
+		if g.begin(t.Context(), x.in, x.sign); g.left(t.Context(), x.in) != x.left {
+			t.Errorf("%+v: %d left", x, g.left(t.Context(), x.in))
+		}
+	}
+	if setLeft(0) != "" || setLeft(-1) != "" || !strings.Contains(setLeft(3), "3 are still to make") {
+		t.Error(setLeft(3))
+	}
+}
+
+func TestOneImageRollsBackBegunOnEarlyFailure(t *testing.T) {
+	in := imageIn{Set: []string{"1:1", "1:1"}, Aspect: "1:1", Prompt: "x", Path: "a.png"}
+	c := &cli{}
+	guard, line := &editGuard{}, &imageLine{}
+
+	// Fail in guard.check after guard.fail
+	guard.fail(t.Context())
+	if _, err := c.oneImage(t.Context(), imageModel{}, in, guard, line); err == nil {
+		t.Fatal("expected guard.check error")
+	}
+	if got := guard.left(t.Context(), in); got != len(in.Set) {
+		t.Fatalf("after guard.check failure left = %d, want %d", got, len(in.Set))
+	}
+
+	// Fail in line.enter with a canceled context while the line is held
+	guard.done(t.Context(), in, errors.New(errPaidLost, "x"))
+	leave, err := line.enter(t.Context(), func(int) bool { return true })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer leave()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := c.oneImage(ctx, imageModel{}, in, guard, line); err != context.Canceled {
+		t.Fatalf("expected context.Canceled from line.enter, got %v", err)
+	}
+	if got := guard.left(ctx, in); got != len(in.Set) {
+		t.Fatalf("after line.enter failure left = %d, want %d", got, len(in.Set))
+	}
+}
+
+func TestSetAspectErrorIsBounded(t *testing.T) {
+	many := make([]string, 100)
+	for i := range many {
+		many[i] = "1:1"
+	}
+	many[1] = "16:9"
+	_, err := setAspect(imageIn{Set: many})
+	if !errors.HasCode(err, agent.ErrToolInput) {
+		t.Fatalf("expected ErrToolInput, got %v", err)
+	}
+	if n := strings.Count(err.Error(), ","); n >= 25 {
+		t.Fatalf("error reflected too many entries (%d commas): %s", n, err.Error())
 	}
 }

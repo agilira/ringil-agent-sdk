@@ -86,6 +86,17 @@ export function humanName(s: string) {
     : words(s);
 }
 
+type Change = { before: string; after: string };
+
+// changeOf is an item of edit_file's edits, when a diff says all of it.
+function changeOf(v: unknown): Change | undefined {
+  if (!v || typeof v !== "object") return;
+  const { old_string, new_string, ...more } = v as Obj;
+  if (typeof old_string !== "string" || typeof new_string !== "string") return;
+  if (Object.keys(more).length) return;
+  return { before: old_string, after: new_string };
+}
+
 export function ApprovalDetails({
   approval,
   said = [],
@@ -125,6 +136,14 @@ export function ApprovalDetails({
       : typeof input.new_text === "string"
         ? input.new_text
         : undefined;
+  // the changes it makes to a text: one, or a list of them (an item with
+  // anything more is left to the other arguments, with all it has)
+  const list = Array.isArray(input.edits) ? input.edits.map(changeOf) : [];
+  const listed = list.length > 0 && list.every((x) => x);
+  const changes = [
+    ...(before !== undefined && after !== undefined ? [{ before, after }] : []),
+    ...(listed ? (list as Change[]) : []),
+  ];
   const url = typeof input.url === "string" ? input.url : undefined;
   let domain = "";
   try {
@@ -148,6 +167,7 @@ export function ApprovalDetails({
       before !== undefined &&
         after !== undefined &&
         (typeof input.new_string === "string" ? "new_string" : "new_text"),
+      listed && "edits",
     ].filter(Boolean) as string[],
   );
   const rest = Object.fromEntries(
@@ -181,22 +201,22 @@ export function ApprovalDetails({
           <code>{url}</code>
         </p>
       )}
-      {before !== undefined && after !== undefined && (
-        <div className="diff" role="group" aria-label={t("changes")}>
+      {changes.map((c, i) => (
+        <div key={i} className="diff" role="group" aria-label={t("changes")}>
           <pre className="removed">
-            {before
+            {c.before
               .split("\n")
               .map((s) => "- " + s)
               .join("\n")}
           </pre>
           <pre className="added">
-            {after
+            {c.after
               .split("\n")
               .map((s) => "+ " + s)
               .join("\n")}
           </pre>
         </div>
-      )}
+      ))}
       {Object.keys(rest).length > 0 && (
         <div role="group" aria-label={t("otherArguments")}>
           {summarised.size > 0 && (

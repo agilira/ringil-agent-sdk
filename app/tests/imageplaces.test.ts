@@ -145,6 +145,19 @@ describe("the places of a turn's images", () => {
     expect(places([held(a)], [a, b, c])).toEqual([]);
     expect(places([{ ...making(a), worker: "w" }])).toEqual([]);
   });
+  // 28/12, audit: six made together end together, before the list is read
+  it("stay when those made together end at once, each there when ready", () => {
+    const six = Array.from({ length: 6 }, (_, i) =>
+      call("s" + i, { aspect: "1:1" }),
+    );
+    expect(places(six.map((x) => made(x)))).toEqual(Array(6).fill("1"));
+    const some = six.map((x, i) => (i === 0 ? made(x) : made(x, "i" + i)));
+    expect(places(some.slice(0, 3))).toEqual(["1", "i1", "i2"]);
+    const going = six.map((x, i) =>
+      i === 2 ? { ...made(x, "x"), ok: false, running: true } : making(x),
+    );
+    expect(places(going)).toEqual(["1", "1", "x", "1", "1", "1"]);
+  });
   it("have the shape the plan says when their own call says none", () => {
     // 28/12: the tall one was said in the plan alone
     const [p, q] = ["p", "q"].map((id) => call(id, { set: ["16:9", "2:3"] }));

@@ -351,11 +351,51 @@ func (g lookGuard) Call(ctx context.Context, input json.RawMessage) (agent.ToolO
 		return agent.ToolOutput{}, agent.ToolError(project.ErrInput, why) // told to ask, it looks on
 	}
 	left := g.c.apart() && g.c.goesElsewhere(ctx, name, input) && !g.c.looksElsewhere(ctx)
+	input, moved := g.c.homeward(ctx, name, input)
 	out, err := g.Tool.Call(ctx, input)
 	if err == nil {
+		out.Content += moved
 		out.Content += g.c.others.note(left && listsNames[name])
 	}
 	return out, err
+}
+
+// homeward is the input of a write_file that names another chat's folder,
+// turned to the work this chat has open, and what is said of it: refused,
+// a page was written whole a second time (28/12: 8,000 tokens, 25 s, for a
+// folder's name guessed). Only under Auto: elsewhere the person has said yes
+// to the path as it was.
+func (c *cli) homeward(ctx context.Context, tool string, input json.RawMessage) (json.RawMessage, string) {
+	if tool != "write_file" || c.shop == nil || c.modeNow(ctx) != agent.ModeAcceptEdits {
+		return input, ""
+	}
+	var in map[string]json.RawMessage
+	var path string
+	if json.Unmarshal(input, &in) != nil || json.Unmarshal(in["path"], &path) != nil {
+		return input, ""
+	}
+	to := c.shop.inBegun(path)
+	if to == "" || !c.notMeant(ctx, path) {
+		return input, ""
+	}
+	in["path"], _ = json.Marshal(to)
+	turned, err := json.Marshal(in)
+	if err != nil {
+		return input, ""
+	}
+	return turned, "\n[The folder you named is another chat's. The file is in this chat's work: " + to + "]"
+}
+
+// notMeant: path is another chat's, and the user did not ask for any.
+func (c *cli) notMeant(ctx context.Context, path string) bool {
+	return c.closed(pathsec.Real(filepath.Clean(path))) != nil && !c.looksElsewhere(ctx) && c.others.unasked()
+}
+
+// unasked: the judge said the user means nothing of the others'.
+func (o *elsewhere) unasked() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.told && !o.asked && o.which == "" && o.meant == ""
 }
 
 // listsNames are the tools whose answer tells what there is.

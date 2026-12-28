@@ -402,7 +402,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, a artifact.Artif
 			conv = convs[at]
 		}
 	}
-	out := s.listedArtifact(a, conv, s.keptInGallery(r.Context()), s.works(r.Context()), s.projectFolders(r.Context()))
+	works := s.works(r.Context())
+	out := s.listedArtifact(a, conv, s.keptInGallery(r.Context()), works, s.projectFolders(r.Context()))
+	s.readFile(&out, works)
 	out.Moved = moved
 	respond(w, status, out)
 }

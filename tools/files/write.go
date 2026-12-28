@@ -48,10 +48,53 @@ type writeIn struct {
 }
 
 type editIn struct {
-	Path       string `json:"path" desc:"File path: absolute, or relative to the first granted directory"`
-	OldString  string `json:"old_string" desc:"The exact text to replace, copied from the file, with enough context to appear only once"`
+	Path       string   `json:"path" desc:"File path: absolute, or relative to the first granted directory"`
+	OldString  string   `json:"old_string,omitempty" desc:"The exact text to replace, copied from the file, with enough context to appear only once"`
+	NewString  *string  `json:"new_string,omitempty" desc:"The text that takes its place; empty deletes it"`
+	ReplaceAll bool     `json:"replace_all,omitempty" desc:"Replace every occurrence instead of exactly one"`
+	Edits      []change `json:"edits,omitempty" desc:"Several changes to this file in one call, in place of old_string and new_string: made in order, all or none"`
+}
+
+// change is one text of a file that takes another's place.
+type change struct {
+	OldString  string `json:"old_string" desc:"The exact text to replace, as it is after the changes before this one"`
 	NewString  string `json:"new_string" desc:"The text that takes its place"`
 	ReplaceAll bool   `json:"replace_all,omitempty" desc:"Replace every occurrence instead of exactly one"`
+}
+
+// changes are the changes asked for, in order.
+func (in editIn) changes() ([]change, error) {
+	if len(in.Edits) == 0 {
+		if in.NewString == nil { // never taken for "": the text was deleted (28/12)
+			return nil, agent.ToolError(ErrInput, "new_string is required: nothing was changed. To delete the text, give it empty.")
+		}
+		in.Edits = []change{{OldString: in.OldString, NewString: *in.NewString, ReplaceAll: in.ReplaceAll}}
+	} else if in.hasSingle() {
+		return nil, agent.ToolError(ErrInput, "Give either old_string and new_string or edits, not both.")
+	}
+	some := false
+	for i, c := range in.Edits {
+		if c.OldString == "" {
+			return nil, agent.ToolError(ErrInput, nth(i, in.Edits)+"old_string must be non-empty.")
+		}
+		some = some || c.OldString != c.NewString
+	}
+	if !some {
+		return nil, agent.ToolError(ErrInput, "new_string must differ from old_string: nothing would change.")
+	}
+	return in.Edits, nil
+}
+
+func (in editIn) hasSingle() bool {
+	return in.OldString != "" || in.NewString != nil || in.ReplaceAll
+}
+
+// nth says which of several changes a fault is of.
+func nth(i int, all []change) string {
+	if len(all) == 1 {
+		return ""
+	}
+	return "Change " + strconv.Itoa(i+1) + " of " + strconv.Itoa(len(all)) + ", so none was made: "
 }
 
 func (w *workspace) writeTool() agent.Tool {
@@ -64,7 +107,7 @@ func (w *workspace) writeTool() agent.Tool {
 func (w *workspace) editTool() agent.Tool {
 	return agent.NewTool("edit_file",
 		"Replace text in a file: old_string must appear exactly once (or set replace_all), copied exactly from read_file's output "+
-			"without the line-number prefix. The file must have been read first, and not changed since. Granted directories: "+w.dirList()+".",
+			"without the line-number prefix. Make all the changes a file needs in one call, with edits: never with a script, which does not say when a text is not there. The file must have been read first, and not changed since. Granted directories: "+w.dirList()+".",
 		w.edit, agent.Edits())
 }
 
@@ -104,8 +147,9 @@ func (w *workspace) write(ctx context.Context, in writeIn) (string, error) {
 }
 
 func (w *workspace) edit(ctx context.Context, in editIn) (string, error) {
-	if in.OldString == "" || in.OldString == in.NewString {
-		return "", agent.ToolError(ErrInput, "old_string must be non-empty and differ from new_string.")
+	changes, err := in.changes()
+	if err != nil {
+		return "", err
 	}
 	t, err := w.target(ctx, in.Path, false)
 	if err != nil {
@@ -121,12 +165,9 @@ func (w *workspace) edit(ctx context.Context, in editIn) (string, error) {
 	if !utf8.Valid(data) {
 		return "", agent.ToolError(ErrBinary, "That is not a text file.")
 	}
-	next, n, line, err := w.replaced(string(data), in)
+	next, n, line, err := w.replaced(string(data), changes)
 	if err != nil {
 		return "", err
-	}
-	if len(next) > maxWrite {
-		return "", agent.ToolError(ErrInput, "The edited file would be larger than 10 MiB.")
 	}
 	if err := w.commit(ctx, t, []byte(next)); err != nil {
 		return "", err
@@ -150,33 +191,52 @@ func (w *workspace) reveal(file string, texts ...*string) error {
 	return nil
 }
 
-// replaced is text with in applied, the secrets it names put back.
-func (w *workspace) replaced(text string, in editIn) (string, int, int, error) {
-	if err := w.reveal(text, &in.OldString, &in.NewString); err != nil {
-		return "", 0, 0, err
+// replaced is text with changes made, the secrets they name put back, how
+// many texts were replaced and the line of the first.
+func (w *workspace) replaced(text string, changes []change) (next string, n, first int, err error) {
+	next = text
+	for i, c := range changes {
+		if c.OldString == c.NewString {
+			continue // changes nothing: it stops no other
+		}
+		if err := w.reveal(text, &c.OldString, &c.NewString); err != nil {
+			return "", 0, 0, err
+		}
+		out, made, line, why := replace(next, c)
+		if why != "" {
+			return "", 0, 0, agent.ToolError(ErrNoMatch, nth(i, changes)+why)
+		}
+		if len(out) > maxWrite {
+			return "", 0, 0, agent.ToolError(ErrInput, "The edited file would be larger than 10 MiB.")
+		}
+		next, n = out, n+made
+		if first == 0 {
+			first = line
+		}
 	}
-	return replace(text, in)
+	return next, n, first, nil
 }
 
 // replace applies an edit. In a file with CRLF line ends, the text the
-// model sends (usually LF) takes the file's: bare LFs become CRLF.
-func replace(text string, in editIn) (string, int, int, error) {
+// model sends (usually LF) takes the file's: bare LFs become CRLF. why
+// says what stopped it, for the model.
+func replace(text string, in change) (next string, n, line int, why string) {
 	old, repl := in.OldString, in.NewString
 	if strings.Contains(text, "\r\n") {
 		old, repl = crlf(old), crlf(repl)
 	}
-	n := strings.Count(text, old)
+	n = strings.Count(text, old)
 	switch {
 	case n == 0:
-		return "", 0, 0, agent.ToolError(ErrNoMatch, "old_string does not appear in the file. Read it again and copy the text exactly, including spaces and indentation.")
+		return "", 0, 0, "old_string does not appear in the file. Read it again and copy the text exactly, including spaces and indentation."
 	case n > 1 && !in.ReplaceAll:
-		return "", 0, 0, agent.ToolError(ErrNoMatch, "old_string appears "+strconv.Itoa(n)+" times: add surrounding lines so it is unique, or set replace_all.")
+		return "", 0, 0, "old_string appears " + strconv.Itoa(n) + " times: add surrounding lines so it is unique, or set replace_all."
 	}
-	line := strings.Count(text[:strings.Index(text, old)], "\n") + 1
+	line = strings.Count(text[:strings.Index(text, old)], "\n") + 1
 	if in.ReplaceAll {
-		return strings.ReplaceAll(text, old, repl), n, line, nil
+		return strings.ReplaceAll(text, old, repl), n, line, ""
 	}
-	return strings.Replace(text, old, repl, 1), 1, line, nil
+	return strings.Replace(text, old, repl, 1), 1, line, ""
 }
 
 // crlf turns bare LFs into CRLF, leaving CRLFs as they are.

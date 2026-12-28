@@ -722,6 +722,43 @@ func TestArtifactsSortedFilteredPaged(t *testing.T) {
 	}
 }
 
+// The files are read for the rows asked, each with its state and version;
+// the others are listed unread (28/12: one row asked read them all).
+func TestOnlyTheRowsShownAreRead(t *testing.T) {
+	s := artifactAPI(t, false)
+	for _, name := range []string{"a.md", "b.md", "c.md"} {
+		if _, err := s.arts.Add(t.Context(), fileArtifact(t, s.dir, name, "markdown", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got Artifacts
+	_, body := s.do("GET", "/v1/artifacts?sort=name&limit=2", "")
+	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.Artifacts) != 2 {
+		t.Fatalf("%v: %s", err, body)
+	}
+	all, _, err := s.srv.unreadArtifacts(t.Context(), "")
+	if err != nil || len(all.Artifacts) != 3 {
+		t.Fatalf("%d, %v", len(all.Artifacts), err)
+	}
+	if n := readRows(got.Artifacts); n != 2 {
+		t.Errorf("%d of the 2 shown were read", n)
+	}
+	if n := readRows(all.Artifacts); n != 0 {
+		t.Errorf("%d were read, none shown", n)
+	}
+}
+
+// readRows counts those of list whose file was read.
+func readRows(list []Artifact) int {
+	n := 0
+	for _, a := range list {
+		if a.State == artifact.Present && a.Version != "" {
+			n++
+		}
+	}
+	return n
+}
+
 // One artifact reads by its id, as the list has it; another is 404.
 func TestArtifactByID(t *testing.T) {
 	s := artifactAPI(t, false)

@@ -54,7 +54,13 @@ var knownTools = map[string]asking{
 	"write_file": {[]string{"path", "content"}, func(sp speech, f *callFields) question {
 		return question{text: sp.t(mAskWrite, f.path("path")), code: f.text("content")}
 	}},
-	"edit_file": {[]string{"path", "old_string", "new_string", "replace_all"}, func(sp speech, f *callFields) question {
+	"edit_file": {[]string{"path", "old_string", "new_string", "replace_all", "edits"}, func(sp speech, f *callFields) question {
+		if edits := f.edits("edits"); len(edits) > 0 {
+			// each its own diff; one that replaces every occurrence, or a
+			// call that has both kinds, is asked with every field shown
+			f.ok = f.ok && f.only("path", "edits")
+			return question{text: sp.t(mAskEdit, f.path("path")), code: strings.Join(edits, "\n\n")}
+		}
 		m := mAskEdit
 		if f.flag("replace_all") {
 			m = mAskEditAll
@@ -184,6 +190,26 @@ func (f *callFields) text(name string) string {
 		f.ok = false
 	}
 	return visible(s)
+}
+
+// edits are the diffs of a list of changes; ok turns false at one with
+// anything a diff does not show.
+func (f *callFields) edits(name string) []string {
+	raw, has := f.in[name]
+	if !has {
+		return nil
+	}
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(raw, &list) != nil {
+		f.ok = false
+	}
+	out := make([]string, 0, len(list))
+	for _, in := range list {
+		e := fieldsOf(in)
+		out = append(out, diff(e.text("old_string"), e.text("new_string")))
+		f.ok = f.ok && e.ok && e.only("old_string", "new_string")
+	}
+	return out
 }
 
 // path is a path field as the tools read it (cleaned: "a\n\n/../b" is

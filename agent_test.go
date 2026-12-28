@@ -12,6 +12,7 @@ import (
 	"iter"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -560,6 +561,46 @@ func TestParallelCallsRunTogether(t *testing.T) {
 	}
 	if peak != 2 || strings.Join(order, ",") != "a,b,c,a" {
 		t.Fatalf("peak %d order %v", peak, order)
+	}
+}
+
+// What makes files runs with its own calls alone: a look asked after them
+// waits, and so does a call that needs what they make (audit 28/12: an image
+// was looked at, and started from, before it was there).
+func TestWhatIsMadeIsThereForTheNext(t *testing.T) {
+	var mu sync.Mutex
+	made := map[string]bool{}
+	type in struct {
+		Path string `json:"path"`
+		From string `json:"from,omitempty"`
+	}
+	has := func(p string) bool { mu.Lock(); defer mu.Unlock(); return p == "" || made[p] }
+	mk := agent.NewTool("make", "x", func(_ context.Context, in in) (string, error) {
+		ok := has(in.From)
+		time.Sleep(20 * time.Millisecond)
+		mu.Lock()
+		made[in.Path] = true
+		mu.Unlock()
+		return strconv.FormatBool(ok), nil
+	}, agent.Edits(), agent.Parallel(), agent.Alone(func(b json.RawMessage) bool { return strings.Contains(string(b), "from") }))
+	look := agent.NewTool("look", "x", func(_ context.Context, in in) (string, error) { return strconv.FormatBool(has(in.Path)), nil }, agent.ReadOnly())
+	reg, err := agent.NewRegistry(mk, look)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var calls []agent.ToolCall
+	for _, c := range [][2]string{{"make", `{"path":"a"}`}, {"make", `{"path":"b"}`}, {"make", `{"path":"c","from":"b"}`}, {"look", `{"path":"c"}`}} {
+		calls = append(calls, agent.ToolCall{Name: c[0], Input: json.RawMessage(c[1])})
+	}
+	p := fake.New(fake.Step{Calls: calls}, fake.Reply("ok"))
+	res, err := newAgent(t, agent.Config{Provider: p, Tools: reg, Approve: (&agent.Policy{Mode: agent.ModeBypass}).Approve}).Run(t.Context(), nil, agent.UserText("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, m := range res.Messages {
+		if m.Result != nil && m.Result.Content != "true" {
+			t.Errorf("message %d: what it needs is not there", i)
+		}
 	}
 }
 

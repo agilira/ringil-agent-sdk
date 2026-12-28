@@ -147,6 +147,9 @@ func (p *provider) send(ctx context.Context, body []byte, cancel context.CancelC
 }
 
 func (p *provider) setHeaders(req *http.Request, key string) {
+	if p.cfg.Session != "" {
+		req.Header.Set("X-Session-Id", p.cfg.Session)
+	}
 	for name, value := range p.cfg.Headers {
 		req.Header.Set(name, value)
 	}

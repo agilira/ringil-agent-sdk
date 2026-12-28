@@ -74,29 +74,35 @@ type Artifact struct {
 }
 
 // listedArtifact is a as the app lists it, made in conv; kept is the
-// gallery's item of each content (keptInGallery).
+// gallery's item of each content (keptInGallery). What only its file says is
+// left to readFile.
 func (s *Server) listedArtifact(a artifact.Artifact, conv ConversationInfo, kept map[string]gallery.Item, works listedWorks, folders map[string]ProjectFolder) Artifact {
 	work := works.of(a)
-	// the folder as the list already has it: never the works read again
-	// for each one listed
-	dir := ""
-	if w, ok := workIn(a, works.all); ok {
-		dir = w.Dir
-	}
-	version, _ := s.pageVersion(a, dir)
 	return Artifact{
 		Work:              work,
 		Artifact:          a,
 		ConversationTitle: conv.Title,
 		Project:           cmp.Or(projectAt(a.Path, folders), conv.Project),
 		Moves:             s.moves(workFolder(work), folders),
-		State:             artifact.StateOf(a),
-		Version:           version,
 		Category:          string(artifact.CategoryOf(a.Kind, a.Path)),
 		Gallery:           kept[a.SHA256].ID,
 		GallerySaved:      !kept[a.SHA256].Saved.IsZero(),
-		Shape:             s.shapes.of(a, version),
 	}
+}
+
+// readFile adds to a what its file says now: its state, its version, its
+// shape. The file is read whole for it: for the rows shown, never for every
+// one there is (28/12: one row asked read all the user's files).
+func (s *Server) readFile(a *Artifact, works listedWorks) {
+	// the folder as the list already has it: never the works read again
+	// for each one listed
+	dir := ""
+	if w, ok := workIn(a.Artifact, works.all); ok {
+		dir = w.Dir
+	}
+	a.Version, _ = s.pageVersion(a.Artifact, dir)
+	a.State = artifact.StateOf(a.Artifact)
+	a.Shape = s.shapes.of(a.Artifact, a.Version)
 }
 
 // Artifacts is a list of them, and whether this computer opens them
@@ -131,13 +137,22 @@ const (
 // ListArtifacts lists the artifacts of a conversation, every one's for
 // "", the latest first.
 func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifacts, error) {
+	out, works, err := s.unreadArtifacts(ctx, conversation)
+	for i := range out.Artifacts {
+		s.readFile(&out.Artifacts[i], works)
+	}
+	return out, err
+}
+
+// unreadArtifacts is ListArtifacts before readFile, and the works it needs.
+func (s *Server) unreadArtifacts(ctx context.Context, conversation string) (Artifacts, listedWorks, error) {
 	out := Artifacts{Open: s.cfg.Open != nil, Artifacts: []Artifact{}}
 	if s.cfg.Artifacts == nil {
-		return out, nil
+		return out, listedWorks{}, nil
 	}
 	list, err := s.cfg.Artifacts.List(ctx, conversation)
 	if err != nil {
-		return out, err
+		return out, listedWorks{}, err
 	}
 	convs := map[string]ConversationInfo{}
 	if all, err := s.Conversations(ctx); err == nil {
@@ -149,7 +164,7 @@ func (s *Server) ListArtifacts(ctx context.Context, conversation string) (Artifa
 	for _, a := range list {
 		out.Artifacts = append(out.Artifacts, s.listedArtifact(a, convs[a.Scope], kept, works, folders))
 	}
-	return out, nil
+	return out, works, nil
 }
 
 // allArtifacts is every document an agent made (never a media: its
@@ -176,7 +191,7 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		failure(w, http.StatusBadRequest, err)
 		return
 	}
-	list, err := s.ListArtifacts(r.Context(), "")
+	list, works, err := s.unreadArtifacts(r.Context(), "")
 	if err != nil {
 		failure(w, artifactStatus(err), err)
 		return
@@ -188,7 +203,9 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 	sortArtifacts(list.Artifacts, by)
 	w.Header().Set("X-Total-Count", strconv.Itoa(len(list.Artifacts)))
 	list.Artifacts = Page(list.Artifacts, offset, limit)
-	for i, a := range list.Artifacts {
+	for i := range list.Artifacts {
+		s.readFile(&list.Artifacts[i], works)
+		a := list.Artifacts[i]
 		if look := s.looks.of(a.Artifact, a.Version, workFolder(a.Work)); !look.Empty() {
 			list.Artifacts[i].Look = &look
 		}

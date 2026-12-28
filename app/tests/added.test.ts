@@ -26,6 +26,15 @@ describe("artifacts a call added", () => {
       ),
     ).toEqual([]);
   });
+  it("are there before the answer, for an image alone", () => {
+    // 28/12, audit: images made together stayed grey until the slowest
+    const list = [{ ...art("/w/a.png"), call: "c1" }];
+    const by = (name: string, id = "c1") =>
+      addedBy({ id, name }, undefined, list).length;
+    expect(by("generate_image")).toBe(1);
+    expect(by("generate_image", "c2")).toBe(0);
+    expect(by("write_file")).toBe(0);
+  });
   it("are in the order they were made, the list having the latest first", () => {
     const by = (path: string, at: number) => ({
       ...art(path),

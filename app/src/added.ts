@@ -12,17 +12,19 @@ const showing = new Set(["write_file", "bash"]);
 
 // addedBy are the artifacts a call of tool added, among artifacts: those
 // its answer names, in the order it names them (a call that failed added
-// none).
+// none). An image is there before its call's answer: those made together are
+// answered together, at the slowest.
 export function addedBy(
   call: { id: string; name: string },
   answer: { content: string; is_error?: boolean } | undefined,
   artifacts: Artifact[],
 ): Artifact[] {
-  if (!answer || answer.is_error) return [];
+  if (answer ? answer.is_error : call.name !== "generate_image") return [];
   // by the call that added them, as the server keeps it (14/12: the agent
   // is told a file of its work by its name alone, no path to read here)
   const mine = artifacts.filter((a) => a.call && a.call === call.id);
   if (mine.length) return inOrder(mine, call.name);
+  if (!answer) return [];
   return namedBy(
     call.name,
     answer.content,

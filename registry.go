@@ -182,7 +182,7 @@ func (r *registry) Execute(ctx context.Context, call ToolCall) (ToolResult, erro
 	}
 	// Stored conversations are JSON, which cannot carry invalid UTF-8:
 	// fix it here so the model sees exactly what is recorded.
-	return ToolResult{CallID: call.ID, Content: strings.ToValidUTF8(out.Content, "\uFFFD"), Images: checkedImages(out.Images)}, nil
+	return ToolResult{CallID: call.ID, Content: strings.ToValidUTF8(out.Content, "\uFFFD"), Images: checkedImages(out.Images), Shows: out.Shows}, nil
 }
 
 // maxToolAttachments bounds the attachments of one tool

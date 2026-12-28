@@ -18,6 +18,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/gallery"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
 type lookForm struct {
@@ -36,8 +37,9 @@ const lookSystem = "You judge one thing for Ringil, an app that works for a user
 const (
 	// maxJudgings bounds the judge's calls of one look, when it fails.
 	maxJudgings = 2
-	// maxOtherWorks bounds the works the judge is given, the latest.
-	maxOtherWorks = 200
+	// maxOtherWorks bounds the works the judge is given: those with a word
+	// of what the user wrote, then the latest.
+	maxOtherWorks = 80
 	// maxNamed bounds the works the agent is told of, to ask which.
 	maxNamed = 6
 )
@@ -130,7 +132,7 @@ func (c *cli) othersWorks(ctx context.Context) []otherWork {
 	for _, a := range all {
 		w, _ := works.Of(a.Path)
 		key := cmp.Or(w.ID, a.ID)
-		if seen[key] || len(out) == maxOtherWorks || c.isOurs(a.Scope, a.Path) {
+		if seen[key] || c.isOurs(a.Scope, a.Path) {
 			continue
 		}
 		seen[key] = true
@@ -139,9 +141,41 @@ func (c *cli) othersWorks(ctx context.Context) []otherWork {
 	}
 	out = append(out, c.othersMedia(all, gal, items)...)
 	slices.SortStableFunc(out, func(a, b otherWork) int { return cmp.Compare(b.Made, a.Made) })
-	out = out[:min(len(out), maxOtherWorks)]
+	out = likely(out, saidWords(ctx))
 	for i := range out {
 		out[i].N = i + 1
+	}
+	return out
+}
+
+// likely are the works the judge is given, of many: up to half those with a
+// word the user said in their title, the rest the latest; the latest first.
+func likely(works []otherWork, said map[string]bool) []otherWork {
+	if len(works) <= maxOtherWorks {
+		return works
+	}
+	var named, rest []otherWork
+	for _, w := range works {
+		if len(named) < maxOtherWorks/2 && slices.ContainsFunc(nameWords(w.Title), func(s string) bool { return said[s] }) {
+			named = append(named, w)
+		} else {
+			rest = append(rest, w)
+		}
+	}
+	out := append(named, rest[:maxOtherWorks-len(named)]...)
+	slices.SortStableFunc(out, func(a, b otherWork) int { return cmp.Compare(b.Made, a.Made) })
+	return out
+}
+
+// saidWords are the words of the user's messages in the chat.
+func saidWords(ctx context.Context) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range serve.ChatOf(ctx) {
+		if isUsers(m) {
+			for _, w := range nameWords(m.Text) {
+				out[w] = true
+			}
+		}
 	}
 	return out
 }

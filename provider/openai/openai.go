@@ -88,6 +88,15 @@ type Config struct {
 	// Headers are added to every request (e.g. OpenRouter's HTTP-Referer).
 	// They cannot replace Authorization, Content-Type, Accept or Host.
 	Headers map[string]string
+	// CacheMarks marks what the API is to keep in its prompt cache
+	// (cache_control: the system prompt, the last message): for a server
+	// that keeps only what is marked, as OpenRouter's Claude and some Qwen.
+	// Others may refuse the field.
+	CacheMarks bool
+	// Session, when set, names the conversation to a router that sends one
+	// to the same server each time, where its cache is (OpenRouter's
+	// x-session-id); "" names none.
+	Session string
 	// Client is the HTTP client to use. It is copied and its copy never
 	// follows redirects, so a redirect cannot carry the key elsewhere.
 	Client *http.Client
@@ -209,6 +218,13 @@ func validateConfig(cfg Config) error {
 	if !validHeaderValue(cfg.APIKey) {
 		return configError("API key contains control characters")
 	}
+	return validateHeaders(cfg)
+}
+
+func validateHeaders(cfg Config) error {
+	if !validHeaderValue(cfg.Session) || len(cfg.Session) > maxSession {
+		return configError("session is too long or malformed")
+	}
 	for name, value := range cfg.Headers {
 		canonical := textproto.CanonicalMIMEHeaderKey(name)
 		if reservedHeaders[canonical] || !validHeaderName(name) || !validHeaderValue(value) {
@@ -217,6 +233,9 @@ func validateConfig(cfg Config) error {
 	}
 	return nil
 }
+
+// maxSession bounds Config.Session, as OpenRouter does.
+const maxSession = 256
 
 func validHeaderName(name string) bool {
 	if name == "" {

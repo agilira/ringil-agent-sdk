@@ -305,6 +305,24 @@ func (w *workshop) folderOf(path string) (name string, loose bool) {
 	return strings.Split(rel, string(filepath.Separator))[0], false
 }
 
+// inBegun is where a file named by its whole path in another folder of the
+// root goes in the work begun; "" when there is none.
+// Written again by the same path it goes to the same file, by write_file's own
+// rules (one the agent has not read is not replaced).
+func (w *workshop) inBegun(path string) string {
+	name, _ := w.folderOf(path)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.project || w.begun == "" || name == "" || !filepath.IsAbs(path) || name == filepath.Base(w.begun) {
+		return ""
+	}
+	rel, err := filepath.Rel(filepath.Join(w.root, name), filepath.Join(pathsec.Real(filepath.Dir(filepath.Clean(path))), filepath.Base(path)))
+	if err != nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	return filepath.Join(w.begun, rel)
+}
+
 // from is where relative paths start: the work begun, else the root.
 func (w *workshop) from() string {
 	if w.at != nil {

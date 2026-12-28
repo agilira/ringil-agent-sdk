@@ -154,3 +154,30 @@ describe("installing", () => {
     expect(scoped).toContain("Install pdf?");
   });
 });
+
+it("shows every change of an edit, and hides nothing of one", async () => {
+  const { ApprovalDetails } = await import("../src/ApprovalDetails");
+  const show = (edits: unknown) =>
+    renderToStaticMarkup(
+      <ApprovalDetails
+        approval={
+          {
+            id: "a",
+            call_id: "c",
+            tool: "edit_file",
+            input: { path: "p.html", edits },
+          } as Approval
+        }
+      />,
+    );
+  const two = show([
+    { old_string: "uno", new_string: "1" },
+    { old_string: "due", new_string: "2" },
+  ]);
+  expect(two.match(/class="diff"/g)).toHaveLength(2);
+  expect(two).toContain("- due");
+  expect(two).toContain("+ 2");
+  const all = show([{ old_string: "x", new_string: "y", replace_all: true }]);
+  expect(all).not.toContain('class="diff"');
+  expect(all).toContain("replace all");
+});
