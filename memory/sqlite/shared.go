@@ -136,9 +136,35 @@ func migrate(conn *sql.DB) error {
 		return errors.New(agent.ErrMemoryIO, "the memory database was written by a newer version (schema "+strconv.Itoa(version)+")")
 	case version == schemaVersion:
 		return nil
+	case version > 0:
+		return upgrade(conn)
 	}
 	if _, err := conn.Exec(schema + `PRAGMA user_version = ` + strconv.Itoa(schemaVersion) + `;`); err != nil {
 		return ioError(err, "cannot make the memory database")
+	}
+	return nil
+}
+
+// upgrade brings a database of version 1 to this one, once: of two
+// processes, the second finds it done.
+func upgrade(conn *sql.DB) error {
+	tx, err := conn.Begin()
+	if err != nil {
+		return ioError(err, "cannot update the memory database")
+	}
+	defer func() { _ = tx.Rollback() }()
+	var version int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return ioError(err, "cannot read the memory database")
+	}
+	if version == schemaVersion {
+		return nil
+	}
+	if _, err := tx.Exec(second + `PRAGMA user_version = ` + strconv.Itoa(schemaVersion) + `;`); err != nil {
+		return ioError(err, "cannot update the memory database")
+	}
+	if err := tx.Commit(); err != nil {
+		return ioError(err, "cannot update the memory database")
 	}
 	return nil
 }
@@ -268,7 +294,7 @@ func (db *shared) loadVectors(ctx context.Context, _ string, query string, args 
 		if err := rows.Scan(&id, &blob); err != nil {
 			return nil, ioError(err, "cannot read the memory")
 		}
-		vecs[id] = newVector(decode(blob))
+		vecs[id] = decode(blob)
 	}
 	return vecs, rows.Err()
 }

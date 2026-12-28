@@ -88,16 +88,19 @@ func wireSearches(parts []agent.Part) []wireSearch {
 	return out
 }
 
-// wireMemory is a memory recalled for a turn: its ID and its text.
+// wireMemory is a memory recalled for a turn: its ID, its text and whose
+// it is, a project's or the person's (agent.MemoryRecord).
 type wireMemory struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
+	ID      string `json:"id"`
+	Text    string `json:"text"`
+	Project string `json:"project,omitzero"`
+	Always  bool   `json:"always,omitzero"`
 }
 
 func wireMemories(recs []agent.MemoryRecord) []wireMemory {
 	var out []wireMemory
 	for _, r := range recs {
-		out = append(out, wireMemory{ID: r.ID, Text: r.Content})
+		out = append(out, wireMemory{ID: r.ID, Text: r.Content, Project: r.Project, Always: r.Always})
 	}
 	return out
 }

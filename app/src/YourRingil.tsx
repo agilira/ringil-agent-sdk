@@ -10,7 +10,14 @@ import { DownloadIcon, MemoryIcon, TrashIcon, UploadIcon } from "./icons";
 import { ImportMemory } from "./ImportMemory";
 import { Switch, useConfirm } from "./ui";
 
-type Memory = { id: string; content: string; created: string };
+type Memory = {
+  id: string;
+  content: string;
+  created: string;
+  // project: it is remembered there alone
+  project?: string;
+  project_name?: string;
+};
 
 // YourRingil is what the agent is told and knows of the person, in one
 // place (16/12, Antonio): the instructions every chat starts from, the
@@ -179,7 +186,15 @@ function MemorySection({
       )}
       {memories?.map((m) => (
         <div className="list-row" key={m.id}>
-          <p>{m.content}</p>
+          <p>
+            {m.content}
+            {m.project && (
+              <span className="muted">
+                {" · "}
+                {m.project_name ?? t("memoryOfAProject")}
+              </span>
+            )}
+          </p>
           <button
             className="danger-button"
             type="button"

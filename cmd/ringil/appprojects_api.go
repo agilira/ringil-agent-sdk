@@ -452,6 +452,7 @@ func (c *cli) deleteProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		c.wikis.forget(id)
+		c.dropProjectMemory(r.Context(), id)
 		if p.Folder != "" {
 			forgetScans(p.Folder)
 		}

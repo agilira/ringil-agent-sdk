@@ -50,13 +50,16 @@ func (e *conceptEmbedder) Embed(_ context.Context, texts []string) ([][]float32,
 	out := make([][]float32, len(texts))
 	for i, t := range texts {
 		v := make([]float32, 5)
-		v[4] = 0.01
+		v[4] = 1 // what all of a model's vectors have in common
+		out[i] = v
+		if strings.HasSuffix(t, ".") {
+			continue // the model's base (embedgate.Base): sentences about nothing
+		}
 		for _, w := range strings.Fields(strings.ToLower(t)) {
 			if c, ok := concepts[strings.Trim(w, ".,:?")]; ok {
 				v[c]++
 			}
 		}
-		out[i] = v
 	}
 	return out, nil
 }
@@ -591,6 +594,7 @@ func TestTwoModelsKeepTheirVectors(t *testing.T) {
 	for i := range 20 {
 		put(t, ma, "riunione "+strconv.Itoa(i))
 	}
+	_, _ = ma.Search(t.Context(), "incontro", 3)
 	_, _ = mb.Search(t.Context(), "incontro", 3)
 	before := a.texts.Load() + b.texts.Load()
 	for range 3 {

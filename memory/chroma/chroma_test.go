@@ -44,7 +44,11 @@ func (e *conceptEmbedder) Embed(_ context.Context, texts []string) ([][]float32,
 	out := make([][]float32, len(texts))
 	for i, t := range texts {
 		v := make([]float32, 5)
-		v[4] = 0.01
+		v[4] = 1 // what all of a model's vectors have in common
+		out[i] = v
+		if strings.HasSuffix(t, ".") {
+			continue // the model's base (embedgate.Base): sentences about nothing
+		}
 		for _, w := range strings.Fields(strings.ToLower(t)) {
 			if c, ok := concepts[strings.Trim(w, ".,:?")]; ok {
 				v[c]++
@@ -352,5 +356,21 @@ func TestEitherFormOfAnAccent(t *testing.T) {
 		if got, _ := m.Search(t.Context(), q, 3); len(got) != 1 {
 			t.Errorf("%q: %q", q, contents(got))
 		}
+	}
+}
+
+func TestRecallWithEmbedderDownFiltersEverydayWords(t *testing.T) {
+	url, _ := target(t)
+	emb := &conceptEmbedder{model: "concepts"}
+	m := open(t, url, collectionName(t, url, "recalldown"), emb).(agent.MemoryRecaller)
+	put(t, m, "Il forno è chiuso per ferie una settimana, come sempre")
+	emb.fail.Store(true)
+	got, err := m.Recall(t.Context(), "Fammi una pagina per un bar, come sempre", 5)
+	if !errors.HasCode(err, agent.ErrMemoryPartial) || len(got) != 0 {
+		t.Fatalf("everyday words recalled: %q %v", contents(got), err)
+	}
+	got, err = m.Recall(t.Context(), "il forno in agosto", 5)
+	if !errors.HasCode(err, agent.ErrMemoryPartial) || len(got) != 1 {
+		t.Fatalf("telling word failed: %q %v", contents(got), err)
 	}
 }

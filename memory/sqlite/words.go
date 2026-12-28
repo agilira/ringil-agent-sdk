@@ -71,8 +71,9 @@ func (s *Store) byCommonWords(ctx context.Context, found []docFreq, limit int) (
 }
 
 func (s *Store) match(ctx context.Context, expr, order string, limit int) ([]agent.MemoryRecord, error) {
-	return s.query(ctx, `SELECT r.id, r.content, r.created FROM records_fts f JOIN records r ON r.rowid = f.rowid
-		WHERE records_fts MATCH ? ORDER BY `+order+` LIMIT ?`, expr, limit)
+	seen, args := s.seen()
+	return s.query(ctx, `SELECT r.id, r.content, r.created, r.project, r.always FROM records_fts f JOIN records r ON r.rowid = f.rowid
+		WHERE records_fts MATCH ? AND r.`+seen+` ORDER BY `+order+` LIMIT ?`, append(append([]any{expr}, args...), limit)...)
 }
 
 // unseen is a followed by the records of b it lacks, up to limit.

@@ -91,7 +91,12 @@ const mediaIcon = (kind: string) =>
   ) : (
     <ImageIcon size={16} />
   );
-type Memory = { id: string; content: string; created: string };
+type Memory = {
+  id: string;
+  content: string;
+  created: string;
+  project_name?: string;
+};
 
 // shown: the results of each kind shown under All.
 const shown = 6;
@@ -238,6 +243,7 @@ export function SearchDialog({
       kind: "memory",
       id: m.id,
       title: m.content,
+      detail: m.project_name,
     })),
     artifacts: pages.artifacts.rows ?? [],
     gallery: pages.gallery.rows ?? [],

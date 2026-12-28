@@ -35,6 +35,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -59,9 +60,8 @@ type Config struct {
 	Collection string
 	// Embedder makes the vectors; its Model is kept with them.
 	Embedder agent.Embedder
-	// MinSimilarity is the cosine a record found only by meaning must
-	// reach (default 0.30, measured with text-embedding-3-small: related
-	// pairs scored 0.31-0.40, small talk 0.24-0.27); it depends on the model.
+	// MinSimilarity is how near the question a record found only by
+	// meaning must be (DefaultMinSimilarity).
 	MinSimilarity float64
 	// Headers are added to every request, such as the server's token
 	// (Chroma reads "X-Chroma-Token" or "Authorization: Bearer").
@@ -82,8 +82,9 @@ const (
 	maxWordTerms = 8
 )
 
-// DefaultMinSimilarity is memory/sqlite's.
-const DefaultMinSimilarity = 0.30
+// DefaultMinSimilarity is memory/sqlite's: the cosine from what all the
+// model's vectors have in common.
+const DefaultMinSimilarity = embedgate.MinNear
 
 const modelKey = "ringil_model" // in the collection's metadata
 
@@ -212,7 +213,8 @@ type queried struct {
 	IDs       [][]string         `json:"ids"`
 	Documents [][]*string        `json:"documents"`
 	Metadatas [][]map[string]any `json:"metadatas"`
-	Distances [][]*float64       `json:"distances"`
+	// Embeddings: the cosine is measured here (embedgate.Near)
+	Embeddings [][][]float32 `json:"embeddings"`
 }
 
 func (r records) list() []agent.MemoryRecord {
@@ -334,22 +336,87 @@ func (s *store) byMeaning(ctx context.Context, query string, limit int) ([]agent
 	if !ok {
 		return nil, errors.New(agent.ErrEmbed, "embeddings are unavailable")
 	}
+	base, ok := s.modelBase(ctx, q[0])
+	if !ok {
+		return nil, errors.New(agent.ErrEmbed, "embeddings are unavailable")
+	}
 	var r queried
-	body := map[string]any{"query_embeddings": q, "n_results": min(limit, maxResults), "include": []string{"documents", "metadatas", "distances"}}
+	body := map[string]any{"query_embeddings": q, "n_results": min(limit, maxResults), "include": []string{"documents", "metadatas", "embeddings"}}
 	if err := s.call(ctx, http.MethodPost, s.base+"/query", body, &r); err != nil {
 		return nil, err
 	}
-	if len(r.IDs) == 0 || len(r.Distances) == 0 {
+	if len(r.IDs) == 0 || len(r.Embeddings) == 0 {
 		return nil, nil
 	}
+	return s.near(base.To(q[0]), r), nil
+}
+
+// near are the records of r near enough to the question, nearest first.
+func (s *store) near(to embedgate.Near, r queried) []agent.MemoryRecord {
+	score := map[string]float64{}
 	var out []agent.MemoryRecord
 	got := records{IDs: r.IDs[0], Documents: first(r.Documents), Metadatas: first(r.Metadatas)}.list()
 	for i, rec := range got {
-		if i < len(r.Distances[0]) && r.Distances[0][i] != nil && 1-*r.Distances[0][i] >= s.cfg.MinSimilarity {
-			out = append(out, rec) // cosine distance is 1 - similarity
+		if i >= len(r.Embeddings[0]) {
+			break
+		}
+		if near, ok := to.Of(r.Embeddings[0][i]); ok && near >= s.cfg.MinSimilarity {
+			score[rec.ID] = near
+			out = append(out, rec)
 		}
 	}
-	return out, nil
+	sort.SliceStable(out, func(i, j int) bool { return score[out[i].ID] > score[out[j].ID] })
+	return out
+}
+
+// bases are the models' (embedgate.Base), by collection and model: a
+// store is made for every run.
+var bases sync.Map
+
+func (s *store) modelBase(ctx context.Context, q []float32) (embedgate.Base, bool) {
+	key := s.base + "\n" + s.cfg.Embedder.Model()
+	if b, ok := bases.Load(key); ok && b.(embedgate.Base).Fits(q) {
+		return b.(embedgate.Base), true
+	}
+	b, ok := s.gate.Base(ctx)
+	if !ok || !b.Fits(q) {
+		return b, false
+	}
+	bases.Store(key, b)
+	return b, true
+}
+
+// Recall is the records near query, ranked by its words too
+// (agent.MemoryRecaller): a word in common alone brings none.
+func (s *store) Recall(ctx context.Context, query string, limit int) ([]agent.MemoryRecord, error) {
+	query = agent.MemoryText(query)
+	if err := ctx.Err(); err != nil || limit <= 0 || query == "" {
+		return nil, err
+	}
+	near, err := s.byMeaning(ctx, query, max(limit*4, 20))
+	if errors.HasCode(err, agent.ErrEmbed) {
+		return s.recallByWords(ctx, query, limit, err)
+	}
+	if err != nil || len(near) == 0 {
+		return nil, err
+	}
+	words, err := s.byWords(ctx, query, max(limit*4, 20))
+	if err != nil {
+		return nil, err
+	}
+	return local.FuseNear(words, near, limit), nil
+}
+
+func (s *store) recallByWords(ctx context.Context, query string, limit int, embedErr error) ([]agent.MemoryRecord, error) {
+	telling := strings.Join(local.TellingWords(query), " ")
+	if telling == "" {
+		return nil, errors.Wrap(embedErr, agent.ErrMemoryPartial, "found by words only: "+embedErr.Error())
+	}
+	words, err := s.byWords(ctx, telling, limit)
+	if err != nil {
+		return nil, err
+	}
+	return words, errors.Wrap(embedErr, agent.ErrMemoryPartial, "found by words only: "+embedErr.Error())
 }
 
 func first[T any](lists [][]T) []T {

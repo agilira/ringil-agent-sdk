@@ -22,6 +22,7 @@ import (
 )
 
 type rememberIn struct {
+	About   string `json:"about,omitempty" ask:"true" enum:"person,work" desc:"person: true of the user whatever they are doing (who they are, their health and tastes, how they want every answer); it comes with every conversation. work: about one client, project, piece of work or date; it comes back only when it is about what is being done, and what is remembered in a project stays in that project. In doubt, work"`
 	Content string `json:"content" desc:"One fact worth keeping across conversations: a preference, a decision, a name, a deadline"`
 	ID      string `json:"id,omitempty" desc:"To correct or update a fact you remembered: its ID, as shown by recall; the new content replaces it"`
 }
@@ -87,7 +88,7 @@ func Tools(m agent.Memory, opts ...Option) []agent.Tool {
 				if in.ID != "" {
 					return update(ctx, m, in)
 				}
-				rec, err := m.Put(ctx, agent.MemoryRecord{Content: in.Content})
+				rec, err := m.Put(ctx, agent.MemoryRecord{Content: in.Content, Always: in.About == "person"})
 				if err != nil {
 					return "", err
 				}
@@ -115,26 +116,47 @@ func Tools(m agent.Memory, opts ...Option) []agent.Tool {
 	}
 }
 
-// update replaces the fact in.ID with in.Content: the old one goes, then
-// the new one is stored. An ID that names no memory is refused, so an ID
-// the model made up never becomes a fact of its own beside the old one
-// (audit 05/12); every backend can delete, not every one can read by ID.
+// updater is a memory that changes a fact in place: it stays whose it
+// was, a project's or nobody's (28/12, audit: one corrected in a project
+// became the project's); always, when said, whether it is about the person.
+type updater interface {
+	Update(ctx context.Context, id, content string, always *bool) (agent.MemoryRecord, error)
+}
+
+// update replaces the fact in.ID with in.Content. An ID that names no
+// memory is refused, so an ID the model made up never becomes a fact of
+// its own beside the old one (audit 05/12).
 func update(ctx context.Context, m agent.Memory, in rememberIn) (string, error) {
-	rec := agent.MemoryRecord{ID: in.ID, Content: agent.MemoryText(in.Content)}
-	if err := agent.CheckMemoryRecord(rec); err != nil {
+	content := agent.MemoryText(in.Content)
+	if err := agent.CheckMemoryRecord(agent.MemoryRecord{ID: in.ID, Content: content}); err != nil {
 		return "", err // checked before the old one goes
 	}
-	if err := m.Delete(ctx, in.ID); err != nil {
-		if errors.HasCode(err, agent.ErrMemoryNotFound) {
-			return "", agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID: find it with recall, or remember the fact without an id.")
-		}
-		return "", err
+	var always *bool
+	if in.About != "" {
+		is := in.About == "person"
+		always = &is
 	}
-	rec, err := m.Put(ctx, agent.MemoryRecord{Content: rec.Content})
+	rec, err := changed(ctx, m, in.ID, content, always)
+	if errors.HasCode(err, agent.ErrMemoryNotFound) {
+		return "", agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID: find it with recall, or remember the fact without an id.")
+	}
 	if err != nil {
 		return "", err
 	}
 	return "Updated, now " + rec.ID + ".", nil
+}
+
+// changed is the fact changed; where the memory has no Update, the old
+// one goes, then the new one is stored: every backend can delete, not
+// every one can read by ID.
+func changed(ctx context.Context, m agent.Memory, id, content string, always *bool) (agent.MemoryRecord, error) {
+	if u, ok := m.(updater); ok {
+		return u.Update(ctx, id, content, always)
+	}
+	if err := m.Delete(ctx, id); err != nil {
+		return agent.MemoryRecord{}, err
+	}
+	return m.Put(ctx, agent.MemoryRecord{Content: content, Always: always != nil && *always})
 }
 
 func format(recs []agent.MemoryRecord) string {

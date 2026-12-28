@@ -106,10 +106,8 @@ export function turns(messages: Message[]): Turn[] {
     }
     if (m.role === "user") {
       turn = { user: m, steps: [], calls: [] };
-      if (m.recalled?.length)
-        turn.steps.push(
-          recalledStep(m.recalled, `recalled-${m.index ?? out.length}`),
-        );
+      const s = recalledStep(m.recalled, `recalled-${m.index ?? out.length}`);
+      if (s) turn.steps.push(s);
       out.push(turn);
       continue;
     }
@@ -189,6 +187,8 @@ export function segments(steps: Step[]): Segment[] {
 // compactedStep names the row of a conversation summarized to fit: no
 // tool has this name (theirs are letters, digits, _ and -).
 export const compactedStep = "ringil:compacted";
+// recalledCall is the row of what was remembered without asking.
+export const recalledCall = "ringil:recalled";
 
 // verbs: what a tool did, as a person says it; its object is the input's
 // file, command, address or search, and its noun what the closed line
@@ -204,6 +204,7 @@ type Noun =
   | "memory_saved"
   | "memory_searched"
   | "memory_deleted"
+  | "memory_recalled"
   | "memory_file"
   | "plan"
   | "place"
@@ -285,6 +286,12 @@ const verbs: Record<string, Verb> = {
   // the conversation shortened to fit the model's context, its old turns
   // summarized (agent.EventCompacted, a row of its own as Cursor shows
   // it, 10/12): not a tool, the host's
+  // what it remembered by itself about this turn (recalledStep)
+  [recalledCall]: {
+    verb: "stepRemembered",
+    noun: "memory_recalled",
+    object: ["what"],
+  },
   [compactedStep]: {
     verb: "stepSummarizedConversation",
     summary: "stepSummarized",
@@ -372,20 +379,35 @@ function verbOf(call: Call): Verb | undefined {
 }
 
 // Memory is a remembered fact as recall lists it (memory.Tools format).
-export type Memory = { id: string; content: string };
+export type Memory = {
+  id: string;
+  content: string;
+  // ofProject: said in the project the chat is on
+  ofProject?: boolean;
+};
 
 // a line of recall's answer: "[id] content (2026-12-05)"
 const memoryLine = /^\[([A-Za-z0-9_-]{1,64})\] (.*) \(\d{4}-\d{2}-\d{2}\)$/gm;
 
 // recalledStep is the memories recalled with a turn, before the model
-// saw it, as a recall's row: "Searched memory" and what it found (05/12:
-// in a new conversation it knew things and nothing said why).
-export function recalledStep(recalled: Recalled[], id: string): Step {
+// saw it, as a row that says which (05/12: in a new conversation it knew
+// things and nothing said why; 28/12: "Searched memory" did not say what
+// for). What is about the person comes with every chat, and is not told.
+export function recalledStep(
+  recalled: Recalled[] | undefined,
+  id: string,
+): (Step & { kind: "call" }) | undefined {
+  const about = (recalled ?? []).filter((r) => !r.always);
+  if (!about.length) return undefined;
   return {
     kind: "call",
-    call: { id, name: "recall", input: {} },
+    call: { id, name: recalledCall, input: { what: about[0].text } },
     result: { content: "" },
-    memories: recalled.map((r) => ({ id: r.id, content: r.text })),
+    memories: about.map((r) => ({
+      id: r.id,
+      content: r.text,
+      ofProject: Boolean(r.project),
+    })),
   };
 }
 
@@ -404,7 +426,7 @@ export function remembered(steps: Step[]): Map<string, string> {
   const out = new Map<string, string>();
   for (const s of steps) {
     if (s.kind !== "call" || !s.result || s.result.is_error) continue;
-    if (s.call.name === "recall")
+    if (s.call.name === "recall" || s.call.name === recalledCall)
       for (const m of s.memories ?? memories(s.result.content))
         out.set(m.id, m.content);
     const saved = /^Remembered as ([A-Za-z0-9_-]{1,64})\.$/.exec(
@@ -578,7 +600,7 @@ export function summary(
     const noun = v?.noun ?? "tool";
     const key = verb + noun;
     const c = counts.get(key) ?? { verb, noun, n: 0 };
-    c.n++;
+    c.n += (s.call.name === recalledCall && s.memories?.length) || 1;
     counts.set(key, c);
   }
   const listPart = todo
@@ -587,6 +609,18 @@ export function summary(
   if (!counts.size)
     return listPart ?? (kept ? t("todoTitle") : t("stepThought"));
   const todoPart = tellList ? listPart : undefined;
+  // one thing remembered alone says it
+  const only = done[0];
+  if (
+    done.length === 1 &&
+    !todoPart &&
+    only.kind === "call" &&
+    only.call.name === recalledCall &&
+    only.memories?.length === 1
+  ) {
+    const w = stepWords(only.call, t);
+    return `${w.verb}: ${w.object}`;
+  }
   // searches alone say the first thing searched, as Claude does; the
   // others, how many (each has its row when open)
   const first = done[0];
@@ -734,7 +768,10 @@ function StepRow({
     <li className={"step" + (step.result?.is_error ? " failed" : "")}>
       {step.worker && <span className="step-verb">{step.worker} · </span>}
       <span className="step-verb">{w.verb}</span>{" "}
-      <span className="step-object">{w.object}</span>
+      {/* what was remembered is listed below, whole */}
+      {step.call.name !== recalledCall && (
+        <span className="step-object">{w.object}</span>
+      )}
       {step.running && <span className="step-verb"> …</span>}
       {step.result?.is_error && (
         <span className="step-verb"> · {t("stepFailed")}</span>
@@ -750,9 +787,11 @@ function StepRow({
         </span>
       )}
       {list && todos && todos.length > 0 && <TodoList items={todos} />}
-      {step.call.name === "recall" && step.result && !step.result.is_error && (
-        <Memories found={step.memories ?? memories(step.result.content)} />
-      )}
+      {(step.call.name === "recall" || step.call.name === recalledCall) &&
+        step.result &&
+        !step.result.is_error && (
+          <Memories found={step.memories ?? memories(step.result.content)} />
+        )}
       {brief && <BriefChanged brief={brief} />}
     </li>
   );
@@ -760,11 +799,17 @@ function StepRow({
 
 // Memories are the facts a recall found, under its row, each on a line.
 function Memories({ found }: { found: Memory[] }) {
+  const { t } = useI18n();
   if (!found.length) return null;
   return (
     <ul className="step-memories">
       {found.map((m) => (
-        <li key={m.id}>{m.content}</li>
+        <li key={m.id}>
+          {m.content}
+          {m.ofProject && (
+            <span className="step-verb"> · {t("memoryOfProject")}</span>
+          )}
+        </li>
       ))}
     </ul>
   );

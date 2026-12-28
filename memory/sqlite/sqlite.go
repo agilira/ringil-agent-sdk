@@ -47,14 +47,15 @@ import (
 // File is the database's name in the memory's directory.
 const File = "memory.db"
 
-// DefaultMinSimilarity is the cosine a record found only by meaning must
-// reach. It depends on the model: measured with text-embedding-3-small,
-// related pairs scored 0.31-0.40, small talk 0.24-0.27; with
-// qwen3-embedding:0.6b, 0.46 against 0.25.
-const DefaultMinSimilarity = 0.30
+// DefaultMinSimilarity is how near the question a record found only by
+// meaning must be: their cosine from what all the model's vectors have in
+// common (embedgate.Base), so that it holds whatever the model. A plain
+// cosine did not (28/12: 0.30 let every memory through with
+// gemini-embedding-2, a bakery's closing day in every chat).
+const DefaultMinSimilarity = embedgate.MinNear
 
 const (
-	schemaVersion = 1
+	schemaVersion = 2
 	batch         = 32
 	failedFor     = 10 * time.Minute // a text the model refused is not sent again before
 )
@@ -65,7 +66,14 @@ CREATE TABLE IF NOT EXISTS records (
 	id      TEXT NOT NULL UNIQUE,
 	content TEXT NOT NULL,
 	hash    TEXT NOT NULL,
-	created INTEGER NOT NULL
+	created INTEGER NOT NULL,
+	project TEXT NOT NULL DEFAULT '',
+	always  INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS bases (
+	model TEXT PRIMARY KEY,
+	query BLOB NOT NULL,
+	text  BLOB NOT NULL
 );
 CREATE INDEX IF NOT EXISTS records_hash ON records(hash);
 CREATE INDEX IF NOT EXISTS records_created ON records(created);
@@ -114,11 +122,23 @@ CREATE TRIGGER IF NOT EXISTS records_gen AFTER UPDATE OF content ON records BEGI
 END;
 `
 
+// second brings a database of version 1 to this one: whose each fact is,
+// and what each model's vectors have in common.
+const second = `
+ALTER TABLE records ADD COLUMN project TEXT NOT NULL DEFAULT '';
+ALTER TABLE records ADD COLUMN always INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS bases (
+	model TEXT PRIMARY KEY,
+	query BLOB NOT NULL,
+	text  BLOB NOT NULL
+);
+`
+
 // Option configures the memory.
 type Option func(*Store)
 
-// WithMinSimilarity sets the cosine a record found only by meaning must
-// reach.
+// WithMinSimilarity sets how near a record found only by meaning must be
+// (DefaultMinSimilarity).
 func WithMinSimilarity(v float64) Option { return func(s *Store) { s.minSim = v } }
 
 // Store is the memory of one directory. Close it when done; until then it
@@ -130,8 +150,148 @@ type Store struct {
 	gate   *embedgate.Gate
 	minSim float64
 	now    func() time.Time
-	once   sync.Once
-	closed atomic.Bool
+	// scoped: it sees what belongs to project and to no project (In)
+	scoped  bool
+	project string
+	once    *sync.Once
+	closed  *atomic.Bool
+}
+
+// In is the memory as project sees it ("" in none): what belongs to
+// another is neither found nor deleted there, and what is stored, unless
+// it is about the person (MemoryRecord.Always), belongs to it. It is the
+// same memory: closing one closes both.
+func (s *Store) In(project string) *Store {
+	in := *s
+	in.scoped, in.project = true, project
+	return &in
+}
+
+// Update replaces the content of a record this Store sees, which stays
+// whose it was; always, when given, says whether it is about the person.
+func (s *Store) Update(ctx context.Context, id, content string, always *bool) (agent.MemoryRecord, error) {
+	if err := cmp.Or(ctx.Err(), s.open()); err != nil {
+		return agent.MemoryRecord{}, err
+	}
+	content = agent.MemoryText(content)
+	if err := agent.CheckMemoryRecord(agent.MemoryRecord{ID: id, Content: content}); err != nil {
+		return agent.MemoryRecord{}, err
+	}
+	hash := hashOf(content)
+	stored, unchanged, err := s.updateTx(ctx, id, content, hash, always)
+	if err != nil {
+		return agent.MemoryRecord{}, err
+	}
+	s.embedOne(ctx, stored.ID, stored.Content, hash, unchanged)
+	return stored, nil
+}
+
+// updateTx updates an existing visible record atomically so a concurrent
+// Delete or DropProject can never be resurrected by a separate Put.
+func (s *Store) updateTx(ctx context.Context, id, content, hash string, always *bool) (agent.MemoryRecord, bool, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return agent.MemoryRecord{}, false, ioError(err, "cannot write the memory")
+	}
+	defer func() { _ = tx.Rollback() }()
+	seen, args := s.seen()
+	rec, err := readVisibleTx(ctx, tx, id, seen, args)
+	if err != nil {
+		return agent.MemoryRecord{}, false, err
+	}
+	next := updatedRecord(rec, content, always)
+	if next == rec {
+		return next, true, nil
+	}
+	if err := s.writeUpdatedTx(ctx, tx, next, hash); err != nil {
+		return agent.MemoryRecord{}, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return agent.MemoryRecord{}, false, ioError(err, "cannot write the memory")
+	}
+	return next, false, nil
+}
+
+func readVisibleTx(ctx context.Context, tx *sql.Tx, id, seen string, args []any) (agent.MemoryRecord, error) {
+	var rec agent.MemoryRecord
+	var created int64
+	err := tx.QueryRowContext(ctx, `SELECT id, content, created, project, always FROM records WHERE id = ? AND `+seen,
+		append([]any{id}, args...)...).Scan(&rec.ID, &rec.Content, &created, &rec.Project, &rec.Always)
+	if err == sql.ErrNoRows {
+		return rec, agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID.")
+	}
+	if err != nil {
+		return rec, ioError(err, "cannot read the memory")
+	}
+	rec.Created = time.UnixMilli(created).UTC()
+	return rec, nil
+}
+
+func updatedRecord(rec agent.MemoryRecord, content string, always *bool) agent.MemoryRecord {
+	rec.Content = content
+	if always != nil {
+		rec.Always = *always
+	}
+	if rec.Always {
+		rec.Project = ""
+	}
+	return rec
+}
+
+func (s *Store) writeUpdatedTx(ctx context.Context, tx *sql.Tx, rec agent.MemoryRecord, hash string) error {
+	var (
+		res sql.Result
+		err error
+	)
+	if !s.scoped {
+		res, err = tx.ExecContext(ctx, `UPDATE records SET content = ?, hash = ?, project = ?, always = ? WHERE id = ?`,
+			rec.Content, hash, rec.Project, rec.Always, rec.ID)
+	} else {
+		res, err = tx.ExecContext(ctx, `UPDATE records SET content = ?, hash = ?, project = ?, always = ? WHERE id = ? AND project IN ('', ?)`,
+			rec.Content, hash, rec.Project, rec.Always, rec.ID, s.project)
+	}
+	if err != nil {
+		return ioError(err, "cannot write the memory")
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return ioError(err, "cannot write the memory")
+	}
+	if n == 0 {
+		return agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID.")
+	}
+	return nil
+}
+
+// projectOf is the project rec is kept for: none, about the person.
+func (s *Store) projectOf(rec agent.MemoryRecord) string {
+	switch {
+	case rec.Always:
+		return ""
+	case s.scoped:
+		return s.project
+	}
+	return rec.Project
+}
+
+// DropProject forgets what belongs to a project removed.
+func (s *Store) DropProject(ctx context.Context, project string) error {
+	if err := s.open(); err != nil || project == "" {
+		return err
+	}
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM records WHERE project = ?`, project); err != nil {
+		return ioError(err, "cannot write the memory")
+	}
+	return nil
+}
+
+// seen is the condition of the records this Store sees, and its
+// arguments.
+func (s *Store) seen() (string, []any) {
+	if !s.scoped {
+		return "id IS NOT NULL", nil
+	}
+	return "project IN ('', ?)", []any{s.project}
 }
 
 // New opens the memory in dir (dir/memory.db), creating both privately.
@@ -145,7 +305,7 @@ func New(dir string, emb agent.Embedder, opts ...Option) (*Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := &Store{db: db, emb: emb, minSim: DefaultMinSimilarity, now: time.Now}
+	s := &Store{db: db, emb: emb, minSim: DefaultMinSimilarity, now: time.Now, once: &sync.Once{}, closed: &atomic.Bool{}}
 	if emb != nil {
 		s.gate = embedgate.New(emb)
 	}
@@ -235,17 +395,42 @@ func (s *Store) Put(ctx context.Context, rec agent.MemoryRecord) (agent.MemoryRe
 	if err := agent.CheckMemoryRecord(rec); err != nil {
 		return rec, err
 	}
+	rec.Project = s.projectOf(rec)
 	hash := hashOf(rec.Content)
 	stored, found, err := s.upsert(ctx, rec, hash)
 	if err != nil {
 		return rec, err
 	}
-	if s.gate != nil && !(found && s.hasVector(ctx, stored.ID, hash)) {
-		if vecs, ok := s.gate.Embed(ctx, []string{stored.Content}, false); ok {
-			s.saveVectors(ctx, map[string]vectorRow{stored.ID: {hash: hash, vec: vecs[0]}})
+	s.embedOne(ctx, stored.ID, stored.Content, hash, found)
+	return stored, nil
+}
+
+func (s *Store) embedOne(ctx context.Context, id, content, hash string, found bool) {
+	if s.gate != nil && !(found && s.hasVector(ctx, id, hash)) {
+		if vecs, ok := s.gate.Embed(ctx, []string{content}, false); ok {
+			s.saveVectors(ctx, map[string]vectorRow{id: {hash: hash, vec: vecs[0]}})
 		}
 	}
-	return stored, nil
+}
+
+// canWriteID refuses to overwrite a record belonging to another project
+// when this Store is scoped. tx is held.
+func (s *Store) canWriteID(ctx context.Context, tx *sql.Tx, id string) error {
+	if !s.scoped || id == "" {
+		return nil
+	}
+	var project string
+	err := tx.QueryRowContext(ctx, `SELECT project FROM records WHERE id = ?`, id).Scan(&project)
+	if err == sql.ErrNoRows {
+		return nil
+	}
+	if err != nil {
+		return ioError(err, "cannot read the memory")
+	}
+	if project != "" && project != s.project {
+		return agent.ToolError(agent.ErrMemoryNotFound, "No memory with that ID.")
+	}
+	return nil
 }
 
 // upsert writes rec in one transaction (immediate: two processes take
@@ -256,28 +441,24 @@ func (s *Store) upsert(ctx context.Context, rec agent.MemoryRecord, hash string)
 		return rec, false, ioError(err, "cannot write the memory")
 	}
 	defer func() { _ = tx.Rollback() }()
-	if created, same := sameContent(ctx, tx, rec.ID, hash); same {
+	if err := s.canWriteID(ctx, tx, rec.ID); err != nil {
+		return rec, false, err
+	}
+	if created, same := sameRecord(ctx, tx, rec, hash); same {
 		rec.Created = created
 		return rec, true, nil // the same content: nothing to write
 	}
 	if rec.ID == "" {
-		var old agent.MemoryRecord
-		var created int64
-		err := tx.QueryRowContext(ctx, `SELECT id, content, created FROM records WHERE hash = ? AND content = ? LIMIT 1`, hash, rec.Content).
-			Scan(&old.ID, &old.Content, &created)
-		if err == nil {
-			old.Created = time.UnixMilli(created).UTC()
-			return old, true, nil // remembered already
+		old, known, err := remembered(ctx, tx, rec, hash)
+		if known || err != nil {
+			return old, known, err
 		}
-		if err != sql.ErrNoRows {
-			return rec, false, ioError(err, "cannot read the memory")
-		}
-		rec.ID = newID()
+		rec.ID = cmp.Or(old.ID, newID())
 	}
 	created := s.now().UTC().Truncate(time.Millisecond).UnixMilli()
-	err = tx.QueryRowContext(ctx, `INSERT INTO records(id, content, hash, created) VALUES (?, ?, ?, ?)
-		ON CONFLICT(id) DO UPDATE SET content = excluded.content, hash = excluded.hash RETURNING created`,
-		rec.ID, rec.Content, hash, created).Scan(&created)
+	err = tx.QueryRowContext(ctx, `INSERT INTO records(id, content, hash, created, project, always) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET content = excluded.content, hash = excluded.hash, project = excluded.project, always = excluded.always RETURNING created`,
+		rec.ID, rec.Content, hash, created, rec.Project, rec.Always).Scan(&created)
 	if err != nil {
 		return rec, false, ioError(err, "cannot write the memory")
 	}
@@ -288,16 +469,34 @@ func (s *Store) upsert(ctx context.Context, rec agent.MemoryRecord, hash string)
 	return rec, false, nil
 }
 
-// sameContent: the record id already holds the content of hash; its
-// creation time.
-func sameContent(ctx context.Context, tx *sql.Tx, id, hash string) (time.Time, bool) {
-	if id == "" {
+// remembered is the record that says what rec does, without an ID when
+// none, and whether it is all rec says (not when it is only now known to be
+// about the person): the same words for another project are another fact.
+func remembered(ctx context.Context, tx *sql.Tx, rec agent.MemoryRecord, hash string) (agent.MemoryRecord, bool, error) {
+	var created int64
+	person := rec.Always
+	err := tx.QueryRowContext(ctx, `SELECT id, created, always FROM records WHERE hash = ? AND content = ? AND project = ? ORDER BY always DESC LIMIT 1`,
+		hash, rec.Content, rec.Project).Scan(&rec.ID, &created, &rec.Always)
+	if err == sql.ErrNoRows {
+		return agent.MemoryRecord{}, false, nil
+	}
+	if err != nil {
+		return rec, false, ioError(err, "cannot read the memory")
+	}
+	rec.Created = time.UnixMilli(created).UTC()
+	return rec, rec.Always || !person, nil
+}
+
+// sameRecord: the record of rec's ID already is rec, its content that of
+// hash; its creation time.
+func sameRecord(ctx context.Context, tx *sql.Tx, rec agent.MemoryRecord, hash string) (time.Time, bool) {
+	if rec.ID == "" {
 		return time.Time{}, false
 	}
-	var oldHash string
 	var created int64
-	err := tx.QueryRowContext(ctx, `SELECT hash, created FROM records WHERE id = ?`, id).Scan(&oldHash, &created)
-	return time.UnixMilli(created).UTC(), err == nil && oldHash == hash
+	err := tx.QueryRowContext(ctx, `SELECT created FROM records WHERE id = ? AND hash = ? AND project = ? AND always = ?`,
+		rec.ID, hash, rec.Project, rec.Always).Scan(&created)
+	return time.UnixMilli(created).UTC(), err == nil
 }
 
 // hasVector: id has a vector of this model for the content hash.
@@ -312,7 +511,8 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 	if err := s.open(); err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM records WHERE id = ?`, id)
+	seen, args := s.seen()
+	res, err := s.db.ExecContext(ctx, `DELETE FROM records WHERE id = ? AND `+seen, append([]any{id}, args...)...)
 	if err != nil {
 		return ioError(err, "cannot write the memory")
 	}
@@ -350,7 +550,8 @@ func (s *Store) Search(ctx context.Context, query string, limit int) ([]agent.Me
 }
 
 func (s *Store) recent(ctx context.Context, limit int) ([]agent.MemoryRecord, error) {
-	return s.query(ctx, `SELECT id, content, created FROM records ORDER BY created DESC, rowid DESC LIMIT ?`, limit)
+	seen, args := s.seen()
+	return s.query(ctx, `SELECT id, content, created, project, always FROM records WHERE `+seen+` ORDER BY created DESC, rowid DESC LIMIT ?`, append(args, limit)...)
 }
 
 func (s *Store) query(ctx context.Context, q string, args ...any) ([]agent.MemoryRecord, error) {
@@ -363,7 +564,7 @@ func (s *Store) query(ctx context.Context, q string, args ...any) ([]agent.Memor
 	for rows.Next() {
 		var r agent.MemoryRecord
 		var created int64
-		if err := rows.Scan(&r.ID, &r.Content, &created); err != nil {
+		if err := rows.Scan(&r.ID, &r.Content, &created, &r.Project, &r.Always); err != nil {
 			return nil, ioError(err, "cannot read the memory")
 		}
 		r.Created = time.UnixMilli(created).UTC()
@@ -395,6 +596,9 @@ func (s *Store) saveVectors(ctx context.Context, vecs map[string]vectorRow) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for id, v := range vecs {
+		if !embedgate.Finite(v.vec) {
+			continue // made again at the next search
+		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO vectors(id, hash, model, vec)
 			SELECT id, hash, ?, ? FROM records WHERE id = ? AND hash = ?
 			ON CONFLICT(id, model) DO UPDATE SET hash = excluded.hash, vec = excluded.vec`,
@@ -429,11 +633,86 @@ func (s *Store) byMeaning(ctx context.Context, query string, limit int) ([]agent
 	if !ok {
 		return nil, errors.New(agent.ErrEmbed, "embeddings are unavailable")
 	}
+	vecs, err := s.sized(ctx, query, len(q[0]))
+	if err != nil {
+		return nil, err
+	}
+	base, err := s.base(ctx, q[0])
+	if err != nil {
+		return nil, err
+	}
+	hidden, err := s.hidden(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.byIDs(ctx, nearest(vecs, hidden, base.To(q[0]), s.minSim, limit))
+}
+
+// sized are the current vectors, all of size: those the model made when
+// asked for another size are made again.
+func (s *Store) sized(ctx context.Context, query string, size int) (map[string]vector, error) {
 	vecs, err := s.current(ctx, query)
 	if err != nil {
 		return nil, err
 	}
-	return s.byIDs(ctx, nearest(vecs, q[0], s.minSim, limit))
+	for _, v := range vecs {
+		if len(v) == size {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx, `DELETE FROM vectors WHERE model = ? AND length(vec) <> ?`, s.emb.Model(), 4*size); err != nil {
+			return nil, ioError(err, "cannot write the memory")
+		}
+		return s.current(ctx, query)
+	}
+	return vecs, nil
+}
+
+// hidden are the records of other projects.
+func (s *Store) hidden(ctx context.Context) (map[string]bool, error) {
+	if !s.scoped {
+		return nil, nil
+	}
+	seen, args := s.seen()
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM records WHERE NOT (`+seen+`)`, args...)
+	if err != nil {
+		return nil, ioError(err, "cannot read the memory")
+	}
+	defer func() { _ = rows.Close() }()
+	out := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, ioError(err, "cannot read the memory")
+		}
+		out[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, ioError(err, "cannot read the memory")
+	}
+	return out, nil
+}
+
+// base is the model's, kept in the database: asked once, and again when
+// its vectors are of another size than q.
+func (s *Store) base(ctx context.Context, q []float32) (embedgate.Base, error) {
+	model := s.emb.Model()
+	var query, text []byte
+	err := s.db.QueryRowContext(ctx, `SELECT query, text FROM bases WHERE model = ?`, model).Scan(&query, &text)
+	if err != nil && err != sql.ErrNoRows {
+		return embedgate.Base{}, ioError(err, "cannot read the memory")
+	}
+	if b := (embedgate.Base{Query: decode(query), Text: decode(text)}); b.Fits(q) {
+		return b, nil
+	}
+	b, ok := s.gate.Base(ctx)
+	if !ok || !b.Fits(q) {
+		return b, errors.New(agent.ErrEmbed, "embeddings are unavailable")
+	}
+	if _, err := s.db.ExecContext(ctx, `INSERT INTO bases(model, query, text) VALUES (?, ?, ?)
+		ON CONFLICT(model) DO UPDATE SET query = excluded.query, text = excluded.text`, model, encode(b.Query), encode(b.Text)); err != nil {
+		return b, ioError(err, "cannot write the memory")
+	}
+	return b, nil
 }
 
 // current are the vectors of every record, made first for the records
@@ -459,30 +738,19 @@ func (s *Store) current(ctx context.Context, query string) (map[string]vector, e
 	return s.db.vectors(ctx, model)
 }
 
-// vector is a stored vector with its norm, computed once.
-type vector struct {
-	v    []float32
-	norm float64
-}
+// vector is a stored vector.
+type vector []float32
 
-func newVector(v []float32) vector {
-	var n float64
-	for _, x := range v {
-		n += float64(x) * float64(x)
-	}
-	return vector{v: v, norm: math.Sqrt(n)}
-}
-
-// nearest are the ids of the limit vectors nearest q, from minSim up.
-func nearest(vecs map[string]vector, q []float32, minSim float64, limit int) []string {
+// nearest are the ids of the limit vectors nearest the question, from
+// minSim up, but those hidden.
+func nearest(vecs map[string]vector, hidden map[string]bool, q embedgate.Near, minSim float64, limit int) []string {
 	type hit struct {
 		id    string
 		score float64
 	}
-	qv := newVector(q)
 	var hits []hit
 	for id, v := range vecs {
-		if score, ok := cosine(qv, v); ok && score >= minSim {
+		if score, ok := q.Of(v); ok && score >= minSim && !hidden[id] {
 			hits = append(hits, hit{id, score})
 		}
 	}
@@ -505,7 +773,8 @@ func (s *Store) byIDs(ctx context.Context, ids []string) ([]agent.MemoryRecord, 
 	for i, id := range ids {
 		args[i] = id
 	}
-	got, err := s.query(ctx, `SELECT id, content, created FROM records WHERE id IN (?`+strings.Repeat(",?", len(ids)-1)+`)`, args...)
+	seen, sargs := s.seen()
+	got, err := s.query(ctx, `SELECT id, content, created, project, always FROM records WHERE id IN (?`+strings.Repeat(",?", len(ids)-1)+`) AND `+seen, append(args, sargs...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -706,23 +975,6 @@ func (s *Store) settle(ctx context.Context, query string, one []pending) error {
 // answers 500 for both).
 func mayBeDown(err error) bool {
 	return errors.HasCode(err, agent.ErrProviderUnavailable) || errors.HasCode(err, agent.ErrProviderInterrupted)
-}
-
-// cosine reports false for vectors that cannot be compared (other length,
-// zero, not finite): they are left out rather than ranked.
-func cosine(a, b vector) (float64, bool) {
-	if len(a.v) != len(b.v) || len(a.v) == 0 || a.norm == 0 || b.norm == 0 {
-		return 0, false
-	}
-	var dot float64
-	for i := range a.v {
-		dot += float64(a.v[i]) * float64(b.v[i])
-	}
-	c := dot / (a.norm * b.norm)
-	if math.IsNaN(c) || math.IsInf(c, 0) {
-		return 0, false
-	}
-	return c, true
 }
 
 // dsn opens path with WAL (readers do not wait for the writer), a wait

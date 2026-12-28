@@ -307,22 +307,37 @@ describe("memory", () => {
       "Il cliente preferisce il mattino",
     );
   });
-  it("shows the memories recalled with a turn as a search of the memory", () => {
+  it("shows the memories recalled with a turn, which they are", () => {
     const [one, two] = turns([
       {
         role: "user",
         index: 0,
         text: "venerdì?",
-        recalled: [{ id: "a1", text: "Scadenza fattura (2026-12-20)" }],
+        recalled: [
+          { id: "p1", text: "Vive a Torino", always: true },
+          { id: "a1", text: "Scadenza fattura (2026-12-20)", project: "x" },
+        ],
       },
       { role: "assistant", text: "Meglio di no." },
-      { role: "user", index: 2, text: "ok" },
+      {
+        role: "user",
+        index: 2,
+        text: "ok",
+        // about the person: with every chat, not told
+        recalled: [{ id: "p1", text: "Vive a Torino", always: true }],
+      },
     ]);
     const step = one.steps[0];
     expect(step.kind === "call" && step.call.id).toBe("recalled-0");
-    expect(summary(one.steps, t as never)).toBe("Cercato in memoria");
+    expect(summary(one.steps, t as never)).toBe(
+      "Si è ricordato: Scadenza fattura (2026-12-20)",
+    );
     expect(step.kind === "call" && step.memories).toEqual([
-      { id: "a1", content: "Scadenza fattura (2026-12-20)" },
+      {
+        id: "a1",
+        content: "Scadenza fattura (2026-12-20)",
+        ofProject: true,
+      },
     ]);
     expect(one.calls).toEqual([]);
     expect(two.steps).toEqual([]);

@@ -671,9 +671,15 @@ func TestChromaCollections(t *testing.T) {
 		if _, err := r.memory(ctx); err != nil {
 			t.Fatal(err)
 		}
+		// on a project: its own beside the person's
+		p := h.c.forRun()
+		p.settings, p.project = h.c.settings, "p1"
+		if _, err := p.placeMemory(ctx); err != nil {
+			t.Fatal(err)
+		}
 		return nil
 	})
-	if strings.Join(names, " ") != "acme-user acme-chat-telegram-42" {
+	if strings.Join(names, " ") != "acme-user acme-chat-telegram-42 acme-user acme-project-p1" {
 		t.Fatalf("collections %v", names)
 	}
 }
@@ -704,7 +710,7 @@ func TestMem0Users(t *testing.T) {
 	if strings.Join(users, " ") != "acme-user acme-chat-telegram-42" {
 		t.Fatalf("users %q", users)
 	}
-	long := chatCollection(strings.Repeat("p", 64), strings.Repeat("c", 64), mem0.ValidUser)
+	long := ownMemory(strings.Repeat("p", 64), "chat", strings.Repeat("c", 64), mem0.ValidUser)
 	if !mem0.ValidUser(long) { // the longest prefix and chat: hashed to fit
 		t.Fatalf("%q", long)
 	}
@@ -752,15 +758,15 @@ func TestOllamaEmbedder(t *testing.T) {
 
 // Audit 20/11: a chat whose name Chroma would refuse still has a collection.
 func TestChatCollectionNames(t *testing.T) {
-	if got := chatCollection("acme", "telegram-42", chroma.ValidCollection); got != "acme-chat-telegram-42" {
+	if got := ownMemory("acme", "chat", "telegram-42", chroma.ValidCollection); got != "acme-chat-telegram-42" {
 		t.Errorf("%q", got)
 	}
 	for _, chat := range []string{"support-", "team_x_", "a..b"} {
-		if got := chatCollection("acme", chat, chroma.ValidCollection); !chroma.ValidCollection(got) || !strings.HasPrefix(got, "acme-chat-") {
+		if got := ownMemory("acme", "chat", chat, chroma.ValidCollection); !chroma.ValidCollection(got) || !strings.HasPrefix(got, "acme-chat-") {
 			t.Errorf("%s: %q", chat, got)
 		}
 	}
-	if chatCollection("acme", "support-", chroma.ValidCollection) == chatCollection("acme", "support_", chroma.ValidCollection) {
+	if ownMemory("acme", "chat", "support-", chroma.ValidCollection) == ownMemory("acme", "chat", "support_", chroma.ValidCollection) {
 		t.Error("two chats share a collection")
 	}
 }

@@ -72,7 +72,7 @@ func (c *cli) memoryImport(octx *orpheus.Context, mem agent.Memory, tools []agen
 	if mem == nil {
 		return tools
 	}
-	return append(tools, memory.ImportTool(mem, c.importModel(octx), c.importCost))
+	return append(tools, memory.ImportTool(outside(mem), c.importModel(octx), c.importCost))
 }
 
 // importedOut is what POST /v1/memories/import answers.
@@ -99,7 +99,7 @@ func (c *cli) importMemories(octx *orpheus.Context) http.HandlerFunc {
 				importFailed(w, err)
 				return
 			}
-			got, err := memory.Import(r.Context(), mem, p, in.Text)
+			got, err := memory.Import(r.Context(), outside(mem), p, in.Text)
 			c.importCost(r.Context(), got)
 			if err != nil {
 				importFailed(w, err)

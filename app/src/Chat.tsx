@@ -936,7 +936,7 @@ export function Chat({
         // the memories recalled before the model saw the turn: a row
         if (e.kind === "recalled" && e.recalled?.length && !e.parent) {
           const s = recalledStep(e.recalled, "recalled-live");
-          if (s.kind === "call")
+          if (s)
             setActivity((a) => [
               ...a.filter((x) => !("call" in x) || x.call.id !== s.call.id),
               { call: s.call, output: "", memories: s.memories },

@@ -138,3 +138,18 @@ func TestUpdateNeedsAMemory(t *testing.T) {
 		t.Fatalf("old fact lost %q", out)
 	}
 }
+
+// Whose a fact is, as the model says it; unsaid, a work's.
+func TestRememberSaysWhatItIsAbout(t *testing.T) {
+	m := newMemory(t)
+	r, err := agent.NewRegistry(Tools(m)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := must(t, r, "remember", map[string]any{"about": "person", "content": "celiaca"})
+	must(t, r, "remember", map[string]any{"about": "work", "content": "chiuso"})
+	must(t, r, "remember", map[string]any{"content": "senza"})
+	id := regexp.MustCompile(`as (\w+)\.`).FindStringSubmatch(out)[1]
+	must(t, r, "remember", map[string]any{"about": "person", "id": id, "content": "celiaca da sempre"})
+	checkAbout(t, m, 3, func(content string) bool { return strings.HasPrefix(content, "celiaca") })
+}

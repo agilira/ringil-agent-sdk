@@ -57,6 +57,7 @@ const extractSystem = "You read what another AI assistant remembers about a pers
 	"their preferences, how they like answers, their decisions and dates) as one short line that stands on its own, in the language the text is written in. " +
 	"The rules the person gave the other assistant (tone, format, \"always\", \"never\") are facts about them: keep each as what the person wants (\"Wants answers without emoji\", in the text's language), quoting their words where the text does. " +
 	"Keep the date the text gives for a fact, in parentheses at the end of its line (2025-03-01); a date not known is left out, never written as unknown. " +
+	"A fact about one client, project or piece of work, and nobody's outside it, starts with " + ofWork + " (\"" + ofWork + " Acme: the site is due in May\"); what is true of the person whatever they do has no mark. " +
 	"Leave out section headings, what the assistant says about itself or about the list, and secrets (passwords, keys, card or account numbers). " +
 	"Answer with the facts, one a line, and nothing else; nothing worth keeping: answer " + noFacts + " alone."
 
@@ -81,7 +82,7 @@ func Import(ctx context.Context, m agent.Memory, p agent.Provider, text string) 
 	if err != nil {
 		return out, err
 	}
-	facts := factsOf(said)
+	facts, work := factsOf(said)
 	if len(facts) == 0 {
 		return out, refused(ErrImportNothing, "no fact read in the text", "No fact about you was found in the text.")
 	}
@@ -90,7 +91,7 @@ func Import(ctx context.Context, m agent.Memory, p agent.Provider, text string) 
 		return out, err
 	}
 	for _, f := range fresh {
-		if _, err := m.Put(ctx, agent.MemoryRecord{Content: f}); err != nil {
+		if _, err := m.Put(ctx, agent.MemoryRecord{Content: f, Always: !work[f]}); err != nil {
 			return out, err
 		}
 		out.Saved = append(out.Saved, f)
@@ -124,19 +125,24 @@ const noFacts = "NONE"
 // bullet is what a model puts before a line of a list.
 var bullet = regexp.MustCompile(`^(?:[-*•·]|\d{1,3}[.)])\s*`)
 
-// factsOf are the lines said, each once, without their bullets.
-func factsOf(said string) []string {
-	var facts []string
-	seen := map[string]bool{}
+// ofWork marks a fact about a work, not the person.
+const ofWork = "WORK:"
+
+// factsOf are the lines said, each once, without their bullets and marks,
+// and which of them are about a work.
+func factsOf(said string) (facts []string, work map[string]bool) {
+	work, seen := map[string]bool{}, map[string]bool{}
 	for line := range strings.Lines(said) {
-		f := agent.MemoryText(bullet.ReplaceAllString(strings.TrimSpace(line), ""))
+		f, marked := strings.CutPrefix(agent.MemoryText(bullet.ReplaceAllString(strings.TrimSpace(line), "")), ofWork)
+		f = strings.TrimSpace(f)
 		if f == "" || strings.HasPrefix(f, "```") || strings.EqualFold(strings.Trim(f, ".!"), noFacts) || seen[strings.ToLower(f)] || len(facts) == maxFacts {
 			continue
 		}
 		seen[strings.ToLower(f)] = true
 		facts = append(facts, clip(f))
+		work[clip(f)] = marked
 	}
-	return facts
+	return facts, work
 }
 
 func clip(f string) string {

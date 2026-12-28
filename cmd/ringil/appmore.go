@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -359,9 +360,29 @@ func (c *cli) listMemories(octx *orpheus.Context) http.HandlerFunc {
 				fail(w, http.StatusBadGateway, "MEMORY", describe(err))
 				return
 			}
-			writeJSON(w, http.StatusOK, serve.Page(recs, offset, limit))
+			writeJSON(w, http.StatusOK, c.shownMemories(serve.Page(recs, offset, limit)))
 		})
 	}
+}
+
+// shownMemory is a memory in the app's list, with its project's name.
+type shownMemory struct {
+	agent.MemoryRecord
+	ProjectName string `json:"project_name,omitempty"`
+}
+
+func (c *cli) shownMemories(recs []agent.MemoryRecord) []shownMemory {
+	names := map[string]string{}
+	if slices.ContainsFunc(recs, func(r agent.MemoryRecord) bool { return r.Project != "" }) {
+		for _, p := range c.allProjects() {
+			names[p.ID] = p.Name
+		}
+	}
+	out := make([]shownMemory, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, shownMemory{r, names[r.Project]})
+	}
+	return out
 }
 
 type memoryIn struct {

@@ -23,6 +23,13 @@ type MemoryRecord struct {
 	ID      string    `json:"id"`
 	Content string    `json:"content"`
 	Created time.Time `json:"created"`
+	// Project is the project the fact belongs to, recalled in that project
+	// alone; empty, it is of no one work.
+	Project string `json:"project,omitempty"`
+	// Always: about the person, whatever they are doing (what they cannot
+	// eat, how they want answers): no question is near it, and it comes
+	// with every conversation.
+	Always bool `json:"always,omitempty"`
 }
 
 // Memory stores facts and finds the ones relevant to a query. A Memory
@@ -43,6 +50,16 @@ type Memory interface {
 	Put(ctx context.Context, rec MemoryRecord) (MemoryRecord, error)
 	// Delete removes a record.
 	Delete(ctx context.Context, id string) error
+}
+
+// MemoryRecaller is a Memory that tells what a conversation is given by
+// itself from what is searched for: Recall returns what is about the
+// person and up to limit records about query, none when none is. The
+// agent uses it, when a Memory has it, for each user turn; Search, asked
+// for, may return what is only near. Errors are as Search's.
+type MemoryRecaller interface {
+	Memory
+	Recall(ctx context.Context, query string, limit int) ([]MemoryRecord, error)
 }
 
 // MemoryText is how every Memory keeps a record's text and reads a
@@ -108,6 +125,14 @@ const (
 	recallRecord = 1 << 10
 )
 
+// memoryLine is a memory as the model reads it.
+type memoryLine struct {
+	ID      string `json:"id"`
+	Text    string `json:"text"`
+	Project string `json:"project,omitempty"`
+	Always  bool   `json:"about_the_person,omitempty"`
+}
+
 // memoryBlock renders recalled records for the system prompt of one run.
 // They go there, not into the conversation, so they never pile up in the
 // stored history. Each record is a JSON string: escaping turns newlines,
@@ -118,10 +143,7 @@ func memoryBlock(recs []MemoryRecord, seen func(line string) bool) string {
 	var b strings.Builder
 	used := 0
 	for _, r := range recs {
-		line, err := json.Marshal(struct {
-			ID   string `json:"id"`
-			Text string `json:"text"`
-		}{r.ID, clipText(r.Content, recallRecord)})
+		line, err := json.Marshal(memoryLine{r.ID, clipText(r.Content, recallRecord), r.Project, r.Always})
 		if err != nil || used+len(line) > recallBudget {
 			break
 		}
@@ -149,14 +171,11 @@ func RecalledMemories(m Message) []MemoryRecord {
 			continue
 		}
 		for _, line := range strings.Split(p.Text, "\n") {
-			var rec struct {
-				ID   string `json:"id"`
-				Text string `json:"text"`
-			}
+			var rec memoryLine
 			if !strings.HasPrefix(line, "{") || json.Unmarshal([]byte(line), &rec) != nil || rec.ID == "" {
 				continue
 			}
-			out = append(out, MemoryRecord{ID: rec.ID, Content: rec.Text})
+			out = append(out, MemoryRecord{ID: rec.ID, Content: rec.Text, Project: rec.Project, Always: rec.Always})
 		}
 	}
 	return out

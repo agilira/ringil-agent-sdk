@@ -280,3 +280,19 @@ func recalledOn(t *testing.T, a agent.Agent, conv agent.Conversation) []agent.Me
 	}
 	return told
 }
+
+// recaller tells what comes by itself from what is searched for.
+type recaller struct{ agent.Memory }
+
+func (recaller) Recall(context.Context, string, int) ([]agent.MemoryRecord, error) {
+	return []agent.MemoryRecord{{ID: "a", Content: "celiaca", Always: true}, {ID: "b", Content: "chiuso", Project: "p"}}, nil
+}
+
+// What a memory gives by itself is recalled, and whose each is told.
+func TestAMemoryThatRecalls(t *testing.T) {
+	a := newAgent(t, agent.Config{Provider: fake.New(fake.Reply("ok")), Memory: recaller{}})
+	got := recalledOn(t, a, agent.NewConversation())
+	if len(got) != 2 || !got[0].Always || got[0].Project != "" || got[1].Project != "p" || got[1].Always {
+		t.Fatalf("%+v", got)
+	}
+}

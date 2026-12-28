@@ -6,9 +6,11 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -18,6 +20,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
 	"github.com/agilira/ringil-agent-sdk/memory/sqlite"
@@ -63,15 +66,82 @@ func (c *cli) memory(ctx *orpheus.Context) (agent.Memory, error) {
 	return m, nil
 }
 
-// chatCollection is a chat's collection, or Mem0 user: <prefix>-chat-<chat>,
-// or, for a chat whose name the server would refuse (valid), the same with
-// a hash of it.
-func chatCollection(prefix, chat string, valid func(string) bool) string {
-	if name := prefix + "-chat-" + chat; valid(name) {
+// placeMemory is the memory of a run where it works: a project's facts are
+// recalled in that project alone (28/12: a bakery's closing day, said in its
+// project, came up in every chat); nil as memory.
+func (c *cli) placeMemory(ctx *orpheus.Context) (agent.Memory, error) {
+	mem, err := c.memory(ctx)
+	if err != nil || mem == nil {
+		return nil, err
+	}
+	if m, ok := mem.(*sqlite.Store); ok {
+		return m.In(c.project), nil
+	}
+	if c.project == "" || c.role != nil && c.role.Memory == "chat" {
+		return mem, nil
+	}
+	// a server's: the project's own collection, or user, beside
+	c.memoryProject = c.project
+	defer func() { c.memoryProject = "" }()
+	own, err := c.memory(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return memory.Pair(mem, own), nil
+}
+
+// outside is mem as seen in no project: what another assistant knew is of
+// none of them, and what one holds is not known outside it.
+func outside(mem agent.Memory) agent.Memory {
+	if m, ok := mem.(*sqlite.Store); ok {
+		return m.In("")
+	}
+	return memory.General(mem)
+}
+
+// memoryName is a memory's collection, or Mem0 user: <prefix>-user, or a
+// chat's or a project's own.
+func (c *cli) memoryName(prefix string, valid func(string) bool) string {
+	switch {
+	case c.role != nil && c.role.Memory == "chat": // memoryDir made sure of the chat
+		return ownMemory(prefix, "chat", channel.ChatOf(c.runConversation), valid)
+	case c.memoryProject != "":
+		return ownMemory(prefix, "project", c.memoryProject, valid)
+	}
+	return prefix + "-user"
+}
+
+// ownMemory is <prefix>-<of>-<id>, or, for one the server would refuse
+// (valid), the same with a hash of id.
+func ownMemory(prefix, of, id string, valid func(string) bool) string {
+	if name := prefix + "-" + of + "-" + id; valid(name) {
 		return name
 	}
-	sum := sha256.Sum256([]byte(chat))
-	return prefix + "-chat-" + hex.EncodeToString(sum[:8])
+	sum := sha256.Sum256([]byte(id))
+	return prefix + "-" + of + "-" + hex.EncodeToString(sum[:8])
+}
+
+// dropProjectMemory forgets a removed project's facts. Those on a server
+// stay in its own collection, which nothing reads any more.
+func (c *cli) dropProjectMemory(ctx context.Context, id string) {
+	if k := c.conf().Memory.Kind; k == "mem0" || k == "chroma" {
+		return
+	}
+	root, err := c.memoryRoot()
+	if err != nil {
+		return
+	}
+	if _, err := os.Stat(filepath.Join(root, sqlite.File)); err != nil {
+		return // no memory yet
+	}
+	m, err := sqlite.New(root, nil)
+	if err == nil {
+		defer closeQuietly(m)
+		err = m.DropProject(ctx, id)
+	}
+	if err != nil && c.log != nil {
+		c.log.Warn("the project's memories not removed", "project", id, "error", describeHere(err))
+	}
 }
 
 // chromaMemory is the memory memoryDir chose (the user's, or a chat's) in
@@ -84,10 +154,7 @@ func (c *cli) chromaMemory(ctx *orpheus.Context, store memoryStore, emb agent.Em
 	if err != nil {
 		return nil, err
 	}
-	name := store.prefix() + "-user"
-	if c.role != nil && c.role.Memory == "chat" { // memoryDir made sure of the chat
-		name = chatCollection(store.prefix(), channel.ChatOf(c.runConversation), chroma.ValidCollection)
-	}
+	name := c.memoryName(store.prefix(), chroma.ValidCollection)
 	return chroma.New(ctx.Context(), chroma.Config{URL: store.URL, Tenant: store.Tenant, Database: store.Database,
 		Collection: name, Embedder: emb, Headers: headerFunc(store.Headers, res), AllowHTTP: c.flagBool(ctx, "allow-http")})
 }
@@ -100,10 +167,7 @@ func (c *cli) mem0Memory(ctx *orpheus.Context, store memoryStore) (agent.Memory,
 	if err != nil {
 		return nil, err
 	}
-	name := store.prefix() + "-user"
-	if c.role != nil && c.role.Memory == "chat" { // memoryDir made sure of the chat
-		name = chatCollection(store.prefix(), channel.ChatOf(c.runConversation), mem0.ValidUser)
-	}
+	name := c.memoryName(store.prefix(), mem0.ValidUser)
 	return mem0.New(ctx.Context(), mem0.Config{URL: store.URL, User: name, Raw: store.Raw,
 		Headers: headerFunc(store.Headers, res), AllowHTTP: c.flagBool(ctx, "allow-http")})
 }

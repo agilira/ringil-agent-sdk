@@ -214,14 +214,14 @@ func (c *fakeCollection) query(body map[string]any) map[string]any {
 	sort.Slice(hits, func(i, j int) bool { return hits[i].dist < hits[j].dist })
 	n := int(body["n_results"].(float64))
 	hits = hits[:min(n, len(hits))]
-	ids, docs, metas, dists := []string{}, []any{}, []any{}, []any{}
+	ids, docs, metas, vecs := []string{}, []any{}, []any{}, []any{}
 	for _, h := range hits {
 		ids = append(ids, h.id)
 		docs = append(docs, c.recs[h.id].doc)
 		metas = append(metas, c.recs[h.id].meta)
-		dists = append(dists, h.dist)
+		vecs = append(vecs, c.recs[h.id].vec)
 	}
-	return map[string]any{"ids": [][]string{ids}, "documents": []any{docs}, "metadatas": []any{metas}, "distances": []any{dists}}
+	return map[string]any{"ids": [][]string{ids}, "documents": []any{docs}, "metadatas": []any{metas}, "embeddings": []any{vecs}}
 }
 
 func cosineOf(q []any, v []float64) float64 {

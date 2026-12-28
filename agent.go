@@ -661,7 +661,11 @@ func (r *run) recall(ctx context.Context, query string) (string, error) {
 	if n == 0 {
 		return "", nil
 	}
-	recs, err := r.cfg.Memory.Search(ctx, query, n)
+	find := r.cfg.Memory.Search
+	if m, ok := r.cfg.Memory.(MemoryRecaller); ok {
+		find = m.Recall
+	}
+	recs, err := find(ctx, query, n)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

@@ -207,7 +207,13 @@ export interface RunEvent {
   moved?: ChatMoved;
 }
 // Recalled is a memory recalled for a turn, as the model saw it.
-export type Recalled = { id: string; text: string };
+// project: said in that project; always: about the person, not the turn.
+export type Recalled = {
+  id: string;
+  text: string;
+  project?: string;
+  always?: boolean;
+};
 // ModelSwitch is a model left for another on the way to an answer, and
 // why (the router's reserve).
 export interface ModelSwitch {

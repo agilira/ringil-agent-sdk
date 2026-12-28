@@ -7,9 +7,11 @@ package local
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 )
@@ -109,8 +111,42 @@ func Rank(recs []agent.MemoryRecord, query string, limit int) []agent.MemoryReco
 // letters and digits.
 func Terms(text string) []string { return unique(tokens(text)) }
 
+// everyday are words of any request, and what it is about in none.
+var everyday = func() map[string]bool {
+	out := map[string]bool{}
+	for w := range strings.FieldsSeq(`alla allo alle agli come cosa crea dalla dalle degli della delle dello dopo dove fare fammi hanno
+		molto nella nelle ogni perché prima quale quando quanto quella quello questa questo sempre senza sono sulla tutti tutto vorrei
+		about after also been before does each every from have into just like make many more most need only other over please some
+		than that their them then there these they this want were what when where which will with write would your`) {
+		out[w] = true
+	}
+	return out
+}()
+
+// TellingWords are the words of query that may say what it is about, with
+// no meaning to tell: not the short ones, nor the everyday's.
+func TellingWords(query string) []string {
+	return slices.DeleteFunc(Terms(query), func(w string) bool { return utf8.RuneCountInString(w) < 4 || everyday[w] })
+}
+
 // rrfK is the usual constant of reciprocal rank fusion.
 const rrfK = 60
+
+// FuseNear is near, ranked by the words too: words are the records found
+// by them, dropped when not near.
+func FuseNear(words, near []agent.MemoryRecord, limit int) []agent.MemoryRecord {
+	is := make(map[string]bool, len(near))
+	for _, r := range near {
+		is[r.ID] = true
+	}
+	both := make([]agent.MemoryRecord, 0, len(near))
+	for _, r := range words {
+		if is[r.ID] {
+			both = append(both, r)
+		}
+	}
+	return Fuse(both, near, limit)
+}
 
 // Fuse merges two rankings of the same records by reciprocal rank: a
 // record high in either, or present in both, comes first.

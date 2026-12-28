@@ -290,6 +290,8 @@ type cli struct {
 	// managing: the memory is opened for the settings' list, which the
 	// settings' off (no_memory) does not hide
 	managing bool
+	// memoryProject: the memory opened is this project's own (placeMemory)
+	memoryProject string
 	// noMemory: the person turned this run's chat's memory off
 	// (serve.MemoryOf): none recalled, none kept.
 	noMemory bool
@@ -585,7 +587,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 	if err != nil {
 		return nil, err
 	}
-	mem, err := c.memory(ctx)
+	mem, err := c.placeMemory(ctx)
 	if err != nil {
 		return nil, err
 	}

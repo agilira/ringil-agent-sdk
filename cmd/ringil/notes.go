@@ -69,8 +69,10 @@ func (c *cli) memoryNotes(ctx *orpheus.Context) (notes.Scope, bool) {
 	if !ok {
 		return notes.Scope{}, false
 	}
-	c.memoryNotesOn = true
-	return notes.Scope{Name: memoryScope, Dir: filepath.Join(dir, "notes"), NoIndex: true,
+	// they are of no project: in one they are read, and its details go in
+	// what it keeps itself (28/12, audit: a client's file read in all)
+	c.memoryNotesOn = c.project == ""
+	return notes.Scope{Name: memoryScope, ReadOnly: c.project != "", Dir: filepath.Join(dir, "notes"), NoIndex: true,
 		About: "the details of what you remember, one file per subject"}, true
 }
 
