@@ -48,7 +48,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if err != nil {
 		return httpcall.Finish(ctx, nil, err)
 	}
-	out, err := p.read(resp, sink, len(req.Tools) > 0, cancel)
+	out, err := p.read(resp, sink, req, cancel)
 	if out != nil {
 		p.stamp(&out.Message)
 		out.Usage.Cost = p.statedCost(out.Usage.Cost)
@@ -103,15 +103,16 @@ func (p *provider) sendInWords(ctx context.Context, req *agent.Request, stream b
 // read decodes the body and closes it. A close error is not dropped: it
 // means the connection broke, so the call counts as interrupted even when
 // the body looked complete.
-func (p *provider) read(resp *http.Response, sink agent.TextSink, tools bool, cancel context.CancelCauseFunc) (*agent.Response, error) {
+func (p *provider) read(resp *http.Response, sink agent.TextSink, req *agent.Request, cancel context.CancelCauseFunc) (*agent.Response, error) {
 	reader := httpcall.NewStallReader(resp.Body, p.stall, cancel)
 	defer reader.Stop()
+	tools := len(req.Tools) > 0
 	var out *agent.Response
 	var err error
 	if sink == nil {
 		out, err = decodeBody(reader, tools)
 	} else {
-		out, err = decodeStream(reader, sink, tools)
+		out, err = decodeStream(reader, sink, req.Writing, tools)
 	}
 	if closeErr := resp.Body.Close(); closeErr != nil {
 		return nil, httpcall.WithSecondary(err, httpcall.Interrupted(closeErr))

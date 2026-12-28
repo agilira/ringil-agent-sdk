@@ -88,6 +88,20 @@ export function linked(
   return chat.find((a) => a.path === path);
 }
 
+// newPage is the last web page the agent made that nobody looked at yet,
+// nor any other of its work: what a chat shows as it is opened.
+export function newPage(chat: Artifact[]): Artifact | undefined {
+  return chat
+    .filter(
+      (a) =>
+        (a.by === "agent" || a.by === "worker") &&
+        a.state !== "missing" &&
+        categoryOf(a) === "web" &&
+        !tabsOf(chat, a).some((x) => x.opened),
+    )
+    .sort((x, y) => (y.created ?? "").localeCompare(x.created ?? ""))[0];
+}
+
 // tabsOf are the files of the work shown, among its chat's: its main
 // page first (the server's: index.html, else the one the others link to),
 // the other pages, then the rest, the order its work keeps (tabs dragged)

@@ -372,6 +372,11 @@ export function SelectField({
 // plan.go). There is no Manual (14/12, Antonio): Ringil is not made for
 // dangerous work, and Auto stops on it anyway.
 export const modeAuto = "accept-edits";
+// modeShown is a chat's kept mode as the app has it: Plan, else Auto. One
+// started elsewhere that asks for each file must not read Auto and ask
+// (28/12).
+export const modeShown = (kept?: string) =>
+  kept === modePlan ? modePlan : modeAuto;
 export const modePlan = "plan";
 
 // otherMode is the mode Shift+Tab turns to: Plan from Auto, Auto from Plan.

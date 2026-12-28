@@ -32,7 +32,7 @@ func (p *provider) generateResponses(ctx context.Context, req *agent.Request, si
 		return httpcall.Finish(ctx, nil, err)
 	}
 	reader := httpcall.NewStallReader(resp.Body, p.stall, cancel)
-	out, err := responses.Decode(reader, sink, p.source())
+	out, err := responses.Decode(reader, sink, req.Writing, p.source())
 	reader.Stop()
 	if closeErr := resp.Body.Close(); closeErr != nil {
 		err = httpcall.WithSecondary(err, httpcall.Interrupted(closeErr))

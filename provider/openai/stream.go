@@ -45,6 +45,7 @@ type partialCall struct {
 
 type streamState struct {
 	sink      agent.TextSink
+	writing   agent.CallSink
 	text      strings.Builder
 	reasoning strings.Builder
 	calls     []*partialCall
@@ -57,8 +58,8 @@ type streamState struct {
 	signature string // the reasoning's
 }
 
-func decodeStream(r io.Reader, sink agent.TextSink, tools bool) (*agent.Response, error) {
-	s := &streamState{sink: sink, byIndex: map[int]*partialCall{}, raw: rawGate{off: !tools}}
+func decodeStream(r io.Reader, sink agent.TextSink, writing agent.CallSink, tools bool) (*agent.Response, error) {
+	s := &streamState{sink: sink, writing: writing, byIndex: map[int]*partialCall{}, raw: rawGate{off: !tools}}
 	err := httpcall.Events(r, maxLine, func(data []byte) (bool, error) {
 		if err := s.dispatch(data); err != nil {
 			return true, err
@@ -157,6 +158,7 @@ func (s *streamState) callDelta(delta wireToolCall) error {
 	}
 	call.name += delta.Function.Name
 	call.args.WriteString(delta.Function.Arguments)
+	s.writing.Tell(call.id, call.name, call.args.String())
 	return nil
 }
 

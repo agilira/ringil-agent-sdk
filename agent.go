@@ -1171,6 +1171,7 @@ func (r *run) generate(ctx context.Context, full *Request, budget int) (*Respons
 	for _, m := range req.Messages {
 		r.lastImages += m.Images()
 	}
+	req.Writing = r.writing()
 	streamed := false
 	resp, err := r.cfg.Provider.Generate(ctx, &req, func(delta string) error {
 		streamed = true

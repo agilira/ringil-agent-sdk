@@ -201,6 +201,7 @@ type Noun =
   | "web"
   | "page"
   | "fonts"
+  | "image"
   | "memory_saved"
   | "memory_searched"
   | "memory_deleted"
@@ -228,7 +229,13 @@ const verbs: Record<string, Verb> = {
   read_document: { verb: "stepRead", noun: "file", object: ["path"] },
   view_media: { verb: "stepLooked", noun: "file", object: ["path"] },
   try_page: { verb: "stepTried", noun: "page", object: ["path"] },
-  pick_fonts: { verb: "stepChoseFonts", noun: "fonts", bare: true },
+  pick_fonts: {
+    verb: "stepChoseFonts",
+    summary: "stepChose",
+    noun: "fonts",
+    bare: true,
+  },
+  generate_image: { verb: "stepCreated", noun: "image", object: ["path"] },
   write_file: { verb: "stepCreated", noun: "file", object: ["path"] },
   edit_file: { verb: "stepEdited", noun: "file", object: ["path"] },
   list_directory: {
@@ -566,6 +573,7 @@ export function stepWords(
 
 // summary is the closed line, as a person says it: "Created a file,
 // shared a file", each verb with how many of what, in the order done.
+const told = 2;
 export function summary(
   steps: Step[],
   t: (k: Key) => string,
@@ -642,8 +650,12 @@ export function summary(
         : t(`noun_${c.noun}_n` as Key).replace("{n}", String(c.n));
     return `${verb} ${what}`.trim();
   });
-  if (todoPart) parts.push(todoPart.toLowerCase());
-  return parts.join(", ");
+  // two say what it was; the others, how many (28/12: nine did not read
+  // as anything). All are in the box when open.
+  const said =
+    parts.slice(0, told).join(", ") +
+    (parts.length > told ? ` +${parts.length - told}` : "");
+  return todoPart ? `${said}, ${todoPart.toLowerCase()}` : said;
 }
 
 // listDone: the steps' task list as it stands is all done (its line gets
@@ -656,23 +668,18 @@ export function listDone(steps: Step[]): boolean {
 }
 
 // StepsLine is the turn's steps on one grey line with a small chevron;
-// open, a box with a row for each. While the run goes, its dots and the
-// step it is on.
+// open, a box with a row for each. What is being done now is not here but
+// in the last line of the answer (Working).
 export function StepsLine({
   steps,
   running,
-  paused = false,
-  wait,
   listID,
 }: {
   steps: Step[];
   running: boolean;
-  paused?: boolean;
   // listID: the turn's last write of its task list, which tells it; a
   // line without it does not (one turn, one "Todo")
   listID?: string;
-  // wait says the model has been silent a while (who, for how long)
-  wait?: Wait;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -682,22 +689,9 @@ export function StepsLine({
   const lastListID = listWrite(steps)?.call.id;
   const tells =
     !listID || steps.some((s) => s.kind === "call" && s.call.id === listID);
-  // while the run goes: the call going on, else it is thinking
-  const going = steps.find((s) => s.kind === "call" && s.running);
-  const label = running ? (
-    going?.kind === "call" ? (
-      (() => {
-        const w = stepWords(going.call, t, known);
-        return `${w.verb} ${w.object}`.trim() + "…";
-      })()
-    ) : wait ? (
-      <WaitText wait={wait} />
-    ) : (
-      t("thinkingNow")
-    )
-  ) : (
-    summary(steps, t, tells)
-  );
+  // nothing done yet: nothing to tell
+  if (running && steps.every((s) => s.kind !== "call" || s.running))
+    return null;
   return (
     <div className="steps">
       <button
@@ -706,14 +700,7 @@ export function StepsLine({
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
       >
-        {running && !paused && (
-          <span className="dots" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-        )}
-        <span className="steps-label">{label}</span>
+        <span className="steps-label">{summary(steps, t, tells)}</span>
         {!running && tells && listDone(steps) && (
           <span className="todo-check" aria-hidden="true">
             <CheckIcon size={14} />
@@ -837,18 +824,6 @@ function WebResults({ results }: { results: WebResult[] }) {
 // Wait is whom the run waits for and for how many seconds.
 export type Wait = { who: string; secs: number };
 
-// waitLabel: after 3 s with nothing from the model, that it is working and
-// for how long, the seconds going up (02/12: a provider's queue looked
-// like a frozen app); never whom it waits for: a model thinking two
-// minutes read as stuck, and a provider is no name for a person (24/12).
-export function waitLabel(
-  quiet: number,
-  t: (k: Key) => string,
-): Wait | undefined {
-  if (quiet < 3) return undefined;
-  return { who: t("working"), secs: quiet };
-}
-
 // WaitText shows a wait: the seconds are for the eyes only, so a screen
 // reader says "Working" once, not each second.
 function WaitText({ wait }: { wait: Wait }) {
@@ -860,11 +835,9 @@ function WaitText({ wait }: { wait: Wait }) {
   );
 }
 
-// Thinking is the line shown as soon as a message is sent, before the
-// agent has said or done anything (reference 03); label says what else
-// is being waited for (a picture converting, 15/12).
-export function Thinking({ wait, label }: { wait?: Wait; label?: string }) {
-  const { t } = useI18n();
+// Thinking is a line that says what is being waited for (a picture
+// converting, 15/12); an agent at work has its own (Working).
+export function Thinking({ wait, label }: { wait?: Wait; label: string }) {
   return (
     <div className="steps" role="status">
       <span className="steps-line thinking">
@@ -874,7 +847,7 @@ export function Thinking({ wait, label }: { wait?: Wait; label?: string }) {
           <i />
         </span>
         <span className="steps-label">
-          {wait ? <WaitText wait={wait} /> : (label ?? t("thinkingNow"))}
+          {wait ? <WaitText wait={wait} /> : label}
         </span>
       </span>
     </div>

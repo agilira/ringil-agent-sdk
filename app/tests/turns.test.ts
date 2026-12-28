@@ -5,7 +5,6 @@ import {
   stepWords,
   compactedStep,
   segments,
-  waitLabel,
   memories,
   remembered,
 } from "../src/Turns";
@@ -154,7 +153,7 @@ describe("summary", () => {
       { kind: "call" as const, call: call("6", "mystery", {}) },
     ];
     expect(summary(steps, t as never)).toBe(
-      "Creato un file, condiviso 2 file, eseguito una ricerca, elencato una cartella, usato uno strumento",
+      "Creato un file, condiviso 2 file +3",
     );
   });
   it("leaves out what failed, unless nothing else was done", () => {
@@ -241,17 +240,6 @@ describe("segments", () => {
   });
 });
 
-// 02/12: a silent model shows for how long; 24/12: never whom it waits for.
-describe("waitLabel", () => {
-  const t = (k: string) => k;
-  it("is nothing for the first seconds", () => {
-    expect(waitLabel(2, t as never)).toBeUndefined();
-  });
-  it("says it is working and counts", () => {
-    expect(waitLabel(23, t as never)).toEqual({ who: "working", secs: 23 });
-  });
-});
-
 describe("memory", () => {
   const saved = {
     kind: "call" as const,
@@ -276,7 +264,7 @@ describe("memory", () => {
   it("says what was done to the memory, as a person does", () => {
     expect(summary([saved], t as never)).toBe("Salvato in memoria");
     expect(summary([saved, found, deleted], t as never)).toBe(
-      "Salvato in memoria, cercato in memoria, eliminato dalla memoria",
+      "Salvato in memoria, cercato in memoria +1",
     );
     expect(summary([saved, saved, found, found], t as never)).toBe(
       "Salvato 2 ricordi, cercato in memoria 2 volte",
@@ -372,7 +360,7 @@ describe("memory", () => {
       call: c,
     }));
     expect(summary(steps, t as never)).toBe(
-      "Aggiornato in memoria, scritto un file della memoria, letto un file della memoria",
+      "Aggiornato in memoria, scritto un file della memoria +1",
     );
     expect(
       stepWords(

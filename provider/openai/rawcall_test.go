@@ -23,7 +23,7 @@ func TestCallAsTextIsNotShown(t *testing.T) {
 	for i := range runes {
 		got, sink := collect()
 		body := sse(content(t, string(runes[:i])), content(t, string(runes[i:])), `{"choices":[{"delta":{},"finish_reason":"stop"}]}`, `[DONE]`)
-		resp, err := decodeStream(strings.NewReader(body), sink, true)
+		resp, err := decodeStream(strings.NewReader(body), sink, nil, true)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -128,7 +128,7 @@ func liveReply(t *testing.T, text string, tools bool) (string, *agent.Response) 
 	for _, r := range text {
 		events = append(events, content(t, string(r)))
 	}
-	resp, err := decodeStream(strings.NewReader(sse(append(events, `[DONE]`)...)), func(d string) error { shown.WriteString(d); return nil }, tools)
+	resp, err := decodeStream(strings.NewReader(sse(append(events, `[DONE]`)...)), func(d string) error { shown.WriteString(d); return nil }, nil, tools)
 	if err != nil {
 		t.Fatal(err)
 	}

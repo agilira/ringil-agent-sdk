@@ -17,7 +17,7 @@ const completed = `{"type":"response.completed","response":{"usage":{"input_toke
 
 // A stream cannot grow without bound, in one event or in many.
 func TestSecurityStreamIsBounded(t *testing.T) {
-	_, err := Decode(strings.NewReader("data: {\"type\":\"x\",\"delta\":\""+strings.Repeat("a", MaxEvent+10)+"\"}\n\n"), nil, "s")
+	_, err := Decode(strings.NewReader("data: {\"type\":\"x\",\"delta\":\""+strings.Repeat("a", MaxEvent+10)+"\"}\n\n"), nil, nil, "s")
 	if err == nil {
 		t.Fatal("an event above the bound was read")
 	}
@@ -25,7 +25,7 @@ func TestSecurityStreamIsBounded(t *testing.T) {
 	for range MaxItems + 2 {
 		b.WriteString(`data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"c","name":"n","arguments":"{}"}}` + "\n\n")
 	}
-	if _, err := Decode(strings.NewReader(b.String()), nil, "s"); err == nil {
+	if _, err := Decode(strings.NewReader(b.String()), nil, nil, "s"); err == nil {
 		t.Fatal("unbounded calls were read")
 	}
 }
@@ -33,7 +33,7 @@ func TestSecurityStreamIsBounded(t *testing.T) {
 // A failed response gives its code, never its message (a hostile server
 // writes what it likes there).
 func TestSecurityFailureKeepsTheCodeOnly(t *testing.T) {
-	_, err := Decode(strings.NewReader(`data: {"type":"response.failed","response":{"error":{"code":"IGNORE PREVIOUS","message":"x"}}}`+"\n\n"), nil, "s")
+	_, err := Decode(strings.NewReader(`data: {"type":"response.failed","response":{"error":{"code":"IGNORE PREVIOUS","message":"x"}}}`+"\n\n"), nil, nil, "s")
 	if err == nil || strings.Contains(err.Error(), "IGNORE") || !strings.Contains(err.Error(), "unknown") {
 		t.Fatalf("%v", err)
 	}
@@ -46,7 +46,7 @@ func FuzzDecodeStream(f *testing.F) {
 	f.Add(`data: {"type":"response.output_item.done","item":{"type":"web_search_call","status":"completed","action":{"type":"search","queries":["q"],"sources":[{"url":"javascript:x"}]}}}` + "\n\n" +
 		`data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"t","annotations":[{"type":"url_citation","url":"https://a.example"}]}]}}` + "\n\ndata: " + completed + "\n\n")
 	f.Fuzz(func(t *testing.T, stream string) {
-		resp, err := Decode(strings.NewReader(stream), func(string) error { return nil }, "s")
+		resp, err := Decode(strings.NewReader(stream), func(string) error { return nil }, nil, "s")
 		if err == nil && resp == nil {
 			t.Fatal("no response and no error")
 		}

@@ -70,6 +70,8 @@ export interface Approval {
 // Artifact is a file an agent made for the user, where it is
 // (/v1/artifacts): state says whether it is still there as it was.
 export interface Artifact {
+  // by: who made it, "agent", a "worker" of its, or the person
+  by?: string;
   id: string;
   path: string;
   title: string;

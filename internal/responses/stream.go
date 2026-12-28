@@ -28,12 +28,14 @@ const (
 type wireEvent struct {
 	Type     string        `json:"type"`
 	Delta    string        `json:"delta"`
+	ItemID   string        `json:"item_id"`
 	Item     *wireOutput   `json:"item"`
 	Response *wireResponse `json:"response"`
 	Code     string        `json:"code"`
 }
 
 type wireOutput struct {
+	ID      string `json:"id"`
 	Type    string `json:"type"`
 	Content []struct {
 		Type        string           `json:"type"`
@@ -68,6 +70,8 @@ type wireResponse struct {
 
 type streamState struct {
 	sink      agent.TextSink
+	writing   agent.CallSink
+	written   map[string]*written // the calls being written, by their item
 	source    string
 	streamed  strings.Builder
 	text      strings.Builder
@@ -82,8 +86,8 @@ type streamState struct {
 
 // Decode reads a streamed response whole; sink, when set, gets the
 // answer's text as it comes. source marks the model's reasoning.
-func Decode(r io.Reader, sink agent.TextSink, source string) (*agent.Response, error) {
-	s := &streamState{sink: sink, source: source}
+func Decode(r io.Reader, sink agent.TextSink, writing agent.CallSink, source string) (*agent.Response, error) {
+	s := &streamState{sink: sink, writing: writing, source: source, written: map[string]*written{}}
 	err := httpcall.Events(r, MaxEvent, func(data []byte) (bool, error) {
 		if s.size += len(data); s.size > maxStreamed {
 			return true, errors.New(agent.ErrProviderResponse, "the response exceeds the size bound")
@@ -109,10 +113,11 @@ func (s *streamState) event(data []byte) error {
 	}
 	switch ev.Type {
 	case "response.output_text.delta":
-		s.streamed.WriteString(ev.Delta)
-		if s.sink != nil && ev.Delta != "" {
-			return s.sink(ev.Delta)
-		}
+		return s.said(ev.Delta)
+	case "response.output_item.added":
+		s.begun(ev.Item)
+	case "response.function_call_arguments.delta":
+		s.more(ev.ItemID, ev.Delta)
 	case "response.output_item.done":
 		return s.item(ev.Item)
 	case "response.completed":
@@ -123,6 +128,40 @@ func (s *streamState) event(data []byte) error {
 		return failure(ev)
 	}
 	return nil
+}
+
+func (s *streamState) said(delta string) error {
+	s.streamed.WriteString(delta)
+	if s.sink == nil || delta == "" {
+		return nil
+	}
+	return s.sink(delta)
+}
+
+const maxCallHead = 4 << 10
+
+// written is a call as it is written, only to tell of it: the call itself
+// is the one that comes whole.
+type written struct {
+	id, name string
+	args     strings.Builder
+}
+
+func (s *streamState) begun(it *wireOutput) {
+	if s.writing == nil || it == nil || it.Type != "function_call" || len(s.written) >= MaxItems {
+		return
+	}
+	s.written[it.ID] = &written{id: it.CallID, name: it.Name}
+	s.writing.Tell(it.CallID, it.Name, "")
+}
+
+func (s *streamState) more(item, args string) {
+	w := s.written[item]
+	if w == nil || w.args.Len() >= maxCallHead {
+		return
+	}
+	w.args.WriteString(args[:min(len(args), maxCallHead-w.args.Len())])
+	s.writing.Tell(w.id, w.name, w.args.String())
 }
 
 // item takes one finished output item: the answer's text, a call, or
@@ -144,6 +183,7 @@ func (s *streamState) item(it *wireOutput) error {
 	case "web_search_call":
 		s.searches.call(it)
 	case "function_call":
+		delete(s.written, it.ID)
 		s.calls = append(s.calls, decodeCall(it.CallID, it.Name, it.Arguments))
 	case "reasoning":
 		s.addReasoning(it)

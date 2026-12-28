@@ -24,7 +24,7 @@ func FuzzStream(f *testing.F) {
 	f.Add(sse(`{"index":5,"delta":{"type":"text","text":"x"},"event_type":"step.delta"}`))
 	f.Add(sse(`{"index":0,"step":{"type":"function_call","arguments":"[1"},"event_type":"step.start"}`, completed))
 	f.Fuzz(func(t *testing.T, data string) {
-		s := newStream(func(string) error { return nil }, "google:m")
+		s := newStream(func(string) error { return nil }, nil, "google:m")
 		if err := s.read(strings.NewReader(data)); err != nil {
 			return
 		}
@@ -38,7 +38,7 @@ func FuzzStream(f *testing.F) {
 // A call whose arguments are not an object is the model's mistake: an
 // empty object, marked.
 func TestBadArguments(t *testing.T) {
-	s := newStream(nil, "google:m")
+	s := newStream(nil, nil, "google:m")
 	err := s.read(strings.NewReader(sse(
 		`{"index":0,"step":{"id":"c","type":"function_call","name":"f"},"event_type":"step.start"}`,
 		`{"index":0,"delta":{"type":"arguments_delta","arguments":"[1,"},"event_type":"step.delta"}`, needsTool)))
@@ -53,7 +53,7 @@ func TestBadArguments(t *testing.T) {
 
 func TestStreamBounds(t *testing.T) {
 	huge := strings.Repeat("a", maxEvent+1)
-	s := newStream(nil, "google:m")
+	s := newStream(nil, nil, "google:m")
 	if err := s.read(strings.NewReader("data: " + huge + "\n\n")); !errors.HasCode(err, agent.ErrProviderResponse) {
 		t.Errorf("an event too large: %v", err)
 	}
@@ -61,7 +61,7 @@ func TestStreamBounds(t *testing.T) {
 	for range maxSteps + 1 {
 		b.WriteString(`{"index":0,"step":{"type":"thought"},"event_type":"step.start"}` + "\n")
 	}
-	s = newStream(nil, "google:m")
+	s = newStream(nil, nil, "google:m")
 	events := strings.Split(strings.TrimSpace(b.String()), "\n")
 	if err := s.read(strings.NewReader(sse(events...))); !errors.HasCode(err, agent.ErrProviderResponse) {
 		t.Errorf("too many steps: %v", err)

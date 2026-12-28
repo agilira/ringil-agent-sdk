@@ -330,7 +330,7 @@ func (j *job) add(ev agent.Event) {
 // end, not its words as they come (the report reaches the agent, and the
 // log keeps room for the run's own events).
 func (j *job) addWorker(ev agent.Event) {
-	if ev.Kind == agent.EventText || ev.UnknownTool {
+	if ev.Kind == agent.EventText || ev.Kind == agent.EventToolWriting || ev.UnknownTool {
 		return
 	}
 	w := wire(ev)

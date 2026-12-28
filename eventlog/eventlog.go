@@ -28,7 +28,7 @@ import (
 // Slog returns an observer that logs every event of a run except the
 // streamed text deltas, which are many and carry nothing but text.
 // Failures and loops are warnings or errors; the rest is Info, tool
-// starts Debug.
+// starts, and calls being written, Debug.
 func Slog(l *slog.Logger) agent.Observer {
 	return func(ev agent.Event) {
 		if ev.Kind == agent.EventText {
@@ -49,7 +49,7 @@ func levelOf(ev agent.Event) slog.Level {
 		return slog.LevelError
 	case ev.Kind == agent.EventLoop, ev.Kind == agent.EventContext, ev.Err != nil:
 		return slog.LevelWarn
-	case ev.Kind == agent.EventToolStart:
+	case ev.Kind == agent.EventToolStart, ev.Kind == agent.EventToolWriting:
 		return slog.LevelDebug
 	}
 	return slog.LevelInfo

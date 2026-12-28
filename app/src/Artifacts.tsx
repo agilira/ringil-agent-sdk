@@ -36,6 +36,7 @@ import {
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
 import { Media } from "./Media";
 import { inRows, type Shown } from "./rows";
+import { useLight } from "./light";
 import { useSlide } from "./slide";
 import type { Place } from "./imageplaces";
 import { MediaMenu, fileItems } from "./MediaMenu";
@@ -139,6 +140,16 @@ export function ArtifactCard({
   // between, a flash); never as it first shows
   const [names, setNames] = useState({ now: name, old: "" });
   if (names.now !== name) setNames({ now: name, old: names.now });
+  // its kind's place, a light over it, until the run is over (28/12,
+  // Antonio: "Being made…" was ugly); said in words to who cannot see it
+  const cardWait = (
+    <>
+      <span className="card-wait light" aria-hidden="true" />
+      <span className="sr-only">{t("artifactBusy")}</span>
+    </>
+  );
+  const [waited, setWaited] = useState(busy);
+  if (busy && !waited) setWaited(true);
   return (
     <div className="artifact-card-row">
       {details}
@@ -171,12 +182,12 @@ export function ArtifactCard({
                 name
               )}
             </span>
-            <span className="artifact-card-kind">
-              {gone
-                ? t("artifactDeleted")
-                : busy
-                  ? t("artifactBusy")
-                  : kindLine(a, t)}
+            <span
+              className={
+                "artifact-card-kind" + (waited && !busy ? " title-in" : "")
+              }
+            >
+              {gone ? t("artifactDeleted") : busy ? cardWait : kindLine(a, t)}
             </span>
           </span>
         </button>
@@ -285,7 +296,14 @@ export function MadeImages({
     growing,
   );
   const box = useRef<HTMLDivElement>(null);
-  useSlide(box, laid.map((x) => `${x.shape} ${x.part}`).join());
+  const at = laid.map((x) => `${x.shape} ${x.part}`).join();
+  useSlide(box, at);
+  // those seen coming: their image comes up softly in its place
+  const [came] = useState(() => new Set<number>());
+  all.forEach((x, i) => {
+    if (!x.image) came.add(i);
+  });
+  useLight(box, at + all.map((x) => (x.image ? 1 : 0)).join(""));
   return (
     <div
       ref={box}
@@ -303,7 +321,9 @@ export function MadeImages({
           <div
             key={x.key}
             data-place={i}
-            className={"made-image image-coming" + (x.still ? " still" : "")}
+            className={
+              "made-image image-coming" + (x.still ? " still" : " light")
+            }
             // the live region is the places' alone, and one: the images
             // made beside are not read out again as others come
             {...(i === said && {
@@ -323,6 +343,7 @@ export function MadeImages({
             at={i}
             a={x.image}
             alone={n === 1}
+            came={came.has(i)}
             // one alone of known shape: the place is the box's, so its
             // button, its corners and its ⋯ are the picture's, not the
             // column's (21/12)
@@ -358,6 +379,7 @@ function MadeImage({
   at,
   a,
   alone,
+  came,
   place,
   onShape,
   onView,
@@ -367,6 +389,8 @@ function MadeImage({
   at: number;
   a: Artifact;
   alone: boolean;
+  // came: its place was seen waiting for it
+  came: boolean;
   place?: CSSProperties;
   // onShape says the shape of a file that did not say its own
   onShape: (r: number) => void;
@@ -379,7 +403,9 @@ function MadeImage({
   const fills = known && a.width! >= 700;
   return (
     <div
-      className={"made-image" + (fills ? " made-fills" : "")}
+      className={
+        "made-image" + (fills ? " made-fills" : "") + (came ? " made-came" : "")
+      }
       data-place={at}
       style={place}
     >

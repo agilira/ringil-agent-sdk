@@ -49,6 +49,11 @@ const (
 	// EventModel follows every model call, with its usage, and the web
 	// searches the model ran by itself in it (Searches).
 	EventModel EventKind = "model"
+	// EventToolWriting says what call the model is writing: Call has its
+	// tool, and once more, when written, the short texts its input begins
+	// with (a file's path, before the file's text). The call may still not
+	// come, or come under another ID.
+	EventToolWriting EventKind = "tool_writing"
 	// EventToolStart precedes a tool call.
 	EventToolStart EventKind = "tool_start"
 	// EventLoop reports a model repeating itself: Call is the call, Text

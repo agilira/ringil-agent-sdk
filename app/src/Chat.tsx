@@ -103,13 +103,11 @@ import {
   untold,
   StepsLine,
   segments,
-  waitLabel,
   UserBubble,
   SentFiles,
   Answer,
   AnsweredBy,
   Ago,
-  Thinking,
   type By,
   type Step,
   sourcesOf,
@@ -120,6 +118,8 @@ import {
   type WebResult,
   type Memory,
 } from "./Turns";
+import { doing } from "./doing";
+import { Working } from "./Working";
 import {
   ArtifactCard,
   ArtifactPanel,
@@ -132,7 +132,7 @@ import {
   artifactFile,
 } from "./Artifacts";
 import { FoundMedia, foundMedia } from "./FoundMedia";
-import { linked, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
+import { linked, newPage, sameWork, tabsOf, worksOf } from "./ArtifactTabs";
 import { categoryOf } from "./category";
 import { AskBar, AskRingilButton, type Corner } from "./AskRingil";
 import {
@@ -158,6 +158,7 @@ import {
   ModePicker,
   ModelPicker,
   modeAuto,
+  modeShown,
   modePlan,
   otherMode,
   modelRef,
@@ -259,7 +260,8 @@ const scrollKeys = new Set(["ArrowUp", "PageUp", "Home"]);
 
 // chosenIn are the runs going in which the person opened or closed the
 // panel: theirs to keep, the chat left and come back to (audit 24/12).
-const chosenIn = new Set<string>();
+// Each with its chat.
+const chosenIn = new Map<string, string>();
 
 export function Chat({
   conversation,
@@ -570,6 +572,9 @@ export function Chat({
   // waitingCalls are the images asked for together in the answer going on:
   // those not started yet have their places too
   const [waitingCalls, setWaitingCalls] = useState<Call[]>([]);
+  // writing: the call the model is writing now (a page's text takes
+  // minutes, and nothing else tells of it before its end)
+  const [writing, setWriting] = useState<Call>();
   const [liveBy, setLiveBy] = useState<By>();
   useEffect(() => {
     if (!active) return;
@@ -720,7 +725,7 @@ export function Chat({
   function choose(closed = false) {
     if (!runID.current || !(closed || deferred.current.id)) return;
     chose.current = true;
-    chosenIn.add(runID.current);
+    chosenIn.set(runID.current, conversation ?? "");
   }
   // ours: the panel opened by the run itself (a document it made), no
   // choice of the person's (audit 14/12: it stopped the site opening)
@@ -862,6 +867,10 @@ export function Chat({
     // nothing waiting for this one (audit 14/12)
     deferred.current = { id: "", page: false };
     runID.current = snapshot.id;
+    // what they chose in a run before is over with it
+    for (const [run, chat] of chosenIn)
+      if (chat === snapshot.conversation && run !== snapshot.id)
+        chosenIn.delete(run);
     chose.current = chosenIn.has(snapshot.id);
     let ended = false; // its end read: what comes after opens at once
     setRun(snapshot);
@@ -870,6 +879,7 @@ export function Chat({
     let final = "";
     setLiveBy(undefined);
     setWaitingCalls([]);
+    setWriting(undefined);
     setTasks(noTasks);
     setLastAt(Date.now());
     setNow(Date.now());
@@ -884,6 +894,12 @@ export function Chat({
         setTasks((s) => tasksAfter(s, e));
         setLastAt(Date.now());
         if (e.kind === "model" && !e.parent) setWaitingCalls(imageCalls(e));
+        if (!e.parent) {
+          if (e.kind === "tool_writing")
+            setWriting(e.call && !untold(e.call) ? e.call : undefined);
+          else if (["model", "text", "tool_start"].includes(e.kind))
+            setWriting(undefined);
+        }
         if (e.kind === "model" && e.model && !e.parent)
           setLiveBy((b) => ({
             model: e.model!,
@@ -1024,7 +1040,7 @@ export function Chat({
             api<Conversation>(`/v1/conversations/${enc(snapshot.conversation)}`)
               .then((c) => {
                 if (controller.signal.aborted) return;
-                if (c) setMode(c.mode || modeAuto);
+                if (c) setMode(modeShown(c.mode));
                 onRefresh();
               })
               .catch((x) => {
@@ -1153,7 +1169,16 @@ export function Chat({
           });
           if (abort.signal.aborted) return;
           if (running) attach(running);
-          await loadArtifacts(conversation);
+          const list = await loadArtifacts(conversation);
+          // a page made while the person was elsewhere opens as they come
+          // in, once: from then on it was looked at (28/12)
+          // (not over a panel they closed while it was made)
+          const theirs = [...chosenIn.values()].includes(conversation);
+          const page = list && !running && !theirs && newPage(list);
+          if (!page || abort.signal.aborted || show || sideNow.current) return;
+          setShown(tabsOf(list, page)[0].id);
+          ours.current = true;
+          onSide(true);
         })
         .catch((e) => {
           if (!abort.signal.aborted) setError(message(e));
@@ -1176,7 +1201,7 @@ export function Chat({
   // next chat).
   const [mode, setMode] = useState(() =>
     conversation && modeOf !== undefined && !initialRun
-      ? modeOf || modeAuto
+      ? modeShown(modeOf)
       : modeAuto,
   );
   // fixed: the host runs every chat in plan or bypass; there is no choice
@@ -1194,8 +1219,16 @@ export function Chat({
   }, []);
   useEffect(() => {
     if (conversation && modeOf !== undefined && !initialRun)
-      setMode(modeOf || modeAuto);
+      setMode(modeShown(modeOf));
   }, [conversation, modeOf]);
+  // modeKept has the server keep the mode the page shows, before a message
+  // goes: a chat kept in one the app has not (default, by the API) read
+  // Auto and asked for each file (28/12)
+  async function modeKept() {
+    if (!conversation || fixed || modeOf === undefined) return;
+    if (modeOf === modeAuto || modeOf === modePlan) return;
+    await api(`/v1/conversations/${enc(conversation)}`, "PATCH", { mode });
+  }
   function chooseMode(next: string) {
     const before = mode;
     setMode(next);
@@ -1661,6 +1694,7 @@ export function Chat({
         conversation ||
         "c-" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
       posted = true;
+      await modeKept();
       const r = await api<Run>("/v1/runs", "POST", {
         profile,
         input: value,
@@ -1804,6 +1838,7 @@ export function Chat({
     setError("");
     try {
       await docsSaved();
+      await modeKept();
       const r = await api<Run>("/v1/runs", "POST", {
         profile,
         conversation,
@@ -2381,17 +2416,18 @@ export function Chat({
                 // its images, each with its place from the first
                 const images = imagePlaces(turn.steps, live);
                 const waiting = approvals.length > 0;
-                const stepGoing = turn.steps.some(
-                  (st) => st.kind === "call" && st.running,
+                // what goes on now, but what waits for a permission
+                const running = turn.steps.flatMap((st) =>
+                  st.kind === "call" &&
+                  st.running &&
+                  !approvals.some((x) => x.call_id === st.call.id)
+                    ? [st.call]
+                    : [],
                 );
-                // the model's call going on, silent: for how long
-                const wait =
-                  live && !waiting && !stepGoing
-                    ? waitLabel(
-                        Math.max(0, Math.floor((now - lastAt) / 1000)),
-                        t,
-                      )
-                    : undefined;
+                // always there while it goes: gone a moment, the chat
+                // looks stuck (28/12)
+                const busy = live && turn.compaction === undefined;
+                const growing = !!text && !writing && now - lastAt < 2500;
                 // what the turn cost, kept with its answers: known when
                 // the prices or the providers changed since
                 const costLine =
@@ -2466,11 +2502,6 @@ export function Chat({
                         }
                       />
                     )}
-                    {live &&
-                      turn.compaction === undefined &&
-                      !waiting &&
-                      !turn.steps.length &&
-                      !turn.answer && <Thinking wait={wait} />}
                     {turn.compaction === undefined &&
                       segments(turn.steps).map((sg, j, all) => {
                         const end = j === all.length - 1;
@@ -2483,33 +2514,10 @@ export function Chat({
                             key={`s${sg.steps[0].kind === "call" ? sg.steps[0].call.id : j}`}
                             steps={sg.steps}
                             listID={listWrite(turn.steps)?.call.id}
-                            running={
-                              end &&
-                              last &&
-                              active &&
-                              !text &&
-                              (!waiting || stepGoing)
-                            }
-                            paused={end && waiting}
-                            wait={end ? wait : undefined}
+                            running={end && live}
                           />
                         );
                       })}
-                    {live &&
-                      !waiting &&
-                      !text &&
-                      turn.steps[turn.steps.length - 1]?.kind === "note" && (
-                        <Thinking wait={wait} />
-                      )}
-                    {last &&
-                      approvals.map((a) => (
-                        <ApprovalCard
-                          key={a.id}
-                          approval={a}
-                          onDecide={decide}
-                          onLimits={onLimits}
-                        />
-                      ))}
                     {turn.answer && (
                       <Answer
                         text={turn.answer}
@@ -2596,6 +2604,38 @@ export function Chat({
                         />
                       );
                     })}
+                    {/* what waits for the person, under all that was made: over
+                        an image it was out of sight, and the chat looked
+                        stuck (28/12) */}
+                    {last &&
+                      approvals.map((a) => (
+                        <ApprovalCard
+                          key={a.id}
+                          approval={a}
+                          onDecide={decide}
+                          onLimits={onLimits}
+                        />
+                      ))}
+                    {/* always the last: what it is doing now */}
+                    {busy && (
+                      <Working
+                        now={
+                          waiting
+                            ? {
+                                key: "wait",
+                                words: t("doing_wait"),
+                                still: true,
+                              }
+                            : growing && !running.length
+                              ? { key: "answer", words: t("doing_answer") }
+                              : doing(running, writing, {
+                                  t,
+                                  files: arts.artifacts,
+                                  places: images.places,
+                                })
+                        }
+                      />
+                    )}
                   </section>
                 );
               })}

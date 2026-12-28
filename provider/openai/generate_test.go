@@ -334,12 +334,12 @@ func TestCloseFailureMakesCallInterrupted(t *testing.T) {
 	p := mustNew(t, Config{BaseURL: "https://x.test", Model: "m"})
 	body := `{"choices":[{"message":{"content":"ok"}}]}`
 	resp := &http.Response{Body: brokenBody{strings.NewReader(body), stderrors.New("reset")}}
-	_, err := p.read(resp, nil, true, func(error) {})
+	_, err := p.read(resp, nil, &agent.Request{Tools: []agent.ToolSpec{{}}}, func(error) {})
 	if !errors.HasCode(err, agent.ErrProviderInterrupted) || !isRetryable(err) {
 		t.Fatalf("close failure: %v", err)
 	}
 	resp = &http.Response{Body: brokenBody{strings.NewReader(`garbage`), stderrors.New("reset")}}
-	if _, err := p.read(resp, nil, true, func(error) {}); !errors.HasCode(err, agent.ErrProviderResponse) {
+	if _, err := p.read(resp, nil, &agent.Request{Tools: []agent.ToolSpec{{}}}, func(error) {}); !errors.HasCode(err, agent.ErrProviderResponse) {
 		t.Fatalf("decode failure lost its code behind the close failure: %v", err)
 	}
 }
@@ -387,7 +387,7 @@ func TestReasoningByEitherName(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", in, err)
 		}
-		live, err := decodeStream(strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"ok\","+in+"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), func(string) error { return nil }, true)
+		live, err := decodeStream(strings.NewReader("data: {\"choices\":[{\"delta\":{\"content\":\"ok\","+in+"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"), func(string) error { return nil }, nil, true)
 		if err != nil {
 			t.Fatalf("%s: %v", in, err)
 		}

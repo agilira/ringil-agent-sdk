@@ -115,6 +115,7 @@
   --code-title: #795e26;
   --code-type: #267f99;
   --step: #676767;
+  --light: rgba(255, 255, 255, 0.62);
   color: var(--text);
   background: var(--bg);
   color-scheme: light;
@@ -203,6 +204,7 @@
   --code-title: #d2a8ff;
   --code-type: #ffa657;
   --step: #9a9a9a;
+  --light: rgba(255, 255, 255, 0.055);
   color-scheme: dark;
 }
 * {
@@ -4007,19 +4009,18 @@ span.picker {
     transform: none;
   }
 }
-/* an image being made: its place, breathing */
-.image-coming {
-  background: var(--bubble);
-  animation: breathe 1.6s ease-in-out infinite;
+/* an image being made: its place, a light over it (.light); it comes up
+   in it once loaded, nothing breathing meanwhile */
+.image-coming,
+.made-came {
+  background: var(--card-hover);
 }
-/* it waits for a permission */
-.image-coming.still {
+.made-came .media-loading {
   animation: none;
+  background: none;
 }
-@media (prefers-reduced-motion: reduce) {
-  .image-coming {
-    animation: none;
-  }
+.made-came .media > img {
+  transition-duration: 600ms;
 }
 /* an image on the whole screen */
 .image-viewer {
@@ -4616,6 +4617,120 @@ button.sent-card:hover {
 .steps {
   margin: 6px 0 16px;
 }
+/* what the agent is doing now, the answer's last line: a light crosses
+   its words, darker than they are, so they are always read */
+.working {
+  position: relative;
+  height: 26px;
+  margin: 16px 0 0;
+  font-size: 16px;
+  line-height: 26px;
+  letter-spacing: 0.01em;
+  color: var(--step);
+  animation: title-in 260ms ease-in-out;
+}
+.working-words {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  gap: 0.3em;
+  white-space: nowrap;
+  /* once those before it have gone: never two over each other */
+  animation: working-in 280ms 130ms cubic-bezier(0.2, 0.7, 0.3, 1) backwards;
+}
+.working-out {
+  animation: working-out 150ms ease-in forwards;
+}
+.working-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.working-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  animation: title-in 400ms ease-in-out;
+}
+.lit {
+  background: linear-gradient(
+      100deg,
+      var(--step) 40%,
+      var(--text) 50%,
+      var(--step) 60%
+    )
+    100% 0 / 280% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
+  animation: lit 2.6s linear infinite;
+}
+@keyframes working-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px);
+  }
+}
+@keyframes working-out {
+  to {
+    opacity: 0;
+    transform: translateY(-5px);
+  }
+}
+@keyframes lit {
+  to {
+    background-position: -40% 0;
+  }
+}
+/* something on its way: the same light over its place (light.ts) */
+.light {
+  position: relative;
+  overflow: hidden;
+}
+.light::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(-1 * var(--light-x, 0px));
+  width: var(--light-w, 100%);
+  background: linear-gradient(
+    100deg,
+    transparent 30%,
+    var(--light) 50%,
+    transparent 70%
+  );
+  transform: translateX(-70%);
+  animation: light 2.6s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+@keyframes light {
+  to {
+    transform: translateX(70%);
+  }
+}
+/* a card's kind, not known for sure yet */
+.card-wait {
+  display: block;
+  width: 92px;
+  height: 8px;
+  margin: 5px 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--text) 9%, transparent);
+}
+@media (prefers-reduced-motion: reduce) {
+  .working-words,
+  .working-out {
+    animation-name: title-in;
+    animation-duration: 1ms;
+  }
+  .lit {
+    background: none;
+    color: var(--step);
+    animation: none;
+  }
+  .light::before {
+    display: none;
+  }
+}
 .steps-line.thinking {
   display: inline-flex;
   align-items: center;
@@ -4628,6 +4743,7 @@ button.sent-card:hover {
   min-height: 26px;
   gap: 6px;
   font-size: 16px;
+  line-height: 24px;
   letter-spacing: 0.01em;
   font-weight: 400;
   color: var(--step);
@@ -10214,6 +10330,7 @@ button.cap:disabled {
   --code-title: #795e26;
   --code-type: #267f99;
   --step: #676767;
+  --light: rgba(255, 255, 255, 0.62);
 }
 /* An A4 sheet (210 × 297 mm: 794 px at 96 dpi), as the document's
    style has it by default (docstyle: 20 mm margins, the body at 12 pt,

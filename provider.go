@@ -65,6 +65,26 @@ type Request struct {
 	// it (OwnSearch); one without ignores WebSearch, and the host's tool
 	// searches.
 	WebSearch bool
+	// Writing, when set, hears of the calls the model is writing, before
+	// its answer is whole.
+	Writing CallSink `json:"-"`
+}
+
+// CallSink hears of a call as the model writes it: its name, and its
+// arguments so far, not yet whole (their first maxCallHead bytes). The
+// text of a page takes minutes to write, and until its end nothing else
+// says what the model is doing. An adapter whose API sends calls whole
+// never tells; a call told may still not come (an answer cut).
+type CallSink func(id, name, args string)
+
+// maxCallHead is how much of a call's arguments a CallSink is given.
+const maxCallHead = 4 << 10
+
+// Tell tells s, when there is one, of a call named so far.
+func (s CallSink) Tell(id, name, args string) {
+	if s != nil && name != "" {
+		s(id, name, args[:min(len(args), maxCallHead)])
+	}
 }
 
 // ToolChoice tells the model whether it may, must or must not call tools.

@@ -42,7 +42,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 		return httpcall.Finish(ctx, nil, err)
 	}
 	reader := httpcall.NewStallReader(resp.Body, p.stall, cancel)
-	s := newStream(sink, p.source())
+	s := newStream(sink, req.Writing, p.source())
 	err = s.read(reader)
 	reader.Stop()
 	if closeErr := resp.Body.Close(); closeErr != nil {

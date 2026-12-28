@@ -44,7 +44,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if err != nil {
 		return nil, err
 	}
-	msg, err := p.stream(ctx, params, key, sink)
+	msg, err := p.stream(ctx, params, key, sink, req.Writing)
 	if p.refusedForcing(req, err) {
 		// the answer goes on as asked again: without the forcing (audit 03/12)
 		msg, params, err = p.unforcedRetry(ctx, req, key, sink)
@@ -55,7 +55,7 @@ func (p *provider) Generate(ctx context.Context, req *agent.Request, sink agent.
 	if msg == nil || msg.StopReason == "" { // every message the API ends says why
 		return nil, errors.New(agent.ErrProviderResponse, "the answer is not a whole message")
 	}
-	if msg, err = p.goOn(ctx, params, key, sink, msg); err != nil {
+	if msg, err = p.goOn(ctx, params, key, sink, req.Writing, msg); err != nil {
 		return nil, failure(ctx, err)
 	}
 	return p.decode(msg), nil
@@ -67,7 +67,7 @@ const maxPauses = 4
 // goOn continues an answer the API paused (a long web search): the paused
 // part goes back as it came, the next goes on from it; the whole is one
 // answer, its usage the sum.
-func (p *provider) goOn(ctx context.Context, params anthropic.BetaMessageNewParams, key string, sink agent.TextSink, msg *anthropic.BetaMessage) (*anthropic.BetaMessage, error) {
+func (p *provider) goOn(ctx context.Context, params anthropic.BetaMessageNewParams, key string, sink agent.TextSink, writing agent.CallSink, msg *anthropic.BetaMessage) (*anthropic.BetaMessage, error) {
 	whole := *msg
 	params.Messages = slices.Clone(params.Messages)
 	for i := 0; msg.StopReason == anthropic.BetaStopReasonPauseTurn && i < maxPauses; i++ {
@@ -78,7 +78,7 @@ func (p *provider) goOn(ctx context.Context, params anthropic.BetaMessageNewPara
 		} else {
 			params.Messages[len(params.Messages)-1] = whole.ToParam()
 		}
-		next, err := p.stream(ctx, params, key, sink)
+		next, err := p.stream(ctx, params, key, sink, writing)
 		if err != nil {
 			return nil, err
 		}
@@ -110,7 +110,7 @@ func (e sinkError) Error() string { return e.err.Error() }
 
 // stream reads the events, sends each piece of text to sink and builds
 // the message.
-func (p *provider) stream(ctx context.Context, params anthropic.BetaMessageNewParams, key string, sink agent.TextSink) (*anthropic.BetaMessage, error) {
+func (p *provider) stream(ctx context.Context, params anthropic.BetaMessageNewParams, key string, sink agent.TextSink, writing agent.CallSink) (*anthropic.BetaMessage, error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	events := p.client.Beta.Messages.NewStreaming(ctx, params, option.WithAPIKey(key))
@@ -121,6 +121,7 @@ func (p *provider) stream(ctx context.Context, params anthropic.BetaMessageNewPa
 		if err := msg.Accumulate(event); err != nil {
 			return nil, errors.Wrap(err, agent.ErrProviderResponse, "stream events out of order")
 		}
+		tellCall(event, msg, writing)
 		if err := forward(event, sink); err != nil {
 			return nil, err
 		}
@@ -132,6 +133,17 @@ func (p *provider) stream(ctx context.Context, params anthropic.BetaMessageNewPa
 		return nil, errors.New(agent.ErrProviderInterrupted, "stream ended before the message did").AsRetryable()
 	}
 	return msg, nil
+}
+
+// tellCall tells writing of the call an event is a piece of.
+func tellCall(event anthropic.BetaRawMessageStreamEventUnion, msg *anthropic.BetaMessage, writing agent.CallSink) {
+	at := event.Index
+	if writing == nil || !strings.HasPrefix(event.Type, "content_block_") || at < 0 || at >= int64(len(msg.Content)) {
+		return
+	}
+	if b := &msg.Content[at]; b.Type == "tool_use" {
+		writing.Tell(b.ID, b.Name, string(b.Input[:min(len(b.Input), 4<<10)]))
+	}
 }
 
 // forward sends the text an event carries to sink, when there is one.
@@ -159,7 +171,7 @@ func (p *provider) unforcedRetry(ctx context.Context, req *agent.Request, key st
 	if err != nil {
 		return nil, params, err
 	}
-	msg, err := p.stream(ctx, params, key, sink)
+	msg, err := p.stream(ctx, params, key, sink, req.Writing)
 	return msg, params, err
 }
 

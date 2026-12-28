@@ -409,3 +409,15 @@ func TestAudioUnknownMIMERejected(t *testing.T) {
 		t.Fatalf("expected unknown audio MIME replaced by note, got %v", user)
 	}
 }
+
+func TestACallIsToldAsItIsWritten(t *testing.T) {
+	s := newServer(t, answer{body: callStream})
+	var told []string
+	req := &agent.Request{Messages: []agent.Message{agent.UserText("weather?")}, Writing: func(id, name, args string) { told = append(told, id+" "+name+" "+args) }}
+	if _, err := newProvider(t, s).Generate(t.Context(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(told, "|"); got != `call_1 weather {}|call_1 weather {"city":|call_1 weather {"city":"Rome"}|call_2 weather {"city":"Paris"}` {
+		t.Error(got)
+	}
+}

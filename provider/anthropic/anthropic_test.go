@@ -620,3 +620,19 @@ func TestAudioNamed(t *testing.T) {
 		t.Fatalf("sent %s", f.sent(0))
 	}
 }
+
+func TestACallIsToldAsItIsWritten(t *testing.T) {
+	_, url := newFake(t, map[string]any{"content": []any{
+		map[string]any{"type": "text", "text": "Cerco."},
+		map[string]any{"type": "tool_use", "id": "toolu_1", "name": "lookup", "input": json.RawMessage(`{"word":"a"}`)},
+	}, "stop_reason": "tool_use"})
+	var told []string
+	req := &agent.Request{Messages: []agent.Message{agent.UserText("cerca")}, Tools: []agent.ToolSpec{lookup},
+		Writing: func(id, name, args string) { told = append(told, id+" "+name+" "+args) }}
+	if _, err := open(t, url, Config{}).Generate(t.Context(), req, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(told) < 3 || !strings.HasPrefix(told[0], "toolu_1 lookup") || told[len(told)-1] != `toolu_1 lookup {"word":"a"}` {
+		t.Errorf("%q", told)
+	}
+}

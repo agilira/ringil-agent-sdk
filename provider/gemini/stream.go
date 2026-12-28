@@ -7,6 +7,7 @@ package gemini
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/rand"
 	"encoding/json"
 	"io"
@@ -99,6 +100,7 @@ type partial struct {
 
 type stream struct {
 	sink      agent.TextSink
+	writing   agent.CallSink
 	source    string
 	steps     []*partial
 	byIndex   map[int]*partial
@@ -111,8 +113,8 @@ type stream struct {
 	calls     []searchCall
 }
 
-func newStream(sink agent.TextSink, source string) *stream {
-	return &stream{sink: sink, source: source, byIndex: map[int]*partial{}}
+func newStream(sink agent.TextSink, writing agent.CallSink, source string) *stream {
+	return &stream{sink: sink, writing: writing, source: source, byIndex: map[int]*partial{}}
 }
 
 func (s *stream) read(r io.Reader) error {
@@ -157,10 +159,18 @@ func (s *stream) start(e event) error {
 	}
 	s.steps = append(s.steps, p)
 	s.byIndex[*e.Index] = p
+	s.tell(p)
 	if p.typ == stepOutput && p.text.Len() > 0 && s.sink != nil {
 		return sinkErr(s.sink(p.text.String()))
 	}
 	return nil
+}
+
+// tell tells of a call as it is written.
+func (s *stream) tell(p *partial) {
+	if p.typ == stepCall {
+		s.writing.Tell(p.id, p.name, cmp.Or(p.argsText.String(), string(p.args)))
+	}
 }
 
 // newPartial is a step as it starts: whole for some (a call), empty for
@@ -198,6 +208,7 @@ func (s *stream) delta(e event) error {
 		return err
 	}
 	p := s.byIndex[*e.Index]
+	defer s.tell(p)
 	if shown := p.apply(d); shown != "" && s.sink != nil {
 		return sinkErr(s.sink(shown))
 	}

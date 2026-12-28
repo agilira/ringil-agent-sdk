@@ -138,7 +138,7 @@ func checkVertexSearched(t *testing.T, resp *agent.Response) {
 
 // Audit 03/12: a query both the start and a delta say is one search.
 func TestQuerySaidTwiceIsOneSearch(t *testing.T) {
-	st := newStream(nil, "google:m")
+	st := newStream(nil, nil, "google:m")
 	err := st.read(strings.NewReader(sse(
 		`{"index":0,"step":{"type":"google_search_call","id":"g","arguments":{"queries":["q"]}},"event_type":"step.start"}`,
 		`{"index":0,"delta":{"type":"google_search_call","queries":["q"]},"event_type":"step.delta"}`, completed)))
@@ -164,7 +164,7 @@ func withSuggestions(t *testing.T, p agent.Part) {
 // by the title Google gives; each goes after what it supports.
 func TestRedirectsNamedBySite(t *testing.T) {
 	r := "https://vertexaisearch.cloud.google.com/grounding-api-redirect/"
-	st := newStream(nil, "google:m")
+	st := newStream(nil, nil, "google:m")
 	err := st.read(strings.NewReader(sse(
 		`{"index":0,"step":{"type":"google_search_call","id":"g","arguments":{"queries":["q"]}},"event_type":"step.start"}`,
 		`{"index":1,"step":{"type":"model_output"},"event_type":"step.start"}`,
