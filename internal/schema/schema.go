@@ -61,6 +61,8 @@ type Field struct {
 	Name     string
 	Node     *Node
 	Required bool
+	// Asked: told to be required, its lack forgiven (tag ask:"true").
+	Asked bool
 }
 
 var (
@@ -245,7 +247,7 @@ func (c *compiler) field(sf reflect.StructField, name, opts string, n *Node, see
 		return errors.Wrap(err, ErrType, "field "+name)
 	}
 	optional := node.Nullable || hasOption(opts, "omitempty") || hasOption(opts, "omitzero")
-	n.Fields = append(n.Fields, Field{Name: name, Node: node, Required: !optional})
+	n.Fields = append(n.Fields, Field{Name: name, Node: node, Required: !optional, Asked: sf.Tag.Get("ask") == "true"})
 	return nil
 }
 

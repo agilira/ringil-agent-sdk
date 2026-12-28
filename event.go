@@ -110,6 +110,9 @@ type Event struct {
 	// Searches are the web searches the model ran by itself, on
 	// EventModel (PartSearch parts).
 	Searches []Part
+	// Calls are the calls the model asked for in its answer, on EventModel,
+	// before the first starts: a host can show those still waiting.
+	Calls []ToolCall
 	// Result is set on EventDone.
 	Result *Result
 	// Model is the model that answered, on EventModel (the router's

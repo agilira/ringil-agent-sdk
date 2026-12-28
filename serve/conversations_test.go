@@ -961,3 +961,24 @@ func TestConversationsArchivedOrNot(t *testing.T) {
 		}
 	}
 }
+
+// Calls asked for together go to the app at once, before those that wait
+// start (28/12: the images' places); one alone starts by itself.
+func TestCallsAskedTogetherGoToTheApp(t *testing.T) {
+	calls := []agent.ToolCall{{ID: "a", Name: "x", Input: []byte(`{"n":1}`)}, {ID: "b", Name: "x", Input: []byte(`{`)}}
+	w := wire(agent.Event{Kind: agent.EventModel, Calls: calls})
+	if len(w.Calls) != 2 || w.Calls[0].ID != "a" || string(w.Calls[0].Input) != `{"n":1}` {
+		t.Fatalf("%+v", w.Calls)
+	}
+	if _, err := json.Marshal(w); err != nil {
+		t.Fatal(err)
+	}
+	// a file's text is not told twice
+	calls[1].Input = []byte(`"` + strings.Repeat("x", maxWaitingInput) + `"`)
+	if w := wire(agent.Event{Kind: agent.EventModel, Calls: calls}); w.Calls[0].Input == nil || w.Calls[1].Input != nil {
+		t.Fatal("inputs")
+	}
+	if w := wire(agent.Event{Kind: agent.EventModel, Calls: calls[:1]}); w.Calls != nil {
+		t.Fatalf("%+v", w.Calls)
+	}
+}

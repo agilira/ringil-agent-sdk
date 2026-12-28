@@ -32,7 +32,9 @@ import (
 //
 // Tags: json (name, omitempty, omitzero), desc, enum (strings), min and max
 // (value of numbers, length of strings, items of arrays). A field is
-// required unless it is a pointer or tagged omitempty/omitzero.
+// required unless it is a pointer or tagged omitempty/omitzero; one of
+// these tagged ask:"true" is told to the model as required, as models leave
+// out what they may, and a call without it is good all the same.
 //
 // Before fn runs, the arguments are checked against the schema: unknown
 // fields (including case variants), wrong types, out-of-range numbers and

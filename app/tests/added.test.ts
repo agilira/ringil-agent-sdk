@@ -26,6 +26,34 @@ describe("artifacts a call added", () => {
       ),
     ).toEqual([]);
   });
+  it("are in the order they were made, the list having the latest first", () => {
+    const by = (path: string, at: number) => ({
+      ...art(path),
+      call: "c1",
+      created: `2026-12-28T10:00:0${at}.123456789Z`,
+    });
+    const answer = { content: "" };
+    const paths = (name: string, list: Artifact[]) =>
+      addedBy({ id: "c1", name }, answer, list).map((a) => a.path);
+    expect(
+      paths("generate_image", [by("/a", 3), by("/c", 2), by("/b", 1)]),
+    ).toEqual(["/b", "/c", "/a"]);
+    // no time said: the list's, turned
+    expect(
+      paths("generate_image", [
+        { ...art("/2"), call: "c1" },
+        { ...art("/1"), call: "c1" },
+      ]),
+    ).toEqual(["/1", "/2"]);
+    expect(
+      paths("bash", [
+        by("/t-2.png", 3),
+        by("/t-10.png", 2),
+        by("/t.png", 1),
+        by("/t-1.png", 1),
+      ]),
+    ).toEqual(["/t.png", "/t-1.png", "/t-2.png", "/t-10.png"]);
+  });
   it("are those a bash command made, as its answer names them", () => {
     const answer = {
       content:

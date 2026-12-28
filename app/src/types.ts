@@ -199,6 +199,8 @@ export interface RunEvent {
   switched?: ModelSwitch[];
   // searches the model ran by itself in the call (a model event)
   searches?: Search[];
+  // calls the model asked for at once, some still to start (a model event)
+  calls?: Call[];
   // recalled: the memories added to the run's context (a recalled event)
   recalled?: Recalled[];
   // moved: the chat went on in another place (a moved event)

@@ -22,12 +22,31 @@ export function addedBy(
   // by the call that added them, as the server keeps it (14/12: the agent
   // is told a file of its work by its name alone, no path to read here)
   const mine = artifacts.filter((a) => a.call && a.call === call.id);
-  if (mine.length) return mine;
+  if (mine.length) return inOrder(mine, call.name);
   return namedBy(
     call.name,
     answer.content,
     artifacts.filter((a) => !a.call),
   );
+}
+
+// stem is a path without its ending: photo is before photo-2.
+const stem = (path: string) => path.replace(/\.[^./\\]*$/, "");
+
+// inOrder are the files of one call as they were made: the list has the
+// latest first (28/12: a chat's photos went backwards). Those of a
+// command are shown all at once, after it, by name: photo-2 is before
+// photo-10.
+function inOrder(mine: Artifact[], tool: string) {
+  if (tool === "bash")
+    return [...mine].sort((a, b) =>
+      stem(a.path).localeCompare(stem(b.path), "en", { numeric: true }),
+    );
+  return [...mine]
+    .reverse()
+    .sort(
+      (a, b) => Date.parse(a.created ?? "") - Date.parse(b.created ?? "") || 0,
+    );
 }
 
 // namedBy are the artifacts a call's answer names, for those kept before

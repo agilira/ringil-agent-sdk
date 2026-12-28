@@ -46,6 +46,9 @@ type wireEvent struct {
 	// Searches are the web searches the model ran by itself (a model
 	// event).
 	Searches []wireSearch `json:"searches,omitzero"`
+	// Calls are those the model asked for at once (a model event), when more
+	// than one: some wait for others, and start later.
+	Calls []wireCall `json:"calls,omitzero"`
 	// Recalled are the memories added to the run's context (a recalled
 	// event).
 	Recalled []wireMemory       `json:"recalled,omitzero"`
@@ -104,12 +107,25 @@ type wireOutput struct {
 	IsError bool   `json:"is_error,omitzero"`
 }
 
+// maxWaitingInput bounds the input of a call told before it starts: a
+// file's text would go twice, and take the log's room.
+const maxWaitingInput = 8 << 10
+
 func wire(ev agent.Event) wireEvent {
 	w := wireEvent{Kind: string(ev.Kind), Run: ev.Run, Seq: ev.Seq, Time: ev.Time, Parent: ev.Parent,
 		Worker: ev.Worker, Task: ev.Task, ParentCall: ev.ParentCall, MS: ev.Duration.Milliseconds(), Text: ev.Text, Usage: ev.Usage, Stop: ev.Stop, Model: ev.Model,
 		Provider: ev.Provider, Switched: ev.Switched, Searches: wireSearches(ev.Searches), Recalled: wireMemories(ev.Memories)}
 	if ev.Call != nil {
 		w.Call = &wireCall{ID: ev.Call.ID, Name: ev.Call.Name, Input: safeJSON(ev.Call.Input)}
+	}
+	if len(ev.Calls) > 1 {
+		for _, c := range ev.Calls {
+			said := wireCall{ID: c.ID, Name: c.Name}
+			if len(c.Input) <= maxWaitingInput {
+				said.Input = safeJSON(c.Input)
+			}
+			w.Calls = append(w.Calls, said)
+		}
 	}
 	if ev.Output != nil {
 		w.Output = &wireOutput{Content: ev.Output.Content, IsError: ev.Output.IsError}

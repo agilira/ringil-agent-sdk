@@ -232,3 +232,23 @@ func TestBadEmbeddedField(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// A field asked for is told to be required, and its lack forgiven.
+func TestAskedField(t *testing.T) {
+	type in struct {
+		A string `json:"a"`
+		B string `json:"b,omitempty" ask:"true"`
+		C string `json:"c,omitempty"`
+	}
+	n, err := For(reflect.TypeFor[in]())
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc, err := n.JSON()
+	if err != nil || !strings.Contains(string(doc), `"required":["a","b"]`) {
+		t.Fatalf("%s %v", doc, err)
+	}
+	if _, _, problems := n.Validate([]byte(`{"a":"x"}`)); len(problems) > 0 {
+		t.Fatal(problems)
+	}
+}

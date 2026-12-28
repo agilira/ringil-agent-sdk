@@ -9,12 +9,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
 	"math"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -386,5 +388,81 @@ func TestImagePartBoundedRead(t *testing.T) {
 	}
 	if _, _, ok := imagePart(artifact.Artifact{Path: p}, 100, true); ok {
 		t.Fatal("expected imagePart to refuse file that grew past maxOpenImage")
+	}
+}
+
+// The model is told to say how many images it will make; one that does not
+// has its image all the same.
+func TestSetIsAskedFor(t *testing.T) {
+	tool := agent.NewTool("x", "X.", func(_ context.Context, in imageIn) (string, error) { return in.Path, nil })
+	var doc struct {
+		Required   []string
+		Properties map[string]any
+	}
+	if err := json.Unmarshal(tool.Spec().InputSchema, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(doc.Required, []string{"set", "prompt", "path"}) || doc.Properties["set"] == nil {
+		t.Fatalf("%v", doc.Required)
+	}
+	if out, err := tool.Call(context.Background(), json.RawMessage(`{"prompt":"x","path":"a.png"}`)); err != nil || out.Content != "a.png" {
+		t.Fatalf("%+v %v", out, err)
+	}
+}
+
+// An image asked for without its aspect has the one its set says; one that
+// failed is still to make, and another set starts anew.
+func TestAnImagesAspectIsItsSets(t *testing.T) {
+	var s imageSets
+	set := []string{"16:9", "2:3", "1:1"}
+	next := func(run string, in imageIn, err error) string {
+		got := s.aspect(run, in)
+		s.done(run, in, err)
+		return got
+	}
+	for i, x := range []struct {
+		run  string
+		in   imageIn
+		err  error
+		want string
+	}{
+		{"r", imageIn{Set: set}, nil, "16:9"},
+		{"r", imageIn{Set: set}, context.Canceled, "2:3"},
+		{"other", imageIn{Set: set}, nil, "16:9"},
+		{"r", imageIn{Set: set, Aspect: "3:4"}, nil, "3:4"},
+		{"r", imageIn{Set: set}, nil, "1:1"},
+		{"r", imageIn{Set: set}, nil, "16:9"}, // the same set once more
+		{"r", imageIn{Set: []string{"2:3"}}, nil, "2:3"},
+		{"r", imageIn{Set: []string{"wide", "2:3"}}, nil, ""},
+		{"r", imageIn{Set: []string{"wide", "2:3"}}, nil, "2:3"},
+		{"r", imageIn{}, nil, ""},
+	} {
+		if got := next(x.run, x.in, x.err); got != x.want {
+			t.Errorf("%d: %q, want %q", i, got, x.want)
+		}
+	}
+}
+
+// When more than 64 runs accumulate, only the oldest entry is evicted so
+// recent active runs keep their place, and completed sets are removed.
+func TestImageSetsEvictsOldestNotActive(t *testing.T) {
+	var s imageSets
+	in := imageIn{Set: []string{"16:9", "2:3"}}
+	for i := range 65 {
+		s.done(fmt.Sprintf("r%d", i), in, nil)
+	}
+	s.done("active", in, nil)
+	for i := 65; i <= 70; i++ {
+		s.done(fmt.Sprintf("r%d", i), in, nil)
+	}
+	if len(s.runs) > 64 {
+		t.Fatalf("runs grew to %d, want <= 64", len(s.runs))
+	}
+	if got := s.aspect("active", in); got != "2:3" {
+		t.Fatalf("active aspect = %q, want %q", got, "2:3")
+	}
+	s.done("active", in, nil)
+	if _, ok := s.runs["active"]; ok {
+		t.Fatal("completed set was not removed from runs")
 	}
 }

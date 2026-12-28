@@ -1097,7 +1097,7 @@ func (r *run) keep(ctx context.Context, resp *Response) (*Response, error) {
 	}
 	resp.Message = msg
 	return resp, r.emit(Event{Kind: EventModel, Usage: resp.Usage, Stop: resp.Stop, Duration: time.Since(r.modelStart), Model: msg.Model, Provider: msg.Provider, Switched: msg.Switched,
-		Searches: msg.Searches()})
+		Searches: msg.Searches(), Calls: slices.Clone(msg.Calls)})
 }
 
 // answeredBy is who answered resp, as the message keeps it: the model

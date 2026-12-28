@@ -2763,6 +2763,7 @@ span.picker {
    width; one alone at most 60% of the screen high, so the answer stays
    in view */
 .made-images {
+  position: relative; /* its places are measured in it (slide.ts) */
   display: grid;
   grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
   align-items: start;
@@ -2773,6 +2774,38 @@ span.picker {
   position: relative;
   border-radius: 12px;
   overflow: hidden;
+}
+/* several: rows of one height, the column's whole width, each uncut, its
+   place in Artifacts (rowPlace) */
+.made-rows {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.made-growing {
+  justify-content: flex-start;
+}
+.made-rows .made-image {
+  min-width: 0;
+}
+.made-rows .made-image-view {
+  display: grid;
+  place-items: center;
+  height: 100%;
+}
+.made-rows .made-image-view .media {
+  width: 100%;
+}
+.made-fills .made-image-view,
+.made-fills .made-image-view .media {
+  display: block;
+  height: 100%;
+}
+.made-images .made-fills .made-image-view .media img {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
 }
 /* one alone narrower than the column (held to the window's height): in
    its middle, not at its start (21/12, Antonio); its box is the picture's
@@ -3978,6 +4011,10 @@ span.picker {
 .image-coming {
   background: var(--bubble);
   animation: breathe 1.6s ease-in-out infinite;
+}
+/* it waits for a permission */
+.image-coming.still {
+  animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .image-coming {

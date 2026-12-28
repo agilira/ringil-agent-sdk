@@ -186,6 +186,7 @@ import { thumb } from "./Gallery";
 import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
+import { imageCalls, placesOf } from "./imageplaces";
 import { followed, movedFiles } from "./renamed";
 import {
   afterClose,
@@ -236,24 +237,6 @@ type Activity =
 // setError tells an error as a notification, which goes by itself; ""
 // (clearing) has nothing left to clear.
 const setError = (text: string) => notify("error", text);
-
-// imageAsked is the shape and the count of the images a generate_image
-// call asks for (its input, whole or still coming as text).
-function imageAsked(input: unknown): { aspect?: string; count: number } {
-  let v = input;
-  if (typeof v === "string") {
-    try {
-      v = JSON.parse(v);
-    } catch {
-      v = {};
-    }
-  }
-  const o = (v ?? {}) as { aspect?: unknown; count?: unknown };
-  return {
-    aspect: typeof o.aspect === "string" ? o.aspect : undefined,
-    count: typeof o.count === "number" ? o.count : 1,
-  };
-}
 
 // lastSaid: what the server told the last chat about the models and the
 // approvals, for the next one to start from (the app mounts a chat for
@@ -584,6 +567,9 @@ export function Chat({
   const [lastAt, setLastAt] = useState(0);
   const [now, setNow] = useState(0);
   // liveBy: who answers the run going on, until its messages are read
+  // waitingCalls are the images asked for together in the answer going on:
+  // those not started yet have their places too
+  const [waitingCalls, setWaitingCalls] = useState<Call[]>([]);
   const [liveBy, setLiveBy] = useState<By>();
   useEffect(() => {
     if (!active) return;
@@ -883,6 +869,7 @@ export function Chat({
     setProfile(snapshot.profile);
     let final = "";
     setLiveBy(undefined);
+    setWaitingCalls([]);
     setTasks(noTasks);
     setLastAt(Date.now());
     setNow(Date.now());
@@ -896,6 +883,7 @@ export function Chat({
           void openWaiting(snapshot.conversation, controller.signal, false);
         setTasks((s) => tasksAfter(s, e));
         setLastAt(Date.now());
+        if (e.kind === "model" && !e.parent) setWaitingCalls(imageCalls(e));
         if (e.kind === "model" && e.model && !e.parent)
           setLiveBy((b) => ({
             model: e.model!,
@@ -1916,18 +1904,33 @@ export function Chat({
     }
     if (text) turn.answer = text;
   }
+  // imagePlaces are the places of a turn's images (placesOf); a worker's
+  // are its own, not the turn's
+  function imagePlaces(steps: Step[], live: boolean) {
+    const calls = steps.flatMap((st) => {
+      if (st.kind !== "call") return [];
+      const listed = st.worker ? [] : artifactsOf(st.call, st.result);
+      return [
+        {
+          call: st.call,
+          running: st.running,
+          worker: st.worker,
+          ok: !!st.result && !st.result.is_error,
+          held: approvals.some((x) => x.call_id === st.call.id),
+          listed: listed.length > 0,
+          images: listed.filter((a) => a.kind === "image" && stillThere(a)),
+        },
+      ];
+    });
+    return placesOf(calls, live ? waitingCalls : [], live);
+  }
   // images are the images made in the chat, in its order, the run going on's
-  // too: the full screen goes from one to the next (a worker's are
-  // its own, not the turn's)
+  // too: the full screen goes from one to the next
   const images = [
     ...new Map(
       view.flatMap((turn) =>
-        turn.steps.flatMap((st) =>
-          st.kind === "call" && !st.worker
-            ? artifactsOf(st.call, st.result)
-                .filter((a) => a.kind === "image" && stillThere(a))
-                .map((a) => [a.id, a] as const)
-            : [],
+        imagePlaces(turn.steps, false).places.flatMap(({ image }) =>
+          image ? [[image.id, image] as const] : [],
         ),
       ),
     ).values(),
@@ -2373,19 +2376,10 @@ export function Chat({
                     );
                 }
                 const cardNames = tabNames(rows.map((r) => r.a));
-                // the images being made, in their shape (a call still
-                // asked about is not making them yet)
-                const coming = turn.steps.flatMap((st) =>
-                  st.kind === "call" &&
-                  st.running &&
-                  !st.worker &&
-                  st.call.name === "generate_image" &&
-                  !approvals.some((x) => x.call_id === st.call.id)
-                    ? [{ id: st.call.id, ...imageAsked(st.call.input) }]
-                    : [],
-                );
                 // the turn going on: its answer is still being written
                 const live = last && active;
+                // its images, each with its place from the first
+                const images = imagePlaces(turn.steps, live);
                 const waiting = approvals.length > 0;
                 const stepGoing = turn.steps.some(
                   (st) => st.kind === "call" && st.running,
@@ -2555,11 +2549,10 @@ export function Chat({
                     {!turn.answer && costLine && (
                       <div className="turn-actions">{costLine}</div>
                     )}
-                    {(made.some((a) => a.kind === "image") ||
-                      coming.length > 0) && (
+                    {images.places.length > 0 && (
                       <MadeImages
-                        images={made.filter((a) => a.kind === "image")}
-                        coming={coming}
+                        places={images.places}
+                        growing={images.growing}
                         open={arts.open}
                         onView={setViewing}
                         onReference={reference}

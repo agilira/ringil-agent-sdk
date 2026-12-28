@@ -334,6 +334,7 @@ func (j *job) addWorker(ev agent.Event) {
 		return
 	}
 	w := wire(ev)
+	w.Calls = nil // the app shows a worker's steps as they start
 	if ev.Kind == agent.EventDone {
 		w.Text = ""
 	}

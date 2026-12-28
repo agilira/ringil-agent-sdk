@@ -98,6 +98,9 @@ func pickModel(here []imageModel, chosen, kind string) (imageModel, bool, error)
 
 // imageIn is generate_image's input.
 type imageIn struct {
+	// Set is read by the app alone, which holds the places of all from the
+	// first (28/12: left out, and they moved at each image)
+	Set    []string `json:"set,omitempty" ask:"true" desc:"The aspect of every image you will make for this request, this one included, in the order you make them (give each its own in aspect too): [\"16:9\",\"1:1\",\"1:1\"] for three images, [\"1:1\"] for one. Decide it before the first image, and give the same list in each call. The app holds their places in the chat."`
 	Prompt string   `json:"prompt" desc:"What to make, in detail: subject, setting, style, light, colours, any text to show in it (quoted)."`
 	Path   string   `json:"path" desc:"Where to save it, a file path ending in .png (named as the work's other files are); more than one get -2, -3…"`
 	Title  string   `json:"title,omitempty" desc:"A short name for it, in the user's language: Cat on the sofa"`
@@ -121,7 +124,7 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 	}
 	c.pictures = missing == nil && (!c.restricted() || slices.Contains(*c.role.Tools, generateImageTool))
 	c.edits = c.pictures && model.edits
-	guard := &editGuard{}
+	guard, sets := &editGuard{}, &imageSets{}
 	return []agent.Tool{agent.NewTool(generateImageTool,
 		"Make images with the image model: pictures, photos, product shots, social posts, flyers. The images are saved and shown to the user in the chat. "+
 			"Do not use this tool for logos, icons, diagrams or vector illustrations: write them as SVG files. "+
@@ -133,14 +136,92 @@ func (c *cli) imageTools(ctx *orpheus.Context) []agent.Tool {
 			if err := guard.check(ctx, in); err != nil {
 				return "", err
 			}
+			in.Aspect = sets.aspect(guard.runIn(ctx), in)
 			out, err := c.makeImages(ctx, model, in, func() { guard.fail(ctx) })
 			guard.done(ctx, in, err)
+			sets.done(guard.runIn(ctx), in, err)
 			return out, err
 		},
 		// an edit: under Auto it runs, as making files is the work asked
 		// for (asking at each image would make a creative suite unusable);
 		// the month's limit is asked about before each (06/12)
 		agent.Edits())}
+}
+
+// imageSets are the images each run said it makes, and how many it made of
+// them: one asked for without its aspect has the one it has there (28/12: a
+// tall photo said in the set alone came square, and was paid for again).
+type imageSets struct {
+	mu   sync.Mutex
+	seq  uint64
+	runs map[string]imageSet
+}
+
+type imageSet struct {
+	said string
+	made int
+	at   uint64
+}
+
+// of is run's set as in says it: said otherwise, or again once all of it was
+// made, it starts anew. mu is held.
+func (s *imageSets) of(run string, in imageIn) imageSet {
+	said := strings.Join(in.Set, " ")
+	if set := s.runs[run]; set.said == said && set.made < len(in.Set) {
+		return set
+	}
+	return imageSet{said: said}
+}
+
+func (s *imageSets) aspect(run string, in imageIn) string {
+	if in.Aspect != "" || len(in.Set) == 0 {
+		return in.Aspect
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want := in.Set[s.of(run, in).made]
+	if !slices.Contains(agent.ImageAspects, want) {
+		return ""
+	}
+	return want
+}
+
+func (s *imageSets) done(run string, in imageIn, err error) {
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	set := s.of(run, in)
+	set.made += max(in.Count, 1)
+	if set.made >= len(in.Set) {
+		delete(s.runs, run)
+		return
+	}
+	if s.runs == nil {
+		s.runs = map[string]imageSet{}
+	}
+	if _, ok := s.runs[run]; !ok {
+		s.prune()
+	}
+	s.seq++
+	set.at = s.seq
+	s.runs[run] = set
+}
+
+// prune drops the oldest tracked run once the map is full. mu is held.
+func (s *imageSets) prune() {
+	if len(s.runs) < 64 {
+		return
+	}
+	var oldest string
+	var minAt uint64
+	for k, v := range s.runs {
+		if oldest == "" || v.at < minAt {
+			oldest, minAt = k, v.at
+		}
+	}
+	delete(s.runs, oldest)
 }
 
 // makeImages makes in's images with the chat's model, counts what it

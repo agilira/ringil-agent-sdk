@@ -51,6 +51,33 @@ func TestAnsweredBy(t *testing.T) {
 	}
 }
 
+// The event of an answer that asks for calls has them all, before the
+// first starts.
+func TestAnswerSaysItsCalls(t *testing.T) {
+	var said []string
+	tool := agent.NewTool("note", "Notes.", func(context.Context, struct{}) (string, error) { return "ok", nil })
+	tools, err := agent.NewRegistry(tool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := agent.Config{Tools: tools, Provider: fake.New(fake.Call("note", `{}`), fake.Reply("done")), Observers: []agent.Observer{func(ev agent.Event) {
+		switch ev.Kind {
+		case agent.EventModel:
+			for _, c := range ev.Calls {
+				said = append(said, "asked "+c.ID)
+			}
+		case agent.EventToolStart:
+			said = append(said, "started "+ev.Call.ID)
+		}
+	}}}
+	if _, err := newAgent(t, cfg).Run(context.Background(), nil, agent.UserText("hi")); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) != 2 || said[0] != strings.Replace(said[1], "started", "asked", 1) {
+		t.Fatalf("%q", said)
+	}
+}
+
 func checkAnswer(t *testing.T, where, model, provider string, switched []agent.ModelSwitch) {
 	t.Helper()
 	if model != "claude-x" || provider != "anthropic" || len(switched) != 1 || switched[0].Reason != "down[31m" || switched[0].Said != "quota[0m" {

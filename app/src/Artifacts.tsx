@@ -35,6 +35,9 @@ import {
 } from "./icons";
 import { CardMenu, type CardMenuItem } from "./ConversationMenu";
 import { Media } from "./Media";
+import { inRows, type Shown } from "./rows";
+import { useSlide } from "./slide";
+import type { Place } from "./imageplaces";
 import { MediaMenu, fileItems } from "./MediaMenu";
 import { artifactActions, type ArtifactAction } from "./artifactActions";
 import { MediaViewer } from "./MediaViewer";
@@ -244,22 +247,23 @@ export function useDetails() {
 
 // MadeImages are the images a turn made, in the chat as ChatGPT and
 // Claude show one (02/12: a card with its name hid it): across the
-// column, side by side to choose (layout). Each has its tools on hover; a
+// column, in rows of one height, each uncut (rows.ts). Each has its tools on hover; a
 // click shows it on the whole screen. The images still being made hold
-// their place in the same grid, in their shape (aspect, as the agent
-// asked them: "16:9"), so nothing moves when they arrive (10/12: two
-// coming stood one above the other, then snapped side by side).
+// their place in the same grid (placesOf), so nothing moves when they
+// arrive (10/12: two coming stood one above the other, then snapped side
+// by side).
 export function MadeImages({
-  images,
-  coming = [],
+  places,
+  growing = false,
   open,
   onView,
   onReference,
   onSaved,
   onChanged,
 }: {
-  images: Artifact[];
-  coming?: { id: string; aspect?: string; count: number }[];
+  places: Place[];
+  // growing: nobody knows how many more will come (inRows)
+  growing?: boolean;
   open: boolean;
   onView: (id: string) => void;
   onReference: (a: Artifact) => void;
@@ -267,84 +271,162 @@ export function MadeImages({
   onChanged: (a: Artifact) => void;
 }) {
   const { t } = useI18n();
-  const places = coming.flatMap((c) => {
-    const [w, h] = (c.aspect ?? "").split(":").map(Number);
-    const r = w > 0 && h > 0 ? w / h : 1;
-    const n = Math.min(Math.max(c.count, 1), 4);
-    return Array.from({ length: n }, (_, i) => ({
-      key: `${c.id}-${i}`,
-      r,
-      first: i === 0,
-    }));
-  });
-  const n = images.length + places.length;
+  const n = places.length;
+  // loaded: the shapes of the images whose file said none
+  const [loaded, setLoaded] = useState<Record<string, number>>({});
+  const all = places.map((p) => ({
+    ...p,
+    r: p.sure ? p.r : (loaded[p.key] ?? p.r),
+  }));
+  // being made: one is said, not each
+  const said = all.findIndex((x) => !x.image && !x.still);
+  const laid = inRows(
+    all.map((x) => x.r),
+    growing,
+  );
+  const box = useRef<HTMLDivElement>(null);
+  useSlide(box, laid.map((x) => `${x.shape} ${x.part}`).join());
   return (
-    <div {...layout(n)}>
-      {images.map((a) => (
-        // one alone of known shape: the place is the box's, so its
-        // button, its corners and its ⋯ are the picture's, not the
-        // column's (21/12)
-        <div
-          key={a.id}
-          className="made-image"
-          style={
-            n === 1 && a.width && a.height ? sizedPlace(a, true) : undefined
-          }
-        >
-          <button
-            className="made-image-view"
-            onClick={() => onView(a.id)}
-            aria-label={a.title}
+    <div
+      ref={box}
+      className={
+        "made-images " +
+        (n === 1
+          ? "made-one"
+          : growing
+            ? "made-rows made-growing"
+            : "made-rows")
+      }
+    >
+      {all.map((x, i) =>
+        !x.image ? (
+          <div
+            key={x.key}
+            data-place={i}
+            className={"made-image image-coming" + (x.still ? " still" : "")}
+            // the live region is the places' alone, and one: the images
+            // made beside are not read out again as others come
+            {...(i === said && {
+              role: "status",
+              "aria-label": t("imageComing"),
+            })}
+            style={
+              n === 1
+                ? // one alone is as an image made (aloneWidth)
+                  { aspectRatio: String(x.r), width: aloneWidth(x.r) }
+                : rowPlace(laid[i])
+            }
+          />
+        ) : (
+          <MadeImage
+            key={x.key}
+            at={i}
+            a={x.image}
+            alone={n === 1}
+            // one alone of known shape: the place is the box's, so its
+            // button, its corners and its ⋯ are the picture's, not the
+            // column's (21/12)
+            place={
+              n > 1
+                ? rowPlace(laid[i])
+                : x.image.width && x.image.height
+                  ? {
+                      ...sizedPlace(x.image, true, x.r),
+                      aspectRatio: String(x.r),
+                    }
+                  : undefined
+            }
+            onShape={(r) => setLoaded((l) => ({ ...l, [x.key]: r }))}
+            onView={onView}
           >
-            <Media
-              kind="image"
-              src={media(a)}
-              alt={a.title}
-              width={a.width}
-              height={a.height}
-              // never wider than it is: a small image is not blown up;
-              // alone, the box's place filled (sizedPlace)
-              boxClassName={a.width && a.height ? "made-sized" : undefined}
-              style={
-                n === 1 && a.width && a.height
-                  ? { width: "100%" }
-                  : sizedPlace(a, false)
-              }
-              onLoad={(e) => {
-                const img = e.currentTarget;
-                if (!a.width && img.naturalWidth > 0 && img.parentElement)
-                  img.parentElement.style.maxWidth = `min(100%, ${img.naturalWidth}px)`;
-              }}
-            />
-          </button>
-          <span className="made-image-tools">
             <MediaMenu
-              a={a}
+              a={x.image}
               open={open}
               onReference={onReference}
               onSaved={onSaved}
               onChanged={onChanged}
             />
-          </span>
-        </div>
-      ))}
-      {places.map((p) => (
-        <div
-          key={p.key}
-          className="made-image image-coming"
-          // the live region is the places' alone (the first of each ask):
-          // the images made beside are not read out again as others come
-          {...(p.first && { role: "status", "aria-label": t("imageComing") })}
-          style={{
-            aspectRatio: String(p.r),
-            // one alone is as an image made (aloneWidth)
-            ...(n === 1 && { width: aloneWidth(p.r) }),
-          }}
-        />
-      ))}
+          </MadeImage>
+        ),
+      )}
     </div>
   );
 }
+
+// MadeImage is one of them, its ⋯ (children) over it.
+function MadeImage({
+  at,
+  a,
+  alone,
+  place,
+  onShape,
+  onView,
+  children,
+}: {
+  // at: its number among them
+  at: number;
+  a: Artifact;
+  alone: boolean;
+  place?: CSSProperties;
+  // onShape says the shape of a file that did not say its own
+  onShape: (r: number) => void;
+  onView: (id: string) => void;
+  children: ReactNode;
+}) {
+  const known = Boolean(a.width && a.height);
+  // large enough for any place here: it fills it, the hair's breadth a
+  // model rounded its shape by left out
+  const fills = known && a.width! >= 700;
+  return (
+    <div
+      className={"made-image" + (fills ? " made-fills" : "")}
+      data-place={at}
+      style={place}
+    >
+      <button
+        className="made-image-view"
+        onClick={() => onView(a.id)}
+        aria-label={a.title}
+      >
+        <Media
+          kind="image"
+          src={media(a)}
+          alt={a.title}
+          width={a.width}
+          height={a.height}
+          // never wider than it is: a small image is not blown up;
+          // alone, the box's place filled (sizedPlace)
+          boxClassName={known ? "made-sized" : undefined}
+          style={
+            fills || (alone && known) ? { width: "100%" } : sizedPlace(a, false)
+          }
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (known || !(img.naturalWidth > 0 && img.naturalHeight > 0))
+              return;
+            onShape(img.naturalWidth / img.naturalHeight);
+            if (img.parentElement)
+              img.parentElement.style.maxWidth = `min(100%, ${img.naturalWidth}px)`;
+          }}
+        />
+      </button>
+      <span className="made-image-tools">{children}</span>
+    </div>
+  );
+}
+
+// rowPlace is an image's place in its row (inRows): the row's width less
+// the gaps, shared by shape. A pixel less, then grown to fill: the last is
+// never sent to the next row by a rounding.
+function rowPlace({ part, shape, of }: Shown): CSSProperties {
+  const width = `calc((100% - ${(of - 1) * rowGap}px) * ${part} - 1px)`;
+  return {
+    flex: `${shape} 1 ${width}`,
+    maxWidth: `calc(${width} + 2px)`,
+    aspectRatio: String(shape),
+  };
+}
+const rowGap = 8; // .made-images' gap
 
 // MadeMedia are the videos and the sounds a turn made, in the chat as its
 // images (12/12: a card opened them in the artifacts' panel, which holds
@@ -422,8 +504,6 @@ export const played = new Set(["video", "audio"]);
 // sound), never in the panel beside (12/12: a sound made opened it).
 export const inTurn = (kind: string) => kind === "image" || played.has(kind);
 
-// layout is a set of n images': one alone, or n columns (four in two
-// rows of two, large enough to choose from).
 // sizedPlace is the place of an image of known shape: never wider than
 // the image; alone, as wide as the column while it fits the window's
 // height (aloneWidth), its height then following: the place is right
@@ -431,10 +511,14 @@ export const inTurn = (kind: string) => kind === "image" || played.has(kind);
 export function sizedPlace(
   a: { width?: number; height?: number },
   alone: boolean,
+  shape?: number,
 ): CSSProperties {
   if (!a.width) return {};
   if (!alone || !a.height) return { maxWidth: `min(100%, ${a.width}px)` };
-  return { width: aloneWidth(a.width / a.height, a.width), maxWidth: "100%" };
+  return {
+    width: aloneWidth(shape ?? a.width / a.height, a.width),
+    maxWidth: "100%",
+  };
 }
 
 // aloneWidth is the width of a media alone of shape r (width over
@@ -449,13 +533,6 @@ export const aloneWidth = (r: number, px?: number) =>
 // chrome is the window's height the chat's header and composer take
 // around a media alone.
 const chrome = 200;
-
-function layout(n: number) {
-  return {
-    className: "made-images" + (n === 1 ? " made-one" : ""),
-    style: { "--columns": n === 4 ? 2 : Math.min(n, 3) } as CSSProperties,
-  };
-}
 
 // ImageViewer shows the chat's images on the whole screen (MediaViewer),
 // from the one clicked, the versions made on the way among them; each

@@ -69,7 +69,7 @@ func (n *Node) objectDoc(d map[string]any) {
 	required := []string{}
 	for _, f := range n.Fields {
 		props[f.Name] = f.Node.doc()
-		if f.Required {
+		if f.Required || f.Asked {
 			required = append(required, f.Name)
 		}
 	}
