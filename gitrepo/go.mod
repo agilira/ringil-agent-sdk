@@ -6,7 +6,7 @@ require (
 	github.com/agilira/go-errors v1.1.3
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.5
-	github.com/sergi/go-diff v1.3.2-0.20230802210424-5b0b94c5c0d3
+	github.com/sergi/go-diff v1.4.5
 )
 
 require (
