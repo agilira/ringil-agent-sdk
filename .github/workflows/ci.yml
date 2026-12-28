@@ -145,6 +145,16 @@ jobs:
       env:
         PART: ${{ matrix.part }}
       run: ../../.github/part.sh "${PART#cli }" 3
+    - uses: actions/setup-node@v4
+      if: matrix.part == 'modules' && runner.os != 'Linux'
+      with:
+        node-version: 22
+        cache: npm
+        cache-dependency-path: app/package-lock.json
+    - name: The reader the camera draws documents with
+      if: matrix.part == 'modules' && runner.os != 'Linux'
+      working-directory: app
+      run: npm ci && npx vite build -c vite.card.config.ts
     - name: Camera (live)
       # The window's browser takes pages' pictures: WKWebView, WebView2.
       # WebKitGTK is tried where the app is made: Linux runners lack it.
@@ -152,7 +162,7 @@ jobs:
       working-directory: cmd/ringil
       shell: bash
       run: |
-        mkdir -p appdist && touch appdist/index.html
+        rm -rf appdist && cp -r ../../app/dist appdist && touch appdist/index.html
         RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -tags desktop,nodynamic -run LiveCamera -v -timeout 5m .
     - name: Network in the sandbox (live)
       if: matrix.part == 'modules'

@@ -9,6 +9,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
@@ -103,6 +104,8 @@ func TestLiveCameraCardsOffline(t *testing.T) {
 	written(t, work, "senza.style.json", []byte(`{"fonts":{"body":"Lora"}}`))
 	if _, err := c.cardPicture(t.Context(), serve.ToDraw{Kind: artifact.Markdown, Path: at, Data: []byte("# Ciao"), Root: work}); err == nil {
 		t.Error("a picture without its typeface")
+	} else if errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("the reader is not in the app: %v", err)
 	}
 }
 
