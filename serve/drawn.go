@@ -45,6 +45,10 @@ type ToDraw struct {
 	// the address FontsAt, which ends with a /; nil or "", none.
 	Fonts   *fonts.Cache
 	FontsAt string
+	// Reader draws what has no page of its own, a document or code in
+	// Language.
+	Reader   Reader
+	Language string
 	// Script is run first; Nonce is its own, where the page may run none.
 	Script, Nonce string
 }
@@ -75,6 +79,8 @@ func (d ToDraw) Draw() Drawn {
 		return Drawn{Page: runFirst(outspoken(withFonts(page, at)), own), Policy: pagePolicy(at)}
 	case artifact.Email:
 		return Drawn{Page: runFirst(artifact.EmailPage(d.Data, maxEmailPage), own), Policy: withOwn(emailCSP)}
+	case artifact.Markdown, artifact.Code, artifact.Text:
+		return d.read(own)
 	}
 	// put in the page by the script (camera.js), as the XML it has to be
 	return Drawn{Policy: withOwn(svgCSP), Page: []byte("<!doctype html>" + string(own) +

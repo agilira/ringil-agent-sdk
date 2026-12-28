@@ -1,0 +1,13 @@
+/* a card's picture (cardpage.tsx): the top of the file, on white paper */
+html,
+body {
+  background: #ffffff;
+}
+/* cut here, not on the page: the camera takes a page whole */
+#root {
+  height: 480px;
+  overflow: hidden;
+}
+.artifact-code {
+  zoom: 1.2;
+}

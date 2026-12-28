@@ -187,7 +187,7 @@ func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image,
 		err = context.Cause(ctx)
 	}
 	read := readPage(said)
-	read.again = again.Load()
+	read.again, read.fontless = again.Load(), typefaces.lost.Load()
 	return img, read, err
 }
 
@@ -216,13 +216,27 @@ type quietFonts struct {
 	fonts http.Handler
 	said  string
 	going atomic.Int32
+	lost  atomic.Bool // one could not be had: no network
+}
+
+// fontAnswer tells q of a typeface that could not be had.
+type fontAnswer struct {
+	http.ResponseWriter
+	q *quietFonts
+}
+
+func (a fontAnswer) WriteHeader(code int) {
+	if code >= http.StatusInternalServerError {
+		a.q.lost.Store(true)
+	}
+	a.ResponseWriter.WriteHeader(code)
 }
 
 func (q *quietFonts) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path != q.said {
 		q.going.Add(1)
 		defer q.going.Add(-1)
-		q.fonts.ServeHTTP(w, r)
+		q.fonts.ServeHTTP(fontAnswer{w, q}, r)
 		return
 	}
 	for quiet := 0; quiet < 3 && r.Context().Err() == nil; quiet++ { // the next is asked for as one comes
@@ -281,6 +295,7 @@ func shownDrawn(name string, steps []pageStep, s shot, page drawnPage, img image
 type drawnPage struct {
 	tall, wide, broken, inner, frames, sideways, short int
 	again                                              bool // it tried to open itself anew
+	fontless                                           bool // a typeface of it could not be had
 	pageFound
 }
 

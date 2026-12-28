@@ -109,6 +109,23 @@ describe("a card's picture", () => {
     await h.unmount();
   });
 
+  it("is drawn again when its style alone changed", async () => {
+    const was = page("a", { preview: "p1", preview_due: true });
+    const h = mount(was);
+    await h.first();
+    await asks[0].answer("p2");
+    // the file is the same, another picture is due
+    await h.show([page("a", { preview: "p2", preview_due: true })]);
+    expect(asks).toHaveLength(2);
+    expect(h.img()!.getAttribute("src")).toContain("v=p2");
+    await asks[1].answer("p3");
+    expect(h.img()!.getAttribute("src")).toContain("v=p3");
+    await h.show([page("a", { preview: "p3" })]);
+    expect(h.img()!.getAttribute("src")).toContain("v=p3");
+    expect(asks).toHaveLength(2);
+    await h.unmount();
+  });
+
   it("is asked one at a time, and no more for a card gone", async () => {
     const h = mount(
       page("a", { preview_due: true }),

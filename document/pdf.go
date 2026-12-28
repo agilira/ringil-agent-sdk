@@ -157,21 +157,29 @@ func Prepare() {
 	go func() { _, _ = pdfEngine() }()
 }
 
-// pdfDoc is Read for a PDF. Limits.Time is the whole read's, the wait for
-// a free engine included.
+// pdfDoc is Read for a PDF.
 func pdfDoc(r io.ReaderAt, size int64, limits Limits) (Doc, error) {
 	limits = limits.withDefaults()
+	return withPDF(r, size, limits, func(inst pdfium.Pdfium, src *dropReader, stopped *atomic.Bool) (Doc, error) {
+		return readOpen(inst, src, size, limits, stopped)
+	})
+}
+
+// withPDF gives do an engine and the file r. Limits.Time is the whole
+// work's, the wait for a free engine included.
+func withPDF[T any](r io.ReaderAt, size int64, limits Limits, do func(pdfium.Pdfium, *dropReader, *atomic.Bool) (T, error)) (T, error) {
+	var none T
 	pool, err := pdfEngine()
 	if err != nil {
-		return Doc{}, err
+		return none, err
 	}
 	start := time.Now()
 	inst, err := pool.GetInstance(limits.Time)
 	if err != nil {
 		if time.Since(start) >= limits.Time {
-			return Doc{}, errors.New(ErrTooLarge, "the PDF reader is busy with other files: read it again in a moment")
+			return none, errors.New(ErrTooLarge, "the PDF reader is busy with other files: read it again in a moment")
 		}
-		return Doc{}, errors.Wrap(err, ErrFormat, "the PDF reader could not start")
+		return none, errors.Wrap(err, ErrFormat, "the PDF reader could not start")
 	}
 	// past the time, the engine is stopped wherever it is; the reader it
 	// was given is let go (go-pdfium keeps it after a Kill)
@@ -188,7 +196,7 @@ func pdfDoc(r io.ReaderAt, size int64, limits Limits) (Doc, error) {
 		}
 		src.drop()
 	}()
-	return readOpen(inst, src, size, limits, &stopped)
+	return do(inst, src, &stopped)
 }
 
 // readOpen reads the PDF src with inst.

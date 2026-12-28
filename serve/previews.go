@@ -38,6 +38,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
+	"github.com/agilira/ringil-agent-sdk/revision"
 )
 
 const (
@@ -215,9 +216,9 @@ func (p *previews) again() {
 	}
 }
 
-// previewed: a's card has a picture drawn by the host's browser.
+// previewed: a's card has a picture, drawn by the host.
 func (s *Server) previewed(a artifact.Artifact) bool {
-	return s.previews != nil && Draws(a.Kind)
+	return s.previews != nil && (Draws(a.Kind) || reads(a.Kind) || a.Kind == artifact.PDF)
 }
 
 // previewStamp is what a's picture is made of: the file and those it
@@ -226,6 +227,11 @@ func (s *Server) previewStamp(a artifact.Artifact, workDir string) string {
 	stamp, _ := s.fileStamp(a, workDir)
 	if stamp == "" {
 		return ""
+	}
+	if a.Kind == artifact.Markdown { // its style is a file of its own
+		style := a
+		style.Path = revision.StyleOf(a.Path)
+		stamp += "\n" + artifact.VersionOf(style)
 	}
 	return shortHash(previewWay + "\n" + stamp)
 }
@@ -283,11 +289,34 @@ func (s *Server) drawPreview(ctx context.Context, a artifact.Artifact, workDir s
 	if err != nil {
 		return nil, err
 	}
-	img, err := s.cfg.Draw(ctx, ToDraw{Kind: a.Kind, Path: a.Path, Data: data, Root: cmp.Or(workDir, filepath.Dir(a.Path))})
+	if reads(a.Kind) && len(bytes.TrimSpace(data)) == 0 {
+		return nil, fail(ErrInput, "the file is empty")
+	}
+	img, err := s.cfg.Draw(ctx, ToDraw{Kind: a.Kind, Language: a.Language, Path: a.Path, Data: data, Root: cmp.Or(workDir, filepath.Dir(a.Path))})
 	if err != nil {
 		return nil, err
 	}
+	if reads(a.Kind) && blank(img) { // the reader failed on it
+		return nil, fail(ErrInput, "the file draws nothing")
+	}
 	return cardPicture(img)
+}
+
+// blank: img is empty or all of one colour.
+func blank(img image.Image) bool {
+	if img == nil || img.Bounds().Empty() {
+		return true
+	}
+	b := img.Bounds()
+	r, g, bl, a := img.At(b.Min.X, b.Min.Y).RGBA()
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if r2, g2, bl2, a2 := img.At(x, y).RGBA(); r2 != r || g2 != g || bl2 != bl || a2 != a {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // cardPicture is the top of img, as wide as it is, at a card's size.

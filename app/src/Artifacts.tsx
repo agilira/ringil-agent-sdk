@@ -14,6 +14,7 @@ import { useTabDrag } from "./tabdrag";
 import { api, ApiError, artifactContent, enc, message, response } from "./api";
 import { ListTools, openedOrders, useKept } from "./ListTools";
 import { dateOf, seen, seenSaid } from "./opened";
+import { CodeText } from "./CodeText";
 import { Glimpse } from "./Glimpse";
 import {
   XIcon,
@@ -2196,7 +2197,7 @@ function NumberedCode({
       }}
     >
       {/* the file's last newline makes no empty numbered line */}
-      <Markdown lines text={fenced(text.replace(/\r?\n$/, ""), language)} />
+      <CodeText text={text} language={language} />
       <span id={help} className="sr-only">
         {t("codeLinesHelp")}
       </span>
@@ -2224,13 +2225,4 @@ function NumberedCode({
 // codeLanguage is the highlighting of a drawn kind's code.
 function codeLanguage(kind: string) {
   return { html: "html", svg: "xml", markdown: "markdown" }[kind] ?? "";
-}
-
-function fenced(text: string, language = "") {
-  const longest = Math.max(
-    2,
-    ...(text.match(/`+/g) ?? []).map((s) => s.length),
-  );
-  const fence = "`".repeat(longest + 1);
-  return `${fence}${language.replace(/[^a-z0-9_-]/gi, "")}\n${text}\n${fence}`;
 }

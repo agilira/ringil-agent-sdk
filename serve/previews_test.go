@@ -21,6 +21,8 @@ import (
 	"time"
 
 	"github.com/gen2brain/webp"
+
+	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 // drawer stands for the host's browser: a red page, 1280 by 3000.
@@ -28,6 +30,7 @@ type drawer struct {
 	mu    sync.Mutex
 	drawn []string
 	err   error
+	blank bool
 }
 
 func (d *drawer) draw(_ context.Context, file ToDraw) (image.Image, error) {
@@ -39,6 +42,9 @@ func (d *drawer) draw(_ context.Context, file ToDraw) (image.Image, error) {
 		if i%4 == 0 || i%4 == 3 {
 			img.Pix[i] = 255
 		}
+	}
+	if !d.blank {
+		img.Set(1000, 5, color.White)
 	}
 	return img, d.err
 }
@@ -281,5 +287,58 @@ func TestPreviewRefused(t *testing.T) {
 	}
 	if code, _ := none.asksPreview(none.card().ID); code != http.StatusNotFound {
 		t.Fatalf("no browser, asked: %d", code)
+	}
+}
+
+func TestPreviewOfADocumentFollowsItsStyle(t *testing.T) {
+	d := &drawer{}
+	s, _ := previewServer(t, d)
+	a := s.card().Artifact
+	a.Kind, a.Path = artifact.Markdown, filepath.Join(s.dir, "note.md")
+	write := func(name, data string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(s.dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("note.md", "# Ciao")
+	first, err := s.srv.makePreview(t.Context(), a, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	write("note.style.json", `{"fonts":{"body":"Lora"}}`)
+	if styled, err := s.srv.makePreview(t.Context(), a, ""); err != nil || styled == first {
+		t.Fatalf("its style changed: %q, %v", styled, err)
+	}
+	times := d.times()
+	write("note.md", " \n")
+	if _, err := s.srv.makePreview(t.Context(), a, ""); err == nil || d.times() != times {
+		t.Fatal("an empty document has nothing to show")
+	}
+	for kind, want := range map[string]bool{artifact.Markdown: true, artifact.Code: true, artifact.Text: true, artifact.PDF: true, artifact.HTML: true, artifact.File: false, artifact.Audio: false} {
+		if a.Kind = kind; s.srv.previewed(a) != want {
+			t.Errorf("%s: a picture %v", kind, !want)
+		}
+	}
+}
+
+func TestPreviewOfADocumentNotDrawnIsNotKept(t *testing.T) {
+	d := &drawer{}
+	s, _ := previewServer(t, d)
+	a := s.card().Artifact
+	a.Kind, a.Path = artifact.Markdown, filepath.Join(s.dir, "note.md")
+	if err := os.WriteFile(a.Path, []byte("# Ciao"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d.blank = true
+	if _, err := s.srv.makePreview(t.Context(), a, ""); err == nil {
+		t.Fatal("a blank picture was kept")
+	}
+	d.blank = false
+	if _, err := s.srv.makePreview(t.Context(), a, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !blank(nil) || !blank(image.NewRGBA(image.Rectangle{})) {
+		t.Fatal("nil or empty image was not treated as blank")
 	}
 }

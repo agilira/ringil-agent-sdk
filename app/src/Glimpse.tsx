@@ -79,7 +79,9 @@ function drawAnew(a: Artifact, signal: AbortSignal): Promise<string> {
 function Picture({ a, onNone }: { a: Artifact; onNone: () => void }) {
   const c = pageColours(a.look);
   const category = categoryOf(a);
-  const version = a.id + ":" + (a.version ?? "");
+  // the one the list says too: a document's style changed, its file is the
+  // same, and another is due (audit 28/12)
+  const version = [a.id, a.version, a.preview].join(":");
   // made: the one drawn since the list was read, for that version
   const [made, setMade] = useState({ version: "", name: "" });
   // lost: one kept that is there no more, drawn again
