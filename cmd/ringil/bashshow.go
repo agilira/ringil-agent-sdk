@@ -75,7 +75,7 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return s.Tool.Call(ctx, input)
 	}
-	written := s.c.writtenAt(before)
+	written, shown := s.c.writtenAt(before), s.c.shownFiles(ctx, s.dir, before)
 	out, err := s.Tool.Call(ctx, input)
 	if err != nil {
 		return out, err
@@ -84,6 +84,9 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 	if !ok {
 		s.big.Store(true)
 		return out, nil
+	}
+	if n := s.c.followMoves(ctx, shown, before, after, func(p string) bool { return len(s.took(input, []string{p})) == 1 }); n > 0 {
+		out.Content += movedLine(n)
 	}
 	out.Content += s.c.showNew(ctx, s.took(input, newFiles(before, after))) + s.c.showChanged(ctx, s.took(input, rewrittenFiles(written, s.c.writtenAt(after))))
 	return out, nil

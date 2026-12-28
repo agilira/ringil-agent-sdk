@@ -51,3 +51,15 @@ export function movedTo(list: Artifact[], was: Artifact | undefined) {
   if (!was) return "";
   return list.find((a) => a.before?.includes(was.path))?.id ?? "";
 }
+
+// movedIDs are the new IDs, by their old ones, of the artifacts was that
+// list has at another place.
+export function movedIDs(was: Artifact[], list: Artifact[]) {
+  const now = new Set(list.map((a) => a.id));
+  const ids: Record<string, string> = {};
+  for (const a of was) {
+    const to = now.has(a.id) ? "" : movedTo(list, a);
+    if (to) ids[a.id] = to;
+  }
+  return ids;
+}

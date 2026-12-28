@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { addedBy, goneBy } from "../src/added";
+import { addedBy, goneBy, movedBy, stillThere } from "../src/added";
 import type { Artifact } from "../src/types";
 
 const art = (path: string) => ({ id: path, title: path, path }) as Artifact;
@@ -119,5 +119,25 @@ describe("a file a call added, deleted since", () => {
     expect(goneBy(call, q, [])).toEqual([
       { path: "/w/a.md", title: 'Il "mio" testo' },
     ]);
+  });
+});
+
+describe("files shown that moved, or are gone", () => {
+  it("reads the list again after a command that moved some", () => {
+    const said =
+      "done\n10 shown to the user before moved with it: still shown.";
+    expect(movedBy("bash", said)).toBe(true);
+    expect(movedBy("bash", said + "\nShown to the user (/w/a.html).")).toBe(
+      true,
+    );
+    expect(movedBy("bash", "done")).toBe(false);
+    expect(movedBy("read_file", said)).toBe(false);
+    expect(movedBy("bash", undefined)).toBe(false);
+  });
+  it("leaves out a media whose file is gone, no other", () => {
+    const states = [undefined, "present", "changed", "missing"] as const;
+    expect(
+      states.map((state) => stillThere({ ...art("/w/c.png"), state })),
+    ).toEqual([true, true, true, false]);
   });
 });

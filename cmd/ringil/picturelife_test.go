@@ -62,15 +62,18 @@ func TestAnImagePaidIsKept(t *testing.T) {
 	h := shopOf(t)
 	onWork(t, h, "Sito", "web", "index.html")
 	for range 102 {
+		h.c.spare.made = nil // as in as many turns
 		if err := makes(t.Context(), h, imageIn{Path: "foto.png"}, fine); err != nil {
 			t.Fatal(err)
 		}
 	}
+	h.c.spare.made = nil
 	for range 2 {
 		if err := makes(t.Context(), h, imageIn{Path: strings.Repeat("a", 236) + ".png"}, fine); err != nil {
 			t.Fatal(err)
 		}
 	}
+	h.c.spare.made = nil
 	ctx, stop := context.WithCancel(t.Context())
 	if err := makes(ctx, h, imageIn{Path: "ultima.png"}, func() error { stop(); return nil }); err != nil {
 		t.Error(err)

@@ -223,10 +223,17 @@ func (s *Shelf) Move(from, to string) error {
 		return errors.New(ErrInput, "not a document's ID")
 	}
 	src := filepath.Join(s.dir, from)
+	if from == to {
+		return nil
+	}
 	if _, err := os.Lstat(src); os.IsNotExist(err) {
 		return nil
 	}
-	if err := os.Rename(src, filepath.Join(s.dir, to)); err != nil {
+	dst := filepath.Join(s.dir, to)
+	if err := os.RemoveAll(dst); err != nil { // the steps of a document no more there
+		return errors.Wrap(err, ErrIO, "cannot move the steps")
+	}
+	if err := os.Rename(src, dst); err != nil {
 		return errors.Wrap(err, ErrIO, "cannot move the steps")
 	}
 	return nil

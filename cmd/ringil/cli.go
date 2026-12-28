@@ -344,6 +344,8 @@ type cli struct {
 	// pictures: the run has a model that makes images; edits, one that
 	// starts from an image too.
 	pictures, edits bool
+	// spare are the images made that nothing shows yet, bounded in a run.
+	spare spareImages
 	// projecting: a run started with /project, to make a project.
 	projecting bool
 	// roleName is the profile a run of serve talks with; finalTools the

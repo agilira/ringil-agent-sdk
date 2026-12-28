@@ -6,6 +6,7 @@
 package revision
 
 import (
+	"cmp"
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
@@ -175,6 +176,30 @@ func (s *Shelf) Hold(id string) func() {
 
 // maxMoved bounds the files of a folder looked at when it moves.
 const maxMoved = 10000
+
+// MoveDocument says the document at from is now at to: its steps follow
+// it, their files named as it is now (audit 28/12: Back, after a rename,
+// found no text in them).
+func (s *Shelf) MoveDocument(from, to string) error {
+	if err := s.Move(KeyOf(from), KeyOf(to)); err != nil || filepath.Base(from) == filepath.Base(to) {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b, err := s.open(KeyOf(to))
+	if err != nil || len(b.Steps) == 0 {
+		return err
+	}
+	names := map[string]string{filepath.Base(from): filepath.Base(to), filepath.Base(StyleOf(from)): filepath.Base(StyleOf(to))}
+	for i, st := range b.Steps {
+		files := make(Files, len(st.Files))
+		for name, text := range st.Files {
+			files[cmp.Or(names[name], name)] = text
+		}
+		b.Steps[i].Files = files
+	}
+	return b.save()
+}
 
 // MoveFolder says the folder from is now to (its files moved there): the
 // steps of each document in it follow it, each on its own.

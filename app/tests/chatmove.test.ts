@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { keptSaid, movedTo, type KeptWork } from "../src/chatmove";
+import { keptSaid, movedIDs, movedTo, type KeptWork } from "../src/chatmove";
 import type { Artifact } from "../src/types";
 
 const t = (k: string) =>
@@ -29,5 +29,16 @@ describe("a chat moved", () => {
     expect(movedTo(list, was)).toBe("new");
     expect(movedTo(list, undefined)).toBe("");
     expect(movedTo([list[0]], was)).toBe("");
+  });
+});
+
+describe("files moved by a command", () => {
+  const at = (id: string, path: string, before?: string[]) =>
+    ({ id, path, before }) as Artifact;
+  it("gives the new ID of each that moved, and of no other", () => {
+    const was = [at("1", "/w/a"), at("2", "/w/b"), at("3", "/w/c")];
+    const now = [at("9", "/w/d/a", ["/w/a"]), at("2", "/w/b", ["/w/a"])];
+    expect(movedIDs(was, now)).toEqual({ "1": "9" });
+    expect(movedIDs([], now)).toEqual({});
   });
 });

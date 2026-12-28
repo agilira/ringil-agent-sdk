@@ -157,6 +157,13 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, from
 	if err != nil {
 		return "", err
 	}
+	counted, err := c.spareFor(ctx, in, path)
+	if err != nil {
+		return "", err
+	}
+	var saved []string
+	paid := 0
+	defer func() { counted(paid, saved) }()
 	tail := "" // what is said after the images made
 	if !model.edits && len(c.chatImages(ctx)) > 0 {
 		tail = madeAnew
@@ -165,8 +172,9 @@ func (c *cli) makeImages(ctx context.Context, model imageModel, in imageIn, from
 	if err != nil {
 		return "", err
 	}
+	paid = len(made.Images)
 	ctx = context.WithoutCancel(ctx) // paid: kept, the run stopped or not
-	saved, err := c.saveImages(ctx, path, made.Images)
+	saved, err = c.saveImages(ctx, path, made.Images)
 	if len(saved) == 0 {
 		return "", agent.ToolError(errPaidLost, "The image was made but could not be saved: "+describe(err))
 	}

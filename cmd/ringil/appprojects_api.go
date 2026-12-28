@@ -408,12 +408,19 @@ func (c *cli) putProjectContext(w http.ResponseWriter, r *http.Request) {
 // projectsFollow is serve's Config.Moved: the projects' links to a file
 // moved follow it; one that cannot be written says its work gone.
 func (c *cli) projectsFollow(from, to string) {
+	c.projectsFollowAll([]artifact.Move{{From: from, To: to}})
+}
+
+// projectsFollowAll is projectsFollow for moves, in their order.
+func (c *cli) projectsFollowAll(order []artifact.Move) {
 	s, err := c.projectStore()
 	if err != nil {
 		return
 	}
 	defer closeQuietly(s)
-	_ = s.Moved(from, to)
+	for _, m := range order {
+		_ = s.Moved(m.From, m.To)
+	}
 }
 
 // deleteProject deletes a project and its folder (09/12: Delete deletes,

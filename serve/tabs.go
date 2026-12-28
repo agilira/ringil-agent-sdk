@@ -234,7 +234,7 @@ func (s *Server) moveFile(ctx context.Context, a artifact.Artifact, name string)
 		maps.Copy(ids, styleIDs)
 	}
 	if stepped {
-		_ = s.cfg.Revisions.Move(revision.KeyOf(a.Path), revision.KeyOf(to)) // steps left behind only lose its Back
+		_ = s.cfg.Revisions.MoveDocument(a.Path, to) // steps left behind only lose its Back
 	}
 	if s.cfg.Gallery != nil {
 		_ = s.cfg.Gallery.Repoint(ctx, ids) // an item not followed keeps its copy

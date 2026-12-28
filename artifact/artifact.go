@@ -149,6 +149,11 @@ type Store interface {
 	// follows. It returns each new ID by its old one; to listed already
 	// is refused.
 	MoveFile(ctx context.Context, from, to, title string) (map[string]string, error)
+	// MoveFiles says files, and the folders of works, went from each path
+	// to another (moved), at once, by other hands than the app's: every
+	// chat's artifact follows, its title kept; one written over by another
+	// its chat shows is that one's. It returns each new ID by its old one.
+	MoveFiles(ctx context.Context, moved map[string]string) (map[string]string, error)
 	// OrderWork orders the work id's files (T3: tabs dragged): paths,
 	// files of it the index has, each once, first in that order (Works'
 	// Order says it); ErrInput for any other.

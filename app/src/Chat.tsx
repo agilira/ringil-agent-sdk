@@ -3,7 +3,7 @@ import { Divider } from "./Divider";
 import { kept as keptWidth } from "./divider";
 import { chatMin, chatStart } from "./canvas";
 import { renamedWith } from "./artifactActions";
-import { addedBy, goneBy, type Gone } from "./added";
+import { addedBy, goneBy, movedBy, stillThere, type Gone } from "./added";
 
 // goneCard is a file deleted since, as its card says it (its name, its
 // kind by its path)
@@ -96,7 +96,7 @@ import {
   preferredModel,
 } from "./keptmodel";
 import { notify } from "./notify";
-import { keptSaid, movedTo, moveChat } from "./chatmove";
+import { keptSaid, movedIDs, movedTo, moveChat } from "./chatmove";
 import { Markdown, Notice } from "./ui";
 import {
   turns,
@@ -682,9 +682,27 @@ export function Chat({
     onShown?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [arts, show, conversation, active, sending]);
+  // followIDs has what is open on files moved follow them (each new ID by
+  // its old): text not saved yet, the page to open at the run's end, the
+  // image on the whole screen, the tabs closed.
+  function followIDs(ids: Record<string, string>) {
+    if (!Object.keys(ids).length) return;
+    movedFiles(ids);
+    if (deferred.current.id)
+      deferred.current = {
+        ...deferred.current,
+        id: followed(deferred.current.id, ids),
+      };
+    setViewing((v) => followed(v, ids));
+    setClosed((s) => new Set([...s].map((id) => followed(id, ids))));
+  }
   async function loadArtifacts(id: string) {
     const list = await api<Artifacts>(`/v1/conversations/${enc(id)}/artifacts`);
     if (here.current !== id) return false;
+    // files moved by a command: what is open on them follows, before the
+    // list that no longer has their old IDs is shown
+    if (listOf.current === id)
+      followIDs(movedIDs(artsNow.current.artifacts, list.artifacts));
     known.current = new Set(list.artifacts.map((a) => a.id));
     listOf.current = id;
     const was = canvasNow.current || shownNow.current;
@@ -760,8 +778,11 @@ export function Chat({
       if (theirs) return;
     } else if (chose.current) return;
     if (!wait) return;
+    const had = artsNow.current.artifacts;
     const list = await loadArtifacts(id).catch(() => false as const);
-    const a = list ? list.find((x) => x.id === wait) : undefined;
+    const a = list
+      ? list.find((x) => x.id === followed(wait, movedIDs(had, list)))
+      : undefined;
     if (!list || !a || signal.aborted || canvasNow.current) return;
     if (!over && chose.current) return; // while it loaded
     setShown(tabsOf(list, a)[0].id);
@@ -959,14 +980,7 @@ export function Chat({
         if (e.kind === "moved" && e.moved) {
           const ids = e.moved.ids;
           if (ids && Object.keys(ids).length > 0) {
-            movedFiles(ids);
-            if (deferred.current.id)
-              deferred.current = {
-                ...deferred.current,
-                id: followed(deferred.current.id, ids),
-              };
-            setViewing((v) => followed(v, ids));
-            setClosed((s) => new Set([...s].map((id) => followed(id, ids))));
+            followIDs(ids);
           }
           if (e.moved.project !== projectNow.current) {
             const said = keptSaid(e.moved.kept, t);
@@ -979,7 +993,9 @@ export function Chat({
         // view reads it again (the agent's fix shows as it lands, 07/12)
         if (
           e.kind === "tool_end" &&
-          (e.call?.name === "write_file" || e.call?.name === "edit_file") &&
+          (e.call?.name === "write_file" ||
+            e.call?.name === "edit_file" ||
+            movedBy(e.call?.name, e.output?.content)) &&
           !e.output?.is_error &&
           snapshot.conversation
         )
@@ -1909,7 +1925,7 @@ export function Chat({
         turn.steps.flatMap((st) =>
           st.kind === "call" && !st.worker
             ? artifactsOf(st.call, st.result)
-                .filter((a) => a.kind === "image")
+                .filter((a) => a.kind === "image" && stillThere(a))
                 .map((a) => [a.id, a] as const)
             : [],
         ),
@@ -2318,9 +2334,9 @@ export function Chat({
                   ...new Map(
                     turn.steps.flatMap((st) =>
                       st.kind === "call" && !st.worker
-                        ? artifactsOf(st.call, st.result).map(
-                            (a) => [a.id, a] as const,
-                          )
+                        ? artifactsOf(st.call, st.result)
+                            .filter(stillThere)
+                            .map((a) => [a.id, a] as const)
                         : [],
                     ),
                   ).values(),

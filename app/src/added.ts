@@ -82,3 +82,15 @@ export function goneBy(
   }
   return [{ path, title }];
 }
+
+// movedLine is what the server adds to the answer of a command that moved
+// files shown in the chat (followMoves): they have new addresses.
+const movedLine = / shown to the user before moved with it: still shown\.$/m;
+
+// movedBy: the call moved files shown, so the list is read again at once.
+export const movedBy = (tool: string | undefined, content: unknown) =>
+  tool === "bash" && typeof content === "string" && movedLine.test(content);
+
+// stillThere: a media whose file is there; one gone leaves no broken place in
+// the chat (27/12, Antonio).
+export const stillThere = (a: Artifact) => a.state !== "missing";

@@ -258,6 +258,9 @@ func (l *loop) Stream(ctx context.Context, conv Conversation, input Message) ite
 		ev := eventer{id: rand.Text()[:16], observers: l.cfg.Observers, yield: yield, parent: RunID(ctx), parentCall: ToolCallID(ctx)}
 		defer ev.settle()
 		ctx = context.WithValue(ctx, runKey{}, ev.id)
+		if RootRunID(ctx) == "" {
+			ctx = context.WithValue(ctx, rootRunKey{}, ev.id)
+		}
 		if !ev.send(Event{Kind: EventStarted}) {
 			return
 		}
@@ -303,6 +306,7 @@ func endOf(err error) error {
 // call being run.
 type (
 	runKey     struct{}
+	rootRunKey struct{}
 	callKey    struct{}
 	historyKey struct{}
 )
@@ -312,6 +316,14 @@ type (
 // their Event.Parent.
 func RunID(ctx context.Context) string {
 	id, _ := ctx.Value(runKey{}).(string)
+	return id
+}
+
+// RootRunID is the ID of the run ctx's comes from, first of those that
+// started one another: a worker's is its parent's; "" outside one. What a
+// whole turn may spend is counted by it.
+func RootRunID(ctx context.Context) string {
+	id, _ := ctx.Value(rootRunKey{}).(string)
 	return id
 }
 
