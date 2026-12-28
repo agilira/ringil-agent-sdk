@@ -121,7 +121,7 @@ describe("the app's lists", () => {
     expect(
       own.map((f) => f.name).sort(),
       "a scroll of its own: use PageEnd (src/pages.tsx)",
-    ).toEqual(["Glimpse.tsx", "Media.tsx", "pages.tsx"]); // the first two load a picture near the sight
+    ).toEqual(["Media.tsx", "pages.tsx"]); // the first loads a picture near the sight
   });
 
   it("are found when read whole, however written", () => {

@@ -70,6 +70,8 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
 //	PUT    /v1/artifacts/{id}/content            a document's text from the app (its autosave), with If-Match the version read (the ETag of GET content: its text's digest, never the list's version, a stamp for caches): 409 {"error","version"} if the document changed since (the agent, another program: never overwritten), 428 without If-Match; a step of the person's; {"version"} (with Config.Revisions)
+//	GET    /v1/artifacts/{id}/preview            the picture of its card on the Artifacts page, a WebP, at ?v= the "preview" the list says (with Config.Draw)
+//	POST   /v1/artifacts/{id}/preview            {"preview"} draw it anew, when the list says "preview_due": answered once it is kept; 422 when the file cannot be drawn
 //	GET    /v1/fonts                             {"system","google"}: the typefaces a document may take, [{"name","kind"?,"source"}] each: the computer's (kind mono or none), then Google Fonts' (sans, serif, mono, display, handwriting; most used first; none without Config.Fonts)
 //	GET    /v1/fonts/css?family=[&preview]       a Google family's CSS, its files served here (fetched once, then kept: Config.Fonts); preview: its name alone, under "<family> preview"; 404 not Google's, 502 Google not answering
 //	GET    /v1/fonts/file/{family}/{name}        a file of a family's, as its CSS names it: fetched the first time
@@ -168,6 +170,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("PUT /v1/artifacts/{id}/content", s.writeDocument)
+	mux.HandleFunc("GET /v1/artifacts/{id}/preview", s.artifactPreview)
+	mux.HandleFunc("POST /v1/artifacts/{id}/preview", s.newPreview)
 	mux.HandleFunc("GET /v1/fonts", s.listFonts)
 	mux.HandleFunc("GET /v1/fonts/css", s.fontCSS)
 	mux.HandleFunc("GET "+fontRoute+"/{family}/{name}", s.fontFile)

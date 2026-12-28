@@ -76,6 +76,10 @@ export const enc = encodeURIComponent;
 // artifactContent is where an artifact's file is read (its own bytes).
 export const artifactContent = (id: string) =>
   `/v1/artifacts/${enc(id)}/content`;
+// artifactPreview is where its card's picture is (?v= its name), and is
+// asked to be drawn anew.
+export const artifactPreview = (id: string) =>
+  `/v1/artifacts/${enc(id)}/preview`;
 // message is what an error says to a person: never the code before it
 // ("[PROJECT_NOT_FOUND]: …").
 export function message(e: unknown) {

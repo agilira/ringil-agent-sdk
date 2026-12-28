@@ -128,6 +128,10 @@ export interface Artifact {
   before?: string[];
   // look: its card's drawing, on the Artifacts page only (14/12)
   look?: Look;
+  // preview: the name of the picture its card shows, there too;
+  // preview_due: the file changed since, a new one is to be asked
+  preview?: string;
+  preview_due?: boolean;
 }
 // GalleryItem is a media kept in the gallery (/v1/gallery): a copy of
 // its own, its words, and its shape as the server read it (0: unknown).

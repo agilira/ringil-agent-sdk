@@ -82,6 +82,16 @@ func (s *Server) withAssets(a artifact.Artifact, data []byte, q url.Values, at s
 // folder's stamps went stale for a picture in a subfolder, and changed
 // for any file written beside). workDir is a's work's folder, "" none.
 func (s *Server) pageVersion(a artifact.Artifact, workDir string) (string, bool) {
+	stamp, kept := s.fileStamp(a, workDir)
+	if !kept || a.Kind != artifact.HTML {
+		return stamp, kept
+	}
+	return shortHash(s.pageFonts.path + "\n" + stamp), true // where its typefaces are: elsewhere, it is asked again
+}
+
+// fileStamp is pageVersion wherever the view's typefaces are: the same
+// from one start of the server to the next.
+func (s *Server) fileStamp(a artifact.Artifact, workDir string) (string, bool) {
 	base := artifact.VersionOf(a)
 	if base == "" {
 		return "", false
@@ -95,7 +105,7 @@ func (s *Server) pageVersion(a artifact.Artifact, workDir string) (string, bool)
 		return base, false
 	}
 	h := sha256.New()
-	_, _ = io.WriteString(h, s.pageFonts.path+"\n"+base+"\n") // where its typefaces are: elsewhere, it is asked again
+	_, _ = io.WriteString(h, base+"\n")
 	for _, name := range slices.Sorted(maps.Keys(stamps)) {
 		_, _ = io.WriteString(h, name+"\x00"+stamps[name]+"\n")
 	}

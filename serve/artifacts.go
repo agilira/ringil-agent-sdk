@@ -57,6 +57,11 @@ type Artifact struct {
 	// heading and first lines), on the Artifacts page only: read for the
 	// page of the list asked, never for a whole list (14/12).
 	Look *artifact.Look `json:"look,omitempty"`
+	// Preview names the picture its card shows, on the Artifacts page only
+	// (GET preview?v=), "" none; PreviewDue: the file is another since, the
+	// app asks for a new one (POST preview).
+	Preview    string `json:"preview,omitzero"`
+	PreviewDue bool   `json:"preview_due,omitzero"`
 	// Work is the work it is a file of (a text's: a page, a document,
 	// code), nil a media's: what the app names, renames and deletes.
 	Work *Work `json:"work,omitempty"`
@@ -209,6 +214,7 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		if look := s.looks.of(a.Artifact, a.Version, workFolder(a.Work)); !look.Empty() {
 			list.Artifacts[i].Look = &look
 		}
+		s.readPreview(&list.Artifacts[i])
 	}
 	respond(w, http.StatusOK, list)
 }
@@ -613,6 +619,7 @@ func (s *Server) forgetArtifact(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	defer s.previews.again() // its picture goes with it
 	del := s.cfg.Delete
 	if r.URL.Query().Get("forever") == "true" && s.cfg.Erase != nil {
 		del = s.cfg.Erase

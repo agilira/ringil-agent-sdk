@@ -7718,40 +7718,25 @@ select {
   text-overflow: clip;
   opacity: 0.85;
 }
-/* the page itself over its drawing, laid out at a screen's width and
-   scaled to the sheet's; seen once loaded; never clicked nor scrolled */
+/* a page's picture, its top: as wide as the sheet, cut at its foot */
 .glimpse-page .glimpse-sheet {
   position: relative;
   padding-top: 0;
   contain: paint;
 }
-.glimpse-frame {
+.glimpse-picture {
   position: absolute;
   top: 0;
   left: 0;
-  height: 900px;
-  border: 0;
-  /* scaled, never zoomed: WebKit zooms the frame, not the page in it */
-  transform-origin: 0 0;
+  width: 100%;
+  height: auto;
   pointer-events: none;
-  /* hidden, not only clear, until it is drawn: a frame loading is painted
-     grey by the browser, over its clip */
-  visibility: hidden;
   opacity: 0;
-  /* in softly over its skeleton, which goes as it comes (14/12) */
-  transition: opacity 0.4s ease;
+  /* in softly, just enough not to jump (28/12, Antonio) */
+  transition: opacity 0.15s ease-out;
 }
-.glimpse-frame.loaded {
-  visibility: visible;
+.glimpse-picture.loaded {
   opacity: 1;
-}
-.glimpse-frame.instant {
-  transition: none;
-}
-.glimpse-loading.gone {
-  opacity: 0;
-  animation: none;
-  transition: opacity 0.4s ease;
 }
 .glimpse-loading {
   display: flex;
@@ -7770,10 +7755,10 @@ select {
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .glimpse-loading,
-  .glimpse-loading.gone,
-  .glimpse-frame {
+  .glimpse-loading {
     animation: none;
+  }
+  .glimpse-picture {
     transition: none;
   }
 }

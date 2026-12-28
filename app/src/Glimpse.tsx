@@ -1,16 +1,12 @@
-// Glimpse.tsx: an artifact's card drawn small (14/12, Antonio): a page in
-// its own colours, its heading and first words; a document's sheet with
-// its heading and first lines; code's first lines; any other file its
-// kind's icon on its sheet. Drawn from what the server read of the file
-// (its look), never the file run: nothing of a page executes here.
-import { useEffect, useRef, useState } from "react";
-import { artifactContent, enc } from "./api";
+// Glimpse.tsx: an artifact's card drawn small (14/12, Antonio): a page as
+// its picture, which the server has drawn once for each version (28/12:
+// each page opened whole was slow); a document's sheet with its heading
+// and first lines; code's first lines; any other file its kind's icon on
+// its sheet. Never the file run: nothing of a page executes here.
+import { useEffect, useState } from "react";
+import { api, artifactPreview } from "./api";
 import { KindTile, categoryOf } from "./category";
 import type { Artifact, Look } from "./types";
-
-// pageWidth is the width a page's thumbnail is laid out at, as on a
-// computer's screen, then drawn at its sheet's.
-const pageWidth = 1280;
 
 // dark: a colour (#rrggbb) on which text is light.
 export function dark(hex: string): boolean {
@@ -30,14 +26,23 @@ export function pageColours(look: Look | undefined) {
 export function Glimpse({ a }: { a: Artifact }) {
   const category = categoryOf(a);
   const look = a.look;
-  if (category === "web") return <PageGlimpse a={a} />;
+  // a picture that cannot be had: its card is drawn from its look, until
+  // the list says another
+  const [without, setWithout] = useState("");
+  const version = [a.id, a.version, a.preview].join(":");
+  if ((a.preview || a.preview_due) && without !== version)
+    return <Picture a={a} onNone={() => setWithout(version)} />;
   const words = look?.heading || look?.lines?.length;
+  const c = category === "web" ? pageColours(look) : null;
   return (
     <span
       className={"glimpse glimpse-" + category + " kind-" + category}
       aria-hidden="true"
     >
-      <span className="glimpse-sheet">
+      <span
+        className="glimpse-sheet"
+        style={c ? { background: c.paper, color: c.ink } : undefined}
+      >
         {words ? (
           <>
             {look?.heading && (
@@ -53,155 +58,79 @@ export function Glimpse({ a }: { a: Artifact }) {
   );
 }
 
-// PageGlimpse is a page as it is, small (14/12, Antonio: drawn from its
-// colours alone it was not recognised): its view laid out at a screen's
-// width, run with no script (a sandbox of nothing: no animation, nothing
-// executed), loaded once its card is near the screen; a skeleton on its
-// paper while it loads.
-// settle is how long a page loaded is given to draw; fade its coming in
-// (the CSS's .glimpse-frame).
-const settle = 120;
-const fade = 400;
-const seenPages = new Set<string>();
-const maxSeenPages = 500;
+// line has the pictures asked one at a time: the browser opens few
+// connections, and each would hold one until its page is drawn.
+let line: Promise<unknown> = Promise.resolve();
 
-function pageKey(a: Artifact): string {
-  return a.version ? `${a.id}:${a.version}` : "";
+// drawAnew has the server draw a's picture, and gives its name once kept.
+function drawAnew(a: Artifact, signal: AbortSignal): Promise<string> {
+  const mine = line.then(async () => {
+    signal.throwIfAborted(); // its card gone meanwhile
+    const path = artifactPreview(a.id);
+    return (await api<{ preview: string }>(path, "POST", undefined, signal))
+      .preview;
+  });
+  line = mine.catch(() => undefined);
+  return mine;
 }
 
-function rememberPage(key: string) {
-  if (!key) return;
-  seenPages.delete(key);
-  seenPages.add(key);
-  if (seenPages.size > maxSeenPages) {
-    const first = seenPages.values().next().value;
-    if (first !== undefined) seenPages.delete(first);
-  }
-}
-
-export function resetSeenPages() {
-  seenPages.clear();
-}
-
-function PageGlimpse({ a }: { a: Artifact }) {
-  const look = a.look;
-  const c = pageColours(look);
-  const key = pageKey(a);
-  const sheet = useRef<HTMLSpanElement>(null);
-  const [scale, setScale] = useState(0);
-  const [near, setNear] = useState(false);
-  const [warm, setWarm] = useState(() => key !== "" && seenPages.has(key));
+// Picture is a file's picture on its sheet: the one kept at once, the one
+// before while a new one is drawn; with none yet, a skeleton on its paper.
+function Picture({ a, onNone }: { a: Artifact; onNone: () => void }) {
+  const c = pageColours(a.look);
+  const category = categoryOf(a);
+  const version = a.id + ":" + (a.version ?? "");
+  // made: the one drawn since the list was read, for that version
+  const [made, setMade] = useState({ version: "", name: "" });
+  // lost: one kept that is there no more, drawn again
+  const [lost, setLost] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [gone, setGone] = useState(false);
-  const live = useRef(true);
-  const prevKey = useRef(key);
-  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fadeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const clearTimers = () => {
-    if (settleTimer.current !== null) {
-      clearTimeout(settleTimer.current);
-      settleTimer.current = null;
-    }
-    if (fadeTimer.current !== null) {
-      clearTimeout(fadeTimer.current);
-      fadeTimer.current = null;
-    }
-  };
+  const name = made.version === version ? made.name : (a.preview ?? "");
+  const isGone = made.version !== version && lost === name;
+  const showImg = Boolean(name && !isGone);
+  const due = made.version !== version && (a.preview_due || isGone);
   useEffect(() => {
-    // on again when mounted again (StrictMode mounts twice: audit 14/12)
-    live.current = true;
-    return () => {
-      live.current = false;
-      clearTimers();
-    };
-  }, []);
-  useEffect(() => {
-    if (prevKey.current === key) return;
-    prevKey.current = key;
-    clearTimers();
-    const already = key !== "" && seenPages.has(key);
-    setWarm(already);
-    setLoaded(false);
-    setGone(false);
-  }, [key]);
-  // shown a moment after it loads, once drawn (it did not come in pieces
-  // then: 14/12, Antonio), its skeleton away when it is in; a version
-  // already seen keeps its skeleton only until it is in: no settle, no fade
-  function shown() {
-    rememberPage(key);
-    if (warm) {
-      setLoaded(true);
-      setGone(true);
-      return;
-    }
-    clearTimers();
-    settleTimer.current = setTimeout(() => {
-      settleTimer.current = null;
-      if (!live.current) return;
-      setLoaded(true);
-      fadeTimer.current = setTimeout(() => {
-        fadeTimer.current = null;
-        if (live.current) setGone(true);
-      }, fade);
-    }, settle);
-  }
-  useEffect(() => {
-    const el = sheet.current;
-    if (!el) return;
-    const fit = () => {
-      if (el.clientWidth > 0) setScale(el.clientWidth / pageWidth);
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    // loaded once near the screen, by us (WebKit's lazy frames load all)
-    const seen = new IntersectionObserver(
-      (es) => {
-        if (es.some((e) => e.isIntersecting)) {
-          setNear(true);
-          seen.disconnect();
-        }
-      },
-      { rootMargin: "200px" },
-    );
-    seen.observe(el);
-    return () => {
-      watch.disconnect();
-      seen.disconnect();
-    };
-  }, []);
+    if (!due) return;
+    const gone = new AbortController();
+    drawAnew(a, gone.signal)
+      .then((name) => {
+        if (!gone.signal.aborted) setMade({ version, name });
+      })
+      .catch(() => {
+        // not drawn: the one before stays, if there is one
+        if (!gone.signal.aborted && (!a.preview || lost === a.preview))
+          onNone();
+      });
+    return () => gone.abort();
+  }, [version, due]);
   return (
-    <span className="glimpse glimpse-page kind-web" aria-hidden="true">
+    <span
+      className={"glimpse glimpse-page kind-" + category}
+      aria-hidden="true"
+    >
       <span
-        ref={sheet}
         className="glimpse-sheet"
         style={{ background: c.paper, color: c.ink }}
       >
-        {/* while it loads: bars on its paper, in its ink, pulsing; they
-            fade as the page comes */}
-        {!gone && (
-          <span className={"glimpse-loading" + (loaded ? " gone" : "")}>
+        {(!loaded || !showImg) && (
+          <span className="glimpse-loading">
             <span className="glimpse-skeleton wide" />
             <span className="glimpse-skeleton" />
             <span className="glimpse-skeleton short" />
           </span>
         )}
-        {near && scale > 0 && (
-          <iframe
-            className={
-              "glimpse-frame" +
-              (warm ? " instant" : "") +
-              (loaded ? " loaded" : "")
-            }
-            src={`${artifactContent(a.id)}?view&v=${enc(a.version ?? "")}`}
-            sandbox=""
-            // its videos, sounds, mic, camera and location never run here
-            allow="autoplay 'none'; microphone 'none'; camera 'none'; geolocation 'none'"
-            scrolling="no"
-            tabIndex={-1}
-            title=""
-            style={{ width: pageWidth, transform: `scale(${scale})` }}
-            onLoad={shown}
+        {showImg && (
+          <img
+            className={"glimpse-picture" + (loaded ? " loaded" : "")}
+            src={`${artifactPreview(a.id)}?v=${name}`}
+            alt=""
+            draggable={false}
+            onLoad={() => setLoaded(true)}
+            onError={() => {
+              setLoaded(false);
+              if (made.version === version) onNone();
+              else setLost(name);
+            }}
           />
         )}
       </span>

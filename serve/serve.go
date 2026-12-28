@@ -25,6 +25,7 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
+	"image"
 	"io/fs"
 	"maps"
 	"net/http"
@@ -195,6 +196,12 @@ type Config struct {
 	// documents (GET /v1/fonts/css, /v1/fonts/file); nil, the picker
 	// lists the computer's typefaces only. Its Route is set by New.
 	Fonts *fonts.Cache
+	// Draw takes the picture of a file a browser draws (Draws), whole or
+	// its top, as wide as a computer's screen: its card on the Artifacts
+	// page, kept in the folder Previews (it can be emptied: they are drawn
+	// again). Nil, the cards have none.
+	Draw     func(ctx context.Context, file ToDraw) (image.Image, error)
+	Previews string
 	// Gallery keeps a person's media, copies of their own (/v1/gallery):
 	// every media a run makes, kept as it is made, and those sent to it;
 	// nil, the server keeps none.
@@ -284,6 +291,7 @@ type Server struct {
 	shapes    shapeCache    // the media artifacts' (listedArtifact)
 	looks     lookCache     // the documents' (allArtifacts: its page only)
 	links     linkCache     // the pages' links, for a work's main page
+	previews  *previews     // the cards' pictures; nil without Config.Draw
 	takes     takesCache    // the files each HTML page's view takes in (pageVersion)
 	notices   *noticeQueue  // to Config.Notice, in order; nil without one
 	// places: a file made or renamed in a folder, a folder moved or
@@ -324,6 +332,7 @@ func New(cfg Config) (*Server, error) {
 		go s.notices.run(ctx, cfg.Notice)
 	}
 	s.uploads = make(chan struct{}, s.maxRuns())
+	s.startPreviews()
 	return s, nil
 }
 
@@ -766,6 +775,7 @@ func (s *Server) execute(ctx context.Context, cancel context.CancelFunc, j *job,
 		s.mu.Lock()
 		s.active--
 		s.mu.Unlock()
+		s.previews.again()
 	}()
 	defer cancel()
 	err := s.work(ctx, j, p, input)
