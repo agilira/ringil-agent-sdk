@@ -908,6 +908,7 @@
   "componentMissing": "Not available on this computer",
   "extAboutFfmpeg": "Reads and converts audio and video.",
   "extAboutPython": "Runs the tools Ringil uses to work on your files.",
+  "extAboutOffice": "Shows Word, Excel and PowerPoint files.",
   "extRequired": "Required",
   "extSortCategory": "By category",
   "extAll": "All",

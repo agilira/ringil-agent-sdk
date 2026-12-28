@@ -31,14 +31,27 @@ import (
 // file one to trust.
 func TestOwnComponentsManifest(t *testing.T) {
 	k := ownComponents(nil)
-	if len(k.list) != 2 || k.list[0].Name != "ffmpeg" || k.list[1].Name != "python" {
+	if len(k.list) != 3 || k.list[0].Name != "ffmpeg" || k.list[1].Name != "python" || k.list[2].Name != "office" {
 		t.Fatalf("%+v", k.list)
 	}
 	for i, c := range k.list {
 		if len(k.infos[i].Categories) == 0 {
 			t.Errorf("%s: no category", c.Name)
 		}
+		if c.Name == "office" {
+			assertLibrary(t, c)
+			continue
+		}
 		assertEverySystem(t, c)
+	}
+}
+
+// assertLibrary: c is one archive for every system.
+func assertLibrary(t *testing.T, c component.Component) {
+	t.Helper()
+	f, ok := c.Files[component.Any]
+	if sum, err := hex.DecodeString(f.SHA256); !ok || len(c.Files) != 1 || err != nil || len(sum) != sha256.Size || f.Size <= 0 || !strings.HasPrefix(f.URL, "https://") || f.Main == "" || f.Tree == "" {
+		t.Errorf("%+v", c)
 	}
 }
 
@@ -279,7 +292,7 @@ func TestComponentsAPI(t *testing.T) {
 		h.c.components = ownComponents(h.c.dataDir)
 		var list []componentInfo
 		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/components", "", http.StatusOK)), &list)
-		if len(list) != 2 {
+		if len(list) != 3 {
 			t.Fatalf("%+v", list)
 		}
 		for _, i := range list {

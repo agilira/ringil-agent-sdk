@@ -4,6 +4,7 @@ own at the version installed (22/12, Antonio: the originals):
 
     python3 -I components/docs.py ffmpeg 9.1
     python3 -I components/docs.py python 3.14.11
+    python3 -I components/docs.py office 0.92.0-1
 
 into cmd/ringil/extensions/<name>/. Python's are reStructuredText: turned
 into Markdown, the words untouched.
@@ -100,9 +101,26 @@ def python(version):
         f"\n[All versions](https://docs.python.org/3/whatsnew/changelog.html)\n")
 
 
+def office(version):
+    """What it is and its licences: how to program with it (100 KB) is left out."""
+    tag = "agilira/office-open-xml-viewer/ringil-" + version
+    own = version.split("-")[0]
+    readme, log = fetch(tag + "/README.md"), fetch(tag + "/CHANGELOG.md")
+    log = log[log.index(f"## {own} "):]
+    log = log[log.index("\n"): log.index("\n## ")].strip()
+    about = readme[readme.index("\n# ") + 1: readme.index("| DOCX |")]
+    licences = readme[readme.index("## License"):]
+    licences = licences.replace("(./", f"(https://github.com/agilira/office-open-xml-viewer/blob/ringil-{version}/")
+    licences = re.sub(r"\[([^]]+)\]\(#[^)]+\)", r"\1", licences)  # sections left out
+    about = re.sub(r"^\[!\[.*\n", "", about, flags=re.M)  # the badges: pictures of the network
+    return re.sub(r"\n{3,}", "\n\n", about + "\n" + licences), (
+        f"# Office Viewer {version}\n\n{log}\n\n"
+        f"[All versions](https://github.com/yukiyokotani/office-open-xml-viewer/blob/v{own}/CHANGELOG.md)\n")
+
+
 if __name__ == "__main__":
     name, version = sys.argv[1:]
-    readme, changelog = {"ffmpeg": ffmpeg, "python": python}[name](version)
+    readme, changelog = {"ffmpeg": ffmpeg, "python": python, "office": office}[name](version)
     to = pathlib.Path("cmd/ringil/extensions") / name
     to.mkdir(parents=True, exist_ok=True)
     (to / "README.md").write_text(readme)

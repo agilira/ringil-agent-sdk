@@ -67,7 +67,7 @@ func (s *Store) fetch(ctx context.Context, c Component, f File, path string) err
 	if err != nil {
 		return err
 	}
-	if f.Exe != "" {
+	if f.main() != "" {
 		defer func() { _ = os.Remove(tmp) }()
 		return replaceTree(tmp, filepath.Join(s.home(c), unpacked), f.Tree)
 	}

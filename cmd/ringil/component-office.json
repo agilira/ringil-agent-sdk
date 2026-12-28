@@ -1,0 +1,13 @@
+{
+  "name": "office",
+  "version": "0.92.0-1",
+  "files": {
+    "any": {
+      "url": "https://github.com/agilira/office-open-xml-viewer/releases/download/ringil-0.92.0-1/office-0.92.0-1.tar.gz",
+      "sha256": "f4625d01e3624a50aa2d55ca7007303c8db2fd7386e3bc7419fc8788ef4a36cb",
+      "size": 7474607,
+      "main": "docx.mjs",
+      "tree": "2d8430b2aea1e61a7e211cb76482db66b93662228a25dd00d950bbd479d9bf9d"
+    }
+  }
+}

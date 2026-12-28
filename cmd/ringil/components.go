@@ -34,6 +34,12 @@ var ffmpegManifest []byte
 //go:embed component-python.json
 var pythonManifest []byte
 
+// officeManifest names the library pages show Word, Excel and PowerPoint
+// files with, our fork's (components/office writes it).
+//
+//go:embed component-office.json
+var officeManifest []byte
+
 // componentDocs are each component's README and changelog, its project's
 // own at the version installed (components/docs.py writes them): read with
 // no network, and never another version's.
@@ -67,6 +73,12 @@ var componentAbouts = map[string]componentAbout{
 		Source:  "https://github.com/astral-sh/python-build-standalone",
 		License: "PSF-2.0",
 	},
+	"office": {
+		Author: "Ringil Technologies", Verified: true,
+		Project: "https://github.com/yukiyokotani/office-open-xml-viewer",
+		Source:  "https://github.com/agilira/office-open-xml-viewer/tree/ringil",
+		License: "MIT",
+	},
 }
 
 // componentDetails is a component's page.
@@ -95,6 +107,7 @@ func (k *components) detailsOf(name string) (componentDetails, bool) {
 var componentCategories = map[string][]string{
 	"ffmpeg": {"required"},
 	"python": {"required"},
+	"office": {"required"},
 }
 
 // A component's states, as GET /v1/components says them.
@@ -137,8 +150,9 @@ type components struct {
 
 // ownComponents are ringil's, kept in its data folder.
 func ownComponents(dataDir func() (string, error)) *components {
-	list := make([]component.Component, 2)
-	for i, manifest := range [][]byte{ffmpegManifest, pythonManifest} {
+	manifests := [][]byte{ffmpegManifest, pythonManifest, officeManifest}
+	list := make([]component.Component, len(manifests))
+	for i, manifest := range manifests {
 		if err := json.Unmarshal(manifest, &list[i]); err != nil {
 			panic("a component's manifest: " + err.Error()) // in the binary: a test reads it
 		}
@@ -150,9 +164,10 @@ func newComponents(dataDir func() (string, error), store *component.Store, list 
 	k := &components{list: list, store: store, dir: dataDir, retry: componentRetry,
 		turns: map[string]chan struct{}{}, broken: map[string]chan struct{}{}}
 	for _, c := range list {
+		here, _ := c.Here()
 		k.turns[c.Name], k.broken[c.Name] = make(chan struct{}, 1), make(chan struct{}, 1)
 		k.infos = append(k.infos, componentInfo{Name: c.Name, Version: c.Version, State: componentChecking,
-			Categories: append([]string{}, componentCategories[c.Name]...), Size: c.Files[component.Platform()].Size})
+			Categories: append([]string{}, componentCategories[c.Name]...), Size: here.Size})
 	}
 	store.Progress = func(name string, done, _ int64) {
 		k.set(name, func(i *componentInfo) { i.State, i.Done = componentFetching, done })

@@ -173,9 +173,11 @@ func TestAnArchiveNamesItsExecutableAndTree(t *testing.T) {
 	_, s, c := treeRelease(t, pythonLike(t))
 	good := c.Files[Platform()]
 	for what, f := range map[string]File{
-		"no tree":     {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Exe: good.Exe},
-		"no exe":      {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Tree: good.Tree},
-		"exe outside": {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Tree: good.Tree, Exe: "../sh"},
+		"no tree":      {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Exe: good.Exe},
+		"no exe":       {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Tree: good.Tree},
+		"both":         {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Tree: good.Tree, Exe: good.Exe, Main: good.Exe},
+		"main outside": {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Tree: good.Tree, Main: "../page.mjs"},
+		"exe outside":  {URL: good.URL, SHA256: good.SHA256, Size: good.Size, Tree: good.Tree, Exe: "../sh"},
 	} {
 		if _, err := s.Ensure(context.Background(), withFile(c, f)); !errors.HasCode(err, ErrManifest) {
 			t.Errorf("%s: %v, want ErrManifest", what, err)
@@ -254,5 +256,103 @@ func TestTreeOfRejectsCorruptedGzipTrailer(t *testing.T) {
 	bad[len(bad)-1] ^= 0xff
 	if _, err := TreeOf(bytes.NewReader(bad)); !errors.HasCode(err, ErrIntegrity) {
 		t.Fatalf("expected ErrIntegrity for corrupted gzip trailer, got %v", err)
+	}
+}
+
+// libraryRelease publishes a library, the same for every platform.
+func libraryRelease(t *testing.T) (*release, *Store, Component) {
+	t.Helper()
+	body := archiveOf(t, tar.Header{Name: "docx.mjs", Mode: 0o644}, tar.Header{Name: "assets/docx.wasm", Mode: 0o644})
+	r := newRelease(t, body)
+	c := r.manifest("/ffmpeg", body)
+	f := c.Files[Platform()]
+	tree, err := TreeOf(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Main, f.Tree = "docx.mjs", tree
+	c.Files = map[string]File{Any: f}
+	return r, r.store(t), c
+}
+
+func TestALibraryIsInstalledOnEveryPlatform(t *testing.T) {
+	r, s, c := libraryRelease(t)
+	path, err := s.Ensure(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wasm := filepath.Join(filepath.Dir(path), "assets", "docx.wasm")
+	assertModes(t, map[string]os.FileMode{path: 0o600, wasm: 0o600}) // never to be run
+	if got, ok := s.Path(c); !ok || got != path {
+		t.Fatalf("%q %v", got, ok)
+	}
+	if _, err := s.Ensure(context.Background(), c); err != nil || r.fetches.Load() != 1 {
+		t.Fatalf("%v, %d fetches, want 1", err, r.fetches.Load())
+	}
+}
+
+func TestALibraryChangedOnTheDiskIsFetchedAgain(t *testing.T) {
+	r, s, c := libraryRelease(t)
+	path, err := s.Ensure(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wasm := filepath.Join(filepath.Dir(path), "assets", "docx.wasm")
+	if err := os.WriteFile(wasm, []byte("another"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	later := &Store{Dir: s.Dir, Client: s.Client}
+	if _, ok := later.Path(c); ok {
+		t.Error("a changed library is taken")
+	}
+	if _, err := later.Ensure(context.Background(), c); err != nil || r.fetches.Load() != 2 {
+		t.Fatalf("%v, %d fetches, want 2", err, r.fetches.Load())
+	}
+	if got, _ := os.ReadFile(wasm); string(got) != "body of assets/docx.wasm" { // #nosec G304 -- the test's
+		t.Errorf("%q", got)
+	}
+}
+
+func TestAPlatformsOwnFileComesBeforeAny(t *testing.T) {
+	c := Component{Files: map[string]File{Any: {URL: "any"}, Platform(): {URL: "own"}}}
+	if f, ok := c.Here(); !ok || f.URL != "own" {
+		t.Errorf("%v %v", f, ok)
+	}
+	if _, ok := (Component{Files: map[string]File{"plan9/mips": {}}}).Here(); ok {
+		t.Error("another platform's file is this one's")
+	}
+}
+
+func TestAProgramIsNeverForEveryPlatform(t *testing.T) {
+	r, s, c := treeRelease(t, pythonLike(t))
+	program := c.Files[Platform()]
+	bare := program
+	bare.Exe, bare.Tree = "", ""
+	for name, f := range map[string]File{"archive": program, "bare": bare} {
+		c.Files = map[string]File{Any: f}
+		if _, err := s.Ensure(context.Background(), c); !errors.HasCode(err, ErrManifest) || r.fetches.Load() != 0 {
+			t.Errorf("%s: %v, %d fetches", name, err, r.fetches.Load())
+		}
+	}
+}
+
+// A version whose main file is not there is never taken, and the one
+// before stays (audit 28/12).
+func TestALibraryWithoutItsMainLeavesTheOneBefore(t *testing.T) {
+	_, s, c := libraryRelease(t)
+	before, err := s.Ensure(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, main := range []string{"gone.mjs", "assets"} {
+		next, f := c, c.Files[Any]
+		f.Main, next.Version = main, "9.9"
+		next.Files = map[string]File{Any: f}
+		if _, err := s.Ensure(context.Background(), next); !errors.HasCode(err, ErrIntegrity) {
+			t.Errorf("%s: %v", main, err)
+		}
+		if _, err := os.Stat(before); err != nil {
+			t.Errorf("%s: the version before is gone: %v", main, err)
+		}
 	}
 }

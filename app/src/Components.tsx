@@ -121,12 +121,17 @@ export function ComponentsNote() {
 // for all, as the projects' cards).
 type Categorised = Pick<Component, "name" | "categories" | "state">;
 
-const names: Record<string, string> = { ffmpeg: "FFmpeg", python: "Python" };
+const names: Record<string, string> = {
+  ffmpeg: "FFmpeg",
+  python: "Python",
+  office: "Office Viewer",
+};
 export const extensionName = (name: string) => names[name] ?? name;
 const nameOf = (c: Categorised) => extensionName(c.name);
 const about: Record<string, Key> = {
   ffmpeg: "extAboutFfmpeg",
   python: "extAboutPython",
+  office: "extAboutOffice",
 };
 
 // categories are what an extension may be for, by the names the server
@@ -186,7 +191,7 @@ const listPart = 0.45;
 const widthKey = "ringil.extensionsW";
 
 // Extensions: what, installed, changes Ringil and works in it (voice,
-// Pexels, Hugo, a chat's channels...): today the two Ringil needs. One
+// Pexels, Hugo, a chat's channels...): today those Ringil needs. One
 // opened has its panel beside the list, and its address (path [name]).
 export function Extensions({
   path,

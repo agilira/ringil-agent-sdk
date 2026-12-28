@@ -4,9 +4,11 @@
 // SPDX-License-Identifier: MPL-2.0
 
 // Package component installs the programs a host runs beside itself
-// (ffmpeg): never one of the system, never WebAssembly (decision 4,
-// 21/12). Each is one file per platform, the executable itself or an
-// archive that holds it among its files (Python), fetched once from the
+// (ffmpeg): never one of the system, never a program made WebAssembly
+// (decision 4, 21/12). Each is one file per platform, the executable
+// itself or an archive that holds it among its files (Python), or one
+// archive for every platform: a library the host's pages load, which is
+// never run by itself (decision 29, 28/12). It is fetched once from the
 // address its manifest names, over HTTPS alone, and taken only when its
 // bytes are the SHA-256 the binary carries; installed whole or not at
 // all, in a folder private to the user, under a lock so that two
@@ -68,7 +70,11 @@ type File struct {
 	// Exe is the executable's path in the archive, slash-separated; ""
 	// when the file is the executable.
 	Exe string `json:"exe,omitempty"`
-	// Tree is the digest of all the archive holds (TreeOf), with Exe.
+	// Main is, in Exe's place, the path of the file a library is known
+	// by: a page loads it, nothing runs it.
+	Main string `json:"main,omitempty"`
+	// Tree is the digest of all the archive holds (TreeOf), with Exe or
+	// Main.
 	Tree string `json:"tree,omitempty"`
 }
 
@@ -79,8 +85,21 @@ type Component struct {
 	// '.', '-', '_').
 	Name    string `json:"name"`
 	Version string `json:"version"`
-	// Files are keyed by GOOS/GOARCH ("linux/amd64").
+	// Files are keyed by GOOS/GOARCH ("linux/amd64"), or Any.
 	Files map[string]File `json:"files"`
+}
+
+// Any is the key of the file for every platform without one of its own: a
+// library's.
+const Any = "any"
+
+// Here is the component's file for this platform.
+func (c Component) Here() (File, bool) {
+	f, ok := c.Files[Platform()]
+	if !ok {
+		f, ok = c.Files[Any]
+	}
+	return f, ok
 }
 
 // maxSize bounds any component: a manifest naming more is refused.
@@ -121,7 +140,7 @@ func (c checkedFile) same(o checkedFile) bool {
 // Platform is this system's key in Files.
 func Platform() string { return runtime.GOOS + "/" + runtime.GOARCH }
 
-// Path is the component's executable, installed and verified, or false:
+// Path is the component's executable, or a library's Main, installed and verified, or false:
 // never fetched here.
 func (s *Store) Path(c Component) (string, bool) {
 	if s.Dir == "" || !filepath.IsAbs(s.Dir) {
@@ -135,7 +154,7 @@ func (s *Store) Path(c Component) (string, bool) {
 	return path, s.verified(path, f) == nil
 }
 
-// Ensure is the component's executable, fetched and installed first when
+// Ensure is the component's executable, or a library's Main, fetched and installed first when
 // it is not there, or not the one the manifest names.
 func (s *Store) Ensure(ctx context.Context, c Component) (string, error) {
 	if s.Dir == "" || !filepath.IsAbs(s.Dir) {
@@ -171,15 +190,24 @@ func (s *Store) install(ctx context.Context, c Component, f File, path string) e
 	if s.verified(path, f) == nil {
 		return nil
 	}
-	if f.Exe != "" && dropCaches(filepath.Join(dir, unpacked)) && s.verified(path, f) == nil {
+	if f.main() != "" && dropCaches(filepath.Join(dir, unpacked)) && s.verified(path, f) == nil {
 		return nil
 	}
 	removePartial(dir)
+	return s.replaceBy(ctx, c, f, path)
+}
+
+// replaceBy fetches c and, once it is as named, removes the versions
+// before; until then they stay.
+func (s *Store) replaceBy(ctx context.Context, c Component, f File, path string) error {
 	if err := s.fetch(ctx, c, f, path); err != nil {
 		return err
 	}
+	if err := s.verified(path, f); err != nil {
+		return err
+	}
 	s.removeOthers(c)
-	return s.verified(path, f)
+	return nil
 }
 
 // file is the component's file for this platform, checked as one to
@@ -188,9 +216,12 @@ func (c Component) file() (File, error) {
 	if !plain(c.Name) || !plain(c.Version) {
 		return File{}, errors.New(ErrManifest, "a component's name and version are plain words")
 	}
-	f, ok := c.Files[Platform()]
+	f, ok := c.Here()
 	if !ok {
 		return File{}, errors.New(ErrPlatform, c.Name+" is not made for "+Platform())
+	}
+	if _, own := c.Files[Platform()]; !own && f.Main == "" {
+		return File{}, errors.New(ErrManifest, "one file for every platform is a library, never a program")
 	}
 	if err := f.check(); err != nil {
 		return File{}, err
@@ -217,11 +248,14 @@ func (f File) check() error {
 // checkArchive refuses an archive that does not name both its executable,
 // inside it, and its tree.
 func (f File) checkArchive() error {
-	if f.Exe == "" && f.Tree == "" {
+	if f.main() == "" && f.Tree == "" {
 		return nil
 	}
-	if b, err := hex.DecodeString(f.Tree); err != nil || len(b) != sha256.Size || !filepath.IsLocal(filepath.FromSlash(f.Exe)) {
-		return errors.New(ErrManifest, "a component's archive names its executable and its tree")
+	if f.Exe != "" && f.Main != "" {
+		return errors.New(ErrManifest, "a component is a program or a library")
+	}
+	if b, err := hex.DecodeString(f.Tree); err != nil || len(b) != sha256.Size || !filepath.IsLocal(filepath.FromSlash(f.main())) {
+		return errors.New(ErrManifest, "a component's archive names its main file and its tree")
 	}
 	return nil
 }
@@ -240,10 +274,11 @@ func (s *Store) home(c Component) string { return filepath.Join(s.Dir, c.Name, c
 // unpacked is the folder in home an archive's files are in.
 const unpacked = "files"
 
-// exe is where the component's executable is installed.
+// exe is where the component's executable, or a library's Main, is
+// installed.
 func (s *Store) exe(c Component, f File) string {
-	if f.Exe != "" {
-		return filepath.Join(s.home(c), unpacked, filepath.FromSlash(f.Exe))
+	if f.main() != "" {
+		return filepath.Join(s.home(c), unpacked, filepath.FromSlash(f.main()))
 	}
 	name := c.Name
 	if runtime.GOOS == "windows" {
@@ -257,7 +292,7 @@ func (s *Store) exe(c Component, f File) string {
 // executable's size and time until either changes.
 func (s *Store) verified(path string, f File) error {
 	info, err := os.Lstat(path)
-	if err != nil || !runnable(info) || !f.sizeOf(info.Size()) {
+	if err != nil || !f.usable(info) || !f.sizeOf(info.Size()) {
 		return errors.New(ErrIntegrity, "the component is not installed")
 	}
 	now := checkedFile{size: info.Size(), mod: info.ModTime(), sha256: f.SHA256, tree: f.Tree}
@@ -286,16 +321,34 @@ func runnable(info os.FileInfo) bool {
 
 // sizeOf says whether an executable of n bytes may be f's: an archive says
 // nothing of its executable's size.
-func (f File) sizeOf(n int64) bool { return f.Exe != "" || n == f.Size }
+func (f File) sizeOf(n int64) bool { return f.main() != "" || n == f.Size }
+
+// main is the path in the archive of the file the component is known by,
+// "" when it is no archive.
+func (f File) main() string {
+	if f.Main != "" {
+		return f.Main
+	}
+	return f.Exe
+}
+
+// usable says whether info is of a program that can be run, or of a
+// library's file.
+func (f File) usable(info os.FileInfo) bool {
+	if f.Main != "" {
+		return info.Mode().IsRegular()
+	}
+	return runnable(info)
+}
 
 // installedIs says whether what is at path, the executable alone or with
 // the files around it, is f, by its digest.
 func installedIs(path string, f File) error {
-	if f.Exe == "" {
+	if f.main() == "" {
 		return hashIs(path, f)
 	}
 	root := path
-	for range strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(f.Exe))), "/") {
+	for range strings.Split(filepath.ToSlash(filepath.Clean(filepath.FromSlash(f.main()))), "/") {
 		root = filepath.Dir(root)
 	}
 	return treeIs(root, f.Tree)

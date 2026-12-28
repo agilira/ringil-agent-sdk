@@ -1,6 +1,6 @@
 // The extensions' logos, from simple-icons (github.com/simple-icons/
 // simple-icons, CC0 1.0), in the brands' colours. The marks belong to
-// their owners.
+// their owners. Office Viewer's is ours: a page with a table.
 const logos: Record<string, { d: string; fill: string }[]> = {
   ffmpeg: [
     {
@@ -17,6 +17,13 @@ const logos: Record<string, { d: string; fill: string }[]> = {
       fill: "#ffd43b",
       d: "M18.418 6.119v2.543c0 1.971-1.671 3.63-3.577 3.63H9.122c-1.566 0-2.862 1.34-2.862 2.91v5.452c0 1.551 1.349 2.464 2.862 2.91 1.813.532 3.55.628 5.72 0 1.44-.418 2.862-1.258 2.862-2.91V18.47h-5.719v-.727h8.582c1.664 0 2.284-1.16 2.862-2.903.598-1.793.573-3.518 0-5.819-.41-1.656-1.196-2.903-2.862-2.903zm-3.216 13.807a1.08 1.08 0 0 1 1.074 1.088c0 .604-.48 1.094-1.074 1.094-.592 0-1.075-.49-1.075-1.094 0-.601.483-1.088 1.075-1.088",
     },
+  ],
+  office: [
+    {
+      fill: "#2f6fde",
+      d: "M5 1h9v6h6v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2zm2 10v3h4v-3zm6 0v3h4v-3zm-6 5v3h4v-3zm6 0v3h4v-3z",
+    },
+    { fill: "#8fb4f5", d: "M15.500 1L20 5.500h-4.500z" },
   ],
 };
 
