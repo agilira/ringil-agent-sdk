@@ -196,6 +196,9 @@ type Config struct {
 	// documents (GET /v1/fonts/css, /v1/fonts/file); nil, the picker
 	// lists the computer's typefaces only. Its Route is set by New.
 	Fonts *fonts.Cache
+	// Office is the folder of the library Word, Excel and PowerPoint files
+	// are shown with, "" while it is not installed. Nil, none are shown.
+	Office func() string
 	// Draw takes the picture of a file a browser draws (Draws), whole or
 	// its top, as wide as a computer's screen: its card on the Artifacts
 	// page, kept in the folder Previews (it can be emptied: they are drawn
@@ -272,6 +275,7 @@ type Config struct {
 type Server struct {
 	cfg       Config
 	pageFonts *PageFonts
+	office    *OfficeFiles
 	profileMu sync.RWMutex
 	profiles  map[string]Profile
 	ctx       context.Context
@@ -279,6 +283,7 @@ type Server struct {
 	mu        sync.Mutex
 	runs      map[string]*job
 	held      map[string]int // conversations read or changed outside a run, by lower-case ID: readers, or -1 for one that deletes
+	reading   queues         // who reads a stored conversation, by the same ID
 	active    int
 	paused    int // Pause holds: no run starts while one is held
 	mounts    map[string]http.Handler
@@ -325,7 +330,7 @@ func New(cfg Config) (*Server, error) {
 	cfg.Peers = slices.Clone(cfg.Peers)
 	cfg.Fonts = routed(cfg.Fonts)
 	ctx, stop := context.WithCancel(context.Background())
-	s := &Server{cfg: cfg, pageFonts: NewPageFonts(cfg.Fonts, pageFontsPath(cfg.Token)), profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
+	s := &Server{cfg: cfg, pageFonts: NewPageFonts(cfg.Fonts, pageFontsPath(cfg.Token)), office: NewOfficeFiles(cfg.Office, officePath(cfg.Token)), profiles: profiles, ctx: ctx, stop: stop, runs: map[string]*job{}, held: map[string]int{}, now: time.Now}
 	s.app = newAppAuth(cfg.Sessions, func() time.Time { return s.now() })
 	if cfg.Notice != nil {
 		s.notices = &noticeQueue{wake: make(chan struct{}, 1)}

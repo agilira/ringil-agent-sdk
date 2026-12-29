@@ -123,6 +123,7 @@ import { Working } from "./Working";
 import {
   ArtifactCard,
   ArtifactPanel,
+  SentPanel,
   EmptyPanel,
   ImageViewer,
   MadeImages,
@@ -347,8 +348,8 @@ export function Chat({
   canvas?: string;
   onCanvas?: (id: string) => void;
   // onCanvasDoc says whether what is edited is a document (App's top
-  // bar: its print, zoom and Export)
-  onCanvasDoc?: (doc: boolean) => void;
+  // bar: its print, zoom and Export), or an Office file (its zoom alone)
+  onCanvasDoc?: (doc: "document" | "office" | "") => void;
   // show: an artifact to show in the panel as the chat opens, its
   // question sent at once (the Artifacts page's, S2); onShown: taken
   show?: ChatShow;
@@ -488,7 +489,21 @@ export function Chat({
   // beside the chat, the panel open or not (its button at the top bar's
   // right opens it again on it: 13/12, Antonio).
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
-  const [shown, setShown] = useState("");
+  const [shown, setShownID] = useState("");
+  // sent: a file sent with a message, shown in the panel until an
+  // artifact is, or the panel closes
+  const [sent, setSent] = useState<{ a: Sent; from: string } | null>(null);
+  const setShown = (id: string) => {
+    setSent(null);
+    setShownID(id);
+  };
+  useEffect(() => {
+    if (!side) setSent(null);
+  }, [side]);
+  // the chat left with it shown: the panel closed, not found empty there
+  const leaving = useRef(() => {});
+  leaving.current = () => sent && onSide(false);
+  useEffect(() => () => leaving.current(), []);
   // asking: Ask Ringil's bar open over the panel read alone (whole), from
   // that corner; askBack: closed by Esc, the focus back on its button
   const [asking, setAsking] = useState<Corner | null>(null);
@@ -812,7 +827,7 @@ export function Chat({
     if (a.moved) {
       const moved = a.moved;
       const follow = () => {
-        setShown((s) => followed(s, moved));
+        setShownID((s) => followed(s, moved));
         setViewing((v) => followed(v, moved));
         setClosed((s) => new Set([...s].map((id) => followed(id, moved))));
         const c = canvasNow.current;
@@ -1616,7 +1631,11 @@ export function Chat({
   // what is edited a document: App's top bar has its tools (S)
   const edited = arts.artifacts.find((a) => a.id === canvas);
   const canvasDoc = !!edited && workTabs(arts.artifacts, edited).document;
-  useEffect(() => onCanvasDoc?.(canvasDoc), [canvasDoc, onCanvasDoc]);
+  const canvasOffice = edited?.kind === "office";
+  useEffect(
+    () => onCanvasDoc?.(canvasDoc ? "document" : canvasOffice ? "office" : ""),
+    [canvasDoc, canvasOffice, onCanvasDoc],
+  );
   // openOf: what is open beside the chat, told to the agent at each turn
   // (serve.OpenOf, S3): the one shown, of any kind, whether edited in the
   // Canvas, and its other tabs; none for one no longer there (the server
@@ -1625,9 +1644,11 @@ export function Chat({
     const open = cur && openFor(arts.artifacts, cur, edited, closed);
     return open ? { open } : {};
   };
-  // openNow: what the panel shows now, read or edited; none closed
+  // openNow: what the panel shows now, read or edited; none closed, or
+  // with a file sent in it, the message's (audit 29/12: the artifact
+  // behind it was said)
   const openNow = () =>
-    side
+    side && (!sent || canvas)
       ? openOf(
           shownArtifact(arts.artifacts, canvas, shown, cards.at(-1)?.id),
           !!canvas,
@@ -2488,6 +2509,12 @@ export function Chat({
                               )}
                               {!!turn.user.attachments?.length && (
                                 <SentFiles
+                                  onShow={(a, from) => {
+                                    choose();
+                                    onCanvas?.("");
+                                    setSent({ a, from });
+                                    onSide(true);
+                                  }}
                                   files={turn.user.attachments}
                                   from={
                                     conversation &&
@@ -2994,6 +3021,8 @@ export function Chat({
             onSide(false);
             input.current?.focus();
           };
+          if (sent && !canvas)
+            return <SentPanel a={sent.a} from={sent.from} onClose={close} />;
           if (!a) return <EmptyPanel onClose={close} />;
           // its tabs, read or edited (S): its work's files, a document's
           // its work's documents (an appendix; 17/12, Antonio), but those

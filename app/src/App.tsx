@@ -315,8 +315,10 @@ export function App() {
   const [sideOf, setSideOf] = useState<string | undefined>(undefined);
   const side = !!conversation && sideOf === conversation;
   const setSide = (open: boolean) => {
-    setSideOf(open ? conversation : undefined);
-    if (!open) setCanvasOf({ of: "", id: "" }); // the Canvas goes with it
+    if (open) return setSideOf(conversation);
+    // this chat's: one left closes its own, never the next one's
+    setSideOf((of) => (of === conversation ? undefined : of));
+    setCanvasOf((c) => (c.of === conversation ? { of: "", id: "" } : c)); // the Canvas goes with it
   };
   // panel: the page has a panel at the right (a chat, once it is one)
   const panel = screen === "newChat" && !!conversation;
@@ -357,8 +359,10 @@ export function App() {
   // canvasDoc: what is edited is a document (the chat says it, its
   // list's): its print, zoom and Export in the top bar, none for another
   // kind (S: only what works for it)
-  const [canvasDoc, setCanvasDoc] = useState(false);
-  const docCanvas = inChatCanvas && canvasDoc;
+  const [canvasDoc, setCanvasDoc] = useState<"document" | "office" | "">("");
+  const docCanvas = inChatCanvas && canvasDoc === "document";
+  // an Office file: its zoom alone (28/12)
+  const officeCanvas = inChatCanvas && canvasDoc === "office";
   // whole: the chat's panel alone, the chat and the sidebar hidden, all
   // of it centred (18/12, Antonio), read or edited (20/12: still the
   // chat, its title on top, back where it was; never the Artifacts
@@ -1361,7 +1365,9 @@ export function App() {
                     makes it leave the app, in the place of the chat's
                     tools; for another kind none yet (S: only what works
                     for it); its full screen is the panel's (S) */}
-                {inCanvas ? (
+                {officeCanvas ? (
+                  <ZoomMenu />
+                ) : inCanvas ? (
                   docCanvas && (
                     <>
                       <ZoomMenu />

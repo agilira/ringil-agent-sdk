@@ -218,7 +218,8 @@ func (p *previews) again() {
 
 // previewed: a's card has a picture, drawn by the host.
 func (s *Server) previewed(a artifact.Artifact) bool {
-	return s.previews != nil && (Draws(a.Kind) || reads(a.Kind) || a.Kind == artifact.PDF)
+	return s.previews != nil && (Draws(a.Kind) || reads(a.Kind) || a.Kind == artifact.PDF) &&
+		(!isOffice(a) || s.office.folder() != "") // drawn once the library is there
 }
 
 // previewStamp is what a's picture is made of: the file and those it
@@ -285,7 +286,11 @@ func (s *Server) makePreview(ctx context.Context, a artifact.Artifact, workDir s
 
 // drawPreview is a's first window, small, as a WebP.
 func (s *Server) drawPreview(ctx context.Context, a artifact.Artifact, workDir string) ([]byte, error) {
-	data, _, err := artifact.Read(a, maxShown)
+	limit := int64(maxShown)
+	if isOffice(a) {
+		limit = MaxOffice
+	}
+	data, _, err := artifact.Read(a, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -296,14 +301,14 @@ func (s *Server) drawPreview(ctx context.Context, a artifact.Artifact, workDir s
 	if err != nil {
 		return nil, err
 	}
-	if reads(a.Kind) && blank(img) { // the reader failed on it
+	if (reads(a.Kind) || isOffice(a)) && Blank(img) { // the reader failed on it
 		return nil, fail(ErrInput, "the file draws nothing")
 	}
 	return cardPicture(img)
 }
 
-// blank: img is empty or all of one colour.
-func blank(img image.Image) bool {
+// Blank says a file drew nothing: img is empty or all of one colour.
+func Blank(img image.Image) bool {
 	if img == nil || img.Bounds().Empty() {
 		return true
 	}

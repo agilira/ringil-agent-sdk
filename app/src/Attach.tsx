@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { opens } from "./actions";
 import { ApiError, api, enc, message, response } from "./api";
 import {
   nativeDragEvent,
@@ -16,6 +17,7 @@ import {
   KindTile,
   categoryOf,
   extension,
+  officeFile,
   type Category,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
@@ -112,10 +114,25 @@ export function sentLine(a: Sent, t: (k: Key) => string): string {
   return [kind, ext, size(a.bytes ?? 0)].filter(Boolean).join(" · ");
 }
 
+// shownBeside: a file sent the chat's panel shows.
+export const shownBeside = (a: Sent) =>
+  a.type === "document" ||
+  (a.type === "file" &&
+    (officeFile(a.name ?? "") || extension(a.name ?? "") === "pdf"));
+
 // SentCard is a file, a folder or a link sent with a message, as an
 // artifact's card: its kind's icon, its name, kind and size. A link opens
-// in a new tab, a PDF downloads; a file or folder opens on the computer.
-export function SentCard({ a, from }: { a: Sent; from: string }) {
+// in a new tab, a PDF or an Office file in the panel beside (onShow); any
+// other file, or a folder, on the computer.
+export function SentCard({
+  a,
+  from,
+  onShow,
+}: {
+  a: Sent;
+  from: string;
+  onShow?: (a: Sent, from: string) => void;
+}) {
   const { t } = useI18n();
   const [failed, setFailed] = useState("");
   const body = (
@@ -137,6 +154,17 @@ export function SentCard({ a, from }: { a: Sent; from: string }) {
       >
         {body}
       </a>
+    );
+  if (from && onShow && shownBeside(a))
+    return (
+      <button
+        {...opens()}
+        type="button"
+        className="sent-card"
+        onClick={() => onShow(a, from)}
+      >
+        {body}
+      </button>
     );
   if (a.type === "document" && from)
     return (

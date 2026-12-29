@@ -59,7 +59,9 @@ const (
 	Code     = "code"
 	Text     = "text"
 	Email    = "email"
-	File     = "file"
+	// Office is a Word, Excel or PowerPoint file.
+	Office = "office"
+	File   = "file"
 )
 
 // Artifact is a file an agent made for the user.
@@ -189,7 +191,8 @@ var kinds = map[string]string{
 	".mmd": Mermaid, ".mermaid": Mermaid,
 	".pdf": PDF,
 	".txt": Text, ".log": Text, ".csv": Text, ".tsv": Text,
-	".eml": Email,
+	".eml":  Email,
+	".docx": Office, ".docm": Office, ".xlsx": Office, ".xlsm": Office, ".pptx": Office, ".pptm": Office,
 }
 
 // languages are the code files known by extension, with their language.

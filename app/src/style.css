@@ -2643,6 +2643,125 @@ span.picker {
   border: 0;
   background: #fff;
 }
+/* an Office file (OfficeView.tsx): its page has no ground of its own, the
+   panel's behind it; a spreadsheet's sheets in a thin row under it */
+.office-view {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+.office-page {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  background: var(--panel);
+}
+.office-page .artifact-frame {
+  background: transparent;
+  color-scheme: light; /* the page's: else drawn opaque in the dark */
+}
+/* until it is drawn, its shape where it will be: the page's margins and
+   width are the library's (serve/office.js), its paper white as the file */
+.office-loading {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  background: var(--panel);
+}
+.office-loading > div {
+  box-sizing: border-box;
+  background: #fff;
+}
+.office-loading span:not(.sr-only) {
+  display: block;
+  height: 10px;
+  border-radius: 4px;
+  background: rgb(0 0 0 / 9%);
+  animation: glimpse-pulse 1.4s ease-in-out infinite;
+}
+.office-skeleton-page {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(816px, 100% - 32px);
+  aspect-ratio: 17 / 22;
+  margin: 16px auto;
+  padding: 12% 11.7%;
+}
+.office-skeleton-page > span:first-of-type {
+  align-self: center;
+  height: 20px;
+}
+.office-skeleton-slide {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14px;
+  width: calc(100% - 32px);
+  aspect-ratio: 16 / 9;
+  margin: 16px auto;
+  padding: 0 8%;
+}
+.office-skeleton-slide > span:first-of-type {
+  height: 22px;
+}
+.office-loading > .office-skeleton-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 96px);
+  grid-auto-rows: 24px;
+  align-items: center;
+  justify-items: center;
+  height: 100%;
+  padding: 48px 0 0 50px;
+  background:
+    linear-gradient(#f3f4f6, #f3f4f6) 0 0 / 100% 24px no-repeat,
+    linear-gradient(#f3f4f6, #f3f4f6) 0 0 / 50px 100% no-repeat,
+    repeating-linear-gradient(#0000 0 23px, #e3e5e8 23px 24px),
+    repeating-linear-gradient(90deg, #0000 0 95px, #e3e5e8 95px 96px) 50px 0,
+    #fff;
+}
+.office-skeleton-grid > span {
+  width: 60px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-loading span:not(.sr-only) {
+    animation: none;
+  }
+}
+.office-sheets {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  padding: 4px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  border-top: 1px solid var(--bar-line);
+  background: var(--bg);
+}
+.office-sheets::-webkit-scrollbar {
+  display: none;
+}
+.office-sheet {
+  flex: none;
+  max-width: 200px;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--nav-muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+.office-sheet:hover,
+.office-sheet[aria-pressed="true"] {
+  background: var(--nav-hover);
+  color: var(--nav-text);
+}
 /* a picture, a video (Media.tsx): its place breathing until it has
    loaded, then the media in with a short fade (11/12) */
 .media {

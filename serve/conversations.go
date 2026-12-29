@@ -248,20 +248,10 @@ func (s *Server) History(ctx context.Context, id string, from, limit int) (Histo
 }
 
 func (s *Server) storedHistory(ctx context.Context, id string, from, limit int) (History, error) {
-	release, err := s.hold(id, holdRead)
+	msgs, err := s.stored(ctx, id)
 	if err != nil {
 		return History{}, err
 	}
-	defer release()
-	if !s.exists(ctx, id) { // Open would create it
-		return History{}, fail(ErrNotFound, "no conversation "+id)
-	}
-	sess, err := s.cfg.Store.Open(ctx, id)
-	if err != nil {
-		return History{}, err
-	}
-	defer func() { _ = sess.Close() }()
-	msgs := sess.Messages()
 	from, end := page(len(msgs), from, limit)
 	out := History{From: from, Total: len(msgs), Messages: make([]HistoryMessage, 0, end-from)}
 	for i := from; i < end; i++ {
@@ -282,20 +272,11 @@ func (s *Server) LastInput(ctx context.Context, id string, index int) (agent.Mes
 	if err := s.checkConversation(id); err != nil {
 		return agent.Message{}, err
 	}
-	release, err := s.hold(id, holdRead)
+	msgs, err := s.stored(ctx, id)
 	if err != nil {
 		return agent.Message{}, err
 	}
-	defer release()
-	if !s.exists(ctx, id) { // Open would create it
-		return agent.Message{}, fail(ErrNotFound, "no conversation "+id)
-	}
-	sess, err := s.cfg.Store.Open(ctx, id)
-	if err != nil {
-		return agent.Message{}, err
-	}
-	defer func() { _ = sess.Close() }()
-	return lastSent(sess.Messages(), index)
+	return lastSent(msgs, index)
 }
 
 // lastSent is msgs' last user message, at index, without the context

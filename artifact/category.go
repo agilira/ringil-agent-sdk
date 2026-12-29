@@ -30,7 +30,7 @@ func addExts(dst map[string]Category, c Category, exts ...string) {
 var (
 	primaryExtCat = func() map[string]Category {
 		m := map[string]Category{}
-		addExts(m, CatData, "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "xml", "xlsx", "xls", "ods", "parquet", "sqlite", "db")
+		addExts(m, CatData, "csv", "tsv", "json", "jsonl", "yaml", "yml", "toml", "xml", "xlsx", "xlsm", "xls", "ods", "parquet", "sqlite", "db")
 		addExts(m, CatMedia, "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "svg", "heic", "tif", "tiff")
 		addExts(m, CatVideo, "mp4", "mov", "webm", "mkv", "avi", "m4v", "wmv")
 		addExts(m, CatAudio, "mp3", "wav", "ogg", "flac", "m4a", "aac", "opus")
@@ -49,7 +49,7 @@ var (
 		m := map[string]Category{}
 		addExts(m, CatWeb, "html", "htm")
 		addExts(m, CatCode, "py", "js", "mjs", "ts", "tsx", "jsx", "go", "rs", "java", "kt", "swift", "c", "h", "cpp", "cs", "rb", "php", "sh", "sql", "css", "scss")
-		addExts(m, CatDocument, "pdf", "txt", "md", "doc", "docx", "odt", "rtf", "pptx", "ppt", "odp", "epub")
+		addExts(m, CatDocument, "pdf", "txt", "md", "doc", "docx", "docm", "odt", "rtf", "pptx", "pptm", "ppt", "odp", "epub")
 		return m
 	}()
 )

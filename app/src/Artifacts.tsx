@@ -61,10 +61,11 @@ import {
   artifactTypes,
   categoryOf,
   kindLine,
+  officeFile,
   type ArtifactType,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
-import type { Artifact, Artifacts, ChatShow, Project } from "./types";
+import type { Artifact, Artifacts, ChatShow, Project, Sent } from "./types";
 import {
   Markdown,
   Mermaid,
@@ -77,6 +78,7 @@ import {
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
+import { OfficeView, SentPdf } from "./OfficeView";
 import { DocEditor, DocReader } from "./DocEditor";
 import { DocFooter, DocToolbar } from "./DocToolbar";
 import { DocBind, docBinding } from "./docbind";
@@ -870,6 +872,7 @@ export function ArtifactPanel({
               ) : undefined
             }
             canvas={editing}
+            zoomed={canvas}
             document={document}
             // a work's file is deleted alone only in a document's work: a
             // site's page or style, deleted alone, breaks the site
@@ -1027,6 +1030,86 @@ export function EmptyPanel({ onClose }: { onClose: () => void }) {
               <XIcon size={16} />
             </BarButton>
           </span>
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+// SentPanel is a file sent with a message, a PDF or an Office one, in
+// the chat's panel as an artifact is (28/12, Antonio): its name, its ⋯,
+// itself. from is where the server gives it back.
+export function SentPanel({
+  a,
+  from,
+  onClose,
+}: {
+  a: Sent;
+  from: string;
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const [, setError] = useErrorNote();
+  const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    panel.current
+      ?.querySelector<HTMLElement>(".artifact-tab-title")
+      ?.focus({ preventScroll: true });
+  }, [from]);
+  const title = a.name || "PDF";
+  const kind = officeFile(title) ? "office" : "pdf";
+  const items = fileItems(from, from, t, setError);
+  return (
+    <aside
+      ref={panel}
+      className="artifacts"
+      aria-label={title}
+      onKeyDown={(e) => {
+        if (e.key !== "Escape" || e.defaultPrevented) return;
+        if (escTaken(e.target as HTMLElement | null)) return;
+        e.preventDefault();
+        onClose();
+      }}
+    >
+      <div className="artifact-view">
+        <div className="artifact-bar">
+          <TabStrip shown={from}>
+            <Tab
+              a={{ id: from, kind, path: title, title } as Artifact}
+              name={title}
+              active
+              onOpen={() => {}}
+              menu={
+                <CardMenu
+                  label={t("menu")}
+                  className="page-menu artifact-bar-menu"
+                  tip={false}
+                  icon={<MoreIcon size={16} />}
+                  // on the disk where it was sent, opened there; else in
+                  // the message alone, saved
+                  items={
+                    a.type === "file"
+                      ? [items.open, items.folder]
+                      : [items.download]
+                  }
+                />
+              }
+              onClose={onClose}
+              closeLabel={t("close")}
+            />
+          </TabStrip>
+        </div>
+        <div className="artifact-body">
+          {kind === "office" ? (
+            <OfficeView
+              key={from}
+              src={from + "?view"}
+              title={title}
+              name={title}
+            />
+          ) : (
+            <SentPdf key={from} src={from + "?view"} title={title} />
+          )}
         </div>
       </div>
     </aside>
@@ -1663,6 +1746,7 @@ function ArtifactView({
   under,
   below,
   canvas = false,
+  zoomed = false,
   document = false,
   onAsk,
   docTabs,
@@ -1695,6 +1779,8 @@ function ArtifactView({
   below?: ReactNode;
   // canvas: edited (its pen, S), a document's page written on
   canvas?: boolean;
+  // zoomed: in its Canvas, of any kind: an Office file at its zoom
+  zoomed?: boolean;
   // document: a document's file, read with its styles (S)
   document?: boolean;
   // onAsk: lines were handed to the agent (where no composer is on
@@ -1791,6 +1877,7 @@ function ArtifactView({
               <Preview
                 a={a}
                 document={document}
+                canvas={zoomed}
                 onAsk={onAsk}
                 onLink={onLink}
               />
@@ -1805,7 +1892,7 @@ function ArtifactView({
 
 // asItself are the kinds the browser shows as they are, never read as
 // text.
-const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
+const asItself = new Set(["image", "video", "audio", "pdf", "office", "file"]);
 
 // Preview shows the file: a page in a sandbox of no origin, an email as
 // the email it is (the server's page of it, in a sandbox that runs
@@ -1815,10 +1902,13 @@ const asItself = new Set(["image", "video", "audio", "pdf", "file"]);
 export function Preview({
   a,
   document = false,
+  canvas = false,
   onAsk,
   onLink,
 }: {
   a: Artifact;
+  // canvas: in its Canvas, an Office file zoomed
+  canvas?: boolean;
   // document: a document's Markdown, read with its styles (S)
   document?: boolean;
   onAsk?: () => void;
@@ -1914,6 +2004,16 @@ export function Preview({
         allow="microphone 'none'; camera 'none'; geolocation 'none'"
         src={content(a)}
         title={a.title}
+      />
+    );
+  if (a.kind === "office")
+    return (
+      <OfficeView
+        key={rev}
+        src={content(a) + "?view"}
+        title={a.title}
+        name={a.path}
+        canvas={canvas}
       />
     );
   if (a.kind === "file")

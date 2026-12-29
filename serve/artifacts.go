@@ -370,7 +370,7 @@ func (s *Server) artifactContent(w http.ResponseWriter, r *http.Request) {
 	}
 	data, changed, err := artifact.Read(a, maxShown)
 	if err != nil {
-		failure(w, artifactStatus(err), err)
+		failRead(w, r.URL.Query(), a, err)
 		return
 	}
 	if emailHead(w, a, data, r.URL.Query()) {
@@ -395,12 +395,30 @@ func (s *Server) answerShown(w http.ResponseWriter, r *http.Request, a artifact.
 	if a.Kind == artifact.HTML && r.URL.Query().Has("view") && !r.URL.Query().Has("download") {
 		w.Header().Set("Content-Security-Policy", pagePolicy(at))
 	}
+	if officeViewing(a, r.URL.Query()) {
+		data = s.officeView(w.Header(), r, a.Path, data)
+	}
 	data = s.shown(a, data, r.URL.Query(), at)
 	if revalidated(w, r, data) {
 		return
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(data) // #nosec G705 -- never a page of this origin: a sandbox CSP of no origin, nosniff
+}
+
+// failRead answers why a's bytes could not be read: a framed Office view
+// gets the HTML postMessage page instead of JSON.
+func failRead(w http.ResponseWriter, q url.Values, a artifact.Artifact, err error) {
+	if officeViewing(a, q) {
+		notShown(w, artifactStatus(err))
+		return
+	}
+	failure(w, artifactStatus(err), err)
+}
+
+// officeViewing reports whether the request asks to show an Office artifact in its page.
+func officeViewing(a artifact.Artifact, q url.Values) bool {
+	return isOffice(a) && q.Has("view") && !q.Has("download")
 }
 
 // shown is what a view shows of a file's bytes: a page with its pictures
@@ -561,6 +579,11 @@ func viewHeaders(h http.Header, kind string) bool {
 		h.Set("Content-Security-Policy", emailCSP)
 		h.Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
 		h.Set("X-DNS-Prefetch-Control", "off") // its addresses are not even looked up
+		return true
+	case artifact.Office: // its policy names where the library is (answerShown)
+		h.Set("Content-Type", "text/html; charset=utf-8")
+		h.Set("Permissions-Policy", "microphone=(), camera=(), geolocation=()")
+		h.Set("X-DNS-Prefetch-Control", "off")
 		return true
 	}
 	return false

@@ -59,6 +59,7 @@ const data = new Set([
   "toml",
   "xml",
   "xlsx",
+  "xlsm",
   "xls",
   "ods",
   "parquet",
@@ -122,13 +123,19 @@ const documents = new Set([
   "md",
   "doc",
   "docx",
+  "docm",
   "odt",
   "rtf",
   "pptx",
+  "pptm",
   "ppt",
   "odp",
   "epub",
 ]);
+
+// officeFile: a Word, Excel or PowerPoint file the app shows.
+export const officeFile = (path: string) =>
+  /^(doc|xls|ppt)[xm]$/.test(extension(path));
 
 // extension is a file's, lower case, without the dot: "" none.
 export function extension(path: string): string {

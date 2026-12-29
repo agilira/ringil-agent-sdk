@@ -28,9 +28,9 @@ type Drawn struct {
 }
 
 // Draws says whether a file of kind is drawn by a browser: a page, an
-// SVG, an email.
+// SVG, an email, an Office file.
 func Draws(kind string) bool {
-	return kind == artifact.HTML || kind == artifact.SVG || kind == artifact.Email
+	return kind == artifact.HTML || kind == artifact.SVG || kind == artifact.Email || kind == artifact.Office
 }
 
 // ToDraw is a file to draw: at Path, of Kind and bytes Data.
@@ -49,6 +49,10 @@ type ToDraw struct {
 	// Language.
 	Reader   Reader
 	Language string
+	// OfficeAt is the address of the library an Office file is drawn with
+	// (OfficeFiles), Pages how many of its pages: the first when 0.
+	OfficeAt string
+	Pages    int
 	// Script is run first; Nonce is its own, where the page may run none.
 	Script, Nonce string
 }
@@ -81,6 +85,12 @@ func (d ToDraw) Draw() Drawn {
 		return Drawn{Page: runFirst(artifact.EmailPage(d.Data, maxEmailPage), own), Policy: withOwn(emailCSP)}
 	case artifact.Markdown, artifact.Code, artifact.Text:
 		return d.read(own)
+	case artifact.Office:
+		at := d.FontsAt
+		if d.Fonts == nil {
+			at = ""
+		}
+		return Drawn{Page: officePage(d.Path, d.Data, own, d.OfficeAt, at, max(1, d.Pages)), Policy: officePolicy(d.OfficeAt, at, nonce)}
 	}
 	// put in the page by the script (camera.js), as the XML it has to be
 	return Drawn{Policy: withOwn(svgCSP), Page: []byte("<!doctype html>" + string(own) +

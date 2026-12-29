@@ -906,10 +906,18 @@ export function UserBubble({
 }
 
 // SentFiles are the files sent with a message (as the references: above
-// its bubble, at the right): an image as itself, a PDF as a chip that
-// downloads it. from is where the server gives them back (its index
+// its bubble, at the right): an image as itself, the rest as cards. from is where the server gives them back (its index
 // added), "" for a message not stored yet (its images have their own url).
-export function SentFiles({ files, from }: { files: Sent[]; from: string }) {
+// onShow shows a PDF or an Office file in the panel beside.
+export function SentFiles({
+  files,
+  from,
+  onShow,
+}: {
+  files: Sent[];
+  from: string;
+  onShow?: (a: Sent, from: string) => void;
+}) {
   const { t } = useI18n();
   return (
     <div className="sent-files">
@@ -933,7 +941,7 @@ export function SentFiles({ files, from }: { files: Sent[]; from: string }) {
               />
             </a>
           );
-        return <SentCard key={i} a={f} from={at} />;
+        return <SentCard key={i} a={f} from={at} onShow={onShow} />;
       })}
     </div>
   );

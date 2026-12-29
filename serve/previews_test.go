@@ -338,7 +338,7 @@ func TestPreviewOfADocumentNotDrawnIsNotKept(t *testing.T) {
 	if _, err := s.srv.makePreview(t.Context(), a, ""); err != nil {
 		t.Fatal(err)
 	}
-	if !blank(nil) || !blank(image.NewRGBA(image.Rectangle{})) {
+	if !Blank(nil) || !Blank(image.NewRGBA(image.Rectangle{})) {
 		t.Fatal("nil or empty image was not treated as blank")
 	}
 }

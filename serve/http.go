@@ -129,12 +129,17 @@ func (s *Server) Handler() http.Handler {
 	return s.fromPeers(s.besidePageFonts(s.withApp(s.mountMatcher(), guarded)))
 }
 
-// besidePageFonts is next, but for the typefaces of the pages shown, which
-// have no session to ask with (PageFonts).
+// besidePageFonts is next, but for what the pages shown, which have no
+// session to ask with, are given: their typefaces (PageFonts), and the
+// library an Office file is drawn with (OfficeFiles).
 func (s *Server) besidePageFonts(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if loopbackHost(r.Host) && strings.HasPrefix(r.URL.Path, s.pageFonts.path) {
 			s.pageFonts.ServeHTTP(w, r)
+			return
+		}
+		if loopbackHost(r.Host) && strings.HasPrefix(r.URL.Path, s.office.path) {
+			s.office.ServeHTTP(w, r)
 			return
 		}
 		next.ServeHTTP(w, r)

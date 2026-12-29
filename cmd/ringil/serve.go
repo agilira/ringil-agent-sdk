@@ -249,7 +249,7 @@ func (c *cli) newServer(ctx *orpheus.Context) (*serve.Server, string, error) {
 	c.recordings, c.fonts = c.newRecordings(ctx, voice), c.appFonts()
 	draw, previews := c.cardPictures()
 	srv, err := serve.New(serve.Config{Token: token, Store: store, MaxRuns: c.conf().Serve.maxRuns(), Profiles: profiles, App: app, Voice: voice, Recorded: func(path string) { c.recordings.Start(path) }, Words: c.sentWords, Artifacts: arts, Gallery: gal, Open: c.fileOpener(), Delete: c.fileDeleter(), Erase: c.fileEraser(), ReadDocument: readDocument, Moved: c.projectsFollow, Deleted: c.dropSteps, Uploads: c.uploads(), Workdir: c.realWorkdir(), Container: c.inContainer(), Peers: peers,
-		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, ProjectFolders: c.projectFolders, Title: c.titler(ctx), Notice: c.runNotice(store), Revisions: c.appRevisions(), Fonts: c.fonts, Draw: draw, Previews: previews})
+		Sessions: c.appSessionsFile(), SignedIn: c.forgetSignInPage, CheckProject: c.checkProjectFor, ProjectFolders: c.projectFolders, Title: c.titler(ctx), Notice: c.runNotice(store), Revisions: c.appRevisions(), Fonts: c.fonts, Draw: draw, Previews: previews, Office: c.officeFolder})
 	c.labels, _ = store.(agent.LabelStore) // the answers "yes, in this conversation" are kept with it
 	if err != nil {
 		return nil, "", err

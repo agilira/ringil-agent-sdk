@@ -98,14 +98,23 @@ var plainHost = regexp.MustCompile(`^[\w.:\[\]-]+$`)
 // fontsAt is the address of this server's page fonts, for the page asked
 // with r; "" for none.
 func (s *Server) fontsAt(r *http.Request) string {
-	if s.cfg.Fonts == nil || !loopbackHost(r.Host) || !plainHost.MatchString(r.Host) {
+	if s.cfg.Fonts == nil {
+		return ""
+	}
+	return s.pageAddress(r, s.pageFonts.path)
+}
+
+// pageAddress is the address of what a page of no origin asked with r
+// finds at path; "" for a page not asked from this computer.
+func (s *Server) pageAddress(r *http.Request, path string) string {
+	if !loopbackHost(r.Host) || !plainHost.MatchString(r.Host) {
 		return ""
 	}
 	scheme := "http://"
 	if r.TLS != nil {
 		scheme = "https://"
 	}
-	return scheme + r.Host + s.pageFonts.path
+	return scheme + r.Host + path
 }
 
 // pagePolicy is the policy of a page whose typefaces are at an address: it

@@ -388,9 +388,9 @@ func readIndex(root *os.Root) (*index, error) {
 }
 
 // kindNow is a kind known since a was kept (a video kept as a file
-// before 06/12, an email before 11/12); else a's own.
+// before 06/12, an email before 11/12, an Office file before 28/12); else a's own.
 func kindNow(a Artifact) string {
-	if k, _ := KindOf(a.Path, a.MediaType); a.Kind == File && (Played(k) || k == Email) {
+	if k, _ := KindOf(a.Path, a.MediaType); a.Kind == File && (Played(k) || k == Email || k == Office) {
 		return k
 	}
 	return a.Kind

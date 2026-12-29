@@ -48,6 +48,7 @@ var unlistedDirs = map[string]bool{".git": true, ".ringil": true, "node_modules"
 var shownKinds = map[string]bool{
 	artifact.Markdown: true, artifact.HTML: true, artifact.SVG: true, artifact.Mermaid: true, artifact.PDF: true,
 	artifact.Text: true, artifact.Email: true, artifact.Image: true, artifact.Video: true, artifact.Audio: true,
+	artifact.Office: true,
 }
 
 // windows are the work folders' locks: one command's listings at a time

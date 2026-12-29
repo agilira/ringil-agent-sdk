@@ -154,7 +154,7 @@ func TestKindOf(t *testing.T) {
 	for name, want := range map[string]string{
 		"a.md": Markdown, "A.HTML": HTML, "logo.svg": SVG, "flow.mmd": Mermaid,
 		"photo.png": Image, "brief.pdf": PDF, "scan.tiff": File, "main.go": Code, "notes.txt": Text,
-		"sheet.xlsx": File, "README": File, "reel.mp4": Video, "song.wav": Audio, "old.avi": File,
+		"sheet.xlsx": Office, "README": File, "reel.mp4": Video, "song.wav": Audio, "old.avi": File,
 		"news.EML": Email, "mail": Email,
 	} {
 		media := map[string]string{"photo.png": "image/png", "scan.tiff": "image/tiff", "reel.mp4": "video/mp4",

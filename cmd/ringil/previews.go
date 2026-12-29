@@ -31,6 +31,19 @@ func (c *cli) cardPictures() (draw func(context.Context, serve.ToDraw) (image.Im
 	return c.cardPicture, filepath.Join(cache, "ringil", "previews")
 }
 
+// officeFolder is where the library Office files are shown with is, ""
+// while it is not installed.
+func (c *cli) officeFolder() string {
+	if c.components == nil {
+		return ""
+	}
+	main, err := c.components.exe(context.Background(), "office", false)
+	if err != nil || main == "" {
+		return ""
+	}
+	return filepath.Dir(main)
+}
+
 // cardWidth and cardHeight are the window a document is read in for its
 // card (app/src/cardpage.css).
 const cardWidth, cardHeight = 640, 480
@@ -46,17 +59,29 @@ func (c *cli) cardReader() (r serve.Reader, err error) {
 	return r, err
 }
 
-func (c *cli) cardPicture(ctx context.Context, file serve.ToDraw) (image.Image, error) {
-	s := windowOf(file.Kind, 0)
+// cardWindow is the window file is drawn in for its card, given what
+// draws it.
+func (c *cli) cardWindow(file *serve.ToDraw) (s shot, err error) {
+	s = windowOf(file.Kind, 0)
 	switch file.Kind {
-	case artifact.PDF:
-		return document.FirstPage(bytes.NewReader(file.Data), int64(len(file.Data)), cardWidth, 4*cardWidth, document.Limits{})
 	case artifact.Markdown, artifact.Code, artifact.Text:
-		reader, err := c.cardReader()
-		if err != nil {
-			return nil, err
+		s.Width, s.Height = cardWidth, cardHeight
+		file.Reader, err = c.cardReader()
+	case artifact.Office:
+		if c.officeFolder() == "" {
+			err = errors.New(ErrUsage, "the library that draws it is not installed yet")
 		}
-		file.Reader, s.Width, s.Height = reader, cardWidth, cardHeight
+	}
+	return s, err
+}
+
+func (c *cli) cardPicture(ctx context.Context, file serve.ToDraw) (image.Image, error) {
+	if file.Kind == artifact.PDF {
+		return document.FirstPage(bytes.NewReader(file.Data), int64(len(file.Data)), cardWidth, 4*cardWidth, document.Limits{})
+	}
+	s, err := c.cardWindow(&file)
+	if err != nil {
+		return nil, err
 	}
 	file.Script, file.Nonce, file.Fonts = cameraScript(s.Ready, nil), rand.Text(), c.fonts
 	img, said, err := c.take(ctx, s, file)

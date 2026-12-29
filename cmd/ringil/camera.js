@@ -320,6 +320,18 @@
     smil();
   };
 
+  // held: a page of Ringil's own that draws by what goes on elsewhere (a
+  // worker) says it is done by taking this away; its clock goes meanwhile
+  const held = async () => {
+    const until = realNow() + 15000;
+    while (document.getElementById("ringil-hold") && realNow() < until) {
+      deadline = realNow() + 1000;
+      look();
+      await pass(clock + 16);
+      await new Promise((r) => realWait(r, 4));
+    }
+  };
+
   // used: the steps done, and the page let go on after each
   const used = () => tried.used(steps, async (ms, end) => {
     const until = clock + ms;
@@ -413,6 +425,7 @@
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, bare];
       adopt();
       meet();
+      await held();
       await loaded();
       await lived();
       if (steps.length) did = await used();

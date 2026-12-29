@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
 )
 
 // Attachment returns the n-th image or document of a conversation's
@@ -50,20 +51,10 @@ func (s *Server) storedFiles(ctx context.Context, id string, index int) ([]agent
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	release, err := s.hold(id, holdRead)
+	msgs, err := s.stored(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	defer release()
-	if !s.exists(ctx, id) { // Open would create it
-		return nil, fail(ErrNotFound, "no conversation "+id)
-	}
-	sess, err := s.cfg.Store.Open(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = sess.Close() }()
-	msgs := sess.Messages()
 	if index >= len(msgs) {
 		return nil, nil
 	}
@@ -99,6 +90,10 @@ func (s *Server) runningFiles(ctx context.Context, id string, index int) ([]agen
 // attachment answers an image (as itself) or a PDF (to download), with
 // headers that run nothing of it in this origin.
 func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("view") {
+		s.viewAttachment(w, r)
+		return
+	}
 	p, ok := s.attachmentOf(w, r)
 	if !ok {
 		return
@@ -123,6 +118,82 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(p.Data) // #nosec G705 -- an image of the checked kinds or a download; nosniff, sandbox CSP
+}
+
+// sentShown is a PDF or an Office file sent with a message, to show: on
+// the disk where it was sent, or in the message itself.
+func (s *Server) sentShown(p agent.Part) (artifact.Artifact, []byte, error) {
+	a := artifact.Artifact{Path: "sent.pdf", Kind: artifact.PDF}
+	if isSent(p) {
+		where, err := s.sentPlace(p)
+		if err != nil {
+			return a, nil, err
+		}
+		a.Path = where
+		a.Kind, _ = artifact.KindOf(where, "")
+	} else if p.Type != agent.PartDocument {
+		a.Kind = artifact.File
+	}
+	if a.Kind != artifact.PDF && a.Kind != artifact.Office {
+		return a, nil, fail(ErrNotFound, "only a PDF or an Office file is shown")
+	}
+	if a.Kind == artifact.PDF {
+		a.MediaType = "application/pdf" // shown by the browser, never downloaded
+	}
+	if !isSent(p) {
+		return a, p.Data, nil
+	}
+	data, _, err := artifact.Read(a, maxShown)
+	return a, data, err
+}
+
+// viewAttachment answers ?view of an attachment: a page, whatever comes,
+// as a frame of the app's shows it.
+func (s *Server) viewAttachment(w http.ResponseWriter, r *http.Request) {
+	p, code, err := s.partOf(r)
+	if err != nil {
+		notShown(w, code)
+		return
+	}
+	s.viewSent(w, r, p)
+}
+
+// notShown answers, in a frame of the app's, a page that tells it why its
+// file is not there: a frame says nothing of its status, and an error's
+// JSON was read in it (audits 29/12).
+func notShown(w http.ResponseWriter, code int) {
+	why := "failed"
+	switch code {
+	case http.StatusNotFound:
+		why = "gone"
+	case http.StatusRequestEntityTooLarge:
+		why = "large"
+	}
+	h := w.Header()
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", officePolicy("", "", ""))
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_, _ = w.Write(officeSays(why))
+}
+
+// viewSent answers a PDF or an Office file sent with a message as the
+// app's panel shows it (28/12, Antonio: a file sent opens beside the chat).
+func (s *Server) viewSent(w http.ResponseWriter, r *http.Request, p agent.Part) {
+	a, data, err := s.sentShown(p)
+	if err != nil {
+		notShown(w, artifactStatus(err))
+		return
+	}
+	h := w.Header()
+	contentHeaders(h, a, r.URL.Query())
+	h.Set("Cross-Origin-Resource-Policy", "same-origin")
+	if a.Kind == artifact.Office {
+		data = s.officeView(h, r, a.Path, data)
+	}
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data) // #nosec G705 -- a PDF for the browser's viewer, or a page in a sandbox of no origin
 }
 
 // attachmentExt returns the download filename extension for non-image attachments.
@@ -184,16 +255,23 @@ func (s *Server) openSent(w http.ResponseWriter, r *http.Request) {
 
 // attachmentOf is the attachment the path names; false, w answered.
 func (s *Server) attachmentOf(w http.ResponseWriter, r *http.Request) (agent.Part, bool) {
+	p, code, err := s.partOf(r)
+	if err != nil {
+		failure(w, code, err)
+	}
+	return p, err == nil
+}
+
+// partOf is the attachment r's address names, or its failure's status.
+func (s *Server) partOf(r *http.Request) (agent.Part, int, error) {
 	index, err1 := strconv.Atoi(r.PathValue("index"))
 	n, err2 := strconv.Atoi(r.PathValue("n"))
 	if err1 != nil || err2 != nil {
-		failure(w, http.StatusBadRequest, fail(ErrInput, "index and n are numbers, from 0"))
-		return agent.Part{}, false
+		return agent.Part{}, http.StatusBadRequest, fail(ErrInput, "index and n are numbers, from 0")
 	}
 	p, err := s.Attachment(r.Context(), r.PathValue("id"), index, n)
 	if err != nil {
-		failure(w, status(err), err)
-		return agent.Part{}, false
+		return agent.Part{}, status(err), err
 	}
-	return p, true
+	return p, 0, nil
 }
