@@ -8,6 +8,7 @@ package serve
 import (
 	"context"
 	"net/http"
+	"path/filepath"
 	"strconv"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -129,8 +130,12 @@ func (s *Server) sentShown(p agent.Part) (artifact.Artifact, []byte, error) {
 		if err != nil {
 			return a, nil, err
 		}
-		a.Path = where
-		a.Kind, _ = artifact.KindOf(where, "")
+		// checked in Uploads, through no link of its own; Uploads itself may
+		// be reached by one, and a file is read at its real path alone
+		if a.Path, err = filepath.EvalSymlinks(where); err != nil {
+			return a, nil, fail(ErrNotFound, "the file is no longer where it was sent")
+		}
+		a.Kind, _ = artifact.KindOf(a.Path, "")
 	} else if p.Type != agent.PartDocument {
 		a.Kind = artifact.File
 	}

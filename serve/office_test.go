@@ -277,3 +277,20 @@ func TestOfficeWorkersStartInChrome(t *testing.T) {
 		t.Error(p)
 	}
 }
+
+// The folder files are sent to may be reached by a link (a Mac's temporary
+// one, a Documents moved elsewhere): they are shown all the same (CI 29/12).
+func TestViewSentThroughALinkedFolder(t *testing.T) {
+	s, _, batchDir, sent, view := newSentTest(t)
+	uploads := filepath.Dir(batchDir)
+	linked := filepath.Join(t.TempDir(), "linked")
+	if err := os.Symlink(uploads, linked); err != nil {
+		t.Skip("no links here:", err)
+	}
+	p := sent("a.pdf")
+	p.Text = strings.ReplaceAll(p.Text, uploads, linked)
+	s.cfg.Uploads = linked
+	if w := view(p); w.Code != http.StatusOK || w.Body.String() != "PK a.pdf" {
+		t.Errorf("%d %v", w.Code, w.Header())
+	}
+}
