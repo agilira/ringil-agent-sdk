@@ -49,7 +49,7 @@ const (
 	previewQuality = 82
 	// previewWay names the way they are made: changed with it, all are
 	// made again.
-	previewWay = "1"
+	previewWay = "2" // 2: a form with what is written in it (30/12)
 	// previewsAfter is how long after the start the first are made: the
 	// app opens first.
 	previewsAfter = 10 * time.Second

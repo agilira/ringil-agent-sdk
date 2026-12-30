@@ -99,6 +99,7 @@ func drawEach(pages []int, draw func(int) (image.Image, error)) ([]image.Image, 
 func pagePicture(inst pdfium.Pdfium, page requests.Page, width, height int, stopped *atomic.Bool) (image.Image, error) {
 	drawn, err := inst.RenderPageInPixels(&requests.RenderPageInPixels{
 		Page: page, Width: width, Height: height, RenderFlags: enums.FPDF_RENDER_FLAG_ANNOT,
+		RenderForm: true, // what is written in a form's fields
 	})
 	if err != nil {
 		return nil, err

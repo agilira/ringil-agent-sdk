@@ -8,6 +8,7 @@ package document
 import (
 	"bytes"
 	"image"
+	"strings"
 	"testing"
 	"time"
 )
@@ -24,6 +25,30 @@ func TestFirstPageOfAPDF(t *testing.T) {
 	}
 	if r, g, bl, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA(); r>>8 != 255 || g != 0 || bl != 0 {
 		t.Fatalf("not the first page: %d %d %d", r>>8, g>>8, bl>>8)
+	}
+}
+
+// formOf is a page with a text field filled in, its value drawn in red.
+func formOf() []byte {
+	pdf := string(pdfOf("", ""))
+	pdf = strings.Replace(pdf, "/Type /Catalog", "/Type /Catalog /AcroForm << /Fields [8 0 R] >>", 1)
+	pdf = strings.Replace(pdf, "/MediaBox [0 0 612 792]", "/MediaBox [0 0 612 792] /Annots [8 0 R]", 1)
+	field := "8 0 obj\n<< /Type /Annot /Subtype /Widget /FT /Tx /T (nome) /V (Anna) /F 4 /Rect [0 0 612 792] /AP << /N 9 0 R >> >>\nendobj\n"
+	look := "9 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 612 792] /Length 25 >>\nstream\n1 0 0 rg 0 0 612 792 re f\nendstream\nendobj\n"
+	return []byte(strings.Replace(pdf, "xref\n", field+look+"xref\n", 1)) // its table is found again by the engine
+}
+
+// 30/12: a form filled in was pictured empty, in the library and for the
+// agent looking at its pages.
+func TestFormPicturedFilled(t *testing.T) {
+	pdf := formOf()
+	img, err := FirstPage(bytes.NewReader(pdf), int64(len(pdf)), 640, 2560, Limits{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := img.Bounds()
+	if r, g, bl, _ := img.At(b.Dx()/2, b.Dy()/2).RGBA(); r>>8 != 255 || g != 0 || bl != 0 {
+		t.Fatalf("the field is not seen: %d %d %d", r>>8, g>>8, bl>>8)
 	}
 }
 
