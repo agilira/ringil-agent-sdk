@@ -7,6 +7,7 @@ package document
 
 import (
 	"bytes"
+	"image"
 	"testing"
 	"time"
 )
@@ -35,5 +36,41 @@ func TestFirstPageOfWhatIsNoPDF(t *testing.T) {
 	}
 	if _, err := FirstPage(bytes.NewReader(pdf), int64(len(pdf)), 640, 2560, Limits{Time: time.Nanosecond}); err == nil {
 		t.Error("no time, and a picture")
+	}
+}
+
+// The pages drawn before the time ended are given; a page that cannot be
+// drawn is an error.
+func TestDrawEachKeepsThoseDrawn(t *testing.T) {
+	page := image.NewGray(image.Rect(0, 0, 1, 1))
+	till := func(last int, err error) func(int) (image.Image, error) {
+		return func(n int) (image.Image, error) {
+			if n > last {
+				return nil, err
+			}
+			return page, nil
+		}
+	}
+	late, broken := openError(nil, true, time.Second), openError(nil, false, 0)
+	for _, c := range []struct {
+		last, want int
+		err        error
+		ok         bool
+	}{{3, 3, late, true}, {2, 2, late, true}, {0, 0, late, false}, {2, 0, broken, false}} {
+		got, err := drawEach([]int{1, 2, 3}, till(c.last, c.err))
+		if len(got) != c.want || (err == nil) != c.ok {
+			t.Errorf("%+v: %d %v", c, len(got), err)
+		}
+	}
+}
+
+func TestPDFPageCount(t *testing.T) {
+	pdf := pdfOf("1 0 0 rg 0 0 500 500 re f", "0 1 0 rg 0 0 500 500 re f", "0 0 1 rg 0 0 500 500 re f")
+	n, err := PDFPageCount(bytes.NewReader(pdf), int64(len(pdf)), Limits{})
+	if err != nil || n != 3 {
+		t.Fatalf("PDFPageCount = %d, %v; want 3, nil", n, err)
+	}
+	if _, err := PDFPageCount(bytes.NewReader([]byte("not a pdf")), 9, Limits{}); err == nil {
+		t.Fatal("expected error for invalid PDF")
 	}
 }

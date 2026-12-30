@@ -19,6 +19,7 @@ import (
 
 	"github.com/agilira/go-errors"
 	"github.com/klippa-app/go-pdfium"
+	"github.com/klippa-app/go-pdfium/enums"
 	pdfiumerrors "github.com/klippa-app/go-pdfium/errors"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -275,10 +276,11 @@ type pdfPages struct {
 }
 
 // write writes each page's text under "## Page N", at most maxPages, and
-// counts the pages without text: scanned, named as such for the host to
-// send the page to a model that reads images.
-func (p pdfPages) write(out *writer) (int, error) {
-	empty := 0
+// gives the pages with little text or none: scanned, named for the host to
+// show them to a model that reads images.
+func (p pdfPages) write(out *writer) ([]Scan, error) {
+	var empty []Scan
+	blanks := 0
 	for n := 1; n <= p.pages && n <= maxPages; n++ {
 		text, err := p.page(n)
 		if err != nil && p.stopped.Load() { // a page read whole is kept, even at the bell
@@ -286,13 +288,42 @@ func (p pdfPages) write(out *writer) (int, error) {
 		}
 		text, blank := pageNote(text, err)
 		if blank {
-			empty++
+			blanks++
+		}
+		if blank || p.isStamped(n, text) {
+			empty = append(empty, Scan{Page: n, Line: out.lines + 1})
 		}
 		if err := out.write("## Page " + strconv.Itoa(n) + "\n" + strings.Trim(text, "\n") + "\n\n"); err != nil {
 			return empty, err
 		}
 	}
-	return empty, p.end(out, empty)
+	return empty, p.end(out, blanks)
+}
+
+// fewLetters is under how many a page with a picture is seen as one: a scan
+// with its number or a stamp put on it.
+const fewLetters = 80
+
+// isStamped: page n has a picture, and little text beside it.
+func (p pdfPages) isStamped(n int, text string) bool {
+	if len(strings.TrimSpace(text)) >= fewLetters {
+		return false
+	}
+	page := requests.Page{ByIndex: &requests.PageByIndex{Document: p.doc, Index: n - 1}}
+	objects, err := p.inst.FPDFPage_CountObjects(&requests.FPDFPage_CountObjects{Page: page})
+	if err != nil {
+		return false
+	}
+	for i := range min(objects.Count, 100) {
+		o, err := p.inst.FPDFPage_GetObject(&requests.FPDFPage_GetObject{Page: page, Index: i})
+		if err != nil {
+			return false
+		}
+		if kind, err := p.inst.FPDFPageObj_GetType(&requests.FPDFPageObj_GetType{PageObject: o.PageObject}); err == nil && kind.Type == enums.FPDF_PAGEOBJ_IMAGE {
+			return true
+		}
+	}
+	return false
 }
 
 // end is the note after the last page read: the pages past maxPages, or a

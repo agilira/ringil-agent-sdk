@@ -508,7 +508,7 @@
   "openFolder": "Apri cartella",
   "sentGone": "Non è più dove è stato inviato",
   "folderEmpty": "Una cartella vuota non viene inviata.",
-  "inlineTooBig": "Immagini e PDF insieme non superano 45 MB in un messaggio.",
+  "inlineTooBig": "Le immagini insieme non superano 45 MB in un messaggio.",
   "providers": "Provider LLM",
   "providersHelp": "Trascina per cambiare la priorità",
   "webSearch": "Provider di ricerca",

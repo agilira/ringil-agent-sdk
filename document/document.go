@@ -54,6 +54,8 @@ type Limits struct {
 	// it the engine is stopped and the pages left are named as not read
 	// (a few kilobytes can decode to gigabytes).
 	Time time.Duration
+	// Formulas shows an Excel cell's formula after its result: "42 (=A1*2)".
+	Formulas bool
 }
 
 func (l Limits) withDefaults() Limits {
@@ -89,11 +91,15 @@ type Doc struct {
 	Text string
 	// Cut: the text stopped at Limits.Text.
 	Cut bool
-	// Scans counts a PDF's pages without text: scans or images, which a
-	// model that reads PDFs can see; Pages counts its pages.
-	Scans int
+	// Scans are a PDF's pages with little text or none, scans or images, for PagePictures
+	// to draw; Pages counts its pages.
+	Scans []Scan
 	Pages int
 }
+
+// Scan is a page without text: its number from 1, and the line of
+// Doc.Text, from 1, it is named at.
+type Scan struct{ Page, Line int }
 
 // Kind returns the kind of document name is by its extension, or "".
 func Kind(name string) string {
@@ -124,7 +130,7 @@ func Read(r io.ReaderAt, size int64, name string, limits Limits) (Doc, error) {
 	if err != nil {
 		return Doc{}, err
 	}
-	out := &writer{max: p.limits.Text}
+	out := &writer{max: p.limits.Text, formulas: limits.Formulas}
 	if err := readKind(p, out, kind); err != nil && !errors.HasCode(err, errFull) {
 		return Doc{}, err
 	}
@@ -231,6 +237,10 @@ type writer struct {
 	b   bytes.Buffer
 	max int
 	cut bool
+	// formulas is Limits.Formulas
+	formulas bool
+	// lines are those ended until now
+	lines int
 }
 
 func (w *writer) write(s string) error {
@@ -245,6 +255,7 @@ func (w *writer) write(s string) error {
 		return errors.New(errFull, "full")
 	}
 	w.b.WriteString(s)
+	w.lines += strings.Count(s, "\n")
 	return nil
 }
 

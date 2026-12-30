@@ -74,26 +74,27 @@ func sep(cells int, nl string) string {
 }
 
 // readExcel: each sheet in the workbook's order, its rows with the cells'
-// columns ("row 3: A=Total | C=42"). Values as stored: a date is the
-// number Excel keeps, a formula its last result.
+// columns ("row 3: A=Total | C=42"). A day is written as
+// 2026-01-31, a share as 10%, a formula is its last result.
 func readExcel(p *pack, out *writer) error {
-	sheets, err := workbookSheets(p)
+	sheets, from04, err := workbookSheets(p)
 	if err != nil {
 		return err
 	}
-	shared, err := sharedStrings(p)
-	if err != nil {
+	own := &book{from04: from04}
+	if own.shared, err = sharedStrings(p); err != nil {
 		return err
 	}
+	own.kinds, _ = cellKinds(p) // with broken formats the numbers are read as stored
 	for _, sh := range sheets {
-		if err := writeSheet(p, sh, shared, out); err != nil {
+		if err := writeSheet(p, sh, own, out); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeSheet(p *pack, sh sheetRef, shared []string, out *writer) error {
+func writeSheet(p *pack, sh sheetRef, own *book, out *writer) error {
 	b, err := p.open(sh.part)
 	if err != nil || b == nil {
 		return err
@@ -101,7 +102,7 @@ func writeSheet(p *pack, sh sheetRef, shared []string, out *writer) error {
 	if err := out.write("## Sheet: " + sh.name + "\n"); err != nil {
 		return err
 	}
-	if err := readSheet(b, sh.part, shared, out); err != nil {
+	if err := readSheet(b, sh.part, own, out); err != nil {
 		return err
 	}
 	return out.write("\n")
@@ -109,24 +110,28 @@ func writeSheet(p *pack, sh sheetRef, shared []string, out *writer) error {
 
 type sheetRef struct{ name, part string }
 
-func workbookSheets(p *pack) ([]sheetRef, error) {
+// workbookSheets are the sheets, and whether the days count from 1904.
+func workbookSheets(p *pack) (out []sheetRef, from04 bool, err error) {
 	const book = "xl/workbook.xml"
 	b, err := p.must(book, Excel)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	targets, err := rels(p, book)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var out []sheetRef
 	err = walk{start: func(name string, a []xml.Attr) error {
-		if name == "sheet" {
+		switch name {
+		case "workbookPr":
+			on := attr(a, "date1904")
+			from04 = on == "1" || on == "true"
+		case "sheet":
 			out = append(out, sheetRef{attr(a, "name"), targets[attrNS(a, relNS, "id")]})
 		}
 		return nil
 	}}.run(b, book)
-	return out, err
+	return out, from04, err
 }
 
 // sharedStrings is the workbook's table of strings: the cells of type "s"
@@ -179,51 +184,80 @@ func (r *sstReader) text(s string) error {
 	return nil
 }
 
-func readSheet(b []byte, part string, shared []string, out *writer) error {
-	var row rowText
-	var cell struct {
-		ref, kind string
-		value     strings.Builder
-		inValue   bool
-	}
-	return walk{
-		start: func(name string, a []xml.Attr) error {
-			switch name {
-			case "row":
-				row.reset(attr(a, "r"))
-			case "c":
-				cell.ref, cell.kind = attr(a, "r"), attr(a, "t")
-				cell.value.Reset()
-			case "v", "t":
-				cell.inValue = true
-			}
-			return nil
-		},
-		end: func(name string) error {
-			switch name {
-			case "v", "t":
-				cell.inValue = false
-			case "c":
-				row.add(column(cell.ref, row.next), cellValue(cell.kind, cell.value.String(), shared))
-			case "row":
-				return row.flush(out)
-			}
-			return nil
-		},
-		text: func(s string) error {
-			if cell.inValue {
-				writeCell(&cell.value, s)
-			}
-			return nil
-		},
-	}.run(b, part)
+func readSheet(b []byte, part string, own *book, out *writer) error {
+	r := &sheetReader{book: own, out: out}
+	return walk{start: r.start, end: r.end, text: r.text}.run(b, part)
 }
 
-func cellValue(kind, v string, shared []string) string {
+// sheetReader reads a sheet's cells, a row at a time.
+type sheetReader struct {
+	book *book
+	out  *writer
+	row  rowText
+	// the cell at hand
+	ref, kind, style   string
+	value, formula     strings.Builder
+	inValue, inFormula bool
+	computed           bool // it has a formula, its text here or another cell's
+}
+
+func (r *sheetReader) start(name string, a []xml.Attr) error {
+	switch name {
+	case "row":
+		r.row.reset(attr(a, "r"))
+	case "c":
+		r.ref, r.kind, r.style, r.computed = attr(a, "r"), attr(a, "t"), attr(a, "s"), false
+		r.value.Reset()
+		r.formula.Reset()
+	case "f":
+		r.inFormula, r.computed = true, true
+	case "v", "t":
+		r.inValue = true
+	}
+	return nil
+}
+
+func (r *sheetReader) end(name string) error {
+	switch name {
+	case "v", "t":
+		r.inValue = false
+	case "f":
+		r.inFormula = false
+	case "c":
+		v := r.book.value(r.kind, r.style, r.value.String())
+		if r.out.formulas && r.computed {
+			v = strings.TrimSpace(v + " (" + shownFormula(r.formula.String()) + ")")
+		}
+		r.row.add(column(r.ref, r.row.next), v)
+	case "row":
+		return r.row.flush(r.out)
+	}
+	return nil
+}
+
+func (r *sheetReader) text(s string) error {
+	if r.inValue {
+		writeCell(&r.value, s)
+	} else if r.inFormula {
+		writeCell(&r.formula, s)
+	}
+	return nil
+}
+
+// shownFormula is a formula as the user writes it, without the marks the
+// file keeps the newer functions with.
+func shownFormula(s string) string {
+	if s = strings.TrimSpace(s); s == "" {
+		return "formula as in the cells beside"
+	}
+	return "=" + strings.NewReplacer("_xlfn.", "", "_xlws.", "", "_xlpm.", "").Replace(s)
+}
+
+func (k *book) value(kind, style, v string) string {
 	switch kind {
 	case "s":
-		if i, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && i >= 0 && i < len(shared) {
-			return shared[i]
+		if i, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && i >= 0 && i < len(k.shared) {
+			return k.shared[i]
 		}
 		return ""
 	case "b":
@@ -231,6 +265,8 @@ func cellValue(kind, v string, shared []string) string {
 			return "TRUE"
 		}
 		return "FALSE"
+	case "", "n":
+		return k.shown(v, style)
 	}
 	return v
 }

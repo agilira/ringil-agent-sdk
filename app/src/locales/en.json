@@ -508,7 +508,7 @@
   "openFolder": "Open folder",
   "sentGone": "No longer where it was sent",
   "folderEmpty": "An empty folder is not sent.",
-  "inlineTooBig": "Images and PDFs together are at most 45 MB in a message.",
+  "inlineTooBig": "Images together are at most 45 MB in a message.",
   "providers": "LLM providers",
   "providersHelp": "Drag to change the priority",
   "webSearch": "Search providers",

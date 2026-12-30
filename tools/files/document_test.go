@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -110,25 +111,43 @@ func pdfDoc(contents ...string) string {
 	return b.String()
 }
 
-// A PDF with a scanned page comes whole with its text, once: on the read
-// that shows its first page. A PDF of text alone comes as text.
+// A scanned page comes as its picture, with the lines that name it; a PDF
+// of text alone comes as text.
 func TestReadDocumentScans(t *testing.T) {
 	text := "BT /F1 12 Tf 72 700 Td (words) Tj ET"
 	literal := "BT /F1 12 Tf 72 700 Td (## Page 1) Tj ET"
-	dir := tree(t, map[string]string{"scan.pdf": pdfDoc(text, "q Q"), "literal.pdf": pdfDoc("q Q", literal), "text.pdf": pdfDoc(text)})
+	many := slices.Repeat([]string{"q Q"}, maxScans+2)
+	photo := "q 500 0 0 700 50 50 cm BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q"
+	dir := tree(t, map[string]string{"scan.pdf": pdfDoc(text, "q Q"), "literal.pdf": pdfDoc("q Q", literal), "text.pdf": pdfDoc(text), "many.pdf": pdfDoc(many...), "stamped.pdf": pdfDoc(text + " " + photo), "logo.pdf": pdfDoc("BT /F1 12 Tf 72 700 Td (" + strings.Repeat("many words ", 40) + ") Tj ET " + photo)})
 	r := open(t, Config{Dirs: []string{dir}})
 	for _, c := range []struct {
-		path   string
-		offset int
-		want   int
-	}{{"scan.pdf", 1, 1}, {"scan.pdf", 4, 0}, {"literal.pdf", 4, 0}, {"text.pdf", 1, 0}} {
-		in, _ := json.Marshal(map[string]any{"path": c.path, "offset": c.offset})
+		path          string
+		offset, limit int
+		want          int
+		says          string
+	}{
+		{"scan.pdf", 1, 0, 1, "Pages 2 have little or no text: attached"},
+		{"scan.pdf", 4, 0, 1, "Pages 2 "},
+		{"scan.pdf", 1, 2, 0, ""}, // its second page is not read yet
+		{"literal.pdf", 4, 0, 0, ""},
+		{"text.pdf", 1, 0, 0, ""},
+		{"many.pdf", 1, 0, maxScans, "from page 7: read again with offset 19"},
+		{"many.pdf", 19, 0, 2, "Pages 7, 8 "},
+		{"stamped.pdf", 1, 0, 1, "Pages 1 "}, // a scan with a page number put on it
+		{"logo.pdf", 1, 0, 0, ""},            // a page of text with a picture
+	} {
+		in, _ := json.Marshal(map[string]any{"path": c.path, "offset": c.offset, "limit": max(c.limit, 1000)})
+		if c.limit > 0 {
+			in, _ = json.Marshal(map[string]any{"path": c.path, "limit": c.limit})
+		}
 		res, err := r.Execute(context.Background(), agent.ToolCall{ID: "1", Name: "read_document", Input: in})
-		if err != nil || len(res.Images) != c.want {
+		if err != nil || len(res.Images) != c.want || !strings.Contains(res.Content, c.says) {
 			t.Fatalf("%s offset %d: %d attachments, %v (%s)", c.path, c.offset, len(res.Images), err, res.Content)
 		}
-		if c.want == 1 && (res.Images[0].Type != agent.PartDocument || !strings.Contains(res.Content, "1 pages have no text")) {
-			t.Fatalf("%s: %q", c.path, res.Content)
+		for _, p := range res.Images {
+			if p.Type != agent.PartImage || p.MIME != "image/jpeg" {
+				t.Fatalf("%s: %s %s", c.path, p.Type, p.MIME)
+			}
 		}
 	}
 }

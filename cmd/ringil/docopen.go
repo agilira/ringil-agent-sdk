@@ -898,8 +898,8 @@ func readDocument(name string, data []byte) (string, bool, error) {
 	if err != nil {
 		return "", true, err
 	}
-	if doc.Scans > 0 {
-		return doc.Text + fmt.Sprintf("\n\n(%d of its %d pages are scans or pictures: their text is not here.)", doc.Scans, doc.Pages), true, nil
+	if len(doc.Scans) > 0 {
+		return doc.Text + fmt.Sprintf("\n\n(%d of its %d pages are scans or pictures: their text is not here.)", len(doc.Scans), doc.Pages), true, nil
 	}
 	return doc.Text, true, nil
 }

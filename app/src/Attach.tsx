@@ -25,8 +25,7 @@ import { PlusIcon } from "./icons";
 import type { Sent } from "./types";
 
 // What a message takes with it: a file, a folder (its files, by their
-// path in it) or a link. An image or a PDF the model reads goes as
-// itself; every other file, and a folder, is kept by the server where the
+// path in it) or a link. An image goes as itself; every other file, and a folder, is kept by the server where the
 // agent works (POST /v1/uploads), and the message says where.
 export type Pending =
   | { kind: "file"; file: File }
@@ -45,11 +44,11 @@ export type Pending =
 const images = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 
 // inline says a file goes to the model as itself: an image up to 20 MB
-// (the server shows it the model at its bounds, 21/12) or a PDF within
-// the model APIs' bounds.
+// (the server shows it the model at its bounds, 21/12). A PDF is a file as
+// the others, read by Ringil's own tool (29/12, Antonio): sent whole, it
+// took the answer to the one model that reads PDFs.
 export const inline = (f: File) =>
-  (images.includes(f.type) && f.size <= 20 << 20) ||
-  (f.type === "application/pdf" && f.size <= 20 << 20);
+  images.includes(f.type) && f.size <= 20 << 20;
 
 export const pendingName = (p: Pending) =>
   p.kind === "file"

@@ -5,7 +5,8 @@
 
 // Package files gives an agent tools for the directories the host grants:
 // read_file, read_document, list_directory, glob and grep to read,
-// write_file and edit_file to change.
+// write_file and edit_file to change, write_sheet and edit_sheet for
+// Excel workbooks.
 //
 // Changes follow three rules. A file is changed only if the model read it
 // and it has not changed since (someone else's edit is never lost). A
@@ -137,7 +138,7 @@ func ownOf(own []string) []string {
 type Workspace interface {
 	// ReadTools returns read_file, read_document, list_directory, glob and grep.
 	ReadTools() []agent.Tool
-	// WriteTools returns write_file and edit_file. Hosts usually confirm
+	// WriteTools returns write_file, edit_file, write_sheet and edit_sheet. Hosts usually confirm
 	// these calls (the CLI does unless --accept-edits).
 	WriteTools() []agent.Tool
 	// Dirs returns the granted directories, resolved.

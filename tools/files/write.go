@@ -113,7 +113,7 @@ func (w *workspace) editTool() agent.Tool {
 
 // WriteTools implements Workspace.
 func (w *workspace) WriteTools() []agent.Tool {
-	return []agent.Tool{w.writeTool(), w.editTool()}
+	return []agent.Tool{w.writeTool(), w.editTool(), w.writeSheetTool(), w.editSheetTool()}
 }
 
 func (w *workspace) write(ctx context.Context, in writeIn) (string, error) {

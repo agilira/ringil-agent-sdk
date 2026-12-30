@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/jpeg"
@@ -345,5 +346,34 @@ func TestViewToolForVideoOnly(t *testing.T) {
 	}
 	if tools := c.viewToolFor(context.Background(), seeing{}); len(tools) != 0 {
 		t.Fatalf("expected no view_media for text-only model, got %d tools", len(tools))
+	}
+}
+
+// A PDF is looked at too, six pages at a time: a brochure's look is in no
+// text.
+func TestViewMediaPDF(t *testing.T) {
+	c, work := showingCli(t)
+	var b strings.Builder
+	kids := ""
+	for i := range 8 {
+		kids += fmt.Sprintf("%d 0 R ", 3+i)
+	}
+	fmt.Fprintf(&b, "%%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[%s]/Count 8>>endobj\n", kids)
+	for i := range 8 {
+		fmt.Fprintf(&b, "%d 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj\n", 3+i)
+	}
+	b.WriteString("trailer<</Root 1 0 R>>\n")
+	path := written(t, work, "brochure.pdf", []byte(b.String()))
+	for _, c2 := range []struct {
+		part, want int
+		says       string
+	}{{0, 6, "pages 1 to 6 of 8"}, {7, 2, "pages 7 to 8 of 8"}} {
+		out, err := c.viewMedia(context.Background(), viewIn{Path: path, Part: c2.part}, seeing{images: true})
+		if err != nil || len(out.Images) != c2.want || !strings.Contains(out.Content, c2.says) {
+			t.Fatalf("%d pages, %q %v", len(out.Images), out.Content, err)
+		}
+	}
+	if _, err := c.viewMedia(context.Background(), viewIn{Path: path, Part: 9}, seeing{images: true}); err == nil || !strings.Contains(err.Error(), "8 pages") {
+		t.Fatal(err)
 	}
 }

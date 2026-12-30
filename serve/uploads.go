@@ -34,7 +34,8 @@ import (
 // kept in Config.Uploads, a folder of the working directory, and the
 // message says where it is, its type and size; the agent opens it with its
 // tools, as it would any file of the person's. A link is said the same
-// way. An image or a PDF still goes to the model as itself (attachments).
+// way. An image still goes to the model as itself (attachments), and a PDF
+// a client sends so; the app keeps a PDF here, read by read_document.
 //
 // Each send is a batch: a folder of its own, named by its time, so two
 // files of the same name sent twice never meet.
