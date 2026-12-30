@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
 // sameFile adds dir's name as an artifact of each scope, a little apart.
@@ -135,7 +136,7 @@ func TestArtifactsWorkWithoutItsMain(t *testing.T) {
 }
 
 func TestCardsOfDoesNotMutateInputAndDeduplicatesIsThere(t *testing.T) {
-	dir := t.TempDir()
+	dir := pathsec.Real(t.TempDir())
 	exists := filepath.Join(dir, "keep.md")
 	if err := os.WriteFile(exists, []byte("ok"), 0o600); err != nil {
 		t.Fatal(err)

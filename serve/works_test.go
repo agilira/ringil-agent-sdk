@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
 // 13/12, Antonio: a page and its style were three artifacts. A folder's
@@ -108,7 +109,7 @@ func (s *artifactServer) files(under, page, style, script string) []artifact.Art
 	s.t.Helper()
 	dir := filepath.Join(s.dir, under)
 	if under == "" {
-		dir = filepath.Join(s.t.TempDir(), "Downloads")
+		dir = filepath.Join(pathsec.Real(s.t.TempDir()), "Downloads") // as a file kept is
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		s.t.Fatal(err)

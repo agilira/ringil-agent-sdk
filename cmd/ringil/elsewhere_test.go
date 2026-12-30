@@ -52,7 +52,7 @@ func otherLogo(t *testing.T, c *cli) string {
 	if err := store.StartWork(t.Context(), dir, "Logo Aurora"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.Add(t.Context(), artifact.Artifact{Path: at, Title: "Logo Aurora", Kind: artifact.SVG, Scope: "c-other", By: "agent", Size: 8, SHA256: strings.Repeat("a", 64)}); err != nil {
+	if _, err := store.Add(t.Context(), artifact.Artifact{Path: pathsec.Real(at), Title: "Logo Aurora", Kind: artifact.SVG, Scope: "c-other", By: "agent", Size: 8, SHA256: strings.Repeat("a", 64)}); err != nil {
 		t.Fatal(err)
 	}
 	return at

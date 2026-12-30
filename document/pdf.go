@@ -182,6 +182,10 @@ func withPDF[T any](r io.ReaderAt, size int64, limits Limits, do func(pdfium.Pdf
 		}
 		return none, errors.Wrap(err, ErrFormat, "the PDF reader could not start")
 	}
+	if time.Since(start) >= limits.Time { // no time left: said, not a race with the timer
+		_ = inst.Close()
+		return none, openError(nil, true, limits.Time)
+	}
 	// past the time, the engine is stopped wherever it is; the reader it
 	// was given is let go (go-pdfium keeps it after a Kill)
 	src := &dropReader{r: io.NewSectionReader(r, 0, size)}
