@@ -170,7 +170,7 @@ func TestWhatIsTheChats(t *testing.T) {
 				t.Errorf("%s seen: %v", path, !want)
 			}
 		}
-		if !sees([]serve.HistoryMessage{{Role: agent.RoleUser, Mentions: []serve.Mention{{Kind: "artifact", Name: at}}}}, at) {
+		if !sees([]serve.HistoryMessage{{Role: agent.RoleUser, Mentions: []serve.Mention{{Kind: "artifact", Name: pathsec.Real(at)}}}}, at) {
 			t.Error("a work named with @ closed")
 		}
 		if !sees([]serve.HistoryMessage{{Role: agent.RoleUser, Sent: []string{sent}}}, sent) {
