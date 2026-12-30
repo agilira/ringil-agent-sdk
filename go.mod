@@ -4,6 +4,7 @@ go 1.27.0
 
 require (
 	github.com/agilira/go-errors v1.1.3
+	github.com/agilira/go-spreadsheets v0.1.4
 	github.com/gen2brain/webp v0.6.4
 	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/tetratelabs/wazero v1.12.0
@@ -19,4 +20,10 @@ require (
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/jolestar/go-commons-pool/v2 v2.1.2 // indirect
+	github.com/richardlehane/mscfb v1.0.7 // indirect
+	github.com/richardlehane/msoleps v1.0.6 // indirect
+	github.com/tiendc/go-deepcopy v1.7.2 // indirect
+	github.com/xuri/efp v0.0.1 // indirect
+	github.com/xuri/nfp v0.0.2-0.20250530014748-2ddeb826f9a9 // indirect
+	golang.org/x/crypto v0.61.0 // indirect
 )
