@@ -1,7 +1,7 @@
 // Command office writes the manifest of the library that shows Word, Excel
 // and PowerPoint files, from the release of our fork (decision 29):
 //
-//	go run ./components/office 0.92.0-1 > cmd/ringil/component-office.json
+//	go run ./components/office 0.1.1 > cmd/ringil/component-office.json
 //
 // One archive for every system: pages load it, nothing runs it. It is
 // fetched here once, for its digest and its tree's.
@@ -26,7 +26,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/component"
 )
 
-const releases = "https://github.com/agilira/office-open-xml-viewer/releases/download/"
+const releases = "https://github.com/agilira/office-viewer/releases/download/"
 
 // library is the file the library is known by.
 const library = "docx.mjs"
@@ -37,7 +37,7 @@ func main() {
 		os.Exit(2)
 	}
 	version := os.Args[1]
-	f, err := fileOf(releases + "ringil-" + version + "/office-" + version + ".tar.gz")
+	f, err := fileOf(releases + "v" + version + "/office-" + version + ".tar.gz")
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

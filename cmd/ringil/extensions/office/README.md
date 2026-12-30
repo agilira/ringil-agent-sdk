@@ -1,34 +1,34 @@
-# Office Open XML Viewer
+# office-viewer: Word, Excel and PowerPoint files shown in the browser
+### an AGILira library
 
-**[Live demo](https://ooxml.silurus.dev)**
+office-viewer shows `.docx`, `.xlsx` and `.pptx` files on a Canvas, in the browser: no Office, no server, nothing sent anywhere. It reads and never writes. It is the viewer of Ringil, which shows files of people it does not know, on their own computer.
 
-A browser-based viewer for Office Open XML documents that renders to an HTML Canvas element.
-The parsers are written in Rust and compiled to WebAssembly; the renderers use the Canvas 2D API.
-Each format also exposes a headless engine (`DocxDocument` / `XlsxWorkbook` / `PptxPresentation`) that renders into any caller-supplied canvas, so you can compose your own UI — scroll views, thumbnail grids, master-detail panes — instead of using the built-in viewer. See the [live framework examples](https://ooxml.silurus.dev/frameworks/) for runnable React, Vue, Svelte, and Solid projects.
-
-Optional, experimental [legacy Office add-on](https://ooxml.silurus.dev/legacy-office/) reads a supported subset of `.doc`, `.xls` and `.ppt` with the same viewers, and an optional, experimental [OpenDocument add-on](https://ooxml.silurus.dev/opendocument/) reads `.odt`, `.odp` and `.ods`.
+It began as [office-open-xml-viewer](https://github.com/yukiyokotani/office-open-xml-viewer) 0.92.0 by Yuki Yokotani (silurus), published as `@silurus/ooxml`, whose work it keeps whole: the parsers in Rust and WebAssembly, the renderers in TypeScript, the API. The packages keep its names, so that its news can still be taken in. office-viewer is not affiliated with it, nor endorsed by its author. For anything but Ringil, the original is the one to use.
 
 ## Project scope: read-only viewing
 
-This project is intentionally a **read-only viewer**. Editing interfaces, mutation APIs, editable or lossless document models, saving / round-tripping, and partial editing of DOCX, XLSX, or PPTX files are out of scope. Read-only interactions such as selection, copy, search, shape IDs, hit testing, and annotation or external-tool integrations remain in scope, and editing-focused forks are welcome. See [#496](https://github.com/yukiyokotani/office-open-xml-viewer/issues/496) for the rationale.
+It shows files, and lets text be selected and searched. Changing and saving them is out of scope, as it is for the original.
+
+## What differs
+
+- **Limits.** More of what a file can ask for is bounded, so that one made to take all the time or memory is an error: long paragraphs, tables, SVG pictures, text of a sheet
+- **Excel.** The column headings are taller and the row numbers are centred
+- **The build.** One archive with the browser library and its licences, the same bytes each time
+- Upstream's workflows are not run here, and nothing is published to npm
+
+Release by release: [changelog](https://github.com/agilira/office-viewer/blob/v0.1.1/changelog/). What came before is in upstream's [CHANGELOG.md](https://github.com/agilira/office-viewer/blob/v0.1.1/CHANGELOG.md).
+
+## Security & Privacy
+
+A file is not to be trusted. It runs no script, and what it asks for is bounded: the size it unzips to, cells, pages, pictures, and the work of laying it out. A file past a bound is an error.
+
+- A bound is no sandbox. Show files you do not know in a page of their own, of no origin and no network, and close it when it does not answer
+- `mode: "worker"` keeps the page answering while a file is read. SVG pictures are always drawn by the page itself, and one made for it can still keep it busy
+- The names of a file's fonts are asked of the font source you set, if you set one
+- `resourceLimits` and `internalLimitScale` change the bounds; the ones they have are for people's own computers
+
+To report a vulnerability: [SECURITY.md](https://github.com/agilira/office-viewer/blob/v0.1.1/SECURITY.md).
 
 ## License
 
-MIT
-
-## Third-Party Notices
-
-The library's own code is MIT-licensed. It also bundles a small set of
-permissively-licensed third-party components — see
-[THIRD_PARTY_NOTICES.md](https://github.com/agilira/office-open-xml-viewer/blob/ringil-0.92.0-1/THIRD_PARTY_NOTICES.md) (included in the npm
-tarball) for the full list and license texts. Highlights:
-
-- **[MathJax](https://www.mathjax.org/) + STIX Two Math**
-  (Apache License 2.0) — the equation-rendering engine behind the
-  opt-in `@silurus/ooxml/math` entry described in
-  Rendering equations. It ships in the tarball as
-  a standalone ~4 MB asset but is never loaded by a consuming app unless
-  that app imports `@silurus/ooxml/math` and the viewer is handed a
-  document that actually contains an equation.
-- **Rust crate dependencies** of the WASM parsers (docx/pptx/xlsx) — all
-  MIT / Apache-2.0 (or compatible permissive licenses), no copyleft.
+[MIT](https://github.com/agilira/office-viewer/blob/v0.1.1/LICENSE), as the original: copyright of Yuki Yokotani for what comes from it, of AGILira for the rest. What it is made with: [THIRD_PARTY_NOTICES.md](https://github.com/agilira/office-viewer/blob/v0.1.1/THIRD_PARTY_NOTICES.md).

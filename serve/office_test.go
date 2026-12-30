@@ -4,6 +4,7 @@
 package serve
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"image"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+
+	spreadsheets "github.com/agilira/go-spreadsheets"
 )
 
 // officeLibrary is a library's folder, a file of someone's beside it.
@@ -292,5 +295,50 @@ func TestViewSentThroughALinkedFolder(t *testing.T) {
 	s.cfg.Uploads = linked
 	if w := view(p); w.Code != http.StatusOK || w.Body.String() != "PK a.pdf" {
 		t.Errorf("%d %v", w.Code, w.Header())
+	}
+}
+
+func sampleWorkbook(t *testing.T) []byte {
+	t.Helper()
+	f := spreadsheets.NewFile()
+	if err := f.SetSheetCol("Sheet1", "A1", &[]int{40, 2}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetCellFormula("Sheet1", "A3", "SUM(A1:A2)"); err != nil {
+		t.Fatal(err)
+	}
+	b, err := f.WriteToBuffer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
+}
+
+// A workbook written with no result is shown with its totals (the library
+// works out none); one that is whole, or no workbook, is as it is.
+func TestOfficeShowsTheTotals(t *testing.T) {
+	raw := sampleWorkbook(t)
+	out := withResults(t.Context(), "conti.xlsx", raw)
+	g, err := spreadsheets.OpenReader(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := g.GetCellValue("Sheet1", "A3"); v != "42" {
+		t.Errorf("total %q", v)
+	}
+	if !bytes.Equal(withResults(t.Context(), "conti.xlsx", out), out) || !bytes.Equal(withResults(t.Context(), "conti.docx", raw), raw) || string(withResults(t.Context(), "conti.xlsx", []byte("no"))) != "no" {
+		t.Error("a file that needs nothing is changed")
+	}
+}
+
+func TestOfficeWithResultsCanceledAndMissing(t *testing.T) {
+	raw := sampleWorkbook(t)
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := withResults(canceled, "conti.xlsx", raw); !bytes.Equal(got, raw) {
+		t.Error("canceled context still recalculated workbook")
+	}
+	if none := string(officePage("conti.xlsx", raw, nil, "", "", 0)); !strings.Contains(none, "missing") {
+		t.Errorf("missing office viewer: %s", none)
 	}
 }

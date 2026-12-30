@@ -4,7 +4,7 @@ own at the version installed (22/12, Antonio: the originals):
 
     python3 -I components/docs.py ffmpeg 9.1
     python3 -I components/docs.py python 3.14.11
-    python3 -I components/docs.py office 0.92.0-1
+    python3 -I components/docs.py office 0.1.1
 
 into cmd/ringil/extensions/<name>/. Python's are reStructuredText: turned
 into Markdown, the words untouched.
@@ -102,20 +102,17 @@ def python(version):
 
 
 def office(version):
-    """What it is and its licences: how to program with it (100 KB) is left out."""
-    tag = "agilira/office-open-xml-viewer/ringil-" + version
-    own = version.split("-")[0]
-    readme, log = fetch(tag + "/README.md"), fetch(tag + "/CHANGELOG.md")
-    log = log[log.index(f"## {own} "):]
-    log = log[log.index("\n"): log.index("\n## ")].strip()
-    about = readme[readme.index("\n# ") + 1: readme.index("| DOCX |")]
-    licences = readme[readme.index("## License"):]
-    licences = licences.replace("(./", f"(https://github.com/agilira/office-open-xml-viewer/blob/ringil-{version}/")
-    licences = re.sub(r"\[([^]]+)\]\(#[^)]+\)", r"\1", licences)  # sections left out
-    about = re.sub(r"^\[!\[.*\n", "", about, flags=re.M)  # the badges: pictures of the network
-    return re.sub(r"\n{3,}", "\n\n", about + "\n" + licences), (
-        f"# Office Viewer {version}\n\n{log}\n\n"
-        f"[All versions](https://github.com/yukiyokotani/office-open-xml-viewer/blob/v{own}/CHANGELOG.md)\n")
+    """What it is, what it bounds and its licence: how to program with it and build it is left out."""
+    tag = "agilira/office-viewer/v" + version
+    top, *parts = re.split(r"^(?=## )", fetch(tag + "/README.md"), flags=re.M)
+    top = re.sub(r"^\*\*\[What differs\].*\n", "", top, flags=re.M)  # its index
+    told = [p for p in parts if p.startswith(("## Project scope", "## What differs", "## Security", "## License"))]
+    readme = "".join([top, *told]).split("\n---\n")[0]
+    readme = re.sub(r"\]\(\./", f"](https://github.com/agilira/office-viewer/blob/v{version}/", readme)
+    log = fetch(f"{tag}/changelog/v{version}.txt")
+    return re.sub(r"\n{3,}", "\n\n", readme).strip() + "\n", (
+        f"# Office Viewer {version}\n\n{log[log.index('Release Date'):].strip()}\n\n"
+        f"[All versions](https://github.com/agilira/office-viewer/tree/v{version}/changelog)\n")
 
 
 if __name__ == "__main__":

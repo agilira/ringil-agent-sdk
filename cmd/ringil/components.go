@@ -76,7 +76,7 @@ var componentAbouts = map[string]componentAbout{
 	"office": {
 		Author: "Ringil Technologies", Verified: true,
 		Project: "https://github.com/yukiyokotani/office-open-xml-viewer",
-		Source:  "https://github.com/agilira/office-open-xml-viewer/tree/ringil",
+		Source:  "https://github.com/agilira/office-viewer",
 		License: "MIT",
 	},
 }

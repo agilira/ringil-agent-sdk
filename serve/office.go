@@ -11,6 +11,7 @@
 package serve
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	_ "embed" // office.js
@@ -26,6 +27,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/sheet"
 )
 
 //go:embed office.js
@@ -137,8 +139,10 @@ func officeFormat(name string) string {
 	return ""
 }
 
-// officeStyle is the page's: no ground of its own, the app's behind it.
-const officeStyle = `html,body{margin:0;height:100%;overflow:hidden;background:transparent}` +
+// officeStyle is the page's: no ground of its own, the app's behind it. The
+// colors are those of a sheet's letters and numbers (29/12, Antonio's).
+const officeStyle = `:root{--ooxml-xlsx-chrome-surface:#f8f8f8;--ooxml-xlsx-chrome-surface-muted:#cfe0f7;--ooxml-xlsx-chrome-selection-background:#cfe0f7;--ooxml-xlsx-chrome-border:#d5d5d5;--ooxml-xlsx-chrome-text:#5f6368}` +
+	`html,body{margin:0;height:100%;overflow:hidden;background:transparent}` +
 	`#ringil-office{height:100%}.room{position:relative;width:100%;height:100%}.still .room{height:720px}.sheet{display:block;width:100%;height:100%}` +
 	`body:has(.still),html:has(.still){height:auto;overflow:visible}#ringil-office.still{height:auto}.still>canvas{display:block;width:100%;height:auto}`
 
@@ -146,6 +150,10 @@ const officeStyle = `html,body{margin:0;height:100%;overflow:hidden;background:t
 // the library at that address, own first in it. pages, for a picture, is
 // how many of its pages to draw one under the other; 0, it is read.
 func officePage(name string, data, own []byte, at, fontsAt string, pages int) []byte {
+	return officePageWith(context.Background(), name, data, own, at, fontsAt, pages)
+}
+
+func officePageWith(ctx context.Context, name string, data, own []byte, at, fontsAt string, pages int) []byte {
 	if at == "" || len(data) > MaxOffice {
 		why := "missing"
 		if at != "" {
@@ -153,6 +161,7 @@ func officePage(name string, data, own []byte, at, fontsAt string, pages int) []
 		}
 		return officeSays(why)
 	}
+	data = withResults(ctx, name, data)
 	shown := ""
 	if pages > 0 {
 		shown = ` data-pages="` + strconv.Itoa(pages) + `"`
@@ -166,6 +175,24 @@ func officePage(name string, data, own []byte, at, fontsAt string, pages int) []
 	b.WriteString(base64.StdEncoding.EncodeToString(data))
 	b.WriteString(`</script><script type="module" crossorigin src="` + html.EscapeString(at+officeScript) + `"></script></body></html>`)
 	return []byte(b.String())
+}
+
+// maxResults is how long a workbook waits to be shown for its results.
+const maxResults = 4 * time.Second
+
+// withResults is a workbook with the results its formulas lack, for the
+// library, which works out none: its totals would be shown empty. The file
+// is left as it is.
+func withResults(ctx context.Context, name string, data []byte) []byte {
+	if !sheet.Is(name) || !sheet.Lacks(data) {
+		return data
+	}
+	ctx, cancel := context.WithTimeout(ctx, maxResults)
+	defer cancel()
+	if out, _, err := sheet.Calculate(ctx, data, nil); err == nil && out != nil {
+		return out
+	}
+	return data
 }
 
 // officeSays is a page that only tells the app why there is no file in it:
@@ -203,5 +230,5 @@ func (s *Server) officeView(h http.Header, r *http.Request, name string, data []
 		policyAt = "" // officeSays("large") runs an inline script
 	}
 	h.Set("Content-Security-Policy", officePolicy(policyAt, typefaces, ""))
-	return officePage(name, data, nil, library, typefaces, 0)
+	return officePageWith(r.Context(), name, data, nil, library, typefaces, 0)
 }

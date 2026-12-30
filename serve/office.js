@@ -90,10 +90,12 @@ const zooming = (viewer, fits) => {
   return settle;
 };
 
+// scrolled is laid out beside the page, which goes on answering: a long Word
+// file held it for a second and a half (30/12).
 const scrolled = async (Viewer, own, most, more) => {
   // no shadow round the pages: WebKit draws it anew each frame, and a Word
   // file scrolled at 14 frames a second (29/12)
-  const viewer = new Viewer(box, { ...own, ...more, enableTextSelection: true, enableZoom: false, refitOnResize: true, background: "transparent", pageShadow: false });
+  const viewer = new Viewer(box, { ...own, ...more, enableTextSelection: true, enableZoom: false, refitOnResize: true, mode: "worker", background: "transparent", pageShadow: false });
   await viewer.load(bytes());
   await zooming(viewer, async () => {
     await viewer.fitWidth();
@@ -122,8 +124,12 @@ const slides = async (library, own) => {
   await still(Math.min(pages, deck.slideCount), (page, i) => deck.renderSlide(page, i, { width: innerWidth, skipMediaControls: true }));
 };
 
+// enough is what a sheet may have: a public one of 300,000 cells was over the
+// library's own bound (30/12); with four times as many it opens in 5 seconds.
+const enough = { xlsxWorksheetLimits: { maxCells: 1000000, maxRows: 400000 } };
+
 const sheets = async (library, own) => {
-  const book = await library.XlsxWorkbook.load(bytes(), pages ? own : { ...own, mode: "worker" }); // drawn beside the page: scrolled, it takes a seventh of the time a frame (29/12)
+  const book = await library.XlsxWorkbook.load(bytes(), pages ? { ...own, ...enough } : { ...own, ...enough, mode: "worker" }); // drawn beside the page: scrolled, it takes a seventh of the time a frame (29/12)
   // a hidden sheet is not shown, nor named
   const seen = book.sheetNames.map((name, at) => ({ name, at })).filter(({ at }) => !book.isHidden(at));
   const sheet = (options) => {
@@ -190,11 +196,18 @@ const following = (viewer) => {
   }).observe(box);
 };
 
+// longest is how long a file is waited for: one made to take minutes is given
+// up, and the app takes its page away with all it was doing.
+const longest = 60000;
+const waited = setTimeout(() => say({ failed: true }), longest);
+
 try {
   const library = await import(`./${kind}.mjs`);
   await { docx: word, pptx: slides, xlsx: sheets }[kind](library, await options(library));
+  clearTimeout(waited);
   say({ ready: true });
 } catch (e) {
+  clearTimeout(waited);
   console.error(e);
   box.replaceChildren();
   say({ failed: true });
