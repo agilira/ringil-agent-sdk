@@ -60,12 +60,13 @@ var writeTimeout = 30 * time.Second
 //	GET    /v1/conversations/{id}/messages       a page of its messages (?from=&limit=; the last 200 by default)
 //	GET    /v1/conversations/{id}/messages/{index}/attachments/{n}  a message's n-th image (as itself) or PDF (downloaded)
 //	POST   /v1/conversations/{id}/messages/{index}/attachments/{n}/open  {"folder"?} opens a file or folder sent, where the host opens files
+//	POST   /v1/conversations/{id}/messages/{index}/attachments/{n}/artifact  a PDF or an Office file sent as an artifact, to show: got by its id, in no list ("sent")
 //	POST   /v1/uploads?path=&batch=                 a file to send (application/octet-stream), kept in Uploads: {"path","batch","bytes"}
 //	DELETE /v1/uploads?path=                        a file kept as above and not sent after all, removed (its batch with it, once empty); 204
 //	PATCH  /v1/conversations/{id}                {"title"?,"pinned"?,"archived"?,"project"?,"mode"?,"model"?,"hidden"?} rename it, pin or unpin it, archive it, move it to a project ("" out of one), set its approvals or its model, take it off the app's sidebar until worked on again (or back)
 //	DELETE /v1/conversations/{id}                delete it
 //	POST   /v1/conversations/{id}/move           {"project"} move a chat not working into a project or a workspace, its works made in the working folder with it: {"project","moved":[{"title","folder"}],"kept":[{"title","folder","reason"}],"ids":{old:new}}; reason exists, busy, no_folder or failed
-//	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one project (?project=: where it is, else its chat's) and of one category (?type=), whose names, or their chat's, have some words (?q=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed, missing) and category; open: this server opens them (else the app downloads)
+//	GET    /v1/artifacts                         {"open","artifacts"}: the documents the agents made whose file is there (never a media: the chats and the gallery have them), the latest changed first (?sort=created|name|opened: the last opened, else changed), of one project (?project=: where it is, else its chat's) and of one category (?type=), whose names, or their chat's, have some words (?q=), a page at a time (?offset=&limit=, X-Total-Count), each with its conversation, state (present, changed) and category; open: this server opens them (else the app downloads)
 //	GET    /v1/artifacts/{id}                    one, as the list has it
 //	GET    /v1/conversations/{id}/artifacts      the same, of one conversation
 //	GET    /v1/artifacts/{id}/content            the file: an image or PDF as itself, a page (an email as its page, its head with ?headers) with ?view in a sandbox of no origin, text as text/plain, else (or ?download) a download
@@ -164,6 +165,7 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/conversations/{id}/messages", s.history)
 	mux.HandleFunc("GET /v1/conversations/{id}/messages/{index}/attachments/{n}", s.attachment)
 	mux.HandleFunc("POST /v1/conversations/{id}/messages/{index}/attachments/{n}/open", s.openSent)
+	mux.HandleFunc("POST /v1/conversations/{id}/messages/{index}/attachments/{n}/artifact", s.sentArtifact)
 	mux.HandleFunc("POST /v1/uploads", s.uploadFile)
 	mux.HandleFunc("DELETE /v1/uploads", s.dropUpload)
 	mux.HandleFunc("POST /v1/conversations/batch", s.batchConversations)

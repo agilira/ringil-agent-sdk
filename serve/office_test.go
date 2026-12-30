@@ -17,6 +17,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/provider/fake"
 
 	spreadsheets "github.com/agilira/go-spreadsheets"
 )
@@ -209,62 +210,115 @@ func TestOfficePreviewTooLarge(t *testing.T) {
 	}
 }
 
-func newSentTest(t *testing.T) (*Server, string, string, func(string) agent.Part, func(agent.Part) *httptest.ResponseRecorder) {
+// sentTest is a server that keeps files sent and artifacts, with how a
+// file is sent to it.
+func sentTest(t *testing.T) (s *Server, sent func(name string) agent.Part) {
 	t.Helper()
-	dir := officeLibrary(t)
-	uploads := t.TempDir()
-	s := &Server{cfg: Config{Uploads: uploads, Office: func() string { return dir }}, office: NewOfficeFiles(func() string { return dir }, "/o/"), pageFonts: NewPageFonts(nil, "/p/")}
-	batch := newBatch()
-	sent := func(name string) agent.Part {
-		at := filepath.Join(uploads, batch, name)
-		if err := os.MkdirAll(filepath.Dir(at), 0o700); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(at, []byte("PK "+name), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return agent.Part{Type: agent.PartContext, Source: attachedFile, Text: "The user attached a file.\nPath: " + at + "\nSize: 3 bytes"}
-	}
-	view := func(p agent.Part) *httptest.ResponseRecorder {
-		w := httptest.NewRecorder()
-		r := httptest.NewRequest("GET", "http://127.0.0.1:1/x?view", nil)
-		s.viewSent(w, r, p)
-		return w
-	}
-	return s, dir, filepath.Join(uploads, batch), sent, view
-}
-
-// A file sent is shown when it is a PDF or an Office file, still where it
-// was sent; nothing else is.
-func TestViewSent(t *testing.T) {
-	_, _, _, sent, view := newSentTest(t)
-	w := view(sent("a.docx"))
-	assertContainsAll(t, w.Body.String(), `data-kind="docx"`)
-	assertContainsAll(t, w.Header().Get("Content-Security-Policy"), "sandbox allow-scripts;")
-	if w.Code != 200 {
-		t.Errorf("docx: %d %v", w.Code, w.Header())
-	}
-	if w := view(sent("a.pdf")); w.Code != 200 || w.Header().Get("Content-Type") != "application/pdf" || w.Body.String() != "PK a.pdf" {
-		t.Errorf("pdf: %d %v", w.Code, w.Header())
-	}
-	if w := view(agent.Part{Type: agent.PartDocument, MIME: "application/pdf", Data: []byte("%PDF")}); w.Code != 200 || w.Body.String() != "%PDF" {
-		t.Errorf("pdf in the message: %d", w.Code)
-	}
-}
-
-func TestViewSentRefused(t *testing.T) {
-	_, dir, batchDir, sent, view := newSentTest(t)
-	gone := sent("b.docx")
-	if err := os.Remove(filepath.Join(batchDir, "b.docx")); err != nil {
+	dir, _ := filepath.EvalSymlinks(t.TempDir())
+	arts, err := artifact.NewLocal(filepath.Join(t.TempDir(), "artifacts"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	outside := agent.Part{Type: agent.PartContext, Source: attachedFile, Text: "x\nPath: " + filepath.Join(dir, "docx.mjs")}
+	s = &Server{cfg: Config{Uploads: dir, Artifacts: arts}}
+	return s, func(name string) agent.Part {
+		at, _, err := s.KeepUpload("", name, strings.NewReader("PK "+name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return agent.Part{Type: agent.PartContext, Source: attachedFile, Text: "The user attached a file.\nPath: " + filepath.Join(dir, filepath.FromSlash(at)) + "\nSize: 3 bytes"}
+	}
+}
+
+// sentTwice opens p, of name and kind, twice, then has the agent add it.
+func sentTwice(t *testing.T, s *Server, p agent.Part, name, kind string) {
+	t.Helper()
+	ctx := t.Context()
+	a, err := s.keepSent(ctx, "chat1", p)
+	if got := [3]string{a.Kind, a.Title, a.Scope}; err != nil || !a.Sent || got != [3]string{kind, name, "chat1"} {
+		t.Fatalf("%s: %+v %v", name, a, err)
+	}
+	if _, err := s.cfg.Artifacts.Opened(ctx, a.ID); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.keepSent(ctx, "chat1", p)
+	if err != nil || again.ID != a.ID || !again.Created.Equal(a.Created) || again.Opened.IsZero() {
+		t.Fatalf("%s again: %+v %v", name, again, err)
+	}
+	stillSent(t, s, a)
+}
+
+// stillSent has the agent add a, the person's file: it stays theirs.
+func stillSent(t *testing.T, s *Server, a artifact.Artifact) {
+	t.Helper()
+	a.Sent, a.By = false, "agent"
+	if a, err := s.cfg.Artifacts.Add(t.Context(), a); err != nil || !a.Sent {
+		t.Fatalf("added: %+v %v", a, err)
+	}
+}
+
+func noneListed(t *testing.T, s *Server) {
+	t.Helper()
+	for _, scope := range []string{"", "chat1"} {
+		if list, err := s.cfg.Artifacts.List(t.Context(), scope); err != nil || len(list) != 0 {
+			t.Fatalf("listed %v %v", list, err)
+		}
+	}
+}
+
+// A PDF or an Office file sent is an artifact got by its ID, the same each
+// time it is opened, and in no list, whatever adds it again.
+func TestSentIsAnArtifactInNoList(t *testing.T) {
+	s, sent := sentTest(t)
+	ctx := t.Context()
+	for name, kind := range map[string]string{"a.docx": artifact.Office, "b.xlsx": artifact.Office, "c.pptx": artifact.Office, "d.pdf": artifact.PDF} {
+		sentTwice(t, s, sent(name), name, kind)
+	}
+	noneListed(t, s)
+	if err := s.cfg.Artifacts.RemoveScope(ctx, "chat1"); err != nil {
+		t.Fatal(err)
+	}
+	if a, err := s.keepSent(ctx, "chat1", sent("e.pdf")); err != nil || a.MediaType != "application/pdf" {
+		t.Fatalf("%+v %v", a, err)
+	}
+}
+
+// A PDF held in its message (sent before 29/12) is kept as a file, once.
+func TestSentInTheMessageKeptOnce(t *testing.T) {
+	s, _ := sentTest(t)
+	p := agent.Part{Type: agent.PartDocument, MIME: "application/pdf", Data: []byte("%PDF-1.4 x")}
+	a, err := s.keepSent(t.Context(), "chat1", p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := os.ReadFile(a.Path); err != nil || string(got) != "%PDF-1.4 x" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if b, err := s.keepSent(t.Context(), "chat1", p); err != nil || b.ID != a.ID || b.Path != a.Path {
+		t.Fatalf("%+v %v", b, err)
+	}
+	p.Data = []byte("%PDF-1.4 another")
+	if c, err := s.keepSent(t.Context(), "chat1", p); err != nil || c.ID == a.ID {
+		t.Fatalf("%+v %v", c, err)
+	}
+}
+
+func TestSentRefused(t *testing.T) {
+	s, sent := sentTest(t)
+	gone := sent("b.docx")
+	if err := os.Remove(sentField(gone, "Path")); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "x.docx")
+	if err := os.WriteFile(out, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for name, p := range map[string]agent.Part{
-		"html": sent("a.html"), "zip": sent("a.zip"), "gone": gone, "outside": outside,
-		"video": {Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("x")},
+		"html": sent("a.html"), "zip": sent("a.zip"), "gone": gone,
+		"outside": {Type: agent.PartContext, Source: attachedFile, Text: "x\nPath: " + out},
+		"video":   {Type: agent.PartVideo, MIME: "video/mp4", Data: []byte("x")},
 	} {
-		if w := view(p); w.Code != http.StatusNotFound {
-			t.Errorf("%s: %d", name, w.Code)
+		if a, err := s.keepSent(t.Context(), "chat1", p); artifactStatus(err) != http.StatusNotFound {
+			t.Errorf("%s: %+v %v", name, a, err)
 		}
 	}
 }
@@ -283,18 +337,18 @@ func TestOfficeWorkersStartInChrome(t *testing.T) {
 
 // The folder files are sent to may be reached by a link (a Mac's temporary
 // one, a Documents moved elsewhere): they are shown all the same (CI 29/12).
-func TestViewSentThroughALinkedFolder(t *testing.T) {
-	s, _, batchDir, sent, view := newSentTest(t)
-	uploads := filepath.Dir(batchDir)
-	linked := filepath.Join(t.TempDir(), "linked")
+func TestSentThroughALinkedFolder(t *testing.T) {
+	s, sent := sentTest(t)
+	uploads, linked := s.cfg.Uploads, filepath.Join(t.TempDir(), "linked")
 	if err := os.Symlink(uploads, linked); err != nil {
 		t.Skip("no links here:", err)
 	}
 	p := sent("a.pdf")
 	p.Text = strings.ReplaceAll(p.Text, uploads, linked)
 	s.cfg.Uploads = linked
-	if w := view(p); w.Code != http.StatusOK || w.Body.String() != "PK a.pdf" {
-		t.Errorf("%d %v", w.Code, w.Header())
+	a, err := s.keepSent(t.Context(), "chat1", p)
+	if err != nil || artifact.StateOf(a) != artifact.Present {
+		t.Errorf("%+v %v", a, err)
 	}
 }
 
@@ -340,5 +394,53 @@ func TestOfficeWithResultsCanceledAndMissing(t *testing.T) {
 	}
 	if none := string(officePage("conti.xlsx", raw, nil, "", "", 0)); !strings.Contains(none, "missing") {
 		t.Errorf("missing office viewer: %s", none)
+	}
+}
+
+func TestOfficeJSScrolledResizeAndInitialFit(t *testing.T) {
+	for _, want := range []string{
+		"maxFitScale: most",
+		"refitOnResize: false",
+		"if (Number.isFinite(most)) say({ scale: viewer.getScale() });",
+		"else await settle();",
+	} {
+		if !strings.Contains(officeJS, want) {
+			t.Errorf("office.js missing %q", want)
+		}
+	}
+}
+
+// The app's ways to change an artifact change no file sent (audit 30/12);
+// it is still looked at.
+func TestSentIsNotChangedByTheApp(t *testing.T) {
+	s, sent := sentTest(t)
+	a, err := s.keepSent(t.Context(), "chat1", sent("d.pdf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := New(Config{Token: token, NoStore: true, Artifacts: s.cfg.Artifacts, Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := srv.Handler()
+	for _, x := range []struct {
+		method, at, body string
+		code             int
+	}{
+		{"PATCH", "", `{"title":"Boh"}`, http.StatusConflict}, {"DELETE", "", "", http.StatusConflict},
+		{"POST", "/documents", `{"title":"n"}`, http.StatusConflict}, {"PUT", "/details", `{}`, http.StatusConflict},
+		{"GET", "", "", http.StatusOK}, {"POST", "/viewed", "", http.StatusNoContent},
+	} {
+		r := httptest.NewRequest(x.method, "/v1/artifacts/"+a.ID+x.at, strings.NewReader(x.body))
+		r.Host = "127.0.0.1"
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != x.code {
+			t.Errorf("%s %s: %d %s", x.method, x.at, w.Code, w.Body)
+		}
+	}
+	if !artifact.IsThere(a) {
+		t.Error("the file sent is gone")
 	}
 }

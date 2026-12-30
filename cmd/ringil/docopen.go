@@ -83,14 +83,7 @@ func (c *cli) openBlocks(ctx context.Context, sees seeing) []agent.ContextBlock 
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "The person has open beside this chat %s, a %s file: %s.", strconv.Quote(a.Title), a.Kind, said(a.Path))
-	if c.open.Canvas {
-		b.WriteString(" They are editing it by hand in the Canvas, as you may: it can change between your turns and while you work, so work from it as it is now (below, or read again), never from what you remember of it.")
-	} else {
-		b.WriteString(" They read it beside the chat, and ask you to change it.")
-		if a.Kind == artifact.Image && c.edits {
-			b.WriteString(" To change it, call " + generateImageTool + " with this path in from.")
-		}
-	}
+	b.WriteString(c.howOpen(a))
 	var parts []agent.Part
 	if !artifact.Textual(a.Kind) {
 		note, words := c.openRecording(ctx, a)
@@ -113,6 +106,19 @@ func (c *cli) openBlocks(ctx context.Context, sees seeing) []agent.ContextBlock 
 		Ephemeral: true,
 	})
 	return blocks
+}
+
+// howOpen says how the person has a open, and so how it is changed.
+func (c *cli) howOpen(a artifact.Artifact) string {
+	switch {
+	case a.Sent:
+		return " They sent it to you. To change it, read it and use edit_sheet or edit_file with this very path: the tool itself makes a copy, changes that and says where it is. Do not copy it, start a work for it or write it again yourself."
+	case c.open.Canvas:
+		return " They are editing it by hand in the Canvas, as you may: it can change between your turns and while you work, so work from it as it is now (below, or read again), never from what you remember of it."
+	case a.Kind == artifact.Image && c.edits:
+		return " They read it beside the chat, and ask you to change it. To change it, call " + generateImageTool + " with this path in from."
+	}
+	return " They read it beside the chat, and ask you to change it."
 }
 
 // shownFile is one of the open artifact's files as said: its path, its

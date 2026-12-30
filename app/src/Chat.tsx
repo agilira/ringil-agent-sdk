@@ -32,6 +32,7 @@ import {
   type CSSProperties,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -96,7 +97,7 @@ import {
   preferredModel,
 } from "./keptmodel";
 import { notify } from "./notify";
-import { keptSaid, movedIDs, movedTo, moveChat } from "./chatmove";
+import { copyChanged, keptSaid, movedIDs, movedTo, moveChat } from "./chatmove";
 import { Markdown, Notice } from "./ui";
 import {
   turns,
@@ -123,7 +124,6 @@ import { Working } from "./Working";
 import {
   ArtifactCard,
   ArtifactPanel,
-  SentPanel,
   EmptyPanel,
   ImageViewer,
   MadeImages,
@@ -138,13 +138,13 @@ import { categoryOf } from "./category";
 import { AskBar, AskRingilButton, type Corner } from "./AskRingil";
 import {
   PlusMenu,
-  CategoryIcon,
+  MarkIcon,
   dropped,
   fromPaths,
   fromPicker,
   useNativeDrop,
   inline,
-  pendingCategory,
+  pendingMark,
   pendingName,
   upload,
   uploadAhead,
@@ -489,20 +489,19 @@ export function Chat({
   // beside the chat, the panel open or not (its button at the top bar's
   // right opens it again on it: 13/12, Antonio).
   const [arts, setArts] = useState<Artifacts>({ open: false, artifacts: [] });
-  const [shown, setShownID] = useState("");
-  // sent: a file sent with a message, shown in the panel until an
-  // artifact is, or the panel closes
-  const [sent, setSent] = useState<{ a: Sent; from: string } | null>(null);
-  const setShown = (id: string) => {
-    setSent(null);
-    setShownID(id);
-  };
-  useEffect(() => {
-    if (!side) setSent(null);
-  }, [side]);
+  const [shown, setShown] = useState("");
+  // sent: the file sent with a message opened last, an artifact of no
+  // list; viewable are the chat's artifacts and it, what the panel shows
+  const [sent, setSent] = useState<Artifact | null>(null);
+  const viewable = useMemo(
+    () => (sent ? [...arts.artifacts, sent] : arts.artifacts),
+    [arts, sent],
+  );
   // the chat left with it shown: the panel closed, not found empty there
   const leaving = useRef(() => {});
-  leaving.current = () => sent && onSide(false);
+  leaving.current = () => {
+    if (sent && shown === sent.id) onSide(false);
+  };
   useEffect(() => () => leaving.current(), []);
   // asking: Ask Ringil's bar open over the panel read alone (whole), from
   // that corner; askBack: closed by Esc, the focus back on its button
@@ -651,6 +650,8 @@ export function Chat({
   artsNow.current = arts;
   const shownNow = useRef(shown);
   shownNow.current = shown;
+  const sentNow = useRef(sent);
+  sentNow.current = sent;
   // canvasNow: the Canvas as it is, for what a run opens: never in its
   // place (a Canvas is left on purpose, 16/12)
   const canvasNow = useRef(canvas);
@@ -663,12 +664,12 @@ export function Chat({
     if (
       canvas &&
       listOf.current === conversation &&
-      !arts.artifacts.some((a) => a.id === canvas)
+      !viewable.some((a) => a.id === canvas)
     )
       onCanvas?.("");
     // only the list and the Canvas say it
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [arts, canvas, conversation]);
+  }, [viewable, canvas, conversation]);
   // the artifact App asked to show, once this chat's list has come: in
   // the panel (edited: App's Canvas), its question sent directly without
   // overwriting any draft in the composer (S2, 20/12, Antonio: Ask
@@ -720,6 +721,18 @@ export function Chat({
       if (to) {
         setShown(to);
         if (canvasNow.current === was) onCanvas?.(to);
+      }
+    }
+    const own = sentNow.current;
+    if (own && was === own.id) {
+      const copy = copyChanged(
+        artsNow.current.artifacts,
+        list.artifacts,
+        own.path,
+      );
+      if (copy) {
+        setShown(copy);
+        if (canvasNow.current === was) onCanvas?.(copy);
       }
     }
     setArts(list);
@@ -827,7 +840,7 @@ export function Chat({
     if (a.moved) {
       const moved = a.moved;
       const follow = () => {
-        setShownID((s) => followed(s, moved));
+        setShown((s) => followed(s, moved));
         setViewing((v) => followed(v, moved));
         setClosed((s) => new Set([...s].map((id) => followed(id, moved))));
         const c = canvasNow.current;
@@ -1631,28 +1644,41 @@ export function Chat({
     );
   }
   // what is edited a document: App's top bar has its tools (S)
-  const edited = arts.artifacts.find((a) => a.id === canvas);
-  const canvasDoc = !!edited && workTabs(arts.artifacts, edited).document;
+  const edited = viewable.find((a) => a.id === canvas);
+  const canvasDoc = !!edited && workTabs(viewable, edited).document;
   const canvasOffice = edited?.kind === "office";
   useEffect(
     () => onCanvasDoc?.(canvasDoc ? "document" : canvasOffice ? "office" : ""),
     [canvasDoc, canvasOffice, onCanvasDoc],
   );
+  // showSent shows a file sent with a message (from: where the server has
+  // it) in the panel, as an artifact is (30/12, Antonio: one panel); the
+  // one clicked last, in the chat still here
+  const sentAsked = useRef("");
+  const showSent = async (from: string) => {
+    choose();
+    sentAsked.current = from;
+    const a = await api<Artifact>(from + "/artifact", "POST");
+    if (sentAsked.current !== from || here.current !== conversation) return;
+    sentAsked.current = "";
+    onCanvas?.("");
+    setSent(a);
+    setShown(a.id);
+    onSide(true);
+  };
   // openOf: what is open beside the chat, told to the agent at each turn
   // (serve.OpenOf, S3): the one shown, of any kind, whether edited in the
   // Canvas, and its other tabs; none for one no longer there (the server
   // would refuse the run)
   const openOf = (cur: Artifact | undefined, edited: boolean) => {
-    const open = cur && openFor(arts.artifacts, cur, edited, closed);
+    const open = cur && openFor(viewable, cur, edited, closed);
     return open ? { open } : {};
   };
-  // openNow: what the panel shows now, read or edited; none closed, or
-  // with a file sent in it, the message's (audit 29/12: the artifact
-  // behind it was said)
+  // openNow: what the panel shows now, read or edited; none closed
   const openNow = () =>
-    side && (!sent || canvas)
+    side
       ? openOf(
-          shownArtifact(arts.artifacts, canvas, shown, cards.at(-1)?.id),
+          shownArtifact(viewable, canvas, shown, cards.at(-1)?.id),
           !!canvas,
         )
       : {};
@@ -2511,12 +2537,7 @@ export function Chat({
                               )}
                               {!!turn.user.attachments?.length && (
                                 <SentFiles
-                                  onShow={(a, from) => {
-                                    choose();
-                                    onCanvas?.("");
-                                    setSent({ a, from });
-                                    onSide(true);
-                                  }}
+                                  onShow={showSent}
                                   files={turn.user.attachments}
                                   from={
                                     conversation &&
@@ -2880,7 +2901,7 @@ export function Chat({
                 ))}
                 {files.map((f, i) => (
                   <span className="chip" key={i}>
-                    <CategoryIcon category={pendingCategory(f)} />
+                    <MarkIcon mark={pendingMark(f)} />
                     <span className="chip-name">{pendingName(f)}</span>
                     <button
                       type="button"
@@ -3010,12 +3031,7 @@ export function Chat({
           // the one last opened, else the last work made, at its main file
           // (14/12, Antonio: a site opened at its CSS); none, the panel
           // empty; a Canvas shows its own, whatever else is opened
-          const a = shownArtifact(
-            arts.artifacts,
-            canvas,
-            shown,
-            cards.at(-1)?.id,
-          );
+          const a = shownArtifact(viewable, canvas, shown, cards.at(-1)?.id);
           // close: the panel closed, read again when it opens (S: one
           // screen, nothing to leave), back to the message being written
           const close = () => {
@@ -3023,13 +3039,11 @@ export function Chat({
             onSide(false);
             input.current?.focus();
           };
-          if (sent && !canvas)
-            return <SentPanel a={sent.a} from={sent.from} onClose={close} />;
           if (!a) return <EmptyPanel onClose={close} />;
           // its tabs, read or edited (S): its work's files, a document's
           // its work's documents (an appendix; 17/12, Antonio), but those
           // closed by their X (T3)
-          const { tabs: all, document } = workTabs(arts.artifacts, a);
+          const { tabs: all, document } = workTabs(viewable, a);
           const docs = openDocs(all, closed, a.id);
           // show: a tab shown, in the mode it is in
           const show = (id: string) => {

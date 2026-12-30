@@ -61,11 +61,11 @@ import {
   artifactTypes,
   categoryOf,
   kindLine,
-  officeFile,
+  markOf,
   type ArtifactType,
 } from "./category";
 import { useI18n, type Key } from "./i18n";
-import type { Artifact, Artifacts, ChatShow, Project, Sent } from "./types";
+import type { Artifact, Artifacts, ChatShow, Project } from "./types";
 import {
   Markdown,
   Mermaid,
@@ -78,7 +78,7 @@ import {
 import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
-import { OfficeView, SentPdf } from "./OfficeView";
+import { OfficeView } from "./OfficeView";
 import { DocEditor, DocReader } from "./DocEditor";
 import { DocFooter, DocToolbar } from "./DocToolbar";
 import { DocBind, docBinding } from "./docbind";
@@ -162,7 +162,7 @@ export function ArtifactCard({
           onClick={gone ? undefined : onOpen}
           disabled={gone}
         >
-          <KindTile category={categoryOf(a)} />
+          <KindTile mark={markOf(a)} />
           <span className="artifact-card-text">
             <span className="artifact-card-title">
               {names.old ? (
@@ -847,11 +847,14 @@ export function ArtifactPanel({
             a={a}
             open={open}
             onForget={onForget}
-            onChanged={onChanged}
-            onReference={onReference}
+            // a file sent is the person's own, in no library: never
+            // moved, renamed, described, mentioned as a work nor removed
+            // from the list (30/12; ArtifactView guards onForget too)
+            onChanged={a.sent ? undefined : onChanged}
+            onReference={a.sent ? undefined : onReference}
             onLink={onLink}
             projects={projects}
-            onMove={onMove}
+            onMove={a.sent ? undefined : onMove}
             onAsk={onAsk}
             // a document edited: its bar under the panel's (F3), and its
             // bar under the sheet (18/12); another kind edited, the same
@@ -1030,86 +1033,6 @@ export function EmptyPanel({ onClose }: { onClose: () => void }) {
               <XIcon size={16} />
             </BarButton>
           </span>
-        </div>
-      </div>
-    </aside>
-  );
-}
-
-// SentPanel is a file sent with a message, a PDF or an Office one, in
-// the chat's panel as an artifact is (28/12, Antonio): its name, its ⋯,
-// itself. from is where the server gives it back.
-export function SentPanel({
-  a,
-  from,
-  onClose,
-}: {
-  a: Sent;
-  from: string;
-  onClose: () => void;
-}) {
-  const { t } = useI18n();
-  const [, setError] = useErrorNote();
-  const panel = useRef<HTMLElement>(null);
-  useEffect(() => {
-    panel.current
-      ?.querySelector<HTMLElement>(".artifact-tab-title")
-      ?.focus({ preventScroll: true });
-  }, [from]);
-  const title = a.name || "PDF";
-  const kind = officeFile(title) ? "office" : "pdf";
-  const items = fileItems(from, from, t, setError);
-  return (
-    <aside
-      ref={panel}
-      className="artifacts"
-      aria-label={title}
-      onKeyDown={(e) => {
-        if (e.key !== "Escape" || e.defaultPrevented) return;
-        if (escTaken(e.target as HTMLElement | null)) return;
-        e.preventDefault();
-        onClose();
-      }}
-    >
-      <div className="artifact-view">
-        <div className="artifact-bar">
-          <TabStrip shown={from}>
-            <Tab
-              a={{ id: from, kind, path: title, title } as Artifact}
-              name={title}
-              active
-              onOpen={() => {}}
-              menu={
-                <CardMenu
-                  label={t("menu")}
-                  className="page-menu artifact-bar-menu"
-                  tip={false}
-                  icon={<MoreIcon size={16} />}
-                  // on the disk where it was sent, opened there; else in
-                  // the message alone, saved
-                  items={
-                    a.type === "file"
-                      ? [items.open, items.folder]
-                      : [items.download]
-                  }
-                />
-              }
-              onClose={onClose}
-              closeLabel={t("close")}
-            />
-          </TabStrip>
-        </div>
-        <div className="artifact-body">
-          {kind === "office" ? (
-            <OfficeView
-              key={from}
-              src={from + "?view"}
-              title={title}
-              name={title}
-            />
-          ) : (
-            <SentPdf key={from} src={from + "?view"} title={title} />
-          )}
         </div>
       </div>
     </aside>
@@ -1638,7 +1561,7 @@ export function ArtifactsPage({
           <ul className="gallery-rows">
             {list.artifacts.map((a) => (
               <li key={a.id} className="gallery-row" data-artifact={a.id}>
-                <KindTile category={categoryOf(a)} />
+                <KindTile mark={markOf(a)} />
                 <button
                   type="button"
                   className="gallery-row-main"
@@ -1857,17 +1780,19 @@ function ArtifactView({
           // a file gone: say so, and take it off the list (nothing else is lost)
           <div className="artifact-note">
             <p className="muted">{t("artifactGone")}</p>
-            <button
-              className="danger-button"
-              onClick={() =>
-                api(`/v1/artifacts/${enc(a.id)}`, "DELETE")
-                  .then(onForget)
-                  .catch((e) => setError(message(e)))
-              }
-            >
-              <TrashIcon size={16} />
-              {t("removeFromList")}
-            </button>
+            {!a.sent && (
+              <button
+                className="danger-button"
+                onClick={() =>
+                  api(`/v1/artifacts/${enc(a.id)}`, "DELETE")
+                    .then(onForget)
+                    .catch((e) => setError(message(e)))
+                }
+              >
+                <TrashIcon size={16} />
+                {t("removeFromList")}
+              </button>
+            )}
           </div>
         ) : (
           <>

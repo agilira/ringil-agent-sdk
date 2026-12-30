@@ -1,13 +1,13 @@
 {
   "name": "office",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "files": {
     "any": {
-      "url": "https://github.com/agilira/office-viewer/releases/download/v0.1.1/office-0.1.1.tar.gz",
-      "sha256": "83d96e016fdc14153b4345a1dffe16e81d5db3ead216792d7d6cefe321a86e16",
-      "size": 7488291,
+      "url": "https://github.com/agilira/office-viewer/releases/download/v0.1.2/office-0.1.2.tar.gz",
+      "sha256": "cc0384dc0be6ad3f5c59fcca55d50a14783760324d91573b9cc7f9867f17168e",
+      "size": 7488366,
       "main": "docx.mjs",
-      "tree": "be14d9d58331c0de80d432a294129f1afb4d22437288571407db8451ebef07be"
+      "tree": "db1b62add81383e663fbb2dce884042aaba84a9998c811739da672b0a257e373"
     }
   }
 }

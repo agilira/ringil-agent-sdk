@@ -282,3 +282,20 @@ describe("the way back from editing", () => {
     expect(html).not.toContain('aria-label="Chat mode"');
   });
 });
+
+describe("a sent artifact in ArtifactPanel", () => {
+  it("hides Remove from list and Move actions", () => {
+    const sentMissing = { ...doc, sent: true, state: "missing" as const };
+    const html = panel({
+      a: sentMissing,
+      projects: [
+        { id: "p1", name: "Proj", icon: "folder", color: "blue", created: "" },
+      ],
+      onMove: noop,
+    });
+    expect(html).not.toContain("Remove from list");
+    expect(html).not.toContain("Move to project");
+    expect(html).not.toContain("Edit details");
+    expect(html).not.toContain("Mention");
+  });
+});

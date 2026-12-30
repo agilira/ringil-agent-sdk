@@ -16,7 +16,7 @@ It shows files, and lets text be selected and searched. Changing and saving them
 - **The build.** One archive with the browser library and its licences, the same bytes each time
 - Upstream's workflows are not run here, and nothing is published to npm
 
-Release by release: [changelog](https://github.com/agilira/office-viewer/blob/v0.1.1/changelog/). What came before is in upstream's [CHANGELOG.md](https://github.com/agilira/office-viewer/blob/v0.1.1/CHANGELOG.md).
+Release by release: [changelog](https://github.com/agilira/office-viewer/blob/v0.1.2/changelog/). What came before is in upstream's [CHANGELOG.md](https://github.com/agilira/office-viewer/blob/v0.1.2/CHANGELOG.md).
 
 ## Security & Privacy
 
@@ -27,8 +27,8 @@ A file is not to be trusted. It runs no script, and what it asks for is bounded:
 - The names of a file's fonts are asked of the font source you set, if you set one
 - `resourceLimits` and `internalLimitScale` change the bounds; the ones they have are for people's own computers
 
-To report a vulnerability: [SECURITY.md](https://github.com/agilira/office-viewer/blob/v0.1.1/SECURITY.md).
+To report a vulnerability: [SECURITY.md](https://github.com/agilira/office-viewer/blob/v0.1.2/SECURITY.md).
 
 ## License
 
-[MIT](https://github.com/agilira/office-viewer/blob/v0.1.1/LICENSE), as the original: copyright of Yuki Yokotani for what comes from it, of AGILira for the rest. What it is made with: [THIRD_PARTY_NOTICES.md](https://github.com/agilira/office-viewer/blob/v0.1.1/THIRD_PARTY_NOTICES.md).
+[MIT](https://github.com/agilira/office-viewer/blob/v0.1.2/LICENSE), as the original: copyright of Yuki Yokotani for what comes from it, of AGILira for the rest. What it is made with: [THIRD_PARTY_NOTICES.md](https://github.com/agilira/office-viewer/blob/v0.1.2/THIRD_PARTY_NOTICES.md).

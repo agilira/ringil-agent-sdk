@@ -35,11 +35,7 @@ func (w *workspace) SaveNew(ctx context.Context, path string, data []byte) (stri
 	ext := filepath.Ext(path)
 	stem := strings.TrimSuffix(path, ext)
 	for i := 1; i <= maxNumber; i++ {
-		name := path
-		if i > 1 {
-			name = stem + "-" + strconv.Itoa(i) + ext
-		}
-		real, taken, err := w.saveAs(ctx, name, data)
+		real, taken, err := w.saveAs(ctx, numbered(stem, ext, i), data)
 		if err != nil || !taken {
 			return real, err
 		}
@@ -49,6 +45,15 @@ func (w *workspace) SaveNew(ctx context.Context, path string, data []byte) (stri
 		return "", agent.ToolError(ErrInput, "There are too many files of that name: choose another.")
 	}
 	return real, err
+}
+
+// numbered is the i-th name tried: the name itself, then -2, -3… before
+// its extension.
+func numbered(stem, ext string, i int) string {
+	if i == 1 {
+		return stem + ext
+	}
+	return stem + "-" + strconv.Itoa(i) + ext
 }
 
 // saveAs creates the file at name with data; taken when something,

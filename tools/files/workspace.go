@@ -65,6 +65,10 @@ type Config struct {
 	// write, an edit or a new file inside one is refused, wherever the
 	// path came from (a link included). They are searched after Dirs.
 	ReadOnly []string
+	// Kept are directories read as their grant says and never written,
+	// there or not yet: unlike ReadOnly, they grant nothing (ringil's: the
+	// files the person sent, 30/12). CopyNew copies out of them.
+	Kept []string
 	// Exclude replaces DefaultExclude when not nil; an empty, non-nil
 	// slice excludes nothing.
 	Exclude []string
@@ -159,6 +163,13 @@ type Workspace interface {
 	// returns the file's real path. A host hands it to the tools that make
 	// files (an image made).
 	SaveNew(ctx context.Context, path string, data []byte) (string, error)
+	// CopyNew copies what is at from, a file or a folder there, to a new
+	// one at path, as SaveNew does (never over another: -2, -3…). What the
+	// model has read of it counts as read in the copy. Of a folder, what
+	// no tool may write (links, exclusions, protected files) is left out.
+	CopyNew(ctx context.Context, from, path string) (string, error)
+	// Seen reports whether the model has read the file at path, or wrote it.
+	Seen(path string) bool
 	// CanSave reports whether SaveNew would accept path (inside a grant,
 	// not excluded, not protected, a valid name, in a folder that takes
 	// files); it leaves nothing behind. Asked before paying for the data.
@@ -219,6 +230,9 @@ func (w *workspace) grant(cfg Config) (err error) {
 	}
 	w.readOnly = withFolders(w.readOnly, w.policy.openings)
 	w.dirs = append(w.dirs, w.readOnly...)
+	for _, d := range cfg.Kept {
+		w.kept = append(w.kept, pathsec.Real(d))
+	}
 	w.alone, err = w.grantedFiles(cfg.ReadFiles)
 	return err
 }
@@ -298,23 +312,29 @@ func exactFiles(paths []string) map[string]bool {
 
 func fileKey(abs string) string { return strings.Join(components(abs), "/") }
 
-// readOnlyAt: real is inside a directory granted only to read, or a file
-// granted alone.
+// readOnlyAt: real is inside a directory granted only to read or kept, or
+// a file granted alone.
 func (w *workspace) readOnlyAt(real string) bool {
 	if w.alone[real] {
 		return true
 	}
-	for _, d := range w.readOnly {
-		if rel, err := filepath.Rel(d, real); err == nil && (rel == "." || filepath.IsLocal(rel)) {
-			return true
-		}
-	}
-	return false
+	return within(w.readOnly, real) || w.keptAt(real)
+}
+
+// keptAt: real is inside one of Config.Kept.
+func (w *workspace) keptAt(real string) bool { return within(w.kept, real) }
+
+// within: real is one of folders, or inside one.
+func within(folders []string, real string) bool {
+	return slices.ContainsFunc(folders, func(d string) bool {
+		rel, err := filepath.Rel(d, real)
+		return err == nil && (rel == "." || filepath.IsLocal(rel))
+	})
 }
 
 // readOnlyError says a path is in a folder only read.
 func readOnlyError() error {
-	return agent.ToolError(ErrReadOnly, "That folder is granted to read only: nothing is written there.")
+	return agent.ToolError(ErrReadOnly, "That folder is only read: nothing is written there. To change a file of it, change a copy in your work.")
 }
 
 // protects: real is protected, by a pattern or as one of ProtectedFiles.
@@ -353,6 +373,8 @@ type workspace struct {
 	dirs []string
 	// readOnly are the grants (in dirs too) never written, resolved.
 	readOnly []string
+	// kept are Config.Kept, resolved.
+	kept []string
 	// alone are the files granted by themselves (Config.ReadFiles), by
 	// their real paths; never changed.
 	alone map[string]bool
@@ -427,6 +449,9 @@ func (w *workspace) dirList() string {
 // grant when inside it, absolute otherwise, so it can be passed back as is.
 func (w *workspace) display(real string) string {
 	first := w.first()
+	if w.keptAt(real) {
+		return quoteName(real) // whole: the start moves, and it stays (audit 30/12)
+	}
 	if real == first {
 		return "."
 	}

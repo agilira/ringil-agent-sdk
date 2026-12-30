@@ -12,7 +12,7 @@ import { ApiError, message } from "./api";
 import { useI18n } from "./i18n";
 import { DialogHead } from "./DialogHead";
 import { CircleXIcon, XIcon } from "./icons";
-import { CategoryIcon, pendingCategory, type Pending } from "./Attach";
+import { MarkIcon, pendingMark, type Pending } from "./Attach";
 import { ContextBox } from "./ContextBox";
 import { LinkChip } from "./ContextSource";
 import { lastInputPointer } from "./ui";
@@ -318,8 +318,8 @@ export function ArtifactDetails({
                   chip(
                     "k" + k.id,
                     k.name,
-                    <CategoryIcon
-                      category={pendingCategory({
+                    <MarkIcon
+                      mark={pendingMark({
                         kind: "local",
                         path: k.name,
                         name: k.name,
@@ -342,9 +342,7 @@ export function ArtifactDetails({
                 chip(
                   "a" + i + f.name,
                   f.name,
-                  <CategoryIcon
-                    category={pendingCategory({ kind: "file", file: f })}
-                  />,
+                  <MarkIcon mark={pendingMark({ kind: "file", file: f })} />,
                   () => setAdd((fs) => fs.filter((_, j) => j !== i)),
                 ),
               ),

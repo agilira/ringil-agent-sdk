@@ -5,7 +5,7 @@
 // its sheet. Never the file run: nothing of a page executes here.
 import { useEffect, useState } from "react";
 import { api, artifactPreview } from "./api";
-import { KindTile, categoryOf } from "./category";
+import { KindTile, categoryOf, markOf } from "./category";
 import type { Artifact, Look } from "./types";
 
 // dark: a colour (#rrggbb) on which text is light.
@@ -36,7 +36,7 @@ export function Glimpse({ a }: { a: Artifact }) {
   const c = category === "web" ? pageColours(look) : null;
   return (
     <span
-      className={"glimpse glimpse-" + category + " kind-" + category}
+      className={"glimpse glimpse-" + category + " kind-" + markOf(a)}
       aria-hidden="true"
     >
       <span
@@ -51,7 +51,7 @@ export function Glimpse({ a }: { a: Artifact }) {
             <Lines lines={look?.lines} />
           </>
         ) : (
-          <KindTile category={category} />
+          <KindTile mark={markOf(a)} />
         )}
       </span>
     </span>
@@ -78,7 +78,6 @@ function drawAnew(a: Artifact, signal: AbortSignal): Promise<string> {
 // before while a new one is drawn; with none yet, a skeleton on its paper.
 function Picture({ a, onNone }: { a: Artifact; onNone: () => void }) {
   const c = pageColours(a.look);
-  const category = categoryOf(a);
   // the one the list says too: a document's style changed, its file is the
   // same, and another is due (audit 28/12)
   const version = [a.id, a.version, a.preview].join(":");
@@ -107,7 +106,7 @@ function Picture({ a, onNone }: { a: Artifact; onNone: () => void }) {
   }, [version, due]);
   return (
     <span
-      className={"glimpse glimpse-page kind-" + category}
+      className={"glimpse glimpse-page kind-" + markOf(a)}
       aria-hidden="true"
     >
       <span

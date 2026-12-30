@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -88,5 +89,69 @@ func TestArtifactsRowIsTheFileNow(t *testing.T) {
 	got := s.list("/v1/artifacts?sort=opened").Artifacts
 	if len(got) != 1 || got[0].ID != last.ID || got[0].State != artifact.Present || got[0].Opened.IsZero() || !got[0].Created.Equal(first.Created) {
 		t.Fatalf("%+v", got)
+	}
+}
+
+// 30/12 (Antonio): a file deleted outside the app left its card in the
+// library, with nothing in it. It is not listed, nor counted, till it is
+// back; its chat still says it.
+func TestArtifactsGoneNotListed(t *testing.T) {
+	s := artifactAPI(t, false)
+	gone := s.sameFile("gone.md", "Sparito", "chat1")[0]
+	s.sameFile("other.md", "Altro", "chat1")
+	away := gone.Path + ".away"
+	if err := os.Rename(gone.Path, away); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.listedArtifacts("sort=name"); got != "1 Altro:document" {
+		t.Fatalf("listed %s", got)
+	}
+	var one Artifact
+	if s.json("GET", "/v1/artifacts/"+gone.ID, http.StatusOK, &one); one.State != artifact.Missing {
+		t.Fatalf("itself: %s", one.State)
+	}
+	if err := os.Rename(away, gone.Path); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.listedArtifacts("sort=name"); got != "2 Altro:document,Sparito:document" {
+		t.Fatalf("back: %s", got)
+	}
+}
+
+// A work whose main file is gone is shown by one it still has.
+func TestArtifactsWorkWithoutItsMain(t *testing.T) {
+	s := artifactAPI(t, false)
+	files := s.site("")
+	before := s.list("/v1/artifacts").Artifacts
+	head := before[slices.IndexFunc(before, func(a Artifact) bool { return a.Work != nil })]
+	if err := os.Remove(head.Path); err != nil {
+		t.Fatal(err)
+	}
+	after := s.list("/v1/artifacts").Artifacts
+	i := slices.IndexFunc(after, func(a Artifact) bool { return a.Work != nil && a.Work.ID == head.Work.ID })
+	if i < 0 || after[i].Path == head.Path || after[i].State == artifact.Missing {
+		t.Fatalf("of %d files: %+v", len(files), after)
+	}
+}
+
+func TestCardsOfDoesNotMutateInputAndDeduplicatesIsThere(t *testing.T) {
+	dir := t.TempDir()
+	exists := filepath.Join(dir, "keep.md")
+	if err := os.WriteFile(exists, []byte("ok"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	missing := filepath.Join(dir, "gone.md")
+	input := []Artifact{
+		{Artifact: artifact.Artifact{ID: "1", Path: exists, Kind: "markdown", Updated: time.Unix(1, 0)}},
+		{Artifact: artifact.Artifact{ID: "2", Path: missing, Kind: "markdown", Updated: time.Unix(2, 0)}},
+		{Artifact: artifact.Artifact{ID: "3", Path: exists, Kind: "markdown", Updated: time.Unix(3, 0)}},
+	}
+	orig := slices.Clone(input)
+	got := cardsOf(input)
+	if !slices.EqualFunc(input, orig, func(a, b Artifact) bool { return a.ID == b.ID && a.Path == b.Path }) {
+		t.Fatalf("cardsOf mutated input: got %+v, want %+v", input, orig)
+	}
+	if len(got) != 1 || got[0].Path != exists || got[0].ID != "3" {
+		t.Fatalf("cardsOf = %+v, want single card for %s (id 3)", got, exists)
 	}
 }

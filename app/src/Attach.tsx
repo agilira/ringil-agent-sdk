@@ -13,8 +13,10 @@ import {
   type NativeDrop,
 } from "./nativeDrop";
 import {
-  CategoryIcon,
+  MarkIcon,
   KindTile,
+  markOf,
+  type Mark,
   categoryOf,
   extension,
   officeFile,
@@ -87,6 +89,15 @@ export function sentCategory(a: Sent): Category {
   return categoryOf({ kind: "", path: a.name ?? "" });
 }
 
+// sentMark is its icon: its format's, else its category's.
+export const sentMark = (a: Sent): Mark => {
+  const cat = sentCategory(a);
+  if (a.type === "document" || a.mime === "application/pdf") return "pdf";
+  return a.type === "file" && cat !== "video" && cat !== "audio"
+    ? markOf({ kind: "", path: a.name ?? "" })
+    : cat;
+};
+
 // sentTitle is what a card is called: the file's name, a link's address
 // without its scheme.
 export const sentTitle = (a: Sent, t: (k: Key) => string) =>
@@ -130,13 +141,24 @@ export function SentCard({
 }: {
   a: Sent;
   from: string;
-  onShow?: (a: Sent, from: string) => void;
+  onShow?: (from: string) => Promise<void>;
 }) {
   const { t } = useI18n();
   const [failed, setFailed] = useState("");
+  // act opens it, or its card says why not
+  const act = async (open: () => Promise<unknown>) => {
+    setFailed("");
+    try {
+      await open();
+    } catch (e) {
+      setFailed(
+        e instanceof ApiError && e.status === 404 ? t("sentGone") : message(e),
+      );
+    }
+  };
   const body = (
     <>
-      <KindTile category={sentCategory(a)} />
+      <KindTile mark={sentMark(a)} />
       <span className="artifact-card-text">
         <span className="artifact-card-title">{sentTitle(a, t)}</span>
         <span className="artifact-card-kind">{failed || sentLine(a, t)}</span>
@@ -160,7 +182,7 @@ export function SentCard({
         {...opens()}
         type="button"
         className="sent-card"
-        onClick={() => onShow(a, from)}
+        onClick={() => act(() => onShow(from))}
       >
         {body}
       </button>
@@ -177,18 +199,7 @@ export function SentCard({
         type="button"
         className="sent-card"
         title={t(a.type === "folder" ? "openFolder" : "openFile")}
-        onClick={async () => {
-          setFailed("");
-          try {
-            await response(from + "/open", { method: "POST" });
-          } catch (e) {
-            setFailed(
-              e instanceof ApiError && e.status === 404
-                ? t("sentGone")
-                : message(e),
-            );
-          }
-        }}
+        onClick={() => act(() => response(from + "/open", { method: "POST" }))}
       >
         {body}
       </button>
@@ -718,7 +729,7 @@ export function PlusMenu({
   );
 }
 
-// pendingCategory sorts a thing to send, for its chip's icon.
+// pendingCategory sorts a thing to send.
 export function pendingCategory(p: Pending): Category {
   if (p.kind === "link") return "link";
   if (p.kind === "folder") return "folder";
@@ -728,4 +739,13 @@ export function pendingCategory(p: Pending): Category {
   if (p.file.type.startsWith("audio/")) return "audio";
   return categoryOf({ kind: "", path: p.file.name });
 }
-export { CategoryIcon };
+
+// pendingMark is its chip's icon: its format's, else its category's.
+export function pendingMark(p: Pending): Mark {
+  if (p.kind === "file" && p.file.type === "application/pdf") return "pdf";
+  const cat = pendingCategory(p);
+  return ["link", "folder", "video", "audio"].includes(cat)
+    ? cat
+    : markOf({ kind: "", path: pendingName(p) });
+}
+export { MarkIcon };

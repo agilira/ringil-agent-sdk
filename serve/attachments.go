@@ -6,10 +6,16 @@
 package serve
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
@@ -91,10 +97,6 @@ func (s *Server) runningFiles(ctx context.Context, id string, index int) ([]agen
 // attachment answers an image (as itself) or a PDF (to download), with
 // headers that run nothing of it in this origin.
 func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Query().Has("view") {
-		s.viewAttachment(w, r)
-		return
-	}
 	p, ok := s.attachmentOf(w, r)
 	if !ok {
 		return
@@ -121,46 +123,82 @@ func (s *Server) attachment(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(p.Data) // #nosec G705 -- an image of the checked kinds or a download; nosniff, sandbox CSP
 }
 
-// sentShown is a PDF or an Office file sent with a message, to show: on
-// the disk where it was sent, or in the message itself.
-func (s *Server) sentShown(p agent.Part) (artifact.Artifact, []byte, error) {
-	a := artifact.Artifact{Path: "sent.pdf", Kind: artifact.PDF}
-	if isSent(p) {
-		where, err := s.sentPlace(p)
-		if err != nil {
-			return a, nil, err
-		}
-		// checked in Uploads, through no link of its own; Uploads itself may
-		// be reached by one, and a file is read at its real path alone
-		if a.Path, err = filepath.EvalSymlinks(where); err != nil {
-			return a, nil, fail(ErrNotFound, "the file is no longer where it was sent")
-		}
-		a.Kind, _ = artifact.KindOf(a.Path, "")
-	} else if p.Type != agent.PartDocument {
-		a.Kind = artifact.File
-	}
-	if a.Kind != artifact.PDF && a.Kind != artifact.Office {
-		return a, nil, fail(ErrNotFound, "only a PDF or an Office file is shown")
-	}
-	if a.Kind == artifact.PDF {
-		a.MediaType = "application/pdf" // shown by the browser, never downloaded
-	}
-	if !isSent(p) {
-		return a, p.Data, nil
-	}
-	data, _, err := artifact.Read(a, maxShown)
-	return a, data, err
-}
-
-// viewAttachment answers ?view of an attachment: a page, whatever comes,
-// as a frame of the app's shows it.
-func (s *Server) viewAttachment(w http.ResponseWriter, r *http.Request) {
-	p, code, err := s.partOf(r)
-	if err != nil {
-		notShown(w, code)
+// sentArtifact answers the PDF or Office file sent with a message as an
+// artifact (30/12, Antonio: one panel, whatever is open in it): the same
+// one each time, in no list (artifact.Artifact.Sent).
+func (s *Server) sentArtifact(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Artifacts == nil {
+		failure(w, http.StatusNotFound, fail(ErrNotFound, "the server keeps no artifacts"))
 		return
 	}
-	s.viewSent(w, r, p)
+	p, ok := s.attachmentOf(w, r)
+	if !ok {
+		return
+	}
+	a, err := s.keepSent(r.Context(), r.PathValue("id"), p)
+	if err != nil {
+		failure(w, artifactStatus(err), err)
+		return
+	}
+	s.answer(w, r, a, http.StatusOK, nil)
+}
+
+// keepSent is p, sent in conversation id, among the artifacts.
+func (s *Server) keepSent(ctx context.Context, id string, p agent.Part) (artifact.Artifact, error) {
+	where, title, err := s.sentFile(p)
+	if err != nil {
+		return artifact.Artifact{}, err
+	}
+	// checked in Uploads, through no link of its own; Uploads itself may
+	// be reached by one, and a file is read at its real path alone
+	if where, err = filepath.EvalSymlinks(where); err != nil {
+		return artifact.Artifact{}, fail(ErrNotFound, "the file is no longer where it was sent")
+	}
+	if kind, _ := artifact.KindOf(where, ""); kind != artifact.PDF && kind != artifact.Office {
+		return artifact.Artifact{}, fail(ErrNotFound, "only a PDF or an Office file is shown")
+	}
+	a, err := artifact.SentAt(id, where, title)
+	if err != nil {
+		return artifact.Artifact{}, err
+	}
+	return s.cfg.Artifacts.Add(ctx, a)
+}
+
+// sentFile is where p's file is on the disk, and its title.
+func (s *Server) sentFile(p agent.Part) (where, title string, err error) {
+	if p.Type == agent.PartDocument {
+		where, err = s.keptDocument(p.Data)
+		return where, "PDF", err
+	}
+	where, err = s.sentPlace(p)
+	return where, filepath.Base(where), err
+}
+
+// keptDocument is where a PDF held in its message is kept as a file: in
+// Uploads, as one sent today is, once (its batch ends with its digest's
+// first letters).
+func (s *Server) keptDocument(data []byte) (string, error) {
+	if s.cfg.Uploads == "" {
+		return "", fail(ErrNotFound, "this server keeps no files sent")
+	}
+	const name = "document.pdf"
+	sum := sha256.Sum256(data)
+	of := hex.EncodeToString(sum[:3])
+	there, _ := os.ReadDir(s.cfg.Uploads)
+	for _, d := range there {
+		if !batchName.MatchString(d.Name()) || !strings.HasSuffix(d.Name(), "-"+of) {
+			continue
+		}
+		at := filepath.Join(s.cfg.Uploads, d.Name(), name)
+		if kept, err := os.ReadFile(at); err == nil && bytes.Equal(kept, data) { // #nosec G304 -- a batch of Uploads
+			return at, nil
+		}
+	}
+	batch := time.Now().Format("2006-01-02_150405") + "-" + of
+	if _, err := s.keepUpload(batch+"/"+name, bytes.NewReader(data)); err != nil {
+		return "", err
+	}
+	return filepath.Join(s.cfg.Uploads, batch, name), nil
 }
 
 // notShown answers, in a frame of the app's, a page that tells it why its
@@ -181,24 +219,6 @@ func notShown(w http.ResponseWriter, code int) {
 	h.Set("Cache-Control", "no-store")
 	w.WriteHeader(code)
 	_, _ = w.Write(officeSays(why))
-}
-
-// viewSent answers a PDF or an Office file sent with a message as the
-// app's panel shows it (28/12, Antonio: a file sent opens beside the chat).
-func (s *Server) viewSent(w http.ResponseWriter, r *http.Request, p agent.Part) {
-	a, data, err := s.sentShown(p)
-	if err != nil {
-		notShown(w, artifactStatus(err))
-		return
-	}
-	h := w.Header()
-	contentHeaders(h, a, r.URL.Query())
-	h.Set("Cross-Origin-Resource-Policy", "same-origin")
-	if a.Kind == artifact.Office {
-		data = s.officeView(h, r, a.Path, data)
-	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(data) // #nosec G705 -- a PDF for the browser's viewer, or a page in a sandbox of no origin
 }
 
 // attachmentExt returns the download filename extension for non-image attachments.

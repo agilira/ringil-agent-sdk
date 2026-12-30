@@ -202,7 +202,7 @@ func (s *Server) allArtifacts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	project, has := q.Get("project"), match.Finder(q.Get("q"))
-	list.Artifacts = slices.DeleteFunc(onePerWork(onePerFile(list.Artifacts)), func(a Artifact) bool {
+	list.Artifacts = slices.DeleteFunc(cardsOf(list.Artifacts), func(a Artifact) bool {
 		return artifactHidden(a, only, project) || !titled(a, has)
 	})
 	sortArtifacts(list.Artifacts, by)
@@ -352,7 +352,19 @@ func (s *Server) anchored(w http.ResponseWriter, r *http.Request) (artifact.Arti
 		failure(w, artifactStatus(err), err)
 		return artifact.Artifact{}, false
 	}
+	if a.Sent && !looks(r) {
+		err := fail(ErrInput, "a file sent stays as it was sent")
+		failure(w, http.StatusConflict, err)
+		return artifact.Artifact{}, false
+	}
 	return a, true
+}
+
+// looks: r changes neither the file nor what is said of it.
+func looks(r *http.Request) bool {
+	last := r.URL.Path[strings.LastIndexByte(r.URL.Path, '/')+1:]
+	return r.Method == http.MethodGet || r.Method == http.MethodHead ||
+		(r.Method == http.MethodPost && (last == "viewed" || last == "open" || last == "preview"))
 }
 
 // artifactContent answers the file's bytes, never as a page of this

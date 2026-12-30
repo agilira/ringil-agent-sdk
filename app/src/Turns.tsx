@@ -918,7 +918,7 @@ export function SentFiles({
 }: {
   files: Sent[];
   from: string;
-  onShow?: (a: Sent, from: string) => void;
+  onShow?: (from: string) => Promise<void>;
 }) {
   const { t } = useI18n();
   return (

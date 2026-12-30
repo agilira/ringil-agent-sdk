@@ -95,12 +95,14 @@ const zooming = (viewer, fits) => {
 const scrolled = async (Viewer, own, most, more) => {
   // no shadow round the pages: WebKit draws it anew each frame, and a Word
   // file scrolled at 14 frames a second (29/12)
-  const viewer = new Viewer(box, { ...own, ...more, enableTextSelection: true, enableZoom: false, refitOnResize: true, mode: "worker", background: "transparent", pageShadow: false });
+  const viewer = new Viewer(box, { ...own, ...more, maxFitScale: most, enableTextSelection: true, enableZoom: false, refitOnResize: false, mode: "worker", background: "transparent", pageShadow: false });
   await viewer.load(bytes());
-  await zooming(viewer, async () => {
+  const settle = zooming(viewer, async () => {
     await viewer.fitWidth();
     if (viewer.getScale() > most) await viewer.setScale(most); // a sheet of paper is never larger than it is
-  })();
+  });
+  if (Number.isFinite(most)) say({ scale: viewer.getScale() }); // it opened so: a second drawing could wait seconds behind a long table
+  else await settle();
 };
 
 // soon gives a Word file's first pages at once, the others laid out

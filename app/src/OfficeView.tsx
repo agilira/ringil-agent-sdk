@@ -78,24 +78,6 @@ function useSaid(
   return said;
 }
 
-// SentPdf is a PDF sent with a message, in the browser's own viewer, or
-// why it is not there (serve/attachments.go, notShown).
-export function SentPdf({ src, title }: { src: string; title: string }) {
-  const { t } = useI18n();
-  const frame = useRef<HTMLIFrameElement>(null);
-  const why = whyNot(useSaid(frame, src));
-  if (why) return <p className="muted artifact-note">{t(why)}</p>;
-  return (
-    <iframe
-      ref={frame}
-      className="artifact-frame"
-      allow="microphone 'none'; camera 'none'; geolocation 'none'"
-      src={src}
-      title={title}
-    />
-  );
-}
-
 // lines are a sheet of paper's while it loads, as wide as a text's: a
 // title, then paragraphs, their last line short.
 const lines = [38, 0, 96, 100, 93, 98, 54, 0, 97, 94, 100, 61, 0, 99, 95, 42];

@@ -15,12 +15,7 @@ import {
 } from "./icons";
 import { projectColors } from "./projectIcons";
 import { IconSearch } from "./IconSearch";
-import {
-  CategoryIcon,
-  pendingCategory,
-  pendingName,
-  type Pending,
-} from "./Attach";
+import { MarkIcon, pendingMark, pendingName, type Pending } from "./Attach";
 import { ContextBox } from "./ContextBox";
 import { LinkChip } from "./ContextSource";
 import {
@@ -528,7 +523,7 @@ export function NewProjectDialog({
             )),
             ...files.map((f, i) => (
               <span className="chip" key={"f" + i}>
-                <CategoryIcon category={pendingCategory(f)} />
+                <MarkIcon mark={pendingMark(f)} />
                 <span className="chip-name">{pendingName(f)}</span>
                 <button
                   type="button"

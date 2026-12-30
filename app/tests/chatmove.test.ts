@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { keptSaid, movedIDs, movedTo, type KeptWork } from "../src/chatmove";
+import {
+  keptSaid,
+  copyChanged,
+  movedIDs,
+  movedTo,
+  type KeptWork,
+} from "../src/chatmove";
 import type { Artifact } from "../src/types";
 
 const t = (k: string) =>
@@ -40,5 +46,20 @@ describe("files moved by a command", () => {
     const now = [at("9", "/w/d/a", ["/w/a"]), at("2", "/w/b", ["/w/a"])];
     expect(movedIDs(was, now)).toEqual({ "1": "9" });
     expect(movedIDs([], now)).toEqual({});
+  });
+});
+
+describe("copyChanged", () => {
+  const at = (id: string, updated: string, copy_of?: string) =>
+    ({ id, updated, copy_of, path: "/w/" + id }) as Artifact;
+  it("is the copy new or changed of the file sent, and no other", () => {
+    const copy = at("c", "1", "/sent/a.xlsx");
+    const other = at("o", "1");
+    expect(copyChanged([], [other, copy], "/sent/a.xlsx")).toBe("c");
+    expect(copyChanged([copy], [copy], "/sent/a.xlsx")).toBe("");
+    expect(
+      copyChanged([copy], [{ ...copy, updated: "2" }], "/sent/a.xlsx"),
+    ).toBe("c");
+    expect(copyChanged([], [other, copy], "/sent/b.xlsx")).toBe("");
   });
 });

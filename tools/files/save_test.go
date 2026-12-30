@@ -7,11 +7,13 @@ package files
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/agilira/go-errors"
+	agent "github.com/agilira/ringil-agent-sdk"
 )
 
 // A file saved never replaces another: the second of a name is -2; one
@@ -90,5 +92,50 @@ func TestCanSaveLeavesNoDirs(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "notmade")); !os.IsNotExist(err) {
 		t.Fatalf("CanSave created directory: %v", err)
+	}
+}
+
+// Copying a folder containing an empty 0-byte file that was already read must
+// preserve its seen stamp so the copy can be written without ErrNotRead.
+func TestCopyFolderPreservesSeenForEmptyFile(t *testing.T) {
+	dir := t.TempDir()
+	src := filepath.Join(dir, "src")
+	if err := os.MkdirAll(src, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	empty := filepath.Join(src, "empty.txt")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, err := New(Config{Dirs: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := agent.NewRegistry(append(w.ReadTools(), w.WriteTools()...)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	mustRun(t, reg, "read_file", map[string]string{"path": empty})
+	copied, err := w.CopyNew(ctx, src, "copied")
+	if err != nil {
+		t.Fatal(err)
+	}
+	copiedEmpty := filepath.Join(copied, "empty.txt")
+	if !w.Seen(copiedEmpty) {
+		t.Fatalf("expected copied empty file %s to retain seen stamp", copiedEmpty)
+	}
+	mustRun(t, reg, "write_file", map[string]string{"path": copiedEmpty, "content": "filled"})
+}
+
+// mustRun calls the tool of the name with in: it does not fail.
+func mustRun(t *testing.T, reg agent.Registry, name string, in map[string]string) {
+	t.Helper()
+	input, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := reg.Execute(context.Background(), agent.ToolCall{ID: "1", Name: name, Input: input}); err != nil || res.IsError {
+		t.Fatalf("%s failed: %v %+v", name, err, res)
 	}
 }

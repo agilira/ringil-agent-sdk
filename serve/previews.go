@@ -395,9 +395,24 @@ func (s *Server) working() bool {
 	return s.active > 0
 }
 
-// cardsOf is a row for each card of the Artifacts page.
+// cardsOf is a row for each card of the Artifacts page: of the files there
+// now, a work shown by one it still has. One deleted elsewhere left a card
+// of nothing (30/12, Antonio); it stays in its chat, said gone, and is back
+// here with its file (a disk unplugged).
 func cardsOf(list []Artifact) []Artifact {
-	return slices.DeleteFunc(onePerWork(onePerFile(list)), func(a Artifact) bool { return artifactHidden(a, "", "") })
+	present := make([]Artifact, 0, len(list))
+	seen := make(map[string]bool, len(list))
+	for _, a := range list {
+		there, ok := seen[a.Path]
+		if !ok {
+			there = artifact.IsThere(a.Artifact)
+			seen[a.Path] = there
+		}
+		if there {
+			present = append(present, a)
+		}
+	}
+	return slices.DeleteFunc(onePerWork(onePerFile(present)), func(a Artifact) bool { return artifactHidden(a, "", "") })
 }
 
 // artifactPreview answers the picture kept at ?v, for good: another

@@ -4427,6 +4427,47 @@ span.picker {
   --pastel: #e3e8fb;
   --tile-fg: #2f47a8;
 }
+/* a format's, a full sheet (30/12): the known programs' colours */
+.kind-word {
+  --tile-bg: #dfeafb;
+  --pastel: #dfeafb;
+  --tile-fg: #1f5fae;
+}
+.kind-excel {
+  --tile-bg: #dcefe2;
+  --pastel: #dcefe2;
+  --tile-fg: #1d6b38;
+}
+.kind-powerpoint {
+  --tile-bg: #fbe5d8;
+  --pastel: #fbe5d8;
+  --tile-fg: #a3410f;
+}
+.kind-pdf {
+  --tile-bg: #f9e1e1;
+  --pastel: #f9e1e1;
+  --tile-fg: #a8231b;
+}
+:root[data-theme="dark"] .kind-word,
+.dark-tones.kind-word {
+  --tile-bg: #1f2b3d;
+  --tile-fg: #8fb5ea;
+}
+:root[data-theme="dark"] .kind-excel,
+.dark-tones.kind-excel {
+  --tile-bg: #1d3326;
+  --tile-fg: #86c79c;
+}
+:root[data-theme="dark"] .kind-powerpoint,
+.dark-tones.kind-powerpoint {
+  --tile-bg: #3b2519;
+  --tile-fg: #f0a57c;
+}
+:root[data-theme="dark"] .kind-pdf,
+.dark-tones.kind-pdf {
+  --tile-bg: #3d2222;
+  --tile-fg: #f39a93;
+}
 :root[data-theme="dark"] .kind-document,
 .dark-tones.kind-document {
   --tile-bg: #1f2b3d;

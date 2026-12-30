@@ -38,7 +38,7 @@ func (c *cli) bashTool(ctx *orpheus.Context, dirs []string) ([]agent.Tool, error
 		Confirm: c.confirmCommand,
 		// ringil.yaml and active instructions stay read-only in the sandbox too.
 		Protected: bashProtected(dirs[0], c.protectedFiles(ctx)),
-		Kept:      c.otherFolders,
+		Kept:      func(ctx context.Context) []string { return append(c.sentFolders(), c.otherFolders(ctx)...) },
 		Parts:     c.parts,
 	}
 	if c.movable() && c.ws != nil {

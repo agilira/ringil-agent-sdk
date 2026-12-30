@@ -95,6 +95,13 @@ type Artifact struct {
 	// Before are the paths it had before its work was moved (MoveWork),
 	// the latest last: its chat's history names it by them (13/12).
 	Before []string `json:"before,omitempty"`
+	// Sent: a file the person sent with a message, opened beside the chat
+	// as one made is (30/12). Got by its ID alone: List never has it, so it
+	// is in no library (Antonio: only a copy the agent changes is).
+	Sent bool `json:"sent,omitempty"`
+	// CopyOf is the file sent it is the copy of, "" for none: the one the
+	// agent changes, that takes its place beside the chat (30/12).
+	CopyOf string `json:"copy_of,omitempty"`
 }
 
 // Store keeps the artifacts.
@@ -103,7 +110,7 @@ type Store interface {
 	// one before (its ID and Created stay). It returns what it kept.
 	Add(ctx context.Context, a Artifact) (Artifact, error)
 	// List returns the artifacts of scope, every scope's for "", the
-	// latest updated first.
+	// latest updated first; never one Sent.
 	List(ctx context.Context, scope string) ([]Artifact, error)
 	// Get returns the artifact id names.
 	Get(ctx context.Context, id string) (Artifact, error)

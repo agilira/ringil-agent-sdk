@@ -98,6 +98,10 @@ export interface Artifact {
   gallery?: string;
   gallery_saved?: boolean;
   state?: "present" | "changed" | "missing";
+  // sent: a file the person sent, opened beside its chat; in no list
+  sent?: boolean;
+  // copy_of: the path of the file sent it is the copy of, the one changed
+  copy_of?: string;
   // version: the file as it is now; a view reads it again when it changes
   version?: string;
   // work: the work it is a file of (a text's; 13/12), what is named,

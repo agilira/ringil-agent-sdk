@@ -100,6 +100,7 @@ func (s bashShowing) shown(ctx context.Context, input json.RawMessage) (agent.To
 		return out, nil
 	}
 	toCalculate := s.took(input, booksWritten(books, after))
+	s.c.sent.byCommand(ctx, commandOf(input), s.took(input, freshFiles(before, after)))
 	if !show {
 		out.Content += calculated(ctx, toCalculate, books)
 		return out, nil
@@ -116,11 +117,17 @@ func (s bashShowing) shown(ctx context.Context, input json.RawMessage) (agent.To
 // took are those of paths that are the command's, not of a chat working at
 // the same time.
 func (s bashShowing) took(input json.RawMessage, paths []string) []string {
+	command := commandOf(input)
+	return slices.DeleteFunc(paths, func(p string) bool { return !s.c.tookPart(p, command) })
+}
+
+// commandOf is the command of a call of bash.
+func commandOf(input json.RawMessage) string {
 	var in struct {
 		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(input, &in)
-	return slices.DeleteFunc(paths, func(p string) bool { return !s.c.tookPart(p, in.Command) })
+	return in.Command
 }
 
 // lockWindow takes dir's lock.
@@ -277,11 +284,9 @@ func skipEntry(d fs.DirEntry) error {
 	return nil
 }
 
-// newFiles are the files in after not in before that are shown, by path,
-// the first maxShownAtOnce: none when there are more than maxNewAtOnce;
-// only documents, pages, images and media; never a copy of a file there
-// before (an image copied into a newsletter's folder).
-func newFiles(before, after map[string]int64) []string {
+// freshFiles are the files in after and not in before, sorted; none when a
+// command makes too many.
+func freshFiles(before, after map[string]int64) []string {
 	var fresh []string
 	for path := range after {
 		if _, ok := before[path]; !ok {
@@ -292,6 +297,15 @@ func newFiles(before, after map[string]int64) []string {
 		return nil
 	}
 	slices.Sort(fresh)
+	return fresh
+}
+
+// newFiles are the files in after not in before that are shown, by path,
+// the first maxShownAtOnce: none when there are more than maxNewAtOnce;
+// only documents, pages, images and media; never a copy of a file there
+// before (an image copied into a newsletter's folder).
+func newFiles(before, after map[string]int64) []string {
+	fresh := freshFiles(before, after)
 	cp := newCopies(before)
 	var shown []string
 	for _, path := range fresh {

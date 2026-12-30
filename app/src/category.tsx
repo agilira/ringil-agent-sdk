@@ -13,6 +13,10 @@ import {
   ArchiveIcon,
   FolderIcon,
   LinkIcon,
+  WordIcon,
+  ExcelIcon,
+  PowerPointIcon,
+  PdfIcon,
 } from "./icons";
 
 // Category is how a person sorts files (an agent's, or sent to it), each
@@ -177,7 +181,37 @@ export function categoryOf(a: Pick<Artifact, "kind" | "path">): Category {
   return documents.has(ext) ? "document" : "other";
 }
 
-const icons: Record<Category, ReactNode> = {
+// Format is a file of the office programs or a PDF: a full sheet of its
+// colour with its sign, told at a glance from Ringil's own works, drawn in
+// lines (30/12, Antonio). Its category stays its own.
+export type Format = "word" | "excel" | "powerpoint" | "pdf";
+// Mark is what a file's icon shows: its format, else its category.
+export type Mark = Category | Format;
+
+const formats = new Map<string, Format>([
+  ["doc", "word"],
+  ["docx", "word"],
+  ["docm", "word"],
+  ["odt", "word"],
+  ["xls", "excel"],
+  ["xlsx", "excel"],
+  ["xlsm", "excel"],
+  ["ods", "excel"],
+  ["ppt", "powerpoint"],
+  ["pptx", "powerpoint"],
+  ["pptm", "powerpoint"],
+  ["odp", "powerpoint"],
+  ["pdf", "pdf"],
+]);
+
+export const markOf = (a: Pick<Artifact, "kind" | "path">): Mark =>
+  a.kind === "pdf" ? "pdf" : (formats.get(extension(a.path)) ?? categoryOf(a));
+
+const icons: Record<Mark, ReactNode> = {
+  word: <WordIcon size={16} />,
+  excel: <ExcelIcon size={16} />,
+  powerpoint: <PowerPointIcon size={16} />,
+  pdf: <PdfIcon size={16} />,
   document: <FileIcon size={16} />,
   web: <GlobeIcon size={16} />,
   code: <CodeIcon size={16} />,
@@ -191,15 +225,14 @@ const icons: Record<Category, ReactNode> = {
   other: <FileCogIcon size={16} />,
 };
 
-// CategoryIcon is a category's icon alone (a chip's).
-export const CategoryIcon = ({ category }: { category: Category }) =>
-  icons[category];
+// MarkIcon is a file's icon alone (a chip's).
+export const MarkIcon = ({ mark }: { mark: Mark }) => icons[mark];
 
-// KindTile is a category's icon on its pastel square.
-export function KindTile({ category }: { category: Category }) {
+// KindTile is a file's icon on its pastel square.
+export function KindTile({ mark }: { mark: Mark }) {
   return (
-    <span className={"kind-tile kind-" + category} aria-hidden="true">
-      {icons[category]}
+    <span className={"kind-tile kind-" + mark} aria-hidden="true">
+      {icons[mark]}
     </span>
   );
 }

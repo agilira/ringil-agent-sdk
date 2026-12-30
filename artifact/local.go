@@ -121,8 +121,16 @@ func (l *Local) Add(ctx context.Context, a Artifact) (Artifact, error) {
 // its title, a not titled); the oldest dropped past the bound.
 func (l *Local) put(idx *index, a *Artifact, titled bool) {
 	at := slices.IndexFunc(idx.Artifacts, func(x Artifact) bool { return x.ID == a.ID })
+	if at >= 0 && a.Sent { // looked at again: as it was, its file as it is
+		was := idx.Artifacts[at]
+		was.Size, was.SHA256 = a.Size, a.SHA256
+		*a, idx.Artifacts[at] = was, was
+		return
+	}
 	if at >= 0 {
+		a.Sent = idx.Artifacts[at].Sent // the person's own file never enters the library
 		a.Created, a.Opened, a.Before = idx.Artifacts[at].Created, idx.Artifacts[at].Opened, idx.Artifacts[at].Before
+		a.CopyOf = cmp.Or(a.CopyOf, idx.Artifacts[at].CopyOf)
 		// its chat shows it where it was made (audit 14/12: an
 		// add_artifact after took its card away)
 		a.Call = cmp.Or(idx.Artifacts[at].Call, a.Call)
@@ -133,7 +141,13 @@ func (l *Local) put(idx *index, a *Artifact, titled bool) {
 	}
 	idx.Artifacts = append(idx.Artifacts, *a)
 	if over := len(idx.Artifacts) - l.maxArtifacts(); over > 0 {
-		slices.SortStableFunc(idx.Artifacts, func(x, y Artifact) int { return x.Updated.Compare(y.Updated) })
+		// the files sent go first: looking at them empties no library
+		slices.SortStableFunc(idx.Artifacts, func(x, y Artifact) int {
+			if x.Sent != y.Sent {
+				return map[bool]int{true: -1, false: 1}[x.Sent]
+			}
+			return x.Updated.Compare(y.Updated)
+		})
 		idx.Artifacts = idx.Artifacts[over:]
 		idx.keepWorks()
 	}
@@ -148,6 +162,15 @@ func check(a Artifact) error {
 		return errors.New(ErrInput, "an artifact's path is a clean absolute path")
 	case !validDigest(a.SHA256) || a.Size < 0:
 		return errors.New(ErrInput, "an artifact has its file's size and SHA-256")
+	}
+	return checkOthers(a)
+}
+
+// checkOthers refuses the other paths of an artifact the index cannot keep.
+func checkOthers(a Artifact) error {
+	switch {
+	case a.CopyOf != "" && !cleanPath(a.CopyOf):
+		return errors.New(ErrInput, "the file an artifact is a copy of is a clean absolute path")
 	case len(a.Before) > maxBefore || slices.ContainsFunc(a.Before, func(p string) bool { return !cleanPath(p) }):
 		return errors.New(ErrInput, "an artifact's paths before are clean absolute paths, a few")
 	}
@@ -171,7 +194,7 @@ func (l *Local) List(ctx context.Context, scope string) ([]Artifact, error) {
 	}
 	var out []Artifact
 	for _, a := range idx.Artifacts {
-		if scope == "" || a.Scope == scope {
+		if !a.Sent && (scope == "" || a.Scope == scope) {
 			out = append(out, a)
 		}
 	}

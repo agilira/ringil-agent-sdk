@@ -12,7 +12,7 @@ import {
   type PointerEvent,
   type ReactNode,
 } from "react";
-import { CategoryIcon, categoryOf } from "./category";
+import { MarkIcon, categoryOf, markOf } from "./category";
 import { ChevronLeftIcon, ChevronRightIcon, XIcon } from "./icons";
 import { useI18n } from "./i18n";
 import type { Artifact } from "./types";
@@ -156,11 +156,8 @@ export function Tab({
   drag?: HTMLAttributes<HTMLElement>;
 }) {
   const icon = (
-    <span
-      className={"artifact-tab-icon kind-" + categoryOf(a)}
-      aria-hidden="true"
-    >
-      <CategoryIcon category={categoryOf(a)} />
+    <span className={"artifact-tab-icon kind-" + markOf(a)} aria-hidden="true">
+      <MarkIcon mark={markOf(a)} />
     </span>
   );
   return (

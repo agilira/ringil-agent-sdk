@@ -1,7 +1,7 @@
 // Command office writes the manifest of the library that shows Word, Excel
 // and PowerPoint files, from the release of our fork (decision 29):
 //
-//	go run ./components/office 0.1.1 > cmd/ringil/component-office.json
+//	go run ./components/office 0.1.2 > cmd/ringil/component-office.json
 //
 // One archive for every system: pages load it, nothing runs it. It is
 // fetched here once, for its digest and its tree's.

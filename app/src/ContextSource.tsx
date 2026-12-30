@@ -8,8 +8,8 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "./api";
 import { named } from "./ArtifactTabs";
-import { CategoryIcon } from "./Attach";
-import { categoryOf } from "./category";
+import { MarkIcon } from "./Attach";
+import { categoryOf, markOf } from "./category";
 import { workKey, type Context, type Link } from "./details";
 import { thumb } from "./Gallery";
 import { useI18n } from "./i18n";
@@ -24,7 +24,7 @@ const itemIcon = (it: GalleryItem) =>
   it.kind === "image" || it.kind === "svg" || it.poster ? (
     <img className="mention-thumb" src={thumb(it)} alt="" loading="lazy" />
   ) : (
-    <CategoryIcon category={categoryOf({ kind: it.kind, path: it.name })} />
+    <MarkIcon mark={markOf({ kind: it.kind, path: it.name })} />
   );
 
 // fromLibrary are the works with words the agent can read (no archive),
@@ -48,7 +48,7 @@ async function fromLibrary(
       .map((a) => ({
         id: workKey(a),
         name: named(a),
-        icon: <CategoryIcon category={categoryOf(a)} />,
+        icon: <MarkIcon mark={markOf(a)} />,
         link: { key: workKey(a), name: named(a), artifact: a.id },
       })),
   };

@@ -286,7 +286,7 @@ func (w Works) Linked(rows []Artifact, key string) (string, []Artifact) {
 	}
 	var out []Artifact
 	for _, a := range rows {
-		if w.Key(a.Path) == key && !slices.ContainsFunc(out, func(x Artifact) bool { return x.Path == a.Path }) && isThere(a) {
+		if w.Key(a.Path) == key && !slices.ContainsFunc(out, func(x Artifact) bool { return x.Path == a.Path }) && IsThere(a) {
 			out = append(out, a)
 		}
 	}

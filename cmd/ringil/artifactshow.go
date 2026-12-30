@@ -259,17 +259,23 @@ func (c *cli) keepOne(ctx context.Context, path, title string) (artifact.Artifac
 		return artifact.Artifact{}, false
 	}
 	c.madeHere(path)
+	sent := c.sent.sentAs(path)
+	if sent != "" {
+		title = stemOf(sent) // the copy keeps the name of the file sent
+	}
 	by := "agent"
 	if _, ok := delegate.Current(ctx); ok {
 		by = "worker"
 	}
-	a, err := artifact.Keep(ctx, store, artifact.Access{By: by, Files: c.madeFile}, path, title) // the conversation's, from ctx
+	a, err := artifact.Keep(ctx, store, artifact.Access{By: by, Files: c.madeFile, CopyOf: sent}, path, title) // the conversation's, from ctx
 	if err != nil {
 		if c.log != nil {
 			c.log.Warn("file not kept as an artifact", "error", err.Error())
 		}
 		return artifact.Artifact{}, false
 	}
-	c.nameLater(a)
+	if sent == "" {
+		c.nameLater(a)
+	}
 	return a, true
 }

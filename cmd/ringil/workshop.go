@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -48,6 +49,7 @@ type workshop struct {
 	start   func(dir string) error        // moves where relative paths start
 	at      func() string                 // where they start now
 	started func(dir, title string) error // records the work (artifact.Store.StartWork)
+	dropped func(dir string)              // forgets it (artifact.Store.ForgetWork)
 	// works are the works there are, their titles by their folders
 	// (artifact.Store.Works); chatWorks the chat's, its folders by their
 	// titles.
@@ -172,6 +174,38 @@ func (w *workshop) begin(title string) (string, error) {
 	}
 	w.begun, w.title = dir, title
 	return w.startedSaid(), nil
+}
+
+// hold has a work for a file the code puts in one: the one begun while
+// it is empty, or whatever it holds for a worker, that moves the run to no
+// other (audit 14/12); else one of title. undo takes back the one started,
+// still empty.
+func (w *workshop) hold(title string, worker bool) (undo func(), err error) {
+	w.mu.Lock()
+	dir, was := w.begun, w.title
+	w.mu.Unlock()
+	if dir != "" && (worker || empty(dir)) {
+		return func() {}, nil
+	}
+	if _, err := w.begin(title); err != nil {
+		return nil, err
+	}
+	return func() { w.back(dir, was) }, nil
+}
+
+// back leaves the work begun, still empty, for the one in dir, of title,
+// that was before it ("": none).
+func (w *workshop) back(dir, title string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	left := w.begun
+	if left == dir || !empty(left) || w.start(cmp.Or(dir, w.root)) != nil {
+		return
+	}
+	w.begun, w.title = dir, title
+	if os.Remove(left) == nil && w.dropped != nil {
+		w.dropped(left)
+	}
 }
 
 // startedSaid is what is said of the work just started. mu is held.
@@ -408,6 +442,11 @@ func (c *cli) openShop(ctx *orpheus.Context, dirs []string) {
 	c.shop = newWorkshop(dirs[0])
 	c.shop.project = c.projectWork != nil
 	c.shop.howTo = c.howTo
+	c.shop.dropped = func(dir string) {
+		if store, err := c.artifacts(); err == nil {
+			_ = store.ForgetWork(context.Background(), artifact.FolderID(dir)) // an empty work kept is seen nowhere
+		}
+	}
 	c.shop.started = func(dir, title string) error {
 		store, err := c.artifacts()
 		if err != nil {

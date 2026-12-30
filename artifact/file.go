@@ -33,9 +33,9 @@ const (
 // edits that kept the same byte length.
 const maxStateHash = 4 << 20
 
-// isThere: a's file is at the very path added, a regular one, through no
-// link.
-func isThere(a Artifact) bool {
+// IsThere: a's file is at the very path added, a regular one, through no
+// link. The file is not read.
+func IsThere(a Artifact) bool {
 	info, err := os.Lstat(a.Path)
 	return err == nil && info.Mode().IsRegular() && unlinked(a.Path)
 }
@@ -47,7 +47,7 @@ func isThere(a Artifact) bool {
 func StateOf(a Artifact) string {
 	info, err := os.Lstat(a.Path)
 	switch {
-	case !isThere(a):
+	case !IsThere(a):
 		return Missing
 	case err != nil: // gone meanwhile
 		return Missing
@@ -188,6 +188,20 @@ func refreshOne(ctx context.Context, s Store, a Artifact) error {
 		published(ctx, edited)
 	}
 	return nil
+}
+
+// SentAt is the file at path, sent by the person in scope, as an artifact
+// to Add: its kind, its size and its digest read from it.
+func SentAt(scope, path, title string) (Artifact, error) {
+	a := Artifact{Path: path, Title: title, Scope: scope, By: "user", Sent: true}
+	a.Kind, a.Language = KindOf(path, "")
+	a.MediaType = "application/octet-stream"
+	if a.Kind == PDF {
+		a.MediaType = "application/pdf" // shown by the browser, never downloaded
+	}
+	var err error
+	a.Size, a.SHA256, err = digest(a)
+	return a, err
 }
 
 // digest is the size and SHA-256 of a's file, read where it was added.

@@ -1,7 +1,7 @@
 // MentionPill.tsx: a mention as it shows (15/12): a grey pill, its
 // kind's icon or a picture's thumbnail, its title (a skill's: its name);
 // in the chat's box and in the message sent.
-import { CategoryIcon, categoryOf } from "./category";
+import { MarkIcon, markOf } from "./category";
 import { BookOpenIcon, BookPlusIcon, LibraryBigIcon } from "./icons";
 import type { MentionKind } from "./mentions";
 
@@ -21,7 +21,7 @@ export function MentionIcon({
   if (kind === "artifact") return <LibraryBigIcon size={16} />;
   if (kind === "skill") return <BookOpenIcon size={16} />;
   if (kind === "command") return <BookPlusIcon size={16} />;
-  return <CategoryIcon category={categoryOf({ kind: "", path: name ?? "" })} />;
+  return <MarkIcon mark={markOf({ kind: "", path: name ?? "" })} />;
 }
 
 // MentionPill is a mention as it shows, in the box and in the bubble.

@@ -271,6 +271,8 @@ type cli struct {
 	// chatsDir, in a run of serve, is Ringil's own folder for the chats
 	// (cwd is the place's the run works in).
 	chatsDir func() (string, error)
+	// sent are the copies of the files sent that the run changes.
+	sent *sentCopies
 	// chooseFolder shows the person the system's dialog for a folder to
 	// work in ("": closed), in a run of serve; nil, no dialog here.
 	chooseFolder func(context.Context) (string, error)
@@ -690,7 +692,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	own, linked := c.contextFiles()
 	gf := c.galleryFiles()
 	c.toolsSet, c.galleryGranted = true, len(gf) > 0
-	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Kept: c.sentFolders(), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
 		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed})
 	if err != nil {
 		return nil, err
@@ -701,7 +703,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(sayWrites(c, ws.WriteTools())))), dirs[0]), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)), c.fontTools())))...)
+	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(sayWrites(c, ws.WriteTools())))), dirs[0])), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)), c.fontTools())))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work

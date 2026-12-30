@@ -1,7 +1,7 @@
 // One icon set for the whole app: 24-unit box, 1.5 stroke (a file's 2),
 // currentColor.
 // Paths follow Lucide (ISC licence), drawn inline so nothing is fetched.
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { logos } from "./logos";
 import { modelLogos } from "./modelLogos";
 import { modelFamily } from "./modelFamily";
@@ -591,6 +591,77 @@ export const FileIcon = (p: P) => (
     <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
     <path d="M14 2v4a2 2 0 0 0 2 2h4" />
   </Svg>
+);
+// Sheet: a Word, Excel, PowerPoint or PDF file, a full sheet with its sign
+// cut out of it, so any ground shows through (30/12, Antonio; our drawing,
+// never the programs' logos).
+let nextSheetMask = 0;
+
+function Sheet({
+  sign,
+  size = 18,
+  children,
+}: {
+  sign: string;
+  size?: number;
+  children: ReactNode;
+}) {
+  // module counter so separate React roots in the same document never collide
+  const [maskN] = useState(() => ++nextSheetMask);
+  const cut = `sheet-${sign}-${maskN}`;
+  return (
+    <svg
+      className="ico"
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <mask id={cut} maskUnits="userSpaceOnUse" width="24" height="24">
+        <rect width="24" height="24" fill="#fff" />
+        <g stroke="#000" strokeWidth={1.5}>
+          {children}
+        </g>
+      </mask>
+      <path
+        fill="currentColor"
+        mask={`url(#${cut})`}
+        d="M6 1.5h8V6a3 3 0 0 0 3 3h4v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 20V4.5a3 3 0 0 1 3-3Z"
+      />
+      <path
+        fill="currentColor"
+        opacity={0.55}
+        d="M16 1.9 20.6 7H17a1 1 0 0 1-1-1Z"
+      />
+    </svg>
+  );
+}
+export const WordIcon = (p: P) => (
+  <Sheet sign="word" {...p}>
+    <path d="M7.5 13h9M7.5 17.5h5.5" strokeWidth={2} />
+  </Sheet>
+);
+export const ExcelIcon = (p: P) => (
+  <Sheet sign="excel" {...p}>
+    <path d="M7 12.2h10v7H7ZM12 12.2v7M7 15.7h10" />
+  </Sheet>
+);
+// PowerPointIcon's sign: slides on their stand
+export const PowerPointIcon = (p: P) => (
+  <Sheet sign="powerpoint" {...p}>
+    <path d="M6.8 11.8h10.4" />
+    <path d="M8 11.8h8v4.4H8Z" fill="#000" />
+    <path d="m9.4 19.8 2.6-2.6 2.6 2.6" />
+  </Sheet>
+);
+export const PdfIcon = (p: P) => (
+  <Sheet sign="pdf" {...p}>
+    <path d="M6 18.6v-5h1.1a1.5 1.5 0 0 1 0 3H6M10.9 18.6v-5h.6a2.3 2.5 0 0 1 0 5ZM16 18.6v-5h2.4M16 16.2h2" />
+  </Sheet>
 );
 export const GlobeIcon = (p: P) => (
   <Svg {...p}>

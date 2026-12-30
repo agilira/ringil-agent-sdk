@@ -1,36 +1,35 @@
-# Office Viewer 0.1.1
+# Office Viewer 0.1.2
 
 Release Date: 2026-12-30
-Type: Fixes to what an Excel sheet shows.
+Type: One new option of the Word scroll viewer.
 
-FIXED - Excel
--------------
-- Shapes that take the fill of their group are drawn with it, also in groups
-  inside groups. They were left empty.
-- A slicer lays its items out in the columns, and with the row height, that the
-  file states. They were in one column, and those that did not fit were
-  missing.
-
-FIXED - charts in Excel, Word and PowerPoint
---------------------------------------------
-- A pie of pie and a bar of pie show their data labels, with percentages of the
-  whole. The slice that stands for the second plot is named "Other", in every
-  language: the file does not state its name.
-- That slice keeps its own color and label when rows of the source are hidden.
+ADDED - Word
+------------
+- maxFitScale, an option of DocxScrollViewer: the largest scale the automatic
+  fit to the width gives, on opening and on resize. With 1 a page narrower
+  than the window opens at its own size, drawn once. An application that set
+  the scale after load() had the first pages drawn twice, and saw the first
+  drawing shrunk, less sharp, until the second came: seconds, when a long
+  table was being laid out.
 
 COMPATIBILITY
 -------------
-SlicerAnchor has two new optional fields, columnCount and rowHeight. Nothing
-else of the API changes.
+Without the option nothing changes.
 
 VERIFIED
 --------
-- The tests of the parsers, 2737, and of the viewers, 26,962, all pass on the
-  release's own machine; 143 of the viewers' are skipped there.
-- Two builds on separate machines give the same bytes.
-- 115 Excel files and about 30 Word and PowerPoint files look the same as with
-  v0.1.0, on their first screen; one Word file is at times drawn differently,
-  with v0.1.0 too. This was seen with a trial build of the same sources.
-- Not compared with Office itself, but for one budget sheet by eye.
+- The tests of the parsers and of the viewers pass on the release's own
+  machines: it is not published otherwise. Two builds give the same bytes.
+- In WebKit, with the option, one Word file with a long table opened 20 times
+  gave the same picture 20 times, as sharp at once as at the end. With v0.1.1
+  and a scale set after load() it differed in 5 of 28.
+- 4 PowerPoint and 3 Word files, the window narrowed and widened again, look
+  the same as with v0.1.1. These were seen with a trial build of the same
+  sources.
 
-[All versions](https://github.com/agilira/office-viewer/tree/v0.1.1/changelog)
+KNOWN LIMIT
+-----------
+A zoom while a long table is being laid out shows the page stretched until the
+layout reaches a pause, seconds in the worst file seen.
+
+[All versions](https://github.com/agilira/office-viewer/tree/v0.1.2/changelog)

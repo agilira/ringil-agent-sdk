@@ -63,3 +63,12 @@ export function movedIDs(was: Artifact[], list: Artifact[]) {
   }
   return ids;
 }
+
+// copyChanged is the ID of the copy of the file sent at path that list has
+// new, or changed since was: it takes that file's place in the panel
+// (29/12, Antonio); "" for none.
+export function copyChanged(was: Artifact[], list: Artifact[], path: string) {
+  const copy = list.find((a) => a.copy_of === path);
+  const before = was.find((a) => a.id === copy?.id);
+  return copy && copy.updated !== before?.updated ? copy.id : "";
+}

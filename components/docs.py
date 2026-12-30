@@ -4,7 +4,7 @@ own at the version installed (22/12, Antonio: the originals):
 
     python3 -I components/docs.py ffmpeg 9.1
     python3 -I components/docs.py python 3.14.11
-    python3 -I components/docs.py office 0.1.1
+    python3 -I components/docs.py office 0.1.2
 
 into cmd/ringil/extensions/<name>/. Python's are reStructuredText: turned
 into Markdown, the words untouched.

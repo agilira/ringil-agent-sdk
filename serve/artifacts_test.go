@@ -391,8 +391,8 @@ func TestArtifactGoneOnlyForgotten(t *testing.T) {
 	}
 }
 
-// A file gone is missing in the list and reads nothing; deleting the
-// conversation takes its artifacts off the list.
+// A file gone is missing in its chat, off the library, and reads nothing;
+// deleting the conversation forgets it.
 func TestArtifactGone(t *testing.T) {
 	s := artifactAPI(t, false)
 	s.ran("chat1", "make a page")
@@ -400,15 +400,18 @@ func TestArtifactGone(t *testing.T) {
 	if err := os.Remove(a.Path); err != nil {
 		t.Fatal(err)
 	}
-	if again := s.list("/v1/artifacts").Artifacts[0]; again.State != artifact.Missing {
+	if again := s.list("/v1/conversations/chat1/artifacts").Artifacts[0]; again.State != artifact.Missing {
 		t.Fatalf("%+v", again)
+	}
+	if left := s.list("/v1/artifacts"); len(left.Artifacts) != 0 {
+		t.Fatalf("in the library: %+v", left)
 	}
 	if code, _ := s.do("GET", "/v1/artifacts/"+a.ID+"/content", ""); code != http.StatusNotFound {
 		t.Errorf("missing: %d", code)
 	}
 	s.json("DELETE", "/v1/conversations/chat1", http.StatusNoContent, nil)
-	if left := s.list("/v1/artifacts"); len(left.Artifacts) != 0 {
-		t.Fatalf("left: %+v", left)
+	if code, _ := s.do("GET", "/v1/artifacts/"+a.ID, ""); code != http.StatusNotFound {
+		t.Fatalf("left: %d", code)
 	}
 }
 
@@ -890,5 +893,27 @@ func TestArtifactViewPermissionsPolicy(t *testing.T) {
 	pp := resp.Header.Get("Permissions-Policy")
 	if !strings.Contains(pp, "microphone=()") || !strings.Contains(pp, "camera=()") || !strings.Contains(pp, "geolocation=()") {
 		t.Fatalf("missing Permissions-Policy directives: %q", pp)
+	}
+}
+
+func TestLooksChecksMethod(t *testing.T) {
+	for _, tc := range []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/v1/artifacts/1/content", true},
+		{http.MethodHead, "/v1/artifacts/1/content", true},
+		{http.MethodPost, "/v1/artifacts/1/viewed", true},
+		{http.MethodPost, "/v1/artifacts/1/open", true},
+		{http.MethodPost, "/v1/artifacts/1/preview", true},
+		{http.MethodDelete, "/v1/artifacts/1/preview", false},
+		{http.MethodPatch, "/v1/artifacts/1/viewed", false},
+		{http.MethodPut, "/v1/artifacts/1/open", false},
+		{http.MethodPost, "/v1/artifacts/1", false},
+	} {
+		r, _ := http.NewRequest(tc.method, tc.path, nil)
+		if got := looks(r); got != tc.want {
+			t.Errorf("looks(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
 	}
 }

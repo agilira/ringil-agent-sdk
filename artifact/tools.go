@@ -41,6 +41,8 @@ type Access struct {
 	// the agent may read (files.Workspace.ReadFile): without it the agent
 	// adds none, and only lists them.
 	Files func(ctx context.Context, path string) (Made, error)
+	// CopyOf is the file sent that what Keep adds is the copy of.
+	CopyOf string
 }
 
 // maxListed bounds the artifacts list_artifacts names in one answer.
@@ -133,7 +135,7 @@ func Keep(ctx context.Context, s Store, access Access, path, title string) (Arti
 	a, err := s.Add(ctx, Artifact{
 		Path: f.Path, Title: title, Kind: kind, Language: language, MediaType: f.MediaType,
 		Scope: scope, Size: int64(len(f.Data)), SHA256: hex.EncodeToString(sum[:]), By: access.by(),
-		Call: agent.ToolCallID(ctx),
+		Call: agent.ToolCallID(ctx), CopyOf: access.CopyOf,
 	})
 	if err != nil {
 		return Artifact{}, err
