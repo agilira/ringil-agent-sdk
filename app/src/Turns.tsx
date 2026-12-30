@@ -238,6 +238,8 @@ const verbs: Record<string, Verb> = {
   generate_image: { verb: "stepCreated", noun: "image", object: ["path"] },
   write_file: { verb: "stepCreated", noun: "file", object: ["path"] },
   edit_file: { verb: "stepEdited", noun: "file", object: ["path"] },
+  write_sheet: { verb: "stepCreated", noun: "file", object: ["path"] },
+  edit_sheet: { verb: "stepEdited", noun: "file", object: ["path"] },
   list_directory: {
     verb: "stepListed",
     noun: "folder",

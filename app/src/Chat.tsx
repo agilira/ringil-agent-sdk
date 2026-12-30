@@ -1014,6 +1014,8 @@ export function Chat({
           e.kind === "tool_end" &&
           (e.call?.name === "write_file" ||
             e.call?.name === "edit_file" ||
+            e.call?.name === "write_sheet" ||
+            e.call?.name === "edit_sheet" ||
             movedBy(e.call?.name, e.output?.content)) &&
           !e.output?.is_error &&
           snapshot.conversation
@@ -1431,7 +1433,7 @@ export function Chat({
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  // addFiles takes what is to be sent: any file (an image or a PDF goes
+  // addFiles takes what is to be sent: any file (an image goes
   // to the model as itself, the others are kept where the agent works), a
   // folder, a link; twenty at most
   // pickFolder sends a folder chosen in the system's dialog
@@ -1687,7 +1689,7 @@ export function Chat({
           }));
       const all = direct ? [] : [...files, ...(await mentioned(mentions))];
       if (all.length > 20) throw new Error(t("attachmentLimit"));
-      // images and PDFs go in the run's body: 64 MiB in base64
+      // images go in the run's body: 64 MiB in base64
       const inlined = all.reduce(
         (n, p) => n + (p.kind === "file" && inline(p.file) ? p.file.size : 0),
         0,
@@ -1749,7 +1751,7 @@ export function Chat({
         text: value,
         work: !direct && work ? work : undefined,
         mentions: named.length ? named : undefined,
-        // in the order the server keeps them: images and PDFs, then the
+        // in the order the server keeps them: images, then the
         // files and folders, then the links
         attachments: [
           ...all.flatMap((p): Sent[] =>

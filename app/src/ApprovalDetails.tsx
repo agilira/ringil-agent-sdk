@@ -18,9 +18,9 @@ export function approvalQuestion(
   if (what) return say("askInstall", what.name, what.said);
   if (a.tool === "network_domain" && field("domain"))
     return say("askDomain", field("domain"), ["domain"]);
-  if (/^write(_protected)?_file$/.test(a.tool) && field("path"))
+  if (/^write((_protected)?_file|_sheet)$/.test(a.tool) && field("path"))
     return say("askWrite", field("path"), ["path"]);
-  if (a.tool === "edit_file" && field("path"))
+  if (/^edit_(file|sheet)$/.test(a.tool) && field("path"))
     return say("askEdit", field("path"), ["path"]);
   if (a.tool === "use_app" && field("place"))
     return say("askPlace", field("place"), ["action", "place"]);

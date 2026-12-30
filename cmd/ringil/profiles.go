@@ -163,7 +163,7 @@ func (c *cli) onlyTools(tools agent.Registry) (agent.Registry, error) {
 		}
 	}
 	names := withCompanions(*c.role.Tools)
-	if c.ownersChat() && slices.Contains(names, "write_file") && tools.Has(startWorkTool) {
+	if c.ownersChat() && slices.ContainsFunc(names, makesFile) && tools.Has(startWorkTool) {
 		names = append(names, startWorkTool) // where a file goes in a work, it can start one
 	}
 	return tools.Select(names...)

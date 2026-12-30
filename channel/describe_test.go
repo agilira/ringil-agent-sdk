@@ -27,6 +27,8 @@ func TestDescribe(t *testing.T) {
 		{"network_domain", `{"domain":"pypi.org"}`, "Un comando vuole raggiungere pypi.org. Glielo permetto?", ""},
 		{"write_file", `{"path":"a","content":"x","mode":"0777"}`, "Posso usare write_file?", "path: a\ncontent: x\nmode: 0777"},
 		{"write_file", `{"path":3,"content":"x"}`, "Posso usare write_file?", "path: 3\ncontent: x"},
+		{"write_sheet", `{"path":"conti.xlsx","sheets":[{"name":"Spese","columns":[{"name":"Voce"}]}]}`, "Posso creare il foglio Excel conti.xlsx?", ""},
+		{"edit_sheet", `{"path":"conti.xlsx","changes":[{"do":"set","cell":"B2","values":[[1]]}]}`, "Posso modificare il foglio Excel conti.xlsx?", ""},
 		{"publish", `{}`, "Posso usare publish?", ""},
 		{"create_skill", `{"name":"triage-mail","description":"sort the mail","instructions":"1. read"}`, "Posso scrivere la skill triage-mail (\"sort the mail\") con queste istruzioni?", "1. read"},
 	} {

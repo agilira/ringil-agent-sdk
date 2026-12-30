@@ -65,6 +65,12 @@ describe("doing", () => {
     expect(en(["write_file", { path: "site/style.css" }])).toBe(
       "Writing style.css",
     );
+    expect(en(["write_sheet", { path: "conti/budget.xlsx" }])).toBe(
+      "Writing budget.xlsx",
+    );
+    expect(it_(["edit_sheet", { path: "conti/budget.xlsx" }])).toBe(
+      "Modifico budget.xlsx",
+    );
     expect(it_(["read_file", { path: "/memory/x.md" }])).toBe(
       "Leggo nella memoria",
     );

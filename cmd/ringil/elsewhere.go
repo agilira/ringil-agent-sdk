@@ -366,7 +366,7 @@ func (g lookGuard) Call(ctx context.Context, input json.RawMessage) (agent.ToolO
 // folder's name guessed). Only under Auto: elsewhere the person has said yes
 // to the path as it was.
 func (c *cli) homeward(ctx context.Context, tool string, input json.RawMessage) (json.RawMessage, string) {
-	if tool != "write_file" || c.shop == nil || c.modeNow(ctx) != agent.ModeAcceptEdits {
+	if !makesFile(tool) || c.shop == nil || c.modeNow(ctx) != agent.ModeAcceptEdits {
 		return input, ""
 	}
 	var in map[string]json.RawMessage

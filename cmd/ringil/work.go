@@ -15,7 +15,7 @@ var works = map[string]string{
 	"document":     "The user is working on a document. Write it complete, structured and ready to share.",
 	"dashboard":    "The user is working on a dashboard. Lay out the figures so that people can check them at a glance.",
 	"presentation": "The user is working on a presentation. Put one idea on each slide. Make it as one HTML and CSS page. Make a PPTX or PDF file if the user asks for one.",
-	"spreadsheet":  "The user is working on a spreadsheet. Make an XLSX or CSV file with rows and columns. Add formulas where they help.",
+	"spreadsheet":  "The user is working on a spreadsheet. Make it with write_sheet, or as a CSV file if the user asks for one, and change it with edit_sheet. Add formulas where they help. Do not add colors or other decoration unless the user asks.",
 	"web":          "The user is working on a website, a web app, an email or a newsletter. Use plain HTML and CSS, and only the JavaScript it needs. Use build tools or frameworks only if the user asks. Make it accessible, fast and responsive. A web app must work when opened as a file, and every button must do what it says. For an email, use tables for the layout, inline styles, images with alt text and a width of about 600 pixels, use no scripts, and add a plain text version.",
 }
 

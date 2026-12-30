@@ -65,9 +65,18 @@ type bashShowing struct {
 }
 
 func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
-	if s.big.Load() || !s.c.mayShow(ctx) {
+	if takesBookApart(input) {
+		return agent.ToolOutput{}, agent.ToolError(ErrBookApart, "Not run: a workbook is not opened as an archive. read_document shows all it has, days and percentages as the user sees them, and edit_sheet changes it; write_sheet makes one. If they cannot do what the user asked, say so.")
+	}
+	return s.shown(ctx, input)
+}
+
+// shown runs the command, and shows what it made.
+func (s bashShowing) shown(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	if s.big.Load() {
 		return s.Tool.Call(ctx, input)
 	}
+	show := s.c.mayShow(ctx)
 	unlock := lockWindow(s.dir)
 	defer unlock()
 	excluded := files.Excluder(s.c.excluded())
@@ -76,7 +85,11 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return s.Tool.Call(ctx, input)
 	}
-	written, shown := s.c.writtenAt(before), s.c.shownFiles(ctx, s.dir, before)
+	written, books := s.c.writtenAt(before), booksIn(before)
+	shown := shownSet{}
+	if show {
+		shown = s.c.shownFiles(ctx, s.dir, before)
+	}
 	out, err := s.Tool.Call(ctx, input)
 	if err != nil {
 		return out, err
@@ -86,10 +99,17 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return out, nil
 	}
+	toCalculate := s.took(input, booksWritten(books, after))
+	if !show {
+		out.Content += calculated(ctx, toCalculate, books)
+		return out, nil
+	}
 	if n := s.c.followMoves(ctx, shown, before, after, func(p string) bool { return len(s.took(input, []string{p})) == 1 }); n > 0 {
 		out.Content += movedLine(n)
 	}
-	out.Content += s.c.showNew(ctx, s.took(input, newFiles(before, after))) + s.c.showChanged(ctx, s.took(input, rewrittenFiles(written, s.c.writtenAt(after))))
+	made, changed := s.took(input, newFiles(before, after)), s.took(input, rewrittenFiles(written, s.c.writtenAt(after)))
+	out.Content += calculated(ctx, toCalculate, books) // before they are shown
+	out.Content += s.c.showNew(ctx, made) + s.c.showChanged(ctx, changed)
 	return out, nil
 }
 

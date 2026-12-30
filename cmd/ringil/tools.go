@@ -35,7 +35,7 @@ type calcIn struct {
 // with tool_search when needed: their schemas, sent each time, drowned
 // the instructions of a mid-sized model (02/12).
 var coreTools = []string{
-	"read_file", "write_file", "edit_file", "glob", "grep", "list_directory", "read_document",
+	"read_file", "write_file", "edit_file", "write_sheet", "edit_sheet", "glob", "grep", "list_directory", "read_document",
 	"bash", "bash_output", "bash_kill",
 	"explore", "general", "todo_write",
 	"remember", "recall", "forget", startWorkTool, "add_artifact", // forget too: found through tool_search it cost a step and a row (05/12)

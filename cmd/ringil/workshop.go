@@ -338,6 +338,9 @@ func (w *workshop) guard(t agent.Tool) agent.Tool {
 	return guarded{Tool: t, w: w}
 }
 
+// makesFile: the tool writes a file whole, new or not.
+func makesFile(tool string) bool { return tool == "write_file" || tool == "write_sheet" }
+
 type guarded struct {
 	agent.Tool
 	w *workshop
@@ -352,7 +355,7 @@ func (g guarded) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	}
 	name, loose := g.w.folderOf(in.Path)
 	_, worker := delegate.Current(ctx)
-	if loose && g.Spec().Name == "write_file" && !g.w.has(in.Path) {
+	if loose && makesFile(g.Spec().Name) && !g.w.has(in.Path) {
 		return agent.ToolOutput{}, g.w.refuseLoose(worker)
 	}
 	out, err := g.Tool.Call(ctx, input)
