@@ -33,6 +33,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
@@ -651,7 +652,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(basePrompt))))
+	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(baseprompt.Text))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }

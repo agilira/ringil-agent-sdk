@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
@@ -685,7 +686,7 @@ func TestSkillInstallListUseRemove(t *testing.T) {
 	if strings.Contains(reqs[0].System, "invoice") || !strings.Contains(fmt.Sprintf("%+v", reqs[0].Messages), `{"name":"invoice"`) {
 		t.Fatalf("skill not listed in the turn's context: %q / %+v", reqs[0].System, reqs[0].Messages)
 	}
-	if !strings.HasPrefix(reqs[0].System, basePrompt) { // 20/11: the skills' list took the base's place
+	if !strings.HasPrefix(reqs[0].System, baseprompt.Text) { // 20/11: the skills' list took the base's place
 		t.Fatalf("the base prompt is gone: %q", reqs[0].System)
 	}
 	if got := reqs[1].Messages[len(reqs[1].Messages)-1].Result.Content; !strings.Contains(got, "Add the lines") {

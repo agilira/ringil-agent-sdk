@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -57,7 +58,7 @@ func TestNoModelIsNamedToTheModel(t *testing.T) {
 // What it may do alone and what needs a yes is told (Antonio, 24/12).
 func TestToldWhatNeedsAYes(t *testing.T) {
 	for _, want := range []string{"wait for the user's yes", "The app asks the user for approval", "you choose the most suitable model for each job", "developed by Ringil Technologies", "only what you have the tools for"} {
-		if !strings.Contains(basePrompt+commandsTold, want) {
+		if !strings.Contains(baseprompt.Text+commandsTold, want) {
 			t.Errorf("%q not in the base prompt", want)
 		}
 	}
