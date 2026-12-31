@@ -88,3 +88,22 @@ func TestCheckPrivate(t *testing.T) {
 		t.Fatalf("shared dir accepted: %v", err)
 	}
 }
+
+func TestPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("ACLs, not modes")
+	}
+	path := filepath.Join(t.TempDir(), "f")
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for mode, want := range map[os.FileMode]bool{0o600: true, 0o644: true, 0o602: false, 0o666: false} {
+		if err := os.Chmod(path, mode); err != nil {
+			t.Fatal(err)
+		}
+		info, _ := os.Stat(path)
+		if (CheckPrivate(info) == nil) != want {
+			t.Errorf("mode %o: private=%v", mode, !want)
+		}
+	}
+}

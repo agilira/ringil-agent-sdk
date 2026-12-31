@@ -745,3 +745,11 @@ func TestSetupAsksGoogle(t *testing.T) {
 		t.Errorf("%v %v", req, err)
 	}
 }
+
+func TestLoopback(t *testing.T) {
+	for host, want := range map[string]bool{"127.0.0.1": true, "::1": true, "localhost": false, "10.0.0.1": false, "": false} {
+		if loopback(host) != want {
+			t.Errorf("%q", host)
+		}
+	}
+}

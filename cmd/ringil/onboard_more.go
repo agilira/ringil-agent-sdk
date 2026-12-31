@@ -22,6 +22,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
 // askPrompt registers the file of the user's own instructions, added to
@@ -45,7 +46,7 @@ func checkPromptFile(path string) error {
 		return err
 	}
 	info, err := os.Lstat(path) // #nosec G703 -- the owner types it in the terminal; checked by ValidateSecurePath
-	if err != nil || !info.Mode().IsRegular() || !private(info) {
+	if err != nil || !info.Mode().IsRegular() || lockfile.CheckPrivate(info) != nil {
 		return errors.New(ErrUsage, "instructions must be a regular private file")
 	}
 	if info.Size() > agent.MaxInstructions {
