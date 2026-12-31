@@ -306,13 +306,14 @@ type placed struct {
 }
 
 func (p placed) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	path, dir := p.c.theirs(input) // before: a PDF that was a step to this one is gone after
+	from := p.c.fromPaths(input)
 	out, err := p.Tool.Call(ctx, input)
-	path, dir := p.c.theirs(input)
 	if err != nil || dir == "" {
 		return out, err
 	}
 	at := pathsec.Real(p.c.absPath(path))
-	p.c.shop.pdfs.keep(at, p.c.fromPaths(input))
+	p.c.shop.pdfs.keep(at, from)
 	if filepath.Dir(at) != dir {
 		out.Content += "\nIt is not in the folder of the user's PDF: tell them where it is, " + said(at) + "."
 	} else {

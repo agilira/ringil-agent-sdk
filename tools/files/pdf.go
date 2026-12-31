@@ -85,6 +85,7 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 	for _, n := range r.Notes {
 		out.Content += "\n" + n
 	}
+	out.Content += w.tookStep(ctx, in, t.real)
 	out, shown := w.withPages(out, data, r.Pages)
 	w.look(t.real, l, data, shown)
 	return out, nil

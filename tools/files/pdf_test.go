@@ -356,3 +356,41 @@ func TestEditPDFRefused(t *testing.T) {
 		}
 	}
 }
+
+// A PDF made on the way to another is not left beside it; one of the user's, one
+// they named and one only a part was taken of are.
+func TestEditPDFLeavesNoStep(t *testing.T) {
+	write := []any{args{"action": "write", "text": "Visto", "at": "top", "pages": "1"}}
+	keep := []any{args{"action": "keep", "pages": "1"}}
+	for name, c := range map[string]struct {
+		said    string
+		changes []any
+		left    bool
+	}{
+		"step":   {"togli la pagina 2 di a.pdf e scrivi Visto", write, false},
+		"named":  {"fai Corto.pdf senza la pagina 2, e poi una copia con scritto Visto", write, true},
+		"a part": {"togli la pagina 2, e dammi la prima a parte", keep, true},
+	} {
+		dir, _, r := pdfTools(t, map[string]string{"a.pdf": onePDF("(A) Tj", "(B) Tj", "(C) Tj")})
+		call := func(from1, to string, changes []any) agent.ToolCall {
+			in, _ := json.Marshal(args{"path": to, "from": from(from1), "changes": changes})
+			return agent.ToolCall{ID: to, Name: "edit_pdf", Input: in}
+		}
+		p := fake.New(fake.Step{Calls: []agent.ToolCall{call("a.pdf", "corto.pdf", []any{args{"action": "remove", "pages": "2"}})}},
+			fake.Step{Calls: []agent.ToolCall{call("corto.pdf", "fatto.pdf", c.changes)}}, fake.Reply("fatto"))
+		a, err := agent.New(agent.Config{Provider: p, Tools: r, Approve: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Decision, error) {
+			return agent.Allow(), nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		conv := agent.NewConversation()
+		if _, err := a.Run(t.Context(), conv, agent.UserText(c.said)); err != nil {
+			t.Fatal(err)
+		}
+		there := func(n string) bool { _, err := os.Stat(filepath.Join(dir, n)); return err == nil }
+		if there("corto.pdf") != c.left || !there("a.pdf") || !there("fatto.pdf") {
+			t.Errorf("%s: %v %v %v: %v", name, there("corto.pdf"), there("a.pdf"), there("fatto.pdf"), conv.Messages()[len(conv.Messages())-2].Result)
+		}
+	}
+}

@@ -107,3 +107,26 @@ func TestOrganizedIsMarked(t *testing.T) {
 		t.Fatalf("marked %q", got)
 	}
 }
+
+// A PDF that was a step to another is shown as that one: one row, never one of
+// a file no longer there.
+func TestPDFStepIsShownOnce(t *testing.T) {
+	c, work, _ := organizingCli(t)
+	if err := os.WriteFile(filepath.Join(work, "a.pdf"), blankPDF(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tools := c.showMade(c.projectWrites(c.shopWrites(c.ws.WriteTools())), work)
+	at := slices.IndexFunc(tools, func(x agent.Tool) bool { return x.Spec().Name == "edit_pdf" })
+	for _, in := range []string{
+		`{"path":"corto.pdf","from":[{"path":"a.pdf"}],"changes":[{"action":"remove","pages":"2"}]}`,
+		`{"path":"fatto.pdf","from":[{"path":"corto.pdf"}],"changes":[{"action":"write","text":"Visto","at":"top","pages":"1"}]}`,
+	} {
+		if out, err := tools[at].Call(artifact.WithScope(context.Background(), "conv-1"), json.RawMessage(in)); err != nil {
+			t.Fatalf("%q %v", out.Content, err)
+		}
+	}
+	rows := keptRows(t, c, work)
+	if _, ok := rows["fatto.pdf"]; !ok || len(rows) != 1 || exists(filepath.Join(work, "corto.pdf")) {
+		t.Errorf("rows %s", titles(rows))
+	}
+}

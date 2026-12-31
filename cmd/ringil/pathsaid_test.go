@@ -24,6 +24,16 @@ func TestPathsSaid(t *testing.T) {
 	}
 }
 
+// A path of Windows is whole without quotes too; an address is no disk.
+func TestNamesOnADisk(t *testing.T) {
+	got := mayBeNames(`correggi C:\Users\Anna\v.csv e d:/foto/a.png, vedi http://x.it/b`)
+	for name, want := range map[string]bool{`C:\Users\Anna\v.csv`: true, "d:/foto/a.png": true, "p://x.it/b": false, "//x.it/b": true} {
+		if slices.Contains(got, name) != want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
 // saidOver runs steps with that message, and is what each was answered.
 func saidOver(t *testing.T, home, msg string, steps ...fake.Step) []string {
 	t.Helper()

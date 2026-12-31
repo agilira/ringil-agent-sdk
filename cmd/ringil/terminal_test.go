@@ -117,7 +117,7 @@ func TestTheTerminalSeesItsJobsFiles(t *testing.T) {
 		"conta.py": "print(open('dati/uno.csv').read())", "bmw.csv": "BMW,1\n",
 	}
 	h, dir, said := runsOn(t, texts, "quanto fa ogni regione?", openStep("data"),
-		bashStep("ls; wc -l 'vendite nord.csv'; ls dati; ls dati | wc -l"), bashStep("python3 conta.py; ls *.csv"), bashStep("echo y > 'vendite nord.csv'; echo x > tot.csv; echo 1 > passo.py"),
+		bashStep("ls; wc -l 'vendite nord.csv'; ls dati; ls dati | wc -l | tr -d ' '"), bashStep("python3 conta.py; ls *.csv"), bashStep("echo y > 'vendite nord.csv'; echo x > tot.csv; echo 1 > passo.py"),
 		bashStep("echo z >> tot.csv; cat tot.csv"), bashStep("wc -c contratto.pdf"), bashStep("wc -c camuffato.csv"))
 	if hasBash(t, h.script.Requests()[0]) || !hasBash(t, h.script.Requests()[1]) {
 		t.Error("not given once open, or before")

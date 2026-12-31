@@ -117,7 +117,7 @@ func TestAPDFCorrectedIsTheSameFile(t *testing.T) {
 		"corrected":              {[][2]string{{"D/v.pdf", "x.pdf"}, {"D/x.pdf", "x.pdf"}, {"D/x.pdf", "x.pdf"}}, []string{"v.pdf", "x.pdf"}},
 		"corrected by its name":  {[][2]string{{"D/v.pdf", "x.pdf"}, {"x.pdf", "x.pdf"}}, []string{"v.pdf", "x.pdf"}},
 		"two of one name":        {[][2]string{{"D/v.pdf", "R/uno/doc.pdf"}, {"D/w.pdf", "R/due/doc.pdf"}, {"D/w.pdf", "R/due/doc.pdf"}}, []string{"doc-2.pdf", "doc.pdf", "v.pdf", "w.pdf"}},
-		"made anew after a step": {[][2]string{{"D/v.pdf", "x.pdf"}, {"D/x.pdf", "finale.pdf"}, {"D/v.pdf", "finale.pdf"}}, []string{"finale.pdf", "v.pdf", "x.pdf"}},
+		"made anew after a step": {[][2]string{{"D/v.pdf", "x.pdf"}, {"D/x.pdf", "finale.pdf"}, {"D/v.pdf", "finale.pdf"}}, []string{"finale.pdf", "v.pdf"}},
 		"made anew":              {[][2]string{{"D/v.pdf", "v.pdf"}, {"D/v.pdf", "v.pdf"}, {"D/v.pdf", "v.pdf"}}, []string{"v-2.pdf", "v.pdf"}},
 		"its new name corrected": {[][2]string{{"D/v.pdf", "v.pdf"}, {"D/v-2.pdf", "v-2.pdf"}, {"D/v-2.pdf", "v.pdf"}}, []string{"v-2.pdf", "v.pdf"}},
 	} {

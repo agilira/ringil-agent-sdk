@@ -33,8 +33,8 @@ const (
 )
 
 // namedIn finds in a command what may be a file's name: between quotes, or a
-// word, its spaces escaped.
-var namedIn = regexp.MustCompile("\"([^\"\n]+)\"|'([^'\n]+)'|((?:\\\\ |[^\\s\"'`()<>|&;,=:${}])+)")
+// word, its spaces escaped, that may start with a disk of Windows.
+var namedIn = regexp.MustCompile("\"([^\"\n]+)\"|'([^'\n]+)'|((?:\\b[A-Za-z]:[\\\\/])?(?:\\\\ |[^\\s\"'`()<>|&;,=:${}])+)")
 
 // mayBeNames are the names in text, each once: in what is between quotes too,
 // a script or a filter.

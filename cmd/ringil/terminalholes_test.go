@@ -121,13 +121,13 @@ func TestAllTheFilesOfTheJob(t *testing.T) {
 		texts[fmt.Sprintf("a/b/%d.csv", i)] = "1\n"
 	}
 	_, _, said := runsOn(t, texts, "somma", openStep("data", "."), bashStep("head -1 a/b/3.csv"),
-		bashStep("python3 -c \"import os; print(sum(len(f) for _, _, f in os.walk('.')), 'in tutto')\""), bashStep("find . -name '*.csv' | wc -l; n=5; cat a/b/${n}.csv; cat a/b/{7,8}.csv | wc -l"))
+		bashStep("python3 -c \"import os; print(sum(len(f) for _, _, f in os.walk('.')), 'in tutto')\""), bashStep("find . -name '*.csv' | wc -l | tr -d ' '; n=5; cat a/b/${n}.csv; cat a/b/{7,8}.csv | wc -l | tr -d ' '"))
 	wantIn(t, said[2], "700 in tutto")
 	wantIn(t, said[3], "700\n1\n2")
 	for i := range maxLent {
 		texts[fmt.Sprintf("tanti/%d.csv", i)] = "1\n"
 	}
-	_, _, said = runsOn(t, texts, "somma", openStep("data"), bashStep("find . -name '*.csv' | wc -l"), bashStep("echo ancora"), bashStep("ls tanti | wc -l; ls a/b | wc -l"))
+	_, _, said = runsOn(t, texts, "somma", openStep("data"), bashStep("find . -name '*.csv' | wc -l | tr -d ' '"), bashStep("echo ancora"), bashStep("ls tanti | wc -l | tr -d ' '; ls a/b | wc -l | tr -d ' '"))
 	wantIn(t, said[1], "3000\n", "more files than are here")
 	wantIn(t, said[3], "3000\n700\n")
 	if strings.Contains(said[2]+said[3], "more files than") { // told once, and no more once they are
@@ -139,7 +139,7 @@ func TestAllTheFilesOfTheJob(t *testing.T) {
 // though in the user's folder it took another name.
 func TestChangedTwice(t *testing.T) {
 	_, dir, said := runsOn(t, map[string]string{"a.csv": "a;b\n", "uguale.csv": "1\n"}, "sistema", openStep("data"),
-		bashStep("sed -i 's/;/,/' a.csv; cp uguale.csv x; cat x > uguale.csv; rm x"), bashStep("sed -i 's/b/B/' a.csv; cat a.csv; ls"), bashStep("mv a.csv c.csv"), bashStep("ls"))
+		bashStep("sed -i.bak 's/;/,/' a.csv; rm *.bak; cp uguale.csv x; cat x > uguale.csv; rm x"), bashStep("sed -i.bak 's/b/B/' a.csv; rm *.bak; cat a.csv; ls"), bashStep("mv a.csv c.csv"), bashStep("ls"))
 	if textAt(t, filepath.Join(dir, "a.csv")) != "a;b\n" || exists(filepath.Join(dir, "a-2.csv")) || exists(filepath.Join(dir, "a-3.csv")) || exists(filepath.Join(dir, "uguale-2.csv")) {
 		t.Errorf("%q", said)
 	}
@@ -249,7 +249,7 @@ func TestTheFoldersName(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = r.bringBack(t.Context())
-	if got := textAt(t, filepath.Join(dir, "lista.txt")); got != filepath.Join(pathsec.Real(dir), "a.csv") {
+	if got := textAt(t, filepath.Join(dir, "lista.txt")); got != pathsec.Real(dir)+"/a.csv" { // the rest of the text as it was written
 		t.Errorf("%q", got)
 	}
 }
@@ -321,13 +321,13 @@ func TestTheHomeIsNotShown(t *testing.T) {
 func TestEachFileOnce(t *testing.T) {
 	sum := bashStep("cat *.csv | awk '{s+=$1} END {print \"tot\", s}'")
 	texts := map[string]string{"a.csv": "10 \n", "b.csv": "20 \n"}
-	_, _, said := runsOn(t, texts, "somma", openStep("data"), bashStep("sed -i 's/ $//' *.csv"), sum)
+	_, _, said := runsOn(t, texts, "somma", openStep("data"), bashStep("sed -i.bak 's/ $//' *.csv; rm *.bak"), sum)
 	wantIn(t, said[2], "tot 30")
 	move := func(v any) fake.Step { return fake.Call(organizeTool, saidJSON(map[string]any{"changes": v})) }
 	_, _, said = runsOn(t, texts, "somma", openStep("data"), sum, move([]any{map[string]any{"do": "move", "path": "a.csv", "to": "gennaio.csv"}}), sum)
 	wantIn(t, said[2], "gennaio.csv")
 	wantIn(t, said[3], "tot 30")
-	_, dir, said := runsOn(t, texts, "somma", openStep("data"), bashStep("sed -i 's/ $//' a.csv"), bashStep("echo 5 >> a-2.csv"), bashStep("echo 7 >> a.csv"), bashStep("mv b.csv c.csv"))
+	_, dir, said := runsOn(t, texts, "somma", openStep("data"), bashStep("sed -i.bak 's/ $//' a.csv; rm *.bak"), bashStep("echo 5 >> a-2.csv"), bashStep("echo 7 >> a.csv"), bashStep("mv b.csv c.csv"))
 	if got := textAt(t, filepath.Join(dir, "a-2.csv")); got != "10\n7\n" {
 		t.Errorf("%q\n%q", got, said)
 	}
@@ -366,7 +366,7 @@ func TestTheNewerOne(t *testing.T) {
 // monnezza?").
 func TestNoLitter(t *testing.T) {
 	_, dir, said := runsOn(t, map[string]string{"c.csv": "a;b\n"}, "sistema", openStep("data"),
-		bashStep("sed -i 's/;/,/' c.csv; echo uno > r.md; echo x > passo.csv; mkdir -p tmp x; echo t > tmp/t.csv; echo '{}' > package.json; echo '<a/>' > 'x/[Content_Types].xml'; echo '<b/>' > x/b.xml"),
+		bashStep("sed -i.bak 's/;/,/' c.csv; rm *.bak; echo uno > r.md; echo x > passo.csv; mkdir -p tmp x; echo t > tmp/t.csv; echo '{}' > package.json; echo '<a/>' > 'x/[Content_Types].xml'; echo '<b/>' > x/b.xml"),
 		fake.Call("read_file", `{"path":"r.md"}`), fake.Call("edit_file", `{"path":"r.md","old_string":"uno","new_string":"due"}`),
 		bashStep("echo tre >> r.md; cat r.md tmp/t.csv; mv passo.csv finale.csv"),
 		fake.Call("write_file", `{"path":"post.md","content":"ciao\n"}`), bashStep("echo a tutti >> post.md; echo 1 >> c.csv"), bashStep("echo 2 >> c.csv; rm finale.csv"))
