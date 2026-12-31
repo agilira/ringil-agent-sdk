@@ -539,12 +539,12 @@ func TestParallelCallsRunTogether(t *testing.T) {
 			return name, nil
 		}, opt)
 	}
-	reg, err := agent.NewRegistry(slow("a", agent.ReadOnly()), slow("b", agent.Parallel()), slow("c", agent.Destructive()))
+	reg, err := agent.NewRegistry(slow("a", agent.ReadOnly()), slow("b", agent.Parallel()), slow("c", agent.Destructive()), slow("d", agent.ReadOnly()))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var calls []agent.ToolCall
-	for _, n := range []string{"a", "b", "c", "a"} {
+	for _, n := range []string{"a", "b", "c", "d"} {
 		calls = append(calls, agent.ToolCall{Name: n, Input: json.RawMessage(`{}`)})
 	}
 	p := fake.New(fake.Step{Calls: calls}, fake.Reply("ok"))
@@ -559,7 +559,7 @@ func TestParallelCallsRunTogether(t *testing.T) {
 			order = append(order, m.Result.Content)
 		}
 	}
-	if peak != 2 || strings.Join(order, ",") != "a,b,c,a" {
+	if peak != 2 || strings.Join(order, ",") != "a,b,c,d" {
 		t.Fatalf("peak %d order %v", peak, order)
 	}
 }

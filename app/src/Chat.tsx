@@ -97,7 +97,14 @@ import {
   preferredModel,
 } from "./keptmodel";
 import { notify } from "./notify";
-import { copyChanged, keptSaid, movedIDs, movedTo, moveChat } from "./chatmove";
+import {
+  copyChanged,
+  copyIn,
+  keptSaid,
+  movedIDs,
+  movedTo,
+  moveChat,
+} from "./chatmove";
 import { Markdown, Notice } from "./ui";
 import {
   turns,
@@ -1029,6 +1036,7 @@ export function Chat({
             e.call?.name === "edit_file" ||
             e.call?.name === "write_sheet" ||
             e.call?.name === "edit_sheet" ||
+            e.call?.name === "edit_pdf" ||
             movedBy(e.call?.name, e.output?.content)) &&
           !e.output?.is_error &&
           snapshot.conversation
@@ -1663,7 +1671,7 @@ export function Chat({
     sentAsked.current = "";
     onCanvas?.("");
     setSent(a);
-    setShown(a.id);
+    setShown(copyIn(artsNow.current.artifacts, a.path) || a.id);
     onSide(true);
   };
   // openOf: what is open beside the chat, told to the agent at each turn

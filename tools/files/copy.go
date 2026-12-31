@@ -70,6 +70,7 @@ func (w *workspace) copyFile(ctx context.Context, from, path string) (string, er
 		return "", err
 	}
 	w.copySeen(from, real)
+	w.copied(real, data)
 	return real, nil
 }
 

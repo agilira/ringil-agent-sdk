@@ -478,9 +478,19 @@ func headWord(s string) int {
 	return len(s)
 }
 
-func (c *capture) String() string {
+// printed is how much was written, kept or not.
+func (c *capture) printed() int64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return int64(len(c.head) + len(c.tail) + c.dropped)
+}
+
+// snapshot returns the formatted output and the total printed byte count under
+// a single lock acquisition.
+func (c *capture) snapshot() (string, int64) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	printed := int64(len(c.head) + len(c.tail) + c.dropped)
 	s, tail := string(c.head), string(c.tail)
 	if c.dropped > 0 {
 		// a word cut in two is half a key no one would know for one
@@ -488,5 +498,10 @@ func (c *capture) String() string {
 		tail = tail[restOfWord(tail):]
 		s += "\n[... " + strconv.Itoa(c.dropped) + " bytes of output left out ...]\n"
 	}
-	return shellOutput(strings.ToValidUTF8(s+tail, "�"), c.dir)
+	return shellOutput(strings.ToValidUTF8(s+tail, "�"), c.dir), printed
+}
+
+func (c *capture) String() string {
+	s, _ := c.snapshot()
+	return s
 }

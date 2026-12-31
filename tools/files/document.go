@@ -10,16 +10,20 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"image"
 	"image/jpeg"
 	"io"
+	"os"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/document"
+	"github.com/agilira/ringil-agent-sdk/pdf"
 )
 
 // maxDocument is the largest document read: its text is what counts, and
@@ -33,6 +37,7 @@ type documentIn struct {
 	Path   string `json:"path" desc:"Document path: absolute, or relative to the first granted directory"`
 	Offset int    `json:"offset,omitempty" min:"1" max:"1000000000" desc:"First line of the text to read, 1-based; default 1"`
 	Limit  int    `json:"limit,omitempty" min:"1" max:"100000" desc:"How many lines; default 2000"`
+	Form   bool   `json:"form,omitempty" desc:"PDF only: true to fill it in with edit_pdf. It gives the form's fields or, for a form with only lines and boxes drawn, its blanks, each numbered where it is"`
 }
 
 func (w *workspace) documentTool() agent.Tool {
@@ -53,8 +58,11 @@ func (w *workspace) readDocument(ctx context.Context, in documentIn) (agent.Tool
 	if err != nil {
 		var e *errors.Error
 		if stderrors.As(err, &e) {
-			return agent.ToolOutput{}, agent.ToolError(ErrDocument, "Cannot read it: "+e.Message+".")
+			return agent.ToolOutput{}, agent.ToolError(ErrDocument, "Cannot read it: "+e.Message+"."+w.closedPDF(o.real, e))
 		}
+		return agent.ToolOutput{}, err
+	}
+	if err := w.sawPDF(ctx, o, &doc, in.Form); err != nil {
 		return agent.ToolOutput{}, err
 	}
 	pg := linePage{offset: max(in.Offset, 1), limit: in.Limit}
@@ -66,7 +74,8 @@ func (w *workspace) readDocument(ctx context.Context, in documentIn) (agent.Tool
 		return agent.ToolOutput{}, err
 	}
 	text += w.sawSheet(o, pg.whole() && !doc.Cut)
-	return w.withScans(o, doc, text, &pg), nil
+	was, _ := w.seenStamp(o.real)
+	return w.withScans(ctx, o, doc, text, &pg, in.Form && was.blank), nil
 }
 
 // openDocument opens p under read_file's policy: a document of a kind
@@ -100,34 +109,56 @@ func (w *workspace) openDocument(ctx context.Context, p string) (*opened, error)
 // names, as pictures: any model that sees images reads a scan (29/12,
 // Antonio: never the PDF itself, which few models take). At most
 // maxScans at once; the others are said, with the line to read from.
-func (w *workspace) withScans(o *opened, doc document.Doc, text string, pg *linePage) agent.ToolOutput {
-	out := agent.ToolOutput{Content: text}
-	var shown []int
-	for _, s := range doc.Scans {
-		if s.Line < pg.offset || s.Line >= pg.offset+pg.shown {
-			continue
-		}
-		if len(shown) == maxScans {
-			out.Content += fmt.Sprintf("\n[More scanned pages, from page %d: read again with offset %d to see them.]", s.Page, s.Line)
-			break
-		}
-		shown = append(shown, s.Page)
-	}
+func (w *workspace) withScans(ctx context.Context, o *opened, doc document.Doc, text string, pg *linePage, numbered bool) agent.ToolOutput {
+	shown, more := pg.scans(doc)
+	out := agent.ToolOutput{Content: text + more}
 	if len(shown) == 0 {
 		return out
 	}
-	pictures, err := PDFPictures(o.f, o.info.Size(), shown)
+	if w.blind {
+		out.Content += fmt.Sprintf("\n[Pages %s have little or no text: they are pictures, and you see none. Tell the user.]", listed(shown))
+		return out
+	}
+	pictures, err := pictured(ctx, o, shown, numbered)
 	if err != nil {
 		out.Content += fmt.Sprintf("\n[Pages %s have little or no text, and could not be drawn.]", listed(shown))
 		return out
 	}
 	out.Images = pictures
+	if numbered {
+		out.Content += numbersSaid(shown)
+		return out
+	}
 	seen, left := shown[:len(pictures)], shown[len(pictures):]
 	out.Content += fmt.Sprintf("\n[Pages %s have little or no text: attached as pictures, in this order.]", listed(seen))
 	if len(left) > 0 {
 		out.Content += fmt.Sprintf("\n[Pages %s are scans too, and took too long to draw: read again from the first of them to see them.]", listed(left))
 	}
 	return out
+}
+
+// scans are the scanned pages the lines read name, and what is said when they
+// are too many.
+func (pg *linePage) scans(doc document.Doc) (shown []int, more string) {
+	for _, s := range doc.Scans {
+		if s.Line < pg.offset || s.Line >= pg.offset+pg.shown {
+			continue
+		}
+		if len(shown) == maxScans {
+			return shown, fmt.Sprintf("\n[More scanned pages, from page %d: read again with offset %d to see them.]", s.Page, s.Line)
+		}
+		shown = append(shown, s.Page)
+	}
+	return shown, ""
+}
+
+// numbersSaid says what is seen of scanned pages with their blanks numbered.
+func numbersSaid(shown []int) string {
+	said := fmt.Sprintf("\n[Page %d is attached in parts, from the top down, with the number of each blank in red at its beginning. The numbers are in these pictures only, not in the file.]", shown[0])
+	if len(shown) > 1 {
+		said += fmt.Sprintf("\n[Pages %s are scans too: read again with form true, and offset at the line of each, to see its numbers.]", listed(shown[1:]))
+	}
+	return said
 }
 
 const (
@@ -138,6 +169,50 @@ const (
 	scanWidth, scanHeight = 1240, 1754
 )
 
+// pictured are the pages of the PDF o; numbered, with the number of each
+// blank to fill in at its beginning.
+func pictured(ctx context.Context, o *opened, pages []int, numbered bool) ([]agent.Part, error) {
+	if !numbered {
+		return PDFPictures(o.f, o.info.Size(), pages)
+	}
+	pages = pages[:1] // it takes the room of three
+	drawn, err := pdf.Numbered(ctx, o.f, o.info.Size(), pages, scanWidth, scanHeight)
+	if err != nil {
+		return PDFPictures(o.f, o.info.Size(), pages) // looked at all the same
+	}
+	return parts(inBands(drawn))
+}
+
+func inBands(pages []image.Image) []image.Image {
+	var out []image.Image
+	for _, m := range pages {
+		out = append(out, bands(m)...)
+	}
+	return out
+}
+
+// bands are the parts of a page's picture from the top down, each a little
+// over the next: a model is given a page whole much smaller, and could not
+// read the numbers on it (31/12).
+func bands(m image.Image) []image.Image {
+	const high, over = 640, 40
+	whole, ok := m.(interface {
+		SubImage(image.Rectangle) image.Image
+	})
+	if !ok {
+		return []image.Image{m}
+	}
+	r := m.Bounds()
+	var out []image.Image
+	for y := r.Min.Y; ; y += high - over {
+		last := y+high >= r.Max.Y
+		out = append(out, whole.SubImage(image.Rect(r.Min.X, y, r.Max.X, min(y+high, r.Max.Y))))
+		if last {
+			return out
+		}
+	}
+}
+
 // PDFPictures are the pages of the PDF r, drawn for a model to see, each a
 // JPEG; fewer when the time ended with some drawn.
 func PDFPictures(r io.ReaderAt, size int64, pages []int) ([]agent.Part, error) {
@@ -145,6 +220,11 @@ func PDFPictures(r io.ReaderAt, size int64, pages []int) ([]agent.Part, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parts(drawn)
+}
+
+// parts are pictures as a model takes them.
+func parts(drawn []image.Image) ([]agent.Part, error) {
 	out := make([]agent.Part, 0, len(drawn))
 	for _, img := range drawn {
 		var b bytes.Buffer
@@ -176,6 +256,42 @@ func docName(real, req string) string {
 		return real
 	}
 	return req
+}
+
+// closedPDF is what to do of a PDF that cannot be opened.
+func (w *workspace) closedPDF(real string, e *errors.Error) string {
+	if e.Code == document.ErrFormat && strings.EqualFold(path.Ext(real), ".pdf") {
+		w.shut(real)
+		return closedPDF
+	}
+	return ""
+}
+
+// shut remembers that the PDF at real cannot be opened.
+func (w *workspace) shut(real string) {
+	st, err := os.Stat(real)
+	if err != nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.shuts == nil {
+		w.shuts = map[string]time.Time{}
+	}
+	w.shuts[real] = st.ModTime()
+}
+
+// Shut are the PDFs that could not be opened, still as they were.
+func (w *workspace) Shut() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	var out []string
+	for real, at := range w.shuts {
+		if st, err := os.Stat(real); err == nil && st.ModTime().Equal(at) {
+			out = append(out, real)
+		}
+	}
+	return out
 }
 
 // documentError says which tool reads what read_document does not.

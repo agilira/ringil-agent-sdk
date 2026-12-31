@@ -636,7 +636,6 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		KeepImages:    c.keepImages(ctx),
 		// The model is told when it goes round in circles: small models
 		// need it, and the CLI runs them.
-		Loop:      agent.Loop{Action: agent.LoopWarn},
 		Observers: c.projectWork.observing(c.observers(ctx.Context())),
 	})
 }
@@ -693,7 +692,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	gf := c.galleryFiles()
 	c.toolsSet, c.galleryGranted = true, len(gf) > 0
 	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Kept: c.sentFolders(), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
-		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed})
+		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed, Blind: !c.sees(ctx).images})
 	if err != nil {
 		return nil, err
 	}
@@ -703,7 +702,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(sayWrites(c, ws.WriteTools())))), dirs[0])), c.showMade(sh, dirs[0]), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)), c.fontTools())))...)
+	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(sayWrites(c, ws.WriteTools())))), dirs[0])), c.keepsWhole(c.showMade(sh, dirs[0])), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)), c.fontTools())))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work

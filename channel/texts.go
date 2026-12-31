@@ -72,6 +72,8 @@ const (
 	mAskEdit          msg = "ask_edit"
 	mAskSheet         msg = "ask_sheet"
 	mAskSheetEdit     msg = "ask_sheet_edit"
+	mAskPDF           msg = "ask_pdf"
+	mAskPDFUnsign     msg = "ask_pdf_unsign"
 	mAskEditAll       msg = "ask_edit_all"
 	mAskProtected     msg = "ask_protected"
 	mAskCommand       msg = "ask_command"
@@ -144,6 +146,8 @@ var texts = map[string]speech{
 		mAskWrite:         "May I write this to {}?",
 		mAskSheet:         "May I make the Excel sheet {}?",
 		mAskSheetEdit:     "May I change the Excel sheet {}?",
+		mAskPDF:           "May I make the PDF {}?",
+		mAskPDFUnsign:     "May I make the PDF {}? Its digital signature will no longer be valid.",
 		mAskEdit:          "May I change {}? Lines with - go, lines with + come:",
 		mAskEditAll:       "May I change {}, everywhere the text appears? Lines with - go, lines with + come:",
 		mAskProtected:     "May I write {}? It is a protected file (rules, settings or .git).",
@@ -215,6 +219,8 @@ var texts = map[string]speech{
 		mAskWrite:         "Posso scrivere questo in {}?",
 		mAskSheet:         "Posso creare il foglio Excel {}?",
 		mAskSheetEdit:     "Posso modificare il foglio Excel {}?",
+		mAskPDF:           "Posso preparare il PDF {}?",
+		mAskPDFUnsign:     "Posso preparare il PDF {}? La firma digitale non sarà più valida.",
 		mAskEdit:          "Posso modificare {}? Le righe con - escono, quelle con + entrano:",
 		mAskEditAll:       "Posso modificare {}, ovunque compaia il testo? Le righe con - escono, quelle con + entrano:",
 		mAskProtected:     "Posso scrivere {}? È un file protetto (regole, impostazioni o .git).",

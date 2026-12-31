@@ -918,7 +918,7 @@ const (
 	StopMaxTurns  StopReason = "max_turns"  // the host's turn limit was reached
 	StopMaxCost   StopReason = "max_cost"   // the host's cost limit was reached
 	StopCancelled StopReason = "cancelled"  // the context was cancelled
-	StopLoop      StopReason = "loop"       // the loop detector stopped the run (LoopStop)
+	StopLoop      StopReason = "loop"       // the model went round, and called tools when asked to answer (Loop)
 	StopDenied    StopReason = "denied"     // the host's approval stopped the run (Decision.Stop)
 	StopTool      StopReason = "tool"       // a tool ended the run (EndRun): its host goes on from there
 )

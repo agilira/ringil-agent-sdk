@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"image"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/agilira/go-errors"
@@ -121,7 +122,7 @@ func (c *cli) viewFile(ctx context.Context, path string, data []byte, in viewIn,
 		return c.drawn(ctx, path, kind, data, in)
 	}
 	if strings.EqualFold(filepath.Ext(name), ".pdf") && sees.images {
-		return viewPDF(name, data, max(1, in.Part))
+		return viewPDF(name, data, in.Part, c.ws.LookedAt(ctx, path, data))
 	}
 	return viewRead(name, data, sees)
 }
@@ -129,8 +130,14 @@ func (c *cli) viewFile(ctx context.Context, path string, data []byte, in viewIn,
 // viewedPages is how many pages of a PDF are shown at once.
 const viewedPages = 6
 
-// viewPDF is the pages of a PDF from first on, as they look.
-func viewPDF(name string, data []byte, first int) (agent.ToolOutput, error) {
+// viewPDF is the pages of a PDF from first on, as they look. Those the run was
+// shown when it made the PDF are not shown again: nothing changed in them,
+// and a model checked its own work over and over (31/12, Antonio).
+func viewPDF(name string, data []byte, first int, looked []int) (agent.ToolOutput, error) {
+	if len(looked) > 0 && (first == 0 || slices.Contains(looked, first)) {
+		return agent.ToolOutput{Content: name + lookedAlready(looked)}, nil
+	}
+	first = max(1, first)
 	total, err := document.PDFPageCount(bytes.NewReader(data), int64(len(data)), document.Limits{})
 	if err != nil {
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" cannot be shown: "+err.Error()+".")
@@ -138,11 +145,7 @@ func viewPDF(name string, data []byte, first int) (agent.ToolOutput, error) {
 	if first > total {
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, fmt.Sprintf("%s has %d pages.", name, total))
 	}
-	var pages []int
-	for n := first; n <= total && len(pages) < viewedPages; n++ {
-		pages = append(pages, n)
-	}
-	shown, err := files.PDFPictures(bytes.NewReader(data), int64(len(data)), pages)
+	shown, err := files.PDFPictures(bytes.NewReader(data), int64(len(data)), pagesFrom(first, total, looked))
 	if err != nil {
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" cannot be shown: "+err.Error()+".")
 	}
@@ -152,6 +155,20 @@ func viewPDF(name string, data []byte, first int) (agent.ToolOutput, error) {
 		said += fmt.Sprintf(" The others: part %d.", last+1)
 	}
 	return agent.ToolOutput{Content: said, Images: shown}, nil
+}
+
+func lookedAlready(pages []int) string {
+	return fmt.Sprintf(": not shown again. You were shown the pages you changed (%s) when you made it, and they are the same now. If they were right, answer the user; if not, correct them with edit_pdf. For a page you did not change, give part.",
+		strings.Trim(fmt.Sprint(pages), "[]"))
+}
+
+// pagesFrom are the pages shown at once, up to one already looked at.
+func pagesFrom(first, total int, looked []int) []int {
+	var pages []int
+	for n := first; n <= total && len(pages) < viewedPages && !slices.Contains(looked, n); n++ {
+		pages = append(pages, n)
+	}
+	return pages
 }
 
 // heardBytes: data is a sound or a video.

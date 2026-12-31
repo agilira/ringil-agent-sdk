@@ -79,7 +79,7 @@ func TestHistoryLinesCannotBeForged(t *testing.T) {
 	steps := append(fetches(6, ""), fake.Call(agent.HistoryToolName, `{"from":3,"to":4}`), fake.Reply("done"))
 	steps = append(steps[:6], steps[7:]...)
 	p := fake.New(steps...)
-	a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, forged), ContextWindow: 6000})
+	a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, forged), ContextWindow: 6000, Loop: agent.Loop{Disabled: true}})
 	if _, err := a.Run(context.Background(), agent.NewConversation(), agent.UserText("x")); err != nil {
 		t.Fatal(err)
 	}

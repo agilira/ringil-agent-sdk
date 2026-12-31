@@ -9,6 +9,7 @@ import (
 	"context"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
@@ -24,6 +25,8 @@ const (
 	maxRunning = 8
 	// maxKept is how many jobs, running or ended, the tool remembers.
 	maxKept = 32
+	// maxWait is how long a read with nothing new waits for more.
+	maxWait = 30 * time.Second
 )
 
 // job is a command running, or run, in the background.
@@ -36,6 +39,8 @@ type job struct {
 	done    chan struct{}
 	status  int // when done
 	result  agent.ToolOutput
+	took    time.Duration // when done
+	read    atomic.Int64  // how much was printed at the last read, -1 before any
 }
 
 type jobs struct {
@@ -91,6 +96,7 @@ func (t *tool) start(command string, outside bool) (*job, error) {
 	t.jobs.n++
 	j := &job{id: "b" + strconv.Itoa(t.jobs.n), command: command, out: &capture{dir: t.cfg.Dir, max: t.cfg.MaxOutput},
 		started: time.Now(), stop: stop, done: make(chan struct{})}
+	j.read.Store(-1)
 	run := t.runSandboxed
 	if outside {
 		run = t.runHost
@@ -103,7 +109,7 @@ func (t *tool) start(command string, outside bool) (*job, error) {
 		if failed != nil {
 			res = agent.ToolOutput{Content: failed.Error()} // it did not start: say why (audit 21/11)
 		}
-		j.result = res
+		j.result, j.took = res, time.Since(j.started)
 		j.status, _ = exitStatus(err)
 	}()
 	t.jobs.keep(j)
@@ -153,23 +159,25 @@ type jobIn struct {
 }
 
 func (t *tool) outputTool() agent.Tool {
-	return agent.NewTool("bash_output", "Read what a background bash command has printed so far, and whether it is still running.", t.output, agent.ReadOnly())
+	return agent.NewTool("bash_output", "Read what a background bash command has printed so far, and whether it is still running. With nothing new since you last read it, it waits up to 30 seconds for more: no need to sleep in between.", t.output, agent.ReadOnly())
 }
 
 func (t *tool) killTool() agent.Tool {
 	return agent.NewTool("bash_kill", "Stop a background bash command.", t.kill, agent.Internal()) // only what bash started
 }
 
-func (t *tool) output(_ context.Context, in jobIn) (string, error) {
+func (t *tool) output(ctx context.Context, in jobIn) (string, error) {
 	j, ok := t.jobs.get(in.ID)
 	if !ok {
 		return "", agent.ToolError(ErrInput, "No background command "+strconv.Quote(in.ID)+".")
 	}
+	j.wait(ctx)
 	select {
 	case <-j.done:
 		return "Ended after " + j.since() + ".\n" + j.result.Content, nil
 	default:
-		text := j.out.String()
+		text, n := j.out.snapshot()
+		j.read.Store(n)
 		if text == "" {
 			text = "(no output yet)"
 		}
@@ -191,4 +199,31 @@ func (t *tool) kill(_ context.Context, in jobIn) (string, error) {
 	return "Stopped after " + j.since() + ".\n" + j.result.Content, nil
 }
 
-func (j *job) since() string { return time.Since(j.started).Round(time.Second).String() }
+// wait waits, with nothing printed since the last read, for more or the end:
+// a model that asks again at once would spend a call each time to be told
+// the same (31/12).
+func (j *job) wait(ctx context.Context) {
+	ctx, stop := context.WithTimeout(ctx, maxWait)
+	defer stop()
+	tick := time.NewTicker(100 * time.Millisecond)
+	defer tick.Stop()
+	for j.read.Load() == j.out.printed() {
+		select {
+		case <-j.done:
+			return
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (j *job) since() string {
+	took := time.Since(j.started)
+	select {
+	case <-j.done:
+		took = j.took
+	default:
+	}
+	return took.Round(time.Second).String()
+}

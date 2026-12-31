@@ -189,6 +189,42 @@ func TestASheetSentIsWrittenInACopy(t *testing.T) {
 	})
 }
 
+// A PDF sent is changed in a copy, whether the agent names the one sent or a
+// new file made from it; a part of it is a file of its own.
+func TestAPDFSentIsChangedInACopy(t *testing.T) {
+	const page = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n" +
+		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\n4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
+	turn := []map[string]any{{"action": "rotate", "pages": "1", "turn": 90}}
+	for name, c := range map[string]struct {
+		in     func(at string) map[string]any
+		copies int
+	}{
+		"itself": {func(at string) map[string]any {
+			return map[string]any{"path": at, "from": []any{map[string]string{"path": at}}, "changes": turn}
+		}, 1},
+		"a new file": {func(at string) map[string]any {
+			return map[string]any{"path": "girato.pdf", "from": []any{map[string]string{"path": at}}, "changes": turn}
+		}, 1},
+		"a part": {func(at string) map[string]any {
+			return map[string]any{"path": "parte.pdf", "from": []any{map[string]string{"path": at, "pages": "2"}}}
+		}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			steps := []fake.Step{fake.Call("start_work", `{"title":"Girato"}`), {}, {}, fake.Reply("fatto")}
+			judged1(t, steps, func(h *harness, _ *serve.Server, call appCall) {
+				at := filepath.Join(h.c.uploads(), sentBatch, "m.pdf")
+				writeTexts(t, h.c.uploads(), map[string]string{sentBatch + "/m.pdf": page})
+				steps[1] = fake.Call("read_document", saidJSON(map[string]string{"path": at}))
+				steps[2] = fake.Call("edit_pdf", saidJSON(c.in(at)))
+				sendFiles(t, call, "giralo", "m.pdf", false)
+				if got := sentCopiesIn(t, h.c); len(got) != c.copies || textAt(t, at) != page {
+					t.Errorf("%+v: %s", got, lastTold(h))
+				}
+			})
+		})
+	}
+}
+
 func TestSentCopyDoneDoesNotPanicOrUndoReplacedCopy(t *testing.T) {
 	dir := t.TempDir()
 	item := filepath.Join(dir, "sent.txt")

@@ -92,6 +92,7 @@ func (t copying) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	if item == "" {
 		out, err := t.Tool.Call(ctx, input)
 		if err == nil {
+			t.s.madeFrom(ctx, in["from"], real)
 			t.s.keep(ctx, real)
 		}
 		return out, err
@@ -107,6 +108,10 @@ func (t copying) inCopy(ctx context.Context, in map[string]json.RawMessage, item
 	to, c, err := t.s.take(ctx, item, real)
 	if err != nil {
 		return agent.ToolOutput{}, err
+	}
+	if said := startsAgain(t.s, in["from"], real, to, c); said != nil {
+		t.s.done(item, c, true)
+		return agent.ToolOutput{}, said
 	}
 	changed := false
 	defer func() { t.s.done(item, c, changed) }()
@@ -125,6 +130,31 @@ func (t copying) inCopy(ctx context.Context, in map[string]json.RawMessage, item
 	t.s.keep(ctx, to)
 	out.Content += "\nThe file the user sent stays as it is. This is its copy, " + said(to) + ": make every other change there."
 	return out, nil
+}
+
+// startsAgain refuses edit_pdf from the file sent, onto its copy, once that is
+// changed: what was changed in it would go without a word.
+func startsAgain(s *sentCopies, from json.RawMessage, real, to string, c *sentCopy) error {
+	s.mu.Lock()
+	fresh := c.undo != nil
+	s.mu.Unlock()
+	if fresh || !slices.Contains(s.fromPaths(from), real) {
+		return nil
+	}
+	return agent.ToolError(agent.ErrToolInput, "The file the user sent has a copy, changed already: "+said(to)+". To change it further, give that path in from and in path. To start again from the one sent, give this in from, and in path that of the copy.")
+}
+
+// fromPaths are the files edit_pdf's from names, where they are.
+func (s *sentCopies) fromPaths(from json.RawMessage) []string {
+	var all []struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(from, &all)
+	out := make([]string, len(all))
+	for i, f := range all {
+		out[i] = pathsec.Real(s.c.absPath(f.Path))
+	}
+	return out
 }
 
 // itemOf is the file or folder sent that real is, or is in: the first
@@ -228,11 +258,31 @@ func (s *sentCopies) byCommand(ctx context.Context, command string, made []strin
 		if len(alike) != 1 || s.itemOf(sent) != sent || !strings.Contains(command, filepath.Base(sent)) {
 			continue
 		}
-		s.mu.Lock()
-		if s.at[sent] == nil && s.known(ctx, sent) == "" {
-			s.at[sent] = &sentCopy{root: pathsec.Real(alike[0])}
-		}
-		s.mu.Unlock()
+		s.madeOf(ctx, sent, alike[0])
+	}
+}
+
+// madeOf takes the file at path as the copy of the one sent, that has none.
+func (s *sentCopies) madeOf(ctx context.Context, sent, path string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.at[sent] == nil && s.known(ctx, sent) == "" {
+		s.at[sent] = &sentCopy{root: pathsec.Real(path)}
+	}
+}
+
+// madeFrom takes the PDF made at path as the copy of the one sent it was made
+// from (edit_pdf's from), when it is that alone, and whole.
+func (s *sentCopies) madeFrom(ctx context.Context, from json.RawMessage, path string) {
+	var all []struct {
+		Path  string `json:"path"`
+		Pages string `json:"pages"`
+	}
+	if json.Unmarshal(from, &all) != nil || len(all) != 1 || all[0].Pages != "" {
+		return
+	}
+	if sent := pathsec.Real(s.c.absPath(all[0].Path)); s.itemOf(sent) == sent {
+		s.madeOf(ctx, sent, path)
 	}
 }
 

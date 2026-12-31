@@ -64,6 +64,12 @@ export function movedIDs(was: Artifact[], list: Artifact[]) {
   return ids;
 }
 
+// copyIn is the ID of the copy of the file sent at path that list has, still
+// there: opened again, the file sent shows as it was changed (31/12, Antonio);
+// "" for none.
+export const copyIn = (list: Artifact[], path: string) =>
+  list.find((a) => a.copy_of === path && a.state !== "missing")?.id ?? "";
+
 // copyChanged is the ID of the copy of the file sent at path that list has
 // new, or changed since was: it takes that file's place in the panel
 // (29/12, Antonio); "" for none.

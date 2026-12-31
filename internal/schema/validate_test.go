@@ -95,8 +95,8 @@ func TestCaseVariantsAreUnknown(t *testing.T) {
 	// so a field cannot be smuggled past the schema by changing its case.
 	n := compile(t, full{})
 	canonical, ignored, probs := n.Validate([]byte(`{"shared":"s","city":"R","CITY":"X","days":1}`))
-	if len(probs) > 0 || ignored != 1 || strings.Contains(string(canonical), "CITY") || strings.Contains(string(canonical), `"X"`) {
-		t.Fatalf("case variant reached the canonical form: %s %d %v", canonical, ignored, probs)
+	if len(probs) > 0 || len(ignored) != 1 || strings.Contains(string(canonical), "CITY") || strings.Contains(string(canonical), `"X"`) {
+		t.Fatalf("case variant reached the canonical form: %s %v %v", canonical, ignored, probs)
 	}
 }
 
@@ -226,12 +226,12 @@ func TestNumberParseFloat32Range(t *testing.T) {
 // the refusal.
 func TestUnknownFieldsAreDropped(t *testing.T) {
 	canonical, ignored, probs := compile(t, struct{}{}).Validate([]byte(`{"x":1,"y":{"z":2}}`))
-	if len(probs) > 0 || ignored != 2 || string(canonical) != "{}" {
-		t.Fatalf("got %s %d %v", canonical, ignored, probs)
+	if len(probs) > 0 || len(ignored) != 2 || string(canonical) != "{}" {
+		t.Fatalf("got %s %v %v", canonical, ignored, probs)
 	}
 	canonical, ignored, probs = compile(t, full{}).Validate([]byte(`{"shared":"s","city":"R","days":1,"many":[{"x":1,"note":"n"}]}`))
-	if len(probs) > 0 || ignored != 1 || strings.Contains(string(canonical), `"x"`) {
-		t.Fatalf("nested: %s %d %v", canonical, ignored, probs)
+	if len(probs) > 0 || len(ignored) != 1 || ignored[0].Path != "many[0]" || strings.Contains(string(canonical), `"x"`) {
+		t.Fatalf("nested: %s %v %v", canonical, ignored, probs)
 	}
 }
 

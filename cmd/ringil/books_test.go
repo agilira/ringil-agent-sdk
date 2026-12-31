@@ -19,6 +19,8 @@ import (
 
 	spreadsheets "github.com/agilira/go-spreadsheets"
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
 func writeBook(t *testing.T, path, formula string, first float64) {
@@ -151,6 +153,88 @@ func TestTakesBookApart(t *testing.T) {
 	}
 }
 
+func TestTakesPDFApart(t *testing.T) {
+	for command, want := range map[string]bool{
+		"pdftotext a.pdf - | head": true, "python3 -c 'import PyPDF2'": true, "pip install pypdf": true, "gs -o b.pdf -sDEVICE=pdfwrite a.pdf": true, "qpdf --decrypt a.pdf b.pdf": true,
+		"ls *.pdf": false, "cp a.pdf b.pdf": false, "pdfinfo a.pdf": false, "grep fitzgerald note.txt": false, "grep -i fitz clienti.csv": false, `python3 -c "import fitz"`: true,
+	} {
+		in, _ := json.Marshal(map[string]string{"command": command})
+		if got := takesPDFApart(in); got != want {
+			t.Errorf("%s: %v", command, got)
+		}
+	}
+}
+
+// A PDF that cannot be opened is not taken apart, until there is another.
+func TestShutPDF(t *testing.T) {
+	dir := pathsec.Real(t.TempDir())
+	at := filepath.Join(dir, "rotto.pdf")
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.WriteFile(at, []byte("%PDF-1.4\nno"), 0o600))
+	ws, err := files.New(files.Config{Dirs: []string{dir}})
+	must(err)
+	c := &cli{ws: ws}
+	is := func(want string, commands ...string) {
+		t.Helper()
+		for _, command := range commands {
+			if got := c.shutPDF(command); got != want {
+				t.Errorf("%s: %q", command, got)
+			}
+		}
+	}
+	script := `python3 -c "open('rotto.pdf','rb').read()"`
+	is("", script)
+	reg, err := agent.NewRegistry(ws.ReadTools()...)
+	must(err)
+	if _, err := reg.Execute(t.Context(), agent.ToolCall{ID: "1", Name: "read_document", Input: json.RawMessage(`{"path":"rotto.pdf"}`)}); err == nil {
+		t.Fatal("it was read")
+	}
+	is("rotto.pdf", script, "ls -l rotto.pdf; xxd rotto.pdf | head")
+	is("", "rm rotto.pdf", "ls | wc", "wc -c non-rotto.pdf; ls")
+	must(os.Chtimes(at, time.Time{}, time.Now().Add(time.Hour)))
+	is("", script) // a new one
+}
+
+// A PDF is not drawn to be looked at again: once said, a run that needs the
+// pictures as files has them.
+func TestBashDrawsAPDFWhenAskedTwice(t *testing.T) {
+	c, _ := showingCli(t)
+	ran := 0
+	fake := agent.NewTool("bash", "test", func(context.Context, struct {
+		Command string `json:"command"`
+	}) (string, error) {
+		ran++
+		return "done", nil
+	})
+	b := bashWhole{Tool: fake, c: c, drew: new(firstOf)}
+	b.drew.run = "before"
+	in := json.RawMessage(`{"command":"pdftoppm -png -r 150 a.pdf p"}`)
+	if _, err := b.Call(t.Context(), in); err == nil || ran != 0 {
+		t.Errorf("drawn at once: %v", err)
+	}
+	if _, err := b.Call(t.Context(), in); err != nil || ran != 1 {
+		t.Errorf("not drawn when asked again: %v", err)
+	}
+}
+
+// The pages a run was shown when it made a PDF are not shown to it again.
+func TestViewPDFLooked(t *testing.T) {
+	data := blankPDF()
+	for _, c := range []struct {
+		first, pictures int
+	}{{0, 0}, {2, 0}, {1, 1}, {3, 6}} {
+		out, err := viewPDF("a.pdf", data, c.first, []int{2})
+		if err != nil || len(out.Images) != c.pictures {
+			t.Errorf("from %d: %d pictures, %v, %s", c.first, len(out.Images), err, out.Content)
+		}
+	}
+}
+
 func TestBashShowingCalculatesWhenMayShowFalse(t *testing.T) {
 	c, work := showingCli(t)
 	bookPath := filepath.Join(work, "conti.xlsx")
@@ -174,5 +258,34 @@ func TestBashShowingCalculatesWhenMayShowFalse(t *testing.T) {
 	}
 	if got := total(t, bookPath); got != "42" {
 		t.Fatalf("total = %q, want 42", got)
+	}
+}
+
+func TestFirstOfEmptyRunID(t *testing.T) {
+	f := new(firstOf)
+	if !f.first("") || f.first("") {
+		t.Fatal("expected first(\"\") to return true then false")
+	}
+	if !f.first("run-1") || f.first("run-1") {
+		t.Fatal("expected first(\"run-1\") to return true then false")
+	}
+}
+
+func TestMentionsToken(t *testing.T) {
+	for _, tc := range []struct {
+		cmd, name string
+		want      bool
+	}{
+		{"cat broken.pdf", "broken.pdf", true},
+		{`python3 -c "open('broken.pdf')"`, "broken.pdf", true},
+		{"cat a/broken.pdf", "broken.pdf", true},
+		{"cat unbroken.pdf", "broken.pdf", false},
+		{"cat broken.pdf.bak", "broken.pdf", false},
+		{"cat unbroken.pdf broken.pdf", "broken.pdf", true},
+		{"cat x", "", false},
+	} {
+		if got := mentionsToken(tc.cmd, tc.name); got != tc.want {
+			t.Errorf("%s in %s: %v", tc.name, tc.cmd, got)
+		}
 	}
 }

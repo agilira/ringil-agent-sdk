@@ -229,8 +229,24 @@ func TestCaptureKeepsStartAndEnd(t *testing.T) {
 	for _, s := range []string{"abcde", "fghij", "klmno", "pqrst"} {
 		_, _ = c.Write([]byte(s))
 	}
-	if got := c.String(); got != "abcde\n[... 10 bytes of output left out ...]\npqrst" {
-		t.Fatalf("%q", got)
+	text, printed := c.snapshot()
+	if text != "abcde\n[... 10 bytes of output left out ...]\npqrst" || printed != 20 {
+		t.Fatalf("%q printed=%d", text, printed)
+	}
+}
+
+func TestBashOutputUpdatesReadAtomically(t *testing.T) {
+	done := make(chan struct{})
+	j := &job{id: "b1", out: &capture{max: 100}, started: time.Now(), done: done}
+	j.read.Store(-1)
+	_, _ = j.out.Write([]byte("hello\n"))
+	tl := &tool{jobs: jobs{byID: map[string]*job{"b1": j}}}
+	out, err := tl.output(context.Background(), jobIn{ID: "b1"})
+	if err != nil || !strings.Contains(out, "hello") {
+		t.Fatalf("%q %v", out, err)
+	}
+	if got := j.read.Load(); got != 6 {
+		t.Fatalf("read=%d, want 6", got)
 	}
 }
 
@@ -367,6 +383,32 @@ func TestBackgroundCommands(t *testing.T) {
 	if out, _ := call(t, kill, map[string]any{"id": slow}); !strings.HasPrefix(out, "Stopped") {
 		t.Fatalf("%q", out)
 	}
+}
+
+// Read again with nothing new, a job is waited for, not asked again and
+// again; ended, it says the same each time.
+func TestReadingAJobWaitsForMore(t *testing.T) {
+	j := &job{out: &capture{max: 100}, started: time.Now(), done: make(chan struct{})}
+	j.read.Store(-1)
+	tl := &tool{}
+	tl.jobs.byID = map[string]*job{"b1": j}
+	at := time.Now()
+	read := func(want string, least, most time.Duration) {
+		t.Helper()
+		from := time.Since(at)
+		out, err := tl.output(t.Context(), jobIn{ID: "b1"})
+		took := time.Since(at) - from
+		if err != nil || !strings.Contains(out, want) || took < least || took > most {
+			t.Fatalf("%q after %s: %v", out, took, err)
+		}
+	}
+	const now, later, end = 0, 250 * time.Millisecond, 20 * time.Second
+	read("no output yet", now, later)
+	time.AfterFunc(300*time.Millisecond, func() { _, _ = j.out.Write([]byte("more")) })
+	read("more", later, end)
+	time.AfterFunc(300*time.Millisecond, func() { j.took = 7 * time.Second; close(j.done) })
+	read("Ended after 7s", later, end)
+	read("Ended after 7s", now, later)
 }
 
 // 02/12: the server grants the home and, from PATH, a toolchain behind a

@@ -41,15 +41,15 @@ func (p Problem) String() string { return p.Path + ": " + p.Message }
 // object, as models send both for tools without arguments.
 //
 // Fields the schema does not define are not an error: they are removed
-// from the canonical form and counted in ignored. Small models often add
+// from the canonical form and given in ignored. Small models often add
 // one (an "item" to a tool without parameters) and then loop on the
 // refusal; dropping them keeps the call and loses nothing the tool reads.
 // Removed before re-encoding, a case variant ("CITY" beside "city") can
 // still never reach the decoder.
-func (n *Node) Validate(data []byte) (canonical []byte, ignored int, problems []Problem) {
+func (n *Node) Validate(data []byte) (canonical []byte, ignored []Ignored, problems []Problem) {
 	value, ok := parse(data)
 	if !ok {
-		return nil, 0, []Problem{{Path: "arguments", Message: "must be one JSON object"}}
+		return nil, nil, []Problem{{Path: "arguments", Message: "must be one JSON object"}}
 	}
 	if value == nil {
 		value = map[string]any{}
@@ -61,9 +61,16 @@ func (n *Node) Validate(data []byte) (canonical []byte, ignored int, problems []
 	}
 	canonical, err := json.Marshal(value)
 	if err != nil {
-		return nil, 0, []Problem{{Path: "arguments", Message: "could not be re-encoded"}}
+		return nil, nil, []Problem{{Path: "arguments", Message: "could not be re-encoded"}}
 	}
 	return canonical, v.ignored, nil
+}
+
+// Ignored is a field the schema does not define, by the object it was in and
+// what that is; never its own name, that may be anything.
+type Ignored struct {
+	Path string // "arguments", "changes[0]"
+	Of   *Node
 }
 
 func parse(data []byte) (any, bool) {
@@ -86,7 +93,7 @@ func parse(data []byte) (any, bool) {
 type validator struct {
 	problems []Problem
 	dropped  int
-	ignored  int
+	ignored  []Ignored
 }
 
 func (v *validator) add(path, msg string) {
@@ -153,7 +160,7 @@ func (v *validator) object(n *Node, value any, path string) {
 	for key := range obj {
 		if !known[key] {
 			delete(obj, key)
-			v.ignored++
+			v.ignored = append(v.ignored, Ignored{Path: path, Of: n})
 		}
 	}
 }

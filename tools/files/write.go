@@ -40,6 +40,7 @@ const maxWrite = 10 << 20
 type stamp struct {
 	sum   [sha256.Size]byte
 	whole bool
+	blank bool // of a PDF, read with its blanks numbered
 }
 
 type writeIn struct {
@@ -113,7 +114,7 @@ func (w *workspace) editTool() agent.Tool {
 
 // WriteTools implements Workspace.
 func (w *workspace) WriteTools() []agent.Tool {
-	return []agent.Tool{w.writeTool(), w.editTool(), w.writeSheetTool(), w.editSheetTool()}
+	return []agent.Tool{w.writeTool(), w.editTool(), w.writeSheetTool(), w.editSheetTool(), w.editPDFTool()}
 }
 
 func (w *workspace) write(ctx context.Context, in writeIn) (string, error) {

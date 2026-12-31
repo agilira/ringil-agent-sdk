@@ -5,7 +5,7 @@
 
 // Package files gives an agent tools for the directories the host grants:
 // read_file, read_document, list_directory, glob and grep to read,
-// write_file and edit_file to change, write_sheet and edit_sheet for
+// write_file and edit_file to change, write_sheet, edit_sheet and edit_pdf for
 // Excel workbooks.
 //
 // Changes follow three rules. A file is changed only if the model read it
@@ -29,12 +29,14 @@ package files
 
 import (
 	"context"
+	"crypto/sha256"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/agilira/go-errors"
 
@@ -124,6 +126,9 @@ type Config struct {
 	// change; what it closes is not listed either (ringil's: the works of
 	// the user's other chats, 25/12).
 	Closed func(abs string) error
+	// Blind: the model sees no pictures. read_document and edit_pdf give
+	// it none, and say so: sent one, the run would end there.
+	Blind bool
 }
 
 // ownOf is own, or the program's own places when nil.
@@ -142,7 +147,7 @@ func ownOf(own []string) []string {
 type Workspace interface {
 	// ReadTools returns read_file, read_document, list_directory, glob and grep.
 	ReadTools() []agent.Tool
-	// WriteTools returns write_file, edit_file, write_sheet and edit_sheet. Hosts usually confirm
+	// WriteTools returns write_file, edit_file, write_sheet, edit_sheet and edit_pdf. Hosts usually confirm
 	// these calls (the CLI does unless --accept-edits).
 	WriteTools() []agent.Tool
 	// Dirs returns the granted directories, resolved.
@@ -168,6 +173,13 @@ type Workspace interface {
 	// model has read of it counts as read in the copy. Of a folder, what
 	// no tool may write (links, exclusions, protected files) is left out.
 	CopyNew(ctx context.Context, from, path string) (string, error)
+	// LookedAt are the pages of the PDF at path, holding data, that edit_pdf
+	// already showed the run of ctx as they are now: a host has no need to
+	// show them again.
+	LookedAt(ctx context.Context, path string, data []byte) []int
+	// Shut are the PDFs a tool could not open, as they still are: a host
+	// may keep a model from taking them apart with commands.
+	Shut() []string
 	// Seen reports whether the model has read the file at path, or wrote it.
 	Seen(path string) bool
 	// CanSave reports whether SaveNew would accept path (inside a grant,
@@ -212,7 +224,7 @@ func New(cfg Config) (Workspace, error) {
 	if err != nil {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
-	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed}
+	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed, blind: cfg.Blind}
 	if err := w.grant(cfg); err != nil {
 		return nil, err
 	}
@@ -362,6 +374,7 @@ type workspace struct {
 	revealed         func(text, file string) (string, bool) // Config.Reveal
 	hide             func(file string) func(string) string  // Config.Hide
 	closed           func(abs string) error                 // Config.Closed
+	blind            bool                                   // Config.Blind
 	policy           policy
 	ask              func(context.Context, string) (bool, error)
 	protected        policy
@@ -384,6 +397,12 @@ type workspace struct {
 	movable bool
 	// seen is what the model knows each file holds: read or written last.
 	seen map[string]stamp
+	// copies are the files made by CopyNew, as they were made: edit_pdf
+	// changes them where they are.
+	copies map[string][sha256.Size]byte
+	// looks are the PDFs edit_pdf made, by their real paths.
+	looks map[string]looked
+	shuts map[string]time.Time // the PDFs that cannot be opened, and when they were written
 	// locks hold a file during one write.
 	locks map[string]*fileLock
 }

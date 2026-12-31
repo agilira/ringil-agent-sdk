@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/pdfengine"
 )
 
 // A tag of millions of attributes is refused before it is parsed.
@@ -89,7 +91,7 @@ func pdfBomb(pages, size int) []byte {
 // A small PDF whose pages all decode one large stream is cut at
 // Limits.Time, in time, and says which pages it did not read.
 func TestPDFDecodeBomb(t *testing.T) {
-	if _, err := pdfEngine(); err != nil { // started: its compiling is not the read's
+	if _, err := pdfengine.Start(); err != nil { // started: its compiling is not the read's
 		t.Fatal(err)
 	}
 	start := time.Now()

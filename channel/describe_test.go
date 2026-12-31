@@ -29,6 +29,8 @@ func TestDescribe(t *testing.T) {
 		{"write_file", `{"path":3,"content":"x"}`, "Posso usare write_file?", "path: 3\ncontent: x"},
 		{"write_sheet", `{"path":"conti.xlsx","sheets":[{"name":"Spese","columns":[{"name":"Voce"}]}]}`, "Posso creare il foglio Excel conti.xlsx?", ""},
 		{"edit_sheet", `{"path":"conti.xlsx","changes":[{"do":"set","cell":"B2","values":[[1]]}]}`, "Posso modificare il foglio Excel conti.xlsx?", ""},
+		{"edit_pdf", `{"path":"modulo.pdf","from":[{"path":"a.pdf"}],"changes":[{"action":"rotate","pages":"1","turn":90}]}`, "Posso preparare il PDF modulo.pdf?", ""},
+		{"edit_pdf", `{"path":"modulo.pdf","unsign":true}`, "Posso preparare il PDF modulo.pdf? La firma digitale non sarà più valida.", ""},
 		{"publish", `{}`, "Posso usare publish?", ""},
 		{"create_skill", `{"name":"triage-mail","description":"sort the mail","instructions":"1. read"}`, "Posso scrivere la skill triage-mail (\"sort the mail\") con queste istruzioni?", "1. read"},
 	} {

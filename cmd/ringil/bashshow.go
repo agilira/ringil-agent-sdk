@@ -64,15 +64,61 @@ type bashShowing struct {
 	big *atomic.Bool // dir was past maxListed: not looked in again this run
 }
 
-func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+// bashWhole is bash, that takes no workbook nor PDF apart: there are tools for
+// them.
+type bashWhole struct {
+	agent.Tool
+	c *cli
+	// drew is the last run stopped from drawing a PDF
+	drew *firstOf
+}
+
+// keepsWhole has bash among tools do so.
+func (c *cli) keepsWhole(tools []agent.Tool) []agent.Tool {
+	out := slices.Clone(tools)
+	for i, t := range out {
+		if t.Spec().Name == "bash" {
+			out[i] = bashWhole{Tool: t, c: c, drew: new(firstOf)}
+		}
+	}
+	return out
+}
+
+func (s bashWhole) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
 	if takesBookApart(input) {
 		return agent.ToolOutput{}, agent.ToolError(ErrBookApart, "Not run: a workbook is not opened as an archive. read_document shows all it has, days and percentages as the user sees them, and edit_sheet changes it; write_sheet makes one. If they cannot do what the user asked, say so.")
 	}
-	return s.shown(ctx, input)
+	if takesPDFApart(input) {
+		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: read_document reads a PDF, its bookmarks and its form, and edit_pdf changes it, puts PDFs together and takes pages out. A PDF closed with a password, or damaged, is not opened in other ways: the user gives a good copy. If they cannot do what the user asked, say so.")
+	}
+	if name := s.c.shutPDF(commandOf(input)); name != "" {
+		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: "+name+" cannot be opened, and is not to be looked into or repaired. Answer the user now: say that it is damaged or closed, and ask for a good copy.")
+	}
+	if drawsPDF(input) && s.drew.first(agent.RunID(ctx)) {
+		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: to look at a PDF there is view_media, and the pages edit_pdf changed were shown to you already: do not look at them again, answer the user. Only if the user asked for pictures of the pages as files, run it again.")
+	}
+	return s.Tool.Call(ctx, input)
 }
 
-// shown runs the command, and shows what it made.
-func (s bashShowing) shown(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+// firstOf tells the first time something is done in a run.
+type firstOf struct {
+	mu   sync.Mutex
+	seen bool
+	run  string
+}
+
+func (f *firstOf) first(run string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.seen && f.run == run {
+		return false
+	}
+	f.seen, f.run = true, run
+	return true
+}
+
+// Call runs the command, and shows what it made.
+func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
 	if s.big.Load() {
 		return s.Tool.Call(ctx, input)
 	}

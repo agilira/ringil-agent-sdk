@@ -134,7 +134,7 @@ func alwaysKey(p serve.Approval) string {
 		return p.Tool + "\x00" + in.Command
 	case p.Tool == "network_domain":
 		return p.Tool + "\x00" + in.Domain
-	case p.Tool == "write_file" || p.Tool == "edit_file" || p.Tool == "write_sheet" || p.Tool == "edit_sheet" || p.Tool == "write_protected_file":
+	case p.Tool == "write_file" || p.Tool == "edit_file" || p.Tool == "write_sheet" || p.Tool == "edit_sheet" || p.Tool == "edit_pdf" || p.Tool == "write_protected_file":
 		return p.Tool + "\x00" + filepath.Clean(in.Path)
 	}
 	return p.Tool

@@ -16,7 +16,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/revision"
 )
 
-// showMade wraps the write tools: a new file write_file or write_sheet makes is kept as
+// showMade wraps the write tools: a new file write_file, write_sheet or edit_pdf makes is kept as
 // an artifact at once, so the chat shows it where it was made (11/12:
 // the posts written were neither shown nor opened, the agent had to
 // remember add_artifact; now it never has to), and so are the new files
@@ -30,7 +30,7 @@ func (c *cli) showMade(tools []agent.Tool, dir string) []agent.Tool {
 	out := make([]agent.Tool, len(tools))
 	for i, t := range tools {
 		switch t.Spec().Name {
-		case "write_file", "write_sheet":
+		case "write_file", "write_sheet", "edit_pdf":
 			t = showing{Tool: t, c: c}
 		case "edit_file", "edit_sheet":
 			t = following{Tool: t, c: c}

@@ -9,7 +9,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -102,17 +104,43 @@ func (t *funcTool[In, Out]) Call(ctx context.Context, input json.RawMessage) (To
 	}
 	out, err := t.fn(ctx, in)
 	if err != nil {
-		return ToolOutput{}, err
+		return ToolOutput{}, withNote(err, t.said(ignored))
 	}
 	res, err := encodeOutput(out)
-	if err == nil && ignored > 0 {
-		// Said, not hidden: a misspelled optional field was not used.
-		res.Content += "\n[" + strconv.Itoa(ignored) + " argument(s) this tool does not define were ignored." + fields(t.spec, "Its parameters:") + "]"
+	if err == nil {
+		res.Content += t.said(ignored)
 	}
 	return res, err
 }
 
-func (t *funcTool[In, Out]) decode(input json.RawMessage) (In, int, error) {
+// said tells of the arguments ignored, "" for none: a misspelled one was not
+// used. A model gave path for picture, was told to say the picture, and gave
+// path again six times (31/12).
+func (t *funcTool[In, Out]) said(ignored []schema.Ignored) string {
+	if len(ignored) == 0 {
+		return ""
+	}
+	out := "\n[" + strconv.Itoa(len(ignored)) + " argument(s) this tool does not define were ignored."
+	if i := slices.IndexFunc(ignored, func(x schema.Ignored) bool { return x.Of != t.node }); i >= 0 {
+		names := make([]string, len(ignored[i].Of.Fields))
+		for j, f := range ignored[i].Of.Fields {
+			names[j] = f.Name
+		}
+		return out + " In " + ignored[i].Path + " there can be: " + strings.Join(names, ", ") + ".]"
+	}
+	return out + fields(t.spec, "Its parameters:") + "]"
+}
+
+// withNote is err with note after what the model is told of it.
+func withNote(err error, note string) error {
+	var e *errors.Error
+	if note == "" || !stderrors.As(err, &e) || e.UserMsg == "" {
+		return err
+	}
+	return errors.Wrap(err, e.Code, e.Message).WithUserMessage(e.UserMsg + note)
+}
+
+func (t *funcTool[In, Out]) decode(input json.RawMessage) (In, []schema.Ignored, error) {
 	var in In
 	canonical, ignored, problems := t.node.Validate(input)
 	if len(problems) > 0 {
@@ -120,13 +148,13 @@ func (t *funcTool[In, Out]) decode(input json.RawMessage) (In, int, error) {
 		for i, p := range problems {
 			parts[i] = p.String()
 		}
-		return in, 0, ToolError(ErrToolInput, "Invalid arguments: "+strings.Join(parts, "; ")+"."+fields(t.spec, "Call "+t.spec.Name+" again with:"))
+		return in, nil, ToolError(ErrToolInput, "Invalid arguments: "+strings.Join(parts, "; ")+"."+fields(t.spec, "Call "+t.spec.Name+" again with:"))
 	}
 	// Decode what was validated, not the original bytes: see Validate.
 	if err := json.Unmarshal(canonical, &in); err != nil {
 		// Validation guarantees this does not happen; if it ever does, the
 		// model is told its input was refused, not why.
-		return in, 0, errors.Wrap(err, ErrToolInput, "validated input did not decode")
+		return in, nil, errors.Wrap(err, ErrToolInput, "validated input did not decode")
 	}
 	return in, ignored, nil
 }

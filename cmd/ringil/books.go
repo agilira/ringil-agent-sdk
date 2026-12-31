@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
 
@@ -57,6 +59,81 @@ func takesBookApart(input json.RawMessage) bool {
 	return bookOpened.MatchString(in.Command) ||
 		strings.Contains(in.Command, "zipfile") && bookNamed.MatchString(in.Command) && !zipNamed.MatchString(in.Command)
 }
+
+// ErrPDFApart: a command would work on a PDF with other programs.
+const ErrPDFApart errors.ErrorCode = "PDF_APART"
+
+// pdfPrograms are those that take a PDF apart, or put one together.
+var pdfPrograms = regexp.MustCompile(`(?i)\b(?:qpdf|pdftk|pdfseparate|pdfunite|pdftotext|mutool|pypdf2?|pikepdf|pymupdf|pdfplumber|pdfminer)\b|\bimport\s+fitz\b|\bfitz\.open\b|\bgs\b.*\.pdf\b`)
+
+// takesPDFApart says whether bash's input works on a PDF with them: a model
+// split one with twenty scripts, and tried to open another without its
+// password (30/12). It guides, it is no wall.
+func takesPDFApart(input json.RawMessage) bool {
+	var in struct {
+		Command string `json:"command"`
+	}
+	_ = json.Unmarshal(input, &in)
+	return pdfPrograms.MatchString(in.Command)
+}
+
+// handled finds a command that only lists, moves or removes files.
+var handled = regexp.MustCompile(`^\s*(?:ls|rm|mv|cp|stat|du)\b[^|;&]*$`)
+
+// shutPDF is the PDF that cannot be opened that a command works on, "" for
+// none: told to stop, a model still took one apart in fifteen scripts (31/12).
+func (c *cli) shutPDF(command string) string {
+	if c.ws == nil || handled.MatchString(command) {
+		return ""
+	}
+	for _, p := range c.ws.Shut() {
+		name := filepath.Base(p)
+		if mentionsToken(command, name) {
+			return name
+		}
+	}
+	return ""
+}
+
+func isTokenRune(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '.' || r == '-'
+}
+
+// mentionsToken reports whether command contains name bounded by non-token
+// runes, without compiling a regexp per file.
+func mentionsToken(command, name string) bool {
+	if name == "" {
+		return false
+	}
+	for from := 0; ; {
+		i := strings.Index(command[from:], name)
+		if i < 0 {
+			return false
+		}
+		start := from + i
+		end := start + len(name)
+		leftOK := true
+		if start > 0 {
+			r, _ := utf8.DecodeLastRuneInString(command[:start])
+			leftOK = !isTokenRune(r)
+		}
+		rightOK := true
+		if end < len(command) {
+			r, _ := utf8.DecodeRuneInString(command[end:])
+			rightOK = !isTokenRune(r)
+		}
+		if leftOK && rightOK {
+			return true
+		}
+		from = start + len(name)
+	}
+}
+
+// pdfDrawn finds a command that makes pictures of a PDF's pages.
+var pdfDrawn = regexp.MustCompile(`(?i)\b(?:pdftoppm|pdftocairo|convert|magick)\b.*\.pdf\b`)
+
+// drawsPDF says whether bash's input draws a PDF.
+func drawsPDF(input json.RawMessage) bool { return pdfDrawn.MatchString(commandOf(input)) }
 
 const (
 	// maxBooks bounds the bytes of the workbooks kept as they were before a

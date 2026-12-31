@@ -53,7 +53,7 @@ func (c *cli) toldOf(tool string) string {
 	switch {
 	case tool == "bash":
 		return commandsTold
-	case tool == "write_sheet" && c.shared:
+	case (tool == "write_sheet" || tool == "edit_pdf") && c.shared:
 		return shownTold
 	case tool != "write_file":
 		return ""

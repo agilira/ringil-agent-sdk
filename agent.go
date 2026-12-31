@@ -175,9 +175,7 @@ type Config struct {
 	// Observers receive every event of every run of this agent; see
 	// Observer.
 	Observers []Observer
-	// Loop configures the loop detector; the zero value reports to the
-	// host, in the tool events, when the same calls keep giving the same
-	// results (LoopWarn also tells the model).
+	// Loop keeps the model from going round: the zero value does.
 	Loop Loop
 	// StrictResume refuses a conversation that ended in the middle of tool
 	// calls (ErrSessionIncomplete) instead of telling the model those calls
@@ -531,13 +529,12 @@ type run struct {
 	compacted  bool          // the view has left messages out: read_history is offered
 	summarized string        // the summary (its cache key) the next answer is marked with
 	hist       Tool          // read_history, nil when compaction is off or the host has its own
-	loops      *loopDetector // nil when disabled
-	loopStop   bool          // LoopStop refused a call: the run ends after this batch
+	loops      *rounds       // nil when disabled
+	loopStop   bool          // the model called a tool when it was to answer: the run ends after this batch
 	denyStop   atomic.Bool   // Approve said Stop: the run ends after this batch
 	toolStop   atomic.Bool   // a tool called EndRun: the run ends once this turn's calls are answered
 	above      *run          // the run whose tool started this one (a worker's), nil for the first
 	opaque     *opaqueStore  // images with see-through parts, drawn on white for the model
-	batch      *loopDetector // the detector plus the calls admitted in the current batch
 	modelStart time.Time     // when the current model call began
 	ended      bool          // finish ran: AfterRun was told
 	noSearch   bool          // the model refused its own web search: not offered again in this run
@@ -549,7 +546,7 @@ func newRun(cfg Config, conv Conversation, events *eventer) *run {
 	if live != nil {
 		cfg.Tools, at = live.snapshot() // the run sees one set of tools at a time
 	}
-	r := &run{live: live, liveAt: at, cfg: cfg, conv: conv, events: events, seenIDs: map[string]bool{}, system: cfg.System, loops: newLoopDetector(cfg.Loop, cfg.Tools)}
+	r := &run{live: live, liveAt: at, cfg: cfg, conv: conv, events: events, seenIDs: map[string]bool{}, system: cfg.System, loops: newRounds(cfg.Loop)}
 	r.msgs = conv.Messages()
 	for _, msg := range r.msgs {
 		for _, call := range msg.Calls {
@@ -934,6 +931,11 @@ func (r *run) afterTools() StopReason {
 }
 
 func (r *run) callModel(ctx context.Context) (*Response, error) {
+	if word := r.loops.lastWord(r.result.Turns); word != "" {
+		if err := r.add(ctx, SystemText(word)); err != nil {
+			return nil, err
+		}
+	}
 	r.refreshTools()
 	r.modelStart = time.Now()
 	resp, err := r.request(ctx, r.system)
@@ -1042,6 +1044,7 @@ func (r *run) withEphemeral() []Message {
 func (r *run) request(ctx context.Context, system string) (*Response, error) {
 	full := &Request{System: system, Messages: r.withEphemeral(), Tools: r.toolSpecs(), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format,
 		WebSearch: r.searchOn()}
+	r.loops.close(full)
 	if err := r.cfg.Hooks.beforeModel(ctx, ModelCall{Turn: r.result.Turns, Usage: r.result.Usage, Request: full}); err != nil {
 		return nil, err
 	}
@@ -1165,6 +1168,7 @@ func (r *run) generate(ctx context.Context, full *Request, budget int) (*Respons
 	if r.opaque == nil {
 		r.opaque = newOpaqueStore()
 	}
+	r.loops.request(req.Messages)
 	req.Messages = r.opaque.opaqueImages(req.Messages)
 	r.lastBytes = requestBytes(&req)
 	r.lastImages = 0
@@ -1231,7 +1235,7 @@ func (r *run) parallel(call ToolCall) (makes, ok bool) {
 type outcome struct {
 	res   ToolResult
 	err   error
-	loop  string        // what the loop detector did, for EventLoop
+	loop  string        // what was made of a repeated call, for EventLoop
 	took  time.Duration // how long the call ran
 	began time.Time     // when it began
 	spent float64       // what the tool paid for itself (ToolSpent)
@@ -1239,27 +1243,25 @@ type outcome struct {
 
 func (r *run) runBatch(ctx context.Context, asked []ToolCall) error {
 	// The calls run as approved (Decision.Input) without touching the
-	// model's message, which shares asked; the loop detector judges what
-	// the model asked (audit 21/11: the host's input rewrote the history).
+	// model's message, which shares asked; its rounds are judged by what
+	// it asked (audit 21/11: the host's input rewrote the history).
 	calls := slices.Clone(asked)
 	out := make([]outcome, len(calls))
 	run := make([]bool, len(calls))
-	r.batch = r.loops.clone() // calls run together are checked against each other too
 	for i := range calls {
 		if err := r.emit(Event{Kind: EventToolStart, Call: &calls[i], UnknownTool: r.unknown(calls[i].Name)}); err != nil {
 			return err
 		}
 		res, err, ok := r.gate(ctx, &calls[i])
 		out[i], run[i] = outcome{res: res, err: err, loop: r.loopNote(err)}, ok
-		if ok {
-			r.batch.admit(asked[i])
-		}
 	}
 	r.runCalls(ctx, calls, run, out)
 	for i := range calls {
 		if run[i] {
 			r.watch(asked[i], &out[i])
 			r.after(ctx, calls[i], &out[i])
+		} else if out[i].loop == "" {
+			r.loops.refused(asked[i], &out[i].res)
 		}
 	}
 	// Every call that ran is recorded before any stop: a result lost after
@@ -1428,25 +1430,22 @@ func (r *run) precheck(ctx context.Context, call ToolCall) (ToolResult, error, b
 	return r.loopGate(call)
 }
 
-// loopGate refuses a call that would continue a loop, under LoopBlock
-// and LoopStop; after LoopStop nothing more runs.
+// loopGate refuses a call that only goes round, and any once the model was
+// asked to answer.
 func (r *run) loopGate(call ToolCall) (ToolResult, error, bool) {
-	refuse := func(text, why string) (ToolResult, error, bool) {
-		return ToolResult{CallID: call.ID, Content: text, IsError: true}, errors.New(ErrToolLoop, why), true
+	why := ""
+	if r.loops.closed() {
+		r.loopStop, why = true, "Not run: there are no more calls in this request."
+	} else if spec, ok := r.spec(call.Name); ok {
+		why = r.loops.refuses(call, spec)
 	}
-	switch {
-	case r.loopStop:
-		return refuse("Not run: the run was stopped by the loop detector.", "stopped")
-	case r.cfg.Loop.Action <= LoopWarn || !r.batch.continues(call):
+	if why == "" {
 		return ToolResult{}, nil, false
-	case r.cfg.Loop.Action == LoopStop:
-		r.loopStop = true
-		return refuse("Not run: the run was stopped because the same calls kept giving the same results.", "stopped")
 	}
-	return refuse(loopRefusal, "blocked")
+	return ToolResult{CallID: call.ID, Content: why, IsError: true}, errors.New(ErrToolLoop, why), true
 }
 
-// loopNote names what the loop detector did to a call it refused.
+// loopNote names what was made of a call refused for going round.
 func (r *run) loopNote(err error) string {
 	switch {
 	case !errors.HasCode(err, ErrToolLoop):
@@ -1475,26 +1474,15 @@ func (r *run) after(ctx context.Context, call ToolCall, o *outcome) {
 	o.res = res
 }
 
-// watch records a call that ran and warns the model, in its result, when
-// the call repeats a loop.
+// watch takes note of a call that ran, and of one that brought nothing.
 func (r *run) watch(call ToolCall, o *outcome) {
 	if stderrors.Is(o.err, context.Canceled) || stderrors.Is(o.err, context.DeadlineExceeded) {
 		return // cut short: says nothing about what the call gives
 	}
-	times, period := r.loops.add(call, o.res)
-	if times == 0 {
-		return
-	}
-	if r.cfg.Loop.Action == LoopReport {
+	spec, _ := r.spec(call.Name)
+	if r.loops.ran(call, spec, &o.res, o.took) {
 		o.loop = "repeated"
-		return
 	}
-	warn := r.cfg.Loop.Warning
-	if warn == nil {
-		warn = loopWarning
-	}
-	o.res.Content = warn(times, period) + o.res.Content
-	o.loop = "warned"
 }
 
 // offersHistory: read_history exists when compaction is on, the agent has

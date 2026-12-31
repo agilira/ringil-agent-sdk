@@ -373,7 +373,9 @@ func (w *workshop) guard(t agent.Tool) agent.Tool {
 }
 
 // makesFile: the tool writes a file whole, new or not.
-func makesFile(tool string) bool { return tool == "write_file" || tool == "write_sheet" }
+func makesFile(tool string) bool {
+	return tool == "write_file" || tool == "write_sheet" || tool == "edit_pdf"
+}
 
 type guarded struct {
 	agent.Tool

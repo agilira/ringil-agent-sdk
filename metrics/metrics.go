@@ -179,7 +179,7 @@ func stopReason(s agent.StopReason) string {
 
 func loopAction(text string) string {
 	switch text {
-	case "warned", "blocked", "stopped":
+	case "repeated", "blocked", "stopped":
 		return text
 	}
 	return "other"

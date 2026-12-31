@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   keptSaid,
   copyChanged,
+  copyIn,
   movedIDs,
   movedTo,
   type KeptWork,
@@ -46,6 +47,17 @@ describe("files moved by a command", () => {
     const now = [at("9", "/w/d/a", ["/w/a"]), at("2", "/w/b", ["/w/a"])];
     expect(movedIDs(was, now)).toEqual({ "1": "9" });
     expect(movedIDs([], now)).toEqual({});
+  });
+});
+
+describe("copyIn", () => {
+  const at = (id: string, copy_of?: string, state?: Artifact["state"]) =>
+    ({ id, copy_of, state, path: "/w/" + id }) as Artifact;
+  it("is the copy of the file sent, unless it was taken away", () => {
+    const list = [at("o"), at("c", "/sent/a.pdf", "present")];
+    expect(copyIn(list, "/sent/a.pdf")).toBe("c");
+    expect(copyIn(list, "/sent/b.pdf")).toBe("");
+    expect(copyIn([at("c", "/sent/a.pdf", "missing")], "/sent/a.pdf")).toBe("");
   });
 });
 

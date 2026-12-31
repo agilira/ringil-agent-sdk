@@ -112,7 +112,7 @@ func (c *cli) openBlocks(ctx context.Context, sees seeing) []agent.ContextBlock 
 func (c *cli) howOpen(a artifact.Artifact) string {
 	switch {
 	case a.Sent:
-		return " They sent it to you. To change it, read it and use edit_sheet or edit_file with this very path: the tool itself makes a copy, changes that and says where it is. Do not copy it, start a work for it or write it again yourself."
+		return " They sent it to you. To change it, read it and use edit_sheet, edit_pdf or edit_file with this very path: the tool itself makes a copy, changes that and says where it is. Do not copy it, start a work for it or write it again yourself."
 	case c.open.Canvas:
 		return " They are editing it by hand in the Canvas, as you may: it can change between your turns and while you work, so work from it as it is now (below, or read again), never from what you remember of it."
 	case a.Kind == artifact.Image && c.edits:

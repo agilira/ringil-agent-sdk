@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/agilira/go-errors"
+	"github.com/agilira/ringil-agent-sdk/internal/pdfengine"
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -32,10 +33,10 @@ func FirstPage(r io.ReaderAt, size int64, width, height int, limits Limits) (ima
 // text or scanning page objects.
 func PDFPageCount(r io.ReaderAt, size int64, limits Limits) (int, error) {
 	limits = limits.withDefaults()
-	return withPDF(r, size, limits, func(inst pdfium.Pdfium, src *dropReader, stopped *atomic.Bool) (int, error) {
+	return pdfengine.With(r, size, limits.Time, func(inst pdfium.Pdfium, src *pdfengine.Reader, stopped *atomic.Bool) (int, error) {
 		doc, err := inst.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: size})
 		if err != nil {
-			return 0, openError(err, stopped.Load(), limits.Time)
+			return 0, pdfengine.OpenError(err, stopped.Load(), limits.Time)
 		}
 		defer func() {
 			if !stopped.Load() {
@@ -44,7 +45,7 @@ func PDFPageCount(r io.ReaderAt, size int64, limits Limits) (int, error) {
 		}()
 		count, err := inst.FPDF_GetPageCount(&requests.FPDF_GetPageCount{Document: doc.Document})
 		if err != nil {
-			return 0, openError(err, stopped.Load(), limits.Time)
+			return 0, pdfengine.OpenError(err, stopped.Load(), limits.Time)
 		}
 		return count.PageCount, nil
 	})
@@ -55,10 +56,10 @@ func PDFPageCount(r io.ReaderAt, size int64, limits Limits) (int, error) {
 // the time ended with some drawn.
 func PagePictures(r io.ReaderAt, size int64, pages []int, width, height int, limits Limits) ([]image.Image, error) {
 	limits = limits.withDefaults()
-	return withPDF(r, size, limits, func(inst pdfium.Pdfium, src *dropReader, stopped *atomic.Bool) ([]image.Image, error) {
+	return pdfengine.With(r, size, limits.Time, func(inst pdfium.Pdfium, src *pdfengine.Reader, stopped *atomic.Bool) ([]image.Image, error) {
 		doc, err := inst.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: size})
 		if err != nil {
-			return nil, openError(err, stopped.Load(), limits.Time)
+			return nil, pdfengine.OpenError(err, stopped.Load(), limits.Time)
 		}
 		defer func() {
 			if !stopped.Load() {
@@ -68,7 +69,7 @@ func PagePictures(r io.ReaderAt, size int64, pages []int, width, height int, lim
 		return drawEach(pages, func(n int) (image.Image, error) {
 			img, err := pagePicture(inst, requests.Page{ByIndex: &requests.PageByIndex{Document: doc.Document, Index: n - 1}}, width, height, stopped)
 			if err != nil && stopped.Load() {
-				return nil, openError(err, true, limits.Time)
+				return nil, pdfengine.OpenError(err, true, limits.Time)
 			}
 			return img, err
 		})

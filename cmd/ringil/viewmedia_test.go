@@ -349,10 +349,8 @@ func TestViewToolForVideoOnly(t *testing.T) {
 	}
 }
 
-// A PDF is looked at too, six pages at a time: a brochure's look is in no
-// text.
-func TestViewMediaPDF(t *testing.T) {
-	c, work := showingCli(t)
+// blankPDF is one of eight empty pages.
+func blankPDF() []byte {
 	var b strings.Builder
 	kids := ""
 	for i := range 8 {
@@ -363,7 +361,14 @@ func TestViewMediaPDF(t *testing.T) {
 		fmt.Fprintf(&b, "%d 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]>>endobj\n", 3+i)
 	}
 	b.WriteString("trailer<</Root 1 0 R>>\n")
-	path := written(t, work, "brochure.pdf", []byte(b.String()))
+	return []byte(b.String())
+}
+
+// A PDF is looked at too, six pages at a time: a brochure's look is in no
+// text.
+func TestViewMediaPDF(t *testing.T) {
+	c, work := showingCli(t)
+	path := written(t, work, "brochure.pdf", blankPDF())
 	for _, c2 := range []struct {
 		part, want int
 		says       string

@@ -73,6 +73,13 @@ var knownTools = map[string]asking{
 	"edit_sheet": {[]string{"path", "changes"}, func(sp speech, f *callFields) question {
 		return question{text: sp.t(mAskSheetEdit, f.path("path"))}
 	}},
+	"edit_pdf": {[]string{"path", "from", "changes", "unsign"}, func(sp speech, f *callFields) question {
+		m := mAskPDF
+		if f.flag("unsign") {
+			m = mAskPDFUnsign
+		}
+		return question{text: sp.t(m, f.path("path"))}
+	}},
 	"write_protected_file": {[]string{"path"}, func(sp speech, f *callFields) question {
 		return question{text: sp.t(mAskProtected, f.path("path"))}
 	}},

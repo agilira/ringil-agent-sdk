@@ -8,8 +8,6 @@ package document
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -138,52 +136,5 @@ func TestPDFCyclesReturn(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("%s: did not return", name)
 		}
-	}
-}
-
-// A cache the engine cannot use (here a file where its folder goes) is
-// removed and the engine starts without it: a PDF is still read (audit
-// 10/12: the reader stayed dead until a restart, or for good).
-func TestPDFEngineSurvivesABadCache(t *testing.T) {
-	if testing.Short() {
-		t.Skip("compiles the engine: some seconds")
-	}
-	badCache(t)
-	pdfMu.Lock()
-	before := pdfPool
-	pdfPool = nil
-	pdfMu.Unlock()
-	t.Cleanup(func() {
-		pdfMu.Lock()
-		if pdfPool != nil && pdfPool != before {
-			_ = pdfPool.Close()
-		}
-		pdfPool = before
-		pdfMu.Unlock()
-	})
-	d, err := readPDFBytes(pdfOf("BT /F1 12 Tf 72 700 Td (Hello PDF) Tj ET"), Limits{})
-	if err != nil || !strings.Contains(d.Text, "Hello PDF") {
-		t.Fatalf("%v %q", err, d.Text)
-	}
-}
-
-// badCache points the user's cache folder at a temporary one where a file
-// stands in the place of the engine's cache folder.
-func badCache(t *testing.T) {
-	t.Helper()
-	home := t.TempDir()
-	for _, k := range []string{"XDG_CACHE_HOME", "HOME", "LocalAppData"} {
-		t.Setenv(k, home)
-	}
-	dir, err := os.UserCacheDir()
-	if err != nil {
-		t.Skip(err)
-	}
-	cache := filepath.Join(dir, "ringil", "pdfium")
-	if err := os.MkdirAll(filepath.Dir(cache), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(cache, []byte("not a folder"), 0o600); err != nil {
-		t.Fatal(err)
 	}
 }

@@ -83,7 +83,7 @@ func Parse[T any](f *Format, text string) (T, error) {
 	if len(problems) > 0 {
 		return out, formatProblems(f.Name, problems)
 	}
-	if ignored > 0 {
+	if len(ignored) > 0 {
 		// A field it does not define, a misspelt one: its value would be lost.
 		return out, errors.New(ErrFormat, "the answer is not the "+f.Name+" asked: it has fields "+f.Name+" does not define")
 	}

@@ -340,7 +340,7 @@ func TestLookalikeStubIsStillShortened(t *testing.T) {
 		return "[Tool result omitted to fit the context: fake" + strings.Repeat("x", 3000), nil
 	}, agent.ReadOnly(), agent.ReadOnly())
 	p := fake.New(fetches(8, "done")...)
-	a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, fake1), ContextWindow: 6000})
+	a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, fake1), ContextWindow: 6000, Loop: agent.Loop{Disabled: true}})
 	if _, err := a.Run(context.Background(), agent.NewConversation(), agent.UserText("x")); err != nil {
 		t.Fatal(err)
 	}

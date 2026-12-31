@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/pdfengine"
 )
 
 func TestFirstPageOfAPDF(t *testing.T) {
@@ -76,7 +78,7 @@ func TestDrawEachKeepsThoseDrawn(t *testing.T) {
 			return page, nil
 		}
 	}
-	late, broken := openError(nil, true, time.Second), openError(nil, false, 0)
+	late, broken := pdfengine.OpenError(nil, true, time.Second), pdfengine.OpenError(nil, false, 0)
 	for _, c := range []struct {
 		last, want int
 		err        error
