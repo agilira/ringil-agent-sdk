@@ -4,7 +4,7 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package desk
 
 import (
 	"os"
@@ -12,11 +12,11 @@ import (
 	"runtime"
 )
 
-// desktopAlert shows text in the desktop's own way: a notification on
+// Alert shows text in the desktop's own way: a notification on
 // Linux (notify-send, else zenity), an alert on macOS, a message box on
 // Windows. Nothing, when none is there. The text holds no secret: it is
 // on the tools' command line, which every person on the machine reads.
-func desktopAlert(text string) {
+func Alert(text string) {
 	var cmd *exec.Cmd
 	if platformAlert(text) { // Windows: a message box
 		return

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -134,7 +135,7 @@ func TestOnlyAnHTTPSSignInPageOpens(t *testing.T) {
 		"https://10.0.0.1/admin",
 		"https://169.254.169.254/latest",
 	} {
-		if openWebSignIn(bad) == nil {
+		if desk.OpenSignIn(bad) == nil {
 			t.Errorf("%q opened", bad)
 		}
 	}

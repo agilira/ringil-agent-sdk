@@ -1,9 +1,9 @@
-// browser_test.go: what the app may open on this computer
+// open_test.go: what the app may open on this computer
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package desk
 
 import (
 	"os"
@@ -33,7 +33,7 @@ func TestSecurityOpenNeverRunsAProgram(t *testing.T) {
 		if opens(p) {
 			t.Errorf("%s would be opened", filepath.Base(p))
 		}
-		if err := openFile(p, false); err == nil {
+		if err := OpenFile(p, false); err == nil {
 			t.Errorf("%s opened", filepath.Base(p))
 		}
 	}
@@ -55,11 +55,20 @@ func checkDocumentsOpen(t *testing.T, write func(string, os.FileMode) string) {
 // The opener takes a sign-in page by its name, no other file.
 func TestOpenBrowserOnlyThePage(t *testing.T) {
 	for _, p := range []string{filepath.Join(t.TempDir(), "x.html"), signin.Page("c"), filepath.Join(t.TempDir(), ".ringil-signin-zz.html"), "file:///etc/passwd"} {
-		if err := openBrowser(p); err == nil || !strings.Contains(err.Error(), "only a link of this machine") {
+		if err := OpenBrowser(p); err == nil || !strings.Contains(err.Error(), "only a link of this machine") {
 			t.Errorf("%q: %v", p, err)
 		}
 	}
 	if !signin.IsPage(signin.Page("c")) || signin.IsPage(".ringil-signin-.html") {
 		t.Fatal("the page's name")
+	}
+}
+
+// Only a link of this machine is ever handed to the browser.
+func TestOpenBrowserOnlyLoopback(t *testing.T) {
+	for _, bad := range []string{"https://evil.example.com", "file:///etc/passwd", "http://10.0.0.1:8765/"} {
+		if err := OpenBrowser(bad); err == nil {
+			t.Errorf("%s opened", bad)
+		}
 	}
 }

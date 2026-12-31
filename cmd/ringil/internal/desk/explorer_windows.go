@@ -1,11 +1,11 @@
-// browser_windows.go: showing a file in Explorer on Windows
+// explorer_windows.go: showing a file in Explorer on Windows
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
 //go:build windows
 
-package main
+package desk
 
 import (
 	"os/exec"

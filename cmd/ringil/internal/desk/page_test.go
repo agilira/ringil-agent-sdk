@@ -1,9 +1,9 @@
-// browserpage_test.go: the sign-in page opened by the links' browser
+// page_test.go: the sign-in page opened by the links' browser
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package desk
 
 import (
 	"os"

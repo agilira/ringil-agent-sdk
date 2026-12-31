@@ -34,6 +34,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
@@ -153,7 +154,7 @@ type cli struct {
 	restart func()
 	inImage func() bool        // the process runs in a container
 	openURL func(string) error // opens a link in the user's browser
-	alert   func(string)       // shows what went wrong to a person with no terminal (desktopAlert)
+	alert   func(string)       // shows what went wrong to a person with no terminal (desk.Alert)
 	// noKeyring keeps the store set up for the app's first key off the
 	// system's keyring (tests).
 	noKeyring bool
@@ -375,7 +376,7 @@ type cli struct {
 	// catalog the skills install_skill reloads; added the servers added
 	// while serve runs, for every run (nil in the terminal).
 	added    *addedServers
-	openWeb  func(string) error // openWebSignIn; a test's own
+	openWeb  func(string) error // desk.OpenSignIn; a test's own
 	live     *agent.LiveRegistry
 	catalog  *skills.Catalog
 	triggers *atomic.Pointer[trigger.Runner]
@@ -435,8 +436,8 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		actedIn:      &actModes{},
 		restart:      procs.Restart,
 		inImage:      inImage,
-		openURL:      openBrowser,
-		alert:        desktopAlert,
+		openURL:      desk.OpenBrowser,
+		alert:        desk.Alert,
 		turnContext: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return signal.NotifyContext(ctx, os.Interrupt)
 		},
@@ -457,12 +458,12 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		bridge:      &atomic.Pointer[channel.Bridge]{},
 		slackBridge: &atomic.Pointer[channel.Bridge]{},
 		newSandbox:  sandbox.Posix,
-		openWeb:     openWebSignIn,
+		openWeb:     desk.OpenSignIn,
 		cwd:         os.Getwd,
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,
-		pickFolder:  pickFolder,
-		canPick:     canPick,
+		pickFolder:  desk.PickFolder,
+		canPick:     desk.CanPick,
 		traces:      &tracing{},
 		traceWarned: &atomic.Bool{},
 	}

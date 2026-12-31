@@ -1,9 +1,12 @@
-// browser.go: opening a link in the user's browser
+// open.go: opening a link in the user's browser, a file with its program
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+// Package desk is what ringil asks of the desktop of the computer it runs
+// on: to open a link or a file, to let the person choose a folder, to show
+// what went wrong.
+package desk
 
 import (
 	"net"
@@ -39,18 +42,18 @@ func systemOpener(link string) *exec.Cmd {
 	return exec.Command("xdg-open", link) // #nosec G204 -- as above
 }
 
-// openBrowser opens an http link of this machine, or the sign-in page (a
+// OpenBrowser opens an http link of this machine, or the sign-in page (a
 // file of that name), in the default browser, by the system's own opener.
-func openBrowser(link string) error {
+func OpenBrowser(link string) error {
 	if !openable(link) {
 		return errors.New(clierr.Usage, "only a link of this machine is opened")
 	}
 	return startBrowser(link)
 }
 
-// openWebSignIn opens a service's sign-in page, an https address, which
+// OpenSignIn opens a service's sign-in page, an https address, which
 // the service itself gave.
-func openWebSignIn(link string) error {
+func OpenSignIn(link string) error {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" {
 		return errors.New(clierr.Usage, "a sign-in page is an https address")
@@ -123,9 +126,9 @@ func opens(path string) bool {
 	return err == nil && info.Mode().IsRegular() && (runtime.GOOS == "windows" || info.Mode().Perm()&0o111 == 0)
 }
 
-// openFile opens an artifact's file with the computer's own program, or
+// OpenFile opens an artifact's file with the computer's own program, or
 // shows it in its folder: serve's Config.Open on one's own computer.
-func openFile(path string, folder bool) error {
+func OpenFile(path string, folder bool) error {
 	if !folder && !opens(path) {
 		return errors.New(clierr.Usage, "this kind of file is not opened from here: open it from its folder")
 	}

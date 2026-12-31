@@ -36,6 +36,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
@@ -604,7 +605,7 @@ func (c *cli) fileOpener() func(string, bool) error {
 	if c.inContainer() {
 		return nil
 	}
-	return openFile
+	return desk.OpenFile
 }
 
 // fileDeleter is serve's Config.Delete: a deleted artifact's file goes

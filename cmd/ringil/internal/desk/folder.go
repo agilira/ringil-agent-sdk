@@ -1,9 +1,9 @@
-// picker.go: the system's own dialog to choose a folder
+// folder.go: the system's own dialog to choose a folder
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package desk
 
 import (
 	"context"
@@ -70,9 +70,9 @@ end run`
 	return nil
 }
 
-// canPick: this system has a folder dialog serve can show: on Linux a
+// CanPick: this system has a folder dialog serve can show: on Linux a
 // screen too (no dialog over SSH or from a service with no display).
-func canPick() bool {
+func CanPick() bool {
 	if runtime.GOOS != "windows" && runtime.GOOS != "darwin" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return false
 	}
@@ -83,7 +83,7 @@ func canPick() bool {
 // it, not because it could not open. Windows' script prints nothing and
 // ends well when closed; osascript says -128; zenity and kdialog end with
 // 1 (GTK may still write its warnings: the screen they need is checked
-// by canPick).
+// by CanPick).
 func cancelled(goos string, code int, stderr string) bool {
 	switch goos {
 	case "windows":
@@ -94,9 +94,9 @@ func cancelled(goos string, code int, stderr string) bool {
 	return code == 1
 }
 
-// pickFolder shows the system's folder dialog at start and returns the
+// PickFolder shows the system's folder dialog at start and returns the
 // folder chosen, "" when the person closed it.
-func pickFolder(ctx context.Context, start, title string) (string, error) {
+func PickFolder(ctx context.Context, start, title string) (string, error) {
 	cmd := pickerCommand(ctx, runtime.GOOS, start, title, exec.LookPath)
 	if cmd == nil {
 		return "", errors.New(clierr.Usage, "this system has no folder dialog: write the folder's path")

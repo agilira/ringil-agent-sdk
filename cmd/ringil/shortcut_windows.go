@@ -13,12 +13,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"unsafe"
 
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
@@ -120,7 +119,7 @@ func launchFromIcon() bool {
 		return false // a ringil.exe renamed, not the launcher: it is ringil
 	}
 	if msg := runTarget(target); msg != "" {
-		messageBox("Ringil", msg)
+		desk.Alert(msg)
 	}
 	return true
 }
@@ -144,22 +143,4 @@ func runTarget(path string) string {
 		return "Ringil could not start: " + describe(err)
 	}
 	return "" // ringil, from the icon, shows what went wrong itself
-}
-
-// platformAlert shows text in a message box: Windows' way for desktopAlert.
-func platformAlert(text string) bool {
-	messageBox("Ringil", text)
-	return true
-}
-
-// messageBox shows text in a message box (MessageBoxW).
-func messageBox(title, text string) {
-	t, err1 := syscall.UTF16PtrFromString(title)
-	m, err2 := syscall.UTF16PtrFromString(text)
-	if err1 != nil || err2 != nil {
-		return
-	}
-	const mbIconWarning = 0x30
-	// #nosec G103 -- the Windows call's own convention: two UTF-16 strings kept alive by the call
-	_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), mbIconWarning)
 }

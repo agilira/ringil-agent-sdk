@@ -1,10 +1,10 @@
-// browserpage.go: the sign-in page opened by the browser the person set
+// page.go: the sign-in page opened by the browser the person set
 // for links, not by what opens .html files (often an editor)
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package desk
 
 import (
 	"context"
