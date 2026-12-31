@@ -192,6 +192,7 @@ func TestASheetSentIsWrittenInACopy(t *testing.T) {
 // A PDF sent is changed in a copy, whether the agent names the one sent or a
 // new file made from it; a part of it is a file of its own.
 func TestAPDFSentIsChangedInACopy(t *testing.T) {
+	pdfStarted(t)
 	const page = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n" +
 		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\n4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
 	turn := []map[string]any{{"action": "rotate", "pages": "1", "turn": 90}}

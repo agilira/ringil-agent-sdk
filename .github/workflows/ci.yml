@@ -95,7 +95,8 @@ jobs:
       run: echo "RINGIL_REQUIRE_SANDBOX=1" >> "$GITHUB_ENV"
     - name: Library
       if: matrix.part == 'library'
-      run: go mod verify && go vet ./... && go test -race -timeout 5m ./...
+      # the PDF tests alone take five minutes on a slow runner
+      run: go mod verify && go vet ./... && go test -race -timeout 15m ./...
     - name: MCP
       if: matrix.part == 'modules'
       working-directory: mcp

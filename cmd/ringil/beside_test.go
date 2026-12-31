@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agilira/ringil-agent-sdk/internal/pdfengine"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -16,6 +17,15 @@ import (
 
 const twoPages = "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R 4 0 R]/Count 2>>endobj\n" +
 	"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\n4 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 400]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF"
+
+// pdfStarted has the PDF engine there before a run is waited for: checked for
+// races, its first start takes more than half a minute (31/12).
+func pdfStarted(t *testing.T) {
+	t.Helper()
+	if _, err := pdfengine.Start(); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // pdfStep turns a page of the PDF at from, into path.
 func pdfStep(from, path string) fake.Step {
@@ -33,6 +43,7 @@ type besideCase struct {
 // A PDF made from one the user has is put next to it, whatever path the agent
 // gives in Ringil's folder, and no empty work is left (31/12).
 func TestAPDFGoesBesideTheUsers(t *testing.T) {
+	pdfStarted(t)
 	for name, x := range map[string]besideCase{
 		"its name alone":           {path: func(_, _ string) string { return "girato.pdf" }, want: "girato.pdf"},
 		"its name, a work begun":   {path: func(_, _ string) string { return "girato.pdf" }, start: true, want: "girato.pdf"},
@@ -97,6 +108,7 @@ func (x besideCase) check(t *testing.T, root, docs, at, told string) {
 // Corrected, or made anew, a PDF of the run is the same file: no trail of
 // copies is left, and the user's own is not touched.
 func TestAPDFCorrectedIsTheSameFile(t *testing.T) {
+	pdfStarted(t)
 	const marked = twoPages + "\n% edit_pdf\n"
 	for name, x := range map[string]struct {
 		calls [][2]string // from, path; a name alone in from is as the agent gives it
