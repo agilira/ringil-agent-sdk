@@ -9,7 +9,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/signin"
 )
 
 // Only a document is opened with the computer's program; a program, a
@@ -46,5 +49,17 @@ func checkDocumentsOpen(t *testing.T, write func(string, os.FileMode) string) {
 	}
 	if runtime.GOOS != "windows" && opens(write("tool.pdf", 0o700)) {
 		t.Error("an executable file would be opened")
+	}
+}
+
+// The opener takes a sign-in page by its name, no other file.
+func TestOpenBrowserOnlyThePage(t *testing.T) {
+	for _, p := range []string{filepath.Join(t.TempDir(), "x.html"), signin.Page("c"), filepath.Join(t.TempDir(), ".ringil-signin-zz.html"), "file:///etc/passwd"} {
+		if err := openBrowser(p); err == nil || !strings.Contains(err.Error(), "only a link of this machine") {
+			t.Errorf("%q: %v", p, err)
+		}
+	}
+	if !signin.IsPage(signin.Page("c")) || signin.IsPage(".ringil-signin-.html") {
+		t.Fatal("the page's name")
 	}
 }

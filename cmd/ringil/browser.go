@@ -17,11 +17,12 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/signin"
 )
 
 // openable: an http link of this machine, or the sign-in page.
 func openable(link string) bool {
-	if filepath.IsAbs(link) && isSignInPage(filepath.Base(link)) {
+	if filepath.IsAbs(link) && signin.IsPage(filepath.Base(link)) {
 		return true
 	}
 	return strings.HasPrefix(link, "http://127.0.0.1:") || strings.HasPrefix(link, "http://[::1]:")
