@@ -29,6 +29,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/frame"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/spelling"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -173,7 +174,7 @@ func (s *signInAgain) asked(m string) {
 // it. On another process's serve the system's title bar stays.
 func windowOptions(sv desktopRun) application.WebviewWindowOptions {
 	o := application.WebviewWindowOptions{Title: "Ringil", URL: sv.link, Width: 1280, Height: 820,
-		Frameless: framelessOption && sv.own,
+		Frameless: frame.Frameless && sv.own,
 		Hidden:    true, // shown once its titlebar is the app's
 		// on Linux the page gets no folder dropped (WebKitGTK): the window
 		// takes the drop, and gives the app the paths (desktop.ts)
@@ -196,7 +197,7 @@ func windowOptions(sv desktopRun) application.WebviewWindowOptions {
 // awaitOwnTitleBar gives the window the app's title bar as soon as GTK
 // has made it: Wails makes it on the main thread, in an order with this
 // event it does not promise (audit 07/12); never more than a second.
-func awaitOwnTitleBar(w *application.WebviewWindow) { awaitNative(w, ownTitleBar) }
+func awaitOwnTitleBar(w *application.WebviewWindow) { awaitNative(w, frame.OwnTitleBar) }
 
 // awaitNative runs do on the window as soon as GTK has made it (do says
 // false before), never waiting more than a second.

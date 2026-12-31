@@ -1,11 +1,11 @@
 //go:build desktop && linux && cgo && !gtk3 && !purego
 
-// desktop_frame_linux.go: the window's frame on Linux
+// frame_linux.go: the window's frame on Linux
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package frame
 
 /*
 #cgo pkg-config: gtk4
@@ -40,14 +40,14 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// framelessOption: on Linux the window keeps GTK's frame (a frameless
+// Frameless: on Linux the window keeps GTK's frame (a frameless
 // one has no shadow, and is lost on the screen), with an empty titlebar.
-const framelessOption = false
+const Frameless = false
 
-// ownTitleBar empties the window's titlebar, before it is shown (GTK
+// OwnTitleBar empties the window's titlebar, before it is shown (GTK
 // takes a titlebar only then): on the main thread. False while GTK has
 // not made the window yet.
-func ownTitleBar(w *application.WebviewWindow) bool {
+func OwnTitleBar(w *application.WebviewWindow) bool {
 	done := false
 	application.InvokeSync(func() {
 		if p := w.NativeWindow(); p != nil {
