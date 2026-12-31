@@ -363,6 +363,10 @@ type cli struct {
 	// others is what the run may see of the other chats' things
 	// (elsewhere.go), nil out of the app.
 	others *elsewhere
+	// terminal is where the terminal is open, terminalDirs the folders it is
+	// given, the work's first.
+	terminal     *terminal
+	terminalDirs []string
 	// answers are the user's to the questions put, shared by serve's runs
 	answers *userAnswers
 	// live are the agent's tools, where add_mcp_server adds a server's;
@@ -618,6 +622,8 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 		Tools:    c.live,
 		// a small set always whole, the rest found with tool_search
 		Core: c.core(),
+		// the terminal, once it is opened
+		LastResort: c.lastResort(),
 		// the model's own search first where its provider has one (03/12),
 		// unless a search provider is to search always (04/12); the search
 		// providers' web_search serves the other models
@@ -691,18 +697,19 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	own, linked := c.contextFiles()
 	gf := c.galleryFiles()
 	c.toolsSet, c.galleryGranted = true, len(gf) > 0
-	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Kept: c.sentFolders(), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
-		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed, Blind: !c.sees(ctx).images})
+	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Kept: c.sentFolders(), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, AllowFile: c.wroteFile, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
+		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed, Blind: !c.sees(ctx).images, Trash: c.toTrash(), Organized: c.organized})
 	if err != nil {
 		return nil, err
 	}
-	c.readTools, c.ws = c.lookGuards(ws.ReadTools()), ws
+	c.readTools, c.ws = c.looksOnBench(c.lookGuards(ws.ReadTools())), ws
 	c.bindShop(ws)
+	c.terminal, c.terminalDirs = &terminal{}, dirs
 	sh, err := c.bashTool(ctx, dirs)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(sayWrites(c, ws.WriteTools())))), dirs[0])), c.keepsWhole(c.showMade(sh, dirs[0])), c.imageTools(ctx), c.viewTools(ctx), c.tryTools(c.sees(ctx)), c.fontTools())))...)
+	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(c.lastTries(sayWrites(c, c.worksOnBench(ws.WriteTools())))))), dirs[0])), c.behindDoor(sh, dirs[0]), c.imageTools(ctx), c.looksOnBench(c.viewTools(ctx)), c.tryTools(c.sees(ctx)), c.fontTools())))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work
@@ -1034,6 +1041,9 @@ func (c *cli) askAccess(ctx context.Context, dir string) (bool, error) {
 		c.note("a check may not ask for directory access: " + clean(dir) + " refused")
 		return false, nil
 	}
+	if c.isBench(ctx, dir) || c.wroteOf(ctx, dir) {
+		return true, nil
+	}
 	if c.server != nil {
 		return false, nil // no terminal to ask: only the granted directories
 	}
@@ -1059,7 +1069,7 @@ func (c *cli) decide(ctx context.Context, call agent.ToolCall, spec agent.ToolSp
 	if c.installs(call) {
 		return c.confirmInstall(ctx, p, call, spec)
 	}
-	if c.notesFree(p, call, spec) {
+	if c.notesFree(p, call, spec) || stepsAsked[call.Name] && !p.AskedByRule(call, spec) {
 		return agent.Allow(), nil
 	}
 	return p.Approve(ctx, call, spec)
@@ -1078,6 +1088,11 @@ func (c *cli) triggerDecision(p *agent.Policy, call agent.ToolCall, spec agent.T
 	}
 	return agent.Deny("This automation was not allowed this call when it was set up, and no one can be asked now."), true
 }
+
+// stepsAsked are the tools that only share the work out among workers: each
+// call of theirs is decided on its own, and the sharing is not asked about (a
+// sum asked for stopped at "may I run a workflow?", Antonio, 31/12).
+var stepsAsked = map[string]bool{workflow.ToolName: true, workflow.RunSavedToolName: true}
 
 // notesReadInPlan: plan mode reads, so only notes views run there; a deny
 // or ask rule on them still holds. Triggers never bypass triggerDecision.

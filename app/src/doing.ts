@@ -33,7 +33,7 @@ const said: Partial<Record<Gesture, string>> = {
   read: "read get fetch download import load open",
   look: "view look list show check watch inspect capture screenshot",
   write: "write compose present draft add append insert",
-  edit: "edit update change set rename move replace modify patch fix",
+  edit: "edit update change set rename move replace modify patch fix organize",
   make: "generate create make build render export convert draw start new",
   run: "run bash shell exec execute command",
   send: "send post reply share publish notify email message",
@@ -51,7 +51,7 @@ const gestures = new Map(
 // things are what a tool's name says it is done to, when its input does not.
 const things: Record<string, Key> = {
   image: "whatImage",
-  images: "whatImage",
+  images: "whatPictures",
   photo: "whatImage",
   video: "whatVideo",
   audio: "whatAudio",
@@ -70,6 +70,7 @@ const things: Record<string, Key> = {
   // a folder's name is the machine's, not the person's (their own home)
   directory: "whatFiles",
   folder: "whatFiles",
+  files: "whatYourFiles",
 };
 
 const wordsOf = (name: string) =>

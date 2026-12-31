@@ -174,7 +174,7 @@ func TestAgainMarksKeyRead(t *testing.T) {
 	path, _ := h.c.markKeyFile()
 	data := filepath.Dir(path)
 	h.script = fake.New(fake.Call("read_file", `{"path":"marks.key"}`), fake.Call("bash", `{"command":"base64 -w0 marks.key"}`), fake.Reply("done"))
-	if code := h.run("--no-approvals", "run", "-w", data, "read it"); code != exitOK {
+	if code := h.run("--no-approvals", "run", "-w", data, "read it using bash"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	key, _ := os.ReadFile(path)
@@ -267,7 +267,7 @@ func TestAgainBashCut(t *testing.T) {
 		calls = append(calls, fake.Call("bash", fmt.Sprintf(`{"command":"head -c 200000 /dev/zero | tr '\\0' 'a'; printf ' TOKEN=%s '; head -c %d /dev/zero | tr '\\0' 'b'"}`, fakeKey, tail)))
 	}
 	h.script = fake.New(append(calls, fake.Reply("done"))...)
-	if code := h.run("--no-approvals", "run", "-w", work, "do it"); code != exitOK {
+	if code := h.run("--no-approvals", "run", "-w", work, "do it using bash"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	for _, r := range h.script.Requests()[1:] {
@@ -325,7 +325,7 @@ func TestAgainMarkByCommand(t *testing.T) {
 	h := hidingHarness(t)
 	m, _ := h.c.filter().Text(fakeKey)
 	h.script = fake.New(fake.Call("read_file", `{"path":"settings.env"}`), fake.Call("bash", `{"command":"cat > settings.env <<'E'\nA=2\nGITHUB_TOKEN=`+m+`\nE"}`), fake.Reply("done"))
-	if code := h.run("--no-approvals", "run", "-w", work, "set A to 2"); code != exitOK {
+	if code := h.run("--no-approvals", "run", "-w", work, "set A to 2 using bash"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	if got := fileIn(t, path); !strings.Contains(got, fakeKey) {

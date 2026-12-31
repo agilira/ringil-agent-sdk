@@ -5,8 +5,8 @@
 
 // Package files gives an agent tools for the directories the host grants:
 // read_file, read_document, list_directory, glob and grep to read,
-// write_file and edit_file to change, write_sheet, edit_sheet and edit_pdf for
-// Excel workbooks.
+// write_file and edit_file to change, write_sheet and edit_sheet for Excel
+// workbooks, edit_pdf for PDFs, edit_images for pictures, organize_files for folders, moves and copies.
 //
 // Changes follow three rules. A file is changed only if the model read it
 // and it has not changed since (someone else's edit is never lost). A
@@ -30,13 +30,15 @@ package files
 import (
 	"context"
 	"crypto/sha256"
-	"github.com/agilira/ringil-agent-sdk/dirs"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/dirs"
 
 	"github.com/agilira/go-errors"
 
@@ -56,6 +58,10 @@ const (
 	ErrBinary   errors.ErrorCode = "FILE_BINARY"
 	ErrIO       errors.ErrorCode = "FILE_IO"
 	ErrReadOnly errors.ErrorCode = "FILE_READ_ONLY"
+	// ErrCannot: the file is good, and what was asked of it is right, but the
+	// tool has no way to do it: the host may have another. Never a file that
+	// is damaged or closed.
+	ErrCannot errors.ErrorCode = "FILE_CANNOT"
 )
 
 // Config grants directories to the file tools.
@@ -96,6 +102,10 @@ type Config struct {
 	// dialog. Nil refuses such paths. Excluded directories are never
 	// offered.
 	Ask func(ctx context.Context, dir string) (bool, error)
+	// AllowFile, when set, is called for a regular file outside every granted
+	// directory before Ask; true grants only that file, to be read and
+	// changed, without granting its parent directory.
+	AllowFile func(ctx context.Context, file string) bool
 	// Protected replaces DefaultProtected when not nil.
 	Protected []string
 	// ProtectedFiles are files protected as well, by their exact path, not
@@ -129,6 +139,13 @@ type Config struct {
 	// Blind: the model sees no pictures. read_document and edit_pdf give
 	// it none, and say so: sent one, the run would end there.
 	Blind bool
+	// Trash moves a real path to the computer's trash (trash.Move); nil,
+	// organize_files deletes nothing.
+	Trash func(path string) error
+	// Organized, when set, is told what organize_files did, once it is all
+	// done, and returns what to add to its answer (ringil's: the works and
+	// the chats' files follow).
+	Organized func(ctx context.Context, done []Organized) string
 }
 
 // ownOf is own, or the program's own places when nil.
@@ -147,7 +164,7 @@ func ownOf(own []string) []string {
 type Workspace interface {
 	// ReadTools returns read_file, read_document, list_directory, glob and grep.
 	ReadTools() []agent.Tool
-	// WriteTools returns write_file, edit_file, write_sheet, edit_sheet and edit_pdf. Hosts usually confirm
+	// WriteTools returns write_file, edit_file, write_sheet, edit_sheet, edit_pdf, edit_images and organize_files. Hosts usually confirm
 	// these calls (the CLI does unless --accept-edits).
 	WriteTools() []agent.Tool
 	// Dirs returns the granted directories, resolved.
@@ -162,6 +179,17 @@ type Workspace interface {
 	// shown is not read whole to be refused), or hands the path to what
 	// reads it a piece at a time (a recording transcribed).
 	Stat(ctx context.Context, path string) (FileInfo, error)
+	// Bring writes what from gives to a new file at path, as SaveNew does and
+	// of any size. One the run made (MadeHere) that over says to be the same is
+	// replaced; nil replaces none. It returns the real path, and how the file
+	// was left there.
+	Bring(ctx context.Context, from io.Reader, path string, over func(real string) bool) (string, os.FileInfo, error)
+	// MadeHere reports whether the file at real, a real path, was made by the
+	// run of ctx, by these tools or by Bring, and no one changed it since.
+	MadeHere(ctx context.Context, real string) bool
+	// TakeBack deletes a file MadeHere, that turned out not to be a result; false
+	// where it is not one.
+	TakeBack(ctx context.Context, real string) bool
 	// SaveNew writes data to a new file at path, under write_file's rules
 	// (a grant, the exclusions, never a protected path), never over a file
 	// that is there: a name taken gets -2, -3… before its extension. It
@@ -227,7 +255,7 @@ func New(cfg Config) (Workspace, error) {
 	if err != nil {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
-	w := &workspace{policy: pol, ask: cfg.Ask, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed, blind: cfg.Blind}
+	w := &workspace{policy: pol, ask: cfg.Ask, allowFile: cfg.AllowFile, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed, blind: cfg.Blind, trash: cfg.Trash, organized: cfg.Organized}
 	if err := w.grant(cfg); err != nil {
 		return nil, err
 	}
@@ -378,8 +406,12 @@ type workspace struct {
 	hide             func(file string) func(string) string  // Config.Hide
 	closed           func(abs string) error                 // Config.Closed
 	blind            bool                                   // Config.Blind
+	trash            func(string) error                     // Config.Trash
+	organized        func(context.Context, []Organized) string
+	organizing       sync.Mutex // one organize_files at a time
 	policy           policy
 	ask              func(context.Context, string) (bool, error)
+	allowFile        func(context.Context, string) bool
 	protected        policy
 	files            map[string]bool // ProtectedFiles, by their components
 	confirmProtected func(context.Context, string) (bool, error)
@@ -394,12 +426,15 @@ type workspace struct {
 	// alone are the files granted by themselves (Config.ReadFiles), by
 	// their real paths; never changed.
 	alone map[string]bool
+	// named are those Config.AllowFile granted, by their real paths: changed too.
+	named map[string]bool
 	// start is where relative paths start, set by SetStart ("": dirs[0]);
 	// movable, it may be (Config.Movable).
 	start   string
 	movable bool
 	// seen is what the model knows each file holds: read or written last.
 	seen map[string]stamp
+	made map[string]madeFile // by real path
 	// copies are the files made by CopyNew, as they were made: edit_pdf
 	// changes them where they are.
 	copies map[string][sha256.Size]byte
@@ -500,7 +535,7 @@ func (w *workspace) grantLocked(p string) (string, bool) {
 			return d, true
 		}
 	}
-	if w.alone[p] {
+	if w.alone[p] || w.named[p] {
 		return filepath.Dir(p), true
 	}
 	return "", false
@@ -542,9 +577,28 @@ func (w *workspace) isClosed(abs string) error {
 	return w.closed(abs)
 }
 
+// allowed grants the file p alone when the host says so
+// (Config.AllowFile). Called with mu held.
+func (w *workspace) allowed(ctx context.Context, p string) bool {
+	if w.allowFile == nil || w.policy.excluded(p) {
+		return false
+	}
+	if info, err := os.Lstat(p); err != nil || !info.Mode().IsRegular() || !w.allowFile(ctx, p) {
+		return false
+	}
+	if w.named == nil {
+		w.named = map[string]bool{}
+	}
+	w.named[p] = true
+	return true
+}
+
 // request asks the host to grant the directory holding p (p itself if it
 // is a directory). Called with mu held.
 func (w *workspace) request(ctx context.Context, p string) error {
+	if w.allowed(ctx, p) {
+		return nil
+	}
 	dir, err := nearestDir(p)
 	if w.ask == nil || err != nil || w.policy.excluded(dir) {
 		return w.outsideLocked()

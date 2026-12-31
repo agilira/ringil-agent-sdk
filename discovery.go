@@ -55,7 +55,8 @@ func newDiscovery(cfg Config, history []Message) *discovery {
 		return nil
 	}
 	d := &discovery{deferred: map[string]ToolSpec{}, loaded: map[string]bool{}, whole: map[string]bool{}}
-	size := d.collect(cfg.Tools.Specs(), cfg.Core)
+	specs, _ := cfg.LastResort.split(cfg.Tools.Specs())
+	size := d.collect(specs, cfg.Core)
 	threshold := cfg.DiscoveryThreshold
 	if threshold <= 0 {
 		threshold = defaultDiscoveryThreshold

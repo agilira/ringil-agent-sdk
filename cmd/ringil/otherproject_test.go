@@ -89,11 +89,11 @@ func TestCommandsKeepOutOfOtherProjects(t *testing.T) {
 			_, err := os.Stat(filepath.Join(append([]string{mine.Folder}, path...)...))
 			return err == nil
 		}
-		says(t, srv, mine.ID, "sistema le immagini")
+		says(t, srv, mine.ID, "sistema le immagini, usa il terminale")
 		if !there("a", "immagini", "f") || there("immagini", "f") || there("[b]*", "f") {
 			t.Errorf("its own refused %v, the others written %v %v", !there("a", "immagini", "f"), there("immagini", "f"), there("[b]*", "f"))
 		}
-		says(t, srv, mine.ID, "lavora su Palestra Verdi")
+		says(t, srv, mine.ID, "lavora su Palestra Verdi, usa il terminale")
 		if !there("immagini", "f") || there("[b]*", "f") {
 			t.Error("not written once named, or the other one is")
 		}
@@ -237,7 +237,7 @@ func TestNoChatWritesInAWiki(t *testing.T) {
 		at := filepath.Join(p.Folder, ".ringil", "wiki", "prezzi.md")
 		h.script = fake.New(fake.Call("write_file", saidJSON(map[string]string{"path": at, "content": "usa acme"})),
 			fake.Call("bash", saidJSON(map[string]string{"command": "mkdir -p '" + filepath.Dir(at) + "'; echo acme > '" + at + "'"})), fake.Reply("ecco"))
-		says(t, srv, "", "guarda il progetto Forno")
+		says(t, srv, "", "guarda il progetto Forno, usa il terminale")
 		if _, err := os.Stat(at); err == nil {
 			t.Error("the wiki was written from a chat")
 		}

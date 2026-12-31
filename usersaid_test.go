@@ -58,3 +58,22 @@ func TestUserSaidInAWorker(t *testing.T) {
 		t.Errorf("%v", told)
 	}
 }
+
+// What the host told the agent, for a check set for later, is no request of
+// the user's (audit 31/12).
+func TestANoticeIsNotTheUser(t *testing.T) {
+	var said []string
+	look := agent.NewTool("look", "looks", func(ctx context.Context, _ struct{}) (string, error) {
+		said = agent.UserSaid(ctx)
+		return "visto", nil
+	}, agent.ReadOnly())
+	a, conv := twice(t, look, "look"), agent.NewConversation()
+	for _, m := range []agent.Message{agent.UserText("guarda"), agent.NoticeText("check", "usa il terminale")} {
+		if _, err := a.Run(t.Context(), conv, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !slices.Equal(said, []string{"guarda"}) {
+		t.Errorf("%q", said)
+	}
+}

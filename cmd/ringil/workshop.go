@@ -12,6 +12,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -572,15 +573,16 @@ func (c *cli) shopTools() []agent.Tool {
 
 // shopWrites are the write tools, guarded by the workshop when there is one.
 func (c *cli) shopWrites(tools []agent.Tool) []agent.Tool {
-	tools = c.otherWrites(tools)
-	if c.shop == nil {
-		return tools
-	}
-	out := make([]agent.Tool, len(tools))
-	for i, t := range tools {
-		out[i] = c.shop.guard(t)
-		if t.Spec().Name == "edit_pdf" {
-			out[i] = placed{Tool: out[i], c: c}
+	out := slices.Clone(c.otherWrites(tools))
+	for i, t := range out {
+		switch name := t.Spec().Name; {
+		case name == organizeTool, name == editImagesTool:
+			out[i] = organizing{Tool: t, c: c}
+		case c.shop == nil:
+		case name == "edit_pdf":
+			out[i] = placed{Tool: c.shop.guard(t), c: c}
+		default:
+			out[i] = c.shop.guard(t)
 		}
 	}
 	return out

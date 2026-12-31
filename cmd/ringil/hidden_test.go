@@ -109,7 +109,7 @@ func TestMarkGoesBackOnlyWhereItWas(t *testing.T) {
 		fake.Call("write_file", `{"path":"b.env","content":"T=`+mark+`"}`),
 		fake.Call("bash", `{"command":"echo '`+mark+`' > c.env"}`),
 		fake.Reply("done"))
-	if code := h.run("--no-approvals", "run", "-w", work, "rename it"); code != exitOK {
+	if code := h.run("--no-approvals", "run", "-w", work, "rename it using bash"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	if got := fileIn(t, path); got != "A=1\nGH_TOKEN="+fakeKey+"\nB=2\n" {

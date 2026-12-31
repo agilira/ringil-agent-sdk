@@ -64,6 +64,7 @@ func (c *cli) delegateCrew(ctx *orpheus.Context, p agent.Provider, parentTools a
 			// a fork starts from the whole talk: compacted as the run's
 			ContextWindow: c.flagInt(ctx, "context-window"),
 			Compaction:    c.compaction(ctx),
+			LastResort:    c.lastResort(), // as open to them as to the agent
 		},
 		Workers: append([]delegate.Worker{
 			{Name: "explore", Description: "searches and reads files, read-only; for questions like where is X, how does Y work", Role: exploreRole + " " + dataTold, Tools: explore, Prepare: c.prepareWorker(false, false)},

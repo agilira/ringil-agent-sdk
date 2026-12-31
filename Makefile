@@ -1,7 +1,7 @@
 # Go Makefile - AGILira Standard
 # Usage: make help
 
-.PHONY: help desktop test race coverage fmt vet staticcheck errcheck gosec govulcheck gocyclo lint security check check-race deps clean tools fuzz bench live live-local live-nim live-anthropic
+.PHONY: help desktop test race coverage fmt vet tidy staticcheck errcheck gosec govulcheck gocyclo lint security check check-race deps clean tools fuzz bench live live-local live-nim live-anthropic
 .DEFAULT_GOAL := help
 
 # Variables
@@ -86,7 +86,15 @@ gocyclo: ## Fail on any function with cyclomatic complexity of 10 or more
 	@echo "$(YELLOW)Running gocyclo...$(NC)"
 	@test -z "$$($(TOOLS_DIR)/gocyclo -over 9 .)" || ($(TOOLS_DIR)/gocyclo -over 9 . && exit 1)
 
-lint: staticcheck errcheck gocyclo ## Run all linters
+# One module's new import changes the go.mod of those that use it, and the CI
+# builds each alone: all of them, the library first and the program last.
+# git's own list, so a new module is never forgotten.
+tidy: ## Bring every module's go.mod and go.sum in step
+	@echo "$(YELLOW)Tidying every module...$(NC)"
+	@for m in . $$(git ls-files '*/go.mod' | grep -v '^cmd/' | xargs -n1 dirname) $$(git ls-files 'cmd/*go.mod' | xargs -n1 dirname); do \
+		(cd $$m && GOWORK=off go mod tidy) || exit 1; done
+
+lint: tidy staticcheck errcheck gocyclo ## Run all linters
 	@echo "$(GREEN)All linters completed.$(NC)"
 
 security: gosec govulcheck ## Run security checks
@@ -140,8 +148,7 @@ deps: ## Download and verify dependencies
 	@$(call EACH,go mod download)
 	@echo "$(YELLOW)Verifying dependencies...$(NC)"
 	@$(call EACH,go mod verify)
-	@echo "$(YELLOW)Tidying dependencies...$(NC)"
-	@$(call EACH,go mod tidy)
+	@$(MAKE) --no-print-directory tidy
 
 clean: ## Clean test artifacts and cache
 	@echo "$(YELLOW)Cleaning...$(NC)"

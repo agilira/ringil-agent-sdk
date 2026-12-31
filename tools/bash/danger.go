@@ -421,7 +421,16 @@ var gitChecks = map[string]func([]string) string{
 		return when(hasShort(a, 'D') || hasShort(a, 'M') || del && force, "git branch -D deletes unmerged work")
 	},
 	"stash": func(a []string) string {
+		if has(a, "--include-untracked", "--all") || hasShort(a, 'u') || hasShort(a, 'a') {
+			return "git stash -u takes the files git does not know away from the folder"
+		}
 		return when(len(a) > 0 && (a[0] == "drop" || a[0] == "clear"), "git stash drop deletes stashed work")
+	},
+	"rm": func(a []string) string {
+		return when(has(a, "--force") || hasShort(a, 'f'), "git rm -f deletes files with their changes")
+	},
+	"mv": func(a []string) string {
+		return when(has(a, "--force") || hasShort(a, 'f'), "git mv -f writes over the file that is there")
 	},
 	"rebase":        func([]string) string { return "git rebase rewrites history" },
 	"filter-branch": func([]string) string { return "git filter-branch rewrites history" },

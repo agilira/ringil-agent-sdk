@@ -59,65 +59,10 @@ var windows sync.Map
 // artifacts and named in its answer, as write_file's are.
 type bashShowing struct {
 	agent.Tool
-	c   *cli
-	dir string
-	big *atomic.Bool // dir was past maxListed: not looked in again this run
-}
-
-// bashWhole is bash, that takes no workbook nor PDF apart: there are tools for
-// them.
-type bashWhole struct {
-	agent.Tool
-	c *cli
-	// drew is the last run stopped from drawing a PDF
-	drew *firstOf
-}
-
-// keepsWhole has bash among tools do so.
-func (c *cli) keepsWhole(tools []agent.Tool) []agent.Tool {
-	out := slices.Clone(tools)
-	for i, t := range out {
-		if t.Spec().Name == "bash" {
-			out[i] = bashWhole{Tool: t, c: c, drew: new(firstOf)}
-		}
-	}
-	return out
-}
-
-func (s bashWhole) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
-	if takesBookApart(input) {
-		return agent.ToolOutput{}, agent.ToolError(ErrBookApart, "Not run: a workbook is not opened as an archive. read_document shows all it has, days and percentages as the user sees them, and edit_sheet changes it; write_sheet makes one. If they cannot do what the user asked, say so.")
-	}
-	if takesPDFApart(input) {
-		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run, and no other command on a PDF will be. Call edit_pdf now: from is the PDF, path a new name, and changes what to do, such as [{\"action\":\"lighten\"}] to make it weigh less, or rotate, remove, write, fill. To read it, its bookmarks or its form, call read_document. A PDF closed with a password, or damaged, is not opened in other ways: the user gives a good copy.")
-	}
-	if name := s.c.shutPDF(commandOf(input)); name != "" {
-		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: "+name+" cannot be opened, and is not to be looked into or repaired. Answer the user now: say that it is damaged or closed, and ask for a good copy.")
-	}
-	if s.c.settledPDF(agent.RootRunID(ctx), commandOf(input)) {
-		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: edit_pdf said why that PDF is not made lighter, and that is the answer. Give it to the user now, in your own words, with what they can do.")
-	}
-	if drawsPDF(input) && s.drew.first(agent.RunID(ctx)) {
-		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: to look at a PDF there is view_media, and the pages edit_pdf changed were shown to you already: do not look at them again, answer the user. Only if the user asked for pictures of the pages as files, run it again.")
-	}
-	return s.Tool.Call(ctx, input)
-}
-
-// firstOf tells the first time something is done in a run.
-type firstOf struct {
-	mu   sync.Mutex
-	seen bool
-	run  string
-}
-
-func (f *firstOf) first(run string) bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if f.seen && f.run == run {
-		return false
-	}
-	f.seen, f.run = true, run
-	return true
+	c    *cli
+	dir  string
+	big  *atomic.Bool // dir was past maxListed: not looked in again this run
+	done bool         // the workbooks are worked out already
 }
 
 // Call runs the command, and shows what it made.
@@ -148,7 +93,10 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return out, nil
 	}
-	toCalculate := s.took(input, booksWritten(books, after))
+	var toCalculate []string
+	if !s.done {
+		toCalculate = s.took(input, booksWritten(books, after))
+	}
 	s.c.sent.byCommand(ctx, commandOf(input), s.took(input, freshFiles(before, after)))
 	if !show {
 		out.Content += calculated(ctx, toCalculate, books)

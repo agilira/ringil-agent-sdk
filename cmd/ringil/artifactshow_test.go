@@ -4,13 +4,16 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/agilira/ringil-agent-sdk/delegate"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/delegate"
+
+	"net/http"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
@@ -19,7 +22,6 @@ import (
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
-	"net/http"
 )
 
 // 11/12: a file the agent makes is shown in the chat, whether it says so
@@ -321,7 +323,7 @@ func TestAUsersOwnFileChangedIsShown(t *testing.T) {
 				if err := os.WriteFile(file, []byte("<p>old</p>"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				says(t, srv, p.ID, "cambia la pagina")
+				says(t, srv, p.ID, "cambia la pagina, usa il terminale")
 				if got, _ := os.ReadFile(file); !strings.Contains(string(got), "new") {
 					t.Fatalf("not changed: %s", got)
 				}

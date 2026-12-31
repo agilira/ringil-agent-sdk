@@ -204,6 +204,6 @@ func TestEditSheetTooLarge(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := openRW(t, Config{Dirs: []string{dir}})
-	failCall(t, r, "edit_sheet", map[string]any{"path": "huge.xlsx", "changes": []any{map[string]any{"do": "set", "cell": "A1", "values": []any{[]any{1}}}}}, ErrInput)
-	failCall(t, r, "write_sheet", budgetCall("huge.xlsx"), ErrInput)
+	failCall(t, r, "edit_sheet", map[string]any{"path": "huge.xlsx", "changes": []any{map[string]any{"do": "set", "cell": "A1", "values": []any{[]any{1}}}}}, ErrCannot)
+	failCall(t, r, "write_sheet", budgetCall("huge.xlsx"), ErrCannot)
 }

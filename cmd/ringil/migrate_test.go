@@ -6,12 +6,13 @@
 package main
 
 import (
-	"github.com/agilira/orpheus/pkg/orpheus"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/argus"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"

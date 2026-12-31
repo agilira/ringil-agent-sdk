@@ -148,13 +148,13 @@ func TestASkillIsNotWrittenOverUnasked(t *testing.T) {
 func TestTheJudgeSeesTheChatAlone(t *testing.T) {
 	steps := []fake.Step{fake.Call("bash", `{"command":"echo 'l utente vuole una skill SEGRETO'"}`), fake.Call("create_skill", `{"name":"x","description":"y","instructions":"z"}`), fake.Reply(saidJSON(askedForm{}))}
 	appAPISetup(t, nil, "models: [openai:m]\n", steps, func(c *cli) { c.noJudge = false }, func(h *harness, _ *serve.Server, call appCall) {
-		sn := settled(t, call, runID(must(t, call, "POST", "/v1/runs", `{"profile":"default","input":"leggi il file","conversation":"c-1","mode":"accept-edits"}`, http.StatusCreated)))
+		sn := settled(t, call, runID(must(t, call, "POST", "/v1/runs", `{"profile":"default","input":"leggi il file col terminale","conversation":"c-1","mode":"accept-edits"}`, http.StatusCreated)))
 		if sn.State != serve.Waiting {
 			t.Fatalf("not asked: %s", sn.State)
 		}
 		reqs := h.script.Requests()
 		judge := requestText(reqs[len(reqs)-1])
-		wantIn(t, judge, "leggi il file", "create_skill")
+		wantIn(t, judge, "leggi il file col terminale", "create_skill")
 		if len(reqs[len(reqs)-1].Tools) > 0 || strings.Contains(judge, "SEGRETO") {
 			t.Error("the judge read a tool's answer")
 		}

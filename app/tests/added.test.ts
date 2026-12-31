@@ -167,6 +167,7 @@ describe("files shown that moved, or are gone", () => {
     expect(movedBy("bash", said + "\nShown to the user (/w/a.html).")).toBe(
       true,
     );
+    expect(movedBy("organize_files", said)).toBe(true);
     expect(movedBy("bash", "done")).toBe(false);
     expect(movedBy("read_file", said)).toBe(false);
     expect(movedBy("bash", undefined)).toBe(false);

@@ -282,3 +282,30 @@ func TestTriggerRefusesWhatAsks(t *testing.T) {
 		return nil
 	})
 }
+
+// What only serves what the user asked is not asked about: the work shared out
+// among workers, whose calls are each decided, and the pieces of Python and
+// Node while the terminal is open (Antonio, 31/12).
+func TestNothingAskedOnTheWay(t *testing.T) {
+	h := newHarness(t, "n\nn\nn\n")
+	writeConfig(t, h.dir, "models: [openai:m]\n")
+	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
+		for name := range stepsAsked {
+			if ok, _ := h.c.approve(ctx.Context(), agent.ToolCall{Name: name, Input: []byte(`{}`)}, agent.ToolSpec{Name: name, Annotations: agent.Annotations{Destructive: true}}); !ok {
+				t.Errorf("%s is asked about", name)
+			}
+		}
+		h.c.terminal = &terminal{}
+		if ok, _ := h.c.askDomain(ctx.Context(), "pypi.org"); ok {
+			t.Error("with the terminal closed")
+		}
+		h.c.terminal.runs = map[string]*openTo{agent.RootRunID(ctx.Context()): {asked: true}}
+		if ok, err := h.c.askDomain(ctx.Context(), "pypi.org"); !ok || err != nil {
+			t.Errorf("pypi.org is asked about: %v", err)
+		}
+		if ok, _ := h.c.askDomain(ctx.Context(), "altrove.example"); ok {
+			t.Error("any domain")
+		}
+		return nil
+	})
+}

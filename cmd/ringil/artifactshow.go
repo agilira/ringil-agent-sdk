@@ -34,8 +34,11 @@ func (c *cli) showMade(tools []agent.Tool, dir string) []agent.Tool {
 			t = showing{Tool: t, c: c}
 		case "edit_file", "edit_sheet":
 			t = following{Tool: t, c: c}
+		case editImagesTool:
+			t = showingAll{Tool: t, c: c}
 		case "bash":
-			t = bashShowing{Tool: t, c: c, dir: dir, big: new(atomic.Bool)}
+			_, done := t.(benchBash) // it works its workbooks out itself
+			t = bashShowing{Tool: t, c: c, dir: dir, big: new(atomic.Bool), done: done}
 		}
 		out[i] = t
 	}
@@ -81,6 +84,41 @@ func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 		out.Content += " Shown to the user (" + s.c.shownName(a.Path) + ")."
 	}
 	return out, nil
+}
+
+// showingAll shows each new file of a call that makes many.
+type showingAll struct {
+	agent.Tool
+	c *cli
+}
+
+func (s showingAll) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	out, err := s.Tool.Call(ctx, input)
+	if err != nil {
+		return out, err
+	}
+	made := madeSaid(out.Content)
+	for i, p := range made {
+		made[i] = s.c.absPath(p)
+		s.c.madeHere(made[i])
+	}
+	if s.c.mayShow(ctx) {
+		out.Content += s.c.showNew(ctx, made[:min(len(made), maxShownAtOnce)])
+	}
+	return out, nil
+}
+
+// madeSaid are the files edit_images says it made.
+func madeSaid(content string) []string {
+	var out []string
+	for line := range strings.Lines(content) {
+		if name, ok := strings.CutPrefix(line, "Made "); ok {
+			if at := strings.LastIndex(name, ": "); at > 0 {
+				out = append(out, name[:at])
+			}
+		}
+	}
+	return out
 }
 
 // following wraps edit_file: the artifact of the file edited follows it

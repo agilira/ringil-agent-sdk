@@ -208,7 +208,15 @@ func (c *cli) startBackground(ctx *orpheus.Context, run context.Context, srv *se
 	// (15/12): beside serve, which answers meanwhile
 	stopKeeping := c.keepMadeOnce(run, srv.KeepMade)
 	stopComponents := c.components.start(run, c.log)
-	return func() { stopTriggers(); stopChannels(); stopKeeping(); stopComponents(); c.recordings.Close() }, nil
+	stopHouse := keepHouse(run)
+	return func() {
+		stopTriggers()
+		stopChannels()
+		stopKeeping()
+		stopComponents()
+		stopHouse()
+		c.recordings.Close()
+	}, nil
 }
 
 // newServer builds the server: its token, the shared remote tools, the

@@ -259,10 +259,10 @@ func (w *workspace) revealCell(file string, c *sheet.Cell) error {
 }
 
 // sheetCurrent checks the workbook size before requiring read state, so an
-// oversized workbook returns ErrInput instead of looping on ErrNotRead.
+// oversized workbook returns ErrCannot instead of looping on ErrNotRead.
 func (w *workspace) sheetCurrent(t *target, whole bool) ([]byte, error) {
 	if info, err := t.dir.Lstat(t.name); err == nil && info.Size() > maxWrite {
-		return nil, agent.ToolError(ErrInput, "The workbook is larger than 10 MiB: it cannot be changed here.")
+		return nil, agent.ToolError(ErrCannot, "The workbook is larger than 10 MiB: it cannot be changed here.")
 	}
 	now, err := w.current(t, whole)
 	if err != nil {

@@ -73,6 +73,8 @@ const (
 	mAskSheet         msg = "ask_sheet"
 	mAskSheetEdit     msg = "ask_sheet_edit"
 	mAskPDF           msg = "ask_pdf"
+	mAskOrganize      msg = "ask_organize"
+	mAskImages        msg = "ask_images"
 	mAskPDFUnsign     msg = "ask_pdf_unsign"
 	mAskEditAll       msg = "ask_edit_all"
 	mAskProtected     msg = "ask_protected"
@@ -146,6 +148,8 @@ var texts = map[string]speech{
 		mAskWrite:         "May I write this to {}?",
 		mAskSheet:         "May I make the Excel sheet {}?",
 		mAskSheetEdit:     "May I change the Excel sheet {}?",
+		mAskOrganize:      "May I make these changes to the files?",
+		mAskImages:        "May I make these new pictures?",
 		mAskPDF:           "May I make the PDF {}?",
 		mAskPDFUnsign:     "May I make the PDF {}? Its digital signature will no longer be valid.",
 		mAskEdit:          "May I change {}? Lines with - go, lines with + come:",
@@ -219,6 +223,8 @@ var texts = map[string]speech{
 		mAskWrite:         "Posso scrivere questo in {}?",
 		mAskSheet:         "Posso creare il foglio Excel {}?",
 		mAskSheetEdit:     "Posso modificare il foglio Excel {}?",
+		mAskOrganize:      "Posso fare questi cambi ai file?",
+		mAskImages:        "Posso creare queste nuove immagini?",
 		mAskPDF:           "Posso preparare il PDF {}?",
 		mAskPDFUnsign:     "Posso preparare il PDF {}? La firma digitale non sarà più valida.",
 		mAskEdit:          "Posso modificare {}? Le righe con - escono, quelle con + entrano:",

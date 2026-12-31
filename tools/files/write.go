@@ -114,7 +114,7 @@ func (w *workspace) editTool() agent.Tool {
 
 // WriteTools implements Workspace.
 func (w *workspace) WriteTools() []agent.Tool {
-	return []agent.Tool{w.writeTool(), w.editTool(), w.writeSheetTool(), w.editSheetTool(), w.editPDFTool()}
+	return []agent.Tool{w.writeTool(), w.editTool(), w.writeSheetTool(), w.editSheetTool(), w.editPDFTool(), w.editImagesTool(), w.organizeTool()}
 }
 
 func (w *workspace) write(ctx context.Context, in writeIn) (string, error) {
@@ -313,7 +313,7 @@ func (w *workspace) target(ctx context.Context, path string, create bool) (*targ
 	if err != nil {
 		return nil, err
 	}
-	dir, realDir, err := w.writeDir(filepath.Dir(abs), create)
+	dir, realDir, err := w.dirOf(abs, create)
 	if err != nil {
 		return nil, err
 	}
@@ -338,6 +338,24 @@ func (w *workspace) vet(ctx context.Context, real string) (bool, error) {
 		return false, nil
 	}
 	return true, w.confirm(ctx, real)
+}
+
+// dirOf opens the folder of the file at abs, to write it. That of a file granted
+// alone is no grant: check lets through that file and no other.
+func (w *workspace) dirOf(abs string, create bool) (*os.Root, string, error) {
+	dir := filepath.Dir(abs)
+	if grant, ok := w.grantOf(abs); !ok || grant != dir || w.inGrant(dir) {
+		return w.writeDir(dir, create)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, "", statError(err)
+	}
+	real, err := realDir(root)
+	if err != nil {
+		closeRoot(root)
+	}
+	return root, real, err
 }
 
 // writeDir opens dir through its grant, creating it when asked, and
@@ -399,7 +417,7 @@ func realDir(root *os.Root) (string, error) {
 // check vets the target: inside a grant, not excluded, not a link or
 // anything but a regular file, protected only if the host confirms.
 func (w *workspace) check(ctx context.Context, t *target) error {
-	if _, ok := w.grantOf(filepath.Dir(t.real)); !ok {
+	if _, ok := w.grantOf(t.real); !ok {
 		return agent.ToolError(ErrOutside, "That path leads outside the granted directories.")
 	}
 	if w.readOnlyAt(t.real) {
@@ -490,6 +508,7 @@ func (w *workspace) commit(ctx context.Context, t *target, data []byte) error {
 	if !t.exists {
 		mode = 0o644
 	}
+	ours := !t.exists || w.MadeHere(ctx, t.real)
 	// Short whatever the name: a 255-byte name must still be writable.
 	tmp := ".ringil-" + strings.ToLower(rand.Text()[:12]) + ".tmp"
 	err := writeTemp(t.dir, tmp, data, mode)
@@ -504,6 +523,9 @@ func (w *workspace) commit(ctx context.Context, t *target, data []byte) error {
 		return errors.Wrap(err, ErrIO, "cannot write the file")
 	}
 	w.remember(t.real, stamp{sum: sha256.Sum256(data), whole: true})
+	if ours {
+		w.madeNow(ctx, t.real)
+	}
 	return nil
 }
 

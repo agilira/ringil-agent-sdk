@@ -110,7 +110,7 @@ func TestTheUsersAgentsHaveTheRules(t *testing.T) {
 	for _, own := range []string{"", "    models: [openai:m2]\n"} {
 		steps := []fake.Step{fake.Call("scrittore", `{"description":"page","task":"write a page"}`), fake.Reply("fatto"), fake.Reply("ok")}
 		picturesBody(t, "profiles:\n  scrittore:\n    title: Scrittore\n"+own, steps, func(h *harness, call appCall) {
-			asks(t, h, call, "una pagina", "")
+			asks(t, h, call, "una pagina, usa il terminale", "")
 			got := toldInAll(h.script.Requests()[1])
 			for _, want := range []string{workerRules, "stock pictures", commandsTold} {
 				if !strings.Contains(got, want) {
@@ -140,7 +140,7 @@ func TestLooseFiles(t *testing.T) {
 func TestAWorkerHasTheRules(t *testing.T) {
 	steps := []fake.Step{fake.Call("general", `{"description":"page","task":"write a page"}`), fake.Call("write_file", `{"path":"index.html","content":"x"}`), fake.Reply("fatto"), fake.Reply("ok")}
 	withPictures(t, steps, func(h *harness, _ *serve.Server, call appCall) {
-		asks(t, h, call, "una pagina", "")
+		asks(t, h, call, "una pagina, usa il terminale", "")
 		r := h.script.Requests()
 		got := toldInAll(r[1])
 		for _, want := range []string{workerRules, "stock pictures", commandsTold} {

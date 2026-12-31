@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/agilira/ringil-agent-sdk"
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )

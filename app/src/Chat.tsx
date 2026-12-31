@@ -1037,6 +1037,7 @@ export function Chat({
             e.call?.name === "write_sheet" ||
             e.call?.name === "edit_sheet" ||
             e.call?.name === "edit_pdf" ||
+            e.call?.name === "edit_images" ||
             movedBy(e.call?.name, e.output?.content)) &&
           !e.output?.is_error &&
           snapshot.conversation

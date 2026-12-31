@@ -201,6 +201,9 @@ type Noun =
   | "web"
   | "page"
   | "fonts"
+  | "files_organized"
+  | "tools_ready"
+  | "images_edited"
   | "image"
   | "memory_saved"
   | "memory_searched"
@@ -241,6 +244,24 @@ const verbs: Record<string, Verb> = {
   write_sheet: { verb: "stepCreated", noun: "file", object: ["path"] },
   edit_sheet: { verb: "stepEdited", noun: "file", object: ["path"] },
   edit_pdf: { verb: "stepEdited", noun: "file", object: ["path"] },
+  edit_images: {
+    verb: "stepEditedImages",
+    summary: "stepEdited",
+    noun: "images_edited",
+    bare: true,
+  },
+  organize_files: {
+    verb: "stepOrganizedFiles",
+    summary: "stepOrganized",
+    noun: "files_organized",
+    bare: true,
+  },
+  use_terminal: {
+    verb: "stepReadyTools",
+    summary: "stepReady",
+    noun: "tools_ready",
+    bare: true,
+  },
   list_directory: {
     verb: "stepListed",
     noun: "folder",

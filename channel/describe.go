@@ -80,6 +80,12 @@ var knownTools = map[string]asking{
 		}
 		return question{text: sp.t(m, f.path("path"))}
 	}},
+	"organize_files": {[]string{"changes"}, func(sp speech, f *callFields) question {
+		return question{text: sp.t(mAskOrganize), code: f.organized("changes")}
+	}},
+	"edit_images": {[]string{"changes", "width", "height", "shape", "turn", "max_kb"}, func(sp speech, f *callFields) question {
+		return question{text: sp.t(mAskImages), code: f.organized("changes")}
+	}},
 	"write_protected_file": {[]string{"path"}, func(sp speech, f *callFields) question {
 		return question{text: sp.t(mAskProtected, f.path("path"))}
 	}},
@@ -223,6 +229,26 @@ func (f *callFields) edits(name string) []string {
 		f.ok = f.ok && e.ok && e.only("old_string", "new_string")
 	}
 	return out
+}
+
+// organized are the lines of organize_files' changes: what, and where to; ok
+// turns false at one with other fields.
+func (f *callFields) organized(name string) string {
+	var list []map[string]json.RawMessage
+	if json.Unmarshal(f.in[name], &list) != nil {
+		f.ok = false
+	}
+	lines := make([]string, 0, len(list))
+	for _, in := range list {
+		e := fieldsOf(in)
+		line := strings.TrimSpace(e.text("do") + " " + e.path("path"))
+		if to := e.text("to"); to != "" {
+			line += " → " + inline(to)
+		}
+		f.ok = f.ok && e.ok && e.only("do", "path", "to", "area", "take", "pages", "width", "height", "shape", "turn", "max_kb")
+		lines = append(lines, line)
+	}
+	return strings.Join(lines, "\n")
 }
 
 // path is a path field as the tools read it (cleaned: "a\n\n/../b" is

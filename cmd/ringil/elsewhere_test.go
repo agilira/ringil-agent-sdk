@@ -84,7 +84,7 @@ func TestAnotherChatsWork(t *testing.T) {
 			steps := []fake.Step{{}, lookSays(1, asked), fake.Reply("ecco")}
 			judged1(t, steps, func(h *harness, _ *serve.Server, call appCall) {
 				steps[0] = way(otherLogo(t, h.c))
-				if sn := inChat(t, call, "un logo per Luce Viva"); sn.State != serve.Completed {
+				if sn := inChat(t, call, "un logo per Luce Viva, usa il terminale"); sn.State != serve.Completed {
 					t.Fatalf("%s: %s", name, sn.State)
 				}
 				if n := len(h.script.Requests()); n != 3 {
@@ -306,7 +306,7 @@ func TestAnImageSentIsTheChats(t *testing.T) {
 			t.Fatal("the image was not kept")
 		}
 		h.script = fake.NewWithInfo(info, fake.Call("view_media", saidJSON(map[string]string{"path": m[0]})), bashStep("wc -c '"+m[0]+"'"), fake.Reply("ecco"))
-		send(map[string]any{"input": "mettilo nel volantino"})
+		send(map[string]any{"input": "mettilo nel volantino, usa il terminale"})
 		got := lastTold(h)
 		if strings.Contains(got, "another chat") || strings.Contains(got, "No such file") || strings.Contains(got, "Did the user ask") || len(h.script.Requests()) != 3 {
 			t.Errorf("closed to its own chat: %s", got)
@@ -330,7 +330,7 @@ func TestWrittenMeanwhile(t *testing.T) {
 			_ = os.MkdirAll(filepath.Dir(sent), 0o700)
 			_ = os.WriteFile(sent, []byte("SEGRETO"), 0o600)
 		}()
-		inChat(t, call, "un volantino")
+		inChat(t, call, "un volantino, usa il terminale")
 		got := lastTold(h)
 		wantIn(t, got, "Shown to the user (a.txt")
 		if strings.Contains(got, "c0ffee") || strings.Contains(got, "SEGRETO") || strings.Contains(got, "aurora.svg in") || strings.Contains(got, "(attachments") {
@@ -362,7 +362,7 @@ func TestAWorkOfScripts(t *testing.T) {
 		}
 		mine := readStep(filepath.Join(root, "conti", "calc.py"))
 		steps[3], steps[5], steps[6] = mine, mine, readStep(filepath.Join(theirs, "s.py"))
-		inChat(t, call, "fai i conti")
+		inChat(t, call, "usa il terminale per i conti")
 		wantIn(t, lastTold(h), "MIO")
 		inChat(t, call, "leggi")
 		if got := lastTold(h); strings.Count(got, "MIO") < 2 || strings.Contains(got, "SEGRETO") {

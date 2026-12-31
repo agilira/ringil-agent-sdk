@@ -74,6 +74,10 @@ describe("doing", () => {
     expect(it_(["edit_pdf", { path: "moduli/f24.pdf" }])).toBe(
       "Modifico f24.pdf",
     );
+    expect(it_(["edit_images", { changes: [] }])).toBe("Modifico le immagini");
+    expect(it_(["organize_files", { changes: [] }])).toBe(
+      "Modifico i tuoi file",
+    );
     expect(it_(["read_file", { path: "/memory/x.md" }])).toBe(
       "Leggo nella memoria",
     );

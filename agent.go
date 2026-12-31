@@ -164,6 +164,8 @@ type Config struct {
 	// model (02/12: with 32 tools one ran a file for "show me hello
 	// world"; with 5, it answered).
 	Core []string
+	// LastResort are tools the model is given only once they are open.
+	LastResort LastResort
 	// Memory, when set, recalls the records relevant to each user turn
 	// into that turn's input (a PartContext, as Context). Writing memories
 	// is up to the host, or to the model through the tools in package
@@ -281,7 +283,7 @@ func (l *loop) Stream(ctx context.Context, conv Conversation, input Message) ite
 func (l *loop) turn(ctx context.Context, conv Conversation, input Message, ev *eventer) error {
 	r := newRun(l.cfg, conv, ev)
 	r.compactor, r.opaque = l.compactor, l.opaque
-	now := asked{text: input.Text(), before: slices.Clone(r.msgs)}
+	now := asked{text: input.Text(), notice: input.Notice(), before: slices.Clone(r.msgs)}
 	if above, ok := ctx.Value(inputKey{}).(asked); ok {
 		if now.first = above.first; now.first == nil {
 			now.first = &above
@@ -338,6 +340,7 @@ type inputKey struct{}
 // and the conversation before it.
 type asked struct {
 	text   string
+	notice bool // the text is the host's, not the person's
 	before []Message
 	first  *asked // of the run that started this one, or started that; nil for none
 }
@@ -373,11 +376,11 @@ func ContextHeld(ctx context.Context, name string) string {
 func UserSaid(ctx context.Context) []string {
 	a := ofUser(ctx)
 	var said []string
-	if a.text != "" { // else pictures alone
+	if a.text != "" && !a.notice { // else pictures alone, or what the agent told itself
 		said = append(said, a.text)
 	}
 	for _, m := range slices.Backward(a.before) {
-		if m.Role == RoleUser && m.Text() != "" {
+		if m.Role == RoleUser && !m.Notice() && m.Text() != "" {
 			return append(said, m.Text())
 		}
 	}
@@ -1061,7 +1064,7 @@ func (r *run) noAnswer(resp *Response) bool {
 	if unread(resp) {
 		return r.cfg.MaxTurns <= 0 || r.result.Turns+1 < r.cfg.MaxTurns // the last turn there is: its words are kept
 	}
-	return empty(resp) && !r.cfg.NoEmptyRetry && r.cfg.Tools != nil && len(r.toolSpecs()) > 0
+	return empty(resp) && !r.cfg.NoEmptyRetry && r.cfg.Tools != nil && len(r.cfg.Tools.Specs()) > 0
 }
 
 // unread: resp's call, written as text, did not reach the run.
@@ -1085,7 +1088,7 @@ func (r *run) askAgain(ctx context.Context, resp *Response) (*Response, error) {
 	// The nudge joins the conversation as a system message, after
 	// what it concerns: the system prompt and the history stay as
 	// they were (21/11: it rebuilt the system prompt, a cache miss).
-	nudge := r.emptyNudge(resp.Message)
+	nudge := r.emptyNudge(ctx, resp.Message)
 	if resp.CallAsText {
 		nudge = "Your last reply held a tool call written as text: it did not run, and the user did not see it. Go on: make the call as a tool call, or answer the user in plain words."
 	}
@@ -1100,11 +1103,11 @@ func (r *run) askAgain(ctx context.Context, resp *Response) (*Response, error) {
 // only thought wrote no answer: it is asked for it (02/12: a model
 // reasoned "no tool is needed, I show the code" and ended there; telling
 // it to call a tool would send it to one).
-func (r *run) emptyNudge(reply Message) string {
+func (r *run) emptyNudge(ctx context.Context, reply Message) string {
 	if thought(reply) {
 		return "Your last reply held only your reasoning and no answer. Write your answer to the user now; call a tool only if the request needs one."
 	}
-	specs := r.toolSpecs()
+	specs := r.toolSpecs(ctx)
 	names := make([]string, 0, min(len(specs), 40))
 	for _, s := range specs[:min(len(specs), 40)] {
 		names = append(names, s.Name)
@@ -1142,7 +1145,7 @@ func (r *run) withEphemeral() []Message {
 
 // request sends the conversation with the given system prompt.
 func (r *run) request(ctx context.Context, system string) (*Response, error) {
-	full := &Request{System: system, Messages: r.withEphemeral(), Tools: r.toolSpecs(), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format,
+	full := &Request{System: system, Messages: r.withEphemeral(), Tools: r.toolSpecs(ctx), MaxTokens: r.cfg.MaxTokens, Format: r.cfg.Format,
 		WebSearch: r.searchOn()}
 	r.loops.close(full)
 	if err := r.cfg.Hooks.beforeModel(ctx, ModelCall{Turn: r.result.Turns, Usage: r.result.Usage, Request: full}); err != nil {
@@ -1635,14 +1638,15 @@ func (r *run) runOne(ctx context.Context, call ToolCall) (ToolResult, error) {
 }
 
 // toolSpecs are the schemas sent with a request.
-func (r *run) toolSpecs() []ToolSpec {
-	switch {
-	case r.cfg.Tools == nil:
+func (r *run) toolSpecs(ctx context.Context) []ToolSpec {
+	if r.cfg.Tools == nil {
 		return nil
-	case r.disc != nil:
-		return r.disc.specs(r.cfg.Tools.Specs())
 	}
-	return r.cfg.Tools.Specs()
+	given, back := r.cfg.LastResort.split(r.cfg.Tools.Specs())
+	if r.disc != nil {
+		given = r.disc.specs(given)
+	}
+	return append(slices.Clip(given), r.cfg.LastResort.opened(ctx, back)...)
 }
 
 func (r *run) spec(name string) (ToolSpec, bool) {

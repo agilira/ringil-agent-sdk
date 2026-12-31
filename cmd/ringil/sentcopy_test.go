@@ -124,7 +124,7 @@ func TestACommandLeavesWhatWasSent(t *testing.T) {
 		at := filepath.Join(h.c.uploads(), sentBatch, "listino.txt")
 		writeTexts(t, h.c.uploads(), map[string]string{sentBatch + "/listino.txt": "pane 1\n"})
 		steps[0] = bashStep("cat '" + at + "'; echo no > '" + at + "'; rm -f '" + at + "'")
-		sendFiles(t, call, "aggiorna", "listino.txt", false)
+		sendFiles(t, call, "aggiorna, usa il terminale", "listino.txt", false)
 		if textAt(t, at) != "pane 1\n" || !strings.Contains(lastTold(h), "pane 1") {
 			t.Error(lastTold(h))
 		}
@@ -162,7 +162,7 @@ func TestACopyByCommandIsTheCopy(t *testing.T) {
 		at := filepath.Join(h.c.uploads(), sentBatch, "listino.txt")
 		writeTexts(t, h.c.uploads(), map[string]string{sentBatch + "/listino.txt": "pane 1\nlatte 2\n"})
 		steps[1], steps[4] = bashStep("cp '"+at+"' nuovo.txt"), editStep(at, "latte 2", "latte 3")
-		sendFiles(t, call, "aggiorna", "listino.txt", false)
+		sendFiles(t, call, "aggiorna, usa il terminale", "listino.txt", false)
 		got := sentCopiesIn(t, h.c)
 		if len(got) != 1 || got[0].CopyOf != pathsec.Real(at) || got[0].Title != "listino" || textAt(t, got[0].Path) != "pane 2\nlatte 3\n" {
 			t.Errorf("%+v: %s", got, lastTold(h))

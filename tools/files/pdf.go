@@ -234,7 +234,7 @@ func (w *workspace) pdfSources(ctx context.Context, from []pdfFrom) ([]source, e
 			return nil, err
 		}
 		if total += len(c.Data); total > maxSave {
-			return nil, agent.ToolError(ErrInput, "Together the PDFs are larger than 256 MiB.")
+			return nil, agent.ToolError(ErrCannot, "Together the PDFs are larger than 256 MiB.")
 		}
 		out[i] = source{c, f.Pages}
 	}

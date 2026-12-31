@@ -8,7 +8,13 @@ const adding = new Set(["add_artifact", "generate_image"]);
 // them, each as "Shown to the user (path).", and only so: a file a
 // command prints (a page with ![](/abs/img.png)) is none (write_file,
 // 11/12; bash, prova 7).
-const showing = new Set(["write_file", "write_sheet", "edit_pdf", "bash"]);
+const showing = new Set([
+  "write_file",
+  "write_sheet",
+  "edit_pdf",
+  "edit_images",
+  "bash",
+]);
 
 // addedBy are the artifacts a call of tool added, among artifacts: those
 // its answer names, in the order it names them (a call that failed added
@@ -110,7 +116,9 @@ const movedLine = / shown to the user before moved with it: still shown\.$/m;
 
 // movedBy: the call moved files shown, so the list is read again at once.
 export const movedBy = (tool: string | undefined, content: unknown) =>
-  tool === "bash" && typeof content === "string" && movedLine.test(content);
+  (tool === "bash" || tool === "organize_files") &&
+  typeof content === "string" &&
+  movedLine.test(content);
 
 // stillThere: a media whose file is there; one gone leaves no broken place in
 // the chat (27/12, Antonio).

@@ -80,6 +80,7 @@ func (w *workspace) saveAs(ctx context.Context, name string, data []byte) (strin
 		return "", false, statError(err)
 	}
 	w.remember(real, stamp{sum: sha256.Sum256(data), whole: true})
+	w.madeNow(ctx, real)
 	return real, false, nil
 }
 

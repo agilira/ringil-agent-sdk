@@ -33,7 +33,7 @@ func TestCommandsOnWindows(t *testing.T) {
 	t.Setenv("USERPROFILE", me.HomeDir) // the sandbox's own ledger is there, not in testhome's
 	t.Setenv("LOCALAPPDATA", filepath.Join(me.HomeDir, "AppData", "Local"))
 	h.c.newSandbox = sandbox.Posix // as the program sets it
-	if code := h.run("run", "--workspace", dir, "x"); code != exitOK {
+	if code := h.run("run", "--workspace", dir, "use the terminal"); code != exitOK {
 		t.Fatalf("exit %d: %s", code, h.err)
 	}
 	last := h.script.Requests()[1].Messages

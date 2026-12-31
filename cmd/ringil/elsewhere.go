@@ -422,7 +422,8 @@ func (c *cli) goesElsewhere(ctx context.Context, tool string, input json.RawMess
 	case listsNames[tool]:
 		return c.goesTo(in.Path, true)
 	}
-	return slices.ContainsFunc(append(in.From, in.Path), func(p string) bool { return p != "" && c.goesTo(p, false) })
+	organized, _ := organizedPaths(input) // none in another tool's
+	return slices.ContainsFunc(slices.Concat(in.From, organized, []string{in.Path}), func(p string) bool { return p != "" && c.goesTo(p, false) })
 }
 
 // hasOtherArtifacts: the store holds an artifact that is not this chat's.
