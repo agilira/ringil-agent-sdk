@@ -24,6 +24,7 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -129,7 +130,7 @@ func (c *cli) pageDir(ctx *orpheus.Context, token string) string {
 // when nothing does (never in a container, never over another program).
 func (c *cli) ensureServe(ctx *orpheus.Context, token string) error {
 	addr := localOf(c.serveListen())
-	given := givenGlobals(ctx)
+	given := globals.Given(ctx)
 	switch state := ourServe(ctx.Context(), addr, token); state {
 	case serveOurs:
 		if len(given) > 0 {

@@ -36,6 +36,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/tongue"
 	"github.com/agilira/ringil-agent-sdk/delegate"
@@ -493,7 +494,7 @@ func (c *cli) app() *orpheus.App {
 	app := orpheus.New("ringil").
 		SetDescription("Run an AI agent from the terminal").
 		SetVersion(version)
-	addGlobals(app)
+	globals.Add(app)
 	app.AddCommand(withWorkspace(orpheus.NewCommand("chat", "Talk to the agent; /reset clears the history, /exit quits").SetHandler(c.firstRun(c.withConfig(c.cmdChat)))))
 	app.AddCommand(withWorkspace(orpheus.NewCommand("serve", "Answer a local HTTP API (loopback only, bearer token) until Ctrl-C; each run gets its own agent; set up in the serve section of ringil.yaml").SetHandler(c.withConfig(c.cmdServe)).
 		AddBoolFlag("open", "", false, "open the app in the browser even without a terminal (an installer that starts serve)").

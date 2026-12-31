@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 )
 
@@ -39,7 +40,7 @@ func (c *cli) cmdShortcut(ctx *orpheus.Context) error {
 	if err != nil {
 		return err
 	}
-	flags, err := absGlobals(givenGlobals(ctx))
+	flags, err := absGlobals(globals.Given(ctx))
 	if err != nil {
 		return err
 	}

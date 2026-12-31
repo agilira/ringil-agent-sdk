@@ -3,7 +3,9 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+// Package globals holds ringil's global flags: what each is, and those a
+// run was given.
+package globals
 
 import (
 	"strconv"
@@ -53,7 +55,8 @@ var globals = []globalFlag{
 	{"sessions-dir", "", flagString, "where sessions are stored (default: the user config directory)"},
 }
 
-func addGlobals(app *orpheus.App) {
+// Add registers them all on app.
+func Add(app *orpheus.App) {
 	for _, g := range globals {
 		switch g.kind {
 		case flagInt:
@@ -66,9 +69,9 @@ func addGlobals(app *orpheus.App) {
 	}
 }
 
-// givenGlobals are the global flags this run was given, as arguments
+// Given are the global flags this run was given, as arguments
 // (--name=value), in the table's order.
-func givenGlobals(ctx *orpheus.Context) []string {
+func Given(ctx *orpheus.Context) []string {
 	var out []string
 	for _, g := range globals {
 		if !ctx.GlobalFlagChanged(g.name) {
