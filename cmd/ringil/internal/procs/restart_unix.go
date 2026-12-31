@@ -5,16 +5,16 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package procs
 
 import (
 	"os"
 	"syscall"
 )
 
-// restart replaces the process with the same command, arguments and
+// Restart replaces the process with the same command, arguments and
 // environment: serve after an import. It returns only if that fails.
-func restart() {
+func Restart() {
 	exe, err := os.Executable()
 	if err != nil {
 		return

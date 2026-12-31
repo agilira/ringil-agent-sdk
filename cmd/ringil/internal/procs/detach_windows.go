@@ -3,7 +3,7 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package procs
 
 import (
 	"os/exec"
@@ -16,12 +16,12 @@ const (
 	createBreakawayFromJob = 0x01000000
 )
 
-// startDetached starts cmd with a console of its own that has no window
+// StartDetached starts cmd with a console of its own that has no window
 // (CREATE_NO_WINDOW: what it starts, an MCP server, a bash command,
 // inherits it, so no window opens for them either), in a group of its
 // own, out of the terminal's job when the job allows it: closing the
 // terminal does not stop it. It returns the command that started.
-func startDetached(cmd *exec.Cmd) (*exec.Cmd, error) {
+func StartDetached(cmd *exec.Cmd) (*exec.Cmd, error) {
 	flags := uint32(createNoWindow | createNewProcessGroup)
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: flags | createBreakawayFromJob}
 	if err := cmd.Start(); err == nil {

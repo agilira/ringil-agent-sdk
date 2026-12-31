@@ -17,6 +17,8 @@ import (
 	"unsafe"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
 // iconICO is Ringil's icon for Windows, made from icon/ringil.svg.
@@ -59,7 +61,7 @@ const lnkScript = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $p=Join-Path
 func runLnk(env ...string) (string, error) {
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", lnkScript) // #nosec G204 -- a fixed script; its data in the environment
 	cmd.Env = append(os.Environ(), env...)
-	hideConsole(cmd)
+	procs.HideConsole(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return "", errors.Wrap(err, ErrUsage, "the Start menu's Ringil (PowerShell, which a locked-down system may refuse): "+strings.TrimSpace(string(out)))
@@ -135,7 +137,7 @@ func runTarget(path string) string {
 	// no bound here: ringil bounds its own waits, and a message box it
 	// shows stays until the person closes it; its output is nobody's
 	cmd := exec.Command(t.Exe, append(t.Args, "app", "--from-icon")...) // #nosec G204 -- ringil, as its shortcut was made
-	hideConsole(cmd)
+	procs.HideConsole(cmd)
 	err = cmd.Run()
 	if _, exited := err.(*exec.ExitError); err != nil && !exited {
 		return "Ringil could not start: " + describe(err)

@@ -23,6 +23,7 @@ import (
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -252,7 +253,7 @@ func (c *cli) startServe(ctx context.Context, addr, token string, given []string
 	defer closeQuietly(log)
 	cmd := exec.Command(exe, append(given, "serve", "--no-browser")...) // #nosec G204 -- ringil itself, with the flags it was given
 	cmd.Stdout, cmd.Stderr = log, log
-	cmd, err = startDetached(cmd)
+	cmd, err = procs.StartDetached(cmd)
 	if err != nil {
 		return errors.Wrap(err, ErrUsage, "cannot start serve")
 	}

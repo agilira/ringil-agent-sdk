@@ -33,6 +33,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/egress"
@@ -431,7 +432,7 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},
 		actedIn:      &actModes{},
-		restart:      restart,
+		restart:      procs.Restart,
 		inImage:      inImage,
 		openURL:      openBrowser,
 		alert:        desktopAlert,

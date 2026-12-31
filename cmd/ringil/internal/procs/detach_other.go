@@ -5,16 +5,16 @@
 
 //go:build !windows
 
-package main
+package procs
 
 import (
 	"os/exec"
 	"syscall"
 )
 
-// startDetached starts cmd in a session of its own: closing the terminal
+// StartDetached starts cmd in a session of its own: closing the terminal
 // (its hang-up) does not stop it.
-func startDetached(cmd *exec.Cmd) (*exec.Cmd, error) {
+func StartDetached(cmd *exec.Cmd) (*exec.Cmd, error) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	return cmd, cmd.Start()
 }

@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
 // A browser never hands a page the path of a folder it chose; serve runs
@@ -37,7 +39,7 @@ func pickerCommand(ctx context.Context, goos, start, title string, look func(str
 			`if ($d.ShowDialog($o) -eq 'OK') { $d.SelectedPath }`
 		cmd := exec.CommandContext(ctx, "powershell", "-NoProfile", "-STA", "-Command", script) // #nosec G204 -- a fixed script; its data in the environment
 		cmd.Env = append(os.Environ(), "RINGIL_PICK_START="+start, "RINGIL_PICK_TITLE="+title)
-		hideConsole(cmd) // over the browser, and no console window flashing
+		procs.HideConsole(cmd) // over the browser, and no console window flashing
 		return cmd
 	case "darwin":
 		// choose folder; the start folder and the title as arguments.

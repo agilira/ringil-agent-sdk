@@ -24,6 +24,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 	"github.com/agilira/ringil-agent-sdk/workflow"
 )
@@ -218,7 +219,7 @@ func (c *cli) runHook(ctx context.Context, e hookEntry, ev hookEvent) (hookReply
 	cmd.Env = hookEnv(ev.Event)
 	cmd.Dir = c.hookDir()
 	cmd.WaitDelay = outputWait
-	hookProcess(cmd)
+	procs.Group(cmd)
 	out, errOut, err := runCommand(cmd)
 	err = cleanWaitDelay(cmd, err)
 	return c.interpretHook(parent, ctx, limit, e, ev, out, errOut, err)
@@ -280,7 +281,7 @@ func runCommand(cmd *exec.Cmd) (out, errOut []byte, err error) {
 	closeFiles(ow, ew) // the hook holds them now
 	outc, errc := readCapped(or, maxHookOutput), readCapped(er, maxHookReason)
 	err = cmd.Wait()
-	endGroup(cmd)
+	procs.EndGroup(cmd)
 	return collect(outc, or), collect(errc, er), err
 }
 

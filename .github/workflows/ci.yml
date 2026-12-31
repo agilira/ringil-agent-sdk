@@ -139,6 +139,10 @@ jobs:
       if: matrix.part == 'cli 1'
       working-directory: cmd/ringil
       run: go mod verify && go vet ./...
+    - name: CLI (ringil), its packages
+      if: matrix.part == 'cli 1'
+      working-directory: cmd/ringil
+      run: go test -race -timeout 5m ./internal/...
     - name: CLI (ringil)
       if: startsWith(matrix.part, 'cli')
       working-directory: cmd/ringil
