@@ -1,12 +1,14 @@
-// spellcheck.go: the spell checker's languages, where the system has no
+// spelling.go: the spell checker's languages, where the system has no
 // say in them (Linux: WebKitGTK checks with the dictionaries Enchant
 // finds, the ones the distribution's packages put there). The window's
-// side is desktop_spell_linux.go; this is what does not need it.
+// side is menu_linux.go; this is what does not need it.
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+// Package spelling is the spell checker of the app's window: its languages,
+// its menu and its dictionaries.
+package spelling
 
 import (
 	"bytes"

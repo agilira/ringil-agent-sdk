@@ -1,15 +1,15 @@
 //go:build desktop && linux && cgo && !gtk3 && !purego
 
-// desktop_spell_fetch_linux.go: a language picked in the menu without its
+// fetch_linux.go: a language picked in the menu without its
 // dictionary is fetched (fetchDict), once at a time, into the user's own
 // folder, where Enchant finds it; then it is the one in use. Apart from
-// desktop_spell_linux.go: a file with an export may declare C, not
+// menu_linux.go: a file with an export may declare C, not
 // define it.
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package spelling
 
 /*
 #include <stdlib.h>

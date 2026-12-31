@@ -29,6 +29,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/spelling"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -63,7 +64,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {
 			again.asked(m)
 			notes.asked(m)
-			spellAsked(m)
+			spelling.Asked(m)
 			printAsked(again.key, m, func() {
 				if w := win.Load(); w != nil {
 					// off the message's thread: Print waits on the window's
@@ -92,7 +93,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 		if sv.own {
 			awaitOwnTitleBar(w)
 		}
-		awaitNative(w, spellWindow)
+		awaitNative(w, spelling.Window)
 		w.Show()
 		notes.start()
 	})

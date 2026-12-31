@@ -1,9 +1,9 @@
-// spellcheck_test.go: the spell checker's languages
+// spelling_test.go: the spell checker's languages
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package spelling
 
 import (
 	"context"

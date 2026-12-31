@@ -1,6 +1,6 @@
 //go:build desktop && linux && cgo && !gtk3 && !purego
 
-// desktop_spell_linux.go: the system's spell checker in the window
+// menu_linux.go: the system's spell checker in the window
 // (WebKitGTK, which checks with Enchant's dictionaries), and its
 // right-click menu made as a desktop app's: WebKit's own lists every
 // action of a browser, the suggestions of one language after another's,
@@ -9,7 +9,7 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package spelling
 
 /*
 #cgo pkg-config: gtk4 webkitgtk-6.0
@@ -454,9 +454,9 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// spellWindow turns the spell checker on in the window, once GTK has
+// Window turns the spell checker on in the window, once GTK has
 // made it (false before): on the main thread.
-func spellWindow(w *application.WebviewWindow) bool {
+func Window(w *application.WebviewWindow) bool {
 	done := false
 	application.InvokeSync(func() {
 		if p := w.NativeWindow(); p != nil {
@@ -500,9 +500,9 @@ func userSpellDirs() []string {
 // "ringil:spell:<lang>").
 var spellApp, spellWritten atomic.Value // string
 
-// spellAsked takes them from the page's message, and gives the checker
+// Asked takes them from the page's message, and gives the checker
 // its automatic languages (spellAuto), the menu its words.
-func spellAsked(m string) {
+func Asked(m string) {
 	if l, ok := strings.CutPrefix(m, "ringil:lang:"); ok {
 		spellApp.Store(l)
 	} else if l, ok := strings.CutPrefix(m, "ringil:spell:"); ok {
