@@ -301,7 +301,7 @@ func (w *workspace) destination(ctx context.Context, from, to string) (string, e
 	switch {
 	case abs == from:
 		return "", agent.ToolError(ErrInput, w.display(from)+" is there already: nothing to do.")
-	case contains(from, abs):
+	case contains(from, abs) && !sameFile(from, abs): // Windows takes other capitals as the same path
 		return "", agent.ToolError(ErrInput, "A folder does not go inside itself.")
 	}
 	return abs, nil
