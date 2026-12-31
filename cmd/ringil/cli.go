@@ -34,6 +34,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
@@ -216,7 +217,7 @@ type cli struct {
 	embeddedApp fs.FS
 	// camera draws a page to be looked at (camera.go): the desktop app's
 	// window sets it, nil elsewhere.
-	camera   shooter
+	camera   camera.Shooter
 	keepLock *sync.Mutex
 	// newSandbox returns the platform sandbox; tests may replace it.
 	newSandbox func() (sandbox.Sandbox, error)

@@ -1,11 +1,11 @@
 //go:build desktop && linux && cgo && !gtk3 && !purego
 
-// desktop_camera_linux.go: a page's picture by WebKitGTK, never shown
+// browser_linux.go: a page's picture by WebKitGTK, never shown
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package camera
 
 /*
 #cgo CFLAGS: -D_GNU_SOURCE
@@ -180,11 +180,11 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// windowCamera takes pages' pictures with the window's browser.
-func windowCamera() shooter { return windowShot }
+// Browser takes pages' pictures with the window's browser.
+func Browser() Shooter { return windowShot }
 
 // windowShot takes a page's picture (shooter).
-func windowShot(ctx context.Context, s shot) (image.Image, string, error) {
+func windowShot(ctx context.Context, s Shot) (image.Image, string, error) {
 	img, said, err := awaitShot(ctx, func(id uint64) {
 		application.InvokeAsync(func() {
 			link, ready := C.CString(s.Link), C.CString(s.Ready)
@@ -201,7 +201,7 @@ func windowShot(ctx context.Context, s shot) (image.Image, string, error) {
 	// WebKit gives what is past the window's side too
 	page := readPage(said)
 	b, all := img.Bounds(), max(page.wide, s.Width)
-	if page.wide*min(page.tall, maxTall) > maxPixels { // cut by camera.js already
+	if page.wide*min(page.tall, MaxTall) > maxPixels { // cut by camera.js already
 		all = s.Width
 	}
 	b.Max.X = b.Min.X + max(1, b.Dx()*s.Width/all)

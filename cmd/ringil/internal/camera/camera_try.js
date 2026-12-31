@@ -1,5 +1,5 @@
 // camera_try.js: what a page does wrong, told, and the page used as its
-// user would, a step after the other (trypage.go). Part of camera.js, on
+// user would, a step after the other (found.go). Part of camera.js, on
 // its clock: a minute's wait passes at once.
 (({ every, style, scroll, listen, realNow, line }) => {
   // taken now, before the page has a class Set or a scrollY of its own

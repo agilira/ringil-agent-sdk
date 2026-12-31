@@ -1,4 +1,4 @@
-// camera_test.go: tests of camera.go
+// drawn_test.go: tests of drawn.go
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -12,26 +12,26 @@ import (
 	"image"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
-	"testing/synctest"
 	"time"
 
+	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
 // fakeCamera asks the page as a browser would, and gives a picture tall
 // as said.
 type fakeCamera struct {
-	shot         shot
+	shot         camera.Shot
 	page, policy string
 	tall, broken int
 	wide, inner  int
 }
 
-func (f *fakeCamera) take(ctx context.Context, s shot) (image.Image, string, error) {
+func (f *fakeCamera) take(ctx context.Context, s camera.Shot) (image.Image, string, error) {
 	f.shot = s
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, s.Link, nil)
 	res, err := http.DefaultClient.Do(req)
@@ -41,7 +41,7 @@ func (f *fakeCamera) take(ctx context.Context, s shot) (image.Image, string, err
 	defer func() { _ = res.Body.Close() }()
 	b, _ := io.ReadAll(res.Body)
 	f.page, f.policy = string(b), res.Header.Get("Content-Security-Policy")
-	return image.NewNRGBA(image.Rect(0, 0, s.Width, min(f.tall, maxTall))), fmt.Sprint(f.tall, " ", max(f.wide, s.Width), " ", f.broken, " ", f.inner, " 0 ", f.wide, " 0"), nil
+	return image.NewNRGBA(image.Rect(0, 0, s.Width, min(f.tall, camera.MaxTall))), fmt.Sprint(f.tall, " ", max(f.wide, s.Width), " ", f.broken, " ", f.inner, " 0 ", f.wide, " 0"), nil
 }
 
 func TestViewMediaDrawsAPage(t *testing.T) {
@@ -122,7 +122,7 @@ func TestViewMediaCannotDraw(t *testing.T) {
 	if out, err := c.viewMedia(t.Context(), viewIn{Path: written(t, work, "e.html", []byte(" \n"))}, seeing{images: true}); err != nil || !strings.Contains(out.Content, "is empty") {
 		t.Errorf("%q %v", out.Content, err)
 	}
-	c.camera = func(context.Context, shot) (image.Image, string, error) { return nil, "", errors.New("no luck") }
+	c.camera = func(context.Context, camera.Shot) (image.Image, string, error) { return nil, "", errors.New("no luck") }
 	if _, err := c.viewMedia(t.Context(), viewIn{Path: at}, seeing{images: true}); err == nil || !strings.Contains(err.Error(), "could not be drawn: no luck") {
 		t.Errorf("%v", err)
 	}
@@ -157,10 +157,20 @@ func TestViewMediaPageShowsOnlyWhatTheChatSees(t *testing.T) {
 // One waiting behind another's picture does not wait past its own time.
 func TestViewMediaWaitsItsOwnTime(t *testing.T) {
 	c, work := showingCli(t)
-	c.camera = (&fakeCamera{tall: 10}).take
 	at := written(t, work, "p.html", []byte("<p>ciao"))
-	oneShot <- struct{}{}
-	defer func() { <-oneShot }()
+	taking, over := make(chan struct{}), make(chan struct{})
+	c.camera = func(context.Context, camera.Shot) (image.Image, string, error) {
+		close(taking)
+		<-over
+		return nil, "", errors.New("over")
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = c.viewMedia(t.Context(), viewIn{Path: at}, seeing{images: true})
+	}()
+	<-taking
+	defer func() { close(over); <-done }()
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
 	began := time.Now()
@@ -180,65 +190,7 @@ func TestViewMediaTallAndInner(t *testing.T) {
 	if err != nil || len(out.Images) != 4 || !strings.Contains(out.Content, "from 4800 to 11000, parts 4 to 7 of 7") {
 		t.Errorf("%q %d %v", out.Content, len(out.Images), err)
 	}
-	if cam.shot.Height != drawnHeight+500 {
+	if cam.shot.Height != camera.WindowOf(artifact.HTML, 0).Height+500 {
 		t.Errorf("a window %d tall", cam.shot.Height)
 	}
-}
-
-func TestShownDrawnRejectsEmptyImage(t *testing.T) {
-	if _, err := shownDrawn("p.html", nil, shot{Width: 1280, Height: 720}, drawnPage{tall: 720, wide: 1280}, image.NewNRGBA(image.Rectangle{}), 1); err == nil {
-		t.Fatal("expected error for empty image")
-	}
-}
-
-// The page is told its typefaces are all there once none is on its way.
-func TestQuietFonts(t *testing.T) {
-	came := make(chan struct{})
-	q := &quietFonts{said: "/quiet", fonts: http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-came })}
-	ask := func(path string) chan struct{} {
-		done := make(chan struct{})
-		go func() {
-			q.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, nil))
-			close(done)
-		}()
-		return done
-	}
-	font := ask("/lora")
-	for q.going.Load() == 0 {
-		time.Sleep(time.Millisecond)
-	}
-	quiet := ask("/quiet")
-	select {
-	case <-quiet:
-		t.Fatal("quiet while a font was on its way")
-	case <-time.After(120 * time.Millisecond):
-	}
-	close(came)
-	<-font
-	<-quiet
-}
-
-// The browser's opening is not the page's time (CI, 28/12: its first on
-// Windows took all of it, and the page was blamed).
-func TestTheBrowsersOpeningIsNotThePagesTime(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		ctx, asked, stop := shotClock(t.Context(), time.Minute, 20*time.Second)
-		defer stop()
-		time.Sleep(50 * time.Second)
-		asked()
-		time.Sleep(19 * time.Second)
-		if ctx.Err() != nil {
-			t.Fatal("its opening was counted:", context.Cause(ctx))
-		}
-		time.Sleep(2 * time.Second)
-		if context.Cause(ctx) != error(errPageSlow) {
-			t.Error(context.Cause(ctx))
-		}
-		never, _, end := shotClock(t.Context(), time.Minute, 20*time.Second)
-		defer end()
-		time.Sleep(61 * time.Second)
-		if context.Cause(never) != error(errBrowserSlow) {
-			t.Error(context.Cause(never))
-		}
-	})
 }

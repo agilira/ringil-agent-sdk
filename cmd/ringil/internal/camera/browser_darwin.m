@@ -1,6 +1,6 @@
 //go:build desktop && cgo
 
-// desktop_camera_darwin.m: a page's picture by WKWebView, never shown
+// browser_darwin.m: a page's picture by WKWebView, never shown
 //
 // WKWebView gives what its window shows and no more: a page taller than it
 // is taken a windowful at a time, scrolled, and put together here. All on

@@ -1,11 +1,11 @@
 //go:build desktop && cgo && (darwin || (linux && !gtk3 && !purego))
 
-// desktop_camera_cgo.go: a page's picture as the system's WebKit gives it
+// browser_cgo.go: a page's picture as the system's WebKit gives it
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package camera
 
 // #include <stdint.h>
 import "C"

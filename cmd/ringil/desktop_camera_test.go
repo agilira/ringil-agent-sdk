@@ -25,6 +25,7 @@ import (
 	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/fonts"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -116,7 +117,7 @@ func liveCamera(t *testing.T) (c *cli, work, dir string) {
 		t.Skip("RINGIL_LIVE_CAMERA is not set")
 	}
 	c, work = showingCli(t)
-	if c.camera = windowCamera(); c.camera == nil {
+	if c.camera = camera.Browser(); c.camera == nil {
 		t.Skip("no camera on this system")
 	}
 	return c, work, dir
@@ -239,7 +240,7 @@ func TestLiveCameraWorks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.ws, c.camera, c.fonts = ws, windowCamera(), &fonts.Cache{Dir: t.TempDir()}
+	c.ws, c.camera, c.fonts = ws, camera.Browser(), &fonts.Cache{Dir: t.TempDir()}
 	for _, end := range []string{"html", "svg"} {
 		found, _ := filepath.Glob(filepath.Join(works, "*", "*."+end))
 		for _, at := range found {

@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -62,8 +63,8 @@ func (c *cli) cardReader() (r serve.Reader, err error) {
 
 // cardWindow is the window file is drawn in for its card, given what
 // draws it.
-func (c *cli) cardWindow(file *serve.ToDraw) (s shot, err error) {
-	s = windowOf(file.Kind, 0)
+func (c *cli) cardWindow(file *serve.ToDraw) (s camera.Shot, err error) {
+	s = camera.WindowOf(file.Kind, 0)
 	switch file.Kind {
 	case artifact.Markdown, artifact.Code, artifact.Text:
 		s.Width, s.Height = cardWidth, cardHeight
@@ -84,12 +85,12 @@ func (c *cli) cardPicture(ctx context.Context, file serve.ToDraw) (image.Image, 
 	if err != nil {
 		return nil, err
 	}
-	file.Script, file.Nonce, file.Fonts = cameraScript(s.Ready, nil), rand.Text(), c.fonts
-	img, said, err := c.take(ctx, s, file)
-	if err == nil && said.broken < 0 {
+	file.Script, file.Nonce, file.Fonts = camera.Script(s.Ready, nil), rand.Text(), c.fonts
+	img, said, err := camera.Take(ctx, c.camera, c.officeFolder, s, file)
+	if err == nil && said.Broken < 0 {
 		err = errors.New(clierr.Usage, "not a valid SVG")
 	}
-	if err == nil && said.fontless && file.Kind == artifact.Markdown {
+	if err == nil && said.Fontless && file.Kind == artifact.Markdown {
 		err = errors.New(clierr.Usage, "its typefaces cannot be had now") // kept, it would stay so (audit 28/12)
 	}
 	return img, err

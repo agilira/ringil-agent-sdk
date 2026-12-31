@@ -28,6 +28,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/frame"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/spelling"
@@ -59,7 +60,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	again := &signInAgain{key: rand.Text()}
 	notes := newWindowNotes(&win)
 	c.desktopNotes = notes
-	c.camera = windowCamera()
+	c.camera = camera.Browser()
 	wa := application.New(application.Options{ // a second launch exits in here, before any serve starts
 		Name: "Ringil",
 		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {

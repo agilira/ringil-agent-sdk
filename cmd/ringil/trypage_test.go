@@ -10,22 +10,27 @@ import (
 	"image"
 	"strings"
 	"testing"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 )
 
 // saying is a camera whose page says what is told.
-func saying(cam *fakeCamera, told string) shooter {
-	return func(ctx context.Context, s shot) (image.Image, string, error) {
+func saying(cam *fakeCamera, told string) camera.Shooter {
+	return func(ctx context.Context, s camera.Shot) (image.Image, string, error) {
 		img, said, err := cam.take(ctx, s)
 		return img, said + " " + told, err
 	}
 }
+
+// step is one thing done in a page.
+func step(do, on, value string) camera.Step { return camera.Step{Do: do, On: on, Value: value} }
 
 func TestTryPageTellsWhatCame(t *testing.T) {
 	c, work := showingCli(t)
 	cam := &fakeCamera{tall: 700}
 	c.camera = saying(cam, `{"errors":["TypeError: x (line 3)"],"asked":["https://cdn.example/x.js"],"seems":["\"Ciao\" is cut"],"did":[{"now":["Conto: 1"],"more":2},{"gone":["Avviso"],"told":"slow","errors":["TypeError: x"]},{},{"failed":"there is no \"Boh\""}]}`)
 	at := written(t, work, "p.html", []byte("<!doctype html><p>ciao"))
-	steps := []pageStep{{"click", "</script>Più", ""}, {"press", "", "Enter"}, {"wait", "", "10"}, {"click", "Boh", ""}, {"click", "Mai", ""}}
+	steps := []camera.Step{step("click", "</script>Più", ""), step("press", "", "Enter"), step("wait", "", "10"), step("click", "Boh", ""), step("click", "Mai", "")}
 	out, err := c.tryPage(t.Context(), tryIn{Path: at, Steps: steps, Width: 390}, seeing{images: true})
 	if err != nil || len(out.Images) != 1 || cam.shot.Width != 390 {
 		t.Fatalf("%+v %v", out, err)
@@ -45,7 +50,7 @@ func TestEachStateOfAPageIsItsOwnLook(t *testing.T) {
 	c.camera = saying(&fakeCamera{tall: 700}, `{}`)
 	at := written(t, work, "p.html", []byte("<!doctype html><p>ciao"))
 	seen := map[string]int{}
-	for _, steps := range [][]pageStep{nil, {{"click", "Menu", ""}}, {{"click", "Carrello", ""}}, {{"click", "Menu", ""}}} {
+	for _, steps := range [][]camera.Step{nil, {step("click", "Menu", "")}, {step("click", "Carrello", "")}, {step("click", "Menu", "")}} {
 		out, err := c.tryPage(t.Context(), tryIn{Path: at, Steps: steps}, seeing{images: true})
 		if err != nil {
 			t.Fatal(err)
@@ -64,7 +69,7 @@ func TestTryPageBoundsWhatAPageSays(t *testing.T) {
 	list := strings.TrimSuffix(strings.Repeat(`"`+long+`",`, 40), ",")
 	c.camera = saying(&fakeCamera{tall: 10}, `{"errors":[`+list+`],"asked":[`+list+`],"seems":[`+list+`],"did":[{"now":[`+list+`],"told":"`+long+`","errors":[`+list+`]},{"failed":"`+long+`"}]}`)
 	at := written(t, work, "p.html", []byte("<p>ciao"))
-	out, err := c.tryPage(t.Context(), tryIn{Path: at, Steps: []pageStep{{"type", long, long}, {"click", "x", ""}}}, seeing{})
+	out, err := c.tryPage(t.Context(), tryIn{Path: at, Steps: []camera.Step{step("type", long, long), step("click", "x", "")}}, seeing{})
 	if n := len([]rune(out.Content)); err != nil || n > 40000 {
 		t.Errorf("%d letters, %v", n, err)
 	}
@@ -75,7 +80,7 @@ func TestTryPageBoundsWhatAPageSays(t *testing.T) {
 func TestTryPageOpenedAnew(t *testing.T) {
 	c, work := showingCli(t)
 	cam := &fakeCamera{tall: 10}
-	c.camera = func(ctx context.Context, s shot) (image.Image, string, error) {
+	c.camera = func(ctx context.Context, s camera.Shot) (image.Image, string, error) {
 		if _, _, err := cam.take(ctx, s); err != nil {
 			return nil, "", err
 		}
@@ -98,7 +103,7 @@ func TestTryPageRefuses(t *testing.T) {
 	}
 	at := written(t, work, "p.html", []byte("<p>ciao"))
 	for says, in := range map[string]tryIn{
-		"at most 40":     {Path: at, Steps: make([]pageStep, maxSteps+1)},
+		"at most 40":     {Path: at, Steps: make([]camera.Step, maxSteps+1)},
 		"not a web page": {Path: written(t, work, "l.svg", []byte("<svg/>"))},
 		"No such file":   {Path: "manca.html"},
 	} {

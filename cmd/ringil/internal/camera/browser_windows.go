@@ -1,6 +1,6 @@
 //go:build desktop
 
-// desktop_camera_windows.go: a page's picture by WebView2, never shown
+// browser_windows.go: a page's picture by WebView2, never shown
 //
 // It runs on a thread of its own, beside the window's: nothing the app
 // draws waits for it. The page is driven by the DevTools protocol, which
@@ -10,7 +10,7 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package camera
 
 import (
 	"bytes"
@@ -36,11 +36,11 @@ import (
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
-// windowCamera takes pages' pictures with the system's browser.
-func windowCamera() shooter { return windowShot }
+// Browser takes pages' pictures with the system's browser.
+func Browser() Shooter { return windowShot }
 
 // windowShot takes a page's picture (shooter).
-func windowShot(ctx context.Context, s shot) (img image.Image, said string, err error) {
+func windowShot(ctx context.Context, s Shot) (img image.Image, said string, err error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -114,7 +114,7 @@ var handlerMethods = sync.OnceValue(func() *[4]uintptr {
 // webShot is a picture being taken, all on one thread.
 type webShot struct {
 	ctx  context.Context
-	shot shot
+	shot Shot
 
 	environment, controller, view, requests *comObject
 	live                                    []*comHandler
@@ -204,7 +204,7 @@ func (w *webShot) take() (image.Image, string, error) {
 		w.ctx = ctx
 	}
 	got, err := w.dev("Page.captureScreenshot", fmt.Sprintf(`{"format":"png","captureBeyondViewport":true,"clip":{"x":0,"y":0,"width":%d,"height":%d,"scale":1}}`,
-		w.shot.Width, min(max(page.tall, w.shot.Height), maxTall)))
+		w.shot.Width, min(max(page.tall, w.shot.Height), MaxTall)))
 	if err != nil {
 		return nil, "", err
 	}
