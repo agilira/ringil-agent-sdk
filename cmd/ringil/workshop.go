@@ -61,6 +61,7 @@ type workshop struct {
 	// once it has a file.
 	mu           sync.Mutex
 	begun, title string
+	pdfs         placedPDFs
 }
 
 // newWorkshop is the workshop of root, the working folder of a chat of
@@ -205,6 +206,17 @@ func (w *workshop) back(dir, title string) {
 	w.begun, w.title = dir, title
 	if os.Remove(left) == nil && w.dropped != nil {
 		w.dropped(left)
+	}
+}
+
+// leave takes the run off the work begun when it is still empty, its file
+// having gone elsewhere, and takes that away.
+func (w *workshop) leave() {
+	w.mu.Lock()
+	none := w.begun == ""
+	w.mu.Unlock()
+	if !none {
+		w.back("", "")
 	}
 }
 
@@ -567,6 +579,9 @@ func (c *cli) shopWrites(tools []agent.Tool) []agent.Tool {
 	out := make([]agent.Tool, len(tools))
 	for i, t := range tools {
 		out[i] = c.shop.guard(t)
+		if t.Spec().Name == "edit_pdf" {
+			out[i] = placed{Tool: out[i], c: c}
+		}
 	}
 	return out
 }

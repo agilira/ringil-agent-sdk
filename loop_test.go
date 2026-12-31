@@ -331,6 +331,86 @@ func TestSameRefusalComesToAnAnswer(t *testing.T) {
 	}
 }
 
+// Real work of 31/12: a model tried commands on a PDF, all refused, and lost
+// with them the tool made for it. Only the commands are put away.
+func TestRefusedToolIsPutAway(t *testing.T) {
+	var made atomic.Int32
+	refuse := func(o ...agent.ToolOption) agent.Tool {
+		return agent.NewTool("bash", "Run", func(context.Context, struct {
+			Command string `json:"command"`
+		}) (string, error) {
+			return "", agent.ToolError(agent.ErrToolInput, "Not run: use make.")
+		}, o...)
+	}
+	try := func(n int) fake.Step {
+		return fake.Call("bash", `{"command":"try `+strconv.Itoa(n)+`"}`)
+	}
+	six := []fake.Step{try(0), try(1), try(2), try(3), try(4), try(5)}
+	run := func(bash agent.Tool, more ...fake.Step) (fake.Script, *agent.Result) {
+		return ranWith(t, tools(t, bash, constant("make", &made)), append(slices.Clone(six), more...)...)
+	}
+	p, res := run(refuse(agent.Internal()), fake.Call("make", `{}`), fake.Reply("done"))
+	told := p.Requests()[6]
+	if word := told.Messages[len(told.Messages)-1].Text(); !strings.HasPrefix(word, "bash refused you") || told.ToolChoice == agent.ToolChoiceNone {
+		t.Errorf("%q, %q", word, told.ToolChoice)
+	}
+	if made.Load() != 1 || res.Text != "done" {
+		t.Errorf("%d made, %q", made.Load(), res.Text)
+	}
+	// and one that goes on with it comes to its answer
+	p, res = run(refuse(agent.Internal()), try(6), try(7), fake.Reply("done"))
+	last := p.Requests()[8]
+	if last.ToolChoice != agent.ToolChoiceNone || res.Text != "done" || !strings.Contains(last.Messages[len(last.Messages)-2].Result.Content, "put away") {
+		t.Errorf("%q %q", last.ToolChoice, res.Text)
+	}
+	// what the user does not allow is not done in some other way
+	if p, _ = run(refuse(), fake.Reply("done")); p.Requests()[6].ToolChoice != agent.ToolChoiceNone {
+		t.Error("told to do with another tool what was not allowed")
+	}
+}
+
+func ranWith(t *testing.T, with agent.Registry, steps ...fake.Step) (fake.Script, *agent.Result) {
+	t.Helper()
+	p := fake.New(steps...)
+	res, err := newAgent(t, agent.Config{Provider: p, Tools: with}).Run(t.Context(), nil, agent.UserText("go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, res
+}
+
+// Repeating the exact same refused call still puts only that tool away.
+func TestRepeatedSameRefusalPutsAwayTool(t *testing.T) {
+	var made atomic.Int32
+	refuse := agent.NewTool("bash", "Run", func(context.Context, struct {
+		Command string `json:"command"`
+	}) (string, error) {
+		return "", agent.ToolError(agent.ErrToolInput, "Not run: use make.")
+	}, agent.Internal())
+	try := func(n int) fake.Step {
+		return fake.Call("bash", `{"command":"try `+strconv.Itoa(n)+`"}`)
+	}
+	for name, six := range map[string][]fake.Step{
+		"at first":                    {try(0), try(0), try(1), try(2), try(3), try(4)},
+		"when it is not run any more": {try(0), try(1), try(2), try(3), try(1), try(2)},
+	} {
+		made.Store(0)
+		p := fake.New(append(six, fake.Call("make", `{}`), fake.Reply("done"))...)
+		a := newAgent(t, agent.Config{Provider: p, Tools: tools(t, refuse, constant("make", &made))})
+		res, err := a.Run(t.Context(), nil, agent.UserText("go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		told := p.Requests()[6]
+		if word := told.Messages[len(told.Messages)-1].Text(); !strings.HasPrefix(word, "bash refused you") || told.ToolChoice == agent.ToolChoiceNone {
+			t.Errorf("%s: %q, %q", name, word, told.ToolChoice)
+		}
+		if made.Load() != 1 || res.Text != "done" {
+			t.Errorf("%s: %d made, %q", name, made.Load(), res.Text)
+		}
+	}
+}
+
 // addresses are n pages asked for one after the other, and an answer.
 func addresses(n int) []fake.Step {
 	var out []fake.Step

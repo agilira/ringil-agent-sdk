@@ -89,10 +89,13 @@ func (s bashWhole) Call(ctx context.Context, input json.RawMessage) (agent.ToolO
 		return agent.ToolOutput{}, agent.ToolError(ErrBookApart, "Not run: a workbook is not opened as an archive. read_document shows all it has, days and percentages as the user sees them, and edit_sheet changes it; write_sheet makes one. If they cannot do what the user asked, say so.")
 	}
 	if takesPDFApart(input) {
-		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: read_document reads a PDF, its bookmarks and its form, and edit_pdf changes it, puts PDFs together and takes pages out. A PDF closed with a password, or damaged, is not opened in other ways: the user gives a good copy. If they cannot do what the user asked, say so.")
+		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run, and no other command on a PDF will be. Call edit_pdf now: from is the PDF, path a new name, and changes what to do, such as [{\"action\":\"lighten\"}] to make it weigh less, or rotate, remove, write, fill. To read it, its bookmarks or its form, call read_document. A PDF closed with a password, or damaged, is not opened in other ways: the user gives a good copy.")
 	}
 	if name := s.c.shutPDF(commandOf(input)); name != "" {
 		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: "+name+" cannot be opened, and is not to be looked into or repaired. Answer the user now: say that it is damaged or closed, and ask for a good copy.")
+	}
+	if s.c.settledPDF(agent.RootRunID(ctx), commandOf(input)) {
+		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: edit_pdf said why that PDF is not made lighter, and that is the answer. Give it to the user now, in your own words, with what they can do.")
 	}
 	if drawsPDF(input) && s.drew.first(agent.RunID(ctx)) {
 		return agent.ToolOutput{}, agent.ToolError(ErrPDFApart, "Not run: to look at a PDF there is view_media, and the pages edit_pdf changed were shown to you already: do not look at them again, answer the user. Only if the user asked for pictures of the pages as files, run it again.")

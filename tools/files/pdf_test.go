@@ -7,16 +7,20 @@ package files
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
 // onePDF is a PDF of a page for each of the texts drawn.
@@ -188,6 +192,133 @@ func TestEditPDFPages(t *testing.T) {
 	if a, b := strings.Index(got, "Altro"), strings.Index(got, "Allegato"); a < 0 || b < a {
 		t.Error(got)
 	}
+}
+
+// A PDF made to weigh less is a new one, and what it weighs is said.
+func TestEditPDFLighter(t *testing.T) {
+	heavy := onePDF(strings.Repeat("(parole) Tj ", 4000))
+	dir, w, r := pdfTools(t, map[string]string{"a.pdf": heavy})
+	lighter := args{"path": "b.pdf", "from": from("a.pdf"), "changes": []any{args{"action": "lighten", "under": 100}}}
+	failCall(t, r, "edit_pdf", lighter, ErrInput) // light enough already
+	lighter["changes"] = []any{args{"action": "lighten"}}
+	if got := mustCall(t, r, "edit_pdf", lighter); !strings.Contains(got, "It weighs ") {
+		t.Error(got)
+	}
+	made, err := os.Stat(filepath.Join(dir, "b.pdf"))
+	was, _ := os.ReadFile(filepath.Join(dir, "a.pdf"))
+	if err != nil || made.Size() > int64(len(heavy))/4 || string(was) != heavy {
+		t.Errorf("%v: %v", err, made)
+	}
+	// told that it is as light as it can be, the run is not to try otherwise
+	if w.Settled("") != nil {
+		t.Error("settled before it was told")
+	}
+	if got := failCall(t, r, "edit_pdf", args{"path": "c.pdf", "from": from("b.pdf"), "changes": []any{args{"action": "lighten"}}}, ErrInput); !strings.Contains(got, "without touching what is written") || !slices.Equal(w.Settled(""), []string{"b.pdf"}) || w.Settled("another") != nil {
+		t.Error(got)
+	}
+}
+
+// grainy is a PDF whose picture weighs less only when it is seen worse.
+func grainy(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	m := image.NewRGBA(image.Rect(0, 0, 600, 400))
+	for i := range m.Pix {
+		m.Pix[i] = uint8(i/4%600/3 + i*7919%23)
+	}
+	if err := jpeg.Encode(&b, m, &jpeg.Options{Quality: 75}); err != nil {
+		t.Fatal(err)
+	}
+	draws := "q 288 0 0 192 50 300 cm /I Do Q"
+	return "%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n" +
+		"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 600]/Contents 4 0 R/Resources<</XObject<</I 5 0 R>>>>>>endobj\n" +
+		fmt.Sprintf("4 0 obj<</Length %d>>stream\n%s\nendstream endobj\n", len(draws), draws) +
+		fmt.Sprintf("5 0 obj<</Type/XObject/Subtype/Image/Width 600/Height 400/BitsPerComponent 8/ColorSpace/DeviceRGB/Filter/DCTDecode/Length %d>>stream\n%s\nendstream endobj\ntrailer<</Root 1 0 R/Size 6>>\n%%%%EOF", b.Len(), b.String())
+}
+
+// A limit is the user's own, or what was offered to them before: one made up
+// is not taken, and the PDF is not given seen worse unasked.
+func TestLighterOnlyAsAsked(t *testing.T) {
+	data := grainy(t)
+	dir, _, r := pdfTools(t, map[string]string{"a.pdf": data})
+	in, _ := json.Marshal(args{"path": "b.pdf", "from": from("a.pdf"), "changes": []any{args{"action": "lighten", "under": 30}}})
+	call := agent.ToolCall{ID: "1", Name: "edit_pdf", Input: in}
+	conv := agent.NewConversation()
+	for _, c := range []struct {
+		said    string
+		written bool
+	}{{"alleggerisci a.pdf", false}, {"sì, va bene", true}} {
+		p := fake.New(fake.Step{Calls: []agent.ToolCall{call}}, fake.Step{Calls: []agent.ToolCall{call}}, fake.Reply("fatto"))
+		a, err := agent.New(agent.Config{Provider: p, Tools: r, Approve: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Decision, error) {
+			return agent.Allow(), nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := a.Run(t.Context(), conv, agent.UserText(c.said)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "b.pdf")); (err == nil) != c.written {
+			t.Errorf("%s: written %v, %q", c.said, err == nil, conv.Messages()[len(conv.Messages())-2].Result.Content)
+		}
+	}
+	// another PDF's offer is not this one's, nor is a weight the file has
+	if err := os.WriteFile(filepath.Join(dir, "c.pdf"), []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	in, _ = json.Marshal(args{"path": "d.pdf", "from": from("c.pdf"), "changes": []any{args{"action": "lighten", "under": 30}}})
+	call.Input = in
+	for said, conv := range map[string]agent.Conversation{"no, alleggerisci invece c.pdf": conv, "alleggerisci c.pdf, che è da 40 MB": agent.NewConversation()} {
+		a, _ := agent.New(agent.Config{Provider: fake.New(fake.Step{Calls: []agent.ToolCall{call}}, fake.Reply("fatto")), Tools: r, Approve: func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.Decision, error) {
+			return agent.Allow(), nil
+		}})
+		if _, err := a.Run(t.Context(), conv, agent.UserText(said)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "d.pdf")); err == nil {
+			t.Errorf("%s: written", said)
+		}
+	}
+}
+
+func TestSaysWeight(t *testing.T) {
+	for said, under := range map[string]int{
+		"sotto 1 mega": 1000, "max 500KB": 500, "da 10 kb": 10, "less than 2 MB": 2048, "5 megs": 5000, "2 meg": 1900, "5 Mbyte": 5000, "500kbyte": 500,
+		"5 Mio": 5000, "0,5 GB": 500_000, "2 000 000 byte": 2000, "5 МБ": 5000, "5兆": 5000, "1.500 KB": 1500, "1.5 MB": 1500, "sotto il mega": 1000, "mezzo mega": 500, "tra 2MB e 3MB": 3000,
+		"sotto i due mega": 2000, "massimo cinque mega": 5000, "under five megabytes": 5000, "cento kilobyte": 100, "2 mega e mezzo": 2500, "max MB 2": 2000, "(due mega al massimo)": 2000, "5 mégas": 5000, "5 мегабайт": 5000, "1/2 MB": 500, "sotto 2 MB": 1500,
+		strings.Repeat("è", 30) + " due mega": 2000,
+	} {
+		if !saysWeight(said, under, 1_000_000_000_000) {
+			t.Errorf("%q does not say %d", said, under)
+		}
+	}
+	for said, under := range map[string]int{"alleggerisci questo PDF da 40 MB": 30, "lungo 3 m": 30, "Megastore.pdf": 30, "listino 5k.pdf": 30, "fammi 30 copie": 30, "scansione30.pdf": 30, "sotto 1 MB": 300, "alleggerisci volantino.pdf": 48, "alleggerisci il mio PDF": 500, "let's go": 400_000, "Megastore.pdf sotto": 500, "un mega catalogo": 400, "è da 40 MB": 20_000, "da 38 mega": 30_000, "5 megapixel": 4000,
+		"2 mega e mezzo": 1200,
+		strings.Repeat("01/12/2026 ", 3000) + "3 MB": 30, strings.Repeat("1/", 20_000) + "2 MB": 30, strings.Repeat("due mega ", 10_000): 30, "è un documento da pochi mega": 48, "2//": 1, "": 30} {
+		if saysWeight(said, under, 40_000_000) {
+			t.Errorf("%q says %d", said, under)
+		}
+	}
+}
+
+// Put together or cut, a PDF is written though it cannot weigh less; one made
+// before is not lost under what it is put together in.
+func TestLighterOfOthers(t *testing.T) {
+	for _, under := range []int{0, 1, 5000} {
+		_, w, r := pdfTools(t, map[string]string{"a.pdf": onePDF("(Uno) Tj", "(Due) Tj"), "b.pdf": onePDF("(Tre) Tj")})
+		light := []any{args{"action": "lighten", "under": under}}
+		mustCall(t, r, "edit_pdf", args{"path": "uniti.pdf", "from": from("a.pdf", "b.pdf"), "changes": light})
+		mustCall(t, r, "edit_pdf", args{"path": "prima.pdf", "from": from("a.pdf#1"), "changes": light})
+		if got := mustCall(t, r, "read_document", args{"path": "uniti.pdf"}); !strings.Contains(got, "Tre") || w.Settled("") != nil {
+			t.Error(under, got)
+		}
+	}
+	_, _, r := pdfTools(t, map[string]string{"a.pdf": onePDF("(Uno) Tj"), "b.pdf": onePDF("(Tre) Tj") + pdfMade})
+	failCall(t, r, "edit_pdf", args{"path": "b.pdf", "from": from("a.pdf", "b.pdf")}, ErrInput)
+	failCall(t, r, "edit_pdf", args{"path": "b.pdf", "from": from("b.pdf#1")}, ErrInput)
+	// nor once the run has changed it
+	mustCall(t, r, "edit_pdf", args{"path": "b.pdf", "from": from("b.pdf"), "changes": []any{args{"action": "rotate", "turn": 90}}})
+	failCall(t, r, "edit_pdf", args{"path": "b.pdf", "from": from("b.pdf#1")}, ErrInput)
 }
 
 func TestEditPDFPicture(t *testing.T) {

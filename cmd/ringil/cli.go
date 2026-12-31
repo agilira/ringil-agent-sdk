@@ -901,6 +901,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 			blocks = append(blocks, agent.ContextBlock{Name: "app-map", Text: c.appMapBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "capabilities", Text: c.capabilitiesBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "app", Text: c.appBlock()})
+			blocks = append(blocks, agent.ContextBlock{Name: "language", Text: languageTold(agent.InputText(ctx), agent.ContextHeld(ctx, "language")), Repeat: true})
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
 		return blocks, nil

@@ -139,6 +139,38 @@ func TestPages(t *testing.T) {
 	}
 }
 
+// Turns add up, and how a page turned already is now is said.
+func TestTurnedTwice(t *testing.T) {
+	quarter := Change{Action: "rotate", Pages: "2-3", Turn: 90}
+	first, err := edit(t, letters("ABCDE"), quarter)
+	if err != nil || len(first.Notes) != 0 {
+		t.Fatal(err, first.Notes)
+	}
+	for name, c := range map[string]struct {
+		changes []Change
+		want    []string
+	}{
+		"straight again": {[]Change{{Action: "rotate", Pages: "3", Turn: 270}}, []string{"Turned 90 degrees before this, and 0 now: page 3."}},
+		"some more":      {[]Change{{Action: "rotate", Pages: "all", Turn: 90}}, []string{"Turned 90 degrees before this, and 180 now: pages 2, 3."}},
+		"in two changes": {[]Change{{Action: "rotate", Pages: "3", Turn: 90}, {Action: "rotate", Pages: "2-3", Turn: 90}},
+			[]string{"and 180 now: page 2.", "and 270 now: page 3."}},
+		"and moved":          {[]Change{{Action: "rotate", Pages: "3"}, {Action: "move", Pages: "3", After: to(0)}}, []string{"and 180 now: page 1."}},
+		"others removed":     {[]Change{{Action: "remove", Pages: "1"}, {Action: "rotate", Pages: "2"}, {Action: "remove", Pages: "1"}}, []string{"and 180 now: page 1."}},
+		"one that was right": {[]Change{{Action: "rotate", Pages: "1"}}, nil},
+	} {
+		r, err := edit(t, first.Data, c.changes...)
+		if err != nil || len(r.Notes) != len(c.want) {
+			t.Errorf("%s: %v %q", name, err, r.Notes)
+			continue
+		}
+		for i, want := range c.want {
+			if !strings.Contains(r.Notes[i], want) {
+				t.Errorf("%s: %q, not %q", name, r.Notes[i], want)
+			}
+		}
+	}
+}
+
 func TestPagesRefused(t *testing.T) {
 	for want, c := range map[string]Change{
 		"no page 9":             {Action: "remove", Pages: "9"},

@@ -16,7 +16,7 @@ func TestWaitingIsNoRound(t *testing.T) {
 		l := newRounds(Loop{})
 		call := ToolCall{ID: "1", Name: "bash", Input: json.RawMessage(`{"command":"sleep 60; ls out"}`)}
 		for turn := range 12 {
-			l.lastWord(turn)
+			l.lastWord(turn, 1)
 			l.request(nil)
 			l.ran(call, ToolSpec{Name: "bash"}, &ToolResult{CallID: "1", Content: "nothing yet"}, took)
 		}

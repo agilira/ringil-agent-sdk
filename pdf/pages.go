@@ -7,6 +7,7 @@ package pdf
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -78,16 +79,60 @@ func (s *session) rotate(c Change) error {
 	if err != nil {
 		return err
 	}
+	if s.turned == nil {
+		s.turned = slices.Repeat([]int{-1}, s.count)
+	}
 	for _, n := range pages {
-		was, err := s.in.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: s.page(n)})
+		if err := s.turn(n, c.Turn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// turn turns page n by so many degrees, and notes how it was at first.
+func (s *session) turn(n, by int) error {
+	was, err := s.degrees(n)
+	if err != nil {
+		return err
+	}
+	if s.turned[n-1] < 0 {
+		s.turned[n-1] = was
+	}
+	now := (was + by) / 90 % 4
+	if _, err := s.in.FPDFPage_SetRotation(&requests.FPDFPage_SetRotation{Page: s.page(n), Rotate: enums.FPDF_PAGE_ROTATION(now)}); err != nil {
+		return err
+	}
+	s.marks[n-1] = true
+	return nil
+}
+
+// degrees is how much page n is turned now.
+func (s *session) degrees(n int) (int, error) {
+	r, err := s.in.FPDFPage_GetRotation(&requests.FPDFPage_GetRotation{Page: s.page(n)})
+	if err != nil {
+		return 0, err
+	}
+	return int(r.PageRotation) * 90, nil
+}
+
+// sayTurns says how the pages turned that were turned already are now: a
+// model turned one by 90 degrees, then by 270 to have it the other way, and
+// said it was, when it was straight again (31/12).
+func (s *session) sayTurns() error {
+	all := map[[2]int][]int{}
+	for i, was := range s.turned {
+		if was <= 0 {
+			continue
+		}
+		now, err := s.degrees(i + 1)
 		if err != nil {
 			return err
 		}
-		now := (int(was.PageRotation) + c.Turn/90) % 4
-		if _, err := s.in.FPDFPage_SetRotation(&requests.FPDFPage_SetRotation{Page: s.page(n), Rotate: enums.FPDF_PAGE_ROTATION(now)}); err != nil {
-			return err
-		}
-		s.marks[n-1] = true
+		all[[2]int{was, now}] = append(all[[2]int{was, now}], i+1)
+	}
+	for _, t := range slices.SortedFunc(maps.Keys(all), func(a, b [2]int) int { return slices.Compare(a[:], b[:]) }) {
+		s.notes = append(s.notes, "Turns add up. Turned "+strconv.Itoa(t[0])+" degrees before this, and "+strconv.Itoa(t[1])+" now: "+pagesSaid(all[t])+".")
 	}
 	return nil
 }
@@ -123,13 +168,21 @@ func (s *session) move(c Change) error {
 // are changed.
 func (s *session) moved(index []int, to int) {
 	s.marks = slices.Insert(without(s.marks, index), to, slices.Repeat([]bool{true}, len(index))...)
-	if s.laid != nil {
-		put := make([][]laid, len(index))
-		for i, at := range index {
-			put[i] = s.laid[at]
-		}
-		s.laid = slices.Insert(without(s.laid, index), to, put...)
+	if s.turned != nil {
+		s.turned = put(s.turned, index, to)
 	}
+	if s.laid != nil {
+		s.laid = put(s.laid, index, to)
+	}
+}
+
+// put is all with those at index put at to.
+func put[T any](all []T, index []int, to int) []T {
+	them := make([]T, len(index))
+	for i, at := range index {
+		them[i] = all[at]
+	}
+	return slices.Insert(without(all, index), to, them...)
 }
 
 // without are those of all not at index.
@@ -166,6 +219,9 @@ func (s *session) remove(c Change) error {
 	}
 	s.removed = s.removed || len(pages) > 0
 	s.marks = without(s.marks, index)
+	if s.turned != nil {
+		s.turned = without(s.turned, index)
+	}
 	if s.laid != nil {
 		s.laid = without(s.laid, index)
 	}

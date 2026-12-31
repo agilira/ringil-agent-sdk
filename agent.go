@@ -281,6 +281,13 @@ func (l *loop) Stream(ctx context.Context, conv Conversation, input Message) ite
 func (l *loop) turn(ctx context.Context, conv Conversation, input Message, ev *eventer) error {
 	r := newRun(l.cfg, conv, ev)
 	r.compactor, r.opaque = l.compactor, l.opaque
+	now := asked{text: input.Text(), before: slices.Clone(r.msgs)}
+	if above, ok := ctx.Value(inputKey{}).(asked); ok {
+		if now.first = above.first; now.first == nil {
+			now.first = &above
+		}
+	}
+	ctx = context.WithValue(ctx, inputKey{}, now)
 	err := r.begin(ctx, input)
 	if err == nil {
 		err = r.execute(ctx)
@@ -323,6 +330,85 @@ func RunID(ctx context.Context) string {
 func RootRunID(ctx context.Context) string {
 	id, _ := ctx.Value(rootRunKey{}).(string)
 	return id
+}
+
+type inputKey struct{}
+
+// asked is what the host and its tools may look at: the text of the message,
+// and the conversation before it.
+type asked struct {
+	text   string
+	before []Message
+	first  *asked // of the run that started this one, or started that; nil for none
+}
+
+// ofUser is what the person's own run was asked: a worker's message is the
+// agent's.
+func ofUser(ctx context.Context) asked {
+	a, _ := ctx.Value(inputKey{}).(asked)
+	if a.first != nil {
+		return *a.first
+	}
+	return a
+}
+
+// InputText is the text of the message a run answers, in the ctx of its tools
+// and of Config.Context; "" elsewhere. What they do may depend on it, such as
+// the language the user writes in.
+func InputText(ctx context.Context) string {
+	a, _ := ctx.Value(inputKey{}).(asked)
+	return a.text
+}
+
+// ContextHeld is the ContextBlock of that name the conversation holds, as it
+// was last said, in the same ctx; "" for none.
+func ContextHeld(ctx context.Context, name string) string {
+	a, _ := ctx.Value(inputKey{}).(asked)
+	return hostBlocks(a.before)[contextHost+name]
+}
+
+// UserSaid is what the user wrote last, and just before that, in the same ctx,
+// also within the run of a worker: what a tool does only when they said so is
+// looked for there. None outside a run.
+func UserSaid(ctx context.Context) []string {
+	a := ofUser(ctx)
+	var said []string
+	if a.text != "" { // else pictures alone
+		said = append(said, a.text)
+	}
+	for _, m := range slices.Backward(a.before) {
+		if m.Role == RoleUser && m.Text() != "" {
+			return append(said, m.Text())
+		}
+	}
+	return said
+}
+
+// Told is a call of a tool, and what it was answered.
+type Told struct {
+	Input  json.RawMessage
+	Answer string
+}
+
+// ToldBefore are the calls of the tool of that name in the user's conversation
+// before what they wrote last, in the same ctx as UserSaid: they have heard of
+// them since, and may be answering.
+func ToldBefore(ctx context.Context, tool string) (told []Told) {
+	calls := map[string]json.RawMessage{}
+	for _, m := range ofUser(ctx).before {
+		for _, c := range m.Calls {
+			if delete(calls, c.ID); c.Name == tool {
+				calls[c.ID] = c.Input
+			}
+		}
+		if m.Result == nil {
+			continue
+		}
+		if in, ok := calls[m.Result.CallID]; ok {
+			told = append(told, Told{in, m.Result.Content})
+		}
+	}
+	return told
 }
 
 // ToolCallID is the ID of the tool call ctx belongs to; "" outside one. A
@@ -695,6 +781,10 @@ type ContextBlock struct {
 	// prior turns byte-identical for the provider's prompt cache while
 	// avoiding repeated large snapshots on disk.
 	Ephemeral bool
+	// Repeat says this block again with each input, though it is the same,
+	// and keeps it: what holds of the message it is beside. Being kept, it
+	// leaves the provider's prompt cache whole. Not with Ephemeral.
+	Repeat bool
 }
 
 // ephemeralParts collects parts from ephemeral ContextBlocks, cloning slices
@@ -723,7 +813,7 @@ func ephemeralParts(blocks []ContextBlock) []Part {
 }
 
 // added is what goes with the input: the memories (already new ones
-// only) and each of the host's blocks that is new or changed.
+// only) and each of the host's blocks that is new, changed or repeated.
 func (r *run) added(recalled string, blocks []ContextBlock) []Part {
 	var out []Part
 	if text := strings.TrimSpace(recalled); text != "" {
@@ -734,15 +824,25 @@ func (r *run) added(recalled string, blocks []ContextBlock) []Part {
 		if b.Ephemeral {
 			continue
 		}
-		text, source := strings.TrimSpace(b.Text), contextHost+b.Name
-		if _, ok := held[source]; ok && text == "" {
-			text = strings.TrimSpace(b.Gone)
-		}
-		if was, ok := held[source]; text != "" && (!ok || was != text) {
+		source := contextHost + b.Name
+		was, ok := held[source]
+		if text := newOf(b, was, ok); text != "" {
 			out = append(out, Part{Type: PartContext, Source: source, Text: text})
 		}
 	}
 	return out
+}
+
+// newOf is what b says now, "" when that is nothing or was said already.
+func newOf(b ContextBlock, was string, held bool) string {
+	text := strings.TrimSpace(b.Text)
+	if held && text == "" {
+		text = strings.TrimSpace(b.Gone)
+	}
+	if held && was == text && !b.Repeat {
+		return ""
+	}
+	return text
 }
 
 // hostBlocks maps each host block the conversation holds to its latest
@@ -931,7 +1031,7 @@ func (r *run) afterTools() StopReason {
 }
 
 func (r *run) callModel(ctx context.Context) (*Response, error) {
-	if word := r.loops.lastWord(r.result.Turns); word != "" {
+	if word := r.loops.lastWord(r.result.Turns, len(r.tools.Specs())); word != "" {
 		if err := r.add(ctx, SystemText(word)); err != nil {
 			return nil, err
 		}

@@ -372,7 +372,7 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 // run, around each tool call. None set, none.
 func (c *cli) agentHooks() agent.Hooks {
 	h := c.conf().Hooks
-	return agent.Hooks{BeforeRun: c.hideTyped(c.beforeRunHook(h.BeforeRun)), BeforeModel: c.budgetGate(), BeforeTool: c.noMarks(c.beforeToolHook(h.BeforeTool)),
+	return agent.Hooks{BeforeRun: c.hideTyped(c.beforeRunHook(h.BeforeRun)), BeforeModel: c.budgetGate(), BeforeTool: c.besideTheirs(c.noMarks(c.beforeToolHook(h.BeforeTool))),
 		AfterTool: c.hideResults(c.afterToolHook(h.AfterTool)), Record: c.record, AfterRun: c.afterRunHook(h.AfterRun)}
 }
 

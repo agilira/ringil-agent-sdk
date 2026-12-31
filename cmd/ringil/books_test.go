@@ -156,7 +156,13 @@ func TestTakesBookApart(t *testing.T) {
 func TestTakesPDFApart(t *testing.T) {
 	for command, want := range map[string]bool{
 		"pdftotext a.pdf - | head": true, "python3 -c 'import PyPDF2'": true, "pip install pypdf": true, "gs -o b.pdf -sDEVICE=pdfwrite a.pdf": true, "qpdf --decrypt a.pdf b.pdf": true,
-		"ls *.pdf": false, "cp a.pdf b.pdf": false, "pdfinfo a.pdf": false, "grep fitzgerald note.txt": false, "grep -i fitz clienti.csv": false, `python3 -c "import fitz"`: true,
+		"ps2pdf a.pdf b.pdf": true, "pdftocairo -pdf a.pdf b.pdf": true, "convert -density 100 a.pdf b.pdf": true, "convert a.pdf b.png": false,
+		"grep -n pdfcpu go.mod": false, "python3 crea.py --out gs.pdf": false, "ls ~/gs/ && cp gs/x.pdf .": false, "convert a.png b.png\nls x.pdf y.pdf": false,
+		"cd out && /usr/bin/gs -o b.pdf a.pdf": true, `python3 -c 'import subprocess; subprocess.run(["qpdf", "a.pdf"])'`: true, "pip install pikepdf": true, "python3 -m pypdf a.pdf": true, "uv run ocrmypdf a.pdf b.pdf": true, "npm install fitz-ui": false,
+		"for f in *.pdf; do qpdf $f o/$f; done": true, "gs -sDEVICE=pdfwrite \\\n -o b.pdf a.pdf": true, "LANG=C qpdf a.pdf b.pdf": true, "nice -n 10 gs -o b.pdf a.pdf": true, "timeout 60 qpdf a.pdf b.pdf": true, "convert a.png a.pdf && ls -l a.pdf": false, "soffice --convert-to pdf a.docx && mv a.pdf b.pdf": false, "pdftocairo -png a.pdf b": false,
+		"ls *.pdf": false, "cp a.pdf b.pdf": false, "pdfinfo a.pdf": false, "grep fitzgerald note.txt": false, `grep "qpdf" note.txt`: false, `echo "convert a.pdf to b.pdf"`: false, `git commit -m "gs a.pdf"`: false, `grep -n "import pypdf" x.py`: false, "qpdf --version": false, `grep -rn "qpdf " . 2>/dev/null`: false, `grep -rn "qpdf " . 2>&1 | head`: false,
+		`echo "$(qpdf a.pdf b.pdf)"`: true, `echo "import pypdf" > x.py`: true, `bash -c "qpdf a.pdf b.pdf"`: true, "echo l'ora; qpdf a.pdf b.pdf": true, "grep -i fitz clienti.csv": false, `python3 -c "import fitz"`: true,
+		`echo "import pypdf" | python3`: true, "printf \"import fitz\n\" | python3": true, `echo "qpdf a.pdf b.pdf" | sh`: true, `echo "qpdf" || true`: false,
 	} {
 		in, _ := json.Marshal(map[string]string{"command": command})
 		if got := takesPDFApart(in); got != want {
@@ -288,4 +294,44 @@ func TestMentionsToken(t *testing.T) {
 			t.Errorf("%s in %s: %v", tc.name, tc.cmd, got)
 		}
 	}
+}
+
+func TestDrawsPDF(t *testing.T) {
+	for command, want := range map[string]bool{
+		"pdftoppm -r 80 a.pdf p": true, "cd out && pdftocairo -png a.pdf b": true, "convert a.pdf p.png": true,
+		"ls -la x && which qpdf gs pdftoppm 2>/dev/null; pdfinfo a.pdf | head": false, "which pdftoppm a.pdf": false,
+	} {
+		in, _ := json.Marshal(map[string]string{"command": command})
+		if got := drawsPDF(in); got != want {
+			t.Errorf("%s: %v", command, got)
+		}
+	}
+}
+
+// In a run told that a PDF is not made lighter no command works on it.
+func TestSettledPDF(t *testing.T) {
+	c := &cli{ws: settledFiles{}}
+	for command, want := range map[string]bool{
+		`python3 -c "open('a.pdf','rb').read()"`: true, "pdfimages a.pdf x": true,
+		"cp a.pdf b.bin && python3 fai.py b.bin": true, "echo $(python3 fai.py a.pdf)": true, "ls & python3 fai.py a.pdf": true,
+		`echo "open('a.pdf')" > fix.py`: true, "cat a.pdf > b.pdf": true,
+		"mkdir -p out && cp a.pdf out/": false, "zip a.zip a.pdf": false, "ls -lh a.pdf | awk '{print $5}'": false, "ls -l a.pdf 2>&1": false, "pdfinfo a.pdf 2>/dev/null | head": false, "ls a.pdf >/dev/null 2>&1 && echo ok": false, "cp a.pdf out/ || true": false, "cp a.pdf b.pdf && ls -l b.pdf": false, "cd out && ls a.pdf; sha256sum a.pdf": false,
+		"ls -l a.pdf": false, "cp a.pdf b.pdf": false, "pdfinfo b.pdf": false, `cp a.pdf "Rossi & Figli; > 2.pdf"`: false, "find . -name a.pdf": false, "find . -name a.pdf -exec python3 x.py {} +": true, "touch a.pdf": false, "cp a.pdf \\\n b/": false, "[ -f a.pdf ] && echo ok": false, `cp "a.pdf` + "`python3 x`" + `" b`: true, "python3 conto.py vendite.csv": false,
+	} {
+		if got := c.settledPDF("told", command); got != want {
+			t.Errorf("%s: %v", command, got)
+		}
+		if c.settledPDF("other", command) {
+			t.Errorf("%s: in another run", command)
+		}
+	}
+}
+
+type settledFiles struct{ files.Workspace }
+
+func (settledFiles) Settled(run string) []string {
+	if run == "told" {
+		return []string{"a.pdf"}
+	}
+	return nil
 }

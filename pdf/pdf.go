@@ -50,7 +50,7 @@ const (
 
 // Change is one change to a PDF.
 type Change struct {
-	Action string  `json:"action" enum:"fill,write,picture,watermark,highlight,comment,rotate,move,remove,keep" desc:"fill: write in the form's fields or numbered blanks; write: put a text on a page; picture: put a picture on a page, such as a logo or a signature; watermark: a large faint text across the page, such as DRAFT; highlight or comment words of the page; rotate, move or remove pages; keep: only those pages stay"`
+	Action string  `json:"action" enum:"fill,write,picture,watermark,highlight,comment,rotate,move,remove,keep,lighten" desc:"fill: write in the form's fields or numbered blanks; write: put a text on a page; picture: put a picture on a page, such as a logo or a signature; watermark: a large faint text across the page, such as DRAFT; highlight or comment words of the page; rotate, move or remove pages; keep: only those pages stay; lighten: make the file weigh less, to send it or put it online"`
 	Fields []Value `json:"fields,omitempty" desc:"fill: what to write, and where"`
 	Text   string  `json:"text,omitempty" desc:"write, watermark: the text; comment, highlight: what the note says"`
 	Path   string  `json:"path,omitempty" desc:"picture: the image to put there, PNG or JPEG"`
@@ -61,6 +61,7 @@ type Change struct {
 	Pages  string  `json:"pages,omitempty" desc:"The pages, such as 1,3-5 or all. rotate, move, remove, keep, and write or picture with no find or blank: needed; highlight, comment, find: only there; watermark: default all"`
 	Turn   int     `json:"turn,omitempty" desc:"rotate: degrees clockwise: 90, 180 or 270; default 90"`
 	After  *int    `json:"after,omitempty" desc:"move: the page they go after; 0 puts them first"`
+	Under  int     `json:"under,omitempty" min:"0" max:"200000" desc:"lighten: the most the file may weigh, in KB, when the user said so"`
 
 	// Image is the picture at Picture, read by who calls.
 	Image []byte `json:"-"`
@@ -74,6 +75,9 @@ type Value struct {
 
 // Options say how Edit works.
 type Options struct {
+	// Made: the PDF is a new one, of pages of others: it is given also when
+	// it cannot be made lighter.
+	Made bool
 	// Unsign lets a change undo the digital signatures: the user said so.
 	Unsign bool
 }
@@ -98,9 +102,12 @@ type session struct {
 	count   int
 	marks   []bool           // the pages changed, by their place now
 	laid    [][]laid         // and what is laid on them once the engine is done; nil for nothing
+	turned  []int            // the degrees each page turned was at before, -1 for those not turned; nil for none
 	over    []int            // the pages where this change put something over what was there
 	went    map[string][]int // what is said of things that went elsewhere than asked, and the pages
 	room    string           // and where, on the first, there was place
+	crowded map[int]bool     // the pages whose pictures the engine cannot all draw
+	stuck   stuck            // the pictures that cannot be made lighter
 	notes   []string
 	removed bool            // some page was
 	paged   bool            // some page was turned or moved: blanks are no longer where they were
@@ -117,6 +124,30 @@ func Edit(ctx context.Context, r io.ReaderAt, size int64, changes []Change, o Op
 	if len(changes) == 0 {
 		return Result{}, errors.New(ErrInput, "No change was given.")
 	}
+	rest, light := lightened(changes)
+	if light == nil {
+		return remake(ctx, r, size, changes, o)
+	}
+	var notes []string
+	was := int(size)
+	if len(rest) > 0 {
+		out, err := remake(ctx, r, size, rest, o)
+		if err != nil {
+			return out, err
+		}
+		r, size, notes = bytes.NewReader(out.Data), int64(len(out.Data)), out.Notes
+	}
+	data, err := io.ReadAll(io.NewSectionReader(r, 0, size))
+	if err != nil {
+		return Result{}, err
+	}
+	out, err := lighten(ctx, data, was, *light, len(rest) == 0 && !o.Made, o)
+	out.Notes = slices.Concat(notes, out.Notes)
+	return out, err
+}
+
+// remake makes the changes to what the pages hold.
+func remake(ctx context.Context, r io.ReaderAt, size int64, changes []Change, o Options) (Result, error) {
 	var level []byte
 	var notes []string
 	out, err := with(ctx, r, size, func(s *session) (Result, error) {
@@ -167,12 +198,11 @@ func with[T any](ctx context.Context, r io.ReaderAt, size int64, do func(*sessio
 	if err := ctx.Err(); err != nil {
 		return none, err
 	}
-	limit := maxTime
-	if end, ok := ctx.Deadline(); ok {
-		limit = min(limit, time.Until(end))
-	}
+	limit := timeLeft(ctx)
 	return pdfengine.With(r, size, limit, func(in pdfium.Pdfium, src *pdfengine.Reader, stopped *atomic.Bool) (T, error) {
 		var none T
+		within, done := context.WithTimeout(ctx, limit)
+		defer done()
 		doc, err := in.OpenDocument(&requests.OpenDocument{FileReader: src, FileReaderSize: size})
 		if err != nil {
 			return none, pdfengine.OpenError(err, stopped.Load(), limit)
@@ -182,17 +212,37 @@ func with[T any](ctx context.Context, r io.ReaderAt, size int64, do func(*sessio
 				_, _ = in.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
 			}
 		}()
-		s := &session{ctx: ctx, in: in, doc: doc.Document, stopped: stopped, given: io.NewSectionReader(r, 0, size)}
+		s := &session{ctx: within, in: in, doc: doc.Document, stopped: stopped, given: io.NewSectionReader(r, 0, size)}
 		if s.count, err = s.pages(); err != nil || s.count == 0 { // a table of pages lost: opened, with none
 			return none, pdfengine.OpenError(err, stopped.Load(), limit)
 		}
 		s.marks = make([]bool, s.count)
 		out, err := do(s)
-		if err != nil && stopped.Load() {
-			return none, errors.New(ErrInput, "The PDF takes too long to change: nothing was written. With many pages, do them in parts: pages 1-100 first, then the others on the PDF that makes.")
+		if err != nil && (stopped.Load() || ranOut(ctx, within)) {
+			return none, errors.New(ErrInput, tooLong(s.count))
 		}
 		return out, inWords(ctx, err)
 	})
+}
+
+// timeLeft is how long the work on a PDF may take.
+func timeLeft(ctx context.Context) time.Duration {
+	if end, ok := ctx.Deadline(); ok {
+		return min(maxTime, time.Until(end))
+	}
+	return maxTime
+}
+
+// ranOut: the time within gives is over, and who asked, by ctx, still waits.
+func ranOut(ctx, within context.Context) bool { return within.Err() != nil && ctx.Err() == nil }
+
+// tooLong says that the work on a PDF of count pages takes more than it may.
+func tooLong(count int) string {
+	says := "The PDF takes too long to change: nothing was written."
+	if count > 100 {
+		says += " Do it in parts: pages 1-100 first, then the others on the PDF that makes."
+	}
+	return says
 }
 
 // inWords gives an error of the engine's own words the user can act on; the
@@ -254,6 +304,9 @@ func (s *session) result() (Result, error) {
 		return Result{}, err
 	}
 	if err := s.reread(data); err != nil {
+		return Result{}, err
+	}
+	if err := s.sayTurns(); err != nil {
 		return Result{}, err
 	}
 	r := Result{Data: data, Count: s.count, Notes: s.notes}

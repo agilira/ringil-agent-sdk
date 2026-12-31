@@ -26,6 +26,8 @@ import (
 //     is sent twice.
 //   - After a few such calls, one more is not run at all; nor is one more look
 //     at a file the run wrote, once it looked at it enough since.
+//   - If one tool refused all of it in the same words, that tool is put away,
+//     and the model is told to do the work with the others.
 //   - If it goes on, or the run is too long, the model is asked to answer with
 //     what it has, and calls nothing more.
 //
@@ -84,6 +86,7 @@ type answer struct {
 	size
 	changes int  // how many there were when it came
 	again   bool // given anew once, when it was no longer before the model
+	refused bool // it was an error
 }
 
 // size is how much of a result there is: in a request, less than there was
@@ -101,7 +104,18 @@ type looks struct {
 }
 
 // round is what the calls of one answer of the model came to.
-type round struct{ worked, brought, barren bool }
+type round struct {
+	worked, brought, barren bool
+	denied                  string // the one tool that refused in words it used before
+}
+
+// deny notes a refusal said before; "" for one that is no tool's own.
+func (r *round) deny(tool string) {
+	if r.barren && r.denied != tool {
+		tool = ""
+	}
+	r.barren, r.denied = true, tool
+}
 
 // rounds watches the calls of one run.
 type rounds struct {
@@ -125,6 +139,10 @@ type rounds struct {
 	// those that did; since is the turn of the last one that made something.
 	now         round
 	idle, since int
+	// denied are the tools that refused in the rounds that brought nothing, ""
+	// for a round with none; away is the one put away for it.
+	denied map[string]bool
+	away   string
 	// closing: no more calls, the model is to answer; told, it was asked to.
 	closing, told bool
 	// canon gives the meaning of a call's arguments when the registry
@@ -142,7 +160,7 @@ func newRounds(cfg Loop) *rounds {
 	if cfg.Disabled {
 		return nil
 	}
-	l := &rounds{turns: cfg.turns(), exempt: map[string]bool{}, given: map[[sha256.Size]byte]answer{}, sent: map[string]size{}, failed: map[string]int{}, looks: map[string]looks{}}
+	l := &rounds{turns: cfg.turns(), exempt: map[string]bool{}, given: map[[sha256.Size]byte]answer{}, sent: map[string]size{}, failed: map[string]int{}, denied: map[string]bool{}, looks: map[string]looks{}}
 	for _, n := range cfg.Exempt {
 		l.exempt[n] = true
 	}
@@ -168,14 +186,28 @@ func (l *rounds) refuses(call ToolCall, spec ToolSpec) string {
 	if l == nil || l.exempt[call.Name] {
 		return ""
 	}
-	why := ""
+	why, by := l.reason(call, spec)
+	if why != "" {
+		l.now.deny(by)
+	}
+	return why
+}
+
+// reason is why call is not run, and the tool that had refused it.
+func (l *rounds) reason(call ToolCall, spec ToolSpec) (why, by string) {
+	if l.away != "" && call.Name == l.away {
+		return "Not run: " + l.away + " is put away for this request. Do it with another of your tools, or answer the user.", ""
+	}
 	if was, asked := l.given[l.hash(call)]; asked && was.changes == l.changes && l.idle >= staleCalls {
-		why = "Not run: you made this same call before. Go on with what you have, or answer the user."
-	} else if spec.Annotations.ReadOnly {
+		if was.refused {
+			by = call.Name
+		}
+		return "Not run: you made this same call before. Go on with what you have, or answer the user.", by
+	}
+	if spec.Annotations.ReadOnly {
 		why = l.lookedEnough(call)
 	}
-	l.now.barren = l.now.barren || why != ""
-	return why
+	return why, ""
 }
 
 // lookedEnough is why a file the run wrote is not looked at again.
@@ -193,10 +225,12 @@ func (l *rounds) settle(turns int) {
 	switch {
 	case l.now.worked:
 		l.idle, l.since = 0, turns
+		clear(l.denied)
 	case l.now.brought:
 		l.idle = max(0, l.idle-1)
 	case l.now.barren:
 		l.idle++
+		l.denied[l.now.denied] = true
 	}
 	l.now = round{}
 	l.closing = l.closing || l.idle >= closingCalls
@@ -211,29 +245,39 @@ func (l *rounds) ran(call ToolCall, spec ToolSpec, res *ToolResult, took time.Du
 	}
 	h, sum := l.hash(call), resultSum(res)
 	was, asked := l.given[h]
-	is := answer{sum: sum, id: call.ID, size: sizeOf(res)}
+	is := answer{sum: sum, id: call.ID, size: sizeOf(res), refused: res.IsError}
 	l.look(call, spec, asked && was.sum != sum)
 	if !asked || was.sum != sum {
 		l.brought(call, spec, res, !asked)
 		l.give(h, is)
 		return false
 	}
-	stale = l.repeated(&is, was, spec.Annotations.ReadOnly, res, took)
+	stale = l.repeated(call.Name, &is, was, spec.Annotations.ReadOnly, res, took)
 	l.give(h, is)
 	return stale
 }
 
 // repeated weighs is, the same result as was, of a call that only reads or not.
-func (l *rounds) repeated(is *answer, was answer, reads bool, res *ToolResult, took time.Duration) (stale bool) {
+func (l *rounds) repeated(name string, is *answer, was answer, reads bool, res *ToolResult, took time.Duration) (stale bool) {
 	here := l.sent[was.id] == was.size
 	is.again = was.again || reads && !here
 	stale = l.idles(was, took) && (here || !reads || was.again)
-	l.now.barren = l.now.barren || stale
+	if stale {
+		l.now.deny(refuser(name, res))
+	}
 	if reads && here {
 		res.Content, res.Images, res.Shows = loopSame, nil, ""
 		is.id, is.size, stale = was.id, was.size, true
 	}
 	return stale
+}
+
+// refuser is the tool of that name when res is its refusal.
+func refuser(name string, res *ToolResult) string {
+	if res.IsError {
+		return name
+	}
+	return ""
 }
 
 // idles: what was given is given again, with nothing done since, nor waited
@@ -253,7 +297,7 @@ func (l *rounds) give(h [sha256.Size]byte, a answer) {
 func (l *rounds) brought(call ToolCall, spec ToolSpec, res *ToolResult, first bool) {
 	switch {
 	case l.failedSo(call, res):
-		l.now.barren = true
+		l.now.deny(call.Name)
 	case res.IsError:
 	default:
 		l.now.brought = true
@@ -268,7 +312,7 @@ func (l *rounds) brought(call ToolCall, spec ToolSpec, res *ToolResult, first bo
 // permission, when that was said before.
 func (l *rounds) refused(call ToolCall, res *ToolResult) {
 	if l != nil && !l.exempt[call.Name] && l.failedSo(call, res) {
-		l.now.barren = true
+		l.now.deny("") // what a person said no to is not done in some other way
 	}
 }
 
@@ -363,7 +407,7 @@ func fileOf(call ToolCall) (file string, far int) {
 
 // lastWord is what the model is told, once, when it is to answer: after
 // turns model calls, or going round; "" while it may go on.
-func (l *rounds) lastWord(turns int) string {
+func (l *rounds) lastWord(turns, tools int) string {
 	if l == nil || l.told {
 		return ""
 	}
@@ -372,12 +416,34 @@ func (l *rounds) lastWord(turns int) string {
 	if !long && !l.closing {
 		return ""
 	}
+	if !long && tools > 1 && l.putAway() {
+		return l.away + " refused you again and again, in the same words: it is put away for this request, and what you tried with it is not the way. What is not done yet, do now with the tool that is made for it, which those words name; if there is none, or all is done, answer the user."
+	}
 	l.closing, l.told = true, true
+	return answerNow(turns, long)
+}
+
+// answerNow tells the model to answer: after too many turns, or going round.
+func answerNow(turns int, long bool) string {
 	why := "You are repeating calls that bring nothing new."
 	if long {
 		why = "This request has taken " + strconv.Itoa(turns) + " steps, the most there are."
 	}
-	return why + " No more tools for this request: answer the user now with what you have. Say plainly what is done, what is not and why; if there is more to do, that they can ask you to go on. From their next message on, the tools are yours again."
+	return why + " No more tools for this request: answer the user now with what you have. Say plainly what is done, what is not and why; if there is more to do, that they can ask you to go on. Speak of their work, not of yours: they know of no tools, commands, steps, blocks or system, and nothing of these is to be blamed; do not promise what you did not try. From their next message on, the tools are yours again."
+}
+
+// putAway puts away the one tool that refused in all the rounds that brought
+// nothing, once: a model tried thirteen commands on a PDF, and lost with them
+// the tool that was made for it (31/12).
+func (l *rounds) putAway() bool {
+	if l.away != "" || len(l.denied) != 1 || l.denied[""] {
+		return false
+	}
+	for name := range l.denied {
+		l.away = name
+	}
+	l.closing, l.idle = false, staleCalls
+	return true
 }
 
 // closed: the model was asked to answer, and is to call nothing.

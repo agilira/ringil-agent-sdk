@@ -82,7 +82,7 @@ func (c *cli) looksElsewhere(ctx context.Context) bool {
 	works := c.othersWorks(ctx)
 	for range maxJudgings {
 		if a, err := c.judgeLook(ctx, works); err == nil {
-			return c.others.decide(a, works)
+			return c.others.decide(a, works, c.namedToo(ctx, a))
 		}
 		if ctx.Err() != nil {
 			return false // the call was stopped: nothing is known
@@ -235,10 +235,31 @@ func pathsOf(works artifact.Works, w artifact.Work, a artifact.Artifact) []strin
 	return []string{a.Path}
 }
 
+// namedToo: the message the judge points at names a file of the user's: then
+// they are not asked which of the works they mean.
+func (c *cli) namedToo(ctx context.Context, a lookForm) bool {
+	chat := c.judgedChat(ctx)
+	if !a.Asked || a.All || a.Count > 1 || a.Message < 1 || a.Message > len(chat) {
+		return false
+	}
+	sure, maybe := c.namesTheirs(chat[a.Message-1].Said)
+	return sure || maybe && len(a.Fits) > 1
+}
+
+// namedOr tells the agent of the file the user named, and of the works that may
+// be meant too.
+func namedOr(works []otherWork) string {
+	said := make([]string, 0, len(works))
+	for _, w := range works {
+		said = append(said, w.named()+", at "+strings.Join(w.paths, ", "))
+	}
+	return "The user named a file of their own, with its folder: that is the one to use. Only if their words speak of something made in another chat too, it may be: " + strings.Join(said, "; ") + "."
+}
+
 // decide keeps what the judge said: the works they mean open alone; of
 // several alike, one of which is meant, none does; all do when they ask
 // what there is, or for something no title tells (it is looked for).
-func (o *elsewhere) decide(a lookForm, works []otherWork) bool {
+func (o *elsewhere) decide(a lookForm, works []otherWork, named bool) bool {
 	fit := slices.DeleteFunc(slices.Clone(works), func(w otherWork) bool { return !slices.Contains(a.Fits, w.N) })
 	o.mu.Lock()
 	defer o.mu.Unlock()
@@ -248,6 +269,13 @@ func (o *elsewhere) decide(a lookForm, works []otherWork) bool {
 		o.say = leftOut
 	case a.All:
 		o.say = noneKnown
+	case named && len(fit) == 0:
+		o.asked, o.say = false, leftOut
+	case named:
+		fit = fit[:min(len(fit), maxNamed)]
+		o.openAlone(fit)
+		o.meant = namedOr(fit)
+		o.say = "\n[" + o.meant + "]"
 	case len(fit) > 0 && len(fit) <= max(a.Count, 1):
 		o.openAlone(fit)
 	case len(fit) > 1:

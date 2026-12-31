@@ -180,6 +180,9 @@ type Workspace interface {
 	// Shut are the PDFs a tool could not open, as they still are: a host
 	// may keep a model from taking them apart with commands.
 	Shut() []string
+	// Settled are the names of the PDFs the run was told are not made lighter:
+	// it is not to try in some other way.
+	Settled(run string) []string
 	// Seen reports whether the model has read the file at path, or wrote it.
 	Seen(path string) bool
 	// CanSave reports whether SaveNew would accept path (inside a grant,
@@ -403,6 +406,10 @@ type workspace struct {
 	// looks are the PDFs edit_pdf made, by their real paths.
 	looks map[string]looked
 	shuts map[string]time.Time // the PDFs that cannot be opened, and when they were written
+	// settled are the PDFs not made lighter, by the run that was told so
+	settled map[string][]string
+	// found are the PDFs of edit_pdf that were there before, changed since or not
+	found map[string]bool
 	// locks hold a file during one write.
 	locks map[string]*fileLock
 }

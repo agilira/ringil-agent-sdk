@@ -11,6 +11,7 @@ import (
 
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )
 
 // levelled is the PDF with the pages that leave a cut or a scale open closed,
@@ -48,20 +49,34 @@ func (s *session) levelAll(f *model.Context) (some bool, err error) {
 	return some, nil
 }
 
+// maxPage bounds what a page draws, all its pieces together: a small PDF may
+// hold much more than there is memory for.
+const maxPage = 128 << 20
+
 // level closes page n, and says whether it was to be.
 func (s *session) level(f *model.Context, n int) (bool, error) {
 	page, _, _, err := f.PageDict(s.ctx, n, false)
 	if err != nil || page == nil {
 		return false, err
 	}
-	content, err := f.PageContent(page, n)
-	if err != nil {
+	left := int64(maxPage)
+	content, ok := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) {
+		err := x.DecodeWithLimit(max(1, left)) // 0 would be no limit
+		left -= int64(len(x.Content))
+		return x.Content, err == nil && left >= 0
+	})
+	if !ok || len(content) == 0 {
 		return false, nil // it draws nothing
 	}
 	d := depthOf(content)
 	if d.lacks == 0 && d.net <= 0 && !d.cut {
 		return false, nil
 	}
+	return d.even(f, page)
+}
+
+// even puts before and after what page draws the states it lacks.
+func (d depth) even(f *model.Context, page types.Dict) (bool, error) {
 	before, err := f.StreamDictIndRef([]byte(strings.Repeat("q ", d.lacks+1) + "\n"))
 	if err != nil {
 		return false, err
@@ -73,6 +88,33 @@ func (s *session) level(f *model.Context, n int) (bool, error) {
 	return true, wrap(f, page, *before, *after)
 }
 
+// contentsOf is what page draws, each piece read by unpack; false when one
+// could not be. The pieces are apart from one another: a word, or a remark,
+// ends where its piece does.
+func contentsOf(f *model.Context, page types.Dict, unpack func(types.StreamDict) ([]byte, bool)) ([]byte, bool) {
+	o, _ := f.Dereference(page["Contents"])
+	pieces, many := o.(types.Array)
+	if !many && o != nil {
+		pieces = types.Array{o}
+	}
+	var all []byte
+	for _, o := range pieces {
+		x, _, err := f.DereferenceStreamDict(o)
+		if err != nil {
+			return nil, false
+		}
+		if x == nil {
+			continue
+		}
+		piece, ok := unpack(*x)
+		if !ok {
+			return nil, false
+		}
+		all = append(append(all, piece...), '\n')
+	}
+	return all, true
+}
+
 // depth is how a drawing keeps (q) and gives back (Q) the state it draws in.
 type depth struct {
 	net   int  // those kept, less those given back
@@ -82,7 +124,7 @@ type depth struct {
 
 func depthOf(content []byte) (d depth) {
 	before := ""
-	for t := (tokens{content}); ; {
+	for t := (tokens{left: content}); ; {
 		word, ok := t.next()
 		if !ok {
 			return d
@@ -111,7 +153,11 @@ func (d *depth) take(word, before string) {
 }
 
 // tokens are the words of a drawing, its texts left out.
-type tokens struct{ left []byte }
+type tokens struct {
+	left []byte
+	name string // the last name gone past
+	lost bool   // where something ends was not told for sure
+}
 
 const (
 	spaces = "\x00\t\n\f\r "
@@ -130,20 +176,32 @@ func (t *tokens) next() (string, bool) {
 		case '%':
 			t.past(bytes.IndexAny(t.left, "\r\n"))
 		case '<':
-			if bytes.HasPrefix(t.left, []byte("<<")) {
-				t.left = t.left[2:]
-			} else {
-				t.past(bytes.IndexByte(t.left, '>'))
-			}
+			t.angle()
 		case '/':
 			t.left = t.left[1:]
-			t.word()
+			t.name = t.word()
 		case ')', '>', '[', ']', '{', '}':
 			t.left = t.left[1:]
 		default:
 			return t.word(), true
 		}
 	}
+}
+
+// angle goes past where a list begins, or a text written in numbers.
+func (t *tokens) angle() {
+	if bytes.HasPrefix(t.left, []byte("<<")) {
+		t.left = t.left[2:]
+		return
+	}
+	end := bytes.IndexByte(t.left, '>')
+	t.lost = t.lost || end < 0 || !hexed(t.left[1:end])
+	t.past(end)
+}
+
+// hexed: b is a text written in numbers.
+func hexed(b []byte) bool {
+	return bytes.IndexFunc(b, func(r rune) bool { return !strings.ContainsRune("0123456789abcdefABCDEF"+spaces, r) }) < 0
 }
 
 // past goes on after the byte at i, to the end when there is none.
@@ -180,21 +238,36 @@ func (t *tokens) text() {
 			}
 		}
 	}
-	t.left = nil
+	t.left, t.lost = nil, true
 }
 
-// image goes past the bytes of a picture drawn in place.
+// image goes past the bytes of a picture drawn in place. Its end may be told
+// by its bytes too: it is sure when another picture begins before the next.
 func (t *tokens) image() {
-	for {
-		i := bytes.Index(t.left, []byte("EI"))
+	end, sure := pictureEnd(t.left)
+	t.lost = t.lost || !sure
+	t.left = t.left[end:]
+	if next, _ := pictureEnd(t.left); next < len(t.left) && !(bytes.Contains(t.left[:next], []byte("BI")) && bytes.Contains(t.left[:next], []byte("ID"))) {
+		t.lost = true
+	}
+}
+
+// pictureEnd is where the first EI alone in b ends, all of b for none; not sure
+// when one not so alone, that may be the end too, comes before.
+func pictureEnd(b []byte) (end int, sure bool) {
+	sure = true
+	for at := 0; ; {
+		i := bytes.Index(b[at:], []byte("EI"))
 		if i < 0 {
-			t.left = nil
-			return
+			return len(b), false
 		}
-		alone := i > 0 && bytes.IndexByte([]byte(spaces), t.left[i-1]) >= 0
-		t.left = t.left[i+2:]
-		if alone && (len(t.left) == 0 || bytes.IndexByte([]byte(spaces), t.left[0]) >= 0) {
-			return
+		i, at = at+i, at+i+2
+		if at < len(b) && bytes.IndexByte([]byte(spaces+marks+"qQ"), b[at]) < 0 {
+			continue
 		}
+		if i > 0 && bytes.IndexByte([]byte(spaces), b[i-1]) >= 0 && (at == len(b) || bytes.IndexByte([]byte(spaces), b[at]) >= 0) {
+			return at, sure
+		}
+		sure = false
 	}
 }

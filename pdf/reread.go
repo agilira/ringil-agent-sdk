@@ -6,7 +6,6 @@
 package pdf
 
 import (
-	"bytes"
 	"strconv"
 	"time"
 
@@ -25,16 +24,11 @@ const rereading = 5 * time.Second
 // pages hold all that they have here: those changed first, then the others
 // while there is time.
 func (s *session) reread(data []byte) error {
-	doc, err := s.in.OpenDocument(&requests.OpenDocument{FileReader: bytes.NewReader(data), FileReaderSize: int64(len(data))})
+	now, shut, err := s.beside(data)
 	if err != nil {
 		return errors.Wrap(err, ErrInput, "This PDF is damaged: changed, it could not be opened again. Nothing was written.")
 	}
-	defer func() {
-		if !s.stopped.Load() {
-			_, _ = s.in.FPDF_CloseDocument(&requests.FPDF_CloseDocument{Document: doc.Document})
-		}
-	}()
-	now := &session{ctx: s.ctx, in: s.in, doc: doc.Document, stopped: s.stopped}
+	defer shut()
 	if now.count, err = now.pages(); err != nil {
 		return err
 	}

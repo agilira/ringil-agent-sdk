@@ -44,7 +44,7 @@ const pdfMade = "\n% edit_pdf\n"
 
 func (w *workspace) editPDFTool() agent.Tool {
 	return agent.NewTool("edit_pdf",
-		"Make a PDF from others, or change one: fill in forms, write on pages, put on them a logo or the picture of a signature, a watermark, highlight, comment, rotate, move, remove or extract pages, put PDFs together. To split one, call it for each part: read_document says its bookmarks, with their pages. "+
+		"Make a PDF from others, or change one: fill in forms, write on pages, put on them a logo or the picture of a signature, a watermark, highlight, comment, rotate, move, remove or extract pages, put PDFs together, make one weigh less. To split one, call it for each part: read_document says its bookmarks, with their pages. "+
 			"The user's PDF is never changed: it goes in from, and path is a new name. "+
 			"To fill in a form, read it first with read_document and form true. The pages changed come back as pictures: look at each one before you say it is done. "+
 			"What was written on a page cannot be taken off: to correct it, make all the changes again from the first PDF, with the same path. "+
@@ -98,7 +98,7 @@ func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earli
 		return pdf.Result{}, looked{}, err
 	}
 	goesOn := slices.ContainsFunc(sources, func(s source) bool { return pathsec.Real(s.Path) == real })
-	if earlier && !goesOn {
+	if earlier && !(goesOn && whole(sources)) { // put together with others, or cut, it would be lost too
 		return pdf.Result{}, looked{}, agent.ToolError(ErrInput, w.display(real)+" is there already, from an earlier work: made anew, that would be lost. Give in path a new name, and tell the user which file is the new one.")
 	}
 	l, err := w.again(agent.RunID(ctx), real, !goesOn)
@@ -108,11 +108,47 @@ func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earli
 	if err := w.readyPDF(ctx, in, sources); err != nil {
 		return pdf.Result{}, l, err
 	}
+	changes, left := asLight(ctx, in.Changes, sources)
+	in.Changes = changes
 	r, err := makePDF(ctx, sources, in)
+	if left && err == nil {
+		r.Notes = append(r.Notes, "The limit under was left out: it is not one the user said. If they said one, give that very number.")
+	}
+	w.learn(ctx, sources, err)
+	return r, l, pdfError(err)
+}
+
+// whole: sources are one PDF, with all its pages.
+func whole(sources []source) bool { return len(sources) == 1 && sources[0].pages == "" }
+
+// learn remembers what err says of sources: that one cannot be opened, or is
+// not made lighter.
+func (w *workspace) learn(ctx context.Context, sources []source, err error) {
 	if errors.HasCode(err, document.ErrFormat) && len(sources) == 1 {
 		w.shut(pathsec.Real(sources[0].Path))
 	}
-	return r, l, pdfError(err)
+	if errors.HasCode(err, pdf.ErrStays) {
+		w.settle(agent.RootRunID(ctx), sources)
+	}
+}
+
+// settle remembers that run was told that the PDFs of sources are not made
+// lighter.
+func (w *workspace) settle(run string, sources []source) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.settled == nil {
+		w.settled = map[string][]string{}
+	}
+	for _, s := range sources {
+		w.settled[run] = append(w.settled[run], filepath.Base(s.Path))
+	}
+}
+
+func (w *workspace) Settled(run string) []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return slices.Clone(w.settled[run])
 }
 
 func (in editPDFIn) check() error {
@@ -160,11 +196,18 @@ func (w *workspace) pdfThere(ctx context.Context, t *target, path string) (data 
 	}
 	w.mu.Lock()
 	sum, copied := w.copies[t.real]
+	old := w.found[t.real]
 	w.mu.Unlock()
 	if copied && sum == sha256.Sum256(f.Data) {
-		return f.Data, false, nil
+		return f.Data, old, nil
 	}
 	if bytes.HasSuffix(f.Data, []byte(pdfMade)) {
+		w.mu.Lock()
+		if w.found == nil {
+			w.found = map[string]bool{}
+		}
+		w.found[t.real] = true
+		w.mu.Unlock()
 		return f.Data, true, nil
 	}
 	return nil, false, agent.ToolError(ErrInput, w.display(t.real)+" is the user's: it stays as it is. Give it in from, and in path a new name.")
@@ -261,7 +304,7 @@ func makePDF(ctx context.Context, sources []source, in editPDFIn) (pdf.Result, e
 		return r, err
 	}
 	if r.Data != nil {
-		data = r.Data
+		data, o.Made = r.Data, true
 	}
 	out, err := pdf.Edit(ctx, bytes.NewReader(data), int64(len(data)), in.Changes, o)
 	for _, n := range r.Notes {

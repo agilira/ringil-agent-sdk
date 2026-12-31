@@ -63,8 +63,19 @@ func takesBookApart(input json.RawMessage) bool {
 // ErrPDFApart: a command would work on a PDF with other programs.
 const ErrPDFApart errors.ErrorCode = "PDF_APART"
 
-// pdfPrograms are those that take a PDF apart, or put one together.
-var pdfPrograms = regexp.MustCompile(`(?i)\b(?:qpdf|pdftk|pdfseparate|pdfunite|pdftotext|mutool|pypdf2?|pikepdf|pymupdf|pdfplumber|pdfminer)\b|\bimport\s+fitz\b|\bfitz\.open\b|\bgs\b.*\.pdf\b`)
+// started comes before the name of a program where a command or a script runs it.
+const started = `(?i)(?:^|[;&|({!\n"']|\b(?:sudo|xargs|nice|time|env|exec|run|do|then|else|if|while|timeout\s+\S+)\s)` +
+	`\s*(?:-\S+\s+(?:\d+\s+)?)*(?:\w+=\S*\s+)*(?:[\w.~-]*/)*`
+
+// pdfPrograms are those that take a PDF apart, or put one together, where a
+// command or a script runs them: only their name is nothing.
+var pdfPrograms = regexp.MustCompile(started + `(?:` +
+	`(?:qpdf|pdftk|pdfseparate|pdfunite|pdftotext|mutool|ps2pdf|pdfjam|pdfcpu|ocrmypdf|cpdf|pdfsizeopt)(?:[\s"']|$)` +
+	`|(?:gs|ghostscript|mogrify)[\s"'][^;&|\n]*\.pdf\b` +
+	`|(?:gs|ghostscript)\s[^;&|\n]*pdfwrite` +
+	`|pdftocairo[\s"'][^;&|\n]*-pdf\b` +
+	`|(?:convert|magick)[\s"'][^;&|\n]*\.pdf\b[^;&|\n]*\.pdf\b)` +
+	`|(?:\b(?:import|from|install)|\s-m)\s[^;&|\n]*\b(?:pypdf2?|pikepdf|pymupdf|pdfplumber|pdfminer|ocrmypdf|fitz)(?:[\s.,;"'=\[]|$)`)
 
 // takesPDFApart says whether bash's input works on a PDF with them: a model
 // split one with twenty scripts, and tried to open another without its
@@ -74,16 +85,93 @@ func takesPDFApart(input json.RawMessage) bool {
 		Command string `json:"command"`
 	}
 	_ = json.Unmarshal(input, &in)
-	return pdfPrograms.MatchString(in.Command)
+	parts, seps, _ := commandsIn(unheard.ReplaceAllString(strings.ReplaceAll(in.Command, "\\\n", " "), ""))
+	var kept []string
+	for i, one := range parts {
+		if strings.ContainsAny(one, "`>") || strings.Contains(one, "$(") || !onlySays.MatchString(one) || (seps[i] == "|" && echoOrPrintf.MatchString(one)) {
+			kept = append(kept, one)
+		}
+	}
+	return pdfPrograms.MatchString(strings.Join(kept, "\n"))
 }
 
-// handled finds a command that only lists, moves or removes files.
-var handled = regexp.MustCompile(`^\s*(?:ls|rm|mv|cp|stat|du)\b[^|;&]*$`)
+// onlySays finds a command to which a program's name is a text, or that asks
+// it for no work.
+var (
+	onlySays     = regexp.MustCompile(`^\s*(?:(?:echo|printf|grep|rg|git|which|man)\s|\S+\s+(?:--version|--help)\s*$)`)
+	echoOrPrintf = regexp.MustCompile(`^\s*(?:echo|printf)\s`)
+)
+
+// commandsIn are the commands of a line, the separator after each, and the line
+// with what is quoted blanked.
+func commandsIn(line string) (parts, seps []string, bare string) {
+	bare = blanked(line)
+	from := 0
+	for _, at := range betweenCommands.FindAllStringIndex(bare, -1) {
+		parts = append(parts, line[from:at[0]])
+		seps = append(seps, strings.TrimSpace(bare[at[0]:at[1]]))
+		from = at[1]
+	}
+	return append(parts, line[from:]), append(seps, ""), bare
+}
+
+// blanked is line with what is quoted blanked, as long as it was; quotes that
+// do not close quote nothing.
+func blanked(line string) string {
+	blank := []byte(line)
+	quote := byte(0)
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case escapes(c, quote, line[i+1:]):
+			if quote != 0 || line[i+1] != '\n' {
+				blank[i], blank[i+1] = '_', '_'
+			}
+			i++
+		case c == quote:
+			quote = 0
+		case quote != 0:
+			blank[i] = '_'
+		case strings.IndexByte(`"'`, c) >= 0:
+			quote = c
+		}
+	}
+	if quote != 0 {
+		return line
+	}
+	return string(blank)
+}
+
+// escapes: c, between those quotes and with rest after it, is a backslash that does.
+func escapes(c, quote byte, rest string) bool { return c == '\\' && quote != '\'' && rest != "" }
+
+// handled finds a command that only lists, moves, packs or removes files,
+// and betweenCommands parts those of one line.
+var (
+	handled         = regexp.MustCompile(`^\s*(?:ls|rm|mv|cp|stat|du|mkdir|cd|echo|zip|file|open|xdg-open|cat|head|tail|cut|grep|awk|wc|sort|true|pdfinfo|sha256sum|md5sum|ln|touch|chmod|tar|rsync|test|basename|dirname|realpath|printf|find|\[)(?:\s|$)`)
+	finds           = regexp.MustCompile(`^\s*find\s.*\s-(?:exec|ok|delete|fprint)`)
+	betweenCommands = regexp.MustCompile(`[;|&\n]+`)
+)
+
+// unheard is what a command says sent nowhere, or with the rest: no file is
+// written by it.
+var unheard = regexp.MustCompile(`2>&1|[12&]?>\s*/dev/null\b`)
+
+// onlyHandles says whether all that a line runs is so.
+func onlyHandles(command string) bool {
+	clean := unheard.ReplaceAllString(strings.ReplaceAll(command, "\\\n", " "), "")
+	parts, _, bare := commandsIn(clean)
+	if strings.ContainsAny(bare, "<>") || strings.Contains(clean, "`") || strings.Contains(clean, "$(") {
+		return false
+	}
+	return !slices.ContainsFunc(parts, func(one string) bool {
+		return strings.TrimSpace(one) != "" && (!handled.MatchString(one) || finds.MatchString(one))
+	})
+}
 
 // shutPDF is the PDF that cannot be opened that a command works on, "" for
 // none: told to stop, a model still took one apart in fifteen scripts (31/12).
 func (c *cli) shutPDF(command string) string {
-	if c.ws == nil || handled.MatchString(command) {
+	if c.ws == nil || onlyHandles(command) {
 		return ""
 	}
 	for _, p := range c.ws.Shut() {
@@ -93,6 +181,14 @@ func (c *cli) shutPDF(command string) string {
 		}
 	}
 	return ""
+}
+
+// settledPDF says whether a command works on a PDF that its run was told is
+// not made lighter: told in words to stop, a model wrote twelve scripts to do
+// it all the same (31/12).
+func (c *cli) settledPDF(run, command string) bool {
+	return c.ws != nil && !onlyHandles(command) &&
+		slices.ContainsFunc(c.ws.Settled(run), func(name string) bool { return mentionsToken(command, name) })
 }
 
 func isTokenRune(r rune) bool {
@@ -130,7 +226,7 @@ func mentionsToken(command, name string) bool {
 }
 
 // pdfDrawn finds a command that makes pictures of a PDF's pages.
-var pdfDrawn = regexp.MustCompile(`(?i)\b(?:pdftoppm|pdftocairo|convert|magick)\b.*\.pdf\b`)
+var pdfDrawn = regexp.MustCompile(started + `(?:pdftoppm|pdftocairo|convert|magick)[\s"'][^;&|\n]*\.pdf\b`)
 
 // drawsPDF says whether bash's input draws a PDF.
 func drawsPDF(input json.RawMessage) bool { return pdfDrawn.MatchString(commandOf(input)) }

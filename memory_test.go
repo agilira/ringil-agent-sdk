@@ -8,6 +8,7 @@ package agent_test
 import (
 	"context"
 	stderrors "errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -207,6 +208,25 @@ func TestHostContextOnlyWhenItChanges(t *testing.T) {
 	}
 	if !strings.Contains(sent, "omitted") || !strings.Contains(sent, "rispondi in inglese") || !strings.Contains(sent, "decisioni.md") {
 		t.Fatalf("after the cut the rules in force are gone: %q", sent)
+	}
+}
+
+// One that repeats comes with each message, and is kept: what was sent before
+// is sent again as it was.
+func TestHostContextRepeated(t *testing.T) {
+	p := fake.New(fake.Reply("a"), fake.Reply("b"))
+	conv := agent.NewConversation()
+	a := newAgent(t, agent.Config{Provider: p, Context: func(ctx context.Context) ([]agent.ContextBlock, error) {
+		return []agent.ContextBlock{{Name: "language", Text: "Lingua: " + agent.InputText(ctx), Repeat: true}, {Name: "before", Text: "Prima: " + agent.ContextHeld(ctx, "language")}}, nil
+	}})
+	for _, text := range []string{"uno", "uno"} {
+		if _, err := a.Run(t.Context(), conv, agent.UserText(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := p.Requests()[0].Messages, p.Requests()[1].Messages
+	if countIn(second, "Prima: Lingua: uno") != 1 || countIn(second, "Lingua: uno") != 3 || !reflect.DeepEqual(first, second[:len(first)]) {
+		t.Errorf("said %d times, or what was sent has changed", countIn(second, "Lingua: uno"))
 	}
 }
 
