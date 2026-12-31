@@ -23,6 +23,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	ringilotel "github.com/agilira/ringil-agent-sdk/otel"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -126,7 +127,7 @@ func TestConfigRevisionsTraced(t *testing.T) {
 	after := &config{digest: "bbbbbbbbbbbbbbbb", MaxCost: 2,
 		Providers: append(providersOf("openai:m", "secret-provider:secret-model"), providerEntry{Name: "gw", Base: "https://secret.example.com/v1", Key: "GW_KEY"})}
 	h.c.traceConfig(configApplied, before, after, "allow_http and providers for the chats' voice", nil)
-	h.c.traceConfig(configRefused, after, nil, "", errors.New(ErrUsage, "models secret-provider:x: no provider secret-provider"))
+	h.c.traceConfig(configRefused, after, nil, "", errors.New(clierr.Usage, "models secret-provider:x: no provider secret-provider"))
 	h.c.flushTraces()
 	all := bytes.Join(bodies(), nil)
 	for _, want := range []string{"ringil.config applied", "ringil.config refused", "aaaaaaaaaaaa", "bbbbbbbbbbbb", "providers", "max_cost", "USAGE"} {

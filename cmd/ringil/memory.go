@@ -20,6 +20,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
@@ -41,7 +42,7 @@ func (c *cli) memory(ctx *orpheus.Context) (agent.Memory, error) {
 	}
 	root, err := c.memoryRoot()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "no user config directory; use --no-memory")
+		return nil, errors.Wrap(err, clierr.Usage, "no user config directory; use --no-memory")
 	}
 	dir, ok := c.memoryDir(root)
 	if !ok {
@@ -148,7 +149,7 @@ func (c *cli) dropProjectMemory(ctx context.Context, id string) {
 // a Chroma collection of its own.
 func (c *cli) chromaMemory(ctx *orpheus.Context, store memoryStore, emb agent.Embedder) (agent.Memory, error) {
 	if emb == nil {
-		return nil, errors.New(ErrUsage, "memory_store chroma finds memories by meaning: give a provider a model that embeds (caps: [embed])")
+		return nil, errors.New(clierr.Usage, "memory_store chroma finds memories by meaning: give a provider a model that embeds (caps: [embed])")
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
@@ -212,7 +213,7 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 	case err != nil:
 		return nil, err
 	case !hearsAndSpeaks(ep.kind):
-		return nil, errors.New(ErrUsage, m.String()+": "+ep.name+" speaks "+ep.kind+", which has no embedding models here")
+		return nil, errors.New(clierr.Usage, m.String()+": "+ep.name+" speaks "+ep.kind+", which has no embedding models here")
 	case ep.ollama:
 		e := c.conf().Embedder
 		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.base, "/"), "/v1"), Model: m.model,
@@ -281,7 +282,7 @@ func (c *cli) cmdMemory(ctx *orpheus.Context) error {
 func (c *cli) cmdMemoryRemove(ctx *orpheus.Context) error {
 	ids := ctx.Positional()
 	if len(ids) == 0 {
-		return errors.New(ErrUsage, "name the memories to delete (see: ringil memory)")
+		return errors.New(clierr.Usage, "name the memories to delete (see: ringil memory)")
 	}
 	m, err := c.memory(ctx)
 	if err != nil || m == nil {

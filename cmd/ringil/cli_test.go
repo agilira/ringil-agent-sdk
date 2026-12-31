@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
@@ -400,7 +401,7 @@ func TestParseMounts(t *testing.T) {
 	}
 	checkSamePath(t, got[2:])
 	for _, bad := range []string{"", ":/b", "a:/b:ro", ":rw"} {
-		if _, err := parseMounts([]string{bad}); !errors.HasCode(err, ErrUsage) {
+		if _, err := parseMounts([]string{bad}); !errors.HasCode(err, clierr.Usage) {
 			t.Errorf("%q accepted: %v", bad, err)
 		}
 	}

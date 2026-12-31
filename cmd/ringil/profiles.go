@@ -22,6 +22,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // profile is a role: what it overrides of the command line's settings.
@@ -80,9 +81,9 @@ func rooted(path string) bool {
 func (p profile) check(name string) error {
 	switch {
 	case !profileName.MatchString(name) || strings.EqualFold(name, "default"):
-		return errors.New(ErrUsage, "profile names are 1-64 letters, digits, - _, and not \"default\" in any case: "+name)
+		return errors.New(clierr.Usage, "profile names are 1-64 letters, digits, - _, and not \"default\" in any case: "+name)
 	case checkTitle(p.Title) != "":
-		return errors.New(ErrUsage, "profile "+name+": "+checkTitle(p.Title))
+		return errors.New(clierr.Usage, "profile "+name+": "+checkTitle(p.Title))
 	}
 	return p.checkLimits(name)
 }
@@ -106,10 +107,10 @@ func checkTitle(title string) string {
 // file, which every run without a profile takes.
 func (p profile) checkMain() error {
 	if msg := checkThinking(p.Thinking); msg != "" {
-		return errors.New(ErrUsage, "agent: "+msg)
+		return errors.New(clierr.Usage, "agent: "+msg)
 	}
 	if p.hasNonMainSettings() {
-		return errors.New(ErrUsage, "agent holds the main agent's start model, thinking and instructions; its models, tools, memory and limits are the settings at the top of the file")
+		return errors.New(clierr.Usage, "agent holds the main agent's start model, thinking and instructions; its models, tools, memory and limits are the settings at the top of the file")
 	}
 	return nil
 }
@@ -125,11 +126,11 @@ func (p profile) hasOwnLimits() bool {
 func (p profile) checkLimits(name string) error {
 	switch {
 	case p.MaxTurns < 0:
-		return errors.New(ErrUsage, "profile "+name+": max_turns cannot be negative")
+		return errors.New(clierr.Usage, "profile "+name+": max_turns cannot be negative")
 	case p.Memory != "" && p.Memory != "chat" && p.Memory != "off":
-		return errors.New(ErrUsage, "profile "+name+": memory is \"chat\" or \"off\", or left out for the user's own")
+		return errors.New(clierr.Usage, "profile "+name+": memory is \"chat\" or \"off\", or left out for the user's own")
 	case checkThinking(p.Thinking) != "":
-		return errors.New(ErrUsage, "profile "+name+": "+checkThinking(p.Thinking))
+		return errors.New(clierr.Usage, "profile "+name+": "+checkThinking(p.Thinking))
 	}
 	return nil
 }
@@ -157,9 +158,9 @@ func (c *cli) onlyTools(tools agent.Registry) (agent.Registry, error) {
 	for _, name := range *c.role.Tools {
 		switch {
 		case ownersOnly[name]:
-			return nil, errors.New(ErrUsage, "a profile that lists its tools cannot have "+name+": it reaches the user's own artifacts")
+			return nil, errors.New(clierr.Usage, "a profile that lists its tools cannot have "+name+": it reaches the user's own artifacts")
 		case !tools.Has(name):
-			return nil, errors.New(ErrUsage, "the profile lists a tool it does not have: "+name)
+			return nil, errors.New(clierr.Usage, "the profile lists a tool it does not have: "+name)
 		}
 	}
 	names := withCompanions(*c.role.Tools)
@@ -191,11 +192,11 @@ func checkChatProfile(roles map[string]profile, name string) error {
 	case name == "":
 		return nil
 	case !ok:
-		return errors.New(ErrUsage, "no profile "+name+" in ringil.yaml (and not default: it is the owner's)")
+		return errors.New(clierr.Usage, "no profile "+name+" in ringil.yaml (and not default: it is the owner's)")
 	case p.Tools == nil:
-		return errors.New(ErrUsage, "profile "+name+" serves chats: list its tools (\"tools\": [] for none)")
+		return errors.New(clierr.Usage, "profile "+name+" serves chats: list its tools (\"tools\": [] for none)")
 	case p.Memory != "chat" && p.Memory != "off":
-		return errors.New(ErrUsage, "profile "+name+" serves chats: its memory must be \"chat\" or \"off\"")
+		return errors.New(clierr.Usage, "profile "+name+" serves chats: its memory must be \"chat\" or \"off\"")
 	}
 	return nil
 }
@@ -210,7 +211,7 @@ func (c *cli) chooseProfile(ctx *orpheus.Context) error {
 	}
 	p, ok := c.conf().Profiles[name]
 	if !ok {
-		return errors.New(ErrUsage, "no profile "+name+" in "+c.configName())
+		return errors.New(clierr.Usage, "no profile "+name+" in "+c.configName())
 	}
 	c.role = &p
 	return nil
@@ -252,7 +253,7 @@ func (c *cli) instructionsWith(role string) (string, error) {
 		}
 		text, ok := f.texts[path]
 		if !ok {
-			return "", errors.New(ErrUsage, "the instructions in "+path+" are not loaded (restart to follow a file named only now)")
+			return "", errors.New(clierr.Usage, "the instructions in "+path+" are not loaded (restart to follow a file named only now)")
 		}
 		if text != "" {
 			parts = append(parts, text)
@@ -260,7 +261,7 @@ func (c *cli) instructionsWith(role string) (string, error) {
 	}
 	text := strings.Join(parts, "\n\n")
 	if len(text) > agent.MaxInstructions {
-		return "", errors.New(ErrUsage, "the instructions together are at most 64 KiB")
+		return "", errors.New(clierr.Usage, "the instructions together are at most 64 KiB")
 	}
 	return text, nil
 }

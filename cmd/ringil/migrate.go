@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -22,11 +23,11 @@ import (
 // list (23/11) went: those files are older than the move below, and are
 // set up again.
 func errModelsGone(where string) error {
-	return errors.New(ErrUsage, where+"model and provider are gone: the providers list holds the models (providers: [{name: anthropic, models: [{id: claude-opus-5-5}]}]); run ringil setup, or see docs/ringil.example.yaml")
+	return errors.New(clierr.Usage, where+"model and provider are gone: the providers list holds the models (providers: [{name: anthropic, models: [{id: claude-opus-5-5}]}]); run ringil setup, or see docs/ringil.example.yaml")
 }
 
 func errGone(where string) error {
-	return errors.New(ErrUsage, where+"base and key_env are gone: name a provider in the providers list, with its base and key; run ringil setup, or see docs/ringil.example.yaml")
+	return errors.New(clierr.Usage, where+"base and key_env are gone: name a provider in the providers list, with its base and key; run ringil setup, or see docs/ringil.example.yaml")
 }
 
 // oldKeys are the top level's settings of before the providers list
@@ -121,7 +122,7 @@ func (m *migration) write(w *argus.ConfigWriter, profiles map[string][]string) e
 		e.set("profiles."+name+".models", listOrNil(p))
 	}
 	if e.err != nil {
-		return errors.Wrap(e.err, ErrUsage, "ringil.yaml could not be moved to the providers list ("+describe(e.err)+")")
+		return errors.Wrap(e.err, clierr.Usage, "ringil.yaml could not be moved to the providers list ("+describe(e.err)+")")
 	}
 	return nil
 }
@@ -143,7 +144,7 @@ func (c *cli) toProviders(path string, run runProvider) error {
 		return nil
 	}
 	if _, err := readPrivate(path); err != nil { // a file others can write is not ours to move
-		return errors.Wrap(err, ErrUsage, "cannot read the configuration in "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot read the configuration in "+path)
 	}
 	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
 	if err != nil {
@@ -157,7 +158,7 @@ func (c *cli) toProviders(path string, run runProvider) error {
 		return err
 	}
 	if err := w.WriteConfig(); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot write "+path+" moved to the providers list ("+describe(err)+")")
+		return errors.Wrap(err, clierr.Usage, "cannot write "+path+" moved to the providers list ("+describe(err)+")")
 	}
 	c.note(path + " moved to the providers list (the old file is kept beside it as ringil.yaml.bak-*):")
 	for _, n := range notes {
@@ -212,13 +213,13 @@ func dropKeys(w *argus.ConfigWriter) []string {
 // writeKept writes w over path, a file of ours, its old form kept beside it.
 func writeKept(path string, w *argus.ConfigWriter) error {
 	if _, err := readPrivate(path); err != nil { // a file others can write is not ours to change
-		return errors.Wrap(err, ErrUsage, "cannot read the configuration in "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot read the configuration in "+path)
 	}
 	if err := keepBackup(path); err != nil {
 		return err
 	}
 	if err := w.WriteConfig(); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot write "+path+" ("+describe(err)+")")
+		return errors.Wrap(err, clierr.Usage, "cannot write "+path+" ("+describe(err)+")")
 	}
 	return nil
 }

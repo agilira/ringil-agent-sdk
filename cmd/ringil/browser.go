@@ -15,6 +15,8 @@ import (
 	"strings"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // openable: an http link of this machine, or the sign-in page.
@@ -40,7 +42,7 @@ func systemOpener(link string) *exec.Cmd {
 // file of that name), in the default browser, by the system's own opener.
 func openBrowser(link string) error {
 	if !openable(link) {
-		return errors.New(ErrUsage, "only a link of this machine is opened")
+		return errors.New(clierr.Usage, "only a link of this machine is opened")
 	}
 	return startBrowser(link)
 }
@@ -50,14 +52,14 @@ func openBrowser(link string) error {
 func openWebSignIn(link string) error {
 	u, err := url.Parse(link)
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Opaque != "" {
-		return errors.New(ErrUsage, "a sign-in page is an https address")
+		return errors.New(clierr.Usage, "a sign-in page is an https address")
 	}
 	if !publicHost(strings.ToLower(u.Hostname())) {
-		return errors.New(ErrUsage, "a sign-in page must be a public address")
+		return errors.New(clierr.Usage, "a sign-in page must be a public address")
 	}
 	raw := u.String()
 	if strings.ContainsFunc(raw, unsafeInLink) {
-		return errors.New(ErrUsage, "a sign-in page holds unsafe characters")
+		return errors.New(clierr.Usage, "a sign-in page holds unsafe characters")
 	}
 	return startBrowser(raw)
 }
@@ -79,7 +81,7 @@ func unsafeInLink(r rune) bool {
 // startBrowser opens link, checked by its caller.
 func startBrowser(link string) error {
 	if runtime.GOOS != "darwin" && runtime.GOOS != "windows" && os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-		return errors.New(ErrUsage, "no graphical session to open a browser in") // over SSH xdg-open would start a text browser
+		return errors.New(clierr.Usage, "no graphical session to open a browser in") // over SSH xdg-open would start a text browser
 	}
 	var cmd *exec.Cmd
 	if filepath.IsAbs(link) { // the sign-in page: the links' browser, not the .html files' program
@@ -89,7 +91,7 @@ func startBrowser(link string) error {
 		cmd = systemOpener(link)
 	}
 	if err := cmd.Start(); err != nil {
-		return errors.Wrap(err, ErrUsage, "no browser could be opened")
+		return errors.Wrap(err, clierr.Usage, "no browser could be opened")
 	}
 	go func() { _ = cmd.Wait() }() // the opener ends by itself; nothing is left behind
 	return nil
@@ -124,14 +126,14 @@ func opens(path string) bool {
 // shows it in its folder: serve's Config.Open on one's own computer.
 func openFile(path string, folder bool) error {
 	if !folder && !opens(path) {
-		return errors.New(ErrUsage, "this kind of file is not opened from here: open it from its folder")
+		return errors.New(clierr.Usage, "this kind of file is not opened from here: open it from its folder")
 	}
 	cmd, err := opener(path, folder)
 	if err != nil {
 		return err
 	}
 	if err := cmd.Start(); err != nil {
-		return errors.Wrap(err, ErrUsage, "it could not be opened")
+		return errors.Wrap(err, clierr.Usage, "it could not be opened")
 	}
 	go func() { _ = cmd.Wait() }()
 	return nil
@@ -151,7 +153,7 @@ func opener(path string, folder bool) (*exec.Cmd, error) {
 		args = []string{"rundll32", "url.dll,FileProtocolHandler", path}
 	default:
 		if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
-			return nil, errors.New(ErrUsage, "no graphical session to open it in")
+			return nil, errors.New(clierr.Usage, "no graphical session to open it in")
 		}
 		args = pick(folder, []string{"xdg-open", filepath.Dir(path)}, []string{"xdg-open", path})
 	}

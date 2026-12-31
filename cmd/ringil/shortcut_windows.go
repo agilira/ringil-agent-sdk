@@ -18,6 +18,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
@@ -43,7 +44,7 @@ type launcher struct {
 func launcherDir() (string, error) {
 	local := os.Getenv("LOCALAPPDATA")
 	if !filepath.IsAbs(local) {
-		return "", errors.New(ErrUsage, "no LOCALAPPDATA: no launcher here")
+		return "", errors.New(clierr.Usage, "no LOCALAPPDATA: no launcher here")
 	}
 	return filepath.Join(local, "ringil"), nil
 }
@@ -64,7 +65,7 @@ func runLnk(env ...string) (string, error) {
 	procs.HideConsole(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "the Start menu's Ringil (PowerShell, which a locked-down system may refuse): "+strings.TrimSpace(string(out)))
+		return "", errors.Wrap(err, clierr.Usage, "the Start menu's Ringil (PowerShell, which a locked-down system may refuse): "+strings.TrimSpace(string(out)))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -79,11 +80,11 @@ func (c *cli) makeShortcut(exe string, flags []string) (string, error) {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot make "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot make "+dir)
 	}
 	self, err := os.ReadFile(exe) // #nosec G304 G703 -- ringil's own program
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot read "+exe)
+		return "", errors.Wrap(err, clierr.Usage, "cannot read "+exe)
 	}
 	w, err := windowed(self)
 	if err != nil {

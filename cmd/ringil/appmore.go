@@ -23,6 +23,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/a2a"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/mcp/composio"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -494,13 +495,13 @@ func (c *cli) putComposio(octx *orpheus.Context) http.HandlerFunc {
 // checkComposioKey asks Composio whether it takes key.
 func checkComposioKey(ctx context.Context, key string) error {
 	if !strings.HasPrefix(key, "ck_") || len(key) > 512 {
-		return errors.New(ErrUsage, "a Composio consumer key starts with ck_ (composio.dev, Settings)")
+		return errors.New(clierr.Usage, "a Composio consumer key starts with ck_ (composio.dev, Settings)")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	conn, err := mcp.Connect(ctx, composio.Connect(func(context.Context) (string, error) { return key, nil }))
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "Composio did not take the key")
+		return errors.Wrap(err, clierr.Usage, "Composio did not take the key")
 	}
 	_ = conn.Close()
 	return nil
@@ -510,7 +511,7 @@ func checkComposioKey(ctx context.Context, key string) error {
 // unless one is there.
 func (c *cli) addComposio(ctx context.Context, octx *orpheus.Context) error {
 	if c.settings == nil || c.settings.path == "" {
-		return errors.New(ErrUsage, "serve runs without a configuration directory: there is no ringil.yaml to change")
+		return errors.New(clierr.Usage, "serve runs without a configuration directory: there is no ringil.yaml to change")
 	}
 	if c.composioServer() != "" {
 		return nil
@@ -676,7 +677,7 @@ func (c *cli) readCard(ctx context.Context, octx *orpheus.Context, name string, 
 	defer cancel()
 	remote, err := a2a.Connect(ctx, a2a.Remote{Name: name, URL: in.URL, AllowOtherOrigin: in.AllowOtherOrigin, Headers: headerFunc(in.Headers, res)})
 	if err != nil {
-		return http.StatusBadGateway, errors.Wrap(err, ErrUsage, "its card could not be read")
+		return http.StatusBadGateway, errors.Wrap(err, clierr.Usage, "its card could not be read")
 	}
 	_ = remote.Close()
 	return 0, nil

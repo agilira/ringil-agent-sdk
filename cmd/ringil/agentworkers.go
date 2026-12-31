@@ -17,6 +17,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 )
@@ -149,7 +150,7 @@ func (c *cli) modelsNamed(name string) ([]modelRef, error) {
 	if agentName, ok := strings.CutPrefix(name, agentModel); ok {
 		p, found := f.Profiles[agentName]
 		if !found {
-			return nil, errors.New(ErrUsage, "no agent "+agentName)
+			return nil, errors.New(clierr.Usage, "no agent "+agentName)
 		}
 		list := f.listed()
 		if len(p.Models) > 0 {
@@ -160,7 +161,7 @@ func (c *cli) modelsNamed(name string) ([]modelRef, error) {
 		}
 		list = chosenFirst(c.withinRun(f.withCap(c.caps.get(c), list, catalog.Text)), p.Model)
 		if len(list) == 0 {
-			return nil, errors.New(ErrUsage, "the agent "+agentName+" has no model that writes text this run may use")
+			return nil, errors.New(clierr.Usage, "the agent "+agentName+" has no model that writes text this run may use")
 		}
 		return list, nil
 	}

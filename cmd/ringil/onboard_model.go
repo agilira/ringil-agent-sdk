@@ -24,6 +24,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -121,7 +122,7 @@ func (s *setup) checkServer(v string) error {
 	}
 	yes, err := s.p.Confirm("Plain http to another machine: the key and every message travel unencrypted. Allow it?", false)
 	if err != nil || !yes {
-		return errors.New(ErrUsage, "give an https:// address, or one on this machine")
+		return errors.New(clierr.Usage, "give an https:// address, or one on this machine")
 	}
 	s.allowHTTP = true
 	return nil
@@ -239,12 +240,12 @@ func (s *setup) askKey() error {
 		if err != nil { // not refused, not checked: the server could not list its models
 			keep, cerr := s.p.Confirm("The key could not be checked ("+describe(err)+"). Keep it anyway? (the last step tries it)", true)
 			if cerr != nil || !keep {
-				return errors.New(ErrUsage, "setup stopped: the key was not kept")
+				return errors.New(clierr.Usage, "setup stopped: the key was not kept")
 			}
 		}
 		return s.keep(s.endpoint.keyName, key)
 	}
-	return errors.New(ErrUsage, "the key was refused three times")
+	return errors.New(clierr.Usage, "the key was refused three times")
 }
 
 const errKeyRefused errors.ErrorCode = "SETUP_KEY_REFUSED"
@@ -262,7 +263,7 @@ func (s *setup) models() ([]string, error) {
 	}
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
-		return nil, errors.New(ErrUsage, "the server did not answer")
+		return nil, errors.New(clierr.Usage, "the server did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- read below
 	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
@@ -270,11 +271,11 @@ func (s *setup) models() ([]string, error) {
 		return nil, errors.New(errKeyRefused, "the key was refused")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New(ErrUsage, "the server answered "+strconv.Itoa(resp.StatusCode))
+		return nil, errors.New(clierr.Usage, "the server answered "+strconv.Itoa(resp.StatusCode))
 	}
 	list, ok := parseModelList(body)
 	if err != nil || !ok {
-		return nil, errors.New(ErrUsage, "the server's list of models is not one")
+		return nil, errors.New(clierr.Usage, "the server's list of models is not one")
 	}
 	return modelIDs(list), nil
 }
@@ -361,7 +362,7 @@ func (s *setup) checkModelsHTTP(u *url.URL) error {
 	if s.allowHTTP || (s.c != nil && s.c.conf().AllowHTTP) {
 		return nil
 	}
-	return errors.New(ErrUsage, "plain http:// to a remote host needs allow_http")
+	return errors.New(clierr.Usage, "plain http:// to a remote host needs allow_http")
 }
 
 // modelIDs are the listed models, newest first (by their date, in the
@@ -417,7 +418,7 @@ func (s *setup) chooseModel() error {
 func nonEmpty(what string) func(string) error {
 	return func(v string) error {
 		if v == "" {
-			return errors.New(ErrUsage, "give "+what)
+			return errors.New(clierr.Usage, "give "+what)
 		}
 		return nil
 	}
@@ -434,7 +435,7 @@ func (s *setup) tryModel() error {
 	req := &agent.Request{Messages: []agent.Message{agent.UserText("Reply with the single word: ready")}, MaxTokens: 64}
 	resp, err := p.Generate(ctx, req, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "ringil.yaml is written, but the model did not answer: "+describe(err))
+		return errors.Wrap(err, clierr.Usage, "ringil.yaml is written, but the model did not answer: "+describe(err))
 	}
 	return s.c.line("  the model answered: " + short(strings.TrimSpace(resp.Message.Text())))
 }

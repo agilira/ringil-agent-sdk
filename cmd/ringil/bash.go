@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
@@ -264,7 +265,7 @@ var packagePlaces = map[string]bool{"pypi.org": true, "files.pythonhosted.org": 
 func (c *cli) askDomain(ctx context.Context, host string) (bool, error) {
 	if _, decided := c.triggerAllowed(""); decided {
 		// An error, not a no: a no is kept, and the user never answered.
-		return false, errors.New(ErrUsage, "a trigger's run reaches only --allow-domains")
+		return false, errors.New(clierr.Usage, "a trigger's run reaches only --allow-domains")
 	}
 	if c.unasked() {
 		return true, nil
@@ -275,7 +276,7 @@ func (c *cli) askDomain(ctx context.Context, host string) (bool, error) {
 	if checking(ctx) {
 		c.note("a check may not ask for network access: " + clean(host) + " refused")
 		// An error, not a no: a no is kept, and the user never answered.
-		return false, errors.New(ErrUsage, "a check may not ask for network access")
+		return false, errors.New(clierr.Usage, "a check may not ask for network access")
 	}
 	if c.server != nil {
 		input, err := json.Marshal(map[string]string{"domain": host, "for_the_command": commandRun(ctx)})

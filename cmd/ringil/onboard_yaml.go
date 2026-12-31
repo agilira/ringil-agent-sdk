@@ -18,6 +18,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
 
@@ -27,11 +28,11 @@ import (
 // is kept as ringil.yaml.bak-<date>-<time>.
 func (s *setup) write() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o700); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot make "+filepath.Dir(s.path))
+		return errors.Wrap(err, clierr.Usage, "cannot make "+filepath.Dir(s.path))
 	}
 	w, err := argus.NewConfigWriter(s.path, argus.FormatYAML, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, s.path+" cannot be edited ("+describe(err)+"): fix it or move it away, then run setup again")
+		return errors.Wrap(err, clierr.Usage, s.path+" cannot be edited ("+describe(err)+"): fix it or move it away, then run setup again")
 	}
 	if err := s.moveEarlier(w); err != nil {
 		return err
@@ -46,7 +47,7 @@ func (s *setup) write() error {
 		return err
 	}
 	if err := w.WriteConfig(); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot write "+s.path+" ("+describe(err)+")")
+		return errors.Wrap(err, clierr.Usage, "cannot write "+s.path+" ("+describe(err)+")")
 	}
 	s.dropOAuthToken()
 	return nil
@@ -61,7 +62,7 @@ func (s *setup) moveEarlier(w *argus.ConfigWriter) error {
 		e.set(k, nil)
 	}
 	if e.err != nil {
-		return errors.Wrap(e.err, ErrUsage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
+		return errors.Wrap(e.err, clierr.Usage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
 	}
 	notes, err := migrateFile(w, runProvider{name: s.endpoint.name}) // the provider chosen goes first
 	for _, n := range notes {
@@ -86,7 +87,7 @@ func (s *setup) answer(w *argus.ConfigWriter) error {
 		e.set("serve.telegram.owners", union(stringsOf(w.GetValue("serve.telegram.owners")), s.owners))
 	}
 	if e.err != nil {
-		return errors.Wrap(e.err, ErrUsage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
+		return errors.Wrap(e.err, clierr.Usage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
 	}
 	return nil
 }
@@ -106,7 +107,7 @@ func (e *edit) set(key string, value interface{}) {
 		if !e.w.DeleteValue(key) && e.w.GetValue(key) != nil {
 			// There, but argus would not remove it (an alias, a key merged
 			// with <<): left, the run would use the old value (audit 22/11).
-			e.err = errors.New(ErrUsage, key+" is an alias or merged from another entry: change it by hand")
+			e.err = errors.New(clierr.Usage, key+" is an alias or merged from another entry: change it by hand")
 		}
 		return
 	}
@@ -262,18 +263,18 @@ func keepBackup(path string) error {
 		return nil
 	}
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot read "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot read "+path)
 	}
 	f, err := newBackup(path)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot keep the old "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot keep the old "+path)
 	}
 	_, err = f.Write(old)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot keep the old "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot keep the old "+path)
 	}
 	return nil
 }

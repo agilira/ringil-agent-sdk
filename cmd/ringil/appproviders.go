@@ -22,6 +22,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -537,7 +538,7 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 	}
 	listed, err := catalog.ParseListing(format, body)
 	if err != nil {
-		return nil, errors.New(ErrUsage, "the server's list of models is not one")
+		return nil, errors.New(clierr.Usage, "the server's list of models is not one")
 	}
 	if format != catalog.FormatReplicate { // an account: who the user is, no models
 		c.saveListing(s.endpoint.name, s.endpoint.base, format, body)
@@ -561,7 +562,7 @@ func (s *setup) checkVertex() error {
 	case errors.HasCode(err, agent.ErrProviderAuth) || errors.HasCode(err, agent.ErrProviderConfig) && s.key == "":
 		return errors.New(errKeyRefused, "the key was refused")
 	}
-	return errors.New(ErrUsage, "Vertex AI did not answer")
+	return errors.New(clierr.Usage, "Vertex AI did not answer")
 }
 
 // listing is the raw list of models and how it reads: a native's own list
@@ -573,7 +574,7 @@ func (s *setup) listing() (catalog.Format, []byte, error) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", nil, errors.New(ErrUsage, "the provider's address is not one")
+		return "", nil, errors.New(clierr.Usage, "the provider's address is not one")
 	}
 	if err := s.checkModelsHTTP(req.URL); err != nil {
 		return "", nil, err
@@ -581,7 +582,7 @@ func (s *setup) listing() (catalog.Format, []byte, error) {
 	setListingKey(req, format, s.endpoint.kind, s.key)
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
-		return "", nil, errors.New(ErrUsage, "the server did not answer")
+		return "", nil, errors.New(clierr.Usage, "the server did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- read below
 	if err := listingStatus(resp); err != nil {
@@ -589,7 +590,7 @@ func (s *setup) listing() (catalog.Format, []byte, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxListing+1))
 	if err != nil || len(body) > maxListing {
-		return "", nil, errors.New(ErrUsage, "the server's list of models is not one")
+		return "", nil, errors.New(clierr.Usage, "the server's list of models is not one")
 	}
 	return format, body, nil
 }
@@ -606,7 +607,7 @@ func listingStatus(resp *http.Response) error {
 		// Google and xAI refuse a key with 400 (measured 03/12)
 		return errors.New(errKeyRefused, "the key was refused")
 	case resp.StatusCode != http.StatusOK:
-		return errors.New(ErrUsage, "the server answered "+http.StatusText(resp.StatusCode))
+		return errors.New(clierr.Usage, "the server answered "+http.StatusText(resp.StatusCode))
 	}
 	return nil
 }

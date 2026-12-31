@@ -15,6 +15,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/router"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -31,7 +32,7 @@ func (m modelRef) String() string { return m.provider + ":" + m.model }
 func parseModel(entry string) (modelRef, error) {
 	prov, model, ok := strings.Cut(strings.TrimSpace(entry), ":")
 	if !ok || prov == "" || strings.TrimSpace(model) == "" {
-		return modelRef{}, errors.New(ErrUsage, "models: "+entry+" is not provider:model (anthropic:claude-opus-5-5)")
+		return modelRef{}, errors.New(clierr.Usage, "models: "+entry+" is not provider:model (anthropic:claude-opus-5-5)")
 	}
 	return modelRef{prov, strings.TrimSpace(model)}, nil
 }
@@ -52,14 +53,14 @@ func parseModels(entries []string) ([]modelRef, error) {
 func (f *config) checkModels(where string, entries []string) error {
 	list, err := parseModels(entries)
 	if err != nil {
-		return errors.New(ErrUsage, where+err.Error())
+		return errors.New(clierr.Usage, where+err.Error())
 	}
 	for _, m := range list {
 		if _, err := f.endpointNamed(m.provider); err != nil {
-			return errors.New(ErrUsage, where+"models "+m.String()+": "+err.Error())
+			return errors.New(clierr.Usage, where+"models "+m.String()+": "+err.Error())
 		}
 		if err := checkModelID(m.model); err != nil {
-			return errors.New(ErrUsage, where+err.Error())
+			return errors.New(clierr.Usage, where+err.Error())
 		}
 	}
 	return nil
@@ -125,20 +126,20 @@ const maxOrder = maxProviderEntries * maxModelEntries
 // checkOrder: order names models of the providers section, each once.
 func (f *config) checkOrder() error {
 	if len(f.Order) > maxOrder {
-		return errors.New(ErrUsage, "order: too many entries")
+		return errors.New(clierr.Usage, "order: too many entries")
 	}
 	seen := map[modelRef]bool{}
 	for _, e := range f.Order {
 		m, err := parseModel(e)
 		if err != nil {
-			return errors.New(ErrUsage, "order: "+err.Error())
+			return errors.New(clierr.Usage, "order: "+err.Error())
 		}
 		p, ok := f.entry(m.provider)
 		if !ok || !slices.ContainsFunc(p.Models, func(x modelEntry) bool { return x.ID == m.model }) {
-			return errors.New(ErrUsage, "order: "+e+" is not a model of the providers list")
+			return errors.New(clierr.Usage, "order: "+e+" is not a model of the providers list")
 		}
 		if seen[m] {
-			return errors.New(ErrUsage, "order: "+e+" twice")
+			return errors.New(clierr.Usage, "order: "+e+" twice")
 		}
 		seen[m] = true
 	}
@@ -262,7 +263,7 @@ func (c *cli) runModels(ctx *orpheus.Context, res secrets.Resolver) ([]modelRef,
 	if _, own := c.roleModels(); own {
 		list := c.capModels(catalog.Text)
 		if len(list) == 0 {
-			return nil, errors.New(ErrUsage, "none of the profile's models writes text: give it one, or caps: [text] to one of them")
+			return nil, errors.New(clierr.Usage, "none of the profile's models writes text: give it one, or caps: [text] to one of them")
 		}
 		return chosenFirst(list, c.startModel()), nil
 	}
@@ -354,11 +355,11 @@ func choose(prov, model string, top modelRef) (modelRef, error) {
 	}
 	switch {
 	case prov == "" && model == "":
-		return modelRef{}, errors.New(ErrUsage, "no model: add a provider and its models to ringil.yaml (ringil setup), or --provider and --model")
+		return modelRef{}, errors.New(clierr.Usage, "no model: add a provider and its models to ringil.yaml (ringil setup), or --provider and --model")
 	case prov == "":
-		return modelRef{}, errors.New(ErrUsage, "no provider for "+model+": add one to ringil.yaml (ringil setup), or --provider")
+		return modelRef{}, errors.New(clierr.Usage, "no provider for "+model+": add one to ringil.yaml (ringil setup), or --provider")
 	case model == "":
-		return modelRef{}, errors.New(ErrUsage, "set --model, or the provider's models in ringil.yaml (ringil setup offers the list)")
+		return modelRef{}, errors.New(clierr.Usage, "set --model, or the provider's models in ringil.yaml (ringil setup offers the list)")
 	}
 	return modelRef{prov, model}, nil
 }

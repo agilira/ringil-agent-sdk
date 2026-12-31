@@ -27,6 +27,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
 	ringilotel "github.com/agilira/ringil-agent-sdk/otel"
 )
@@ -105,7 +106,7 @@ func (c *cli) traceProtocol() error {
 		case "http/protobuf":
 			return nil
 		default:
-			return errors.New(ErrUsage, name+"="+p+": ringil sends traces as http/protobuf (port 4318), set that or unset it")
+			return errors.New(clierr.Usage, name+"="+p+": ringil sends traces as http/protobuf (port 4318), set that or unset it")
 		}
 	}
 	return nil
@@ -130,7 +131,7 @@ func (c *cli) newTracerProvider(ctx context.Context, endpoint, headers, service 
 	}
 	exp, err := otlptracehttp.New(ctx, opts...)
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "the trace exporter could not start")
+		return nil, errors.Wrap(err, clierr.Usage, "the trace exporter could not start")
 	}
 	if service == "" {
 		service = "ringil"
@@ -160,11 +161,11 @@ func tracesURL(endpoint string, allowHTTP bool) (string, error) {
 	u, err := url.Parse(endpoint)
 	switch {
 	case err != nil || !validTraceBase(u):
-		return "", errors.New(ErrUsage, "OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) address without credentials, such as https://otel.example.com:4318")
+		return "", errors.New(clierr.Usage, "OTEL_EXPORTER_OTLP_ENDPOINT must be an http(s) address without credentials, such as https://otel.example.com:4318")
 	case u.RawQuery != "": // the exporter posts to scheme, host and path only
-		return "", errors.New(ErrUsage, "the OTLP endpoint cannot carry a query (?...): the exporter drops it; put a token in OTEL_EXPORTER_OTLP_HEADERS")
+		return "", errors.New(clierr.Usage, "the OTLP endpoint cannot carry a query (?...): the exporter drops it; put a token in OTEL_EXPORTER_OTLP_HEADERS")
 	case remoteHTTP(u) && !allowHTTP:
-		return "", errors.New(ErrUsage, "plain http:// for traces needs allow_http")
+		return "", errors.New(clierr.Usage, "plain http:// for traces needs allow_http")
 	}
 	return u.String(), nil
 }

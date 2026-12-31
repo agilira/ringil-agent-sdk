@@ -32,6 +32,8 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/wailsapp/go-webview2/webviewloader"
 	win "golang.org/x/sys/windows"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // windowCamera takes pages' pictures with the system's browser.
@@ -44,7 +46,7 @@ func windowShot(ctx context.Context, s shot) (img image.Image, said string, err 
 		defer close(done)
 		runtime.LockOSThread() // the browser's calls are this thread's alone; never unlocked: it ends here
 		if e := win.CoInitializeEx(0, win.COINIT_APARTMENTTHREADED); e != nil && e != syscall.Errno(win.S_FALSE) {
-			err = errors.Wrap(e, ErrUsage, "the browser cannot start")
+			err = errors.Wrap(e, clierr.Usage, "the browser cannot start")
 			return
 		}
 		defer win.CoUninitialize()
@@ -179,7 +181,7 @@ func (w *webShot) until(ok func() bool) error {
 
 func (w *webShot) take() (image.Image, string, error) {
 	if err := w.open(); err != nil {
-		return nil, "", errors.Wrap(err, ErrUsage, "the browser cannot start")
+		return nil, "", errors.Wrap(err, clierr.Usage, "the browser cannot start")
 	}
 	if _, err := w.dev("Emulation.setDeviceMetricsOverride", fmt.Sprintf(`{"width":%d,"height":%d,"deviceScaleFactor":1,"mobile":false}`, w.shot.Width, w.shot.Height)); err != nil {
 		return nil, "", err
@@ -197,7 +199,7 @@ func (w *webShot) take() (image.Image, string, error) {
 	}
 	page := readPage(said)
 	if w.left { // gone before it drew anything, it never will: not waited for
-		ctx, cancel := context.WithTimeoutCause(w.ctx, 4*time.Second, errors.New(ErrUsage, "the page goes to another address as soon as it opens, and shows nothing of its own"))
+		ctx, cancel := context.WithTimeoutCause(w.ctx, 4*time.Second, errors.New(clierr.Usage, "the page goes to another address as soon as it opens, and shows nothing of its own"))
 		defer cancel()
 		w.ctx = ctx
 	}

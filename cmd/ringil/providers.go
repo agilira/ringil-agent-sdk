@@ -18,6 +18,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -121,7 +122,7 @@ func ownKeyRefused(p providerEntry) error {
 		msg = "providers." + p.Name + ": key " + p.Key + " is a native provider's key (" + owner + "'s): use " + owner +
 			", or give this one's key its own name"
 	}
-	return errors.New(ErrUsage, msg)
+	return errors.New(clierr.Usage, msg)
 }
 
 // nativeNames are the natives' names, sorted.
@@ -150,12 +151,12 @@ const (
 // and valid models and capabilities.
 func (f *config) checkProviders() error {
 	if len(f.Providers) > maxProviderEntries {
-		return errors.New(ErrUsage, "providers: at most 64")
+		return errors.New(clierr.Usage, "providers: at most 64")
 	}
 	seen := map[string]bool{}
 	for _, p := range f.Providers {
 		if seen[p.Name] {
-			return errors.New(ErrUsage, "providers: "+p.Name+" twice")
+			return errors.New(clierr.Usage, "providers: "+p.Name+" twice")
 		}
 		seen[p.Name] = true
 		if err := checkProvider(p); err != nil {
@@ -167,20 +168,20 @@ func (f *config) checkProviders() error {
 
 func checkProvider(p providerEntry) error {
 	if !providerName.MatchString(p.Name) {
-		return errors.New(ErrUsage, "provider names are 1-64 lowercase letters, digits, - _: "+p.Name)
+		return errors.New(clierr.Usage, "provider names are 1-64 lowercase letters, digits, - _: "+p.Name)
 	}
 	if err := checkKind(p); err != nil {
 		return err
 	}
 	if p.Key != "" && secrets.ValidateName(p.Key) != nil {
-		return errors.New(ErrUsage, "providers."+p.Name+": key is not a valid variable name")
+		return errors.New(clierr.Usage, "providers."+p.Name+": key is not a valid variable name")
 	}
 	if err := checkParams(p); err != nil {
 		return err
 	}
 	if p.Base != "" {
 		if _, err := parseBase(p.Base); err != nil {
-			return errors.New(ErrUsage, "providers."+p.Name+": base is "+err.Error())
+			return errors.New(clierr.Usage, "providers."+p.Name+": base is "+err.Error())
 		}
 	}
 	if err := checkModelEntries(p); err != nil {
@@ -205,7 +206,7 @@ func checkAudioKind(p providerEntry) error {
 	}
 	for _, m := range p.Models {
 		if capsSet(m.Caps)&openAIOnly != 0 {
-			return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+": "+p.Name+" speaks "+kind+", which has no embedding or audio models here")
+			return errors.New(clierr.Usage, "providers."+p.Name+": "+m.ID+": "+p.Name+" speaks "+kind+", which has no embedding or audio models here")
 		}
 	}
 	return nil
@@ -219,27 +220,27 @@ func hearsAndSpeaks(kind string) bool {
 
 func checkModelEntries(p providerEntry) error {
 	if len(p.Title) > 64 || strings.ContainsFunc(p.Title, unicode.IsControl) {
-		return errors.New(ErrUsage, "providers."+p.Name+": a title is at most 64 bytes of text")
+		return errors.New(clierr.Usage, "providers."+p.Name+": a title is at most 64 bytes of text")
 	}
 	return checkModelList(p)
 }
 
 func checkModelList(p providerEntry) error {
 	if len(p.Models) > maxModelEntries || len(p.Voice) > 128 {
-		return errors.New(ErrUsage, "providers."+p.Name+": at most 64 models, and a voice name of at most 128 bytes")
+		return errors.New(clierr.Usage, "providers."+p.Name+": at most 64 models, and a voice name of at most 128 bytes")
 	}
 	seen := map[string]bool{}
 	for _, m := range p.Models {
 		if err := checkModelID(m.ID); err != nil {
-			return errors.New(ErrUsage, "providers."+p.Name+": "+err.Error())
+			return errors.New(clierr.Usage, "providers."+p.Name+": "+err.Error())
 		}
 		if seen[m.ID] {
-			return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+" twice")
+			return errors.New(clierr.Usage, "providers."+p.Name+": "+m.ID+" twice")
 		}
 		seen[m.ID] = true
 		for _, c := range m.Caps {
 			if _, ok := catalog.ParseCapability(c); !ok {
-				return errors.New(ErrUsage, "providers."+p.Name+": "+m.ID+": no capability "+c+" (text, images, video, audio, pdf, web_search, image_gen, video_gen, transcribe, speech, audio_gen, embed)")
+				return errors.New(clierr.Usage, "providers."+p.Name+": "+m.ID+": no capability "+c+" (text, images, video, audio, pdf, web_search, image_gen, video_gen, transcribe, speech, audio_gen, embed)")
 			}
 		}
 	}
@@ -252,14 +253,14 @@ func checkParams(p providerEntry) error {
 	n, _ := native(p.Name) // one's own: no params wanted
 	switch {
 	case len(p.Params) > 0 && len(n.Params()) == 0:
-		return errors.New(ErrUsage, "providers."+p.Name+": params are the parts of a native's address (cloudflare, azure, bedrock)")
+		return errors.New(clierr.Usage, "providers."+p.Name+": params are the parts of a native's address (cloudflare, azure, bedrock)")
 	case len(p.Params) > 0 && p.Base != "":
-		return errors.New(ErrUsage, "providers."+p.Name+": a base of its own, or its params; not both")
+		return errors.New(clierr.Usage, "providers."+p.Name+": a base of its own, or its params; not both")
 	case p.Base != "":
 		return nil
 	}
 	if _, _, err := n.Address(p.Params); err != nil {
-		return errors.New(ErrUsage, "providers."+p.Name+": "+paramsWanted(n))
+		return errors.New(clierr.Usage, "providers."+p.Name+": "+paramsWanted(n))
 	}
 	return nil
 }
@@ -277,7 +278,7 @@ func paramsWanted(n catalog.Native) string {
 // 256 bytes.
 func checkModelID(id string) error {
 	if strings.TrimSpace(id) == "" || len(id) > 256 || strings.ContainsFunc(id, unicode.IsControl) {
-		return errors.New(ErrUsage, "a model's id is 1-256 characters of text: "+strconv.Quote(id))
+		return errors.New(clierr.Usage, "a model's id is 1-256 characters of text: "+strconv.Quote(id))
 	}
 	return nil
 }
@@ -296,9 +297,9 @@ func checkKind(p providerEntry) error {
 	addressed, known := ownKinds[p.Kind]
 	switch {
 	case !known:
-		return errors.New(ErrUsage, "providers."+p.Name+": kind is openai (compatible), anthropic, gemini, vertex or ollama")
+		return errors.New(clierr.Usage, "providers."+p.Name+": kind is openai (compatible), anthropic, gemini, vertex or ollama")
 	case !addressed && p.Base == "":
-		return errors.New(ErrUsage, "providers."+p.Name+": not a native provider ("+strings.Join(nativeNames(), ", ")+"): one of your own needs its base")
+		return errors.New(clierr.Usage, "providers."+p.Name+": not a native provider ("+strings.Join(nativeNames(), ", ")+"): one of your own needs its base")
 	case nativeKey(p.Key):
 		// That key is a vendor's: it would go to this endpoint (audit 23/11).
 		return ownKeyRefused(p)
@@ -309,10 +310,10 @@ func checkKind(p providerEntry) error {
 func checkNative(p providerEntry, n catalog.Native) error {
 	switch {
 	case p.Kind != "" && p.Kind != n.Kind:
-		return errors.New(ErrUsage, "providers."+p.Name+": a native provider keeps its kind ("+n.Kind+"); give yours another name")
+		return errors.New(clierr.Usage, "providers."+p.Name+": a native provider keeps its kind ("+n.Kind+"); give yours another name")
 	case n.SignIn && p.Key+p.Base != "":
 		// Its sign-in is a token for its own address alone (audit 23/11).
-		return errors.New(ErrUsage, "providers."+p.Name+": it signs in (ringil login "+p.Name+"), at its own address and with no key")
+		return errors.New(clierr.Usage, "providers."+p.Name+": it signs in (ringil login "+p.Name+"), at its own address and with no key")
 	}
 	return checkNativeKey(p, n)
 }
@@ -322,10 +323,10 @@ func checkNativeKey(p providerEntry, n catalog.Native) error {
 	switch {
 	case nativeKey(p.Key) && !strings.EqualFold(p.Key, n.Key):
 		// Another vendor's key would go to this one (audit 23/11).
-		return errors.New(ErrUsage, "providers."+p.Name+": key "+p.Key+" is another provider's key")
+		return errors.New(clierr.Usage, "providers."+p.Name+": key "+p.Key+" is another provider's key")
 	case p.Base != "" && p.Base != n.Base && n.Key != "" && p.Key == "":
 		// Another address for a vendor's key is said, never implied.
-		return errors.New(ErrUsage, "providers."+p.Name+": another base needs its key, even "+n.Key+": the key goes to that address")
+		return errors.New(clierr.Usage, "providers."+p.Name+": another base needs its key, even "+n.Key+": the key goes to that address")
 	}
 	return nil
 }
@@ -336,7 +337,7 @@ func checkNativeKey(p providerEntry, n catalog.Native) error {
 func parseBase(base string) (*url.URL, error) {
 	u, err := url.Parse(base)
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return nil, errors.New(ErrUsage, "an http:// or https:// address, without credentials or a query")
+		return nil, errors.New(clierr.Usage, "an http:// or https:// address, without credentials or a query")
 	}
 	return u, nil
 }
@@ -358,7 +359,7 @@ func (f *config) endpointNamed(name string) (endpoint, error) {
 	n, isNative := native(name)
 	own, isOwn := f.entry(name)
 	if !isNative && !isOwn {
-		return endpoint{}, errors.New(ErrUsage, "no provider "+name+": a native one ("+strings.Join(nativeNames(), ", ")+") or one of ringil.yaml's providers")
+		return endpoint{}, errors.New(clierr.Usage, "no provider "+name+": a native one ("+strings.Join(nativeNames(), ", ")+") or one of ringil.yaml's providers")
 	}
 	keyName := own.Key
 	if keyName == "" && isNative {
@@ -380,7 +381,7 @@ func (f *config) endpointNamed(name string) (endpoint, error) {
 func (ep *endpoint) atNative(n catalog.Native, params map[string]string) error {
 	base, list, err := n.Address(params)
 	if err != nil {
-		return errors.New(ErrUsage, "providers."+n.Name+": "+paramsWanted(n))
+		return errors.New(clierr.Usage, "providers."+n.Name+": "+paramsWanted(n))
 	}
 	ep.base = base
 	if n.Listing != "" {

@@ -23,6 +23,7 @@ import (
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -38,7 +39,7 @@ func (c *cli) cmdApp(ctx *orpheus.Context) error {
 	icon := ctx.GetFlagBool("from-icon")
 	if c.conf().Serve.App == "" {
 		if icon { // the chat would have no terminal
-			return errors.New(ErrUsage, "the app is not installed here (serve.app in ringil.yaml)")
+			return errors.New(clierr.Usage, "the app is not installed here (serve.app in ringil.yaml)")
 		}
 		return c.cmdChat(ctx)
 	}
@@ -141,7 +142,7 @@ func (c *cli) ensureServe(ctx *orpheus.Context, token string) error {
 		return portTaken(addr, state)
 	}
 	if c.inContainer() {
-		return errors.New(ErrUsage, "no serve answers on "+addr+": in a container start it with ringil serve")
+		return errors.New(clierr.Usage, "no serve answers on "+addr+": in a container start it with ringil serve")
 	}
 	start := c.serveStarter
 	if start == nil {
@@ -153,9 +154,9 @@ func (c *cli) ensureServe(ctx *orpheus.Context, token string) error {
 // portTaken says what holds serve's port, other than our serve.
 func portTaken(addr string, state int) error {
 	if state == serveOld {
-		return errors.New(ErrUsage, "the Ringil running on "+addr+" is an earlier version: stop it (Ctrl-C where it runs, or end the process) and run ringil again")
+		return errors.New(clierr.Usage, "the Ringil running on "+addr+" is an earlier version: stop it (Ctrl-C where it runs, or end the process) and run ringil again")
 	}
-	return errors.New(ErrUsage, "something else answers on "+addr+" (another program, or another Ringil with its own token): stop it, or give serve another port (serve.listen in ringil.yaml)")
+	return errors.New(clierr.Usage, "something else answers on "+addr+" (another program, or another Ringil with its own token): stop it, or give serve another port (serve.listen in ringil.yaml)")
 }
 
 // What answers on serve's port.
@@ -244,7 +245,7 @@ const serveStart = 60 * time.Second
 func (c *cli) startServe(ctx context.Context, addr, token string, given []string) error {
 	exe, err := os.Executable()
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot find ringil's own program to start serve")
+		return errors.Wrap(err, clierr.Usage, "cannot find ringil's own program to start serve")
 	}
 	log, logPath, err := c.serveLog()
 	if err != nil {
@@ -255,7 +256,7 @@ func (c *cli) startServe(ctx context.Context, addr, token string, given []string
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd, err = procs.StartDetached(cmd)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot start serve")
+		return errors.Wrap(err, clierr.Usage, "cannot start serve")
 	}
 	exited := make(chan struct{})
 	go func() { _ = cmd.Wait(); close(exited) }()
@@ -274,7 +275,7 @@ func (c *cli) serveLog() (*os.File, string, error) {
 		return nil, "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, "", errors.Wrap(err, ErrUsage, "cannot make "+dir)
+		return nil, "", errors.Wrap(err, clierr.Usage, "cannot make "+dir)
 	}
 	path := filepath.Join(dir, "serve.log")
 	if info, err := os.Lstat(path); err == nil && info.Mode().IsRegular() && info.Size() > logCap {
@@ -282,7 +283,7 @@ func (c *cli) serveLog() (*os.File, string, error) {
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600) // #nosec G304 -- ringil's own directory
 	if err != nil {
-		return nil, "", errors.Wrap(err, ErrUsage, "cannot write "+path)
+		return nil, "", errors.Wrap(err, clierr.Usage, "cannot write "+path)
 	}
 	return f, path, nil
 }
@@ -307,9 +308,9 @@ func waitServe(ctx context.Context, addr, token string, exited <-chan struct{}, 
 		}
 	}
 	if logPath == "" {
-		return errors.New(ErrUsage, "the serve on "+addr+" did not answer within a minute")
+		return errors.New(clierr.Usage, "the serve on "+addr+" did not answer within a minute")
 	}
-	return errors.New(ErrUsage, "serve did not answer on "+addr+" within a minute: see "+logPath)
+	return errors.New(clierr.Usage, "serve did not answer on "+addr+" within a minute: see "+logPath)
 }
 
 // waitOver: the wait is over, ours answering (nil) or a failure; gone, the
@@ -321,7 +322,7 @@ func waitOver(state int, gone bool, addr, logPath string) (bool, error) {
 	case state == serveOther || state == serveOld:
 		return true, portTaken(addr, state)
 	case gone && state == serveNone:
-		return true, errors.New(ErrUsage, "serve stopped before it answered: "+lastLines(logPath, 5))
+		return true, errors.New(clierr.Usage, "serve stopped before it answered: "+lastLines(logPath, 5))
 	}
 	return false, nil
 }

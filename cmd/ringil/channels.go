@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -84,7 +85,7 @@ func (c *cli) startTelegram(ctx *orpheus.Context, run context.Context, res secre
 func (c *cli) telegramConfig(ctx *orpheus.Context, run context.Context, res secrets.Resolver, token string, srv *serve.Server) (channel.Config, error) {
 	tg, err := telegram.New(run, telegram.Config{Token: token})
 	if err != nil {
-		return channel.Config{}, errors.Wrap(err, ErrUsage, "telegram: "+err.Error())
+		return channel.Config{}, errors.Wrap(err, clierr.Usage, "telegram: "+err.Error())
 	}
 	cfg, err := c.bridgeConfig(ctx, res, "telegram")
 	if err != nil {
@@ -154,7 +155,7 @@ func newAfter(s string) (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d < time.Minute {
-		return 0, errors.New(ErrUsage, "serve.new_after is a duration of a minute or more (such as 24h or 90m), or never")
+		return 0, errors.New(clierr.Usage, "serve.new_after is a duration of a minute or more (such as 24h or 90m), or never")
 	}
 	return d, nil
 }
@@ -192,11 +193,11 @@ func failures(e channel.Event) string {
 func (c *cli) inboxDir() (string, error) {
 	base, err := c.dataDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user data directory for the documents sent in the chats")
+		return "", errors.Wrap(err, clierr.Usage, "no user data directory for the documents sent in the chats")
 	}
 	dir := filepath.Join(base, "inbox")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot create "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot create "+dir)
 	}
 	return dir, nil
 }
@@ -345,7 +346,7 @@ func (c *cli) hear(chat, text string) {
 func (c *cli) stateDir() (string, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user config directory")
+		return "", errors.Wrap(err, clierr.Usage, "no user config directory")
 	}
 	return filepath.Join(base, "ringil"), nil
 }

@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // scratchConfig keeps the scratchpads of the runs that would throw them
@@ -33,7 +35,7 @@ const maxScratchDays = 36500
 
 func checkScratchDays(days int) error {
 	if days < 0 || days > maxScratchDays {
-		return errors.New(ErrUsage, "scratchpads.days must be between 0 and 36500")
+		return errors.New(clierr.Usage, "scratchpads.days must be between 0 and 36500")
 	}
 	return nil
 }
@@ -219,7 +221,7 @@ func (c *cli) checkScratchDir(raw string) (string, error) {
 		return "", nil
 	}
 	if !filepath.IsAbs(raw) {
-		return "", errors.New(ErrUsage, "the folder is an absolute path")
+		return "", errors.New(clierr.Usage, "the folder is an absolute path")
 	}
 	if err := gatePath("the scratchpads' folder", raw); err != nil {
 		return "", err

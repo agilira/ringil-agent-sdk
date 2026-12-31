@@ -28,6 +28,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -49,7 +50,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	defer c.shutdown()
 	app, err := fs.Sub(appDist, "appdist")
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "the app is not built into this binary")
+		return errors.Wrap(err, clierr.Usage, "the app is not built into this binary")
 	}
 	c.embeddedApp = app
 	var win atomic.Pointer[application.WebviewWindow]

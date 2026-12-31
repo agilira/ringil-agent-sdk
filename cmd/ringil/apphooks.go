@@ -24,6 +24,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 	"github.com/agilira/ringil-agent-sdk/workflow"
@@ -90,11 +91,11 @@ func (h hooksConfig) events() map[string][]hookEntry {
 func (h hooksConfig) check() error {
 	for event, list := range h.events() {
 		if len(list) > maxHooks {
-			return errors.New(ErrUsage, "hooks."+event+": at most 16 hooks")
+			return errors.New(clierr.Usage, "hooks."+event+": at most 16 hooks")
 		}
 		for i, e := range list {
 			if err := e.check(event); err != nil {
-				return errors.New(ErrUsage, "hooks."+event+"["+strconv.Itoa(i)+"]: "+err.Error())
+				return errors.New(clierr.Usage, "hooks."+event+"["+strconv.Itoa(i)+"]: "+err.Error())
 			}
 		}
 	}
@@ -107,13 +108,13 @@ func (e hookEntry) check(event string) error {
 	}
 	switch {
 	case !slices.Contains([]string{"", "continue", "block"}, e.OnError):
-		return errors.New(ErrUsage, "on_error is continue or block")
+		return errors.New(clierr.Usage, "on_error is continue or block")
 	case len(e.Tools) > 0 && !strings.HasSuffix(event, "_tool"):
-		return errors.New(ErrUsage, "tools is for before_tool and after_tool")
+		return errors.New(clierr.Usage, "tools is for before_tool and after_tool")
 	}
 	for _, t := range e.Tools {
 		if !hookTool.MatchString(t) {
-			return errors.New(ErrUsage, "not a tool's name: "+t)
+			return errors.New(clierr.Usage, "not a tool's name: "+t)
 		}
 	}
 	_, err := e.timeout()
@@ -125,13 +126,13 @@ func (e hookEntry) check(event string) error {
 func (e hookEntry) checkCommand() error {
 	switch {
 	case len(e.Command) == 0 || strings.TrimSpace(e.Command[0]) == "":
-		return errors.New(ErrUsage, "a hook needs a command")
+		return errors.New(clierr.Usage, "a hook needs a command")
 	case !filepath.IsAbs(e.Command[0]) && strings.ContainsAny(e.Command[0], `/\`):
-		return errors.New(ErrUsage, "a hook's command is an absolute path or a program's name found in PATH, not "+e.Command[0])
+		return errors.New(clierr.Usage, "a hook's command is an absolute path or a program's name found in PATH, not "+e.Command[0])
 	}
 	for _, a := range e.Command {
 		if strings.ContainsRune(a, 0) {
-			return errors.New(ErrUsage, "a hook's command holds a NUL")
+			return errors.New(clierr.Usage, "a hook's command holds a NUL")
 		}
 	}
 	return nil
@@ -143,7 +144,7 @@ func (e hookEntry) timeout() (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(e.Timeout)
 	if err != nil || d <= 0 || d > maxHookFor {
-		return 0, errors.New(ErrUsage, "a hook's timeout is from 1s to 10m, such as 30s")
+		return 0, errors.New(clierr.Usage, "a hook's timeout is from 1s to 10m, such as 30s")
 	}
 	return d, nil
 }

@@ -17,6 +17,8 @@ import (
 	"unsafe"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // taken is a picture as WebKit gave it, or why it did not.
@@ -46,11 +48,11 @@ func ringilShot(id C.uint64_t, said *C.char, pixels unsafe.Pointer, width, heigh
 		return
 	}
 	if failed != nil {
-		to <- taken{err: errors.New(ErrUsage, C.GoString(failed))}
+		to <- taken{err: errors.New(clierr.Usage, C.GoString(failed))}
 		return
 	}
 	if width <= 0 || height <= 0 || pixels == nil {
-		to <- taken{err: errors.New(ErrUsage, "no picture")}
+		to <- taken{err: errors.New(clierr.Usage, "no picture")}
 		return
 	}
 	img := image.NewNRGBA(image.Rect(0, 0, int(width), int(height)))

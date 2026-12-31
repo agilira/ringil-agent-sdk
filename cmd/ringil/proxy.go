@@ -13,6 +13,8 @@ import (
 
 	"github.com/agilira/go-errors"
 	"golang.org/x/net/http/httpproxy"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // proxyConfig is ringil.yaml's proxy: the one every request of ringil goes
@@ -29,7 +31,7 @@ type proxyConfig struct {
 
 func (p proxyConfig) check() error {
 	if p.URL == "" && len(p.NoProxy) > 0 {
-		return errors.New(ErrUsage, "proxy.no_proxy without proxy.url")
+		return errors.New(clierr.Usage, "proxy.no_proxy without proxy.url")
 	}
 	if p.URL == "" {
 		return nil
@@ -41,11 +43,11 @@ func checkProxyURL(raw string) error {
 	u, err := url.Parse(raw)
 	switch {
 	case err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "":
-		return errors.New(ErrUsage, "proxy.url is an http:// or https:// address")
+		return errors.New(clierr.Usage, "proxy.url is an http:// or https:// address")
 	case u.User != nil:
-		return errors.New(ErrUsage, "proxy.url holds no credentials: ringil.yaml holds no secret")
+		return errors.New(clierr.Usage, "proxy.url holds no credentials: ringil.yaml holds no secret")
 	case strings.Trim(u.Path, "/") != "" || u.RawQuery != "" || u.Fragment != "":
-		return errors.New(ErrUsage, "proxy.url is the proxy's address alone, without a path or a query")
+		return errors.New(clierr.Usage, "proxy.url is the proxy's address alone, without a path or a query")
 	}
 	return nil
 }

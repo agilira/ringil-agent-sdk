@@ -23,6 +23,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/provider/replicate"
@@ -69,7 +70,7 @@ func (c *cli) bareImageMaker(ctx *orpheus.Context, res secrets.Resolver, ep endp
 	case providerReplicate:
 		return replicate.NewImageMaker(replicate.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")})
 	}
-	return nil, errors.New(ErrUsage, "ringil makes no images with "+ep.name)
+	return nil, errors.New(clierr.Usage, "ringil makes no images with "+ep.name)
 }
 
 // chatImageModel is the chat's image model: the one chosen for it

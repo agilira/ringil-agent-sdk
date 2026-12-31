@@ -22,6 +22,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -47,27 +48,27 @@ func checkPromptFile(path string) error {
 	}
 	info, err := os.Lstat(path) // #nosec G703 -- the owner types it in the terminal; checked by ValidateSecurePath
 	if err != nil || !info.Mode().IsRegular() || lockfile.CheckPrivate(info) != nil {
-		return errors.New(ErrUsage, "instructions must be a regular private file")
+		return errors.New(clierr.Usage, "instructions must be a regular private file")
 	}
 	if info.Size() > agent.MaxInstructions {
-		return errors.New(ErrUsage, "at most 64 KiB")
+		return errors.New(clierr.Usage, "at most 64 KiB")
 	}
 	data, err := os.ReadFile(path) // #nosec G304 G703 -- user-provided instructions file checked by ValidateSecurePath and Lstat
 	if err != nil {
-		return errors.New(ErrUsage, "cannot read instructions: "+describe(err))
+		return errors.New(clierr.Usage, "cannot read instructions: "+describe(err))
 	}
 	if len(data) > agent.MaxInstructions || !utf8.Valid(data) {
-		return errors.New(ErrUsage, "instructions must be UTF-8 text of at most 64 KiB")
+		return errors.New(clierr.Usage, "instructions must be UTF-8 text of at most 64 KiB")
 	}
 	return nil
 }
 
 func checkPromptPath(path string) error {
 	if strings.ContainsAny(path, "*?[") {
-		return errors.New(ErrUsage, "an instructions file's path cannot hold * ? or [: "+path)
+		return errors.New(clierr.Usage, "an instructions file's path cannot hold * ? or [: "+path)
 	}
 	if err := argus.ValidateSecurePath(path); err != nil {
-		return errors.New(ErrUsage, "not a path ringil reads: "+describe(err))
+		return errors.New(clierr.Usage, "not a path ringil reads: "+describe(err))
 	}
 	return nil
 }
@@ -176,7 +177,7 @@ func (s *setup) askTelegram() error {
 	}
 	bot, err := s.c.newTelegram(s.ctx, telegram.Config{Token: token})
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "Telegram refused the token: "+describe(err))
+		return errors.Wrap(err, clierr.Usage, "Telegram refused the token: "+describe(err))
 	}
 	if err := s.keep("RINGIL_TELEGRAM_TOKEN", token); err != nil {
 		return err
@@ -194,7 +195,7 @@ func (s *setup) askTelegram() error {
 // bot, and might have first).
 func (s *setup) pair(bot telegramBot) (string, error) {
 	if err := bot.Discard(s.ctx); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "Telegram: "+describe(err))
+		return "", errors.Wrap(err, clierr.Usage, "Telegram: "+describe(err))
 	}
 	code, err := pairingCode()
 	if err != nil {
@@ -225,7 +226,7 @@ func pairingCode() (string, error) {
 	for i := range b {
 		n, err := rand.Int(rand.Reader, big.NewInt(int64(len(pairingAlphabet))))
 		if err != nil {
-			return "", errors.Wrap(err, ErrUsage, "no pairing code")
+			return "", errors.Wrap(err, clierr.Usage, "no pairing code")
 		}
 		b[i] = pairingAlphabet[n.Int64()]
 	}
@@ -244,7 +245,7 @@ func waitStart(parent context.Context, bot telegramBot, code string) (string, er
 				return "", parent.Err() // interrupted
 			}
 			if ctx.Err() != nil {
-				return "", errors.New(ErrUsage, "no /start with the code came: run `ringil setup` again when ready")
+				return "", errors.New(clierr.Usage, "no /start with the code came: run `ringil setup` again when ready")
 			}
 			return "", err
 		}

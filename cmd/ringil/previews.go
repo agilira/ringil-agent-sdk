@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -51,7 +52,7 @@ const cardWidth, cardHeight = 640, 480
 // cardReader is the app's reader, built with it (app/vite.card.config.ts).
 func (c *cli) cardReader() (r serve.Reader, err error) {
 	if c.embeddedApp == nil {
-		return r, errors.New(ErrUsage, "no app in this program")
+		return r, errors.New(clierr.Usage, "no app in this program")
 	}
 	if r.Script, err = fs.ReadFile(c.embeddedApp, "card/card.js"); err == nil {
 		r.Style, err = fs.ReadFile(c.embeddedApp, "card/card.css")
@@ -69,7 +70,7 @@ func (c *cli) cardWindow(file *serve.ToDraw) (s shot, err error) {
 		file.Reader, err = c.cardReader()
 	case artifact.Office:
 		if c.officeFolder() == "" {
-			err = errors.New(ErrUsage, "the library that draws it is not installed yet")
+			err = errors.New(clierr.Usage, "the library that draws it is not installed yet")
 		}
 	}
 	return s, err
@@ -86,10 +87,10 @@ func (c *cli) cardPicture(ctx context.Context, file serve.ToDraw) (image.Image, 
 	file.Script, file.Nonce, file.Fonts = cameraScript(s.Ready, nil), rand.Text(), c.fonts
 	img, said, err := c.take(ctx, s, file)
 	if err == nil && said.broken < 0 {
-		err = errors.New(ErrUsage, "not a valid SVG")
+		err = errors.New(clierr.Usage, "not a valid SVG")
 	}
 	if err == nil && said.fontless && file.Kind == artifact.Markdown {
-		err = errors.New(ErrUsage, "its typefaces cannot be had now") // kept, it would stay so (audit 28/12)
+		err = errors.New(clierr.Usage, "its typefaces cannot be had now") // kept, it would stay so (audit 28/12)
 	}
 	return img, err
 }

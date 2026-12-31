@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -50,10 +51,10 @@ func (f *config) checkSearch() error {
 	for field, list := range map[string][]string{"search": f.Search, "search_always": f.SearchAlways} {
 		for i, name := range list {
 			if _, ok := searchNamed(name); !ok {
-				return errors.New(ErrUsage, field+": "+name+" is not a search provider (tavily, brave, exa, perplexity, serpapi)")
+				return errors.New(clierr.Usage, field+": "+name+" is not a search provider (tavily, brave, exa, perplexity, serpapi)")
 			}
 			if slices.Contains(list[:i], name) {
-				return errors.New(ErrUsage, field+": "+name+" twice")
+				return errors.New(clierr.Usage, field+": "+name+" twice")
 			}
 		}
 	}

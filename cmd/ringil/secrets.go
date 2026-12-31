@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 	"golang.org/x/term"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
@@ -64,16 +65,16 @@ type vaultConfig struct {
 
 func (s secretsConfig) check() error {
 	if s.Store == store.File && s.File != "" && !filepath.IsAbs(s.File) {
-		return errors.New(ErrUsage, "secrets.file is an absolute path")
+		return errors.New(clierr.Usage, "secrets.file is an absolute path")
 	}
 	if s.Store == store.File && s.File != "" {
 		if err := argus.ValidateSecurePath(s.File); err != nil {
-			return errors.New(ErrUsage, "secrets.file is not a path ringil keeps keys in: "+s.File)
+			return errors.New(clierr.Usage, "secrets.file is not a path ringil keeps keys in: "+s.File)
 		}
 	}
 	here, _ := filepath.Abs(".") // stands for the config directory: absolute on every system
 	if err := s.store(here).Check(); err != nil {
-		return errors.Wrap(err, ErrUsage, "secrets: "+err.Error())
+		return errors.Wrap(err, clierr.Usage, "secrets: "+err.Error())
 	}
 	return nil
 }
@@ -167,10 +168,10 @@ func (c *cli) cmdSecretsRemove(ctx *orpheus.Context) error {
 func (c *cli) namedStore(ctx *orpheus.Context) (secrets.Store, string, error) {
 	args := ctx.Positional()
 	if len(args) != 1 {
-		return nil, "", errors.New(ErrUsage, "name one secret, such as OPENAI_API_KEY")
+		return nil, "", errors.New(clierr.Usage, "name one secret, such as OPENAI_API_KEY")
 	}
 	if err := secrets.ValidateName(args[0]); err != nil {
-		return nil, "", errors.Wrap(err, ErrUsage, err.Error())
+		return nil, "", errors.Wrap(err, clierr.Usage, err.Error())
 	}
 	base, err := c.baseResolver(ctx)
 	if err != nil {
@@ -181,7 +182,7 @@ func (c *cli) namedStore(ctx *orpheus.Context) (secrets.Store, string, error) {
 		return nil, "", err
 	}
 	if store == nil {
-		return nil, "", errors.New(ErrUsage, "no store to keep secrets in: set secrets.store in ringil.yaml (keyring, vault or file)")
+		return nil, "", errors.New(clierr.Usage, "no store to keep secrets in: set secrets.store in ringil.yaml (keyring, vault or file)")
 	}
 	return store, args[0], nil
 }
@@ -209,7 +210,7 @@ func (c *cli) readSecret(name string) (string, error) {
 		v = strings.TrimSuffix(strings.TrimSuffix(string(data), "\n"), "\r")
 	}
 	if v == "" {
-		return "", errors.New(ErrUsage, "no value given for "+name)
+		return "", errors.New(clierr.Usage, "no value given for "+name)
 	}
 	return v, nil
 }

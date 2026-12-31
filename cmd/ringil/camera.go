@@ -33,6 +33,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -182,7 +183,7 @@ func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image,
 	defer stop()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, drawnPage{}, errors.Wrap(err, ErrUsage, "no address for the page")
+		return nil, drawnPage{}, errors.Wrap(err, clierr.Usage, "no address for the page")
 	}
 	at := "/" + rand.Text()
 	s.Link = "http://" + l.Addr().String() + at
@@ -228,8 +229,8 @@ func (c *cli) take(ctx context.Context, s shot, file serve.ToDraw) (image.Image,
 }
 
 var (
-	errPageSlow    = errors.New(ErrUsage, "it took over 20 seconds: a script of the page does not end, or there is too much in it")
-	errBrowserSlow = errors.New(ErrUsage, "the browser took over a minute to open: it is not the page, try again")
+	errPageSlow    = errors.New(clierr.Usage, "it took over 20 seconds: a script of the page does not end, or there is too much in it")
+	errBrowserSlow = errors.New(clierr.Usage, "the browser took over a minute to open: it is not the page, try again")
 )
 
 // shotClock ends ctx when the browser has not asked for the page in open,
@@ -293,7 +294,7 @@ func shownDrawn(name string, steps []pageStep, s shot, page drawnPage, img image
 	}
 	b := img.Bounds()
 	if b.Empty() {
-		return agent.ToolOutput{}, errors.New(ErrUsage, "no picture")
+		return agent.ToolOutput{}, errors.New(clierr.Usage, "no picture")
 	}
 	scale := float64(b.Dx()) / float64(s.Width) // a screen of double density
 	at := func(n int) int { return int(math.Round(float64(n) * scale)) }
@@ -308,7 +309,7 @@ func shownDrawn(name string, steps []pageStep, s shot, page drawnPage, img image
 		cut := image.Rect(0, at((n-1)*drawnPart), at(s.Width), at(n*drawnPart)).Add(b.Min)
 		shown, mime, err := picture.Shown(img, cut)
 		if err != nil {
-			return agent.ToolOutput{}, errors.Wrap(err, ErrUsage, "the page's picture was not made")
+			return agent.ToolOutput{}, errors.Wrap(err, clierr.Usage, "the page's picture was not made")
 		}
 		out.Images = append(out.Images, agent.Part{Type: agent.PartImage, MIME: mime, Data: shown})
 	}

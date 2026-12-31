@@ -13,6 +13,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/slack"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -26,7 +27,7 @@ func (c *cli) startSlack(ctx *orpheus.Context, run context.Context, res secrets.
 	}
 	sl, err := slack.New(run, slack.Config{BotToken: bot, AppToken: app})
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "slack: "+err.Error())
+		return nil, errors.Wrap(err, clierr.Usage, "slack: "+err.Error())
 	}
 	cfg, err := c.bridgeConfig(ctx, res, "slack")
 	if err != nil {

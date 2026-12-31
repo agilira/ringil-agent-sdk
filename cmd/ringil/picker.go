@@ -16,6 +16,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
@@ -98,7 +99,7 @@ func cancelled(goos string, code int, stderr string) bool {
 func pickFolder(ctx context.Context, start, title string) (string, error) {
 	cmd := pickerCommand(ctx, runtime.GOOS, start, title, exec.LookPath)
 	if cmd == nil {
-		return "", errors.New(ErrUsage, "this system has no folder dialog: write the folder's path")
+		return "", errors.New(clierr.Usage, "this system has no folder dialog: write the folder's path")
 	}
 	var stderr strings.Builder
 	cmd.Stderr = &limitedWriter{w: &stderr, left: 4096}
@@ -108,7 +109,7 @@ func pickFolder(ctx context.Context, start, title string) (string, error) {
 		return "", nil
 	}
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "the folder dialog did not open: "+strings.TrimSpace(stderr.String()))
+		return "", errors.Wrap(err, clierr.Usage, "the folder dialog did not open: "+strings.TrimSpace(stderr.String()))
 	}
 	dir := strings.TrimSpace(strings.TrimPrefix(string(out), "\ufeff")) // PowerShell's UTF-8 may start with a BOM
 	if dir == "" {

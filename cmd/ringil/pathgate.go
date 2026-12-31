@@ -11,6 +11,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 )
 
@@ -37,13 +38,13 @@ func gatePath(what, raw string) error {
 	}
 	real := absReal(raw)
 	if pathsec.Validate(raw) != nil || pathsec.Validate(real) != nil {
-		return errors.New(ErrUsage, what+" is not a path ringil uses: "+raw)
+		return errors.New(clierr.Usage, what+" is not a path ringil uses: "+raw)
 	}
 	// then argus on where it leads, clean and absolute (no .. left to
 	// mislead it): the places no agent's path should reach, ~/.ssh,
 	// /etc/shadow, System32, Program Files
 	if argus.ValidateSecurePath(real) != nil {
-		return errors.New(ErrUsage, what+" reaches a system or credentials folder: "+raw)
+		return errors.New(clierr.Usage, what+" reaches a system or credentials folder: "+raw)
 	}
 	return nil
 }

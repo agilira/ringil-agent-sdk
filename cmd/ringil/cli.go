@@ -33,6 +33,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
@@ -578,9 +579,6 @@ type serving struct {
 	ctx *orpheus.Context
 }
 
-// ErrUsage marks a mistake in how the command was invoked.
-const ErrUsage errors.ErrorCode = "USAGE"
-
 func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 	c.acceptEdits = c.flagBool(ctx, "accept-edits")
 	if c.roleName == "" {
@@ -966,7 +964,7 @@ func (c *cli) rulesConfig() (rules.Config, bool) {
 func (c *cli) cmdRules(*orpheus.Context) error {
 	cfg, ok := c.rulesConfig()
 	if !ok {
-		return errors.New(ErrUsage, "cannot read the current directory")
+		return errors.New(clierr.Usage, "cannot read the current directory")
 	}
 	found := rules.Load(cfg)
 	if len(found) == 0 {
@@ -1026,7 +1024,7 @@ func (c *cli) offersSkills(cat *skills.Catalog) bool {
 func (c *cli) defaultDirs() ([]string, error) {
 	cwd, err := c.cwd()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "cannot read the current directory")
+		return nil, errors.Wrap(err, clierr.Usage, "cannot read the current directory")
 	}
 	dirs := []string{cwd}
 	if home, err := c.home(); err == nil && home != "" && home != cwd {
@@ -1415,7 +1413,7 @@ func (c *cli) providerSetting(ctx *orpheus.Context, res secrets.Resolver, flag, 
 	case err != nil:
 		return "", err
 	case found && c.conf().Secrets.Store != "":
-		return "", errors.New(ErrUsage, env+" is in the environment (or the env file), and with a secrets store the provider is ringil.yaml's (or --provider): remove it")
+		return "", errors.New(clierr.Usage, env+" is in the environment (or the env file), and with a secrets store the provider is ringil.yaml's (or --provider): remove it")
 	case found:
 		return v, nil
 	}

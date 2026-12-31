@@ -22,6 +22,7 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -331,7 +332,7 @@ func (c *cli) answerInForce(w http.ResponseWriter) {
 func writeSettings(path string, apply func(*edit)) error {
 	wr, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, path+" cannot be edited")
+		return errors.Wrap(err, clierr.Usage, path+" cannot be edited")
 	}
 	ed := &edit{w: wr}
 	apply(ed)

@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -81,9 +82,9 @@ func (a agentCrew) RunCounted(ctx context.Context, worker, task string) (string,
 	case end.State == serve.Completed:
 		return end.Text, spent, nil
 	case end.Error != nil:
-		return "", spent, errors.New(ErrUsage, "the run of "+worker+" "+string(end.State)+": "+end.Error.Message)
+		return "", spent, errors.New(clierr.Usage, "the run of "+worker+" "+string(end.State)+": "+end.Error.Message)
 	}
-	return "", spent, errors.New(ErrUsage, "the run of "+worker+" ended "+string(end.State))
+	return "", spent, errors.New(clierr.Usage, "the run of "+worker+" ended "+string(end.State))
 }
 
 // start starts a step's run, waiting while serve is full, a while.
@@ -183,7 +184,7 @@ func (w *wfRuns) launchClaimed(id string, tok uint64, run func() error) {
 	w.mu.Lock()
 	if w.closed { // shutting down: an Add now would race Wait
 		w.mu.Unlock()
-		w.endToken(id, tok, errors.New(ErrUsage, "ringil is shutting down: the workflow did not start"))
+		w.endToken(id, tok, errors.New(clierr.Usage, "ringil is shutting down: the workflow did not start"))
 		return
 	}
 	w.wg.Add(1)
@@ -723,7 +724,7 @@ func startWaiting(ctx context.Context, srv *serve.Server, r serve.Request) (serv
 		case !errors.HasCode(err, serve.ErrBusy):
 			return snap, err
 		case time.Now().After(deadline):
-			return snap, errors.Wrap(err, ErrUsage, "serve stayed full for "+busyFor.String()+": raise serve.max_runs, or run fewer things at once")
+			return snap, errors.Wrap(err, clierr.Usage, "serve stayed full for "+busyFor.String()+": raise serve.max_runs, or run fewer things at once")
 		}
 		select {
 		case <-ctx.Done():

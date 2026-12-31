@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/price"
 )
 
@@ -53,9 +54,9 @@ func (e priceEntry) price() price.Price {
 func (e priceEntry) check(name string) error {
 	switch {
 	case name == "" || !dollars(e.Input) || !dollars(e.Output) || !dollars(e.CacheRead) || !dollars(e.CacheWrite) || !dollars(e.ImageOutput):
-		return errors.New(ErrUsage, "prices."+name+": prices are US dollars per million tokens, not below zero")
+		return errors.New(clierr.Usage, "prices."+name+": prices are US dollars per million tokens, not below zero")
 	case e.Input > 0 && e.Output == 0:
-		return errors.New(ErrUsage, "prices."+name+": output is missing (0 only for a free model)")
+		return errors.New(clierr.Usage, "prices."+name+": output is missing (0 only for a free model)")
 	}
 	return nil
 }
@@ -65,7 +66,7 @@ func dollars(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }
 
 func (f *config) checkCosts() error {
 	if !dollars(f.MaxCost) || !dollars(f.WorkflowCost) || !dollars(f.MonthlyLimit) {
-		return errors.New(ErrUsage, "max_cost, workflow_cost and monthly_limit are amounts in US dollars, not below zero")
+		return errors.New(clierr.Usage, "max_cost, workflow_cost and monthly_limit are amounts in US dollars, not below zero")
 	}
 	for _, name := range slices.Sorted(maps.Keys(f.Prices)) {
 		if err := f.Prices[name].check(name); err != nil {
@@ -73,7 +74,7 @@ func (f *config) checkCosts() error {
 		}
 	}
 	if len(f.priceTable()) != len(f.Prices) {
-		return errors.New(ErrUsage, "prices: two names of the same model (case, . and - are the same)")
+		return errors.New(clierr.Usage, "prices: two names of the same model (case, . and - are the same)")
 	}
 	return nil
 }
@@ -318,7 +319,7 @@ func (c *cli) flagDollars(ctx *orpheus.Context, name string) (float64, error) {
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || !dollars(v) {
-		return 0, errors.New(ErrUsage, "--"+name+" is an amount in US dollars, such as 0.50")
+		return 0, errors.New(clierr.Usage, "--"+name+" is an amount in US dollars, such as 0.50")
 	}
 	return v, nil
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -134,7 +135,7 @@ func (c *cli) folderChooser() func(context.Context) (string, error) {
 	}
 	return func(ctx context.Context) (string, error) {
 		if !c.picking.TryLock() {
-			return "", errors.New(ErrUsage, "a folder dialog is open already")
+			return "", errors.New(clierr.Usage, "a folder dialog is open already")
 		}
 		defer c.picking.Unlock()
 		return c.pickFolder(ctx, existingDir(c.pickStart("workspace")), "Ringil: a folder to work in")

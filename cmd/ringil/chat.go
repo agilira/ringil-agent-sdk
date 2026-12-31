@@ -14,6 +14,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/later"
 	"github.com/agilira/ringil-agent-sdk/todo"
 )
@@ -24,7 +25,7 @@ const maxLine = 1 << 20
 func (c *cli) cmdRun(ctx *orpheus.Context) error {
 	prompt := strings.TrimSpace(strings.Join(ctx.Positional(), " "))
 	if prompt == "" {
-		return errors.New(ErrUsage, `nothing to send; usage: ringil run "<prompt>"`)
+		return errors.New(clierr.Usage, `nothing to send; usage: ringil run "<prompt>"`)
 	}
 	defer c.shutdown()
 	c.terminalBoard()

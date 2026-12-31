@@ -35,6 +35,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/a2a"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
@@ -122,7 +123,7 @@ func (c *cli) serveWork(ctx *orpheus.Context) (string, error) {
 		}
 		dir, err := filepath.Abs(raw)
 		if err != nil {
-			return "", errors.Wrap(err, ErrUsage, "cannot read --workspace "+raw)
+			return "", errors.Wrap(err, clierr.Usage, "cannot read --workspace "+raw)
 		}
 		if err := c.notOwn(dir, "--workspace"); err != nil {
 			return "", err
@@ -151,7 +152,7 @@ func (c *cli) workspace() (string, error) {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot make serve's working directory "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot make serve's working directory "+dir)
 	}
 	return dir, nil
 }
@@ -167,7 +168,7 @@ func isDir(p string) bool {
 func (c *cli) workdir() (dir, what string, err error) {
 	docs, err := c.documents()
 	if err != nil {
-		return "", "", errors.Wrap(err, ErrUsage, "no Documents folder for serve's work: pass --workspace")
+		return "", "", errors.Wrap(err, clierr.Usage, "no Documents folder for serve's work: pass --workspace")
 	}
 	dir = filepath.Join(docs, "Ringil")
 	return dir, "serve's working directory " + dir, nil
@@ -184,7 +185,7 @@ func (c *cli) notOwn(dir, what string) error {
 	for _, o := range own {
 		d, r := pathsec.Real(dir), pathsec.Real(o)
 		if dirs.Within(d, r) || dirs.Within(r, d) {
-			return errors.New(ErrUsage, what+" cannot hold or be inside ringil's own directory "+o+": pass --workspace elsewhere")
+			return errors.New(clierr.Usage, what+" cannot hold or be inside ringil's own directory "+o+": pass --workspace elsewhere")
 		}
 	}
 	return nil
@@ -292,7 +293,7 @@ func (c *cli) mountApp(ctx *orpheus.Context, srv *serve.Server) {
 func (c *cli) checkProfileFlag(ctx *orpheus.Context) error {
 	if p := ctx.GetGlobalFlagString("profile"); p != "" && p != "default" {
 		if _, ok := c.conf().Profiles[p]; !ok {
-			return errors.New(ErrUsage, "no profile "+p+" in "+c.configName())
+			return errors.New(clierr.Usage, "no profile "+p+" in "+c.configName())
 		}
 	}
 	return nil
@@ -397,7 +398,7 @@ func (c *cli) servedRole(name string) (*profile, error) {
 	}
 	p, ok := c.conf().Profiles[name]
 	if !ok {
-		return nil, errors.New(ErrUsage, "profile "+name+" is no longer in "+c.configName())
+		return nil, errors.New(clierr.Usage, "profile "+name+" is no longer in "+c.configName())
 	}
 	return &p, nil
 }
@@ -513,15 +514,15 @@ func (c *cli) serveToken(ctx *orpheus.Context) (token, where string, err error) 
 func (c *cli) keptServeToken() (token, where string, err error) {
 	base, err := c.configDir()
 	if err != nil {
-		return "", "", errors.Wrap(err, ErrUsage, "no user config directory; set RINGIL_SERVE_TOKEN")
+		return "", "", errors.Wrap(err, clierr.Usage, "no user config directory; set RINGIL_SERVE_TOKEN")
 	}
 	dir := filepath.Join(base, "ringil")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", "", errors.Wrap(err, ErrUsage, "cannot create "+dir)
+		return "", "", errors.Wrap(err, clierr.Usage, "cannot create "+dir)
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", "", errors.Wrap(err, ErrUsage, "cannot open "+dir)
+		return "", "", errors.Wrap(err, clierr.Usage, "cannot open "+dir)
 	}
 	defer closeQuietly(root)
 	path := filepath.Join(dir, tokenFile)
@@ -535,7 +536,7 @@ func (c *cli) keptServeToken() (token, where string, err error) {
 		return awaitToken(root, path)
 	}
 	if err != nil {
-		return "", "", errors.Wrap(err, ErrUsage, "cannot create "+path)
+		return "", "", errors.Wrap(err, clierr.Usage, "cannot create "+path)
 	}
 	return token, "in " + path + " (new)", nil
 }
@@ -559,7 +560,7 @@ func awaitToken(root *os.Root, path string) (string, string, error) {
 // keptToken reads the token file: regular, the user's, readable by no one
 // else, 32 characters or more.
 func keptToken(root *os.Root, info os.FileInfo, path string) (string, error) {
-	bad := errors.New(ErrUsage, path+" is not a private file with a token of 32 characters or more; remove it to make a new one")
+	bad := errors.New(clierr.Usage, path+" is not a private file with a token of 32 characters or more; remove it to make a new one")
 	if !info.Mode().IsRegular() || lockfile.CheckPrivate(info) != nil || (runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0) {
 		return "", bad
 	}
@@ -649,11 +650,11 @@ func appFiles(dir string) (fs.FS, io.Closer, error) {
 	// folder never serves a file out of it. Open while serve runs.
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return nil, nil, errors.Wrap(err, ErrUsage, "serve.app: cannot open "+dir)
+		return nil, nil, errors.Wrap(err, clierr.Usage, "serve.app: cannot open "+dir)
 	}
 	if info, err := root.Stat("index.html"); err != nil || !info.Mode().IsRegular() {
 		_ = root.Close()
-		return nil, nil, errors.New(ErrUsage, "serve.app: "+dir+" holds no index.html of its own (the app's build)")
+		return nil, nil, errors.New(clierr.Usage, "serve.app: "+dir+" holds no index.html of its own (the app's build)")
 	}
 	return root.FS(), root, nil
 }
@@ -779,7 +780,7 @@ func (c *cli) appLink(ctx *orpheus.Context, srv *serve.Server, addr string) {
 // directory; in a container, never (no browser there).
 func (c *cli) openSignInHere(link string) error {
 	if c.inContainer() {
-		return errors.New(ErrUsage, "no browser in a container")
+		return errors.New(clierr.Usage, "no browser in a container")
 	}
 	dir, err := c.cwd()
 	if err != nil {
@@ -794,11 +795,11 @@ func (c *cli) serveListener() (net.Listener, error) {
 	listen := c.serveListen()
 	l, err := net.Listen("tcp", listen)
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "cannot listen on "+listen)
+		return nil, errors.Wrap(err, clierr.Usage, "cannot listen on "+listen)
 	}
 	if addr, ok := l.Addr().(*net.TCPAddr); !ok || (!addr.IP.IsLoopback() && !c.inContainer()) {
 		closeQuietly(l)
-		return nil, errors.New(ErrUsage, "serve listens on loopback only (127.0.0.1 or ::1), not "+listen+"; in a container set serve.container (or RINGIL_CONTAINER=1)")
+		return nil, errors.New(clierr.Usage, "serve listens on loopback only (127.0.0.1 or ::1), not "+listen+"; in a container set serve.container (or RINGIL_CONTAINER=1)")
 	}
 	return l, nil
 }
@@ -829,7 +830,7 @@ func (c *cli) servePeers() ([]netip.Prefix, error) {
 	for _, p := range c.conf().Serve.Peers {
 		prefix, err := netip.ParsePrefix(strings.TrimSpace(p))
 		if err != nil {
-			return nil, errors.New(ErrUsage, "serve.peers: "+p+" is not a network such as 172.17.0.1/32")
+			return nil, errors.New(clierr.Usage, "serve.peers: "+p+" is not a network such as 172.17.0.1/32")
 		}
 		out = append(out, prefix)
 	}
@@ -898,25 +899,25 @@ func (c *cli) signInLink(ctx *orpheus.Context) (string, error) {
 	addr := localOf(c.serveListen())                              // always this machine's loopback: the token goes nowhere else
 	switch state := ourServe(ctx.Context(), addr, token); state { // the token goes only to the serve that proved it holds it
 	case serveNone, serveStarting:
-		return "", errors.New(ErrUsage, "no serve answers on "+addr+": start it with ringil serve")
+		return "", errors.New(clierr.Usage, "no serve answers on "+addr+": start it with ringil serve")
 	case serveOther, serveOld:
 		return "", portTaken(addr, state)
 	}
 	req, err := http.NewRequestWithContext(ctx.Context(), http.MethodPost, "http://"+addr+"/v1/signin-links", nil)
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "bad serve address "+addr)
+		return "", errors.Wrap(err, clierr.Usage, "bad serve address "+addr)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := localHTTP.Do(req) // #nosec G704 -- serve on this machine's loopback
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no serve answers on "+addr+": start it with ringil serve")
+		return "", errors.Wrap(err, clierr.Usage, "no serve answers on "+addr+": start it with ringil serve")
 	}
 	defer closeQuietly(resp.Body)
 	var out struct {
 		Path string `json:"path"`
 	}
 	if resp.StatusCode != http.StatusCreated || json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&out) != nil || !strings.HasPrefix(out.Path, "/signin?") {
-		return "", errors.New(ErrUsage, "serve gave no sign-in link (status "+strconv.Itoa(resp.StatusCode)+"): is serve.app set?")
+		return "", errors.New(clierr.Usage, "serve gave no sign-in link (status "+strconv.Itoa(resp.StatusCode)+"): is serve.app set?")
 	}
 	return "http://" + addr + out.Path, nil
 }

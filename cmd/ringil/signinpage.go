@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -95,21 +96,21 @@ func privateDir(dir string) bool {
 func writeSignInPage(link, dir string) (string, error) {
 	code := codeOf(link)
 	if code == "" {
-		return "", errors.New(ErrUsage, "no code in the sign-in link")
+		return "", errors.New(clierr.Usage, "no code in the sign-in link")
 	}
 	if !privateDir(dir) {
-		return "", errors.New(ErrUsage, dir+" is not private: no sign-in page there")
+		return "", errors.New(clierr.Usage, dir+" is not private: no sign-in page there")
 	}
 	name := signInPage(code)
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot open "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot open "+dir)
 	}
 	defer closeQuietly(root)
 	sweepSignInPages(root, dir)
 	f, err := createPrivate(root, name)
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no sign-in page in "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "no sign-in page in "+dir)
 	}
 	l := html.EscapeString(link)
 	_, err = f.WriteString(`<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><meta http-equiv="refresh" content="0;url=` + l + `"><title>Ringil</title><a href="` + l + `">Ringil</a>`)
@@ -117,7 +118,7 @@ func writeSignInPage(link, dir string) (string, error) {
 		err = cerr
 	}
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot write the sign-in page in "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot write the sign-in page in "+dir)
 	}
 	return filepath.Join(dir, name), nil
 }
@@ -133,7 +134,7 @@ func createPrivate(root *os.Root, name string) (*os.File, error) {
 	if info, serr := f.Stat(); serr != nil || runtime.GOOS != "windows" && info.Mode().Perm()&0o077 != 0 {
 		closeQuietly(f)
 		_ = root.Remove(name)
-		return nil, errors.New(ErrUsage, "the folder does not keep a file private")
+		return nil, errors.New(clierr.Usage, "the folder does not keep a file private")
 	}
 	return f, nil
 }

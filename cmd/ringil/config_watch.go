@@ -25,6 +25,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -154,7 +155,7 @@ func (c *cli) loadSettings(ctx *orpheus.Context) error {
 	path, explicit := c.configPath(ctx)
 	if _, err := os.Lstat(path); path != "" && (err == nil || explicit) {
 		if _, err := readPrivate(path); err != nil {
-			return errors.Wrap(err, ErrUsage, "cannot read the configuration in "+path)
+			return errors.Wrap(err, clierr.Usage, "cannot read the configuration in "+path)
 		}
 		c.runProvider = c.runProviderOf(ctx)
 		if err := c.migrateConfig(path, c.runProvider); err != nil {
@@ -189,7 +190,7 @@ func (c *cli) newSettings(ctx *orpheus.Context, path string) (*settings, error) 
 		}
 		abs, err := filepath.Abs(p)
 		if err != nil {
-			return nil, errors.Wrap(err, ErrUsage, "cannot find "+p)
+			return nil, errors.Wrap(err, clierr.Usage, "cannot find "+p)
 		}
 		s.instructions = abs
 	}
@@ -206,7 +207,7 @@ func (s *settings) start(c *cli) error {
 	for range 3 { // the file may change while it is being read
 		w, f, err := s.open(c, paths)
 		if err != nil {
-			return errors.Wrap(err, ErrUsage, cmp.Or(s.path, "the instructions")+": "+err.Error())
+			return errors.Wrap(err, clierr.Usage, cmp.Or(s.path, "the instructions")+": "+err.Error())
 		}
 		if s.audit == nil && !f.NoAudit && s.startAudit(c, f) {
 			_ = w.argus.Close()
@@ -224,7 +225,7 @@ func (s *settings) start(c *cli) error {
 		_ = w.argus.Close()
 		paths = s.pathsOf(f)
 	}
-	return errors.New(ErrUsage, s.path+" kept changing while it was read")
+	return errors.New(clierr.Usage, s.path+" kept changing while it was read")
 }
 
 // startAudit opens the audit file f names: by default SQLite with argus's
@@ -302,7 +303,7 @@ func (s *settings) setup(c *cli, paths []string) (*argus.SetupBuilder, error) {
 func (s *settings) setupOf(c *cli, paths []string, quiet bool) (*argus.SetupBuilder, error) {
 	for _, p := range paths {
 		if strings.ContainsAny(p, "*?[") {
-			return nil, errors.New(ErrUsage, "an instructions file's path cannot hold * ? or [: "+p)
+			return nil, errors.New(clierr.Usage, "an instructions file's path cannot hold * ? or [: "+p)
 		}
 	}
 	b := argus.Setup("ringil").MaxStaleness(s.every).
@@ -341,7 +342,7 @@ func (s *settings) read(w *watch) (*config, error) {
 			return next, err
 		}
 	}
-	return nil, errors.New(ErrUsage, "the configuration kept changing while it was read")
+	return nil, errors.New(clierr.Usage, "the configuration kept changing while it was read")
 }
 
 func (s *settings) readOnce(w *watch) (*config, error) {
@@ -365,15 +366,15 @@ func (s *settings) readOnce(w *watch) (*config, error) {
 func instructionsText(watched *argus.Settings, path string) (string, error) {
 	docs := watched.Docs(path)
 	if len(docs) != 1 {
-		return "", errors.New(ErrUsage, "cannot read the instructions in "+path)
+		return "", errors.New(clierr.Usage, "cannot read the instructions in "+path)
 	}
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || lockfile.CheckPrivate(info) != nil {
-		return "", errors.New(ErrUsage, path+": instructions must be a regular file of yours, not writable by others")
+		return "", errors.New(clierr.Usage, path+": instructions must be a regular file of yours, not writable by others")
 	}
 	text := docs[0].String()
 	if len(text) > agent.MaxInstructions || !utf8.ValidString(text) {
-		return "", errors.New(ErrUsage, path+": instructions are UTF-8 text of at most 64 KiB")
+		return "", errors.New(clierr.Usage, path+": instructions are UTF-8 text of at most 64 KiB")
 	}
 	return strings.TrimSpace(text), nil
 }
@@ -497,7 +498,7 @@ func (s *settings) onDisk(c *cli) (*config, error) {
 		}
 		return f, s.acceptable()
 	}
-	return nil, errors.New(ErrUsage, s.path+" kept changing while it was read")
+	return nil, errors.New(clierr.Usage, s.path+" kept changing while it was read")
 }
 
 // take puts in force the revision on disk, read now, for step and
@@ -575,7 +576,7 @@ func (s *settings) move(c *cli, f *config) error {
 	}
 	if !slices.Equal(w.paths, s.pathsOf(got)) {
 		_ = w.argus.Close()
-		return errors.New(ErrUsage, "the configuration changed while it was read")
+		return errors.New(clierr.Usage, "the configuration changed while it was read")
 	}
 	_ = s.watching.argus.Close()
 	s.watching = w

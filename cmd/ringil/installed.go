@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -222,7 +223,7 @@ func (c *cli) installServer(ctx context.Context, name string, e mcpEntry, res se
 	release, ok, closed := c.added.reserve(name)
 	if !ok {
 		if closed {
-			return mcp.Added{}, errors.New(ErrUsage, "the server is stopping")
+			return mcp.Added{}, errors.New(clierr.Usage, "the server is stopping")
 		}
 		return mcp.Added{}, agent.ToolError(errMCPExists, "A server named "+name+" is already configured: pick another name.")
 	}
