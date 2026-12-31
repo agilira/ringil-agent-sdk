@@ -36,6 +36,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/tongue"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/egress"
@@ -908,7 +909,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 			blocks = append(blocks, agent.ContextBlock{Name: "app-map", Text: c.appMapBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "capabilities", Text: c.capabilitiesBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "app", Text: c.appBlock()})
-			blocks = append(blocks, agent.ContextBlock{Name: "language", Text: languageTold(agent.InputText(ctx), agent.ContextHeld(ctx, "language")), Repeat: true})
+			blocks = append(blocks, agent.ContextBlock{Name: "language", Text: tongue.Told(agent.InputText(ctx), agent.ContextHeld(ctx, "language")), Repeat: true})
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
 		return blocks, nil

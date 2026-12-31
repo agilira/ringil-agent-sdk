@@ -3,7 +3,9 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+// Package tongue tells the language the user writes in, for the model to
+// answer in it.
+package tongue
 
 import (
 	"cmp"
@@ -71,11 +73,11 @@ var weights = func() map[string][]string {
 // user's own words: code, quotes, addresses and files.
 var given = regexp.MustCompile("(?s)\\[the user sent [^\\]]*\\]|```.*?```|`[^`]*`|«[^»]*»|“[^”]*”|\"[^\"]*\"|\\S*[/@\\\\]\\S*|\\S+\\.\\w+")
 
-// languageTold is the tag that goes with each message, was the one before it;
+// Told is the tag that goes with each message, was the one before it;
 // "" when message is too short to say and was goes on. A model answered in Italian
 // and told what it was doing in English; told in general words to follow the
 // user, it followed the words' own examples (31/12).
-func languageTold(message, was string) string {
+func Told(message, was string) string {
 	message = strings.TrimSpace(message)
 	if message == "" || message[0] == '<' { // a notice of ours
 		return ""

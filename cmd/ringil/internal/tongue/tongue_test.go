@@ -3,7 +3,7 @@
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package tongue
 
 import (
 	"strings"
@@ -29,7 +29,7 @@ func TestLanguageTold(t *testing.T) {
 		"このフォルダのパンフレットを 軽く して ください お願いします":                                                      asked,
 		"ok": asked, "alleggeriscimi volantino.pdf": asked, "[the user sent a file, saved as /home/a/b.pdf]": unclear, "brochure.pdf": unclear, "": unclear, "<check-later id=\"1\">\nThis is a check": unclear,
 	} {
-		got := languageTold(message, "")
+		got := Told(message, "")
 		if told[want] != "" {
 			want = told[want]
 		}
@@ -55,7 +55,7 @@ func TestLanguageBefore(t *testing.T) {
 		{"English", "Translate this: il contratto è per un anno e lo hai già firmato", "asked"},
 	} {
 		want := map[string]string{"asked": "the language they ask in", "": ""}[c.want] + told[c.want]
-		got := languageTold(c.message, "<language>"+told[c.before]+"</language>")
+		got := Told(c.message, "<language>"+told[c.before]+"</language>")
 		if want == "" && got != "" || !strings.Contains(got, want) {
 			t.Errorf("%s, then %q: %q", c.before, c.message, got)
 		}
