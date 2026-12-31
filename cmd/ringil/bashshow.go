@@ -22,6 +22,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/workbook"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
@@ -79,7 +80,7 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return s.Tool.Call(ctx, input)
 	}
-	written, books := s.c.writtenAt(before), booksIn(before)
+	written, books := s.c.writtenAt(before), workbook.In(before)
 	shown := shownSet{}
 	if show {
 		shown = s.c.shownFiles(ctx, s.dir, before)
@@ -95,18 +96,18 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 	}
 	var toCalculate []string
 	if !s.done {
-		toCalculate = s.took(input, booksWritten(books, after))
+		toCalculate = s.took(input, workbook.Written(books, after))
 	}
 	s.c.sent.byCommand(ctx, commandOf(input), s.took(input, freshFiles(before, after)))
 	if !show {
-		out.Content += calculated(ctx, toCalculate, books)
+		out.Content += workbook.Calculated(ctx, toCalculate, books)
 		return out, nil
 	}
 	if n := s.c.followMoves(ctx, shown, before, after, func(p string) bool { return len(s.took(input, []string{p})) == 1 }); n > 0 {
 		out.Content += movedLine(n)
 	}
 	made, changed := s.took(input, newFiles(before, after)), s.took(input, rewrittenFiles(written, s.c.writtenAt(after)))
-	out.Content += calculated(ctx, toCalculate, books) // before they are shown
+	out.Content += workbook.Calculated(ctx, toCalculate, books) // before they are shown
 	out.Content += s.c.showNew(ctx, made) + s.c.showChanged(ctx, changed)
 	return out, nil
 }

@@ -382,3 +382,16 @@ func TestViewMediaPDF(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The pages a run was shown when it made a PDF are not shown to it again.
+func TestViewPDFLooked(t *testing.T) {
+	data := blankPDF()
+	for _, c := range []struct {
+		first, pictures int
+	}{{0, 0}, {2, 0}, {1, 1}, {3, 6}} {
+		out, err := viewPDF("a.pdf", data, c.first, []int{2})
+		if err != nil || len(out.Images) != c.pictures {
+			t.Errorf("from %d: %d pictures, %v, %s", c.first, len(out.Images), err, out.Content)
+		}
+	}
+}

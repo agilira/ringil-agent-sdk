@@ -23,6 +23,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/workbook"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/sheet"
@@ -35,7 +36,7 @@ const maxBrought = 20000
 type bringer struct {
 	*giver
 	before map[string]fileStamp
-	books  map[string]bookThen
+	books  map[string]workbook.Then
 	opened bool   // what is made may come out of an archive: code too is the user's
 	line   string // the command
 	python bool   // it is code of Python's
@@ -48,7 +49,7 @@ type bringer struct {
 
 func (g *giver) before(line string, opened bool) *bringer {
 	r := &bringer{giver: g, before: g.b.there(opened), opened: opened, line: line}
-	r.books = booksIn(r.sheets(r.before))
+	r.books = workbook.In(r.sheets(r.before))
 	return r
 }
 
@@ -78,7 +79,7 @@ func (r *bringer) after(ctx context.Context) string {
 // bringBack puts in the user's folder what the command made or changed; code
 // stays. It answers what the model is to know.
 func (r *bringer) bringBack(ctx context.Context) string {
-	said := calculated(ctx, booksWritten(r.books, r.sheets(r.b.there(false))), r.books) // before they are the user's
+	said := workbook.Calculated(ctx, workbook.Written(r.books, r.sheets(r.b.there(false))), r.books) // before they are the user's
 	fresh, kept := r.fresh()
 	if len(fresh) > maxBrought {
 		return said + "\n\nNothing was put in the user's folder: the command made " + strconv.Itoa(len(fresh)) + " files, too many at once. Make fewer, a folder at a time."
