@@ -95,7 +95,7 @@ func (h hooksConfig) check() error {
 		}
 		for i, e := range list {
 			if err := e.check(event); err != nil {
-				return errors.New(clierr.Usage, "hooks."+event+"["+strconv.Itoa(i)+"]: "+err.Error())
+				return errors.New(clierr.Usage, "hooks."+event+"["+strconv.Itoa(i)+"]: "+clierr.Said(err))
 			}
 		}
 	}

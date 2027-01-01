@@ -27,7 +27,7 @@ func (c *cli) startSlack(ctx *orpheus.Context, run context.Context, res secrets.
 	}
 	sl, err := slack.New(run, slack.Config{BotToken: bot, AppToken: app})
 	if err != nil {
-		return nil, errors.Wrap(err, clierr.Usage, "slack: "+err.Error())
+		return nil, errors.Wrap(err, clierr.Usage, "slack: "+clierr.Said(err))
 	}
 	cfg, err := c.bridgeConfig(ctx, res, "slack")
 	if err != nil {

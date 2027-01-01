@@ -181,7 +181,7 @@ func checkProvider(p providerEntry) error {
 	}
 	if p.Base != "" {
 		if _, err := parseBase(p.Base); err != nil {
-			return errors.New(clierr.Usage, "providers."+p.Name+": base is "+err.Error())
+			return errors.New(clierr.Usage, "providers."+p.Name+": base is "+clierr.Said(err))
 		}
 	}
 	if err := checkModelEntries(p); err != nil {
@@ -232,7 +232,7 @@ func checkModelList(p providerEntry) error {
 	seen := map[string]bool{}
 	for _, m := range p.Models {
 		if err := checkModelID(m.ID); err != nil {
-			return errors.New(clierr.Usage, "providers."+p.Name+": "+err.Error())
+			return errors.New(clierr.Usage, "providers."+p.Name+": "+clierr.Said(err))
 		}
 		if seen[m.ID] {
 			return errors.New(clierr.Usage, "providers."+p.Name+": "+m.ID+" twice")

@@ -207,7 +207,7 @@ func (s *settings) start(c *cli) error {
 	for range 3 { // the file may change while it is being read
 		w, f, err := s.open(c, paths)
 		if err != nil {
-			return errors.Wrap(err, clierr.Usage, cmp.Or(s.path, "the instructions")+": "+err.Error())
+			return errors.Wrap(err, clierr.Usage, cmp.Or(s.path, "the instructions")+": "+clierr.Said(err))
 		}
 		if s.audit == nil && !f.NoAudit && s.startAudit(c, f) {
 			_ = w.argus.Close()

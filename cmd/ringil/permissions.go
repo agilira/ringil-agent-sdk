@@ -86,7 +86,7 @@ func (p permissionsConfig) rules() ([]agent.Rule, error) {
 		for _, text := range texts {
 			r, err := agent.ParseRule(effect, text)
 			if err != nil {
-				return nil, errors.Wrap(err, clierr.Usage, "permissions."+string(effect)+": "+err.Error())
+				return nil, errors.Wrap(err, clierr.Usage, "permissions."+string(effect)+": "+clierr.Said(err))
 			}
 			rules = append(rules, r)
 		}

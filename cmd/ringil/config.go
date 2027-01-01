@@ -360,7 +360,7 @@ func (f *config) checkProfiles() error {
 func (f *config) checkMCP() error {
 	for _, name := range sortedKeys(f.MCPServers) {
 		if err := f.MCPServers[name].check(name); err != nil {
-			return errors.New(clierr.Usage, "mcp_servers."+name+": "+err.Error())
+			return errors.New(clierr.Usage, "mcp_servers."+name+": "+clierr.Said(err))
 		}
 	}
 	return nil

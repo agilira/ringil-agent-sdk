@@ -192,7 +192,7 @@ func (c *cli) sandboxServer(srv mcp.Server, e mcpEntry) (mcp.Server, error) {
 	srv.Sandbox = sb
 	if len(e.AllowDomains) > 0 {
 		if srv.Proxy, err = egress.New(egress.Config{Allow: e.AllowDomains}); err != nil {
-			return srv, errors.Wrap(err, clierr.Usage, "mcp_servers."+srv.Name+".allow_domains: "+err.Error())
+			return srv, errors.Wrap(err, clierr.Usage, "mcp_servers."+srv.Name+".allow_domains: "+clierr.Said(err))
 		}
 		name := srv.Name
 		srv.Refused = func(host, why string) {

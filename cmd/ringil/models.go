@@ -53,14 +53,14 @@ func parseModels(entries []string) ([]modelRef, error) {
 func (f *config) checkModels(where string, entries []string) error {
 	list, err := parseModels(entries)
 	if err != nil {
-		return errors.New(clierr.Usage, where+err.Error())
+		return errors.New(clierr.Usage, where+clierr.Said(err))
 	}
 	for _, m := range list {
 		if _, err := f.endpointNamed(m.provider); err != nil {
-			return errors.New(clierr.Usage, where+"models "+m.String()+": "+err.Error())
+			return errors.New(clierr.Usage, where+"models "+m.String()+": "+clierr.Said(err))
 		}
 		if err := checkModelID(m.model); err != nil {
-			return errors.New(clierr.Usage, where+err.Error())
+			return errors.New(clierr.Usage, where+clierr.Said(err))
 		}
 	}
 	return nil
@@ -132,7 +132,7 @@ func (f *config) checkOrder() error {
 	for _, e := range f.Order {
 		m, err := parseModel(e)
 		if err != nil {
-			return errors.New(clierr.Usage, "order: "+err.Error())
+			return errors.New(clierr.Usage, "order: "+clierr.Said(err))
 		}
 		p, ok := f.entry(m.provider)
 		if !ok || !slices.ContainsFunc(p.Models, func(x modelEntry) bool { return x.ID == m.model }) {

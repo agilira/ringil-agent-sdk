@@ -62,7 +62,7 @@ func (c *cli) cmdSandbox(ctx *orpheus.Context) error {
 func proxied(ctx *orpheus.Context, spec *sandbox.Spec, domains []string) (func(), error) {
 	p, err := egress.New(egress.Config{Allow: domains})
 	if err != nil {
-		return nil, errors.Wrap(err, clierr.Usage, "--allow-domain: "+err.Error())
+		return nil, errors.Wrap(err, clierr.Usage, "--allow-domain: "+clierr.Said(err))
 	}
 	sock, stop, err := p.Listen(ctx.Context(), nil)
 	if err != nil {

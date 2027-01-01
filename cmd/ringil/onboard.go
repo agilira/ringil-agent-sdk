@@ -319,7 +319,7 @@ func (s *setup) openStore() error {
 	s.keys = keys
 	if _, _, err := secrets.Lookup(s.ctx, keys, "RINGIL_SETUP_PROBE"); err != nil {
 		s.closeStore()
-		return errors.Wrap(err, clierr.Usage, "the store does not answer: "+err.Error())
+		return errors.Wrap(err, clierr.Usage, "the store does not answer: "+clierr.Said(err))
 	}
 	return nil
 }

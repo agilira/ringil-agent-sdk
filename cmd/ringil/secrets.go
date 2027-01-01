@@ -74,7 +74,7 @@ func (s secretsConfig) check() error {
 	}
 	here, _ := filepath.Abs(".") // stands for the config directory: absolute on every system
 	if err := s.store(here).Check(); err != nil {
-		return errors.Wrap(err, clierr.Usage, "secrets: "+err.Error())
+		return errors.Wrap(err, clierr.Usage, "secrets: "+clierr.Said(err))
 	}
 	return nil
 }
@@ -171,7 +171,7 @@ func (c *cli) namedStore(ctx *orpheus.Context) (secrets.Store, string, error) {
 		return nil, "", errors.New(clierr.Usage, "name one secret, such as OPENAI_API_KEY")
 	}
 	if err := secrets.ValidateName(args[0]); err != nil {
-		return nil, "", errors.Wrap(err, clierr.Usage, err.Error())
+		return nil, "", errors.Wrap(err, clierr.Usage, clierr.Said(err))
 	}
 	base, err := c.baseResolver(ctx)
 	if err != nil {
