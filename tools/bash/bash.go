@@ -135,6 +135,9 @@ type Config struct {
 	// Path is PATH inside the sandbox; default the host's PATH entries the
 	// sandbox can see.
 	Path []string
+	// First are directories whose programs come before those of Path: each
+	// one in Dir or a Read directory, or it is left out.
+	First []string
 	// Env are extra variables for sandboxed commands.
 	Env map[string]string
 	// Proxy is the egress proxy sandboxed commands reach the network

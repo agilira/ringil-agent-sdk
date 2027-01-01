@@ -7,11 +7,9 @@ package main
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -34,7 +32,6 @@ func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
 	if c.components == nil {
 		return
 	}
-	var first []string
 	own := func(name, command string) string {
 		if asked && hasProgram(command) {
 			return ""
@@ -43,7 +40,7 @@ func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
 		if err != nil {
 			return ""
 		}
-		first = append(first, filepath.Dir(exe))
+		cfg.First = append(cfg.First, filepath.Dir(exe))
 		return filepath.Dir(exe)
 	}
 	if bin := own("python", pythonCommand()); bin != "" {
@@ -53,9 +50,6 @@ func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
 	}
 	if bin := own("ffmpeg", "ffmpeg"); bin != "" {
 		cfg.Read = append(cfg.Read, bin)
-	}
-	if len(first) > 0 {
-		cfg.Path = slices.Concat(first, slices.DeleteFunc(filepath.SplitList(os.Getenv("PATH")), func(d string) bool { return !filepath.IsAbs(d) }))
 	}
 }
 

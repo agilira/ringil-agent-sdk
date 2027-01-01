@@ -38,8 +38,9 @@ func (t *tool) settle() error {
 	t.home, t.homeShown = t.homeDir()
 	t.path = t.cfg.Path
 	if t.path == nil {
-		t.path = t.visiblePath(os.Getenv("PATH"))
+		t.path = t.visiblePath(filepath.SplitList(os.Getenv("PATH")))
 	}
+	t.path = append(t.visiblePath(t.cfg.First), t.path...)
 	return nil
 }
 
@@ -69,12 +70,12 @@ func (t *tool) homeDir() (home, shown string) {
 	return filepath.ToSlash(home), ""
 }
 
-// visiblePath keeps the host's PATH entries a sandboxed command can see:
+// visiblePath keeps the host's directories a sandboxed command can see:
 // the system's and those inside the working directory or a Read path.
-func (t *tool) visiblePath(hostPath string) []string {
+func (t *tool) visiblePath(dirs []string) []string {
 	var out []string
 	seen := map[string]bool{}
-	for _, d := range filepath.SplitList(hostPath) {
+	for _, d := range dirs {
 		if filepath.IsAbs(d) && !seen[d] && !strings.ContainsAny(d, string(filepath.ListSeparator)+"\x00") && t.visible(d) {
 			seen[d] = true
 			out = append(out, filepath.ToSlash(d))

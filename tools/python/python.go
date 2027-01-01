@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -93,6 +94,7 @@ type running struct {
 	asks    *os.File
 	out     *io.PipeReader
 	answers *bufio.Reader // of out
+	said    *tail         // outside of any code: why it did not start, say
 	stop    context.CancelFunc
 	ended   chan struct{}
 }
@@ -124,6 +126,9 @@ func (s *Session) Run(ctx context.Context, code string) (Result, error) {
 	r, err := on.ask(ctx, code)
 	if err != nil {
 		on.close()
+		if why := on.said.String(); why != "" && ctx.Err() == nil {
+			err = errors.Wrap(err, ErrStopped, "Python ended: "+why)
+		}
 		s.mu.Lock()
 		s.on = nil
 		s.mu.Unlock()
@@ -176,20 +181,21 @@ func (s *Session) start() (*running, error) {
 		return nil, errors.Wrap(err, ErrStart, "Python was not started")
 	}
 	answers, out := io.Pipe()
+	said := &tail{}
 	ctx, stop := context.WithCancel(context.Background()) // it outlives the call that starts it
 	p, err := s.cfg.Sandbox.Start(ctx, sandbox.Spec{
 		Argv: []string{s.cfg.Python, "-P", "-c", sessionCode, strconv.Itoa(s.cfg.MaxOutput)},
 		Dir:  filepath.ToSlash(s.cfg.Dir), Env: env, Path: slashed(s.cfg.Path),
 		Mounts: append([]sandbox.Mount{{Source: s.cfg.Dir, Writable: true}}, s.cfg.Mounts...),
 		Limits: limits, Protected: s.cfg.Protected,
-		Stdin: in, Stdout: out, Stderr: io.Discard,
+		Stdin: in, Stdout: out, Stderr: said,
 	})
 	if err != nil {
 		stop()
 		_, _ = in.Close(), asks.Close()
 		return nil, errors.Wrap(err, ErrStart, "Python was not started")
 	}
-	r := &running{asks: asks, out: answers, answers: bufio.NewReader(answers), stop: stop, ended: make(chan struct{})}
+	r := &running{asks: asks, out: answers, answers: bufio.NewReader(answers), said: said, stop: stop, ended: make(chan struct{})}
 	go func() {
 		defer close(r.ended)
 		err := p.Wait()
@@ -197,6 +203,28 @@ func (s *Session) start() (*running, error) {
 		_ = in.Close()
 	}()
 	return r, nil
+}
+
+// tail keeps the end of what is written to it.
+type tail struct {
+	mu   sync.Mutex
+	kept []byte
+}
+
+const maxTail = 2000
+
+func (t *tail) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.kept = append(t.kept, p...)
+	t.kept = t.kept[max(0, len(t.kept)-maxTail):]
+	return len(p), nil
+}
+
+func (t *tail) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return strings.TrimSpace(sandbox.PlainOutput(strings.ToValidUTF8(string(t.kept), "")))
 }
 
 // slashed are paths as the sandbox names them.

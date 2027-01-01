@@ -212,6 +212,15 @@ func TestSessionCharts(t *testing.T) {
 	}
 }
 
+// Why it does not start is told.
+func TestSessionTellsWhyItEnds(t *testing.T) {
+	s := session(t)
+	s.cfg.Env = map[string]string{"PYTHONHOME": "/nowhere"}
+	if _, err := s.Run(t.Context(), "1"); !errors.HasCode(err, ErrStopped) || !strings.Contains(err.Error(), "encodings") {
+		t.Errorf("%v", err)
+	}
+}
+
 // With no sandbox there is no session.
 func TestSessionNeedsSandbox(t *testing.T) {
 	if _, err := New(Config{Python: "python3"}).Run(t.Context(), "1"); !errors.HasCode(err, ErrStart) {

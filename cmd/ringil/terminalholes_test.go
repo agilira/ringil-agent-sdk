@@ -610,10 +610,10 @@ func TestWhosePython(t *testing.T) {
 		var want []string
 		if tc.own {
 			exe, _ := k.python(t.Context(), false)
-			want = []string{filepath.Dir(exe), tc.path}
+			want = []string{filepath.Dir(exe)}
 		}
-		if !slices.Equal(cfg.Path, want) || (cfg.Env["PYTHONUSERBASE"] != "") != tc.own {
-			t.Errorf("%+v: %v %v", tc, cfg.Env, cfg.Path)
+		if !slices.Equal(cfg.First, want) || (cfg.Env["PYTHONUSERBASE"] != "") != tc.own {
+			t.Errorf("%+v: %v %v", tc, cfg.Env, cfg.First)
 		}
 	}
 }
