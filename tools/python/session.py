@@ -99,14 +99,21 @@ def pictures():
 
 
 def place(one):
-    """Where the file one is, whose name may be told from a folder the code has
-    left since."""
+    """Where in the session's folder the file one is, whose name may be told
+    from a folder the code has left since; "" for one elsewhere, as what is kept
+    aside for a while: on Windows that has a name too."""
     name = os.fsdecode(one.name)
     for base in (os.getcwd(), home):
         at = os.path.realpath(os.path.join(base, name))
         if os.path.exists(at) and os.path.samestat(os.stat(at), os.fstat(one.fileno())):
-            return at
-    return ""
+            break
+    else:
+        return ""
+    try:
+        at = os.path.relpath(at, os.path.realpath(home))
+    except ValueError:  # another disk
+        return ""
+    return "" if at.split(os.sep)[0] == os.pardir else at
 
 
 def files():

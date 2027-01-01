@@ -106,11 +106,11 @@ func (r *bringer) lost(p *pythonOf) {
 	p.open = nil
 }
 
-// ended takes up which files p has not ended, of their real paths.
+// ended takes up which files p has not ended, by their paths on the bench.
 func (r *bringer) ended(p *pythonOf, paths []string) {
 	now := map[string]bool{}
-	for _, at := range paths {
-		if rel, err := filepath.Rel(r.b.dir, at); err == nil && filepath.IsLocal(rel) && !inWork(rel) {
+	for _, rel := range paths {
+		if filepath.IsLocal(rel) && !inWork(rel) {
 			now[rel] = true
 		}
 	}

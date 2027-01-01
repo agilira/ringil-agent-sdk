@@ -84,7 +84,7 @@ type Result struct {
 	// Pictures are the charts it left open, PNG.
 	Pictures [][]byte
 	// Open are the files it holds open to write in that are not whole before it
-	// closes them, by their real paths: a workbook, an archive.
+	// closes them, by their paths from Dir: a workbook, an archive.
 	Open []string
 	// Fresh: Python was started for it, and holds nothing of before.
 	Fresh bool

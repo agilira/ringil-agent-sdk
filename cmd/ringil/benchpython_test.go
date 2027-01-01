@@ -27,6 +27,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/component"
 	"github.com/agilira/ringil-agent-sdk/document"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/tools/python"
@@ -108,7 +109,7 @@ func TestDataIsWorkedOnInPython(t *testing.T) {
 		t.Errorf("%q", said[0])
 	}
 	wantIn(t, said[1], "2")
-	wantIn(t, said[2], dir+" 30")
+	wantIn(t, said[2], pathsec.Real(dir)+" 30")
 	wantIn(t, said[2], "Put in the user's folder: totale.txt")
 	wantIn(t, said[3], "call "+runPythonTool)
 	wantIn(t, said[4], "ZeroDivisionError")

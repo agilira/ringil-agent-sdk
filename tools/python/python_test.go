@@ -248,23 +248,17 @@ func TestSessionFilesLeftOpen(t *testing.T) {
 		{"z.close(); z = open('b.zip', 'ab'); os.chdir('giu')", "", 1},
 		{"z.close()", "", 0},
 		{"import tempfile; x = tempfile.TemporaryFile()", "", 0},
+		{"y = tempfile.NamedTemporaryFile()", "", 0},                                // elsewhere, with a name
 		{"def h():\n    y = open('c.bin', 'wb'); k = [y]; k.append(k)\nh()", "", 0}, // in a ring nobody has
 	} {
 		r, err := s.Run(t.Context(), c.code)
 		if err != nil || r.Text != c.want || len(r.Open) != c.open {
 			t.Errorf("%q: %+v %v", c.code, r, err)
 		}
-		if c.open == 1 && len(r.Open) == 1 && !sameFile(t, r.Open[0], filepath.Join(s.cfg.Dir, "b.zip")) {
+		if c.open == 1 && len(r.Open) == 1 && r.Open[0] != "b.zip" {
 			t.Errorf("%q", r.Open)
 		}
 	}
-}
-
-func sameFile(t *testing.T, a, b string) bool {
-	t.Helper()
-	x, err := os.Stat(a)
-	y, err2 := os.Stat(b)
-	return err == nil && err2 == nil && os.SameFile(x, y)
 }
 
 // A chart is a PNG that can be read, and nothing else.
@@ -285,7 +279,7 @@ func TestSessionHardening(t *testing.T) {
 	s := session(t)
 	// bytes path in open() is reported via os.fsdecode.
 	r, err := s.Run(t.Context(), "fb = open(b'bytes_open.zip', 'wb')")
-	if err != nil || len(r.Open) != 1 || !sameFile(t, r.Open[0], filepath.Join(s.cfg.Dir, "bytes_open.zip")) {
+	if err != nil || len(r.Open) != 1 || r.Open[0] != "bytes_open.zip" {
 		t.Errorf("bytes path open: %+v %v", r, err)
 	}
 	_, _ = s.Run(t.Context(), "fb.close()")

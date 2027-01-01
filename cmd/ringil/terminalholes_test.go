@@ -559,7 +559,7 @@ func TestNamedForNoOracleOutsideGrant(t *testing.T) {
 }
 
 func TestWriteSheetRowsFromElsewhere(t *testing.T) {
-	dir := t.TempDir()
+	dir := pathsec.Real(t.TempDir())
 	other := filepath.Join(dir, "other")
 	writeTexts(t, other, map[string]string{"rows.csv": "A,B\n1,2\n"})
 	ws, err := files.New(files.Config{Dirs: []string{dir}})

@@ -24,6 +24,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/component"
 	"github.com/agilira/ringil-agent-sdk/egress"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -104,7 +105,7 @@ func TestLivePythonDoesAJob(t *testing.T) {
 	t.Log(strings.Join(said, "\n--\n"))
 	wantIn(t, said[1], "30")
 	wantIn(t, said[2], "Charts drawn: 1")
-	wantIn(t, said[3], dir)
+	wantIn(t, said[3], pathsec.Real(dir))
 	wantIn(t, said[3], "rows_from")
 	wantIn(t, said[4], "folder yet: aperto.xlsx")
 	if strings.Contains(said[5], "bench") {
