@@ -21,6 +21,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trigger"
@@ -300,7 +301,7 @@ func setProfile(ed *configfile.Edit, at string, p profile, instructions string) 
 	ed.Set(at, map[string]interface{}{})
 	ed.Set(at+".title", p.Title)
 	ed.Set(at+".description", p.Description)
-	ed.Set(at+".models", listOrNil(p.Models))
+	ed.Set(at+".models", yamlval.OrNil(p.Models))
 	ed.Set(at+".default_model", p.Model)
 	ed.Set(at+".instructions", instructions)
 	if p.Tools != nil {
@@ -493,13 +494,6 @@ type statusWriter struct {
 func (s *statusWriter) WriteHeader(code int) {
 	*s.ok = code == http.StatusNoContent
 	s.ResponseWriter.WriteHeader(code)
-}
-
-func listOrNil(list []string) interface{} {
-	if len(list) == 0 {
-		return nil
-	}
-	return list
 }
 
 func zeroIntAsNone(v int) interface{} {

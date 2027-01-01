@@ -308,3 +308,19 @@ func TestBuiltinAndOwnProviders(t *testing.T) {
 		t.Fatal("an unknown provider resolved")
 	}
 }
+
+func TestInProfiles(t *testing.T) {
+	section := map[string]interface{}{
+		"a": map[string]interface{}{"models": []interface{}{"openai:m"}},
+		"b": map[string]interface{}{"models": []interface{}{"openai:m", "ollama:q"}},
+		"c": "nothing",
+	}
+	for name, want := range map[string]bool{"openai": true, "ollama": true, "anthropic": false, "": false} {
+		if got := InProfiles(section, name); got != want {
+			t.Errorf("%q: %v", name, got)
+		}
+	}
+	if InProfiles(nil, "openai") {
+		t.Error("no section")
+	}
+}

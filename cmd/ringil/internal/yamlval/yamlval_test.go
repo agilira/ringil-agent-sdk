@@ -26,3 +26,19 @@ func TestValues(t *testing.T) {
 		}
 	}
 }
+
+func TestUnion(t *testing.T) {
+	room := []string{"b", "a", "x"} // a list with room after it is not written past its end
+	if got := Union(room[:2], []string{"a", "c", "c"}); !slices.Equal(got, []string{"b", "a", "c"}) || room[2] != "x" {
+		t.Errorf("%q, from %q", got, room)
+	}
+}
+
+func TestOrNil(t *testing.T) {
+	if OrNil(nil) != nil || OrNil([]string{}) != nil {
+		t.Error("none is written")
+	}
+	if got, ok := OrNil([]string{"a"}).([]string); !ok || !slices.Equal(got, []string{"a"}) {
+		t.Errorf("%v", got)
+	}
+}

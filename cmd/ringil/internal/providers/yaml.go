@@ -6,6 +6,8 @@
 package providers
 
 import (
+	"slices"
+
 	"go.yaml.in/yaml/v4"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
@@ -83,4 +85,16 @@ func paramsOf(v interface{}) map[string]string {
 		}
 	}
 	return out
+}
+
+// InProfiles: a profile of profiles (the file's section) lists a model
+// of provider.
+func InProfiles(profiles interface{}, provider string) bool {
+	for _, p := range yamlval.Map(profiles) {
+		list, _ := ParseRefs(yamlval.Texts(yamlval.Map(p)["models"]))
+		if slices.ContainsFunc(list, func(r Ref) bool { return r.Provider == provider }) {
+			return true
+		}
+	}
+	return false
 }

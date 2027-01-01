@@ -38,6 +38,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/migrate"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/tongue"
@@ -94,7 +95,7 @@ type cli struct {
 	keyMarks *keyChecks
 	// runProvider is the provider the command put first, for moving a
 	// file of the earlier form (migrate.go).
-	runProvider   runProvider
+	runProvider   migrate.Run
 	chatgptIssuer string
 	chatgptPort   int
 	chatgptBase   string

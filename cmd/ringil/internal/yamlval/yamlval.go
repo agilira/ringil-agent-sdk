@@ -7,7 +7,10 @@
 // before they have a type: what is not of the kind asked for is none.
 package yamlval
 
-import "fmt"
+import (
+	"fmt"
+	"slices"
+)
 
 // Map is v when it is a section, else an empty one.
 func Map(v interface{}) map[string]interface{} {
@@ -36,4 +39,23 @@ func Texts(v interface{}) []string {
 		}
 	}
 	return out
+}
+
+// Union is a with what b has more, in order.
+func Union(a, b []string) []string {
+	out := append([]string(nil), a...)
+	for _, v := range b {
+		if !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// OrNil is list as it is written: none removes the key.
+func OrNil(list []string) interface{} {
+	if len(list) == 0 {
+		return nil
+	}
+	return list
 }

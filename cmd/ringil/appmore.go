@@ -25,6 +25,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/a2a"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/mcp/composio"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -149,12 +150,12 @@ func (c *cli) putChannels(w http.ResponseWriter, r *http.Request) {
 		s.MemberProfile, s.PublicProfile, s.Replies, s.NewAfter, s.MaxPerHour, s.Language = in.MemberProfile, in.PublicProfile, in.Replies, in.NewAfter, in.MaxPerHour, in.Language
 		return c.checkChannels(next)
 	}, func(ed *configfile.Edit) {
-		ed.Set("serve.telegram.owners", listOrNil(in.Telegram.Owners))
-		ed.Set("serve.telegram.members", listOrNil(in.Telegram.Members))
+		ed.Set("serve.telegram.owners", yamlval.OrNil(in.Telegram.Owners))
+		ed.Set("serve.telegram.members", yamlval.OrNil(in.Telegram.Members))
 		ed.Set("serve.telegram.company_group", in.Telegram.CompanyGroup)
-		ed.Set("serve.telegram.member_phones", listOrNil(in.Telegram.MemberPhones))
-		ed.Set("serve.slack.owners", listOrNil(in.Slack.Owners))
-		ed.Set("serve.slack.members", listOrNil(in.Slack.Members))
+		ed.Set("serve.telegram.member_phones", yamlval.OrNil(in.Telegram.MemberPhones))
+		ed.Set("serve.slack.owners", yamlval.OrNil(in.Slack.Owners))
+		ed.Set("serve.slack.members", yamlval.OrNil(in.Slack.Members))
 		ed.Set("serve.member_profile", in.MemberProfile)
 		ed.Set("serve.public_profile", in.PublicProfile)
 		ed.Set("serve.replies", in.Replies)

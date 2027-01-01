@@ -304,39 +304,6 @@ func FuzzCheckTitle(f *testing.F) {
 	})
 }
 
-// FuzzMigrate: whatever a file of the earlier form holds, moving it never
-// panics, and when it moves no setting of that form is left.
-func FuzzMigrate(f *testing.F) {
-	for _, s := range []string{
-		"models: [a:b, a:c, d:e]\nimages: true\nembed_model: x\n",
-		"providers: {w: {base: 1, key_env: [2]}}\nmodels: [w:m]\n",
-		"embedder: {kind: ollama, url: 7}\ntranscribe: {model: [x]}\n",
-		"profiles: {p: {models: [\"o:l\"], images: true, embed_model: {a: 1}}}\nmodels: 3\n",
-		"providers: [1, {name: 2}]\nspeech: {model: t, voice: v}\n",
-	} {
-		f.Add(s)
-	}
-	dir := f.TempDir()
-	f.Fuzz(func(t *testing.T, body string) {
-		path := filepath.Join(dir, "ringil.yaml")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
-		if err != nil {
-			return
-		}
-		if _, err := migrateFile(w, runProvider{name: "env", fromEnv: true}); err != nil || !w.HasChanges() {
-			return
-		}
-		for _, k := range oldKeys {
-			if w.GetValue(k) != nil {
-				t.Fatalf("%s left in %q", k, body)
-			}
-		}
-	})
-}
-
 // The keys' register, whatever its file holds, is a bounded map of known
 // states, and a note on it never panics (03/12).
 func FuzzKeyMarks(f *testing.F) {

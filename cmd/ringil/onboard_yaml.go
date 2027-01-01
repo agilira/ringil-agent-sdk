@@ -17,6 +17,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/migrate"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
@@ -64,7 +65,7 @@ func (s *setup) moveEarlier(w *argus.ConfigWriter) error {
 	if e.Err != nil {
 		return errors.Wrap(e.Err, clierr.Usage, "cannot set the answers in "+s.path+" ("+describe(e.Err)+")")
 	}
-	notes, err := migrateFile(w, runProvider{name: s.endpoint.Name}) // the provider chosen goes first
+	notes, err := migrate.Writer(w, migrate.Run{Name: s.endpoint.Name}) // the provider chosen goes first
 	for _, n := range notes {
 		s.c.note(n)
 	}
@@ -80,11 +81,11 @@ func (s *setup) answer(w *argus.ConfigWriter) error {
 	}
 	// The provider chosen goes first, its model first in it; the others
 	// stay after it, in their order.
-	s.ollamaInProfiles = profilesUse(w.GetValue("profiles"), "ollama")
+	s.ollamaInProfiles = providers.InProfiles(w.GetValue("profiles"), "ollama")
 	e.Set("providers", providers.YAML(s.providers(providers.From(w.GetValue("providers")))))
 	s.mergeSections(e)
 	if len(s.owners) > 0 {
-		e.Set("serve.telegram.owners", union(yamlval.Texts(w.GetValue("serve.telegram.owners")), s.owners))
+		e.Set("serve.telegram.owners", yamlval.Union(yamlval.Texts(w.GetValue("serve.telegram.owners")), s.owners))
 	}
 	if e.Err != nil {
 		return errors.Wrap(e.Err, clierr.Usage, "cannot set the answers in "+s.path+" ("+describe(e.Err)+")")
@@ -220,14 +221,4 @@ func (s *setup) secretsSection(e *configfile.Edit) {
 	v := c.Vault
 	e.Merge("secrets.vault", "url", v.URL, "path", v.Path, "mount", v.Mount, "token_env", v.TokenEnv, "namespace", v.Namespace)
 	e.Set("secrets.vault.allow_http", map[bool]interface{}{true: true}[v.AllowHTTP])
-}
-
-func union(a, b []string) []string {
-	out := append([]string(nil), a...)
-	for _, v := range b {
-		if !slices.Contains(out, v) {
-			out = append(out, v)
-		}
-	}
-	return out
 }

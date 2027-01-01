@@ -27,6 +27,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/migrate"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -391,7 +392,7 @@ func (s *settings) root() *settings {
 // form is moved by the loop (migrate.go); else it is said, and the last
 // good one stays.
 func (s *settings) reloadFailed(c *cli, err error) {
-	if s.path != "" && earlierForm(s.path) {
+	if s.path != "" && migrate.Earlier(s.path) {
 		s.root().earlier.Store(true)
 		s.signal()
 		return
