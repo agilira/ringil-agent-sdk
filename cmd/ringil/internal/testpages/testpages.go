@@ -39,8 +39,13 @@ addEventListener("beforeprint",no);onbeforeprint=no</script>`
 	ScreenNever = "Stampante"
 )
 
-// Slides are three slides, one under the other, as large as their paper.
-func Slides(width, height int) string {
+// Slides are three slides, one under the other, as large as their paper, with
+// their words or as they are without.
+func Slides(width, height int, words bool) string {
+	seen := "visible"
+	if !words {
+		seen = "hidden"
+	}
 	photo := image.NewRGBA(image.Rect(0, 0, 320, 180))
 	for y := range 180 {
 		for x := range 320 {
@@ -49,10 +54,10 @@ func Slides(width, height int) string {
 	}
 	var b bytes.Buffer
 	_ = png.Encode(&b, photo)
-	return strings.NewReplacer("WIDE", fmt.Sprint(width), "HIGH", fmt.Sprint(height), "UNIT", fmt.Sprint(float64(width)/1280)+"px", "PHOTO", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(b.Bytes())).Replace(`<style>
+	return strings.NewReplacer("WIDE", fmt.Sprint(width), "HIGH", fmt.Sprint(height), "UNIT", fmt.Sprint(float64(width)/1280)+"px", "SEEN", seen, "PHOTO", "data:image/png;base64,"+base64.StdEncoding.EncodeToString(b.Bytes())).Replace(`<style>
 @page{size:WIDEpx HIGHpx;margin:0}:root{--u:UNIT}body{margin:0;font-family:sans-serif;color:#fff}
-section{position:relative;width:WIDEpx;height:HIGHpx;overflow:hidden}h1{position:absolute;margin:0;left:calc(80*var(--u));top:calc(70*var(--u));font-size:calc(110*var(--u));line-height:1}
-.uno{background:#0b3d2e}.uno p{position:absolute;left:calc(80*var(--u));top:calc(420*var(--u));font-size:calc(40*var(--u));margin:0}
+section{position:relative;width:WIDEpx;height:HIGHpx;overflow:hidden}h1{visibility:SEEN;position:absolute;margin:0;left:calc(80*var(--u));top:calc(70*var(--u));font-size:calc(110*var(--u));line-height:1}
+.uno{background:#0b3d2e}.uno p{visibility:SEEN;position:absolute;left:calc(80*var(--u));top:calc(420*var(--u));font-size:calc(40*var(--u));margin:0}
 .due{background:linear-gradient(135deg,#1b2a6b,#c2410c)}.due img{position:absolute;left:calc(640*var(--u));top:calc(260*var(--u));width:calc(480*var(--u));height:calc(270*var(--u));border-radius:calc(24*var(--u));box-shadow:0 calc(24*var(--u)) calc(60*var(--u)) rgba(0,0,0,.6)}
 .tre{background:#111 url(PHOTO) center/cover}.tre i{position:absolute;left:calc(700*var(--u));top:calc(300*var(--u));width:calc(300*var(--u));height:calc(300*var(--u));border-radius:50%;background:#fde047;filter:blur(calc(30*var(--u)))}
 </style><section class=uno><h1>Ricavi 2027</h1><p>Primo trimestre</p></section><section class=due><h1>Il prodotto</h1><img src="PHOTO"></section><section class=tre><i></i><h1>Grazie</h1></section>`)
@@ -61,22 +66,24 @@ section{position:relative;width:WIDEpx;height:HIGHpx;overflow:hidden}h1{position
 // SlideWords are the words of each slide.
 var SlideWords = []string{"Ricavi 2027", "Il prodotto", "Grazie"}
 
-const (
-	// block is the side of the squares compared, in pixels of a slide 1280
-	// wide: letters are drawn a little otherwise, in so large a square that
-	// is not seen.
-	block = 16
-	// most is how far the colour of a square may be, of 255.
-	most = 10
-)
+// most is how far a colour may be from the one on the screen, of 255: a
+// gradient, a shadow and a blur are drawn with other roundings.
+const most = 6
 
-// SameSlides checks that the PDF data is the slides of Slides as onScreen,
-// their picture one under the other, has them: a sheet each, of their size,
-// the same colours in the same places to the edges, and their words.
-func SameSlides(t *testing.T, data []byte, onScreen image.Image, width, height int) {
+// Printed is a page printed, and its picture on a screen.
+type Printed struct {
+	PDF    []byte
+	Screen image.Image
+}
+
+// SameSlides checks that the PDF of Slides is as they are on the screen: a
+// sheet each, of their size, bare the same colours in the same places, to the
+// last pixel of the edges, and then the words, which are words, where they are
+// on the screen.
+func SameSlides(t *testing.T, bare, said Printed, size image.Point) {
 	t.Helper()
-	r, size := bytes.NewReader(data), int64(len(data))
-	d, err := document.Read(r, size, "x.pdf", document.Limits{})
+	r := bytes.NewReader(said.PDF)
+	d, err := document.Read(r, r.Size(), "x.pdf", document.Limits{})
 	if err != nil || d.Pages != len(SlideWords) {
 		t.Fatalf("%d sheets, %v", d.Pages, err)
 	}
@@ -85,65 +92,87 @@ func SameSlides(t *testing.T, data []byte, onScreen image.Image, width, height i
 			t.Errorf("%q is not read in it: %q", w, d.Text)
 		}
 	}
-	sheets, err := document.PagePictures(r, size, []int{1, 2, 3}, width, height, document.Limits{})
-	if err != nil {
-		t.Fatal(err)
+	bareOn, bareIn := bare.slides(t, size)
+	saidOn, saidIn := said.slides(t, size)
+	for n := range SlideWords {
+		off, at := farthest(bareOn[n], bareIn[n], 16*size.X/1280)
+		t.Logf("sheet %d: at most %.1f of 255 from the screen, at %v", n+1, off, at)
+		if off > most {
+			t.Errorf("sheet %d is not as on the screen at %v: %.1f of 255", n+1, at, off)
+		}
+		on, in := changed(bareOn[n], saidOn[n]), changed(bareIn[n], saidIn[n])
+		t.Logf("sheet %d: its words at %v, on the screen at %v", n+1, in, on)
+		if !nearly(on, in, size.X) {
+			t.Errorf("sheet %d has its words at %v, and the screen at %v", n+1, in, on)
+		}
 	}
-	if got := onScreen.Bounds().Size(); got != image.Pt(width, height*len(SlideWords)) {
+}
+
+// slides are those of p, each of the size asked for, on the screen and as its
+// sheets are drawn.
+func (p Printed) slides(t *testing.T, size image.Point) (onScreen, sheets []image.Image) {
+	t.Helper()
+	r, pages := bytes.NewReader(p.PDF), []int{1, 2, 3}
+	sheets, err := document.PagePictures(r, r.Size(), pages, size.X, size.Y, document.Limits{})
+	if err != nil || len(sheets) != len(pages) {
+		t.Fatal(len(sheets), err)
+	}
+	if got := p.Screen.Bounds().Size(); got != image.Pt(size.X, size.Y*len(pages)) {
 		t.Fatalf("on the screen they are %v", got)
 	}
 	for n, sheet := range sheets {
-		slide := image.NewRGBA(image.Rect(0, 0, width, height))
-		draw.Draw(slide, slide.Rect, onScreen, onScreen.Bounds().Min.Add(image.Pt(0, n*height)), draw.Src)
-		sameSlide(t, n+1, slide, sheet)
+		if got := sheet.Bounds().Size(); got != size {
+			t.Fatalf("sheet %d is %v", n+1, got)
+		}
+		slide := image.NewRGBA(image.Rectangle{Max: size})
+		draw.Draw(slide, slide.Rect, p.Screen, p.Screen.Bounds().Min.Add(image.Pt(0, n*size.Y)), draw.Src)
+		onScreen = append(onScreen, slide)
 	}
+	return onScreen, sheets
 }
 
-// sameSlide checks that the n-th sheet is as the slide on the screen.
-func sameSlide(t *testing.T, n int, slide, sheet image.Image) {
-	t.Helper()
-	size := slide.Bounds().Size()
-	if got := sheet.Bounds().Size(); got != size {
-		t.Errorf("sheet %d is %v", n, got)
-		return
+// nearly: the words that take the room a take b's too. On a screen a browser
+// puts each letter on whole pixels, and on paper where it is: a line may be
+// half a pixel a letter longer or shorter.
+func nearly(a, b image.Rectangle, wide int) bool {
+	by := func(x, y int) int { return max(x-y, y-x) * 1280 / wide }
+	return by(a.Min.X, b.Min.X) <= 2 && by(a.Min.Y, b.Min.Y) <= 2 && by(a.Max.Y, b.Max.Y) <= 2 && by(a.Max.X, b.Max.X) <= 6
+}
+
+// changed is where b is another than a.
+func changed(a, b image.Image) (at image.Rectangle) {
+	for y := range a.Bounds().Dy() {
+		for x := range a.Bounds().Dx() {
+			one := image.Rect(x, y, x+1, y+1)
+			if apart(mean(a, one), mean(b, one)) > 60 {
+				at = at.Union(one)
+			}
+		}
 	}
-	off, at := farthest(slide, sheet, block*size.X/1280)
-	t.Logf("sheet %d: at most %.1f of 255 from the screen, at %v", n, off, at)
-	if off > most {
-		t.Errorf("sheet %d is not as on the screen at %v: %.1f of 255", n, at, off)
-	}
+	return at
 }
 
 // farthest is how far the colours of a and b, as large, are where they are
-// farthest: along the edges, where a white thread is a pixel wide, and square
-// by square. There a may be a pixel aside: on a screen Chromium puts a letter
-// on whole pixels, and on paper where it is (1/1).
+// farthest: square by square, and along the edges, where a white thread is a
+// pixel wide.
 func farthest(a, b image.Image, side int) (off float64, at image.Rectangle) {
 	all := a.Bounds()
-	look := func(r image.Rectangle, aside int) {
+	look := func(r image.Rectangle) {
 		r = r.Intersect(all)
-		is, d := mean(b, r.Add(b.Bounds().Min)), 255.0
-		for y := -aside; y <= aside; y++ {
-			for x := -aside; x <= aside; x++ {
-				if near := r.Add(image.Pt(x, y)); near.In(all) {
-					d = min(d, apart(mean(a, near), is))
-				}
-			}
-		}
-		if d > off {
+		if d := apart(mean(a, r), mean(b, r)); d > off {
 			off, at = d, r
 		}
 	}
 	for y := 0; y < all.Max.Y; y += side {
-		look(image.Rect(0, y, 1, y+side), 0)
-		look(image.Rect(all.Max.X-1, y, all.Max.X, y+side), 0)
+		look(image.Rect(0, y, 1, y+side))
+		look(image.Rect(all.Max.X-1, y, all.Max.X, y+side))
 		for x := 0; x < all.Max.X; x += side {
-			look(image.Rect(x, y, x+side, y+side), 1)
+			look(image.Rect(x, y, x+side, y+side))
 		}
 	}
 	for x := 0; x < all.Max.X; x += side {
-		look(image.Rect(x, 0, x+side, 1), 0)
-		look(image.Rect(x, all.Max.Y-1, x+side, all.Max.Y), 0)
+		look(image.Rect(x, 0, x+side, 1))
+		look(image.Rect(x, all.Max.Y-1, x+side, all.Max.Y))
 	}
 	return off, at
 }

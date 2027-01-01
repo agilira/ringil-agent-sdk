@@ -249,20 +249,29 @@ func TestChromiumPrintSlides(t *testing.T) {
 	c := chromiumPrint(t)
 	for _, size := range []image.Point{{X: 1280, Y: 720}, {X: 1920, Y: 1080}} {
 		t.Run(size.String(), func(t *testing.T) {
-			page, none := pageOf(t, testpages.Slides(size.X, size.Y)), func() string { return "" }
-			out, err := Print(t.Context(), c.print, none, page)
-			if err != nil || len(out.Page.Cut) != 0 {
-				t.Fatal(out.Page.Cut, err)
+			both := [2]testpages.Printed{}
+			for i := range both {
+				both[i] = slidesBy(t, c, size, i == 1)
 			}
-			s := WindowOf(artifact.HTML, size.X)
-			page.Script, page.Nonce = Script(s.Ready, nil), rand.Text()
-			img, _, err := Take(t.Context(), c.shoot, none, s, page)
-			if err != nil {
-				t.Fatal(err)
-			}
-			testpages.SameSlides(t, out.PDF, img, size.X, size.Y)
+			testpages.SameSlides(t, both[0], both[1], size)
 		})
 	}
+}
+
+func slidesBy(t *testing.T, c *chromium, size image.Point, words bool) testpages.Printed {
+	t.Helper()
+	page, none := pageOf(t, testpages.Slides(size.X, size.Y, words)), func() string { return "" }
+	out, err := Print(t.Context(), c.print, none, page)
+	if err != nil || len(out.Page.Cut) != 0 {
+		t.Fatal(out.Page.Cut, err)
+	}
+	s := WindowOf(artifact.HTML, size.X)
+	page.Script, page.Nonce = Script(s.Ready, nil), rand.Text()
+	img, _, err := Take(t.Context(), c.shoot, none, s, page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testpages.Printed{PDF: out.PDF, Screen: img}
 }
 
 // seenOn: data has so many sheets, these words, and its colour to the edges when full.

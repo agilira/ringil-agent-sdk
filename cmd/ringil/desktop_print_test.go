@@ -140,20 +140,30 @@ func TestLivePrintSlides(t *testing.T) {
 	prints := livePrint(t)
 	for _, size := range []image.Point{{X: 1280, Y: 720}, {X: 1920, Y: 1080}} {
 		t.Run(size.String(), func(t *testing.T) {
-			name, page := fmt.Sprintf("slide-%d", size.X), testpages.Slides(size.X, size.Y)
-			out, err := prints(t.Context(), name, page)
-			if err != nil || len(out.Page.Cut) != 0 {
-				t.Fatal(out.Page.Cut, err)
+			both := [2]testpages.Printed{}
+			for i := range both {
+				name, page := fmt.Sprintf("slide-%d-%d", size.X, i), testpages.Slides(size.X, size.Y, i == 1)
+				out, err := prints(t.Context(), name, page)
+				if err != nil || len(out.Page.Cut) != 0 {
+					t.Fatal(out.Page.Cut, err)
+				}
+				both[i] = testpages.Printed{PDF: out.PDF, Screen: onScreen(t, page, size.X)}
 			}
-			at, s := filepath.Join(t.TempDir(), "a.html"), camera.WindowOf(artifact.HTML, size.X)
-			img, _, err := camera.Take(t.Context(), camera.Browser(), func() string { return "" }, s, serve.ToDraw{Kind: artifact.HTML, Path: at, Root: filepath.Dir(at),
-				Data: []byte("<!doctype html><meta charset=utf-8>" + page), May: func(string) bool { return false }, Script: camera.Script(s.Ready, nil), Nonce: rand.Text()})
-			if err != nil {
-				t.Fatal(err)
-			}
-			testpages.SameSlides(t, out.PDF, img, size.X, size.Y)
+			testpages.SameSlides(t, both[0], both[1], size)
 		})
 	}
+}
+
+// onScreen is the picture of page, wide, at its own pixels.
+func onScreen(t *testing.T, page string, wide int) image.Image {
+	t.Helper()
+	at, s := filepath.Join(t.TempDir(), "a.html"), camera.WindowOf(artifact.HTML, wide)
+	img, _, err := camera.Take(t.Context(), camera.Browser(), func() string { return "" }, s, serve.ToDraw{Kind: artifact.HTML, Path: at, Root: filepath.Dir(at),
+		Data: []byte("<!doctype html><meta charset=utf-8>" + page), May: func(string) bool { return false }, Script: camera.Script(s.Ready, nil), Nonce: rand.Text()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
 }
 
 // readBack is what data says on each page, and its pages drawn.
