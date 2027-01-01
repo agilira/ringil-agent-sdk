@@ -72,3 +72,28 @@ func TestOpenBrowserOnlyLoopback(t *testing.T) {
 		}
 	}
 }
+
+// A service gives its sign-in page: an https address of the internet, and
+// nothing a system's opener could read as more.
+func TestSecurityOpenSignInOnlyAPublicAddress(t *testing.T) {
+	for bad, why := range map[string]string{
+		"http://example.com/":        "https address",
+		"https:example.com":          "https address",
+		"https://a:b@example.com/":   "https address",
+		"file:///etc/passwd":         "https address",
+		"https://%zz/":               "https address",
+		"https:///x":                 "public address",
+		"https://localhost/":         "public address",
+		"https://A.LOCALHOST/":       "public address",
+		"https://127.0.0.1/":         "public address",
+		"https://[::1]/":             "public address",
+		"https://192.168.1.1/":       "public address",
+		"https://169.254.169.254/":   "public address",
+		"https://example.com/?a='b'": "unsafe characters",
+		`https://example.com/?a="b"`: "unsafe characters",
+	} {
+		if err := OpenSignIn(bad); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v, want %q", bad, err, why)
+		}
+	}
+}
