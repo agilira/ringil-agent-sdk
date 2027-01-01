@@ -15,7 +15,7 @@ import (
 )
 
 // widths are those of Helvetica, for the letters of these pages.
-var widths = map[rune]int{'i': 222, 'l': 222, 't': 278, 'f': 278, 'r': 333, '-': 333, 'c': 500, 's': 500, 'z': 500, 'k': 500, 'm': 833, 'C': 722, 'R': 722, 'T': 611, '.': 278, ',': 278}
+var widths = map[rune]int{'i': 222, 'l': 222, 't': 278, 'f': 278, 'r': 333, '-': 333, 'c': 500, 's': 500, 'z': 500, 'k': 500, 'm': 833, 'C': 722, 'R': 722, 'T': 611, '.': 278, ',': 278, '/': 278, ':': 278, 'O': 778}
 
 // letters draws text as web pages are printed: each letter by itself, where
 // the one before ends, and nothing for a space.

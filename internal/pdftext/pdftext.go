@@ -15,6 +15,8 @@ package pdftext
 import (
 	"math"
 	"strings"
+	"unicode"
+	"unicode/utf16"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
@@ -50,17 +52,36 @@ func Read(in pdfium.Pdfium, page references.FPDF_TEXTPAGE, limit int, stop func(
 		if err != nil {
 			return nil, err
 		}
-		all = append(all, Char{rune(u.Unicode), i}) // #nosec G115 -- a character
+		all = whole(append(all, Char{rune(u.Unicode), i})) // #nosec G115 -- a character
 	}
-	all = (&reader{in: in, page: page}).rows(all)
+	all, err = (&reader{in: in, page: page, stop: stop}).rows(all)
+	if err != nil {
+		return nil, err
+	}
 	// what is asked of an engine stopped meanwhile has no answer
 	return all, stop()
 }
 
+// whole is all with its last two one, when they are the halves the engine
+// gives a character in, as those of emoji.
+func whole(all []Char) []Char {
+	n := len(all)
+	if n < 2 {
+		return all
+	}
+	if r := utf16.DecodeRune(all[n-2].R, all[n-1].R); r != unicode.ReplacementChar {
+		all[n-2].R = r
+		return all[:n-1]
+	}
+	return all
+}
+
 type reader struct {
-	in   pdfium.Pdfium
-	page references.FPDF_TEXTPAGE
-	last [4]known // the last places asked for: each is weighed with its neighbours
+	in     pdfium.Pdfium
+	page   references.FPDF_TEXTPAGE
+	stop   func() error
+	last   [32]known // the last places asked for: each is weighed with its neighbours
+	before step      // that of the two characters before
 }
 
 // known is the place of the character at, from 1: 0 for none yet.
@@ -71,30 +92,39 @@ type known struct {
 }
 
 // rows is all with each row in one piece, and each on its own.
-func (r *reader) rows(all []Char) []Char {
+func (r *reader) rows(all []Char) ([]Char, error) {
 	out := make([]Char, 0, len(all))
+	asked := 0
 	for i := 0; i < len(all); {
+		if i >= asked {
+			if err := r.stop(); err != nil {
+				return nil, err
+			}
+			asked = i + 1000
+		}
 		is, n := r.next(all, i)
 		out = append(out, is...)
 		i += n
 	}
-	return out
+	return out, nil
 }
 
 // next is what is read at i, and how many characters it stands for.
 func (r *reader) next(all []Char, i int) ([]Char, int) {
-	switch {
-	case all[i].R == hyphen && r.between(all, i, i+1) == touching:
-		return []Char{{'-', all[i].At}}, 1
-	case r.below(all, i):
-		return []Char{{'\n', -1}}, 1
-	}
 	if by := r.parted(all, i); by != 0 {
 		is := all[i]
 		if is.R == hyphen {
 			is.R = '-'
 		}
 		return []Char{{by, -1}, is}, 1
+	}
+	switch {
+	case all[i].R == hyphen && r.between(all, i, i+1) == touching:
+		return []Char{{'-', all[i].At}}, 1
+	case r.below(all, i):
+		return []Char{{'\n', -1}}, 1
+	case r.inside(all, i):
+		return nil, 1
 	}
 	switch r.broken(all, i) {
 	case touching:
@@ -122,136 +152,278 @@ const (
 	spaced               // on a line, with room between them
 )
 
-// between is how the i-th and the j-th of all stand.
+// between is how the i-th and the j-th of all, that the engine parted, stand.
 func (r *reader) between(all []Char, i, j int) seam {
 	if i < 0 || j >= len(all) || all[i].R == ' ' || all[j].R <= ' ' {
 		return apart
 	}
-	a, ok := r.place(all[i].At)
-	b, good := r.place(all[j].At)
-	if !ok || !good {
-		return apart
-	}
-	a.digit, b.digit = digit(all[i].R), digit(all[j].R)
-	return a.to(b)
-}
-
-func digit(r rune) bool { return r >= '0' && r <= '9' }
-
-// numerals: one of the two is a digit, and the other too, or what an empty
-// cell of a table may hold, that would change the number next to it.
-func numerals(a, b rune) bool {
-	sign := func(c rune) bool { return c == hyphen || strings.ContainsRune("-−–—+.,:/%€$£'’", c) }
-	return digit(a) && (digit(b) || sign(b)) || digit(b) && sign(a)
-}
-
-// parted is what goes before the i-th character where the engine put nothing,
-// and two numbers, or a number and a sign, are not one: a line break in a
-// column, a space in a row; 0 for nothing.
-func (r *reader) parted(all []Char, i int) rune {
-	if i == 0 || !numerals(all[i-1].R, all[i].R) {
-		return 0
-	}
-	a, b, ok := r.pair(all, i-1)
+	a, b, ok := r.pair(all, i, j)
 	switch {
-	case !ok:
-		return 0
-	case a.over(b) || math.Abs(a.up-b.up) > fullRow*max(a.size, b.size):
-		return '\n'
-	case digit(all[i-1].R) && digit(all[i].R) && r.strays(all, i, b.along-a.along-a.wide):
-		return ' '
-	}
-	return 0
-}
-
-// pair is where the i-th character and the next are; not ok when they do not
-// go the same way.
-func (r *reader) pair(all []Char, i int) (a, b place, ok bool) {
-	a, ok = r.place(all[i].At)
-	b, good := r.place(all[i+1].At)
-	return a, b, ok && good && a.turn == b.turn
-}
-
-// strays: the digit at i is as far from the one before, gap, as those of its
-// number are not from each other: it is of the next cell.
-func (r *reader) strays(all []Char, i int, gap float64) bool {
-	for _, n := range []int{i - 2, i} { // the pair before, or the one after
-		if n < 0 || n+1 >= len(all) || !digit(all[n].R) || !digit(all[n+1].R) {
-			continue
-		}
-		if a, b, ok := r.pair(all, n); ok && math.Abs(a.up-b.up) < a.size/10 {
-			return gap > b.along-a.along-a.wide+room*min(a.size, b.size)
-		}
-	}
-	return false
-}
-
-// below: there is a space at i, and it parts two rows, the second under the first.
-func (r *reader) below(all []Char, i int) bool {
-	return all[i].R == ' ' && i > 0 && i+1 < len(all) && all[i-1].R > ' ' && all[i+1].R > ' ' && r.parts(all, i-1, i+1)
-}
-
-// parts: the j-th character is on a row under that of the i-th, and not
-// after it.
-func (r *reader) parts(all []Char, i, j int) bool {
-	a, ok := r.place(all[i].At)
-	b, good := r.place(all[j].At)
-	return ok && good && a.turn == b.turn && a.over(b)
-}
-
-// over: b is on a row under that of a, and not after it.
-func (a place) over(b place) bool {
-	return b.along <= a.along+a.wide/2 && a.up-b.up > min(a.high, b.high)/2
-}
-
-// place is where a character stands, seen as its line goes: along it, and up.
-type place struct {
-	along, up  float64
-	wide, high float64 // the room it takes
-	size       float64 // that of its font, as it is seen
-	lean       float64 // how far its top is to the side, to its height
-	digit      bool
-	turn       int // the quarters of a turn its line makes
-}
-
-// room is the part of a letter's size past which the room after it is a
-// space: a space is a fifth of it or more, and the letters of a word set wide
-// leave less between them. Two digits must be nearer: the cells of a table may
-// be as near as that, and two numbers are never to be read as one. fullRow is
-// how far up or down a character is of another row, wherever it stands: a power
-// goes half its size.
-const (
-	room       = 0.14
-	roomDigits = 0.08
-	fullRow    = 0.7
-)
-
-func (a place) to(b place) seam {
-	gap := b.along - a.along - a.wide
-	switch {
-	case a.turn != b.turn || min(a.high, b.high) <= 0:
+	case !ok || !r.on(all, i, a, b):
 		return apart
-	case math.Abs(a.up-b.up) > max(a.high, b.high)/2: // a small letter may stand well above a row
-		return apart
-	case b.along <= a.along || gap < -a.wide/2:
-		return apart // it goes back: another line, or another column
-	case gap > a.most(b):
+	case r.cells(all, i, j, false):
 		return spaced
 	}
 	return touching
 }
 
-// most is the widest room there may be between two characters of a word.
-func (a place) most(b place) float64 {
-	size := min(a.size, b.size)
-	switch {
-	case !a.digit || !b.digit:
-		return room * size
-	case math.Abs(a.up-b.up) > size/10 || max(a.size, b.size) > size*1.1:
-		return math.Inf(-1) // a power, or the number of a note
-	}
-	return roomDigits * size
+// on: b goes on from the i-th character a: not on another line, nor back, in
+// another column.
+func (r *reader) on(all []Char, i int, a, b place) bool {
+	return b.along > a.along+a.wide/2 && r.level(all, i, a, b) || r.hung(all, i, a, b)
 }
+
+func digit(r rune) bool { return r >= '0' && r <= '9' }
+
+// signs are what there may be in a number, or alone in an empty cell of a
+// table: it would change the number next to it.
+const signs = "-−–—+.,:/%€$£'’"
+
+func sign(r rune) bool { return r == hyphen || strings.ContainsRune(signs, r) }
+
+// numerals: one of the two is a digit, and the other too, or a sign.
+func numerals(a, b rune) bool {
+	return digit(a) && (digit(b) || sign(b)) || digit(b) && sign(a)
+}
+
+// written: r stands on its row. What is drawn for formulas may hang from it.
+func written(r rune) bool {
+	return digit(r) || sign(r) || unicode.IsLetter(r) || strings.ContainsRune(";!?", r)
+}
+
+// step is how a pair of characters stands.
+type step struct {
+	x, y         float64 // from the first to the second
+	fine, digits bool    // on a row; two digits of one number
+}
+
+// follows: a pair that stands as now goes on from was, a fine one: for two
+// digits, as far from each other as those; the others, the same way.
+func (was step) follows(now step, number bool) bool {
+	if !was.fine {
+		return false
+	}
+	if number {
+		return was.digits && now.digits && math.Abs(now.x-was.x)+math.Abs(now.y-was.y) < 0.01
+	}
+	across := math.Abs(now.x*was.y - now.y*was.x)
+	return now.x*was.x+now.y*was.y > 0 && across < 0.01*math.Hypot(was.x, was.y)
+}
+
+// parted is what goes before the i-th character where the engine put nothing:
+// a line break between two rows, a space between two numbers of a row, or a
+// number and a sign, that are not one; 0 for nothing.
+func (r *reader) parted(all []Char, i int) (by rune) {
+	was := r.before
+	r.before = step{}
+	if i == 0 || !written(all[i-1].R) || !written(all[i].R) {
+		return 0
+	}
+	a, err := r.origin(all[i-1].At)
+	b, wrong := r.origin(all[i].At)
+	if err != nil || wrong != nil {
+		return 0
+	}
+	now := step{x: b.X - a.X, y: b.Y - a.Y, digits: digit(all[i-1].R) && digit(all[i].R)}
+	if !was.follows(now, numerals(all[i-1].R, all[i].R)) {
+		by = r.cut(all, i)
+	}
+	now.fine = by == 0
+	r.before = now
+	return by
+}
+
+// cut is what parts the i-th character from the one right before.
+func (r *reader) cut(all []Char, i int) rune {
+	a, b, ok := r.pair(all, i-1, i)
+	switch {
+	case !ok:
+		return 0
+	case !r.level(all, i-1, a, b):
+		return '\n'
+	case numerals(all[i-1].R, all[i].R) && r.cells(all, i-1, i, true):
+		return ' '
+	}
+	return 0
+}
+
+// below: there is a space at i, and it parts two rows, the second under the first.
+func (r *reader) below(all []Char, i int) bool {
+	a, b, ok := r.around(all, i)
+	return ok && a.over(b) && !r.level(all, i-1, a, b)
+}
+
+// around is what stands before and after a space at i.
+func (r *reader) around(all []Char, i int) (a, b place, ok bool) {
+	if all[i].R != ' ' || i == 0 || i+1 == len(all) || all[i-1].R <= ' ' || all[i+1].R <= ' ' {
+		return a, b, false
+	}
+	return r.pair(all, i-1, i+1)
+}
+
+// inside: the engine put a space at i between two letters of a word set wide.
+func (r *reader) inside(all []Char, i int) bool {
+	a, b, ok := r.around(all, i)
+	if !ok || a.gap(b) > widest || !r.wide(all, i-1, i+1, a.gap(b)) {
+		return false
+	}
+	g, err := r.in.FPDFText_IsGenerated(&requests.FPDFText_IsGenerated{TextPage: r.page, Index: all[i].At})
+	return err == nil && g.IsGenerated
+}
+
+// pair is where the i-th and the j-th of all are; not ok when they do not go
+// the same way.
+func (r *reader) pair(all []Char, i, j int) (a, b place, ok bool) {
+	a, ok = r.place(all[i].At)
+	b, good := r.place(all[j].At)
+	return a, b, ok && good && a.turn == b.turn && min(a.size, b.size) > 0
+}
+
+// place is where a character stands, seen as its line goes: along it, and up.
+type place struct {
+	along, up float64
+	wide      float64 // the room it takes
+	size      float64 // that of its font, as it is seen
+	turn      int     // the quarters of a turn its line makes
+}
+
+// over: b is on a row under that of a, and not after it.
+func (a place) over(b place) bool {
+	return b.along <= a.along+a.wide/2 && a.up-b.up > 0.55*min(a.size, b.size)
+}
+
+// gap is the room from a to b, in sizes of the smaller.
+func (a place) gap(b place) float64 {
+	return (b.along - a.along - a.wide) / min(a.size, b.size)
+}
+
+// beside: a and b are as high up, for half of the smaller at least. From under
+// its line to its top a letter is a fifth and nine tenths of its size.
+func (a place) beside(b place) bool {
+	shared := min(a.up+0.9*a.size, b.up+0.9*b.size) - max(a.up-0.2*a.size, b.up-0.2*b.size)
+	return shared >= 0.55*min(a.size, b.size)
+}
+
+// near is how many characters are looked at on each side of two, for what
+// their row is like.
+const near = 8
+
+// level: b, after the i-th character a, is on its row. One raised and one
+// lowered are on that of a larger one before them, unless they are two rows by
+// themselves.
+func (r *reader) level(all []Char, i int, a, b place) bool {
+	if a.beside(b) && !a.over(b) {
+		return true
+	}
+	return r.hung(all, i, a, b)
+}
+
+// hung: b, after the i-th character a, and a are both on the row of a larger
+// one before them.
+func (r *reader) hung(all []Char, i int, a, b place) bool {
+	if math.Abs(a.up-b.up) >= 1.3*max(a.size, b.size) {
+		return false
+	}
+	for k := i - 1; k >= max(0, i-near); k-- {
+		c, ok := r.place(all[k].At)
+		if all[k].R > ' ' && ok && c.turn == b.turn && c.size > 1.1*max(a.size, b.size) {
+			return c.along < b.along && c.beside(a) && c.beside(b)
+		}
+	}
+	return false
+}
+
+// room is the part of a letter's size past which the room after it is a
+// space: a space is a fifth of it or more, and the letters of a word set wide
+// leave less between them. Two digits must be nearer: the cells of a table may
+// be as near as that, and two numbers are never to be read as one. widest is
+// the most there is between letters set wide: past it, each is a word.
+const (
+	room       = 0.14
+	roomDigits = 0.08
+	widest     = 0.205
+)
+
+// cells: the room between the i-th and the j-th character, on a row, is that
+// between two words, or two cells of a table. The engine put them together, or
+// not.
+func (r *reader) cells(all []Char, i, j int, together bool) bool {
+	a, b, _ := r.pair(all, i, j)
+	size, most := min(a.size, b.size), room
+	if numerals(all[i].R, all[j].R) {
+		most = roomDigits
+	}
+	if digit(all[i].R) && digit(all[j].R) && (math.Abs(a.up-b.up) > size/10 || max(a.size, b.size) > size*1.1) {
+		return true // a power, the number of a note, or cents
+	}
+	gap := a.gap(b)
+	return gap > most && (gap > widest && !together || !r.wide(all, i, j, gap))
+}
+
+// wide: gap is the room that the letters of the row are set with, each as far
+// from the next. Digits alone may be the cells of a table, and nothing tells them
+// from a number: they are as many as they are.
+func (r *reader) wide(all []Char, i, j int, gap float64) bool {
+	w := wideness{gap: gap}
+	w.pair(all[i].R, all[j].R, gap)
+	r.along(all, i, -1, &w)
+	r.along(all, j, 1, &w)
+	return !w.no && w.nearer < w.same && w.words && w.same > 1
+}
+
+// along weighs the pairs of characters near the one at i, that way.
+func (r *reader) along(all []Char, i, by int, w *wideness) {
+	for n := 0; n < near && !w.no; n++ {
+		to := beyond(all, i, by)
+		if to < 0 {
+			return
+		}
+		first, second := min(i, to), max(i, to)
+		a, b, ok := r.pair(all, first, second)
+		if !ok || math.Abs(a.up-b.up) > a.size/10 {
+			return
+		}
+		w.pair(all[first].R, all[second].R, a.gap(b))
+		i = to
+	}
+}
+
+// beyond is the character next to the one at i, that way, -1 for none.
+func beyond(all []Char, i, by int) int {
+	for i += by; i >= 0 && i < len(all); i += by {
+		if all[i].R > ' ' || all[i].R == hyphen {
+			return i
+		}
+	}
+	return -1
+}
+
+// wideness is what is seen of the room between the characters of a row.
+type wideness struct {
+	gap       float64
+	same      int  // pairs with that room
+	nearer    int  // pairs with less than half, as those of a word
+	words, no bool // not of digits alone; some of a number are nearer
+}
+
+func (w *wideness) pair(a, b rune, gap float64) {
+	most := 0.03
+	if a == '/' || b == '/' { // it leans out of its room
+		most = 0.05
+	}
+	switch {
+	case math.Abs(gap-w.gap) <= most:
+		w.same++
+		w.words = w.words || !plain(a) || !plain(b)
+	case gap < w.gap && numerals(a, b):
+		w.no = true
+	case gap < w.gap/2:
+		w.nearer++
+	}
+}
+
+// plain: r may be by itself in the cell of a table.
+func plain(r rune) bool { return digit(r) || r == hyphen || strings.ContainsRune("-−–—+", r) }
 
 func (r *reader) origin(i int) (*responses.FPDFText_GetCharOrigin, error) {
 	return r.in.FPDFText_GetCharOrigin(&requests.FPDFText_GetCharOrigin{TextPage: r.page, Index: i})
@@ -279,49 +451,80 @@ func (r *reader) find(i int) (place, bool) {
 	if err != nil {
 		return place{}, false
 	}
-	p, ok := r.shape(i)
+	p, lean, ok := r.shape(i)
 	if !ok {
 		return place{}, false
 	}
 	wide, high := math.Abs(float64(l.Rect.Right-l.Rect.Left)), math.Abs(float64(l.Rect.Top-l.Rect.Bottom))
+	from := math.Abs(o.X - float64(l.Rect.Left))
 	if p.turn%2 == 1 {
-		wide, high = high, wide
+		wide, high, from = high, wide, 0
 	}
-	p.wide, p.high = wide-high*p.lean, high
-	switch p.turn { // as a clock turns
-	case 0:
-		p.along, p.up = o.X, o.Y
-	case 1:
-		p.along, p.up = -o.Y, o.X
-	case 2:
-		p.along, p.up = -o.X, -o.Y
-	case 3:
-		p.along, p.up = o.Y, -o.X
+	p.size = believed(p.size, wide, high)
+	p.wide = wide - high*lean
+	if p.turn == 0 && (from > 0.3*p.size || wide > 0.95*p.size && r.down(i, o, high)) {
+		p.turn, p.wide = 1, high // written from top to bottom
 	}
+	p.along, p.up = upright(o.X, o.Y, p.turn)
 	return p, true
 }
 
-// shape is a place with the size, the turn and the lean of the i-th
-// character; not ok for a line askew.
-func (r *reader) shape(i int) (place, bool) {
+// upright is x, y of a page turned by quarters, as a clock turns, seen with its
+// lines flat.
+func upright(x, y float64, quarters int) (along, up float64) {
+	switch quarters {
+	case 1:
+		return -y, x
+	case 2:
+		return -x, -y
+	case 3:
+		return y, -x
+	}
+	return x, y
+}
+
+// believed is the size a font says, or that of its letters when it is far from
+// theirs: the fonts made of pixels, as those of LaTeX, say that of a pixel.
+func believed(said, wide, high float64) float64 {
+	seen := max(wide, high)
+	if seen > 3*said || high > 0 && said > 4*seen {
+		return seen
+	}
+	return said
+}
+
+// down: the character before the i-th, or the next, is right above or under
+// it, as far as it is high: they are written from top to bottom.
+func (r *reader) down(i int, o *responses.FPDFText_GetCharOrigin, high float64) bool {
+	for _, k := range []int{i - 1, i + 1} {
+		if k < 0 {
+			continue
+		}
+		n, err := r.origin(k)
+		if err == nil && math.Abs(n.X-o.X) < 0.01*high && math.Abs(math.Abs(n.Y-o.Y)-high) < 0.01*high {
+			return true
+		}
+	}
+	return false
+}
+
+// shape is a place with the size and the turn of the i-th character, and its
+// lean; not ok for a line askew.
+func (r *reader) shape(i int) (p place, lean float64, ok bool) {
 	z, err := r.in.FPDFText_GetFontSize(&requests.FPDFText_GetFontSize{TextPage: r.page, Index: i})
 	if err != nil {
-		return place{}, false
+		return place{}, 0, false
 	}
 	m, err := r.in.FPDFText_GetMatrix(&requests.FPDFText_GetMatrix{TextPage: r.page, Index: i})
 	if err != nil {
-		return place{}, false
+		return place{}, 0, false
 	}
 	a, b, c, d := float64(m.Matrix.A), float64(m.Matrix.B), float64(m.Matrix.C), float64(m.Matrix.D)
 	across := math.Abs(a*d - b*c)
 	quarters := -math.Atan2(b, a) / (math.Pi / 2)
 	turn := math.Round(quarters)
 	if across == 0 || math.Abs(quarters-turn) > 0.02 {
-		return place{}, false
+		return place{}, 0, false
 	}
-	return place{
-		size: math.Abs(z.FontSize) * math.Hypot(a, b),
-		turn: (int(turn) + 4) % 4,
-		lean: math.Abs(a*c+b*d) / across,
-	}, true
+	return place{size: math.Abs(z.FontSize) * math.Hypot(a, b), turn: (int(turn) + 4) % 4}, math.Abs(a*c+b*d) / across, true
 }
