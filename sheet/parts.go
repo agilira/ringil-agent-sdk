@@ -6,8 +6,6 @@
 package sheet
 
 import (
-	"html"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -17,8 +15,6 @@ import (
 // maxPartsSaid bounds the names, the merged cells, the tables and the charts named, of
 // each kind.
 const maxPartsSaid = 20
-
-var chartRange = regexp.MustCompile(`<(?:\w+:)?f(?:\s[^<>]*)?>([^<]+)</`)
 
 // Parts says the names, the tables, the merged cells and the charts of a workbook, with
 // their ranges; "" for none. A model that sees the cells alone opens the
@@ -32,7 +28,7 @@ func Parts(data []byte) string {
 		return ""
 	}
 	defer func() { _ = f.Close() }()
-	said := saidOf("Names the formulas use, each with where its value is", names(f)) + saidOf("Tables", tables(f)) + saidOf("Merged cells", merged(f)) + saidOf("Charts, each with the cells it shows", charts(f))
+	said := saidOf("Names the formulas use, each with where its value is", names(f)) + saidOf("Tables", tables(f)) + saidOf("Merged cells", merged(f)) + saidOf("Charts, each with its first corner and the cells it shows", charts(f))
 	if said != "" {
 		said += "\nAll follow when edit_sheet puts rows or columns in: a row added right after the last of a table or of a chart's data is taken in."
 	}
@@ -80,32 +76,4 @@ func merged(f *spreadsheets.File) (out []string) {
 	}
 	slices.Sort(out)
 	return out
-}
-
-// charts are the cells each chart of the workbook shows.
-func charts(f *spreadsheets.File) []string {
-	var out []string
-	f.Pkg.Range(func(k, v any) bool {
-		path, _ := k.(string)
-		content, ok := v.([]byte)
-		if !ok || !strings.HasPrefix(path, "xl/charts/chart") || !strings.HasSuffix(path, ".xml") {
-			return true
-		}
-		if ranges := shownBy(content); ranges != "" {
-			out = append(out, ranges)
-		}
-		return true
-	})
-	slices.Sort(out)
-	return out
-}
-
-func shownBy(chart []byte) string {
-	var ranges []string
-	for _, m := range chartRange.FindAllSubmatch(chart, maxPartsSaid) {
-		if r := html.UnescapeString(string(m[1])); !slices.Contains(ranges, r) {
-			ranges = append(ranges, r)
-		}
-	}
-	return strings.Join(ranges, ", ")
 }

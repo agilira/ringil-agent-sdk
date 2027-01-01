@@ -143,10 +143,10 @@ func TestRenameFollowed(t *testing.T) {
 }
 
 func TestAreHeadsRejectsFloatYears(t *testing.T) {
-	if areHeads([]string{"Voce", "2024.9", "2025.1"}) {
+	if areHeads([]string{"Voce", "2024.9", "2025.1"}, func(int) bool { return false }) {
 		t.Error("expected float years not to be treated as year headers")
 	}
-	if !areHeads([]string{"Voce", "2024", "2025"}) {
+	if !areHeads([]string{"Voce", "2024", "2025"}, func(int) bool { return false }) {
 		t.Error("expected integer consecutive years to be treated as headers")
 	}
 }

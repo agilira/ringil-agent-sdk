@@ -27,9 +27,9 @@ const maxEditing = 40 * time.Second
 // Change is one change to a workbook. Do says which, and what the other
 // fields mean.
 type Change struct {
-	Do     string   `json:"do" enum:"add_rows,add_column,set,insert_rows,delete_rows,insert_columns,delete_columns,format,add_sheet,rename_sheet,delete_sheet" desc:"add_rows: add values as new rows at the end of a table, before its totals. add_column: add a column to a table: name, column (the one it goes after), each (what all its rows have) and sum. set: write values from cell on, over what is there; never to make room for a new row, which is add_rows. insert_rows: put values in as new rows, above row. delete_rows, delete_columns: take out count of them from row or column on. insert_columns: put count empty columns in, before column, out of any table. format: change how the cells in range look. add_sheet: a new sheet, from sheet, columns, rows and totals. rename_sheet: give sheet the name in name. delete_sheet: take sheet out"`
+	Do     string   `json:"do" enum:"add_rows,add_column,set,insert_rows,delete_rows,insert_columns,delete_columns,format,add_sheet,rename_sheet,delete_sheet,add_chart,delete_chart" desc:"add_rows: add values as new rows at the end of a table, before its totals. add_column: add a column to a table: name, column (the one it goes after), each (what all its rows have) and sum. set: write values from cell on, over what is there; never to make room for a new row, which is add_rows. insert_rows: put values in as new rows, above row. delete_rows, delete_columns: take out count of them from row or column on. insert_columns: put count empty columns in, before column, out of any table. format: change how the cells in range look. add_sheet: a new sheet, from sheet, columns, rows and totals. rename_sheet: give sheet the name in name. delete_sheet: take sheet out. add_chart: a chart of a table, at its right; what it is goes in chart. delete_chart: take a chart out; to change one, take it out and add it as it is to be"`
 	Sheet  string   `json:"sheet,omitempty" desc:"The sheet's name. Leave it out for the first sheet"`
-	Cell   string   `json:"cell,omitempty" desc:"add_rows, add_column: a head of the table, such as A3; leave it out for the first table. set: the cell to write, such as B8; the first one, at the top left, when there are more values"`
+	Cell   string   `json:"cell,omitempty" desc:"add_rows, add_column, add_chart: a head of the table, such as A3; leave it out for the first table. delete_chart: the chart's first corner, as read_document says it. set: the cell to write, such as B8; the first one, at the top left, when there are more values"`
 	Row    int      `json:"row,omitempty" min:"1" desc:"insert_rows: the row the new ones go above; to add a row to a table, the row right after its last, where the total often is. delete_rows: the first to take out"`
 	Column string   `json:"column,omitempty" desc:"insert_columns, delete_columns: the column's letter. add_column: the head of the column the new one goes after, such as Price; always say it"`
 	Count  int      `json:"count,omitempty" min:"1" max:"1000" desc:"How many rows or columns; 1 when left out"`
@@ -45,6 +45,8 @@ type Change struct {
 	Rows    [][]Cell `json:"rows,omitempty" desc:"add_sheet: as in write_sheet"`
 	Totals  [][]Cell `json:"totals,omitempty" desc:"add_sheet: as in write_sheet"`
 	Blank   bool     `json:"blank,omitempty" desc:"add_sheet: as in write_sheet"`
+	Charts  []Chart  `json:"charts,omitempty" desc:"add_sheet: as in write_sheet"`
+	Chart   *Chart   `json:"chart,omitempty" desc:"add_chart: the chart, as one of charts in write_sheet"`
 }
 
 // Look is what a format changes; what is left out stays.
@@ -112,7 +114,7 @@ func notOpened(data []byte, err error) error {
 }
 
 func (e *editor) all(changes []Change) error {
-	had := e.f.GetSheetList()
+	had, was := e.f.GetSheetList(), stateOf(chartsOf(e.f))
 	for i, c := range changes {
 		err := e.change(c)
 		if e.ctx.Err() != nil {
@@ -130,6 +132,7 @@ func (e *editor) all(changes []Change) error {
 	if len(e.over) > 0 {
 		e.notes = append(e.notes, "Values written over formulas, which no longer follow their cells ("+strconv.Itoa(len(e.over))+"): "+firstOf(e.over, maxNamed)+". If the user did not ask for that, put the formulas back: they take the change by themselves.")
 	}
+	e.saysCharts(was)
 	if err := e.dressBeside(); err != nil {
 		return err
 	}
@@ -152,16 +155,18 @@ type editor struct {
 	over    []string         // the formulas values were written over
 	// read are the rows read already, kept while no value changes; nil
 	// before.
-	read map[rowOf][]string
-	chk  *formulaCheck
+	read   map[rowOf][]string
+	chk    *formulaCheck
+	behind []string // the parts of the charts that do not show what was added to their table
 }
 
 func (e *editor) change(c Change) error {
 	if c.Do == "add_sheet" {
-		t := Table{Name: c.Sheet, Columns: c.Columns, Rows: c.Rows, Totals: c.Totals, Blank: c.Blank}
+		t := Table{Name: c.Sheet, Columns: c.Columns, Rows: c.Rows, Totals: c.Totals, Blank: c.Blank, Charts: c.Charts}
 		e.touched[c.Sheet] = true
 		return addTable(e.f, t, true, e.chk)
 	}
+	c.place()
 	name, err := e.sheet(c.Sheet)
 	if err != nil {
 		return err
@@ -172,7 +177,7 @@ func (e *editor) change(c Change) error {
 	}
 	do, ok := map[string]func(Change) error{
 		"add_rows": e.addRows, "add_column": e.addColumn, "set": e.set, "insert_rows": e.insertRows, "delete_rows": e.deleteRows, "insert_columns": e.columns, "delete_columns": e.columns,
-		"format": e.format, "rename_sheet": e.renameSheet, "delete_sheet": e.deleteSheet,
+		"format": e.format, "rename_sheet": e.renameSheet, "delete_sheet": e.deleteSheet, "add_chart": e.addChart, "delete_chart": e.deleteChart,
 	}[c.Do]
 	if !ok {
 		return bad("Unknown change ", strconv.Quote(c.Do), ".")
@@ -184,6 +189,22 @@ func (e *editor) change(c Change) error {
 		}
 	}
 	return do(c)
+}
+
+// place takes the sheet out of a cell, B!F2, as read_document says where things are.
+func (c *Change) place() {
+	i := strings.LastIndex(c.Cell, "!")
+	if i < 0 {
+		return
+	}
+	if sheet := unquoted(c.Cell[:i]); c.Sheet == "" || strings.EqualFold(c.Sheet, sheet) {
+		c.Sheet, c.Cell = sheet, c.Cell[i+1:]
+	}
+}
+
+// unquoted is the name of a sheet as a reference writes it.
+func unquoted(sheet string) string {
+	return strings.ReplaceAll(strings.Trim(strings.TrimSpace(sheet), "'"), "''", "'")
 }
 
 func (e *editor) renameSheet(c Change) error {
@@ -218,6 +239,7 @@ func (e *editor) deleteSheet(c Change) error {
 	}
 	delete(e.touched, c.Sheet)
 	delete(e.had, c.Sheet)
+	e.forget()
 	return nil
 }
 
@@ -280,6 +302,9 @@ func (e *editor) putAll(c Change, col, row int) error {
 	if err := e.overTotals(c.Sheet, col, row, c.Values); err != nil {
 		return err
 	}
+	if err := e.hiddenBelow(c.Sheet, col, row, c.Values); err != nil {
+		return err
+	}
 	for i, values := range c.Values {
 		for j, raw := range values {
 			if err := e.put(c.Sheet, col+j, row+i, raw); err != nil {
@@ -288,6 +313,19 @@ func (e *editor) putAll(c Change, col, row int) error {
 		}
 	}
 	return nil
+}
+
+// hiddenBelow says when values are written where a chart or a picture is.
+func (e *editor) hiddenBelow(sheet string, col, row int, values [][]Cell) error {
+	wide := 1
+	for _, v := range values {
+		wide = max(wide, len(v))
+	}
+	under, err := e.underDrawn(sheet, area{col, row, col + wide - 1, row + len(values) - 1})
+	if under {
+		e.notes = append(e.notes, "Some of what was written from "+cellAt(col, row)+" on is under a chart or a picture, and is not seen.")
+	}
+	return err
 }
 
 // overTotals refuses rows of data written over the names of a table's
@@ -469,12 +507,14 @@ func (a area) has(col, row int) bool {
 func (e *editor) kindAt(name, cell string) valueKind { return kindOf(e.codeAt(name, cell)) }
 
 // codeAt is the number format of a cell as Excel writes it, "" for none.
-func (e *editor) codeAt(name, cell string) string {
-	id, err := e.f.GetCellStyle(name, cell)
+func (e *editor) codeAt(name, cell string) string { return codeAt(e.f, name, cell) }
+
+func codeAt(f *spreadsheets.File, name, cell string) string {
+	id, err := f.GetCellStyle(name, cell)
 	if err != nil || id == 0 {
 		return ""
 	}
-	s, err := e.f.GetStyle(id)
+	s, err := f.GetStyle(id)
 	if err != nil {
 		return ""
 	}

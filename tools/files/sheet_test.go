@@ -123,6 +123,21 @@ func TestSheetRevealSpecialChars(t *testing.T) {
 	checkCells(path, "edited")
 }
 
+// The heads a chart names may hold marks too, in both tools.
+func TestSheetRevealsCharts(t *testing.T) {
+	r := openRW(t, Config{Dirs: []string{t.TempDir()}, Reveal: func(text, _ string) (string, bool) {
+		return strings.ReplaceAll(text, "[hidden-key:1]", "sk-head"), true
+	}})
+	chart := map[string]any{"type": "column", "title": "t", "values": []any{"[hidden-key:1]"}}
+	mustCall(t, r, "write_sheet", map[string]any{"path": "c.xlsx", "sheets": []any{map[string]any{
+		"name":    "S",
+		"columns": []any{map[string]any{"name": "Key"}, map[string]any{"name": "[hidden-key:1]"}},
+		"rows":    []any{[]any{"a", 1}, []any{"b", 2}},
+		"charts":  []any{chart},
+	}}})
+	mustCall(t, r, "edit_sheet", map[string]any{"path": "c.xlsx", "changes": []any{map[string]any{"do": "add_chart", "chart": chart}}})
+}
+
 // edit_sheet must pass the existing workbook text to Config.Reveal so secrets
 // already inside the file can be restored.
 func TestEditSheetRevealExistingFile(t *testing.T) {

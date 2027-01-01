@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	github.com/agilira/go-errors v1.1.3
-	github.com/agilira/go-spreadsheets v0.1.4
+	github.com/agilira/go-spreadsheets v0.1.5
 	github.com/gen2brain/webp v0.6.4
 	github.com/klippa-app/go-pdfium v1.22.0
 	github.com/pdfcpu/pdfcpu v0.16.4

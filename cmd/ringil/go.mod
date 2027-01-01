@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/agilira/argus v1.10.4
 	github.com/agilira/go-errors v1.1.3
-	github.com/agilira/go-spreadsheets v0.1.4
+	github.com/agilira/go-spreadsheets v0.1.5
 	github.com/agilira/orpheus v1.12.0
 	github.com/agilira/ringil-agent-sdk v0.0.0
 	github.com/agilira/ringil-agent-sdk/a2a v0.0.0

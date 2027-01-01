@@ -97,9 +97,9 @@ func TestLivePythonDoesAJob(t *testing.T) {
 			pythonStep("import pandas as pd\nv = pd.read_csv(" + string(at) + ", sep=';')\nint(v.euro.sum())"),
 			pythonStep("import matplotlib.pyplot as plt\nplt.bar(v.mese, v.euro)\nplt.savefig(r'" + filepath.Join(dir, "vendite.png") + "')"),
 			pythonStep("v.to_csv('tmp/righe.csv', index=False)\nv.to_excel('di-python.xlsx')\nimport os\nprint(os.getcwd())"),
-			pythonStep("w = pd.ExcelWriter('aperto.xlsx', engine='xlsxwriter')\nv.to_excel(w, sheet_name='V')\ng = w.book.add_chart({'type': 'column'}); g.add_series({'values': '=V!$C$2:$C$3'})\nw.sheets['V'].insert_chart('E2', g)\nos.chdir('tmp')"),
+			pythonStep("import zipfile\nw = zipfile.ZipFile('aperto.zip', 'w'); w.writestr('a', 'b')\nos.chdir('tmp')"),
 			pythonStep("w.close()\nrepr(os.getcwd())"),
-			fake.Call(writeSheetTool, `{"path":"vendite.xlsx","sheets":[{"name":"Vendite","columns":[{"name":"mese"},{"name":"euro","format":"euro"}],"rows_from":"tmp/righe.csv"}]}`),
+			fake.Call(writeSheetTool, `{"path":"vendite.xlsx","sheets":[{"name":"Vendite","columns":[{"name":"mese"},{"name":"euro","format":"euro"}],"rows_from":"tmp/righe.csv","charts":[{"type":"column","title":"Vendite","values":["euro"]}]}]}`),
 		}
 	})
 	t.Log(strings.Join(said, "\n--\n"))
@@ -107,11 +107,12 @@ func TestLivePythonDoesAJob(t *testing.T) {
 	wantIn(t, said[2], "Charts drawn: 1")
 	wantIn(t, said[3], pathsec.Real(dir))
 	wantIn(t, said[3], "rows_from")
-	wantIn(t, said[4], "folder yet: aperto.xlsx")
+	wantIn(t, said[4], "folder yet: aperto.zip")
+	wantIn(t, said[6], `"Vendite" at Vendite!D2`)
 	if strings.Contains(said[5], "bench") {
 		t.Errorf("the bench is told: %q", said[5])
 	}
-	for _, name := range []string{"vendite.png", "vendite.xlsx", "aperto.xlsx"} {
+	for _, name := range []string{"vendite.png", "vendite.xlsx", "aperto.zip"} {
 		if stampAt(filepath.Join(dir, name)).size == 0 {
 			t.Errorf("no %s in the user's folder", name)
 		}

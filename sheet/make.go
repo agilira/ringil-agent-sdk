@@ -49,6 +49,7 @@ type Table struct {
 	fromCSV  bool     // rows loaded from CSV data are literal text, never formulas
 	Blank    bool     `json:"blank,omitempty" desc:"True only when the user asked for an empty table to fill in: leave rows out and it has 20 to fill in, with the columns' formulas and the totals. Give each column its format"`
 	Totals   [][]Cell `json:"totals,omitempty" desc:"The rows of totals, right below the data, written in bold. In their formulas {first} and {last} are the first and the last row of data and {row} is the row itself; {row-1} is the one above. Such as [\"Total\", null, \"=SUM(C{first}:C{last})\"]"`
+	Charts   []Chart  `json:"charts,omitempty" desc:"Charts of this table, put at its right: only when the user asks for one, or for a report or a dashboard. Rows added to the table go in them too; edit_sheet says which charts are left behind"`
 }
 
 // Make gives a new workbook with tables as its sheets, in a plain style that
@@ -133,7 +134,7 @@ func (t Table) tidy() Table {
 	for !t.Blank && n > 0 && isEmpty(t.Rows[n-1]) {
 		n--
 	}
-	if t.endsInTotal(n) && t.sumsUp(n-1) {
+	if n > 1 && t.isTotal(n-1) {
 		n--
 		t.Totals = t.totalsWith(t.Rows[n])
 	}
@@ -155,8 +156,8 @@ func (t Table) endsInTotal(n int) bool {
 	return n > 1 && slices.ContainsFunc(t.Rows[n-1], isTotalName)
 }
 
-// sumsUp: the ith row is the total of those above.
-func (t Table) sumsUp(i int) bool {
+// isTotal: the ith row is the total of those above, by its name or its formulas.
+func (t Table) isTotal(i int) bool {
 	rows := make([][]string, i+1)
 	for r := range rows {
 		for _, c := range t.withFormulas(t.Rows[r]) {
@@ -164,7 +165,8 @@ func (t Table) sumsUp(i int) bool {
 			rows[r] = append(rows[r], v.text)
 		}
 	}
-	return isSum(rows[:i], rows[i])
+	g := grid{head: 1}
+	return g.isTotal(rows, i)
 }
 
 // withFormulas is the row, with the columns' formulas where it has nothing.
@@ -316,7 +318,10 @@ func (w *tableWriter) write() error {
 			return err
 		}
 	}
-	return w.style(last)
+	if err := w.style(last); err != nil {
+		return err
+	}
+	return w.charts(last)
 }
 
 func (w *tableWriter) heads() error {

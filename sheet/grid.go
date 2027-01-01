@@ -79,7 +79,7 @@ func (e *editor) tableAt(name, at string, all []grid) (grid, error) {
 	if err != nil {
 		return grid{}, bad("cell must be one of the table's heads, such as A3.")
 	}
-	here, err := e.gridsAt(name, row) // its heads may look like another's data
+	here, err := e.saidAt(name, row, all)
 	if err != nil {
 		return grid{}, err
 	}
@@ -122,7 +122,40 @@ func (e *editor) gridsAt(name string, row int) (out []grid, err error) {
 	if err != nil {
 		return nil, err
 	}
-	for _, g := range headsIn(cells) {
+	return e.tablesIn(name, row, headsIn(cells, func(i int) bool {
+		kind, _ := e.f.GetCellType(name, cellAt(i+1, row))
+		return kind == spreadsheets.CellTypeSharedString || kind == spreadsheets.CellTypeInlineString
+	}))
+}
+
+// saidAt are the tables with their heads in a row the model says: they may look
+// like the data of another, one of all, and be years the row alone does not tell.
+func (e *editor) saidAt(name string, row int, all []grid) ([]grid, error) {
+	here, err := e.gridsAt(name, row)
+	if err != nil || len(here) > 0 || slices.ContainsFunc(all, func(g grid) bool { return row > g.head && row <= g.end }) {
+		return here, err
+	}
+	return e.yearsAt(name, row)
+}
+
+// yearsAt are the tables with their heads in that row, where the model says
+// they are: years in any order, or one alone, are heads too.
+func (e *editor) yearsAt(name string, row int) ([]grid, error) {
+	cells, err := e.row(name, row)
+	if err != nil {
+		return nil, err
+	}
+	return e.tablesIn(name, row, headsIn(cells, func(i int) bool { return isYear(cells[i]) }))
+}
+
+func isYear(s string) bool {
+	n, err := strconv.Atoi(s)
+	return err == nil && n >= 1900 && n <= 2100
+}
+
+// tablesIn are those of the heads found in a row that have rows of data.
+func (e *editor) tablesIn(name string, row int, heads []grid) (out []grid, err error) {
+	for _, g := range heads {
 		g.head = row
 		if err := e.ends(name, &g); err != nil {
 			return nil, err
@@ -174,14 +207,15 @@ func at1(cells []string, col int) string {
 }
 
 // headsIn are the runs of cells, one beside the other, that may be a table's
-// heads: two names or more, not all the same as a merged title's are.
-func headsIn(cells []string) (out []grid) {
+// heads: two names or more, not all the same as a merged title's are. isText
+// says which cells are of text: a year written so is a name.
+func headsIn(cells []string, isText func(int) bool) (out []grid) {
 	for i := 0; i < len(cells); i++ {
 		from := i
 		for i < len(cells) && cells[i] != "" {
 			i++
 		}
-		if names := cells[from:i]; areHeads(names) {
+		if names := cells[from:i]; areHeads(names, func(n int) bool { return isText(from + n) }) {
 			out = append(out, grid{left: from + 1, right: i, names: slices.Clone(names)})
 		}
 	}
@@ -189,14 +223,14 @@ func headsIn(cells []string) (out []grid) {
 }
 
 // areHeads: names are words, or years one after the other.
-func areHeads(names []string) bool {
+func areHeads(names []string, isText func(int) bool) bool {
 	years, words := []int{}, 0
-	for _, n := range names {
+	for i, n := range names {
 		value, err := strconv.ParseFloat(n, 64)
 		switch {
 		case strings.HasPrefix(n, "="):
 			return false
-		case err != nil:
+		case err != nil || isText(i):
 			words++
 		case value != math.Trunc(value):
 			return false
@@ -204,8 +238,11 @@ func areHeads(names []string) bool {
 			years = append(years, int(value))
 		}
 	}
-	same := !slices.ContainsFunc(names, func(n string) bool { return n != names[0] })
-	return len(names) > 1 && words > 0 && !same && (len(years) == 0 || inTurn(years))
+	return words > 0 && !allSame(names) && (len(years) == 0 || inTurn(years))
+}
+
+func allSame(names []string) bool {
+	return !slices.ContainsFunc(names, func(n string) bool { return n != names[0] })
 }
 
 // inTurn: two years or more, one after the other.
@@ -295,7 +332,12 @@ func (e *editor) ofTable(name string, g *grid, row int) ([]string, error) {
 var (
 	// aTotal is a total by its name alone; totalWord may be, and may be the
 	// name of a client.
-	aTotal     = regexp.MustCompile(`(?i)^\s*(grand |sub-?)?tot(al|ale|ali|als)?\.?( general[ei]?| complessiv[oi])?\s*:?\s*$`)
+	aTotal = regexp.MustCompile(`(?i)^\s*(` +
+		`(grand |sub-?)?tot(al|ale|ali|als)?\.?( general[ei]?| complessiv[oi]| général)?` +
+		`|somma|sum|summe|(gesamt|zwischen)(summe)?|insgesamt|suma( total)?|soma|somme|totaal|eindtotaal|summa|i alt|sammenlagt|yhteensä|razem|celkem|spolu|összesen|ukupno|skupaj|toplam|genel toplam` +
+		`|итого|всего|усього|разом|общо|σύνολο|סה"כ|סך הכל|المجموع|الإجمالي|कुल|รวม|tổng( cộng)?|jumlah` +
+		`|合計|総計|小計|合计|总计|小计|總計|합계|총계|소계` +
+		`)\s*:?\s*$`)
 	totalWord  = regexp.MustCompile(`(?i)^\s*(grand |sub-?)?tot(al[ei]?s?)?\b`)
 	rowsOfTwo  = regexp.MustCompile(`\$?[A-Za-z]{1,3}\$?(\d+):\$?[A-Za-z]{1,3}\$?(\d+)`)
 	aggregates = regexp.MustCompile(`(?i)\b(SUM|SUBTOTAL|AVERAGE|COUNT|COUNTA|MIN|MAX)\(`)

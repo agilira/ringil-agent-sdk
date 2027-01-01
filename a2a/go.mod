@@ -9,7 +9,7 @@ require (
 )
 
 require (
-	github.com/agilira/go-spreadsheets v0.1.4 // indirect
+	github.com/agilira/go-spreadsheets v0.1.5 // indirect
 	github.com/agilira/go-timecache v1.0.4 // indirect
 	github.com/ebitengine/purego v0.11.3 // indirect
 	github.com/gen2brain/webp v0.6.4 // indirect

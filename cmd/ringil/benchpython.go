@@ -40,7 +40,7 @@ type runPythonIn struct {
 func (c *cli) runPython(sees bool) agent.Tool {
 	return agent.NewTool(runPythonTool, "Run Python on the files of a job opened with "+openTerminalTool+" (data, office). It stays on for the whole request: what one call reads, defines or imports is there at the next, so read a file once and go on from it. "+
 		"The value of the last line is shown; print what is needed, not whole tables. Each call starts in the folder you work in, and a file goes to the user once it is closed: write in a with block. Numbers you give the user come from what it shows, never from your head. "+
-		"A new workbook is made with "+writeSheetTool+": work its rows out here, write them with to_csv('"+workDir+"/rows.csv', index=False), and give it that path in rows_from. Only one with charts is made here, with XlsxWriter. "+
+		"A new workbook is made with "+writeSheetTool+": work its rows out here, write them with to_csv('"+workDir+"/rows.csv', index=False), and give it that path in rows_from, and its charts there too. "+
 		"It has pandas, numpy, python-docx, python-pptx, pypdf, pdfplumber, reportlab, matplotlib, seaborn, Pillow, lxml, beautifulsoup4, markdown, jinja2. There is no network, and nothing to install.",
 		func(ctx context.Context, in runPythonIn) (agent.ToolOutput, error) {
 			return c.callPython(ctx, in, sees)

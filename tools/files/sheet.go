@@ -199,7 +199,27 @@ func (w *workspace) revealTable(file string, t *sheet.Table) error {
 	if err := w.revealCells(file, t.Rows); err != nil {
 		return err
 	}
-	return w.revealCells(file, t.Totals)
+	if err := w.revealCells(file, t.Totals); err != nil {
+		return err
+	}
+	return w.revealCharts(file, t.Charts)
+}
+
+func (w *workspace) revealCharts(file string, charts []sheet.Chart) error {
+	for i := range charts {
+		if err := w.revealChart(file, &charts[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (w *workspace) revealChart(file string, c *sheet.Chart) error {
+	said := []*string{&c.Title, &c.Labels}
+	for i := range c.Values {
+		said = append(said, &c.Values[i])
+	}
+	return w.reveal(file, said...)
 }
 
 // revealChanges puts back secrets the model saw as marks in edit_sheet's
@@ -211,6 +231,11 @@ func (w *workspace) revealChanges(file string, changes []sheet.Change) error {
 	for i := range changes {
 		if err := w.revealChange(file, &changes[i]); err != nil {
 			return err
+		}
+		if c := changes[i].Chart; c != nil {
+			if err := w.revealChart(file, c); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -227,6 +252,9 @@ func (w *workspace) revealChange(file string, c *sheet.Change) error {
 		if err := w.revealCells(file, rows); err != nil {
 			return err
 		}
+	}
+	if err := w.revealCharts(file, c.Charts); err != nil {
+		return err
 	}
 	if err := w.revealColumns(file, c.Columns); err != nil || c.Style == nil {
 		return err

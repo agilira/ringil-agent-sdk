@@ -57,12 +57,22 @@ func (e *editor) addRows(c Change) error {
 	if err := e.alone(c.Sheet, g, func(o grid) bool { return o.head <= g.last && o.end > g.last }); err != nil {
 		return err
 	}
-	placed := make([][]Cell, len(c.Values)-n)
-	for i, values := range c.Values[n:] {
+	c.Values = c.Values[n:]
+	return e.append(c, g)
+}
+
+// append puts rows in after the last of the table.
+func (e *editor) append(c Change, g grid) error {
+	placed := make([][]Cell, len(c.Values))
+	for i, values := range c.Values {
 		placed[i] = append(make([]Cell, g.left-1), values...)
 	}
 	c.Row, c.Values = g.last+1, placed
-	return e.insertRows(c)
+	if err := e.insertRows(c); err != nil {
+		return err
+	}
+	e.leftOut(c.Sheet, g, area{g.left, c.Row, g.right, g.last + len(placed)})
+	return nil
 }
 
 // takes refuses rows that are not of the table's data.
@@ -157,6 +167,7 @@ func (e *editor) addColumn(c Change) error {
 	}
 	letter, _ := spreadsheets.ColumnNumberToName(after + 1)
 	e.notes = append(e.notes, "Column "+letter+", "+c.Name+", is right after "+g.names[after-g.left]+", in rows "+strconv.Itoa(g.head+1)+"-"+strconv.Itoa(g.last)+total+".")
+	e.leftOut(c.Sheet, g, area{after + 1, g.head, after + 1, g.last})
 	return nil
 }
 
@@ -297,21 +308,37 @@ func (g grid) after(column string) (int, error) {
 }
 
 // roomBeside puts an empty column after that one, unless it is the last and
-// has one already.
+// has one already. One right beside a chart is used only when none can be put in.
 func (e *editor) roomBeside(name string, g grid, after int) error {
-	if after == g.right {
-		if free, err := e.empty(name, after+1, g.head, max(g.end, g.last+1)); err != nil || free {
-			return err
-		}
+	free, near, err := e.freeBeside(name, g, after)
+	if err != nil || free && !near {
+		return err
 	}
 	if err := e.alone(name, g, func(o grid) bool { return (o.end < g.head || o.head > g.last) && o.left <= after && o.right > after }); err != nil {
+		if free {
+			return nil
+		}
 		return err
 	}
 	letter, _ := spreadsheets.ColumnNumberToName(after + 1)
 	return e.f.InsertCols(name, letter, 1)
 }
 
-// empty: a column has nothing in those rows.
+// freeBeside: the column after that one, the table's last, is empty; near when a
+// chart is right after it.
+func (e *editor) freeBeside(name string, g grid, after int) (free, near bool, err error) {
+	if after != g.right {
+		return false, false, nil
+	}
+	to := max(g.end, g.last+1)
+	if free, err = e.empty(name, after+1, g.head, to); err != nil || !free {
+		return false, false, err
+	}
+	near, err = e.underDrawn(name, area{after + 2, g.head, after + 2, to})
+	return free, near, err
+}
+
+// empty: a column has nothing in those rows, nor over them.
 func (e *editor) empty(name string, col, from, to int) (bool, error) {
 	for row := from; row <= to; row++ {
 		cells, err := e.row(name, row)
@@ -319,7 +346,8 @@ func (e *editor) empty(name string, col, from, to int) (bool, error) {
 			return false, err
 		}
 	}
-	return true, nil
+	under, err := e.underDrawn(name, area{col, from, col, to})
+	return !under, err
 }
 
 // likeBeside gives the new column the looks of the one before it, and its

@@ -148,7 +148,7 @@ func kindOfMIME(mime string) fileKind {
 }
 
 // plainTableRoot: the workbook rel of root was first made after since, and has no
-// charts nor pictures. One opened and saved again, or copied, keeps the day it
+// pictures. One opened and saved again, or copied, keeps the day it
 // was made. A link is none.
 func plainTableRoot(root *os.Root, rel string, since time.Time) bool {
 	info, err := root.Lstat(rel)
@@ -169,7 +169,7 @@ func plainTableRoot(root *os.Root, rel string, since time.Time) bool {
 
 func plainTableZip(z *zip.Reader, since time.Time) bool {
 	if slices.ContainsFunc(z.File, func(f *zip.File) bool {
-		return strings.HasPrefix(f.Name, "xl/charts/") || strings.HasPrefix(f.Name, "xl/media/")
+		return strings.HasPrefix(f.Name, "xl/media/")
 	}) {
 		return false
 	}

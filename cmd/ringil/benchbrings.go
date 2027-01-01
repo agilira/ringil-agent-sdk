@@ -298,7 +298,7 @@ func (r *bringer) unfit(rel string) error {
 	case r.lacks && kind == kindArchive && mentionsToken(r.line, filepath.Base(rel)):
 		return agent.ToolError(ErrTerminal, "an archive made here lacks the files commands are not given. "+organizeTool+" makes a zip of all.")
 	case r.ownBook(rel, size) && kind == kindBook:
-		return agent.ToolError(ErrTerminal, "a workbook is made with "+writeSheetTool+", that gives it its look and works its formulas out. Write its rows with to_csv('"+workDir+"/rows.csv', index=False), then call "+writeSheetTool+" with that path in rows_from, a formula in each column that comes from others, and the totals.")
+		return agent.ToolError(ErrTerminal, "a workbook is made with "+writeSheetTool+", that gives it its look and works its formulas out. Write its rows with to_csv('"+workDir+"/rows.csv', index=False), then call "+writeSheetTool+" with that path in rows_from, a formula in each column that comes from others, the totals, and the charts.")
 	case size == 0 && !mayBeEmpty[kind]:
 		return agent.ToolError(ErrTerminal, "it is empty: what was to be in it was not written, or it was not closed.")
 	}
@@ -307,7 +307,7 @@ func (r *bringer) unfit(rel string) error {
 
 // ownBook: rel is a new file of Python's that, if it is a workbook, our own
 // library makes better: a table written from nothing. One that comes from
-// another, or has charts or pictures, it could not make again.
+// another, or has pictures, it could not make again.
 func (r *bringer) ownBook(rel string, size int64) bool {
 	return r.python && r.b.given[rel] == nil && r.b.at[rel] == "" && size > 0 && plainTableRoot(r.b.root, rel, r.b.born)
 }

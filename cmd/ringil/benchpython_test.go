@@ -139,7 +139,7 @@ func givenIn(r *agent.Request) string {
 func TestPythonWorksOutAndOurLibraryWrites(t *testing.T) {
 	_, dir, said := pythonOn(t, map[string]string{"a.csv": "1\n"},
 		fake.Call(openTerminalTool, `{"job":"data"}`),
-		pythonStep("import zipfile\nwith zipfile.ZipFile('conti.xlsx', 'w') as z: z.writestr('xl/workbook.xml', 'x'); z.writestr('docProps/core.xml', '<c xmlns:d=\"d\"><d:created>2099-01-01T00:00:00Z</d:created></c>')\nwith open('tmp/righe.csv', 'w') as f: f.write('Nome,Euro\\n' + ''.join(f'Cliente {i},{i}.5\\n' for i in range(600)))"),
+		pythonStep("import zipfile\nwith zipfile.ZipFile('conti.xlsx', 'w') as z: z.writestr('xl/workbook.xml', 'x'); z.writestr('xl/charts/chart1.xml', 'x'); z.writestr('docProps/core.xml', '<c xmlns:d=\"d\"><d:created>2099-01-01T00:00:00Z</d:created></c>')\nwith open('tmp/righe.csv', 'w') as f: f.write('Nome,Euro\\n' + ''.join(f'Cliente {i},{i}.5\\n' for i in range(600)))"),
 		fake.Call(writeSheetTool, `{"path":"clienti.xlsx","sheets":[{"name":"Clienti","columns":[{"name":"Nome"},{"name":"Euro","format":"euro"}],"rows_from":"tmp/righe.csv","totals":[["Totale","=SUM(B{first}:B{last})"]]}]}`),
 	)
 	wantIn(t, said[1], "conti.xlsx: a workbook is made with write_sheet")

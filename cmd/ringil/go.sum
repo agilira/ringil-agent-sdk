@@ -23,8 +23,8 @@ github.com/agilira/flash-flags v1.3.5 h1:o+kup0r9VY8OXW3gJFsAbvXUNGRfu0x30v+7K35
 github.com/agilira/flash-flags v1.3.5/go.mod h1:ANHrYcqhbLzb4/1tENVi3ljHYixnm43wiX2YajI0XSU=
 github.com/agilira/go-errors v1.1.3 h1:olJH/AdQjbShZS3EXpIEudh0r+S9TyOhXVC5kUK3kFo=
 github.com/agilira/go-errors v1.1.3/go.mod h1:mnahXmG7myK3mXAelE2lTeoFiCl4PhoZqsVlGWhiiAk=
-github.com/agilira/go-spreadsheets v0.1.4 h1:NrUTnzRa7p9Px1bHMbk/oEDC8jszoIfCK61uMm2jKbE=
-github.com/agilira/go-spreadsheets v0.1.4/go.mod h1:Pfae9tjdXsuI+jgMYMgHImvglK4IZ8gj7UJ35VCpqxA=
+github.com/agilira/go-spreadsheets v0.1.5 h1:OTjgxRG83NTRXeqrzy26sGeGJ+qGC4SBNREbq5uklrY=
+github.com/agilira/go-spreadsheets v0.1.5/go.mod h1:Pfae9tjdXsuI+jgMYMgHImvglK4IZ8gj7UJ35VCpqxA=
 github.com/agilira/go-timecache v1.0.4 h1:bokjtEhvKw1b4KRiKGN/5A5HaHp9eh3asdWkdf1OGfw=
 github.com/agilira/go-timecache v1.0.4/go.mod h1:4e2uN0V00sIo5m0t0boLTQtORJmc2u2So/+LGvUbSs0=
 github.com/agilira/orpheus v1.12.0 h1:SuX4kNHRPhx7kFjbqBL5BVETiUemUNueR3rYoH13ivc=
