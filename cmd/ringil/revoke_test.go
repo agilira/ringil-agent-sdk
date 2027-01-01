@@ -19,7 +19,7 @@ import (
 func TestAlwaysRemovedIsRevoked(t *testing.T) {
 	write := fake.Call("write_file", `{"path":"notes/a.txt","content":"x"}`)
 	steps := []fake.Step{write, fake.Reply("ok"), write, fake.Reply("ok")}
-	appAPIFlags(t, nil, "models: [openai:m]\n", steps, func(h *harness, _ *serve.Server, call appCall) {
+	appAPIWatched(t, nil, steps, func(h *harness, _ *serve.Server, call appCall) {
 		r := startIn(t, call, "c1")
 		sn := settled(t, call, r)
 		rule := sn.Pending[0].Rule

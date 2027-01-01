@@ -53,6 +53,20 @@ func appAPIFlags(t *testing.T, flags []string, body string, steps []fake.Step, f
 	appAPISetup(t, flags, body, steps, nil, fn)
 }
 
+// watched is how soon appAPIWatched sees an edit, and seen a time it has
+// surely looked again in, more than once.
+const (
+	watched = 100 * time.Millisecond
+	seen    = 10 * watched
+)
+
+// appAPIWatched is appAPI whose ringil sees an edit of its file at once,
+// for what waits on that and no more: the person's waits two seconds.
+func appAPIWatched(t *testing.T, flags []string, steps []fake.Step, fn func(h *harness, srv *serve.Server, call appCall)) {
+	t.Helper()
+	appAPISetup(t, flags, "models: [openai:m]\n", steps, func(c *cli) { c.configEvery = watched }, fn)
+}
+
 // appAPIDesktop is appAPI on the desktop window's serve (its own routes).
 func appAPIDesktop(t *testing.T, fn func(h *harness, srv *serve.Server, call appCall)) {
 	t.Helper()
@@ -238,7 +252,7 @@ func TestAppEditInForceOnAnswer(t *testing.T) {
 // back to one in between; and a revision put back by hand is applied once
 // the watcher has had its time to see the writes.
 func TestAppEditsNotUndoneByWatcher(t *testing.T) {
-	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, srv *serve.Server, call appCall) {
+	appAPIWatched(t, []string{"--no-approvals"}, nil, func(h *harness, srv *serve.Server, call appCall) {
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
 		before, err := os.ReadFile(path)
 		if err != nil {
@@ -248,7 +262,7 @@ func TestAppEditsNotUndoneByWatcher(t *testing.T) {
 			must(t, call, "PUT", "/v1/settings/profiles/writer", `{"title":"T`+strconv.Itoa(i)+`"}`, http.StatusNoContent)
 		}
 		title := func() string { return h.c.conf().Profiles["writer"].Title }
-		deadline := time.Now().Add(3 * h.c.settings.every)
+		deadline := time.Now().Add(seen)
 		for time.Now().Before(deadline) {
 			if got := title(); got != "T3" {
 				t.Fatalf("the watcher went back to %q", got)
@@ -266,25 +280,18 @@ func TestAppEditsNotUndoneByWatcher(t *testing.T) {
 // watcher following the file still: a hand edit after is applied (the
 // watcher was left requiring the removed file, and refused every reload).
 func TestAppAgentRemovedThenHandEdit(t *testing.T) {
-	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, srv *serve.Server, call appCall) {
-		every := h.c.settings.every
+	appAPIWatched(t, []string{"--no-approvals"}, nil, func(h *harness, srv *serve.Server, call appCall) {
 		must(t, call, "PUT", "/v1/settings/profiles/writer", `{"description":"w","instructions":"x"}`, http.StatusNoContent)
-		time.Sleep(2 * every) // the watcher has seen the write too
+		time.Sleep(seen) // the watcher has seen the write too
 		file := filepath.Join(h.dir, "ringil", "profiles", "writer.md")
 		must(t, call, "DELETE", "/v1/settings/profiles/writer", "", http.StatusNoContent)
 		waitFor(t, func() bool { _, err := os.Stat(file); return os.IsNotExist(err) })
-		time.Sleep(2 * every)
+		time.Sleep(seen)
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
 		if err := os.WriteFile(path, []byte("models: [openai:m]\nprofiles:\n  hand:\n    description: by hand\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		deadline := time.Now().Add(6 * every)
-		for !hasProfile(srv, "hand") {
-			if time.Now().After(deadline) {
-				t.Fatalf("the hand edit was never applied: %s", h.c.errOutText())
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		waitFor(t, func() bool { return hasProfile(srv, "hand") })
 	})
 }
 
@@ -292,8 +299,7 @@ func TestAppAgentRemovedThenHandEdit(t *testing.T) {
 // watcher, which followed the file, moves to what ringil.yaml names now
 // (audit 28/11: it kept requiring the file, and refused every reload).
 func TestHandRemovedInstructionsFile(t *testing.T) {
-	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, srv *serve.Server, _ appCall) {
-		every := h.c.settings.every
+	appAPIWatched(t, []string{"--no-approvals"}, nil, func(h *harness, srv *serve.Server, _ appCall) {
 		dir := filepath.Join(h.dir, "ringil")
 		file := filepath.Join(dir, "w.md")
 		if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
@@ -303,33 +309,21 @@ func TestHandRemovedInstructionsFile(t *testing.T) {
 		if err := os.WriteFile(path, []byte("models: [openai:m]\nprofiles:\n  w:\n    instructions: w.md\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		deadline := time.Now().Add(6 * every)
-		for !hasProfile(srv, "w") {
-			if time.Now().After(deadline) {
-				t.Fatalf("not applied: %s", h.c.errOutText())
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		waitFor(t, func() bool { return hasProfile(srv, "w") })
 		if err := os.WriteFile(path, []byte("models: [openai:m]\nprofiles:\n  hand:\n    description: by hand\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.Remove(file); err != nil {
 			t.Fatal(err)
 		}
-		deadline = time.Now().Add(6 * every)
-		for !hasProfile(srv, "hand") {
-			if time.Now().After(deadline) {
-				t.Fatalf("the watcher did not follow the file: %s", h.c.errOutText())
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+		waitFor(t, func() bool { return hasProfile(srv, "hand") })
 	})
 }
 
 // An agent's instructions file another agent still names stays when the
 // app removes the agent (audit 28/11).
 func TestAppAgentRemovedFileStillNamed(t *testing.T) {
-	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, srv *serve.Server, call appCall) {
+	appAPIWatched(t, []string{"--no-approvals"}, nil, func(h *harness, srv *serve.Server, call appCall) {
 		must(t, call, "PUT", "/v1/settings/profiles/a", `{"description":"a","instructions":"shared"}`, http.StatusNoContent)
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
 		if err := os.WriteFile(path, []byte("models: [openai:m]\nprofiles:\n  a:\n    instructions: profiles/a.md\n  b:\n    instructions: profiles/a.md\n"), 0o600); err != nil {
@@ -366,7 +360,7 @@ func TestAppRevisionAuditedWithDocuments(t *testing.T) {
 // force is told again, in the audit too (audit 28/11: it was told once).
 func TestRefusalToldAgain(t *testing.T) {
 	var dir string
-	appAPI(t, "models: [openai:m]\n", nil, func(h *harness, _ *serve.Server, _ appCall) {
+	appAPIWatched(t, []string{"--no-approvals"}, nil, func(h *harness, _ *serve.Server, _ appCall) {
 		dir = h.dir
 		path := filepath.Join(h.dir, "ringil", "ringil.yaml")
 		good, err := os.ReadFile(path) // the revision in force
@@ -378,7 +372,7 @@ func TestRefusalToldAgain(t *testing.T) {
 			if err := writePrivateFile(path, body); err != nil { // whole: no half-written revision between
 				t.Fatal(err)
 			}
-			time.Sleep(2 * h.c.settings.every)
+			time.Sleep(seen)
 		}
 	})
 	if n := strings.Count(auditRecords(t, filepath.Join(dir, "ringil", "audit.db")), "ringil_refused"); n < 2 {
