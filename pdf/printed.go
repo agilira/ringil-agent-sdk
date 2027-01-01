@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"math"
 	"net/url"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/klippa-app/go-pdfium/enums"
@@ -34,6 +36,8 @@ type Printed struct {
 	Links  []Link
 	// Wide and High are the paper asked for, in points: a browser rounds it.
 	Wide, High float64
+	// Margins are those of the paper, in points: top, right, bottom, left.
+	Margins [4]float64
 	// Pages is how many have something in them, 0 when not known: the room
 	// under the last words may make one more, of nothing.
 	Pages int
@@ -123,8 +127,7 @@ func (p Printed) fit(ctx context.Context, f *model.Context) (on []matrix, err er
 		if is == nil || max(math.Abs(is.Width()-p.Wide), math.Abs(is.Height()-p.High)) > offPaper+p.High/50 {
 			return nil, fmt.Errorf("page %d is not on the paper asked for", n)
 		}
-		by := p.Wide / is.Width()
-		m := matrix{A: float32(by), D: float32(by), E: float32(-by * is.LL.X), F: float32(p.High - by*is.UR.Y)}
+		m := p.whole(f, page, *is)
 		on = append(on, m)
 		page["MediaBox"] = types.NewNumberArray(0, 0, p.Wide, p.High)
 		delete(page, "CropBox")
@@ -136,6 +139,43 @@ func (p Printed) fit(ctx context.Context, f *model.Context) (on []matrix, err er
 		}
 	}
 	return on, nil
+}
+
+// whole is how a page of size is moved to fill the paper. The Mac draws in
+// whole points, what is less left white: its part is made what the margins
+// leave, or a colour to the edges would not get there.
+func (p Printed) whole(f *model.Context, page types.Dict, size types.Rectangle) matrix {
+	to := box{p.Margins[3], p.Margins[2], p.Wide - p.Margins[1], p.High - p.Margins[0]}
+	if of, ok := drawnIn(f, page); ok && of.wide() > 0 && of.high() > 0 {
+		x, y := to.wide()/of.wide(), to.high()/of.high()
+		if max(math.Abs(x-1), math.Abs(y-1)) < 0.02 {
+			return matrix{A: float32(x), D: float32(y), E: float32(to.x0 - x*of.x0), F: float32(to.y0 - y*of.y0)}
+		}
+	}
+	by := p.Wide / size.Width()
+	return matrix{A: float32(by), D: float32(by), E: float32(-by * size.LL.X), F: float32(p.High - by*size.UR.Y)}
+}
+
+// macPage is how a page that the Mac drew begins: all in a place of its own.
+var macPage = regexp.MustCompile(`^\s*q\s+Q\s+q\s+([-.\d]+)\s+([-.\d]+)\s+([-.\d]+)\s+([-.\d]+)\s+re\s+W\s+n\s`)
+
+func drawnIn(f *model.Context, page types.Dict) (b box, ok bool) {
+	data, ok := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) {
+		err := x.DecodeWithLimit(maxPage)
+		return x.Content, err == nil
+	})
+	m := macPage.FindSubmatch(data)
+	if !ok || m == nil {
+		return b, false
+	}
+	var at [4]float64
+	for i := range at {
+		var err error
+		if at[i], err = strconv.ParseFloat(string(m[i+1]), 64); err != nil {
+			return b, false
+		}
+	}
+	return box{at[0], at[1], at[0] + at[2], at[1] + at[3]}, true
 }
 
 // linksOf are the links a page has already, by a browser that writes them.

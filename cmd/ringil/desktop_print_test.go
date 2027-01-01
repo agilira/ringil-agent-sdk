@@ -123,7 +123,7 @@ func readBack(t *testing.T, data []byte) (words []string, sheets []image.Image) 
 	for i := range n {
 		all = append(all, i+1)
 	}
-	if sheets, err = document.PagePictures(r, size, all, 600, 600, document.Limits{Time: time.Minute}); err != nil {
+	if sheets, err = document.PagePictures(r, size, all, 1200, 1200, document.Limits{Time: time.Minute}); err != nil {
 		t.Fatal(err)
 	}
 	d, err := document.Read(r, size, "x.pdf", document.Limits{})

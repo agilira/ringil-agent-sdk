@@ -103,6 +103,43 @@ func TestPrintedLinks(t *testing.T) {
 	}
 }
 
+// The Mac draws in whole points, and leaves the top one white: what it drew
+// fills the paper, or what the margins leave of it.
+func TestPrintedWholePoints(t *testing.T) {
+	for _, x := range []struct {
+		clip    string
+		margins [4]float64
+		want    string
+	}{
+		{"0 0 595 419", [4]float64{}, "1 0 0 595 420"},
+		{"28.33333 28.33333 538 363", [4]float64{28.35, 28.35, 28.35, 28.35}, "1 28 28 567 391"},
+	} {
+		data := browserPDF(t, 595, 420, "q Q q "+x.clip+" re W n 0 0.0039216 0.654902 rg 0 -1 595 421 re f Q")
+		out, _, err := Printed{Plain: data, Wide: 595.28, High: 419.53, Margins: x.margins}.Finish(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := read(t, out)
+		page, _, _, err := f.PageDict(t.Context(), 1, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, _ := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) { err := x.Decode(); return x.Content, err == nil })
+		var m matrix
+		var b box
+		if _, err := fmt.Sscanf(string(all), "q %f %f %f %f %f %f cm", &m.A, &m.B, &m.C, &m.D, &m.E, &m.F); err != nil {
+			t.Fatal(err, string(all))
+		}
+		if _, err := fmt.Sscanf(x.clip, "%f %f %f %f", &b.x0, &b.y0, &b.x1, &b.y1); err != nil {
+			t.Fatal(err)
+		}
+		b = box{b.x0, b.y0, b.x0 + b.x1, b.y0 + b.y1}.through(m)
+		if got := fmt.Sprintf("1 %.0f %.0f %.0f %.0f", b.x0, b.y0, b.x1, b.y1); got != x.want {
+			t.Errorf("%s: %s, not %s", x.clip, got, x.want)
+		}
+	}
+}
+
 // A browser that writes the links itself: they go with the page, and those to
 // the address it was given at are no more.
 func TestPrintedOwnLinks(t *testing.T) {
