@@ -38,6 +38,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/internal/safehttp"
+	"github.com/agilira/ringil-agent-sdk/internal/tunnel"
 )
 
 // Error codes.
@@ -264,7 +265,7 @@ func (p *Proxy) Listen(ctx context.Context, refused Refused) (path string, stop 
 		return "", nil, errors.Wrap(err, ErrListen, "cannot make the proxy's directory")
 	}
 	path = filepath.Join(dir, "p.sock")
-	l, err := net.Listen("unix", path)
+	l, err := tunnel.Listen(path)
 	if err != nil {
 		_ = os.RemoveAll(dir) // #nosec G104 -- best effort; the listen error is the one to report
 		return "", nil, errors.Wrap(err, ErrListen, "cannot listen on the proxy's socket")
@@ -346,7 +347,7 @@ func (p *Proxy) handle(ctx context.Context, c net.Conn, refused Refused) {
 		if _, err := io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n"); err != nil {
 			return
 		}
-		pipe(c, br, up)
+		tunnel.Carry(c, br, up)
 		return
 	}
 	forward(c, up, req)
@@ -436,29 +437,6 @@ func refuse(c net.Conn, status int, why string) {
 	_, _ = io.WriteString(c, "HTTP/1.1 "+strconv.Itoa(status)+" "+http.StatusText(status)+ // #nosec G104 -- the client may be gone
 		"\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: "+strconv.Itoa(len(body))+
 		"\r\nConnection: close\r\n\r\n"+body)
-}
-
-// pipe carries a tunnel both ways until either side ends.
-func pipe(c net.Conn, br *bufio.Reader, up net.Conn) {
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(up, br) // #nosec G104 -- the tunnel ends either way
-		closeWrite(up)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(c, up) // #nosec G104 -- as above
-		closeWrite(c)
-		done <- struct{}{}
-	}()
-	<-done
-	<-done
-}
-
-func closeWrite(c net.Conn) {
-	if hc, ok := c.(interface{ CloseWrite() error }); ok {
-		_ = hc.CloseWrite() // #nosec G104 -- the other side may be gone
-	}
 }
 
 // hopByHop are headers for this hop only, never forwarded.
