@@ -26,6 +26,7 @@
       }
     }
   };
+  const webkit = !!window.webkit?.messageHandlers; // the others cut their pages well by themselves
   let pages = 0; // how many there are, when known
   const forced = /^(page|always|left|right|recto|verso)$/;
   const tall = (e) => e.getBoundingClientRect().height;
@@ -39,7 +40,7 @@
       if (Math.abs(t - high) < 3 && Math.abs(tall(e.parentElement) - t) >= 3) { // a hair more or less, page after page, would be seen
         if (e.previousElementSibling) e.style.breakBefore = "page";
         if (e.nextElementSibling) e.style.breakAfter = "page";
-        if (t < Math.ceil(high)) e.style.paddingBottom = `${parseFloat(s.paddingBottom) + Math.ceil(high) - t}px`; // or a white thread shows under it
+        if (webkit && t < Math.ceil(high)) e.style.paddingBottom = `${parseFloat(s.paddingBottom) + Math.ceil(high) - t}px`; // or a white thread shows under it
         continue;
       }
       if (s.breakInside !== "auto" || t > high * 0.6) continue;
@@ -250,7 +251,7 @@
 *{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important;font-variant-ligatures:no-common-ligatures!important}
 :where(tr,img,svg,canvas,video,figure){break-inside:avoid}:where(h1,h2,h3,h4,h5,h6){break-after:avoid}`);
     kept();
-    if (!window.webkit?.messageHandlers) return;
+    if (!webkit) return;
     // WebKit prints what has a filter as a black box: it goes without
     for (const e of every("*")) if (style(e).filter !== "none") { e.style.setProperty("filter", "none", "important"); e.style.willChange = "filter"; }
     for (const e of every("body, body *")) if (style(e).display === "grid") flat(e);

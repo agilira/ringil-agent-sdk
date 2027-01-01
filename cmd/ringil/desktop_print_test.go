@@ -156,13 +156,7 @@ func TestLivePrintLinks(t *testing.T) {
 	if err != nil || out.Lost != 1 {
 		t.Fatal(out.Lost, err)
 	}
-	f, err := api.ReadContext(t.Context(), bytes.NewReader(out.PDF), model.NewDefaultConfiguration())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.EnsurePageCount(); err != nil || f.PageCount != 2 {
-		t.Fatal(f.PageCount, err)
-	}
+	f := pagesOf(t, out.PDF, 2)
 	page, _, up, err := f.PageDict(t.Context(), 1, false)
 	if err != nil || math.Abs(up.MediaBox.Width()-595.28) > 0.01 || math.Abs(up.MediaBox.Height()-841.89) > 0.01 {
 		t.Errorf("%v %v", up.MediaBox, err)
@@ -173,11 +167,28 @@ func TestLivePrintLinks(t *testing.T) {
 	}
 	const mm = 72 / 25.4
 	for i, top := range []float64{30, 60} {
-		at := linkAt(t, f, all[i])
-		for k, want := range []float64{20 * mm, 841.89 - (top+10)*mm, 60 * mm, 841.89 - top*mm} {
-			if math.Abs(at[k]-want) > 1.5 {
-				t.Errorf("link %d at %.1f, not %.1f", i+1, at, want)
-			}
+		near(t, linkAt(t, f, all[i]), [4]float64{20 * mm, 841.89 - (top+10)*mm, 60 * mm, 841.89 - top*mm})
+	}
+}
+
+// pagesOf is data read, of n pages.
+func pagesOf(t *testing.T, data []byte, n int) *model.Context {
+	t.Helper()
+	f, err := api.ReadContext(t.Context(), bytes.NewReader(data), model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.EnsurePageCount(); err != nil || f.PageCount != n {
+		t.Fatal(f.PageCount, err)
+	}
+	return f
+}
+
+func near(t *testing.T, at, want [4]float64) {
+	t.Helper()
+	for k := range at {
+		if math.Abs(at[k]-want[k]) > 1.5 {
+			t.Errorf("a link is at %.1f, not %.1f", at, want)
 		}
 	}
 }
