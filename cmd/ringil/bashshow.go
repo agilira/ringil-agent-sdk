@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
@@ -172,26 +171,27 @@ func (c *cli) showChanged(ctx context.Context, paths []string) string {
 	return said
 }
 
-// writtenAt is when each of the user's files in got was last written.
-func (c *cli) writtenAt(got map[string]int64) map[string]time.Time {
-	out := map[string]time.Time{}
+// writtenAt is each of the user's files in got as it was last written.
+func (c *cli) writtenAt(got map[string]int64) map[string]fileStamp {
+	out := map[string]fileStamp{}
 	for path := range got {
 		if !c.isUsersFile(path) {
 			continue
 		}
 		if info, err := os.Lstat(path); err == nil {
-			out[path] = info.ModTime()
+			out[path] = leftAs(info)
 		}
 	}
 	return out
 }
 
 // rewrittenFiles are the files in before written again in after, by path;
-// none when a command writes too many (a build, a checkout).
-func rewrittenFiles(before, after map[string]time.Time) []string {
+// none when a command writes too many (a build, a checkout). By their size
+// too: a disk's clock may go by ticks, and two writes fall in one.
+func rewrittenFiles(before, after map[string]fileStamp) []string {
 	var out []string
 	for path, at := range after {
-		if was, ok := before[path]; ok && !was.Equal(at) {
+		if was, ok := before[path]; ok && (!was.at.Equal(at.at) || was.size != at.size) {
 			out = append(out, path)
 		}
 	}

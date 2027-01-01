@@ -351,7 +351,18 @@ func TestAProjectInAHiddenFolderIsShown(t *testing.T) {
 		}
 		got[path] = 1
 	}
-	if at := c.writtenAt(got); len(at) != 1 || at[filepath.Join(root, "news.html")].IsZero() {
+	if at := c.writtenAt(got); len(at) != 1 || at[filepath.Join(root, "news.html")].at.IsZero() {
 		t.Errorf("%v", at)
+	}
+}
+
+// A file is written again when its time changes, or its size alone: two
+// writes may fall in one tick of the disk's clock.
+func TestWrittenAgainInTheSameTick(t *testing.T) {
+	now := time.Now()
+	before := map[string]fileStamp{"same": {now, 3}, "longer": {now, 3}, "later": {now, 3}, "gone": {now, 3}}
+	after := map[string]fileStamp{"same": {now, 3}, "longer": {now, 7}, "later": {now.Add(time.Nanosecond), 3}, "new": {now, 3}}
+	if got := strings.Join(rewrittenFiles(before, after), " "); got != "later longer" {
+		t.Errorf("%q", got)
 	}
 }
