@@ -359,6 +359,40 @@ func TestLivePrintWhole(t *testing.T) {
 	}
 }
 
+// What fits in what is left of a sheet is there: a grid, or a box with more
+// rows, is parted and not taken whole to the next.
+func TestLivePrintFills(t *testing.T) {
+	prints := livePrint(t)
+	card := `<div style="background:#ccc;height:300px;padding:10px">scheda%d</div>`
+	for name, x := range map[string]struct {
+		css   string
+		cards int
+		first string
+	}{
+		"una-colonna": {"display:grid;gap:20px", 3, "scheda0"},
+		"due-colonne": {"display:grid;gap:20px;grid-template-columns:1fr 1fr", 6, "scheda1"},
+		"a-capo":      {"display:flex;flex-wrap:wrap;gap:20px", 4, "scheda1"},
+		"una-pila":    {"display:flex;flex-direction:column;gap:20px", 3, "scheda0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			wide := map[bool]string{true: "<style>.g>div{width:300px}</style>"}[name == "a-capo"]
+			out, err := prints(t.Context(), "riempie-"+name, `<style>@page{size:A4;margin:10mm}body{margin:0}</style>`+wide+`<div style="height:500px">testa</div><div class=g style="`+x.css+`">`+many(x.cards, card)+`</div><p>coda`)
+			if err != nil {
+				t.Fatal(err)
+			}
+			words, sheets := readBack(t, out.PDF)
+			if len(sheets) != 2 || !strings.Contains(words[0], x.first) || strings.Contains(words[0], fmt.Sprintf("scheda%d", x.cards-1)) || !strings.Contains(words[1], "coda") {
+				t.Errorf("%d sheets, %q", len(sheets), words)
+			}
+			for i := range x.cards {
+				if strings.Count(strings.Join(words, ""), fmt.Sprintf("scheda%d", i)) != 1 {
+					t.Errorf("card %d is not read once: %q", i, words)
+				}
+			}
+		})
+	}
+}
+
 // Two columns longer than a page: no line is cut, in a grid as in a row.
 func TestLivePrintColumns(t *testing.T) {
 	prints := livePrint(t)

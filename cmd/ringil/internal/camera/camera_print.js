@@ -71,6 +71,10 @@
   // flat makes of a grid a flexible box with all in the same place, where that
   // can be: in a grid WebKit prints as if its pages ended elsewhere, and cuts
   // the words in two. What goes through more rows stays as it is.
+  // A flexible box too, of more rows, that fits in a page but not in what is
+  // left of one WebKit takes whole to the next, and leaves that half empty
+  // (1/1): its things are set side by side as floats, which it parts.
+  const floated = new Set();
   const flat = (grid) => {
     if ([...grid.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) return;
     const s = style(grid), box = grid.getBoundingClientRect(), items = [];
@@ -91,14 +95,19 @@
       end = Math.max(end, x.r.bottom);
     }
     if (items.some((x) => x.r.left < from - 0.5 || x.r.right > to + 0.5)) return;
+    const parted = lines.length > 1 && box.height <= high;
+    if (!parted && s.display !== "grid") return;
     const gaps = lines.slice(1).map((line, i) => Math.min(...line.map((x) => x.r.top)) - Math.max(...lines[i].map((x) => x.r.bottom)));
     const set = (e, rules) => { for (const [name, value] of Object.entries(rules)) e.style.setProperty(name, value, "important"); };
-    set(grid, { display: "flex", "flex-flow": "row wrap", gap: "0", "justify-content": "flex-start", "align-content": "flex-start" });
+    if (parted) { floated.add(grid); set(grid, { display: "flow-root" }); }
+    else set(grid, { display: "flex", "flex-flow": "row wrap", gap: "0", "justify-content": "flex-start", "align-content": "flex-start" });
     lines.forEach((line, i) => {
       const top = Math.min(...line.map((x) => x.r.top)), bottom = Math.max(...line.map((x) => x.r.bottom));
       let at = from;
       for (const { e, own, r } of line) {
-        const edges = own.boxSizing === "border-box" ? 0 : ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((n, x) => n + parseFloat(own[x]), 0);
+        const edged = (...sides) => (own.boxSizing === "border-box" ? 0 : sides.reduce((n, x) => n + parseFloat(own[x]), 0));
+        const edges = edged("paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth");
+        if (parted) set(e, { float: "left", clear: e === line[0].e ? "left" : "none", height: `${r.height - edged("paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth")}px`, "min-height": "0", "max-height": "none" });
         set(e, { flex: `0 0 ${r.width - edges}px`, width: `${r.width - edges}px`, "min-width": "0", "max-width": "none", "justify-self": "auto",
           "align-self": r.height >= bottom - top - 0.5 ? "stretch" : "flex-start",
           margin: `${r.top - top + (gaps[i - 1] ?? 0)}px ${e === line.at(-1).e ? Math.max(0, to - r.right - 0.1) : 0}px 0 ${r.left - at}px` });
@@ -249,7 +258,7 @@
         if (realNow() > until) break;
         const s = style(e);
         if (e instanceof HTMLTableElement) rows(e);
-        else if (/^(flex|grid)$/.test(s.display)) lines(e);
+        else if (/^(flex|grid)$/.test(s.display) || floated.has(e)) lines(e);
         else if (e instanceof HTMLElement && /^(block|list-item|flow-root)$/.test(s.display) && (s.breakInside === "avoid" || cut(e))) {
           const left = over(e, e.offsetHeight);
           if (left) down([e], left);
@@ -303,7 +312,7 @@
     }
     for (const e of every("body, body *")) {
       if (e instanceof HTMLElement) single(e);
-      if (style(e).display === "grid") flat(e);
+      if (/^(grid|flex)$/.test(style(e).display)) flat(e);
     }
     paged();
     coloured();
