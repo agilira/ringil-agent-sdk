@@ -71,7 +71,8 @@ type oauthEntry struct {
 
 // readPrivate reads a regular file of the user's, not writable by others,
 // checking the file it opened rather than the path, and following no
-// symbolic link at its name.
+// symbolic link at its name. One over maxPrivate is refused, never cut: what
+// is read may be written back.
 func readPrivate(path string) ([]byte, error) {
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
@@ -90,8 +91,15 @@ func readPrivate(path string) ([]byte, error) {
 	if !info.Mode().IsRegular() || lockfile.CheckPrivate(info) != nil {
 		return nil, errors.New(clierr.Usage, "the configuration must be a regular file of yours, not writable by others")
 	}
-	return io.ReadAll(io.LimitReader(f, 1<<20))
+	data, err := io.ReadAll(io.LimitReader(f, maxPrivate+1))
+	if err == nil && len(data) > maxPrivate {
+		return nil, errors.New(clierr.Usage, "the file is over 1 MiB")
+	}
+	return data, err
 }
+
+// maxPrivate bounds a file of settings or instructions.
+const maxPrivate = 1 << 20
 
 func closeRoot(r *os.Root) {
 	if err := r.Close(); err != nil {

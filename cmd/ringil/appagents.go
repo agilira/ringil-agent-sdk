@@ -460,9 +460,13 @@ func (c *cli) unknownTools(octx *orpheus.Context, list []string, withMemory bool
 }
 
 // replaceFile writes data to path, private, and returns how to put back
-// what was there before.
+// what was there before. A file there that cannot be read is not replaced:
+// it could not be put back, and was removed instead (1/1).
 func replaceFile(path string, data []byte) (undo func(), err error) {
 	old, rerr := readPrivate(path)
+	if rerr != nil && !os.IsNotExist(rerr) {
+		return nil, rerr
+	}
 	if err := writePrivateFile(path, data); err != nil {
 		return nil, err
 	}
