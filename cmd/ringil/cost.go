@@ -23,6 +23,8 @@ import (
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/price"
 )
 
@@ -53,9 +55,9 @@ func (e priceEntry) price() price.Price {
 func (e priceEntry) check(name string) error {
 	switch {
 	case name == "" || !dollars(e.Input) || !dollars(e.Output) || !dollars(e.CacheRead) || !dollars(e.CacheWrite) || !dollars(e.ImageOutput):
-		return errors.New(ErrUsage, "prices."+name+": prices are US dollars per million tokens, not below zero")
+		return errors.New(clierr.Usage, "prices."+name+": prices are US dollars per million tokens, not below zero")
 	case e.Input > 0 && e.Output == 0:
-		return errors.New(ErrUsage, "prices."+name+": output is missing (0 only for a free model)")
+		return errors.New(clierr.Usage, "prices."+name+": output is missing (0 only for a free model)")
 	}
 	return nil
 }
@@ -65,7 +67,7 @@ func dollars(v float64) bool { return v >= 0 && !math.IsInf(v, 0) }
 
 func (f *config) checkCosts() error {
 	if !dollars(f.MaxCost) || !dollars(f.WorkflowCost) || !dollars(f.MonthlyLimit) {
-		return errors.New(ErrUsage, "max_cost, workflow_cost and monthly_limit are amounts in US dollars, not below zero")
+		return errors.New(clierr.Usage, "max_cost, workflow_cost and monthly_limit are amounts in US dollars, not below zero")
 	}
 	for _, name := range slices.Sorted(maps.Keys(f.Prices)) {
 		if err := f.Prices[name].check(name); err != nil {
@@ -73,7 +75,7 @@ func (f *config) checkCosts() error {
 		}
 	}
 	if len(f.priceTable()) != len(f.Prices) {
-		return errors.New(ErrUsage, "prices: two names of the same model (case, . and - are the same)")
+		return errors.New(clierr.Usage, "prices: two names of the same model (case, . and - are the same)")
 	}
 	return nil
 }
@@ -133,8 +135,8 @@ func (c *cli) listedPrice(ctx context.Context, model string) (price.Price, bool)
 // subscription, and a model on this machine costs nothing: both are
 // priced at zero. OpenRouter states each call's cost, which wins; a model
 // with no price is remembered, for the dollar limits.
-func (c *cli) priced(ctx context.Context, p agent.Provider, ep endpoint, model string) agent.Provider {
-	if ep.kind == providerChatGPT || local(ep.base) {
+func (c *cli) priced(ctx context.Context, p agent.Provider, ep providers.Endpoint, model string) agent.Provider {
+	if ep.Kind == providers.ChatGPT || local(ep.Base) {
 		return price.Wrap(p, price.Price{})
 	}
 	pr, ok := c.priceOf(ctx, model)
@@ -144,7 +146,7 @@ func (c *cli) priced(ctx context.Context, p agent.Provider, ep endpoint, model s
 	}
 	// the Gemini API's own searches: the first 5,000 a month are free
 	// (03/12), which most accounts stay under
-	pr.FreeSearch = ep.kind == providerGemini
+	pr.FreeSearch = ep.Kind == providers.Gemini
 	return price.Wrap(p, pr)
 }
 
@@ -214,14 +216,14 @@ func readsPDF(base string) bool {
 // Google's (its video block, inline data), and OpenRouter's video_url
 // data URL (20/12: GLM saw one). Z.ai's own API documents only links,
 // which a model cannot fetch from this computer.
-func takesVideo(ep endpoint) bool {
-	if ep.kind == providerGemini || ep.kind == providerVertex {
+func takesVideo(ep providers.Endpoint) bool {
+	if ep.Kind == providers.Gemini || ep.Kind == providers.Vertex {
 		return true
 	}
-	if ep.kind != providerOpenAI {
+	if ep.Kind != providers.OpenAI {
 		return false
 	}
-	u, err := url.Parse(ep.base)
+	u, err := url.Parse(ep.Base)
 	return err == nil && u.Scheme == "https" && u.Hostname() == "openrouter.ai"
 }
 
@@ -230,11 +232,11 @@ func takesVideo(ep endpoint) bool {
 // and Ogg (its guide: GPT-6.3 Astra), OpenRouter whatever its provider
 // takes, of the formats it names. Google's APIs take sounds as their adapter says (nil here), the
 // others none.
-func audioFormats(ep endpoint) []string {
-	if ep.kind != providerOpenAI {
+func audioFormats(ep providers.Endpoint) []string {
+	if ep.Kind != providers.OpenAI {
 		return nil
 	}
-	u, err := url.Parse(ep.base)
+	u, err := url.Parse(ep.Base)
 	if err != nil || u.Scheme != "https" {
 		return nil
 	}
@@ -249,8 +251,8 @@ func audioFormats(ep endpoint) []string {
 
 // takesAudio: ep's API takes a sound sent inline: Google's (its audio
 // block, inline data), and those audioFormats names.
-func takesAudio(ep endpoint) bool {
-	return ep.kind == providerGemini || ep.kind == providerVertex || len(audioFormats(ep)) > 0
+func takesAudio(ep providers.Endpoint) bool {
+	return ep.Kind == providers.Gemini || ep.Kind == providers.Vertex || len(audioFormats(ep)) > 0
 }
 
 // statesCost: OpenRouter puts each call's cost in its answer.
@@ -262,9 +264,9 @@ func statesCost(base string) bool {
 // wantsCacheMarks: OpenRouter keeps in the prompt cache only what is marked
 // for Claude and for the Qwen that have an explicit cache: those it asks
 // more to write there. Every other model is cached by itself, or not at all.
-func (c *cli) wantsCacheMarks(ctx context.Context, ep endpoint, model string) bool {
+func (c *cli) wantsCacheMarks(ctx context.Context, ep providers.Endpoint, model string) bool {
 	maker, _, _ := strings.Cut(strings.TrimPrefix(model, "~"), "/")
-	if !statesCost(ep.base) || maker != "anthropic" && maker != "qwen" {
+	if !statesCost(ep.Base) || maker != "anthropic" && maker != "qwen" {
 		return false
 	}
 	p, ok := c.priceOf(ctx, model)
@@ -318,7 +320,7 @@ func (c *cli) flagDollars(ctx *orpheus.Context, name string) (float64, error) {
 	}
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || !dollars(v) {
-		return 0, errors.New(ErrUsage, "--"+name+" is an amount in US dollars, such as 0.50")
+		return 0, errors.New(clierr.Usage, "--"+name+" is an amount in US dollars, such as 0.50")
 	}
 	return v, nil
 }

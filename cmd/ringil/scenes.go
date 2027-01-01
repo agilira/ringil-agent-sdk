@@ -22,6 +22,8 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/ffmpeg"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 	"github.com/agilira/ringil-agent-sdk/transcript"
@@ -65,13 +67,13 @@ var sceneFormat = func() *agent.Format {
 
 // watchers are the run's models that watch a video and write, where their
 // API takes one.
-func (c *cli) watchers(ctx *orpheus.Context) []modelRef {
+func (c *cli) watchers(ctx *orpheus.Context) []providers.Ref {
 	res, err := c.resolver(ctx)
 	if err != nil {
 		return nil
 	}
-	return slices.DeleteFunc(slices.Clone(c.capModels(catalog.Video)), func(m modelRef) bool {
-		ep, err := c.conf().endpointNamed(m.provider)
+	return slices.DeleteFunc(slices.Clone(c.capModels(catalog.Video)), func(m providers.Ref) bool {
+		ep, err := c.conf().Providers.At(m.Provider)
 		if err != nil {
 			return true
 		}
@@ -121,7 +123,7 @@ func goesOn(length time.Duration, clips int) bool {
 func (c *cli) watcher(ctx *orpheus.Context) (agent.Provider, error) {
 	list := c.watchers(ctx)
 	if len(list) == 0 {
-		return nil, errors.New(ErrUsage, "no model that watches videos is set")
+		return nil, errors.New(clierr.Usage, "no model that watches videos is set")
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {

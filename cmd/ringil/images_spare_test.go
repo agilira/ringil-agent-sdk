@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -36,7 +37,7 @@ func makesImages(t *testing.T) (dir string, make func(in imageIn) error, paid fu
 	h.c.ws = ws
 	var mu sync.Mutex
 	n := 0
-	m := imageModel{ref: modelRef{"google", "a"}, maker: makerFunc(func(context.Context, agent.ImageRequest) (*agent.ImageResult, error) {
+	m := imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: makerFunc(func(context.Context, agent.ImageRequest) (*agent.ImageResult, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		n++

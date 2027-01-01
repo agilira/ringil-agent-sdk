@@ -23,6 +23,9 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/a2a"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/mcp/composio"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -146,23 +149,23 @@ func (c *cli) putChannels(w http.ResponseWriter, r *http.Request) {
 		s.Slack.Owners, s.Slack.Members = in.Slack.Owners, in.Slack.Members
 		s.MemberProfile, s.PublicProfile, s.Replies, s.NewAfter, s.MaxPerHour, s.Language = in.MemberProfile, in.PublicProfile, in.Replies, in.NewAfter, in.MaxPerHour, in.Language
 		return c.checkChannels(next)
-	}, func(ed *edit) {
-		ed.set("serve.telegram.owners", listOrNil(in.Telegram.Owners))
-		ed.set("serve.telegram.members", listOrNil(in.Telegram.Members))
-		ed.set("serve.telegram.company_group", in.Telegram.CompanyGroup)
-		ed.set("serve.telegram.member_phones", listOrNil(in.Telegram.MemberPhones))
-		ed.set("serve.slack.owners", listOrNil(in.Slack.Owners))
-		ed.set("serve.slack.members", listOrNil(in.Slack.Members))
-		ed.set("serve.member_profile", in.MemberProfile)
-		ed.set("serve.public_profile", in.PublicProfile)
-		ed.set("serve.replies", in.Replies)
-		ed.set("serve.new_after", in.NewAfter)
+	}, func(ed *configfile.Edit) {
+		ed.Set("serve.telegram.owners", yamlval.OrNil(in.Telegram.Owners))
+		ed.Set("serve.telegram.members", yamlval.OrNil(in.Telegram.Members))
+		ed.Set("serve.telegram.company_group", in.Telegram.CompanyGroup)
+		ed.Set("serve.telegram.member_phones", yamlval.OrNil(in.Telegram.MemberPhones))
+		ed.Set("serve.slack.owners", yamlval.OrNil(in.Slack.Owners))
+		ed.Set("serve.slack.members", yamlval.OrNil(in.Slack.Members))
+		ed.Set("serve.member_profile", in.MemberProfile)
+		ed.Set("serve.public_profile", in.PublicProfile)
+		ed.Set("serve.replies", in.Replies)
+		ed.Set("serve.new_after", in.NewAfter)
 		if in.MaxPerHour != nil {
-			ed.set("serve.max_per_hour", *in.MaxPerHour)
+			ed.Set("serve.max_per_hour", *in.MaxPerHour)
 		} else {
-			ed.set("serve.max_per_hour", nil)
+			ed.Set("serve.max_per_hour", nil)
 		}
-		ed.set("serve.language", in.Language)
+		ed.Set("serve.language", in.Language)
 	})
 }
 
@@ -267,11 +270,11 @@ func (c *cli) putMemorySettings(w http.ResponseWriter, r *http.Request) {
 	c.change(w, func(next *config) *refusal {
 		next.Memory = memoryStore{Kind: kind, URL: in.URL, Tenant: in.Tenant, Database: in.Database, Prefix: in.CollectionPrefix, Headers: in.Headers, Raw: in.Raw}
 		return nil
-	}, func(ed *edit) {
-		ed.set("memory_store", nil)
-		ed.merge("memory_store", "kind", kind, "url", in.URL, "tenant", in.Tenant, "database", in.Database, "collection_prefix", in.CollectionPrefix)
-		ed.set("memory_store.headers", headerMap(in.Headers))
-		ed.set("memory_store.raw", trueOrNone(in.Raw))
+	}, func(ed *configfile.Edit) {
+		ed.Set("memory_store", nil)
+		ed.Merge("memory_store", "kind", kind, "url", in.URL, "tenant", in.Tenant, "database", in.Database, "collection_prefix", in.CollectionPrefix)
+		ed.Set("memory_store.headers", headerMap(in.Headers))
+		ed.Set("memory_store.raw", trueOrNone(in.Raw))
 	})
 }
 
@@ -293,8 +296,8 @@ func (c *cli) putMemoryOn(w http.ResponseWriter, r *http.Request) {
 	c.change(w, func(next *config) *refusal {
 		next.NoMemory = off
 		return nil
-	}, func(ed *edit) {
-		ed.set("no_memory", trueOrNone(off))
+	}, func(ed *configfile.Edit) {
+		ed.Set("no_memory", trueOrNone(off))
 	})
 }
 
@@ -494,13 +497,13 @@ func (c *cli) putComposio(octx *orpheus.Context) http.HandlerFunc {
 // checkComposioKey asks Composio whether it takes key.
 func checkComposioKey(ctx context.Context, key string) error {
 	if !strings.HasPrefix(key, "ck_") || len(key) > 512 {
-		return errors.New(ErrUsage, "a Composio consumer key starts with ck_ (composio.dev, Settings)")
+		return errors.New(clierr.Usage, "a Composio consumer key starts with ck_ (composio.dev, Settings)")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	conn, err := mcp.Connect(ctx, composio.Connect(func(context.Context) (string, error) { return key, nil }))
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "Composio did not take the key")
+		return errors.Wrap(err, clierr.Usage, "Composio did not take the key")
 	}
 	_ = conn.Close()
 	return nil
@@ -510,7 +513,7 @@ func checkComposioKey(ctx context.Context, key string) error {
 // unless one is there.
 func (c *cli) addComposio(ctx context.Context, octx *orpheus.Context) error {
 	if c.settings == nil || c.settings.path == "" {
-		return errors.New(ErrUsage, "serve runs without a configuration directory: there is no ringil.yaml to change")
+		return errors.New(clierr.Usage, "serve runs without a configuration directory: there is no ringil.yaml to change")
 	}
 	if c.composioServer() != "" {
 		return nil
@@ -552,7 +555,7 @@ func (c *cli) removeComposioServer() bool {
 		}
 		delete(next.MCPServers, target)
 		return nil
-	}, func(ed *edit) { ed.set("mcp_servers."+target, nil) })
+	}, func(ed *configfile.Edit) { ed.Set("mcp_servers."+target, nil) })
 	if rec.status == http.StatusNoContent && target != "" {
 		_ = c.added.drop(target)
 	}
@@ -614,13 +617,13 @@ func (c *cli) putRemoteAgent(octx *orpheus.Context) http.HandlerFunc {
 			}
 			next.Agents[name] = remoteEntry{URL: in.URL, Headers: in.Headers, AllowOtherOrigin: in.AllowOtherOrigin, Disabled: in.Disabled}
 			return nil
-		}, func(ed *edit) {
+		}, func(ed *configfile.Edit) {
 			at := "agents." + name
-			ed.set(at, map[string]interface{}{})
-			ed.set(at+".url", in.URL)
-			ed.set(at+".headers", headerMap(in.Headers))
-			ed.set(at+".allow_other_origin", trueOrNone(in.AllowOtherOrigin))
-			ed.set(at+".disabled", trueOrNone(in.Disabled))
+			ed.Set(at, map[string]interface{}{})
+			ed.Set(at+".url", in.URL)
+			ed.Set(at+".headers", headerMap(in.Headers))
+			ed.Set(at+".allow_other_origin", trueOrNone(in.AllowOtherOrigin))
+			ed.Set(at+".disabled", trueOrNone(in.Disabled))
 		})
 	}
 }
@@ -676,7 +679,7 @@ func (c *cli) readCard(ctx context.Context, octx *orpheus.Context, name string, 
 	defer cancel()
 	remote, err := a2a.Connect(ctx, a2a.Remote{Name: name, URL: in.URL, AllowOtherOrigin: in.AllowOtherOrigin, Headers: headerFunc(in.Headers, res)})
 	if err != nil {
-		return http.StatusBadGateway, errors.Wrap(err, ErrUsage, "its card could not be read")
+		return http.StatusBadGateway, errors.Wrap(err, clierr.Usage, "its card could not be read")
 	}
 	_ = remote.Close()
 	return 0, nil
@@ -690,7 +693,7 @@ func (c *cli) deleteRemoteAgent(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(next.Agents, name)
 		return nil
-	}, func(ed *edit) { ed.set("agents."+name, nil) })
+	}, func(ed *configfile.Edit) { ed.Set("agents."+name, nil) })
 }
 
 type a2aIn struct {
@@ -705,7 +708,7 @@ func (c *cli) putA2A(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.change(w, func(next *config) *refusal { next.Serve.A2A = in.Expose; return nil },
-		func(ed *edit) { ed.set("serve.a2a", trueOrNone(in.Expose)) })
+		func(ed *configfile.Edit) { ed.Set("serve.a2a", trueOrNone(in.Expose)) })
 }
 
 // Restart.

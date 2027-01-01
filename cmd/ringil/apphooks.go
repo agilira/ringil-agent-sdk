@@ -24,6 +24,8 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 	"github.com/agilira/ringil-agent-sdk/workflow"
 )
@@ -89,11 +91,11 @@ func (h hooksConfig) events() map[string][]hookEntry {
 func (h hooksConfig) check() error {
 	for event, list := range h.events() {
 		if len(list) > maxHooks {
-			return errors.New(ErrUsage, "hooks."+event+": at most 16 hooks")
+			return errors.New(clierr.Usage, "hooks."+event+": at most 16 hooks")
 		}
 		for i, e := range list {
 			if err := e.check(event); err != nil {
-				return errors.New(ErrUsage, "hooks."+event+"["+strconv.Itoa(i)+"]: "+err.Error())
+				return errors.New(clierr.Usage, "hooks."+event+"["+strconv.Itoa(i)+"]: "+clierr.Said(err))
 			}
 		}
 	}
@@ -106,13 +108,13 @@ func (e hookEntry) check(event string) error {
 	}
 	switch {
 	case !slices.Contains([]string{"", "continue", "block"}, e.OnError):
-		return errors.New(ErrUsage, "on_error is continue or block")
+		return errors.New(clierr.Usage, "on_error is continue or block")
 	case len(e.Tools) > 0 && !strings.HasSuffix(event, "_tool"):
-		return errors.New(ErrUsage, "tools is for before_tool and after_tool")
+		return errors.New(clierr.Usage, "tools is for before_tool and after_tool")
 	}
 	for _, t := range e.Tools {
 		if !hookTool.MatchString(t) {
-			return errors.New(ErrUsage, "not a tool's name: "+t)
+			return errors.New(clierr.Usage, "not a tool's name: "+t)
 		}
 	}
 	_, err := e.timeout()
@@ -124,13 +126,13 @@ func (e hookEntry) check(event string) error {
 func (e hookEntry) checkCommand() error {
 	switch {
 	case len(e.Command) == 0 || strings.TrimSpace(e.Command[0]) == "":
-		return errors.New(ErrUsage, "a hook needs a command")
+		return errors.New(clierr.Usage, "a hook needs a command")
 	case !filepath.IsAbs(e.Command[0]) && strings.ContainsAny(e.Command[0], `/\`):
-		return errors.New(ErrUsage, "a hook's command is an absolute path or a program's name found in PATH, not "+e.Command[0])
+		return errors.New(clierr.Usage, "a hook's command is an absolute path or a program's name found in PATH, not "+e.Command[0])
 	}
 	for _, a := range e.Command {
 		if strings.ContainsRune(a, 0) {
-			return errors.New(ErrUsage, "a hook's command holds a NUL")
+			return errors.New(clierr.Usage, "a hook's command holds a NUL")
 		}
 	}
 	return nil
@@ -142,7 +144,7 @@ func (e hookEntry) timeout() (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(e.Timeout)
 	if err != nil || d <= 0 || d > maxHookFor {
-		return 0, errors.New(ErrUsage, "a hook's timeout is from 1s to 10m, such as 30s")
+		return 0, errors.New(clierr.Usage, "a hook's timeout is from 1s to 10m, such as 30s")
 	}
 	return d, nil
 }
@@ -218,7 +220,6 @@ func (c *cli) runHook(ctx context.Context, e hookEntry, ev hookEvent) (hookReply
 	cmd.Env = hookEnv(ev.Event)
 	cmd.Dir = c.hookDir()
 	cmd.WaitDelay = outputWait
-	hookProcess(cmd)
 	out, errOut, err := runCommand(cmd)
 	err = cleanWaitDelay(cmd, err)
 	return c.interpretHook(parent, ctx, limit, e, ev, out, errOut, err)
@@ -259,8 +260,8 @@ func (c *cli) interpretHook(parent, ctx context.Context, limit time.Duration, e 
 const outputWait = time.Second
 
 // runCommand runs cmd to its end with its output on pipes of its own
-// (Wait does not wait for them), kept within the bounds; then what it left
-// running in its group is ended, so that a child holding the output open
+// (Wait does not wait for them), kept within the bounds; then what it
+// started and left running is ended, so that a child holding the output open
 // neither loses the hook's answer nor outlives it (audit 27/11).
 func runCommand(cmd *exec.Cmd) (out, errOut []byte, err error) {
 	or, ow, err := os.Pipe()
@@ -273,14 +274,16 @@ func runCommand(cmd *exec.Cmd) (out, errOut []byte, err error) {
 		return nil, nil, err
 	}
 	cmd.Stdout, cmd.Stderr = ow, ew
-	if err := cmd.Start(); err != nil {
+	family := procs.NewFamily(cmd)
+	if err := family.Start(); err != nil {
+		family.End()
 		closeFiles(or, ow, er, ew)
 		return nil, nil, err
 	}
 	closeFiles(ow, ew) // the hook holds them now
 	outc, errc := readCapped(or, maxHookOutput), readCapped(er, maxHookReason)
 	err = cmd.Wait()
-	endGroup(cmd)
+	family.End()
 	return collect(outc, or), collect(errc, er), err
 }
 

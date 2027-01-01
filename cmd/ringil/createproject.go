@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/project"
 	"github.com/agilira/ringil-agent-sdk/redact"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -770,7 +771,7 @@ func fillFrom[T any](f *forms, form *agent.Format, system, ask string) (T, error
 		}
 		req.Messages = append(req.Messages, agent.AssistantText(cmp.Or(resp.Message.Text(), "{}")), agent.UserText("Not taken: "+err.Error()+" Fill in the form again, whole."))
 	}
-	return out, errors.New(errNoForm, form.Name+" was not filled in (stop "+string(f.last.Stop)+", "+strconv.Itoa(len(f.last.Message.Text()))+" bytes): "+err.Error())
+	return out, errors.New(errNoForm, form.Name+" was not filled in (stop "+string(f.last.Stop)+", "+strconv.Itoa(len(f.last.Message.Text()))+" bytes): "+clierr.Said(err))
 }
 
 // maxChatWords bounds the chat a form is filled in from: its end.

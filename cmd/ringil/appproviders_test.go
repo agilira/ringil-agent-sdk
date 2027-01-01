@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 )
 
@@ -136,9 +137,9 @@ func TestProvidersModelTakenOut(t *testing.T) {
 // For each capability, the first model of the order that has it.
 func TestListedFollowsTheOrder(t *testing.T) {
 	f := &config{
-		Providers: []providerEntry{
-			{Name: "nvidia", Models: []modelEntry{{ID: "glm", Caps: []string{"text"}}, {ID: "nv-embed", Caps: []string{"embed"}}}},
-			{Name: "ollama", Models: []modelEntry{{ID: "nomic", Caps: []string{"embed"}}, {ID: "qwen", Caps: []string{"text"}}, {ID: "own", OnlyChosen: true}}},
+		Providers: []providers.Entry{
+			{Name: "nvidia", Models: []providers.Model{{ID: "glm", Caps: []string{"text"}}, {ID: "nv-embed", Caps: []string{"embed"}}}},
+			{Name: "ollama", Models: []providers.Model{{ID: "nomic", Caps: []string{"embed"}}, {ID: "qwen", Caps: []string{"text"}}, {ID: "own", OnlyChosen: true}}},
 		},
 		Order: []string{"ollama:nomic", "nvidia:glm", "ollama:own"},
 	}
@@ -173,7 +174,7 @@ func TestKeyHint(t *testing.T) {
 	}
 }
 
-func refs(list []modelRef) string {
+func refs(list []providers.Ref) string {
 	out := make([]string, 0, len(list))
 	for _, m := range list {
 		out = append(out, m.String())

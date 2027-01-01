@@ -21,13 +21,15 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/backup"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 )
 
 // stateRoot is where the state lives, and its lock: <config>/ringil.
 func (c *cli) stateRoot() (string, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user config directory")
+		return "", errors.Wrap(err, clierr.Usage, "no user config directory")
 	}
 	return filepath.Join(base, "ringil"), nil
 }
@@ -136,12 +138,12 @@ func (c *cli) remoteMemory() string {
 
 func (c *cli) cmdStateExport(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 1 {
-		return errors.New(ErrUsage, "ringil state export <file.tar.gz>")
+		return errors.New(clierr.Usage, "ringil state export <file.tar.gz>")
 	}
 	path := ctx.Positional()[0]
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- the user names the file; never overwritten
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot create "+path+" (it must not exist)")
+		return errors.Wrap(err, clierr.Usage, "cannot create "+path+" (it must not exist)")
 	}
 	m, err := c.exportTo(ctx, f)
 	if cerr := f.Close(); err == nil {
@@ -149,7 +151,7 @@ func (c *cli) cmdStateExport(ctx *orpheus.Context) error {
 	}
 	if err != nil {
 		if rerr := os.Remove(path); rerr != nil {
-			return errors.Wrap(err, ErrUsage, "the export failed and left "+path)
+			return errors.Wrap(err, clierr.Usage, "the export failed and left "+path)
 		}
 		return err
 	}
@@ -158,11 +160,11 @@ func (c *cli) cmdStateExport(ctx *orpheus.Context) error {
 
 func (c *cli) cmdStateVerify(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 1 {
-		return errors.New(ErrUsage, "ringil state verify <file.tar.gz>")
+		return errors.New(clierr.Usage, "ringil state verify <file.tar.gz>")
 	}
 	f, err := os.Open(ctx.Positional()[0]) // #nosec G304 -- the user names the file
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot open the archive")
+		return errors.Wrap(err, clierr.Usage, "cannot open the archive")
 	}
 	defer closeFile(f)
 	m, err := backup.Verify(ctx.Context(), f)
@@ -176,7 +178,7 @@ func (c *cli) cmdStateVerify(ctx *orpheus.Context) error {
 // the state as it is: no ringil may be running (it holds the state).
 func (c *cli) cmdStateImport(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 1 {
-		return errors.New(ErrUsage, "ringil state import <file.tar.gz>")
+		return errors.New(clierr.Usage, "ringil state import <file.tar.gz>")
 	}
 	before, n, err := c.importState(ctx, ctx.Positional()[0])
 	if err != nil {
@@ -202,7 +204,7 @@ func (c *cli) importState(ctx *orpheus.Context, archive string) (before string, 
 	}
 	f, err := os.Open(archive) // #nosec G304 -- the user's archive, checked above
 	if err != nil {
-		return "", 0, errors.Wrap(err, ErrUsage, "cannot open the archive")
+		return "", 0, errors.Wrap(err, clierr.Usage, "cannot open the archive")
 	}
 	defer closeFile(f)
 	mine := c.conf().Memory.Dir // the archive's ringil.yaml may name another machine's folder
@@ -213,7 +215,7 @@ func (c *cli) importState(ctx *orpheus.Context, archive string) (before string, 
 	}})
 	if err != nil {
 		if before != "" { // the whole of what happened, then where the copy is
-			err = errors.Wrap(err, ErrUsage, describe(err)+"; the copy of the state made before the import is in "+before)
+			err = errors.Wrap(err, clierr.Usage, describe(err)+"; the copy of the state made before the import is in "+before)
 		}
 		return "", 0, err
 	}
@@ -234,20 +236,20 @@ func keepMemoryDir(path, dir string) error {
 	}
 	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" cannot be edited to say so")
+		return errors.Wrap(err, clierr.Usage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" cannot be edited to say so")
 	}
-	ed := &edit{w: w}
+	ed := &configfile.Edit{W: w}
 	if dir != "" {
-		ed.set("memory_store.dir", dir)
+		ed.Set("memory_store.dir", dir)
 	} else {
-		ed.set("memory_store.dir", nil)
-		dropEmpty(ed, "memory_store")
+		ed.Set("memory_store.dir", nil)
+		ed.DropEmpty("memory_store")
 	}
-	if ed.err == nil && w.HasChanges() {
-		ed.err = w.WriteConfig()
+	if ed.Err == nil && w.HasChanges() {
+		ed.Err = w.WriteConfig()
 	}
-	if ed.err != nil {
-		return errors.Wrap(ed.err, ErrUsage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" names another folder: set memory_store.dir")
+	if ed.Err != nil {
+		return errors.Wrap(ed.Err, clierr.Usage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" names another folder: set memory_store.dir")
 	}
 	return nil
 }
@@ -255,7 +257,7 @@ func keepMemoryDir(path, dir string) error {
 func verifyFile(ctx context.Context, archive string) error {
 	f, err := os.Open(archive) // #nosec G304 -- the user names the file
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot open the archive")
+		return errors.Wrap(err, clierr.Usage, "cannot open the archive")
 	}
 	defer closeFile(f)
 	_, err = backup.Verify(ctx, f)
@@ -267,17 +269,17 @@ func verifyFile(ctx context.Context, archive string) error {
 func (c *cli) safetyCopy(ctx *orpheus.Context) (string, error) {
 	data, err := c.dataDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user data directory for the copy of the state before the import")
+		return "", errors.Wrap(err, clierr.Usage, "no user data directory for the copy of the state before the import")
 	}
 	dir := filepath.Join(data, "backups")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot create "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot create "+dir)
 	}
 	pruneCopies(dir)
 	path := filepath.Join(dir, "before-import-"+strings.ReplaceAll(time.Now().Format("20060102-150405.000"), ".", "-")+".tar.gz")
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600) // #nosec G304 -- our own data directory
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot create "+path)
+		return "", errors.Wrap(err, clierr.Usage, "cannot create "+path)
 	}
 	_, err = c.exportTo(ctx, f)
 	if err == nil {
@@ -288,7 +290,7 @@ func (c *cli) safetyCopy(ctx *orpheus.Context) (string, error) {
 	}
 	if err != nil {
 		_ = os.Remove(path)
-		return "", errors.Wrap(err, ErrUsage, "the copy of the state before the import failed: nothing was imported")
+		return "", errors.Wrap(err, clierr.Usage, "the copy of the state before the import failed: nothing was imported")
 	}
 	return path, nil
 }

@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -22,6 +23,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/workbook"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
@@ -79,7 +81,7 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 		s.big.Store(true)
 		return s.Tool.Call(ctx, input)
 	}
-	written, books := s.c.writtenAt(before), booksIn(before)
+	written, books := s.c.writtenAt(before), workbook.In(before)
 	shown := shownSet{}
 	if show {
 		shown = s.c.shownFiles(ctx, s.dir, before)
@@ -95,18 +97,18 @@ func (s bashShowing) Call(ctx context.Context, input json.RawMessage) (agent.Too
 	}
 	var toCalculate []string
 	if !s.done {
-		toCalculate = s.took(input, booksWritten(books, after))
+		toCalculate = s.took(input, workbook.Written(books, after))
 	}
 	s.c.sent.byCommand(ctx, commandOf(input), s.took(input, freshFiles(before, after)))
 	if !show {
-		out.Content += calculated(ctx, toCalculate, books)
+		out.Content += workbook.Calculated(ctx, toCalculate, books)
 		return out, nil
 	}
 	if n := s.c.followMoves(ctx, shown, before, after, func(p string) bool { return len(s.took(input, []string{p})) == 1 }); n > 0 {
 		out.Content += movedLine(n)
 	}
 	made, changed := s.took(input, newFiles(before, after)), s.took(input, rewrittenFiles(written, s.c.writtenAt(after)))
-	out.Content += calculated(ctx, toCalculate, books) // before they are shown
+	out.Content += workbook.Calculated(ctx, toCalculate, books) // before they are shown
 	out.Content += s.c.showNew(ctx, made) + s.c.showChanged(ctx, changed)
 	return out, nil
 }
@@ -171,26 +173,43 @@ func (c *cli) showChanged(ctx context.Context, paths []string) string {
 	return said
 }
 
-// writtenAt is when each of the user's files in got was last written.
-func (c *cli) writtenAt(got map[string]int64) map[string]time.Time {
-	out := map[string]time.Time{}
+// lastWrite is one of the user's files as it was last written; sum is its
+// content's, when it was just written: a disk's clock may go by ticks, and
+// two writes fall in one.
+type lastWrite struct {
+	fileStamp
+	sum string
+}
+
+// clockTick is the longest tick of a disk's clock (FAT's: two seconds).
+const clockTick = 2 * time.Second
+
+// writtenAt is each of the user's files in got as it was last written.
+func (c *cli) writtenAt(got map[string]int64) map[string]lastWrite {
+	out := map[string]lastWrite{}
 	for path := range got {
 		if !c.isUsersFile(path) {
 			continue
 		}
-		if info, err := os.Lstat(path); err == nil {
-			out[path] = info.ModTime()
+		info, err := os.Lstat(path)
+		if err != nil {
+			continue
 		}
+		w := lastWrite{fileStamp: leftAs(info)}
+		if time.Since(w.at) <= clockTick {
+			w.sum = fileSum(path)
+		}
+		out[path] = w
 	}
 	return out
 }
 
 // rewrittenFiles are the files in before written again in after, by path;
 // none when a command writes too many (a build, a checkout).
-func rewrittenFiles(before, after map[string]time.Time) []string {
+func rewrittenFiles(before, after map[string]lastWrite) []string {
 	var out []string
-	for path, at := range after {
-		if was, ok := before[path]; ok && !was.Equal(at) {
+	for path, now := range after {
+		if was, ok := before[path]; ok && was.again(path, now) {
 			out = append(out, path)
 		}
 	}
@@ -199,6 +218,18 @@ func rewrittenFiles(before, after map[string]time.Time) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// again: the file at path, now as it is, was written since w.
+func (w lastWrite) again(path string, now lastWrite) bool {
+	if !w.at.Equal(now.at) || w.size != now.size {
+		return true
+	}
+	if w.sum == "" {
+		return false
+	}
+	sum := cmp.Or(now.sum, fileSum(path))
+	return sum != "" && sum != w.sum
 }
 
 // keptPaths are the paths of the conversation's artifacts.

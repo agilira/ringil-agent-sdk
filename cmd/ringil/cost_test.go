@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/price"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
@@ -204,15 +205,15 @@ func TestReadsPDF(t *testing.T) {
 // OpenRouter's over https (C1a); never Z.ai's own, which takes links.
 func TestTakesVideo(t *testing.T) {
 	for _, c := range []struct {
-		ep   endpoint
+		ep   providers.Endpoint
 		want bool
 	}{
-		{endpoint{kind: providerGemini}, true},
-		{endpoint{kind: providerVertex}, true},
-		{endpoint{kind: providerOpenAI, base: "https://openrouter.ai/api/v1"}, true},
-		{endpoint{kind: providerOpenAI, base: "http://openrouter.ai/api/v1"}, false},
-		{endpoint{kind: providerOpenAI, base: "https://api.z.ai/api/paas/v4"}, false},
-		{endpoint{kind: providerAnthropic, base: "https://openrouter.ai/api/v1"}, false},
+		{providers.Endpoint{Kind: providers.Gemini}, true},
+		{providers.Endpoint{Kind: providers.Vertex}, true},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "https://openrouter.ai/api/v1"}, true},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "http://openrouter.ai/api/v1"}, false},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "https://api.z.ai/api/paas/v4"}, false},
+		{providers.Endpoint{Kind: providers.Anthropic, Base: "https://openrouter.ai/api/v1"}, false},
 	} {
 		if takesVideo(c.ep) != c.want {
 			t.Errorf("%+v: %v", c.ep, !c.want)
@@ -257,7 +258,7 @@ func TestVideoGoesWhereItIsTaken(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		p, err := h.c.chain(ctx, res, []modelRef{{"zai", "glm-x"}, {"openrouter", "z-ai/glm-x"}}, "")
+		p, err := h.c.chain(ctx, res, []providers.Ref{{Provider: "zai", Model: "glm-x"}, {Provider: "openrouter", Model: "z-ai/glm-x"}}, "")
 		if err != nil {
 			return err
 		}
@@ -348,18 +349,18 @@ func TestStallFor(t *testing.T) {
 func TestAudioFormats(t *testing.T) {
 	all := []string{"wav", "mp3", "aiff", "aac", "ogg", "flac", "m4a"}
 	for _, c := range []struct {
-		ep    endpoint
+		ep    providers.Endpoint
 		want  []string
 		takes bool
 	}{
-		{endpoint{kind: providerGemini}, nil, true},
-		{endpoint{kind: providerVertex}, nil, true},
-		{endpoint{kind: providerOpenAI, base: "https://api.openai.com/v1"}, []string{"wav", "mp3", "m4a", "ogg"}, true},
-		{endpoint{kind: providerOpenAI, base: "https://API.OPENAI.COM/v1"}, []string{"wav", "mp3", "m4a", "ogg"}, true},
-		{endpoint{kind: providerOpenAI, base: "https://openrouter.ai/api/v1"}, all, true},
-		{endpoint{kind: providerOpenAI, base: "http://openrouter.ai/api/v1"}, nil, false},
-		{endpoint{kind: providerOpenAI, base: "https://api.z.ai/api/paas/v4"}, nil, false},
-		{endpoint{kind: providerAnthropic, base: "https://openrouter.ai/api/v1"}, nil, false},
+		{providers.Endpoint{Kind: providers.Gemini}, nil, true},
+		{providers.Endpoint{Kind: providers.Vertex}, nil, true},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "https://api.openai.com/v1"}, []string{"wav", "mp3", "m4a", "ogg"}, true},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "https://API.OPENAI.COM/v1"}, []string{"wav", "mp3", "m4a", "ogg"}, true},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "https://openrouter.ai/api/v1"}, all, true},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "http://openrouter.ai/api/v1"}, nil, false},
+		{providers.Endpoint{Kind: providers.OpenAI, Base: "https://api.z.ai/api/paas/v4"}, nil, false},
+		{providers.Endpoint{Kind: providers.Anthropic, Base: "https://openrouter.ai/api/v1"}, nil, false},
 	} {
 		if got := audioFormats(c.ep); !slices.Equal(got, c.want) || takesAudio(c.ep) != c.takes {
 			t.Errorf("%+v: %v, %v", c.ep, got, takesAudio(c.ep))
@@ -393,14 +394,14 @@ func TestHeardFormatsOnlyToAModelThatHears(t *testing.T) {
 	env(h, map[string]string{"OPENROUTER_API_KEY": "k"})
 	writeConfig(t, h.dir, "providers:\n  - name: openrouter\n    models: [{id: some/text, caps: [text]}, {id: google/gemini-x, caps: [text, audio]}]\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-		ep, err := h.c.conf().endpointNamed("openrouter")
+		ep, err := h.c.conf().Providers.At("openrouter")
 		if err != nil {
 			return err
 		}
-		if got := h.c.heardFormats(modelRef{"openrouter", "some/text"}, ep); got != nil {
+		if got := h.c.heardFormats(providers.Ref{Provider: "openrouter", Model: "some/text"}, ep); got != nil {
 			t.Errorf("a model that does not hear given %v", got)
 		}
-		if got := h.c.heardFormats(modelRef{"openrouter", "google/gemini-x"}, ep); len(got) == 0 {
+		if got := h.c.heardFormats(providers.Ref{Provider: "openrouter", Model: "google/gemini-x"}, ep); len(got) == 0 {
 			t.Error("a model that hears given no format")
 		}
 		return nil
@@ -423,7 +424,7 @@ func TestAudioGoesWhereItIsTaken(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		p, err := h.c.chain(ctx, res, []modelRef{{"zai", "glm-x"}, {"openrouter", "google/gemini-x"}}, "")
+		p, err := h.c.chain(ctx, res, []providers.Ref{{Provider: "zai", Model: "glm-x"}, {Provider: "openrouter", Model: "google/gemini-x"}}, "")
 		if err != nil {
 			return err
 		}

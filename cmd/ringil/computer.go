@@ -21,6 +21,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
 const (
@@ -133,7 +135,7 @@ func (l look) run(ctx context.Context) string {
 	cmd := exec.CommandContext(ctx, l.line[0], l.line[1:]...) // #nosec G204 -- one of looks
 	cmd.WaitDelay = time.Second
 	cmd.Dir = os.TempDir()
-	hideConsole(cmd)
+	procs.HideConsole(cmd)
 	if runtime.GOOS != "windows" { // the user's own settings of top would show other things
 		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "LC_ALL=C", "HOME=/nonexistent", "TERM=dumb"}
 	}

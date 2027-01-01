@@ -16,19 +16,22 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 )
 
 // config is ringil.yaml. A setting given as a flag wins for that command;
 // --provider and --model (RINGIL_PROVIDER, RINGIL_MODEL) put a model of
-// their own first. The providers are one ordered list (providers.go): for
+// their own first. The providers are one ordered list (internal/providers): for
 // each capability the first that has it answers, the others in order when
 // it does not. Keys are the global flags' names with _ for -. Secrets are
 // never in it: key and ${NAME} name the variables that hold them. A file
 // of an earlier form is moved to this one when it is read (migrate.go).
 type config struct {
-	Providers []providerEntry `argus:"providers"`
+	Providers providers.List `argus:"providers"`
 	// Order is the models' order across providers ("ollama:nomic-embed"):
 	// for each capability the first that has it answers. Models it does
 	// not name follow, by provider in order; none, the providers' order.
@@ -114,7 +117,7 @@ type embedderConfig struct {
 
 func (e embedderConfig) check() error {
 	if e.Dimensions < 0 {
-		return errors.New(ErrUsage, "embedder.dimensions cannot be negative")
+		return errors.New(clierr.Usage, "embedder.dimensions cannot be negative")
 	}
 	return nil
 }
@@ -147,13 +150,13 @@ func (m memoryStore) check() error {
 	server, known := map[string]bool{"": false, "sqlite": false, "chroma": true, "mem0": true}[m.Kind]
 	switch {
 	case !known:
-		return errors.New(ErrUsage, "memory_store.kind is sqlite, chroma or mem0")
+		return errors.New(clierr.Usage, "memory_store.kind is sqlite, chroma or mem0")
 	case server && m.URL == "":
-		return errors.New(ErrUsage, "memory_store: "+m.Kind+" needs its url")
+		return errors.New(clierr.Usage, "memory_store: "+m.Kind+" needs its url")
 	case m.Raw && m.Kind != "mem0":
-		return errors.New(ErrUsage, "memory_store.raw is for mem0")
+		return errors.New(clierr.Usage, "memory_store.raw is for mem0")
 	case m.Prefix != "" && !collectionPrefix.MatchString(m.Prefix):
-		return errors.New(ErrUsage, "memory_store.collection_prefix is 1-64 letters, digits, . _ -, starting with a letter or digit")
+		return errors.New(clierr.Usage, "memory_store.collection_prefix is 1-64 letters, digits, . _ -, starting with a letter or digit")
 	}
 	return checkDirKey("memory_store.dir", m.Dir)
 }
@@ -162,7 +165,7 @@ func (m memoryStore) check() error {
 // gate ("" for the default).
 func checkDirKey(key, dir string) error {
 	if dir != "" && !filepath.IsAbs(dir) {
-		return errors.New(ErrUsage, key+" is an absolute path")
+		return errors.New(clierr.Usage, key+" is an absolute path")
 	}
 	return gatePath(key, dir)
 }
@@ -266,7 +269,7 @@ func (s serveConfig) newAfter() string {
 func (f *config) checkPaths() error {
 	if f.AuditFile != "" {
 		if err := argus.ValidateSecurePath(f.AuditFile); err != nil {
-			return errors.New(ErrUsage, "audit_file is not a path ringil writes: "+f.AuditFile)
+			return errors.New(clierr.Usage, "audit_file is not a path ringil writes: "+f.AuditFile)
 		}
 	}
 	for what, p := range map[string]string{"audit_file": f.AuditFile, "sessions_dir": f.SessionsDir, "serve.app": f.Serve.App} {
@@ -288,11 +291,11 @@ func (f *config) checkPaths() error {
 
 func checkInstructionsPath(p string) error {
 	if strings.ContainsAny(p, "*?[") {
-		return errors.New(ErrUsage, "an instructions file's path cannot hold * ? or [: "+p)
+		return errors.New(clierr.Usage, "an instructions file's path cannot hold * ? or [: "+p)
 	}
 	if p != "" {
 		if err := argus.ValidateSecurePath(p); err != nil {
-			return errors.New(ErrUsage, "an instructions file's path is not one ringil reads: "+p)
+			return errors.New(clierr.Usage, "an instructions file's path is not one ringil reads: "+p)
 		}
 	}
 	return gatePath("an instructions file", p)
@@ -330,7 +333,7 @@ func (s serveConfig) fixed() serveConfig {
 // Validate is what a file must be to be applied at all: a reload that
 // fails it is refused and the last good file stays.
 func (f *config) Validate() error {
-	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Scratchpads.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
+	checks := []func() error{f.Proxy.check, f.Permissions.check, f.Providers.Check, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Scratchpads.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err
@@ -359,7 +362,7 @@ func (f *config) checkProfiles() error {
 func (f *config) checkMCP() error {
 	for _, name := range sortedKeys(f.MCPServers) {
 		if err := f.MCPServers[name].check(name); err != nil {
-			return errors.New(ErrUsage, "mcp_servers."+name+": "+err.Error())
+			return errors.New(clierr.Usage, "mcp_servers."+name+": "+clierr.Said(err))
 		}
 	}
 	return nil
@@ -368,13 +371,13 @@ func (f *config) checkMCP() error {
 func (s serveConfig) check() error {
 	switch {
 	case !slices.Contains([]string{"", "voice", "text"}, s.Replies):
-		return errors.New(ErrUsage, "serve.replies is voice or text")
+		return errors.New(clierr.Usage, "serve.replies is voice or text")
 	case !slices.Contains([]string{"", "en", "it"}, s.Language):
-		return errors.New(ErrUsage, "serve.language is en or it")
+		return errors.New(clierr.Usage, "serve.language is en or it")
 	case s.MaxRuns < 0:
-		return errors.New(ErrUsage, "serve.max_runs cannot be negative")
+		return errors.New(clierr.Usage, "serve.max_runs cannot be negative")
 	case s.NoTriggers && s.Webhooks != "":
-		return errors.New(ErrUsage, "serve.webhooks sets off triggers: it does not go with serve.no_triggers")
+		return errors.New(clierr.Usage, "serve.webhooks sets off triggers: it does not go with serve.no_triggers")
 	}
 	_, err := newAfter(s.newAfter())
 	return err
@@ -436,9 +439,9 @@ func voiceOf(f *config) string {
 		list := f.withCap(catalog.Known{}, f.listed(), c)
 		var models []string
 		for _, m := range list {
-			ep, _ := f.endpointNamed(m.provider)
-			p, _ := f.entry(m.provider)
-			models = append(models, strings.Join([]string{m.String(), ep.kind, ep.base, ep.keyName, p.Voice}, "|"))
+			ep, _ := f.Providers.At(m.Provider)
+			p, _ := f.Providers.Named(m.Provider)
+			models = append(models, strings.Join([]string{m.String(), ep.Kind, ep.Base, ep.KeyName, p.Voice}, "|"))
 		}
 		parts = append(parts, strings.Join(models, ";"))
 	}

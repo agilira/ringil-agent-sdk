@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/workflow"
 )
@@ -53,7 +54,7 @@ func (c *cli) reports(ctx context.Context, a agent.Agent, conv agent.Conversatio
 func (c *cli) workflowDir() (string, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user config directory")
+		return "", errors.Wrap(err, clierr.Usage, "no user config directory")
 	}
 	return filepath.Join(base, "ringil", "workflows"), nil
 }
@@ -186,14 +187,14 @@ func summary(st *workflow.State) string {
 // cmdWorkflowResume continues an interrupted workflow from its journal.
 func (c *cli) cmdWorkflowResume(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 1 {
-		return errors.New(ErrUsage, "name the workflow: ringil workflow resume <id>")
+		return errors.New(clierr.Usage, "name the workflow: ringil workflow resume <id>")
 	}
 	defer c.shutdown()
 	if _, err := c.agent(ctx); err != nil { // builds the crew with its tools
 		return err
 	}
 	if c.crew == nil {
-		return errors.New(ErrUsage, "workflows need the agent's tools; drop --no-tools")
+		return errors.New(clierr.Usage, "workflows need the agent's tools; drop --no-tools")
 	}
 	j, err := c.journal()
 	if err != nil {
@@ -202,7 +203,7 @@ func (c *cli) cmdWorkflowResume(ctx *orpheus.Context) error {
 	id := ctx.Positional()[0]
 	st, err := j.Load(ctx.Context(), id)
 	if err != nil || st == nil {
-		return errors.New(ErrUsage, "no workflow "+id)
+		return errors.New(clierr.Usage, "no workflow "+id)
 	}
 	r, err := c.budgetedRunner(ctx)
 	if err != nil {
@@ -220,7 +221,7 @@ func (c *cli) cmdWorkflowResume(ctx *orpheus.Context) error {
 // standard input, after the user checked what it did.
 func (c *cli) cmdWorkflowResolve(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 2 {
-		return errors.New(ErrUsage, "ringil workflow resolve <id> <step>, with the step's outcome on standard input")
+		return errors.New(clierr.Usage, "ringil workflow resolve <id> <step>, with the step's outcome on standard input")
 	}
 	j, err := c.journal()
 	if err != nil {
@@ -231,7 +232,7 @@ func (c *cli) cmdWorkflowResolve(ctx *orpheus.Context) error {
 		return err
 	}
 	if strings.TrimSpace(string(report)) == "" {
-		return errors.New(ErrUsage, "write the step's verified outcome on standard input")
+		return errors.New(clierr.Usage, "write the step's verified outcome on standard input")
 	}
 	if err := workflow.Resolve(ctx.Context(), j, ctx.Positional()[0], ctx.Positional()[1], string(report)); err != nil {
 		return err
@@ -243,7 +244,7 @@ func (c *cli) cmdWorkflowResolve(ctx *orpheus.Context) error {
 // for when the user checked that running it twice is safe.
 func (c *cli) cmdWorkflowRetry(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 2 {
-		return errors.New(ErrUsage, "ringil workflow retry <id> <step>")
+		return errors.New(clierr.Usage, "ringil workflow retry <id> <step>")
 	}
 	j, err := c.journal()
 	if err != nil {
@@ -259,7 +260,7 @@ func (c *cli) cmdWorkflowRetry(ctx *orpheus.Context) error {
 // and reports in clear.
 func (c *cli) cmdWorkflowRemove(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) == 0 {
-		return errors.New(ErrUsage, "name the workflows to delete (see: ringil workflow)")
+		return errors.New(clierr.Usage, "name the workflows to delete (see: ringil workflow)")
 	}
 	j, err := c.journal()
 	if err != nil {

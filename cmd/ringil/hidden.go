@@ -17,6 +17,7 @@ import (
 	goerrors "github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/redact"
 )
 
@@ -210,7 +211,7 @@ func (c *cli) record(m agent.Message) agent.Message {
 func (c *cli) noMarks(next func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.ToolCall, error)) func(context.Context, agent.ToolCall, agent.ToolSpec) (agent.ToolCall, error) {
 	return func(ctx context.Context, call agent.ToolCall, spec agent.ToolSpec) (agent.ToolCall, error) {
 		if (call.Name == "bash" || call.Name == runPythonTool) && redact.HasMark(string(call.Input)) {
-			return call, agent.ToolError(ErrUsage, "Not run: the command has a [hidden-key:...] in it, which only stands for a key and would be used as it is. "+
+			return call, agent.ToolError(clierr.Usage, "Not run: the command has a [hidden-key:...] in it, which only stands for a key and would be used as it is. "+
 				"To change a file that holds a key, use edit_file or write_file: they put the key back. A command that needs a key must read it from its file.")
 		}
 		if next == nil {

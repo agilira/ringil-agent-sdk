@@ -15,6 +15,9 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
@@ -32,10 +35,10 @@ type setup struct {
 	base        secrets.Map // what opens the store (a passphrase, a token), for this setup only
 	keys        secrets.Store
 	provider    providerChoice
-	endpoint    endpoint // the chosen provider, resolved
-	custom      bool     // a server of one's own: written to the providers section
-	allowHTTP   bool     // plain http to another host, which the user allowed
-	key         string   // the model's key, to list the models and try one
+	endpoint    providers.Endpoint // the chosen provider, resolved
+	custom      bool               // a server of one's own: written to the providers section
+	allowHTTP   bool               // plain http to another host, which the user allowed
+	key         string             // the model's key, to list the models and try one
 	model       string
 	prompt      string
 	memory      memoryStore
@@ -58,10 +61,10 @@ type setup struct {
 func (c *cli) cmdSetup(ctx *orpheus.Context) error {
 	path, _ := c.configPath(ctx)
 	if path == "" {
-		return errors.New(ErrUsage, "no config directory to write ringil.yaml in")
+		return errors.New(clierr.Usage, "no config directory to write ringil.yaml in")
 	}
 	if err := argus.ValidateSecurePath(path); err != nil {
-		return errors.New(ErrUsage, "not a path ringil writes its configuration to: "+describe(err))
+		return errors.New(clierr.Usage, "not a path ringil writes its configuration to: "+describe(err))
 	}
 	s := &setup{c: c, ctx: ctx.Context(), p: c.prompter(), path: path, base: secrets.Map{}}
 	steps := []func() error{s.intro, s.chooseStore, s.chooseProvider, s.askCredential, s.chooseModel,
@@ -171,7 +174,7 @@ func (s *setup) intro() error {
 	}
 	ok, err := s.p.Confirm(s.path+" exists: update it? (what this setup does not ask stays as it is)", true)
 	if err == nil && !ok {
-		err = errors.New(ErrUsage, "setup stopped: "+s.path+" left as it is")
+		err = errors.New(clierr.Usage, "setup stopped: "+s.path+" left as it is")
 	}
 	return err
 }
@@ -191,7 +194,7 @@ func (s *setup) choose(question string, options []string) (int, error) {
 			return 0, lerr
 		}
 	}
-	return 0, errors.Wrap(err, ErrUsage, "no valid answer")
+	return 0, errors.Wrap(err, clierr.Usage, "no valid answer")
 }
 
 // ask asks until the answer passes check (three tries).
@@ -210,7 +213,7 @@ func (s *setup) ask(question, def string, check func(string) error) (string, err
 			return "", lerr
 		}
 	}
-	return "", errors.Wrap(err, ErrUsage, "no valid answer")
+	return "", errors.Wrap(err, clierr.Usage, "no valid answer")
 }
 
 func (s *setup) chooseStore() error {
@@ -241,10 +244,10 @@ func (s *setup) chooseStore() error {
 func (s *setup) keptSecrets(kind string) secretsConfig {
 	c := secretsConfig{Store: kind}
 	w, err := argus.NewConfigWriter(s.path, argus.FormatYAML, nil)
-	if err != nil || stringOf(w.GetValue("secrets.store")) != kind {
+	if err != nil || yamlval.Text(w.GetValue("secrets.store")) != kind {
 		return c // a file that does not read is refused when written
 	}
-	get := func(k string) string { return stringOf(w.GetValue("secrets." + k)) }
+	get := func(k string) string { return yamlval.Text(w.GetValue("secrets." + k)) }
 	c.Service, c.File, c.PassphraseEnv = get("keyring_service"), get("file"), get("passphrase_env")
 	c.Vault = vaultConfig{Mount: get("vault.mount"), TokenEnv: get("vault.token_env"), Namespace: get("vault.namespace"),
 		URL: get("vault.url"), Path: get("vault.path")}
@@ -267,7 +270,7 @@ func (s *setup) fileStore() error {
 		return err
 	}
 	if again != pass {
-		return errors.New(ErrUsage, "the two passphrases differ")
+		return errors.New(clierr.Usage, "the two passphrases differ")
 	}
 	env := s.secrets.store("").PassphraseEnv
 	s.base[env] = pass
@@ -308,7 +311,7 @@ func (s *setup) openStore() error {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "ringil"), 0o700); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot make the config directory")
+		return errors.Wrap(err, clierr.Usage, "cannot make the config directory")
 	}
 	base := secrets.Chain(lookupEnv{s.c.getenv}, s.base)
 	keys, err := store.Open(s.ctx, s.secrets.store(dir), base)
@@ -318,7 +321,7 @@ func (s *setup) openStore() error {
 	s.keys = keys
 	if _, _, err := secrets.Lookup(s.ctx, keys, "RINGIL_SETUP_PROBE"); err != nil {
 		s.closeStore()
-		return errors.Wrap(err, ErrUsage, "the store does not answer: "+err.Error())
+		return errors.Wrap(err, clierr.Usage, "the store does not answer: "+clierr.Said(err))
 	}
 	return nil
 }

@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // iconICNS is Ringil's icon for macOS, made from icon/ringil.svg.
@@ -23,7 +25,7 @@ var iconICNS []byte
 func appBundle() (string, error) {
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no home directory")
+		return "", errors.Wrap(err, clierr.Usage, "no home directory")
 	}
 	return filepath.Join(home, "Applications", "Ringil.app"), nil
 }
@@ -37,7 +39,7 @@ func (c *cli) makeShortcut(exe string, flags []string) (string, error) {
 		return "", err
 	}
 	if !oursOrNone(app) {
-		return "", errors.New(ErrUsage, app+" is not the one ringil made: left as it is")
+		return "", errors.New(clierr.Usage, app+" is not the one ringil made: left as it is")
 	}
 	script := "#!/bin/sh\nexec " + shellQuote(exe)
 	for _, f := range flags {
@@ -58,7 +60,7 @@ func (c *cli) makeShortcut(exe string, flags []string) (string, error) {
 	}
 	for _, f := range files {
 		if err := os.MkdirAll(filepath.Dir(f.path), 0o700); err != nil {
-			return "", errors.Wrap(err, ErrUsage, "cannot make "+filepath.Dir(f.path))
+			return "", errors.Wrap(err, clierr.Usage, "cannot make "+filepath.Dir(f.path))
 		}
 		if err := writeAtomic(f.path, f.body, f.mode); err != nil {
 			return "", err
@@ -76,7 +78,7 @@ func removeShortcut() error {
 		return nil
 	}
 	if !oursOrNone(app) {
-		return errors.New(ErrUsage, app+" is not the one ringil made: left as it is")
+		return errors.New(clierr.Usage, app+" is not the one ringil made: left as it is")
 	}
 	return os.RemoveAll(app)
 }

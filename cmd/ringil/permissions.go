@@ -17,6 +17,9 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -72,7 +75,7 @@ func (c *cli) hostMode(ctx *orpheus.Context) agent.Mode {
 
 func (p permissionsConfig) check() error {
 	if _, ok := modes[p.Mode]; !ok {
-		return errors.New(ErrUsage, "permissions.mode is default, accept-edits, plan or bypass")
+		return errors.New(clierr.Usage, "permissions.mode is default, accept-edits, plan or bypass")
 	}
 	_, err := p.rules()
 	return err
@@ -85,7 +88,7 @@ func (p permissionsConfig) rules() ([]agent.Rule, error) {
 		for _, text := range texts {
 			r, err := agent.ParseRule(effect, text)
 			if err != nil {
-				return nil, errors.Wrap(err, ErrUsage, "permissions."+string(effect)+": "+err.Error())
+				return nil, errors.Wrap(err, clierr.Usage, "permissions."+string(effect)+": "+clierr.Said(err))
 			}
 			rules = append(rules, r)
 		}
@@ -284,7 +287,7 @@ func (c *cli) keepInConversation(ctx context.Context, conv, who string, r agent.
 // writer: the rest of the file stays as it is.
 func (c *cli) keepRule(r agent.Rule) error {
 	if c.settings == nil || c.settings.path == "" {
-		return errors.New(ErrUsage, "no configuration file: the rule holds for this session only")
+		return errors.New(clierr.Usage, "no configuration file: the rule holds for this session only")
 	}
 	if err := c.writeRuleLocked(r); err != nil {
 		return err
@@ -297,18 +300,18 @@ func (c *cli) writeRuleLocked(r agent.Rule) error {
 	path := c.configName()
 	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, path+" cannot be edited: the rule holds for this session only ("+describe(err)+")")
+		return errors.Wrap(err, clierr.Usage, path+" cannot be edited: the rule holds for this session only ("+describe(err)+")")
 	}
-	allow := stringsOf(w.GetValue("permissions.allow"))
+	allow := yamlval.Texts(w.GetValue("permissions.allow"))
 	if slices.Contains(allow, r.String()) {
 		return nil
 	}
-	e := &edit{w: w}
-	e.set("permissions.allow", append(allow, r.String()))
-	if e.err != nil {
-		return e.err
+	e := &configfile.Edit{W: w}
+	e.Set("permissions.allow", append(allow, r.String()))
+	if e.Err != nil {
+		return e.Err
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	return w.WriteConfig()

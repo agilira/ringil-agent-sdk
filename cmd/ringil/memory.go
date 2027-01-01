@@ -20,6 +20,8 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
@@ -41,7 +43,7 @@ func (c *cli) memory(ctx *orpheus.Context) (agent.Memory, error) {
 	}
 	root, err := c.memoryRoot()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "no user config directory; use --no-memory")
+		return nil, errors.Wrap(err, clierr.Usage, "no user config directory; use --no-memory")
 	}
 	dir, ok := c.memoryDir(root)
 	if !ok {
@@ -148,7 +150,7 @@ func (c *cli) dropProjectMemory(ctx context.Context, id string) {
 // a Chroma collection of its own.
 func (c *cli) chromaMemory(ctx *orpheus.Context, store memoryStore, emb agent.Embedder) (agent.Memory, error) {
 	if emb == nil {
-		return nil, errors.New(ErrUsage, "memory_store chroma finds memories by meaning: give a provider a model that embeds (caps: [embed])")
+		return nil, errors.New(clierr.Usage, "memory_store chroma finds memories by meaning: give a provider a model that embeds (caps: [embed])")
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
@@ -207,30 +209,30 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 		return nil, nil
 	}
 	m := list[0]
-	ep, err := c.conf().endpointNamed(m.provider)
+	ep, err := c.conf().Providers.At(m.Provider)
 	switch {
 	case err != nil:
 		return nil, err
-	case !hearsAndSpeaks(ep.kind):
-		return nil, errors.New(ErrUsage, m.String()+": "+ep.name+" speaks "+ep.kind+", which has no embedding models here")
-	case ep.ollama:
+	case !providers.HearsAndSpeaks(ep.Kind):
+		return nil, errors.New(clierr.Usage, m.String()+": "+ep.Name+" speaks "+ep.Kind+", which has no embedding models here")
+	case ep.Ollama:
 		e := c.conf().Embedder
-		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.base, "/"), "/v1"), Model: m.model,
+		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/v1"), Model: m.Model,
 			QueryPrefix: e.QueryPrefix, DocumentPrefix: e.DocumentPrefix, Dimensions: e.Dimensions, AllowHTTP: c.flagBool(ctx, "allow-http")})
 		if err != nil {
 			return nil, err
 		}
-		return c.guarded(ep, m.model).Embedder(c.filter().Embedder(emb)), nil
+		return c.guarded(ep, m.Model).Embedder(c.filter().Embedder(emb)), nil
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return c.endpointEmbedder(ctx, res, ep, m.model)
+	return c.endpointEmbedder(ctx, res, ep, m.Model)
 }
 
 // endpointEmbedder is model at ep, with its key, guarded.
-func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {
+func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) (agent.Embedder, error) {
 	emb, err := c.bareEmbedder(ctx, res, ep, model)
 	if err != nil {
 		return nil, err
@@ -238,17 +240,17 @@ func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep en
 	return c.guarded(ep, model).Embedder(c.filter().Embedder(emb)), nil
 }
 
-func (c *cli) bareEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {
-	if ep.kind == providerGemini {
+func (c *cli) bareEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) (agent.Embedder, error) {
+	if ep.Kind == providers.Gemini {
 		cfg := c.geminiConfig(ctx, res, ep, model)
 		cfg.Dimensions = c.conf().Embedder.Dimensions
 		return gemini.NewEmbedder(cfg)
 	}
 	inputType, hasInputType, _ := secrets.Lookup(ctx.Context(), res, "RINGIL_EMBED_INPUT_TYPE")
 	return c.newEmbedder(openai.Config{
-		BaseURL:   ep.base,
+		BaseURL:   ep.Base,
 		Model:     model,
-		KeyFunc:   keyFunc(res, ep.keyName),
+		KeyFunc:   keyFunc(res, ep.KeyName),
 		AllowHTTP: c.flagBool(ctx, "allow-http"),
 		// Asymmetric models (NVIDIA NIM) need input_type.
 		EmbedInputType: (hasInputType && strings.TrimSpace(inputType) == "1") || c.conf().EmbedInputType,
@@ -281,7 +283,7 @@ func (c *cli) cmdMemory(ctx *orpheus.Context) error {
 func (c *cli) cmdMemoryRemove(ctx *orpheus.Context) error {
 	ids := ctx.Positional()
 	if len(ids) == 0 {
-		return errors.New(ErrUsage, "name the memories to delete (see: ringil memory)")
+		return errors.New(clierr.Usage, "name the memories to delete (see: ringil memory)")
 	}
 	m, err := c.memory(ctx)
 	if err != nil || m == nil {

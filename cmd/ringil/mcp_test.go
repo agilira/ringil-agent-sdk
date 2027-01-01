@@ -13,6 +13,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -38,11 +39,11 @@ func TestServerEntryChecks(t *testing.T) {
 	h := newHarness(t, "")
 	res := secrets.Map(map[string]string{})
 	for _, e := range []mcpEntry{{Type: "ws", URL: "https://x"}, {URL: "https://x", Command: "y"}, {}} {
-		if _, _, err := h.c.serverOf(context.Background(), "s", e, res); !errors.HasCode(err, ErrUsage) {
+		if _, _, err := h.c.serverOf(context.Background(), "s", e, res); !errors.HasCode(err, clierr.Usage) {
 			t.Errorf("%+v: %v", e, err)
 		}
 	}
-	if _, _, err := h.c.serverOf(context.Background(), "../bad", mcpEntry{URL: "https://x"}, res); !errors.HasCode(err, ErrUsage) {
+	if _, _, err := h.c.serverOf(context.Background(), "../bad", mcpEntry{URL: "https://x"}, res); !errors.HasCode(err, clierr.Usage) {
 		t.Errorf("bad name accepted: %v", err)
 	}
 }

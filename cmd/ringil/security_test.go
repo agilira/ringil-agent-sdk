@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -109,7 +110,7 @@ func checkAcceptedConfig(t *testing.T, cfg *config) {
 	checkAcceptedProfiles(t, cfg)
 	checkAcceptedServe(t, cfg)
 	for _, p := range cfg.Providers {
-		if checkProvider(p) != nil {
+		if providers.CheckEntry(p) != nil {
 			t.Fatalf("bad provider %q accepted: %+v", p.Name, p)
 		}
 	}
@@ -163,20 +164,20 @@ func TestSecurityConfigValidationBoundaries(t *testing.T) {
 		"qmarkGlobal":   {Instructions: "a?b.md"},
 		"bracketGlobal": {Instructions: "[a].md"},
 		"globProfile":   {Profiles: map[string]profile{"w": {Instructions: "*.md"}}},
-		"speechChatGPT": {Providers: []providerEntry{{Name: "chatgpt", Models: []modelEntry{{ID: "t", Caps: []string{"speech"}}}}}},
-		"badCap":        {Providers: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m", Caps: []string{"telepathy"}}}}}},
-		"badModelID":    {Providers: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "a\nb"}}}}},
-		"twice":         {Providers: []providerEntry{{Name: "openai"}, {Name: "openai"}}},
-		"badProvKey":    {Providers: []providerEntry{{Name: "w", Base: "https://a.test", Key: "A B"}}},
-		"provNoBase":    {Providers: []providerEntry{{Name: "w", Key: "MY_KEY"}}},
-		"provBadName":   {Providers: []providerEntry{{Name: "W x", Base: "https://a.test"}}},
-		"provBadKind":   {Providers: []providerEntry{{Name: "w", Kind: "grpc", Base: "https://a.test"}}},
-		"provRekind":    {Providers: []providerEntry{{Name: "openai", Kind: providerAnthropic}}},
-		"provCreds":     {Providers: []providerEntry{{Name: "w", Base: "https://u:p@a.test"}}},
-		"provScheme":    {Providers: []providerEntry{{Name: "w", Base: "file:///etc"}}},
-		"chatgptKey":    {Providers: []providerEntry{{Name: "chatgpt", Key: "K"}}},
+		"speechChatGPT": {Providers: []providers.Entry{{Name: "chatgpt", Models: []providers.Model{{ID: "t", Caps: []string{"speech"}}}}}},
+		"badCap":        {Providers: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m", Caps: []string{"telepathy"}}}}}},
+		"badModelID":    {Providers: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "a\nb"}}}}},
+		"twice":         {Providers: []providers.Entry{{Name: "openai"}, {Name: "openai"}}},
+		"badProvKey":    {Providers: []providers.Entry{{Name: "w", Base: "https://a.test", Key: "A B"}}},
+		"provNoBase":    {Providers: []providers.Entry{{Name: "w", Key: "MY_KEY"}}},
+		"provBadName":   {Providers: []providers.Entry{{Name: "W x", Base: "https://a.test"}}},
+		"provBadKind":   {Providers: []providers.Entry{{Name: "w", Kind: "grpc", Base: "https://a.test"}}},
+		"provRekind":    {Providers: []providers.Entry{{Name: "openai", Kind: providers.Anthropic}}},
+		"provCreds":     {Providers: []providers.Entry{{Name: "w", Base: "https://u:p@a.test"}}},
+		"provScheme":    {Providers: []providers.Entry{{Name: "w", Base: "file:///etc"}}},
+		"chatgptKey":    {Providers: []providers.Entry{{Name: "chatgpt", Key: "K"}}},
 		"roleUnknown":   {Profiles: map[string]profile{"w": {Models: []string{"nowhere:m"}}}},
-		"embedClaude":   {Providers: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+		"embedClaude":   {Providers: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		"mcpBadType":    {MCPServers: map[string]mcpEntry{"m": {Type: "grpc", Command: "x"}}},
 		"mcpCmdAndURL":  {MCPServers: map[string]mcpEntry{"m": {Command: "x", URL: "https://x.test"}}},
 	}
@@ -277,10 +278,10 @@ func FuzzServerName(f *testing.F) {
 			return
 		}
 		name := serverName(base)
-		if !providerName.MatchString(name) || secrets.ValidateName(keyNameOf(name)) != nil {
+		if !providers.ValidName(name) || secrets.ValidateName(keyNameOf(name)) != nil {
 			t.Fatalf("%q: name %q, key %q", base, name, keyNameOf(name))
 		}
-		if _, isNative := native(name); isNative {
+		if _, isNative := providers.Native(name); isNative {
 			t.Fatalf("%q named as the native %s", base, name)
 		}
 	})
@@ -299,39 +300,6 @@ func FuzzCheckTitle(f *testing.F) {
 		if !utf8.ValidString(title) || utf8.RuneCountInString(title) > maxTitle || strings.ContainsAny(title, "\r\n\t\x00\u2028\u2029\u202e\u200b") ||
 			title != strings.TrimSpace(title) {
 			t.Fatalf("accepted %q", title)
-		}
-	})
-}
-
-// FuzzMigrate: whatever a file of the earlier form holds, moving it never
-// panics, and when it moves no setting of that form is left.
-func FuzzMigrate(f *testing.F) {
-	for _, s := range []string{
-		"models: [a:b, a:c, d:e]\nimages: true\nembed_model: x\n",
-		"providers: {w: {base: 1, key_env: [2]}}\nmodels: [w:m]\n",
-		"embedder: {kind: ollama, url: 7}\ntranscribe: {model: [x]}\n",
-		"profiles: {p: {models: [\"o:l\"], images: true, embed_model: {a: 1}}}\nmodels: 3\n",
-		"providers: [1, {name: 2}]\nspeech: {model: t, voice: v}\n",
-	} {
-		f.Add(s)
-	}
-	dir := f.TempDir()
-	f.Fuzz(func(t *testing.T, body string) {
-		path := filepath.Join(dir, "ringil.yaml")
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
-		if err != nil {
-			return
-		}
-		if _, err := migrateFile(w, runProvider{name: "env", fromEnv: true}); err != nil || !w.HasChanges() {
-			return
-		}
-		for _, k := range oldKeys {
-			if w.GetValue(k) != nil {
-				t.Fatalf("%s left in %q", k, body)
-			}
 		}
 	})
 }

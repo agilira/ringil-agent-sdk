@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -24,6 +23,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -344,48 +344,6 @@ func TestSetupMergesAndKeepsEveryBackup(t *testing.T) {
 	startsClean(t, h)
 }
 
-// Audit 27/11: the backup's name was the second's, written through
-// whatever was there. Each is new, of its own name, private, and a link
-// planted under the old name is left alone.
-func TestKeepBackupIsNewEachTime(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "ringil.yaml")
-	if err := os.WriteFile(path, []byte("model: m\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(dir, "elsewhere")
-	if err := os.Symlink(target, path+".bak-"+time.Now().Format("20060102-150405")); err != nil {
-		t.Skip("no links here:", err)
-	}
-	for range 3 {
-		if err := keepBackup(path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	checkBackups(t, path, 3)
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("written through the link: %v", err)
-	}
-}
-
-// checkBackups: n backups of path, private regular files of its text.
-func checkBackups(t *testing.T, path string, n int) {
-	t.Helper()
-	baks, _ := filepath.Glob(path + ".bak-*-*-*")
-	if len(baks) != n {
-		t.Fatalf("backups %v", baks)
-	}
-	for _, b := range baks {
-		info, err := os.Lstat(b)
-		if data, _ := os.ReadFile(b); err != nil || !info.Mode().IsRegular() || string(data) != "model: m\n" {
-			t.Fatalf("%s: %v %q", b, info.Mode(), data)
-		}
-		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode %v", b, info.Mode())
-		}
-	}
-}
-
 // startsClean: the file the setup wrote is one ringil starts with.
 func startsClean(t *testing.T, h *harness) {
 	t.Helper()
@@ -583,7 +541,7 @@ func TestSetupBuiltinProviders(t *testing.T) {
 			t.Fatalf("%s: exit %d: %s", tc.name, code, h.err)
 		}
 		data, _ := os.ReadFile(filepath.Join(h.dir, "ringil", "ringil.yaml"))
-		n, _ := native(tc.name)
+		n, _ := providers.Native(tc.name)
 		if !strings.Contains(string(data), "- name: "+tc.name) || !strings.Contains(string(data), "key: "+n.Key) {
 			t.Errorf("%s:\n%s", tc.name, data)
 		}
@@ -611,7 +569,7 @@ func TestServerNames(t *testing.T) {
 		"https://Gate.Example.COM/x": "gate-example-com",
 	} {
 		got := serverName(base)
-		if got != want || !providerName.MatchString(got) || secrets.ValidateName(keyNameOf(got)) != nil {
+		if got != want || !providers.ValidName(got) || secrets.ValidateName(keyNameOf(got)) != nil {
 			t.Errorf("%s: %q (key %q)", base, got, keyNameOf(got))
 		}
 	}
@@ -651,9 +609,9 @@ func TestSetupNamesAndOverrides(t *testing.T) {
 	if got := freeName("other", taken); got != "other" {
 		t.Fatalf("%q", got)
 	}
-	n, _ := native("deepseek")
-	s := &setup{endpoint: endpoint{name: "deepseek", kind: providerOpenAI, base: n.Base, keyName: "DEEPSEEK_API_KEY"}, model: "d"}
-	got := s.providers([]providerEntry{{Name: "deepseek", Base: "https://elsewhere/v1", Key: "OTHER_KEY"}})
+	n, _ := providers.Native("deepseek")
+	s := &setup{endpoint: providers.Endpoint{Name: "deepseek", Kind: providers.OpenAI, Base: n.Base, KeyName: "DEEPSEEK_API_KEY"}, model: "d"}
+	got := s.providers([]providers.Entry{{Name: "deepseek", Base: "https://elsewhere/v1", Key: "OTHER_KEY"}})
 	if len(got) != 1 || got[0].Base != "" || got[0].Key != "" || got[0].Models[0].ID != "d" {
 		t.Fatalf("the file's deepseek address would stay: %+v", got)
 	}
@@ -739,9 +697,17 @@ func TestSetupReadsGoogle(t *testing.T) {
 
 // The setup asks Google for its list with the key in Google's header.
 func TestSetupAsksGoogle(t *testing.T) {
-	s := &setup{endpoint: endpoint{name: "google", kind: providerGemini}, key: "g"}
+	s := &setup{endpoint: providers.Endpoint{Name: "google", Kind: providers.Gemini}, key: "g"}
 	req, err := s.modelsRequest(context.Background())
 	if err != nil || req.URL.String() != "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000" || req.Header.Get("x-goog-api-key") != "g" || req.Header.Get("Authorization") != "" {
 		t.Errorf("%v %v", req, err)
+	}
+}
+
+func TestLoopback(t *testing.T) {
+	for host, want := range map[string]bool{"127.0.0.1": true, "::1": true, "localhost": false, "10.0.0.1": false, "": false} {
+		if loopback(host) != want {
+			t.Errorf("%q", host)
+		}
 	}
 }

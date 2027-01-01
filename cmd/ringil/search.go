@@ -15,6 +15,9 @@ import (
 	"github.com/agilira/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -50,10 +53,10 @@ func (f *config) checkSearch() error {
 	for field, list := range map[string][]string{"search": f.Search, "search_always": f.SearchAlways} {
 		for i, name := range list {
 			if _, ok := searchNamed(name); !ok {
-				return errors.New(ErrUsage, field+": "+name+" is not a search provider (tavily, brave, exa, perplexity, serpapi)")
+				return errors.New(clierr.Usage, field+": "+name+" is not a search provider (tavily, brave, exa, perplexity, serpapi)")
 			}
 			if slices.Contains(list[:i], name) {
-				return errors.New(ErrUsage, field+": "+name+" twice")
+				return errors.New(clierr.Usage, field+": "+name+" twice")
 			}
 		}
 	}
@@ -68,7 +71,7 @@ func (c *cli) keyedSearch(ctx context.Context, res secrets.Resolver) []searchNat
 		if !ok {
 			continue
 		}
-		if set, _ := c.keyState(ctx, res, endpoint{name: n.Name, keyName: n.Key}); set {
+		if set, _ := c.keyState(ctx, res, providers.Endpoint{Name: n.Name, KeyName: n.Key}); set {
 			out = append(out, n)
 		}
 	}
@@ -232,23 +235,23 @@ type SearchNamed struct {
 
 // ownSearch are the kinds whose adapter has a search of its own (Vertex's
 // takes no other tool with it: ringil always has some).
-var ownSearch = []string{providerAnthropic, providerChatGPT, providerGemini}
+var ownSearch = []string{providers.Anthropic, providers.ChatGPT, providers.Gemini}
 
 // searchesItself: m's adapter searches by itself, as the globe says it:
 // a native provider at its own address (a gateway of the same kind may
 // not, audit 03/12), Gemini from 3 on.
-func searchesItself(ep endpoint, m modelRef) bool {
-	n, isNative := native(m.provider)
-	atNative := isNative && (ep.base == "" || strings.TrimRight(ep.base, "/") == strings.TrimRight(n.Base, "/"))
-	return atNative && slices.Contains(ownSearch, ep.kind) && (ep.kind != providerGemini || gemini.OwnSearch(m.model))
+func searchesItself(ep providers.Endpoint, m providers.Ref) bool {
+	n, isNative := providers.Native(m.Provider)
+	atNative := isNative && (ep.Base == "" || strings.TrimRight(ep.Base, "/") == strings.TrimRight(n.Base, "/"))
+	return atNative && slices.Contains(ownSearch, ep.Kind) && (ep.Kind != providers.Gemini || gemini.OwnSearch(m.Model))
 }
 
 func (c *cli) searchStatus(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		m, err := parseModel(r.URL.Query().Get("model"))
-		var ep endpoint
+		m, err := providers.ParseRef(r.URL.Query().Get("model"))
+		var ep providers.Endpoint
 		if err == nil {
-			ep, err = c.conf().endpointNamed(m.provider)
+			ep, err = c.conf().Providers.At(m.Provider)
 		}
 		if err != nil {
 			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
@@ -284,7 +287,7 @@ func (c *cli) putSearch(w http.ResponseWriter, r *http.Request) {
 			return &refusal{http.StatusBadRequest, "SETTINGS_INPUT", describe(err)}
 		}
 		return nil
-	}, func(ed *edit) {
+	}, func(ed *configfile.Edit) {
 		setList(ed, "search", list)
 		setList(ed, "search_always", always)
 	})
@@ -316,15 +319,15 @@ func (c *cli) putSearchAlways(w http.ResponseWriter, r *http.Request) {
 		}
 		next.SearchAlways = list
 		return nil
-	}, func(ed *edit) { setList(ed, "search_always", list) })
+	}, func(ed *configfile.Edit) { setList(ed, "search_always", list) })
 }
 
 // setList writes list under key, none taking the key off.
-func setList(ed *edit, key string, list []string) {
+func setList(ed *configfile.Edit, key string, list []string) {
 	if len(list) == 0 {
-		ed.set(key, nil)
+		ed.Set(key, nil)
 	} else {
-		ed.set(key, list)
+		ed.Set(key, list)
 	}
 }
 

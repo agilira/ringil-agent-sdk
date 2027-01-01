@@ -18,6 +18,8 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/mcp/composio"
 )
@@ -92,11 +94,11 @@ func connectComposio(ctx context.Context, key string) (int, error) {
 // key replaces goes (audit 22/11): a browser sign-in and its token, a
 // local command and its sandbox (allow_domains without sandbox: true is
 // refused, audit 27/11), the same header in another case (Go would send either).
-func (s *setup) composioSection(e *edit) {
-	servers, _ := e.w.GetValue("mcp_servers").(map[string]interface{})
+func (s *setup) composioSection(e *configfile.Edit) {
+	servers, _ := e.W.GetValue("mcp_servers").(map[string]interface{})
 	name := composioEntry(servers)
 	for n, entry := range servers {
-		if m, ok := entry.(map[string]interface{}); ok && strings.Contains(n, ".") && isComposio(stringOf(m["url"])) {
+		if m, ok := entry.(map[string]interface{}); ok && strings.Contains(n, ".") && isComposio(yamlval.Text(m["url"])) {
 			s.c.note("MCP server " + n + " also reaches Composio, but a name with a dot cannot be edited: remove it by hand, the key is under \"composio\"")
 		}
 	}
@@ -106,16 +108,16 @@ func (s *setup) composioSection(e *edit) {
 		s.dropOAuth = name
 	}
 	for _, k := range []string{"oauth", "disabled", "command", "args", "env", "sandbox", "network", "mounts", "allow_domains"} {
-		e.set(at+"."+k, nil)
+		e.Set(at+"."+k, nil)
 	}
-	e.merge(at, "type", "http", "url", composio.ConnectURL)
-	headers, _ := e.w.GetValue(at + ".headers").(map[string]interface{})
+	e.Merge(at, "type", "http", "url", composio.ConnectURL)
+	headers, _ := e.W.GetValue(at + ".headers").(map[string]interface{})
 	for h := range headers {
 		if strings.EqualFold(h, "x-consumer-api-key") {
-			e.set(at+".headers."+h, nil)
+			e.Set(at+".headers."+h, nil)
 		}
 	}
-	e.set(at+".headers.x-consumer-api-key", "${"+composioKey+"}")
+	e.Set(at+".headers.x-consumer-api-key", "${"+composioKey+"}")
 }
 
 // dropOAuthToken removes the browser sign-in's token the key replaces,
@@ -133,7 +135,7 @@ func (s *setup) dropOAuthToken() {
 // else "composio" (a name with a dot cannot be addressed: a new one).
 func composioEntry(servers map[string]interface{}) string {
 	for _, n := range slices.Sorted(maps.Keys(servers)) {
-		if entry, ok := servers[n].(map[string]interface{}); ok && !strings.Contains(n, ".") && isComposio(stringOf(entry["url"])) {
+		if entry, ok := servers[n].(map[string]interface{}); ok && !strings.Contains(n, ".") && isComposio(yamlval.Text(entry["url"])) {
 			return n
 		}
 	}
@@ -143,9 +145,4 @@ func composioEntry(servers map[string]interface{}) string {
 func isComposio(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && strings.EqualFold(u.Hostname(), "connect.composio.dev")
-}
-
-func stringOf(v interface{}) string {
-	s, _ := v.(string)
-	return s
 }

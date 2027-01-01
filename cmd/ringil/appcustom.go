@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 )
 
 // customProvider is an OpenAI-compatible provider one made: its name, the
@@ -62,7 +64,7 @@ func (c *cli) customProviders() []customProvider {
 		if len(out) == maxCustom {
 			break
 		}
-		if _, isNative := native(p.Name); isNative || checkProvider(p.entry()) != nil {
+		if _, isNative := providers.Native(p.Name); isNative || providers.CheckEntry(p.entry()) != nil {
 			continue
 		}
 		out = append(out, p)
@@ -70,14 +72,14 @@ func (c *cli) customProviders() []customProvider {
 	return out
 }
 
-func (p customProvider) entry() providerEntry {
-	return providerEntry{Name: p.Name, Title: p.Title, Kind: p.Kind, Base: p.Base, Key: p.Key}
+func (p customProvider) entry() providers.Entry {
+	return providers.Entry{Name: p.Name, Title: p.Title, Kind: p.Kind, Base: p.Base, Key: p.Key}
 }
 
 // rememberCustom keeps e (one's own provider) for the add list, in place
 // of one of the same name.
-func (c *cli) rememberCustom(e providerEntry) {
-	if _, isNative := native(e.Name); isNative {
+func (c *cli) rememberCustom(e providers.Entry) {
+	if _, isNative := providers.Native(e.Name); isNative {
 		return
 	}
 	customMu.Lock()

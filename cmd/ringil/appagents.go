@@ -19,6 +19,9 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trigger"
@@ -102,7 +105,7 @@ func agentInstructions(w http.ResponseWriter, name, path string) (string, bool) 
 	if path == "" {
 		return "", true
 	}
-	data, err := readPrivate(path)
+	data, err := configfile.ReadPrivate(path)
 	if err != nil && !os.IsNotExist(err) {
 		fail(w, http.StatusInternalServerError, "SETTINGS_INSTRUCTIONS", "the instructions of "+name+": "+describe(err))
 		return "", false
@@ -194,7 +197,7 @@ func (c *cli) unknownModel(model string, models []string) string {
 	if model == "" {
 		return ""
 	}
-	if _, err := parseModel(model); err != nil {
+	if _, err := providers.ParseRef(model); err != nil {
 		return "model: " + describe(err)
 	}
 	if !slices.Contains(models, model) {
@@ -237,9 +240,9 @@ func (c *cli) writeMain(w http.ResponseWriter, in profileIn) bool {
 	}
 	if err := c.changeLocked(func(next *config) {
 		next.Agent.Model, next.Agent.Thinking = in.Model, in.Thinking
-	}, func(ed *edit) {
-		ed.set("agent.default_model", in.Model)
-		ed.set("agent.thinking", in.Thinking)
+	}, func(ed *configfile.Edit) {
+		ed.Set("agent.default_model", in.Model)
+		ed.Set("agent.thinking", in.Thinking)
 	}); err != nil {
 		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
 		return false
@@ -285,7 +288,7 @@ func (c *cli) writeProfile(w http.ResponseWriter, name string, in profileIn) boo
 			next.Profiles = map[string]profile{}
 		}
 		next.Profiles[name] = p
-	}, func(ed *edit) { setProfile(ed, "profiles."+name, p, c.asWritten(p.Instructions)) }); err != nil {
+	}, func(ed *configfile.Edit) { setProfile(ed, "profiles."+name, p, c.asWritten(p.Instructions)) }); err != nil {
 		undo()
 		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))
 		return false
@@ -294,19 +297,19 @@ func (c *cli) writeProfile(w http.ResponseWriter, name string, in profileIn) boo
 }
 
 // setProfile writes p at at, its instructions as instructions.
-func setProfile(ed *edit, at string, p profile, instructions string) {
-	ed.set(at, map[string]interface{}{})
-	ed.set(at+".title", p.Title)
-	ed.set(at+".description", p.Description)
-	ed.set(at+".models", listOrNil(p.Models))
-	ed.set(at+".default_model", p.Model)
-	ed.set(at+".instructions", instructions)
+func setProfile(ed *configfile.Edit, at string, p profile, instructions string) {
+	ed.Set(at, map[string]interface{}{})
+	ed.Set(at+".title", p.Title)
+	ed.Set(at+".description", p.Description)
+	ed.Set(at+".models", yamlval.OrNil(p.Models))
+	ed.Set(at+".default_model", p.Model)
+	ed.Set(at+".instructions", instructions)
 	if p.Tools != nil {
-		ed.set(at+".tools", *p.Tools)
+		ed.Set(at+".tools", *p.Tools)
 	}
-	ed.set(at+".memory", p.Memory)
-	ed.set(at+".max_turns", zeroIntAsNone(p.MaxTurns))
-	ed.set(at+".thinking", p.Thinking)
+	ed.Set(at+".memory", p.Memory)
+	ed.Set(at+".max_turns", zeroIntAsNone(p.MaxTurns))
+	ed.Set(at+".thinking", p.Thinking)
 }
 
 // deleteProfile removes an agent no trigger and no chat uses, and the
@@ -332,7 +335,7 @@ func (c *cli) deleteProfile(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(next.Profiles, name)
 		return nil
-	}, func(ed *edit) { ed.set("profiles."+name, nil) })
+	}, func(ed *configfile.Edit) { ed.Set("profiles."+name, nil) })
 	if removed && own != "" {
 		go c.removeWhenUnnamed(name, own)
 	}
@@ -459,9 +462,13 @@ func (c *cli) unknownTools(octx *orpheus.Context, list []string, withMemory bool
 }
 
 // replaceFile writes data to path, private, and returns how to put back
-// what was there before.
+// what was there before. A file there that cannot be read is not replaced:
+// it could not be put back, and was removed instead (1/1).
 func replaceFile(path string, data []byte) (undo func(), err error) {
-	old, rerr := readPrivate(path)
+	old, rerr := configfile.ReadPrivate(path)
+	if rerr != nil && !os.IsNotExist(rerr) {
+		return nil, rerr
+	}
 	if err := writePrivateFile(path, data); err != nil {
 		return nil, err
 	}
@@ -487,13 +494,6 @@ type statusWriter struct {
 func (s *statusWriter) WriteHeader(code int) {
 	*s.ok = code == http.StatusNoContent
 	s.ResponseWriter.WriteHeader(code)
-}
-
-func listOrNil(list []string) interface{} {
-	if len(list) == 0 {
-		return nil
-	}
-	return list
 }
 
 func zeroIntAsNone(v int) interface{} {

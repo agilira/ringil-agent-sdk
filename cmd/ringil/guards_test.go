@@ -28,6 +28,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/circuit"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/tools/websearch"
@@ -98,13 +99,18 @@ func checkSite(t *testing.T, name, makes string, body ast.Node) {
 	}
 }
 
-// sources are ringil's files, tests left out.
+// sources are ringil's files, its packages' too, tests left out.
 func sources(t *testing.T) []*ast.File {
 	t.Helper()
 	names, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	inner, err := filepath.Glob("internal/*/*.go")
+	if err != nil || len(inner) == 0 {
+		t.Fatal("ringil's packages are not looked at:", err)
+	}
+	names = append(names, inner...)
 	var out []*ast.File
 	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
@@ -360,10 +366,10 @@ func TestSingleProviderDownCoalescesAndThrottles(t *testing.T) {
 
 func TestAnAccountIsOneHoweverItsAddressIsWritten(t *testing.T) {
 	c := &cli{guards: newGuards()}
-	if c.guarded(endpoint{base: "https://x/v1", keyName: "K"}, "m") != c.guarded(endpoint{base: "https://x/v1/", keyName: "K"}, "m") {
+	if c.guarded(providers.Endpoint{Base: "https://x/v1", KeyName: "K"}, "m") != c.guarded(providers.Endpoint{Base: "https://x/v1/", KeyName: "K"}, "m") {
 		t.Error("a trailing slash makes another account")
 	}
-	if c.guarded(endpoint{base: "https://x/v1", keyName: "K"}, "m") == c.guarded(endpoint{base: "https://x/v1", keyName: "J"}, "m") {
+	if c.guarded(providers.Endpoint{Base: "https://x/v1", KeyName: "K"}, "m") == c.guarded(providers.Endpoint{Base: "https://x/v1", KeyName: "J"}, "m") {
 		t.Error("two keys are one account")
 	}
 }

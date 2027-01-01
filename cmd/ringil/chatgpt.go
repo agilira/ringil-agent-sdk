@@ -15,16 +15,15 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
 
-const (
-	providerChatGPT = "chatgpt"
-	// chatgptLogin is the secret the sign-in's tokens are kept in.
-	chatgptLogin = "RINGIL_CHATGPT_LOGIN"
-)
+// chatgptLogin is the secret the sign-in's tokens are kept in.
+const chatgptLogin = "RINGIL_CHATGPT_LOGIN"
 
 // chatgptSession is the sign-in, kept in the secrets store and shared by
 // every ringil process of the user: the lock in the config directory
@@ -36,7 +35,7 @@ func (c *cli) chatgptSession(base secrets.Resolver) (*chatgpt.Session, error) {
 		return c.signIns.chatgpt, nil
 	}
 	if c.conf().Secrets.Store == "" {
-		return nil, errors.New(ErrUsage, "a ChatGPT sign-in is kept in a secrets store: set one up with `ringil setup`")
+		return nil, errors.New(clierr.Usage, "a ChatGPT sign-in is kept in a secrets store: set one up with `ringil setup`")
 	}
 	dir, err := c.configDir()
 	if err != nil {
@@ -73,7 +72,7 @@ func (k keptLogin) store(ctx context.Context) (chatgpt.Store, error) {
 		return nil, err
 	}
 	if s == nil {
-		return nil, errors.New(ErrUsage, "no secrets store for the ChatGPT sign-in: set one up with `ringil setup`")
+		return nil, errors.New(clierr.Usage, "no secrets store for the ChatGPT sign-in: set one up with `ringil setup`")
 	}
 	return chatgpt.SecretStore(store.Fresh(s), chatgptLogin), nil // read under the lock: never from the cache
 }
@@ -185,8 +184,8 @@ func (c *cli) cmdLogout(ctx *orpheus.Context) error {
 }
 
 func oneVendor(ctx *orpheus.Context) error {
-	if args := ctx.Positional(); len(args) != 1 || args[0] != providerChatGPT {
-		return errors.New(ErrUsage, "name the account: chatgpt")
+	if args := ctx.Positional(); len(args) != 1 || args[0] != providers.ChatGPT {
+		return errors.New(clierr.Usage, "name the account: chatgpt")
 	}
 	return nil
 }

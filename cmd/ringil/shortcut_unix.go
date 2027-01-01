@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 )
 
 // iconSVG is Ringil's icon, icon/ringil.svg.
@@ -29,7 +31,7 @@ func appsHome() (string, error) {
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no home directory")
+		return "", errors.Wrap(err, clierr.Usage, "no home directory")
 	}
 	return filepath.Join(home, ".local", "share"), nil
 }
@@ -49,7 +51,7 @@ func (c *cli) makeShortcut(exe string, flags []string) (string, error) {
 	desktop := filepath.Join(data, "applications", "ringil.desktop")
 	for path, body := range map[string][]byte{icon: iconSVG, desktop: []byte(entry)} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-			return "", errors.Wrap(err, ErrUsage, "cannot make "+filepath.Dir(path))
+			return "", errors.Wrap(err, clierr.Usage, "cannot make "+filepath.Dir(path))
 		}
 		if err := writeAtomic(path, body, 0o600); err != nil {
 			return "", err
@@ -72,7 +74,7 @@ func removeShortcut() error {
 		filepath.Join(data, "icons", "hicolor", "scalable", "apps", "ringil.svg"),
 	} {
 		if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-			return errors.Wrap(err, ErrUsage, "cannot remove "+p)
+			return errors.Wrap(err, clierr.Usage, "cannot remove "+p)
 		}
 	}
 	return nil
@@ -98,7 +100,7 @@ func desktopEntry(exe string, flags []string) (string, error) {
 func execArg(a string) (string, error) {
 	for _, r := range a {
 		if r < 0x20 || r == 0x7f {
-			return "", errors.New(ErrUsage, "a control character in "+a+": not in a menu entry")
+			return "", errors.New(clierr.Usage, "a control character in "+a+": not in a menu entry")
 		}
 	}
 	var b strings.Builder

@@ -15,6 +15,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 )
@@ -84,15 +85,11 @@ func TestModelsChecked(t *testing.T) {
 		{Profiles: map[string]profile{"p": {Models: []string{"openai:"}}}},
 		{Providers: providersOf("nowhere:m")},
 		{Profiles: map[string]profile{"p": {Models: []string{"nowhere:m"}}}},
-		{Providers: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: " "}}}}},
+		{Providers: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: " "}}}}},
 	} {
 		if err := f.Validate(); err == nil {
 			t.Errorf("%+v accepted", f)
 		}
-	}
-	m, err := parseModel(" ollama:qwen3:8b ")
-	if err != nil || m.provider != "ollama" || m.model != "qwen3:8b" {
-		t.Fatalf("%+v %v", m, err)
 	}
 }
 
@@ -117,23 +114,23 @@ func fileModel(f *config) string {
 	if len(list) == 0 {
 		return ""
 	}
-	return list[0].model
+	return list[0].Model
 }
 
 // providersOf is the providers list of models given as provider:model,
 // in order, as the migration makes it.
-func providersOf(entries ...string) []providerEntry {
-	var out []providerEntry
+func providersOf(entries ...string) []providers.Entry {
+	var out []providers.Entry
 	for _, e := range entries {
-		m, err := parseModel(e)
+		m, err := providers.ParseRef(e)
 		if err != nil {
 			panic(err)
 		}
-		i := slices.IndexFunc(out, func(p providerEntry) bool { return p.Name == m.provider })
+		i := slices.IndexFunc(out, func(p providers.Entry) bool { return p.Name == m.Provider })
 		if i < 0 {
-			out, i = append(out, providerEntry{Name: m.provider}), len(out)
+			out, i = append(out, providers.Entry{Name: m.Provider}), len(out)
 		}
-		out[i].Models = append(out[i].Models, modelEntry{ID: m.model})
+		out[i].Models = append(out[i].Models, providers.Model{ID: m.Model})
 	}
 	return out
 }
@@ -280,14 +277,14 @@ func TestSensesAreTheCatalogs(t *testing.T) {
 		"  - name: anthropic\n    models: [{id: claude-future-9, caps: [text, images, pdf, web_search]}]\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
 		for _, c := range []struct {
-			m    modelRef
+			m    providers.Ref
 			want catalog.Set
 		}{
-			{modelRef{"openai", "gpt-image-9"}, catalog.SetOf(catalog.ImageGen)},
-			{modelRef{"openrouter", "acme/unknown-1"}, catalog.SetOf(catalog.Text, catalog.Images)},
-			{modelRef{"ollama", "llava:13b"}, catalog.SetOf(catalog.Text, catalog.Images)},
-			{modelRef{"ollama", "qwen3:8b"}, catalog.SetOf(catalog.Text, catalog.Images, catalog.Video)},
-			{modelRef{"anthropic", "claude-future-9"}, catalog.SetOf(catalog.Text, catalog.Images, catalog.PDF, catalog.WebSearch)},
+			{providers.Ref{Provider: "openai", Model: "gpt-image-9"}, catalog.SetOf(catalog.ImageGen)},
+			{providers.Ref{Provider: "openrouter", Model: "acme/unknown-1"}, catalog.SetOf(catalog.Text, catalog.Images)},
+			{providers.Ref{Provider: "ollama", Model: "llava:13b"}, catalog.SetOf(catalog.Text, catalog.Images)},
+			{providers.Ref{Provider: "ollama", Model: "qwen3:8b"}, catalog.SetOf(catalog.Text, catalog.Images, catalog.Video)},
+			{providers.Ref{Provider: "anthropic", Model: "claude-future-9"}, catalog.SetOf(catalog.Text, catalog.Images, catalog.PDF, catalog.WebSearch)},
 		} {
 			if got := h.c.capsOf(c.m); got != c.want {
 				t.Errorf("%v: %v, want %v", c.m, got.List(), c.want.List())
@@ -296,7 +293,7 @@ func TestSensesAreTheCatalogs(t *testing.T) {
 		// OpenRouter's list says the model hears: saved as [text], it hears
 		hears := catalog.SetOf(catalog.Text, catalog.Images, catalog.Video, catalog.Audio)
 		known := catalog.Known{OpenRouter: catalog.Modalities{"google/gemini-3.5-flash-lite": hears, "gemini-3.5-flash-lite": hears}}
-		m := modelRef{"openrouter", "google/gemini-3.5-flash-lite"}
+		m := providers.Ref{Provider: "openrouter", Model: "google/gemini-3.5-flash-lite"}
 		if got := h.c.conf().capsOf(known, m); got != hears {
 			t.Errorf("%v: %v, want %v", m, got.List(), hears.List())
 		}
@@ -312,10 +309,10 @@ func TestVoiceModelIsNoChat(t *testing.T) {
 	env(h, map[string]string{"OPENAI_API_KEY": "k"})
 	writeConfig(t, h.dir, "providers:\n  - name: openai\n    models: [{id: gpt-audio-2}, {id: mystery-1}]\n")
 	loaded(t, h.c, nil, func(ctx *orpheus.Context) error {
-		if got := h.c.capsOf(modelRef{"openai", "gpt-audio-2"}); got != 0 {
+		if got := h.c.capsOf(providers.Ref{Provider: "openai", Model: "gpt-audio-2"}); got != 0 {
 			t.Errorf("gpt-audio-2: %v", got.List())
 		}
-		if got := h.c.capsOf(modelRef{"openai", "mystery-1"}); got != catalog.SetOf(catalog.Text) {
+		if got := h.c.capsOf(providers.Ref{Provider: "openai", Model: "mystery-1"}); got != catalog.SetOf(catalog.Text) {
 			t.Errorf("mystery-1: %v", got.List())
 		}
 		return nil

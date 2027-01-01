@@ -17,6 +17,8 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 )
@@ -144,36 +146,36 @@ func (c *cli) modelMaker(ctx *orpheus.Context) func(context.Context, string) (ag
 
 // modelsNamed is the list a name stands for: an agent's models (its own,
 // else the providers section's, its chosen one first), or one model.
-func (c *cli) modelsNamed(name string) ([]modelRef, error) {
+func (c *cli) modelsNamed(name string) ([]providers.Ref, error) {
 	f := c.conf()
 	if agentName, ok := strings.CutPrefix(name, agentModel); ok {
 		p, found := f.Profiles[agentName]
 		if !found {
-			return nil, errors.New(ErrUsage, "no agent "+agentName)
+			return nil, errors.New(clierr.Usage, "no agent "+agentName)
 		}
 		list := f.listed()
 		if len(p.Models) > 0 {
 			var err error
-			if list, err = parseModels(p.Models); err != nil {
+			if list, err = providers.ParseRefs(p.Models); err != nil {
 				return nil, err
 			}
 		}
 		list = chosenFirst(c.withinRun(f.withCap(c.caps.get(c), list, catalog.Text)), p.Model)
 		if len(list) == 0 {
-			return nil, errors.New(ErrUsage, "the agent "+agentName+" has no model that writes text this run may use")
+			return nil, errors.New(clierr.Usage, "the agent "+agentName+" has no model that writes text this run may use")
 		}
 		return list, nil
 	}
-	m, err := parseModel(name)
-	return []modelRef{m}, err
+	m, err := providers.ParseRef(name)
+	return []providers.Ref{m}, err
 }
 
 // withinRun is list kept to the run's models when its role lists its own:
 // a run kept on Ollama keeps its workers there (audit 25/11, 05/12).
-func (c *cli) withinRun(list []modelRef) []modelRef {
+func (c *cli) withinRun(list []providers.Ref) []providers.Ref {
 	if _, own := c.roleModels(); !own {
 		return list
 	}
 	allowed := c.capModels(catalog.Text)
-	return slices.DeleteFunc(slices.Clone(list), func(m modelRef) bool { return !slices.Contains(allowed, m) })
+	return slices.DeleteFunc(slices.Clone(list), func(m providers.Ref) bool { return !slices.Contains(allowed, m) })
 }

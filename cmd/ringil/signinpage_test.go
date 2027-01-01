@@ -9,58 +9,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strings"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/signin"
 )
-
-const evilLink = `http://127.0.0.1:1/signin?code=ab"><script>`
-
-// The page holds the link (escaped), readable by its owner alone; one
-// there before, a link too, is replaced, its target untouched.
-func TestSignInPage(t *testing.T) {
-	dir := t.TempDir()
-	target := filepath.Join(t.TempDir(), "elsewhere")
-	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.Symlink(target, filepath.Join(dir, signInPage(codeOf(evilLink)))); err != nil {
-		t.Skip("no links here:", err)
-	}
-	page, err := writeSignInPage(evilLink, dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkPage(t, page)
-	if kept, _ := os.ReadFile(target); string(kept) != "keep" {
-		t.Fatal("the link's target was written")
-	}
-}
-
-// checkPage: the link escaped, a plain file, its owner's alone.
-func checkPage(t *testing.T, page string) {
-	t.Helper()
-	b, _ := os.ReadFile(page)
-	info, err := os.Lstat(page)
-	if err != nil || !strings.Contains(string(b), "code=ab&#34;&gt;&lt;script&gt;") || strings.Contains(string(b), "<script>") || !info.Mode().IsRegular() {
-		t.Fatalf("%s %v", b, err)
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-		t.Fatalf("mode %v", info.Mode().Perm())
-	}
-}
-
-// The opener takes a sign-in page by its name, no other file.
-func TestOpenBrowserOnlyThePage(t *testing.T) {
-	for _, p := range []string{filepath.Join(t.TempDir(), "x.html"), signInPage("c"), filepath.Join(t.TempDir(), ".ringil-signin-zz.html"), "file:///etc/passwd"} {
-		if err := openBrowser(p); err == nil || !strings.Contains(err.Error(), "only a link of this machine") {
-			t.Errorf("%q: %v", p, err)
-		}
-	}
-	if !isSignInPage(signInPage("c")) || isSignInPage(".ringil-signin-.html") {
-		t.Fatal("the page's name")
-	}
-}
 
 // A folder others write gets no page: ringil's own does. Once a code is
 // spent its page goes, another code's stays.
@@ -114,10 +67,10 @@ func TestSignInPageCleanup(t *testing.T) {
 	if err := h.c.openSignIn("http://127.0.0.1:1/signin?code=fail", own); err == nil {
 		t.Fatal("openSignIn succeeded despite opener failure")
 	}
-	if _, err := os.Lstat(filepath.Join(own, signInPage("fail"))); !os.IsNotExist(err) {
+	if _, err := os.Lstat(filepath.Join(own, signin.Page("fail"))); !os.IsNotExist(err) {
 		t.Fatalf("failed openSignIn left page behind: %v", err)
 	}
-	stale, err := writeSignInPage("http://127.0.0.1:1/signin?code=stale", own)
+	stale, err := signin.Write("http://127.0.0.1:1/signin?code=stale", own)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +78,7 @@ func TestSignInPageCleanup(t *testing.T) {
 	if err := os.Chtimes(stale, old, old); err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := writeSignInPage("http://127.0.0.1:1/signin?code=fresh", own)
+	fresh, err := signin.Write("http://127.0.0.1:1/signin?code=fresh", own)
 	if err != nil {
 		t.Fatal(err)
 	}

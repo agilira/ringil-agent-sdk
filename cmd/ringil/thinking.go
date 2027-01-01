@@ -11,6 +11,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 )
 
 // checkThinking says what is wrong with a level, "" for nothing: one of
@@ -49,9 +50,9 @@ func effortFor(kind, model, level string, reasons bool) string {
 // topWords are, for each provider, its words for extra and max; "" are
 // those of a provider not listed (Google's, OpenAI-compatible ones).
 var topWords = map[string]map[string]string{
-	providerAnthropic: {"extra": "xhigh", "max": "max"},
-	providerChatGPT:   {"extra": "xhigh", "max": "xhigh"},
-	"":                {"extra": "high", "max": "high"},
+	providers.Anthropic: {"extra": "xhigh", "max": "max"},
+	providers.ChatGPT:   {"extra": "xhigh", "max": "xhigh"},
+	"":                  {"extra": "high", "max": "high"},
 }
 
 // noEffort: a model that takes no effort (old Claude models, and
@@ -59,9 +60,9 @@ var topWords = map[string]map[string]string{
 func noEffort(kind, model string) bool {
 	m := strings.ToLower(model)
 	switch kind {
-	case providerAnthropic:
+	case providers.Anthropic:
 		return strings.Contains(m, "haiku-4") || strings.Contains(m, "claude-3")
-	case providerGemini, providerVertex:
+	case providers.Gemini, providers.Vertex:
 		return strings.HasPrefix(m, "gemini-1") || strings.HasPrefix(m, "gemini-2")
 	}
 	return false
@@ -89,9 +90,9 @@ func (c *cli) thinkingNamed(name string) string {
 }
 
 // takesThinking: model at ep takes a level (effortFor gives it one).
-func (c *cli) takesThinking(ep endpoint, model string) bool {
-	reasons := c.conf().knownCaps(c.caps.get(c), modelRef{ep.name, model}).Has(catalog.Reasoning)
-	return effortFor(ep.kind, model, "high", reasons) != ""
+func (c *cli) takesThinking(ep providers.Endpoint, model string) bool {
+	reasons := c.conf().knownCaps(c.caps.get(c), providers.Ref{Provider: ep.Name, Model: model}).Has(catalog.Reasoning)
+	return effortFor(ep.Kind, model, "high", reasons) != ""
 }
 
 // leastEffort is the least a model at ep says it can think, for one no one
@@ -100,11 +101,11 @@ func (c *cli) takesThinking(ep endpoint, model string) bool {
 // (24/12; at low as much). Only OpenRouter says what each model takes; for
 // another place, or a model that does not say, "": its own default, as a
 // level it refuses would fail its every answer.
-func (c *cli) leastEffort(ep endpoint, model string) string {
-	if !statesCost(ep.base) {
+func (c *cli) leastEffort(ep providers.Endpoint, model string) string {
+	if !statesCost(ep.Base) {
 		return ""
 	}
-	takes := c.conf().knownCaps(c.caps.get(c), modelRef{ep.name, model})
+	takes := c.conf().knownCaps(c.caps.get(c), providers.Ref{Provider: ep.Name, Model: model})
 	switch {
 	case takes.Has(catalog.EffortNone):
 		return "none"
@@ -116,12 +117,12 @@ func (c *cli) leastEffort(ep endpoint, model string) string {
 
 // effortAt is thinking in the words of model at ep, "" when it takes no
 // level (the catalog's word, never a choice saved with the provider).
-func (c *cli) effortAt(ep endpoint, model, thinking string) string {
+func (c *cli) effortAt(ep providers.Endpoint, model, thinking string) string {
 	if !c.takesThinking(ep, model) {
 		return ""
 	}
 	if thinking == "" || thinking == "auto" {
 		return c.leastEffort(ep, model)
 	}
-	return effortFor(ep.kind, model, thinking, true)
+	return effortFor(ep.Kind, model, thinking, true)
 }

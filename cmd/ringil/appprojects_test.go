@@ -23,6 +23,7 @@ import (
 	goerrors "github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
 	"github.com/agilira/ringil-agent-sdk/gitrepo"
 	"github.com/agilira/ringil-agent-sdk/notes"
 	"github.com/agilira/ringil-agent-sdk/project"
@@ -601,11 +602,11 @@ func TestOnlyTheOwnersChatIsTheOwner(t *testing.T) {
 
 func TestAProjectsRunMakesFiles(t *testing.T) {
 	c := &cli{project: "forno", projectWork: &projectWork{}}
-	if !strings.Contains(c.projectSystem(basePrompt), "drafts too") {
+	if !strings.Contains(c.projectSystem(baseprompt.Text), "drafts too") {
 		t.Error("a project's run not told its work is files")
 	}
 	// none, or one whose folder it is not in (none, not usable)
-	if (&cli{}).projectSystem(basePrompt) != basePrompt || (&cli{project: "forno"}).projectSystem(basePrompt) != basePrompt {
+	if (&cli{}).projectSystem(baseprompt.Text) != baseprompt.Text || (&cli{project: "forno"}).projectSystem(baseprompt.Text) != baseprompt.Text {
 		t.Error("a run not in a project's folder told its work is files there")
 	}
 }
@@ -621,7 +622,7 @@ func TestEveryRunDeliversFinishedWork(t *testing.T) {
 
 // 11/12: "ai clienti diamo del Lei" made the agent call its user Lei.
 func TestTheUserIsTalkedToAsTheyTalk(t *testing.T) {
-	if !strings.Contains(basePrompt, "match the user's tone") || !strings.Contains(basePrompt, "uses the tone that text needs") {
+	if !strings.Contains(baseprompt.Text, "match the user's tone") || !strings.Contains(baseprompt.Text, "uses the tone that text needs") {
 		t.Error("the form of a text for others not kept from the chat")
 	}
 }

@@ -13,8 +13,10 @@ import (
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -147,7 +149,7 @@ func (c *cli) titleModel(ctx *orpheus.Context, ask serve.TitleAsk) (agent.Provid
 	if err != nil {
 		return nil, err
 	}
-	var list []modelRef
+	var list []providers.Ref
 	switch {
 	case ask.Model != "":
 		list, err = c.modelsNamed(ask.Model)
@@ -172,7 +174,7 @@ func (c *cli) titleModel(ctx *orpheus.Context, ask serve.TitleAsk) (agent.Provid
 // in; and in for one that fails too (titler).
 func (c *cli) serviceModel(ctx *orpheus.Context) agent.Provider {
 	f := c.conf()
-	m, err := parseModel(f.ServiceModel)
+	m, err := providers.ParseRef(f.ServiceModel)
 	if f.ServiceModel == "" || err != nil {
 		return nil
 	}
@@ -180,7 +182,7 @@ func (c *cli) serviceModel(ctx *orpheus.Context) agent.Provider {
 	if err != nil {
 		return nil
 	}
-	list := c.withinRun(f.withCap(c.caps.get(c), []modelRef{m}, catalog.Text))
+	list := c.withinRun(f.withCap(c.caps.get(c), []providers.Ref{m}, catalog.Text))
 	if len(list) == 0 {
 		return nil
 	}

@@ -19,6 +19,9 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
@@ -42,14 +45,14 @@ func (f *config) secretNames() []string {
 		chatgptLogin:             true,
 		chatgptLogin + "_ACCESS": true,
 	}
-	for _, p := range natives.Providers {
+	for _, p := range providers.Natives.Providers {
 		if p.Key != "" {
 			names[p.Key] = true
 		}
 	}
 	for _, p := range f.Providers {
-		if ep, err := f.endpointNamed(p.Name); err == nil && ep.keyName != "" {
-			names[ep.keyName] = true
+		if ep, err := f.Providers.At(p.Name); err == nil && ep.KeyName != "" {
+			names[ep.KeyName] = true
 		}
 	}
 	addReferences(names, f.credentials())
@@ -193,16 +196,16 @@ func (m *move) warnShadows(done secrets.Copied) error {
 func (m *move) copyAndSwitch(dir string) (secrets.Copied, error) {
 	unlock, err := chatgpt.FileLock(filepath.Join(dir, "ringil"), "chatgpt.lock")(m.ctx.Context())
 	if err != nil {
-		return secrets.Copied{}, errors.Wrap(err, ErrUsage, "the ChatGPT sign-in is busy: "+describe(err))
+		return secrets.Copied{}, errors.Wrap(err, clierr.Usage, "the ChatGPT sign-in is busy: "+describe(err))
 	}
 	defer unlock()
 	done, err := m.copy(dir)
 	if err != nil {
-		return done, errors.Wrap(err, ErrUsage, "nothing was switched: "+describe(err))
+		return done, errors.Wrap(err, clierr.Usage, "nothing was switched: "+describe(err))
 	}
 	if err := m.c.switchStore(m.next); err != nil {
 		if m.next.Store == "" {
-			err = errors.Wrap(err, ErrUsage, describe(err)+"; delete "+m.file+", which holds the keys in clear")
+			err = errors.Wrap(err, clierr.Usage, describe(err)+"; delete "+m.file+", which holds the keys in clear")
 		}
 		return done, err
 	}
@@ -217,7 +220,7 @@ func (m *move) copyAndSwitch(dir string) (secrets.Copied, error) {
 func (c *cli) newMove(ctx *orpheus.Context) (*move, error) {
 	args := ctx.Positional()
 	if len(args) != 1 {
-		return nil, errors.New(ErrUsage, "name where: ringil secrets move keyring|file|vault|env")
+		return nil, errors.New(clierr.Usage, "name where: ringil secrets move keyring|file|vault|env")
 	}
 	m := &move{c: c, ctx: ctx, old: c.conf().Secrets, file: ctx.GetFlagString("to-file")}
 	var err error
@@ -234,7 +237,7 @@ func (c *cli) newMove(ctx *orpheus.Context) (*move, error) {
 	}
 	m.from, err = store.Open(ctx.Context(), m.old.store(dir), m.base)
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "the store the keys are in cannot be opened: "+describe(err))
+		return nil, errors.Wrap(err, clierr.Usage, "the store the keys are in cannot be opened: "+describe(err))
 	}
 	return m, nil
 }
@@ -273,7 +276,7 @@ func (m *move) copy(dir string) (secrets.Copied, error) {
 func (m *move) noSignIn() error {
 	_, found, err := m.source().Lookup(m.ctx.Context(), chatgptLogin)
 	if err == nil && found {
-		err = errors.New(ErrUsage, "the ChatGPT sign-in needs a store: `ringil logout chatgpt` first, or move to keyring, file or vault")
+		err = errors.New(clierr.Usage, "the ChatGPT sign-in needs a store: `ringil logout chatgpt` first, or move to keyring, file or vault")
 	}
 	return err
 }
@@ -316,7 +319,7 @@ func (m *move) offerDelete(done secrets.Copied) error {
 	}
 	for _, name := range done.Names {
 		if err := m.from.Delete(m.ctx.Context(), name); err != nil {
-			return errors.Wrap(err, ErrUsage, "deleting "+name+" from the old store: "+describe(err))
+			return errors.Wrap(err, clierr.Usage, "deleting "+name+" from the old store: "+describe(err))
 		}
 	}
 	return m.c.line("deleted from the " + m.old.Store + " store")
@@ -335,9 +338,9 @@ func movedTo(old secretsConfig, kind string, f moveFlags) (secretsConfig, error)
 	}
 	switch {
 	case kind != store.Keyring && kind != store.File && kind != store.Vault:
-		return secretsConfig{}, errors.New(ErrUsage, "the keys go to keyring, file, vault or env")
+		return secretsConfig{}, errors.New(clierr.Usage, "the keys go to keyring, file, vault or env")
 	case kind == old.Store:
-		return secretsConfig{}, errors.New(ErrUsage, "the keys are already in the "+kind+" store")
+		return secretsConfig{}, errors.New(clierr.Usage, "the keys are already in the "+kind+" store")
 	}
 	next := old
 	next.Store = kind
@@ -350,9 +353,9 @@ func movedTo(old secretsConfig, kind string, f moveFlags) (secretsConfig, error)
 func movedToEnv(old secretsConfig, f moveFlags) (secretsConfig, error) {
 	switch {
 	case f.file == "":
-		return secretsConfig{}, errors.New(ErrUsage, "an env file needs its path: --to-file PATH (a new file)")
+		return secretsConfig{}, errors.New(clierr.Usage, "an env file needs its path: --to-file PATH (a new file)")
 	case old.Store == "":
-		return secretsConfig{}, errors.New(ErrUsage, "the keys are in no store: they are already where the environment reads them")
+		return secretsConfig{}, errors.New(clierr.Usage, "the keys are in no store: they are already where the environment reads them")
 	}
 	next := old
 	next.Store = ""
@@ -366,17 +369,17 @@ func (c *cli) switchStore(next secretsConfig) error {
 	path := c.configName()
 	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, path+" cannot be edited ("+describe(err)+"): the keys are copied, the file still names the old store")
+		return errors.Wrap(err, clierr.Usage, path+" cannot be edited ("+describe(err)+"): the keys are copied, the file still names the old store")
 	}
-	e := &edit{w: w}
-	e.set("secrets.store", next.Store)
+	e := &configfile.Edit{W: w}
+	e.Set("secrets.store", next.Store)
 	if next.Store == store.Vault {
-		e.merge("secrets.vault", "url", next.Vault.URL, "path", next.Vault.Path)
+		e.Merge("secrets.vault", "url", next.Vault.URL, "path", next.Vault.Path)
 	}
-	if e.err != nil {
-		return errors.Wrap(e.err, ErrUsage, "cannot set the store in "+path+" ("+describe(e.err)+")")
+	if e.Err != nil {
+		return errors.Wrap(e.Err, clierr.Usage, "cannot set the store in "+path+" ("+describe(e.Err)+")")
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	return w.WriteConfig()

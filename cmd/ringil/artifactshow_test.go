@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -351,7 +352,49 @@ func TestAProjectInAHiddenFolderIsShown(t *testing.T) {
 		}
 		got[path] = 1
 	}
-	if at := c.writtenAt(got); len(at) != 1 || at[filepath.Join(root, "news.html")].IsZero() {
+	if at := c.writtenAt(got); len(at) != 1 || at[filepath.Join(root, "news.html")].at.IsZero() {
 		t.Errorf("%v", at)
+	}
+}
+
+// A file is written again when its time changes, or its size, or what it
+// says: two writes may fall in one tick of the disk's clock.
+func TestWrittenAgainInTheSameTick(t *testing.T) {
+	dir, now := t.TempDir(), time.Now()
+	c := &cli{cwd: func() (string, error) { return dir, nil }}
+	old := now.Add(-time.Hour)
+	write := func(name, body string, at time.Time) string {
+		path := filepath.Join(dir, name+".html")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	got := map[string]int64{}
+	for _, name := range []string{"same", "other words", "longer", "later", "gone"} {
+		got[write(name, "abc", now)] = 3
+	}
+	got[write("old", "abc", old)] = 3
+	before := c.writtenAt(got)
+	write("same", "abc", now)
+	write("other words", "xyz", now)
+	write("longer", "abcd", now)
+	write("later", "abc", now.Add(time.Second))
+	got[write("new", "abc", now)] = 3
+	if err := os.Remove(filepath.Join(dir, "gone.html")); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, path := range rewrittenFiles(before, c.writtenAt(got)) {
+		names = append(names, strings.TrimSuffix(filepath.Base(path), ".html"))
+	}
+	if !slices.Equal(names, []string{"later", "longer", "other words"}) {
+		t.Errorf("%q", names)
+	}
+	if before[filepath.Join(dir, "same.html")].sum == "" || before[filepath.Join(dir, "old.html")].sum != "" {
+		t.Error("only a file just written is read")
 	}
 }

@@ -16,6 +16,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/retry"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -40,7 +41,7 @@ func (c *cli) opened(ctx *orpheus.Context, model agent.Provider) agent.Provider 
 // or on its agent's models.
 func (c *cli) openingModel(ctx *orpheus.Context) agent.Provider {
 	f := c.conf()
-	first, err := parseModel(f.OpeningModel)
+	first, err := providers.ParseRef(f.OpeningModel)
 	if strings.TrimSpace(f.OpeningModel) == "" || err != nil || !c.ownersChat() {
 		return nil
 	}
@@ -52,8 +53,8 @@ func (c *cli) openingModel(ctx *orpheus.Context) agent.Provider {
 	if err != nil || !c.opens(first, list) {
 		return nil
 	}
-	list = slices.DeleteFunc(slices.Clone(list), func(m modelRef) bool { return m == first })
-	p, err := c.chain(ctx, res, append([]modelRef{first}, list...), c.thinking())
+	list = slices.DeleteFunc(slices.Clone(list), func(m providers.Ref) bool { return m == first })
+	p, err := c.chain(ctx, res, append([]providers.Ref{first}, list...), c.thinking())
 	if err != nil {
 		if c.log != nil {
 			c.log.Warn("opening model", "model", f.OpeningModel, "error", describeHere(err))
@@ -64,8 +65,8 @@ func (c *cli) openingModel(ctx *orpheus.Context) agent.Provider {
 }
 
 // opens: first may open a chat answered by list.
-func (c *cli) opens(first modelRef, list []modelRef) bool {
-	if len(list) == 0 || len(c.withinRun([]modelRef{first})) == 0 || c.onPremises(list[0]) && !c.onPremises(first) {
+func (c *cli) opens(first providers.Ref, list []providers.Ref) bool {
+	if len(list) == 0 || len(c.withinRun([]providers.Ref{first})) == 0 || c.onPremises(list[0]) && !c.onPremises(first) {
 		return false
 	}
 	models := c.capModels(catalog.Text)

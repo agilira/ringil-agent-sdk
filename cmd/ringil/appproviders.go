@@ -22,6 +22,9 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -87,7 +90,7 @@ func (c *cli) getCatalog(octx *orpheus.Context) http.HandlerFunc {
 			out.Capabilities = append(out.Capabilities, cp.String())
 		}
 		res, _ := c.resolver(octx)
-		for _, n := range natives.Providers {
+		for _, n := range providers.Natives.Providers {
 			out.Natives = append(out.Natives, NativeInfo{Name: n.Name, Title: n.Title, Kind: n.Kind, Key: n.Key, SignIn: n.SignIn, Local: !n.SignIn && n.Key == "", Params: n.Params()})
 		}
 		c.nativeStates(r.Context(), res, out.Natives)
@@ -144,19 +147,19 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 		f, mods := c.conf(), c.caps.get(c)
 		res, _ := c.resolver(octx)
 		out := make([]ProviderView, 0, len(f.Providers))
-		eps := make([]endpoint, 0, len(f.Providers))
+		eps := make([]providers.Endpoint, 0, len(f.Providers))
 		for _, p := range f.Providers {
-			ep, err := f.endpointNamed(p.Name)
+			ep, err := f.Providers.At(p.Name)
 			if err != nil {
 				continue
 			}
-			n, isNative := native(p.Name)
-			v := ProviderView{Name: p.Name, Title: cmp.Or(p.Title, n.Title), Kind: cmp.Or(p.Kind, ep.kind), Native: isNative, SignIn: n.SignIn,
+			n, isNative := providers.Native(p.Name)
+			v := ProviderView{Name: p.Name, Title: cmp.Or(p.Title, n.Title), Kind: cmp.Or(p.Kind, ep.Kind), Native: isNative, SignIn: n.SignIn,
 				Base: p.Base, Key: p.Key, Voice: p.Voice, Params: p.Params, Models: []ModelView{}, Defaults: map[string]string{}}
 			eps = append(eps, ep)
 			for _, m := range p.Models {
-				caps := f.capsOf(mods, modelRef{p.Name, m.ID})
-				v.Models = append(v.Models, ModelView{ID: m.ID, Caps: caps, Can: f.knownCaps(mods, modelRef{p.Name, m.ID}),
+				caps := f.capsOf(mods, providers.Ref{Provider: p.Name, Model: m.ID})
+				v.Models = append(v.Models, ModelView{ID: m.ID, Caps: caps, Can: f.knownCaps(mods, providers.Ref{Provider: p.Name, Model: m.ID}),
 					Declared: len(m.Caps) > 0, OnlyChosen: m.OnlyChosen, Reasons: c.takesThinking(ep, m.ID)})
 				v.Caps |= caps
 				for _, cp := range caps.List() {
@@ -180,46 +183,46 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 // other (the keyring answers one call at a time); then, all at once,
 // whether the servers on this machine taking no key answer (one elsewhere
 // is not dialled: a proxy, a slow network would say it down).
-func (c *cli) keyViews(ctx context.Context, res secrets.Resolver, eps []endpoint, out []ProviderView) {
+func (c *cli) keyViews(ctx context.Context, res secrets.Resolver, eps []providers.Endpoint, out []ProviderView) {
 	var reach []func()
 	for i := range out {
 		v, ep := &out[i], eps[i]
 		c.keyView(ctx, res, ep, v)
-		if v.NoKey && local(ep.base) {
-			reach = append(reach, func() { v.Reach = reachOf(ctx, ep.base) })
+		if v.NoKey && local(ep.Base) {
+			reach = append(reach, func() { v.Reach = reachOf(ctx, ep.Base) })
 		}
 	}
 	atOnce(reach)
 }
 
 // keyView fills v's key: there, its hint, none needed, its last answer.
-func (c *cli) keyView(ctx context.Context, res secrets.Resolver, ep endpoint, v *ProviderView) {
-	v.NoKey = ep.keyName == "" && ep.kind != providerChatGPT
-	if ep.kind == providerChatGPT || ep.keyName == "" {
+func (c *cli) keyView(ctx context.Context, res secrets.Resolver, ep providers.Endpoint, v *ProviderView) {
+	v.NoKey = ep.KeyName == "" && ep.Kind != providers.ChatGPT
+	if ep.Kind == providers.ChatGPT || ep.KeyName == "" {
 		v.KeySet, v.KeyHint = c.keyState(ctx, res, ep)
 		if v.KeySet && !v.NoKey { // signed in: its sign-in is its key
 			v.KeyCheck = keyGood
 		}
 		return
 	}
-	if key := keyNow(ctx, res, ep.keyName); key != "" { // read once (audit 03/12)
-		v.KeySet, v.KeyHint, v.KeyCheck = true, keyHint(key), c.keyCheckOf(ep.keyName, key)
+	if key := keyNow(ctx, res, ep.KeyName); key != "" { // read once (audit 03/12)
+		v.KeySet, v.KeyHint, v.KeyCheck = true, keyHint(key), c.keyCheckOf(ep.KeyName, key)
 	}
 }
 
 // keyState: the key is there (or none is needed), and its hint.
-func (c *cli) keyState(ctx context.Context, res secrets.Resolver, ep endpoint) (bool, string) {
+func (c *cli) keyState(ctx context.Context, res secrets.Resolver, ep providers.Endpoint) (bool, string) {
 	if res == nil {
 		return false, ""
 	}
-	if ep.kind == providerChatGPT {
+	if ep.Kind == providers.ChatGPT {
 		_, in, err := keptLogin{c: c, base: res}.Load(ctx)
 		return err == nil && in, ""
 	}
-	if ep.keyName == "" {
+	if ep.KeyName == "" {
 		return true, ""
 	}
-	key, err := keyFunc(res, ep.keyName)(ctx)
+	key, err := keyFunc(res, ep.KeyName)(ctx)
 	if err != nil || key == "" {
 		return false, ""
 	}
@@ -249,9 +252,9 @@ func (c *cli) putOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	c.changeProviders(w, func(next *config) *refusal {
 		listed := next.listed()
-		seen := map[modelRef]bool{}
+		seen := map[providers.Ref]bool{}
 		for _, e := range in.Order {
-			m, err := parseModel(e)
+			m, err := providers.ParseRef(e)
 			if err != nil || !slices.Contains(listed, m) || seen[m] {
 				return &refusal{http.StatusBadRequest, "SETTINGS_INPUT", "the order names every model of the list, once: " + e}
 			}
@@ -290,13 +293,13 @@ func (c *cli) putProvider(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &in) {
 		return
 	}
-	var e providerEntry
+	var e providers.Entry
 	written := c.changeProviders(w, func(next *config) *refusal {
-		e = providerEntry{Name: name, Title: in.Title, Kind: in.Kind, Base: in.Base, Key: in.Key, Params: in.Params, Voice: in.Voice}
+		e = providers.Entry{Name: name, Title: in.Title, Kind: in.Kind, Base: in.Base, Key: in.Key, Params: in.Params, Voice: in.Voice}
 		for _, m := range in.Models {
-			e.Models = append(e.Models, modelEntry(m))
+			e.Models = append(e.Models, providers.Model(m))
 		}
-		i := slices.IndexFunc(next.Providers, func(p providerEntry) bool { return p.Name == name })
+		i := slices.IndexFunc(next.Providers, func(p providers.Entry) bool { return p.Name == name })
 		if i < 0 {
 			next.Providers = append(next.Providers, e)
 		} else {
@@ -312,7 +315,7 @@ func (c *cli) putProvider(w http.ResponseWriter, r *http.Request) {
 func (c *cli) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	c.changeProviders(w, func(next *config) *refusal {
-		i := slices.IndexFunc(next.Providers, func(p providerEntry) bool { return p.Name == name })
+		i := slices.IndexFunc(next.Providers, func(p providers.Entry) bool { return p.Name == name })
 		if i < 0 {
 			return notFound("no provider " + name + " in ringil.yaml")
 		}
@@ -327,12 +330,12 @@ func (c *cli) deleteProvider(w http.ResponseWriter, r *http.Request) {
 func (c *cli) deleteModel(w http.ResponseWriter, r *http.Request) {
 	name, id := r.PathValue("name"), r.PathValue("id")
 	c.changeProviders(w, func(next *config) *refusal {
-		i := slices.IndexFunc(next.Providers, func(p providerEntry) bool { return p.Name == name })
+		i := slices.IndexFunc(next.Providers, func(p providers.Entry) bool { return p.Name == name })
 		if i < 0 {
 			return notFound("no provider " + name + " in ringil.yaml")
 		}
 		p := &next.Providers[i]
-		j := slices.IndexFunc(p.Models, func(m modelEntry) bool { return m.ID == id })
+		j := slices.IndexFunc(p.Models, func(m providers.Model) bool { return m.ID == id })
 		if j < 0 {
 			return notFound("no model " + id + " for " + name)
 		}
@@ -348,28 +351,28 @@ func (c *cli) deleteModel(w http.ResponseWriter, r *http.Request) {
 // them whole; the order loses the models no longer there. It says whether
 // the file was written.
 func (c *cli) changeProviders(w http.ResponseWriter, apply func(*config) *refusal) bool {
-	var next []providerEntry
+	var next []providers.Entry
 	var order []string
 	written := c.writeChangeLocked(w, func(f *config) *refusal {
 		if r := apply(f); r != nil {
 			return r
 		}
 		f.Order = slices.DeleteFunc(f.Order, func(e string) bool {
-			m, err := parseModel(e)
+			m, err := providers.ParseRef(e)
 			if err != nil {
 				return true
 			}
-			p, ok := f.entry(m.provider)
-			return !ok || !slices.ContainsFunc(p.Models, func(x modelEntry) bool { return x.ID == m.model })
+			p, ok := f.Providers.Named(m.Provider)
+			return !ok || !slices.ContainsFunc(p.Models, func(x providers.Model) bool { return x.ID == m.Model })
 		})
 		next, order = f.Providers, f.Order
 		return nil
-	}, func(ed *edit) {
-		ed.set("providers", providersYAML(next))
+	}, func(ed *configfile.Edit) {
+		ed.Set("providers", providers.YAML(next))
 		if len(order) == 0 {
-			ed.set("order", nil)
+			ed.Set("order", nil)
 		} else {
-			ed.set("order", order)
+			ed.Set("order", order)
 		}
 	})
 	if written {
@@ -458,7 +461,7 @@ func (c *cli) listOrSaved(s *setup) ([]catalog.Listed, bool, error) {
 	if err == nil || errors.HasCode(err, errKeyRefused) || errors.HasCode(err, errKeyPermission) {
 		return listed, false, err
 	}
-	if old, ok := c.savedListing(s.endpoint.name, s.endpoint.base); ok {
+	if old, ok := c.savedListing(s.endpoint.Name, s.endpoint.Base); ok {
 		return old, true, nil
 	}
 	return nil, false, err
@@ -467,14 +470,14 @@ func (c *cli) listOrSaved(s *setup) ([]catalog.Listed, bool, error) {
 // verified are the models listed, with their capabilities from the list,
 // OpenRouter's list and the rules (none: no source knows the model), and
 // the defaults to propose.
-func (c *cli) verified(name string, ep endpoint, listed []catalog.Listed, saved bool, mods catalog.Known) Verified {
-	models := catalog.Resolve(name, listed, mods, natives)
+func (c *cli) verified(name string, ep providers.Endpoint, listed []catalog.Listed, saved bool, mods catalog.Known) Verified {
+	models := catalog.Resolve(name, listed, mods, providers.Natives)
 	for i := range models {
-		if ep.kind == providerAnthropic || ep.kind == providerChatGPT {
+		if ep.Kind == providers.Anthropic || ep.Kind == providers.ChatGPT {
 			models[i].Caps |= catalog.SetOf(catalog.Text, catalog.Images)
 		}
 	}
-	n, _ := native(name)
+	n, _ := providers.Native(name)
 	if n.ByHand {
 		return Verified{Models: []catalog.Model{}, Defaults: map[string]string{}, Saved: saved, ByHand: true}
 	}
@@ -490,34 +493,34 @@ func (c *cli) verified(name string, ep endpoint, listed []catalog.Listed, saved 
 
 // verifyEndpoint is the endpoint of name: the body's, checked as an entry
 // of the file, else the file's.
-func (c *cli) verifyEndpoint(name string, in verifyIn) (endpoint, error) {
+func (c *cli) verifyEndpoint(name string, in verifyIn) (providers.Endpoint, error) {
 	f := c.conf().clone()
 	if e, ok := verifyEntry(f, name, in); ok {
-		if err := checkProvider(e); err != nil {
-			return endpoint{}, err
+		if err := providers.CheckEntry(e); err != nil {
+			return providers.Endpoint{}, err
 		}
-		f.Providers = slices.DeleteFunc(f.Providers, func(p providerEntry) bool { return p.Name == name })
+		f.Providers = slices.DeleteFunc(f.Providers, func(p providers.Entry) bool { return p.Name == name })
 		f.Providers = append(f.Providers, e)
 	}
-	return f.endpointNamed(name)
+	return f.Providers.At(name)
 }
 
 // verifyEntry is the entry a verify body describes: one's own provider
 // whole; a native's parts alone, on the file's entry (its key stays the
 // file's). None said: the file's.
-func verifyEntry(f *config, name string, in verifyIn) (providerEntry, bool) {
-	if _, isNative := native(name); isNative && in.Kind+in.Base+in.Key == "" && len(in.Params) > 0 {
-		e, _ := f.entry(name)
+func verifyEntry(f *config, name string, in verifyIn) (providers.Entry, bool) {
+	if _, isNative := providers.Native(name); isNative && in.Kind+in.Base+in.Key == "" && len(in.Params) > 0 {
+		e, _ := f.Providers.Named(name)
 		e.Name, e.Params = name, in.Params
 		return e, true
 	}
-	return providerEntry{Name: name, Kind: in.Kind, Base: in.Base, Key: in.Key, Params: in.Params}, in.Kind+in.Base+in.Key != "" || len(in.Params) > 0
+	return providers.Entry{Name: name, Kind: in.Kind, Base: in.Base, Key: in.Key, Params: in.Params}, in.Kind+in.Base+in.Key != "" || len(in.Params) > 0
 }
 
 // listModels asks the provider for its models, in its list's format, and
 // keeps the answer for when it does not answer.
 func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
-	if s.endpoint.kind == providerChatGPT {
+	if s.endpoint.Kind == providers.ChatGPT {
 		ids, err := s.chatgptModels()
 		if err != nil {
 			return nil, err
@@ -528,7 +531,7 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 		}
 		return out, nil
 	}
-	if s.endpoint.kind == providerVertex {
+	if s.endpoint.Kind == providers.Vertex {
 		return nil, s.checkVertex()
 	}
 	format, body, err := s.listing()
@@ -537,10 +540,10 @@ func (c *cli) listModels(s *setup) ([]catalog.Listed, error) {
 	}
 	listed, err := catalog.ParseListing(format, body)
 	if err != nil {
-		return nil, errors.New(ErrUsage, "the server's list of models is not one")
+		return nil, errors.New(clierr.Usage, "the server's list of models is not one")
 	}
 	if format != catalog.FormatReplicate { // an account: who the user is, no models
-		c.saveListing(s.endpoint.name, s.endpoint.base, format, body)
+		c.saveListing(s.endpoint.Name, s.endpoint.Base, format, body)
 	}
 	return listed, nil
 }
@@ -554,14 +557,14 @@ const vertexProbe = "gemini-2.5-flash"
 func (s *setup) checkVertex() error {
 	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
 	defer cancel()
-	err := gemini.CheckVertex(ctx, gemini.Config{BaseURL: s.endpoint.base, Model: vertexProbe, APIKey: s.key, AllowHTTP: s.allowHTTP})
+	err := gemini.CheckVertex(ctx, gemini.Config{BaseURL: s.endpoint.Base, Model: vertexProbe, APIKey: s.key, AllowHTTP: s.allowHTTP})
 	switch {
 	case err == nil || errors.HasCode(err, agent.ErrProviderNotFound):
 		return nil
 	case errors.HasCode(err, agent.ErrProviderAuth) || errors.HasCode(err, agent.ErrProviderConfig) && s.key == "":
 		return errors.New(errKeyRefused, "the key was refused")
 	}
-	return errors.New(ErrUsage, "Vertex AI did not answer")
+	return errors.New(clierr.Usage, "Vertex AI did not answer")
 }
 
 // listing is the raw list of models and how it reads: a native's own list
@@ -573,15 +576,15 @@ func (s *setup) listing() (catalog.Format, []byte, error) {
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		return "", nil, errors.New(ErrUsage, "the provider's address is not one")
+		return "", nil, errors.New(clierr.Usage, "the provider's address is not one")
 	}
 	if err := s.checkModelsHTTP(req.URL); err != nil {
 		return "", nil, err
 	}
-	setListingKey(req, format, s.endpoint.kind, s.key)
+	setListingKey(req, format, s.endpoint.Kind, s.key)
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
-		return "", nil, errors.New(ErrUsage, "the server did not answer")
+		return "", nil, errors.New(clierr.Usage, "the server did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- read below
 	if err := listingStatus(resp); err != nil {
@@ -589,7 +592,7 @@ func (s *setup) listing() (catalog.Format, []byte, error) {
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxListing+1))
 	if err != nil || len(body) > maxListing {
-		return "", nil, errors.New(ErrUsage, "the server's list of models is not one")
+		return "", nil, errors.New(clierr.Usage, "the server's list of models is not one")
 	}
 	return format, body, nil
 }
@@ -606,7 +609,7 @@ func listingStatus(resp *http.Response) error {
 		// Google and xAI refuse a key with 400 (measured 03/12)
 		return errors.New(errKeyRefused, "the key was refused")
 	case resp.StatusCode != http.StatusOK:
-		return errors.New(ErrUsage, "the server answered "+http.StatusText(resp.StatusCode))
+		return errors.New(clierr.Usage, "the server answered "+http.StatusText(resp.StatusCode))
 	}
 	return nil
 }
@@ -637,18 +640,18 @@ func missingPermission(body io.Reader) string {
 const maxListing = 8 << 20
 
 func (s *setup) listingURL() (catalog.Format, string) {
-	base := strings.TrimRight(s.endpoint.base, "/")
-	if n, ok := native(s.endpoint.name); ok && s.endpoint.listURL != "" {
-		return n.Listing, s.endpoint.listURL
+	base := strings.TrimRight(s.endpoint.Base, "/")
+	if n, ok := providers.Native(s.endpoint.Name); ok && s.endpoint.ListURL != "" {
+		return n.Listing, s.endpoint.ListURL
 	}
 	switch {
-	case s.endpoint.kind == providerAnthropic:
+	case s.endpoint.Kind == providers.Anthropic:
 		return catalog.FormatAnthropic, cmp.Or(base, anthropicAPI) + "/v1/models?limit=1000"
-	case s.endpoint.kind == providerGemini:
+	case s.endpoint.Kind == providers.Gemini:
 		return catalog.FormatGoogle, cmp.Or(base, gemini.DefaultBaseURL) + "/models?pageSize=1000"
-	case s.endpoint.kind == providerReplicate:
+	case s.endpoint.Kind == providers.Replicate:
 		return catalog.FormatReplicate, base + "/account"
-	case s.endpoint.ollama:
+	case s.endpoint.Ollama:
 		return catalog.FormatOllama, strings.TrimSuffix(base, "/v1") + "/api/tags"
 	}
 	return catalog.FormatOpenAI, base + "/models"
@@ -658,7 +661,7 @@ func (s *setup) listingURL() (catalog.Format, string) {
 func setListingKey(req *http.Request, format catalog.Format, kind, key string) {
 	switch {
 	case key == "":
-	case kind == providerAnthropic:
+	case kind == providers.Anthropic:
 		req.Header.Set("x-api-key", key)
 		req.Header.Set("anthropic-version", "2023-06-01")
 	case format == catalog.FormatGoogle:
@@ -680,7 +683,7 @@ type savedList struct {
 
 func (c *cli) listingPath(name string) (string, bool) {
 	dir, err := c.dataDir()
-	if err != nil || !providerName.MatchString(name) {
+	if err != nil || !providers.ValidName(name) {
 		return "", false
 	}
 	return filepath.Join(dir, "models", name+".json"), true

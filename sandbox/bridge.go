@@ -9,11 +9,12 @@ package sandbox
 
 import (
 	stderrors "errors"
-	"io"
 	"net"
 	"sync"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/internal/tunnel"
 )
 
 // maxBridgeConns bounds simultaneous connections carried by one bridge.
@@ -87,7 +88,7 @@ func (b *loopBridge) remove(conns ...net.Conn) {
 
 func (b *loopBridge) carry(c net.Conn) {
 	defer func() { _ = c.Close() }() // #nosec G104 -- done
-	up, err := net.Dial("unix", b.sock)
+	up, err := tunnel.Dial(b.sock)
 	if err != nil {
 		return
 	}
@@ -96,25 +97,7 @@ func (b *loopBridge) carry(c net.Conn) {
 		return
 	}
 	defer b.remove(c, up)
-	done := make(chan struct{}, 2)
-	go func() {
-		_, _ = io.Copy(up, c) // #nosec G104 -- either side may end
-		closeWrite(up)
-		done <- struct{}{}
-	}()
-	go func() {
-		_, _ = io.Copy(c, up) // #nosec G104 -- as above
-		closeWrite(c)
-		done <- struct{}{}
-	}()
-	<-done
-	<-done
-}
-
-func closeWrite(c net.Conn) {
-	if hc, ok := c.(interface{ CloseWrite() error }); ok {
-		_ = hc.CloseWrite() // #nosec G104 -- the other side may be gone
-	}
+	tunnel.Carry(c, c, up)
 }
 
 // close stops listening and ends every carried connection.

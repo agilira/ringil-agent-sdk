@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/notes"
 	"github.com/agilira/ringil-agent-sdk/project"
@@ -305,7 +306,7 @@ func projectLine(p project.Project) string {
 func (c *cli) cmdProjectNew(ctx *orpheus.Context) error {
 	name := strings.TrimSpace(strings.Join(ctx.Positional(), " "))
 	if name == "" {
-		return errors.New(ErrUsage, "usage: ringil project new <name> [--brief TEXT]")
+		return errors.New(clierr.Usage, "usage: ringil project new <name> [--brief TEXT]")
 	}
 	s, err := c.projectStore()
 	if err != nil {
@@ -335,13 +336,13 @@ func (c *cli) checkProjectFor(_ context.Context, id string) error {
 	p, err := s.Get(id)
 	switch {
 	case errors.HasCode(err, project.ErrNotFound):
-		return errors.New(ErrUsage, "no project "+id).WithUserMessage("no project " + id)
+		return errors.New(clierr.Usage, "no project "+id).WithUserMessage("no project " + id)
 	case err != nil: // there, but not readable: said as it is
 		msg := "project " + id + " cannot be read: " + describe(err)
-		return errors.New(ErrUsage, msg).WithUserMessage(msg)
+		return errors.New(clierr.Usage, msg).WithUserMessage(msg)
 	case p.Archived:
 		msg := "project " + id + " is archived: unarchive it to work on it"
-		return errors.New(ErrUsage, msg).WithUserMessage(msg)
+		return errors.New(clierr.Usage, msg).WithUserMessage(msg)
 	}
 	return nil
 }

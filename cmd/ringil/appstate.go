@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/backup"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -160,7 +161,7 @@ func (c *cli) takeArchive(w http.ResponseWriter, r *http.Request, srv *serve.Ser
 	}
 	err = c.imports.waitExports(r.Context())
 	if err == nil && c.wfRuns.any() {
-		err = errors.New(ErrUsage, "a workflow is running: try again when it ends")
+		err = errors.New(clierr.Usage, "a workflow is running: try again when it ends")
 	}
 	if err == nil {
 		_, err = srv.Pause(r.Context(), pauseWait) // held: serve ends paused
@@ -183,7 +184,7 @@ func (im *importing) waitExports(ctx context.Context) error {
 		case n == 0:
 			return nil
 		case time.Now().After(deadline):
-			return errors.New(ErrUsage, "an export is still being downloaded: try again when it ends")
+			return errors.New(clierr.Usage, "an export is still being downloaded: try again when it ends")
 		}
 		select {
 		case <-ctx.Done():

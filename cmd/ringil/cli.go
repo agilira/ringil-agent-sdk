@@ -33,6 +33,15 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/baseprompt"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/migrate"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/tongue"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/egress"
@@ -86,7 +95,7 @@ type cli struct {
 	keyMarks *keyChecks
 	// runProvider is the provider the command put first, for moving a
 	// file of the earlier form (migrate.go).
-	runProvider   runProvider
+	runProvider   migrate.Run
 	chatgptIssuer string
 	chatgptPort   int
 	chatgptBase   string
@@ -151,7 +160,7 @@ type cli struct {
 	restart func()
 	inImage func() bool        // the process runs in a container
 	openURL func(string) error // opens a link in the user's browser
-	alert   func(string)       // shows what went wrong to a person with no terminal (desktopAlert)
+	alert   func(string)       // shows what went wrong to a person with no terminal (desk.Alert)
 	// noKeyring keeps the store set up for the app's first key off the
 	// system's keyring (tests).
 	noKeyring bool
@@ -210,7 +219,7 @@ type cli struct {
 	embeddedApp fs.FS
 	// camera draws a page to be looked at (camera.go): the desktop app's
 	// window sets it, nil elsewhere.
-	camera   shooter
+	camera   camera.Shooter
 	keepLock *sync.Mutex
 	// newSandbox returns the platform sandbox; tests may replace it.
 	newSandbox func() (sandbox.Sandbox, error)
@@ -373,7 +382,7 @@ type cli struct {
 	// catalog the skills install_skill reloads; added the servers added
 	// while serve runs, for every run (nil in the terminal).
 	added    *addedServers
-	openWeb  func(string) error // openWebSignIn; a test's own
+	openWeb  func(string) error // desk.OpenSignIn; a test's own
 	live     *agent.LiveRegistry
 	catalog  *skills.Catalog
 	triggers *atomic.Pointer[trigger.Runner]
@@ -431,10 +440,10 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		keepLock:     &sync.Mutex{},
 		learned:      &learnedRules{},
 		actedIn:      &actModes{},
-		restart:      restart,
+		restart:      procs.Restart,
 		inImage:      inImage,
-		openURL:      openBrowser,
-		alert:        desktopAlert,
+		openURL:      desk.OpenBrowser,
+		alert:        desk.Alert,
 		turnContext: func(ctx context.Context) (context.Context, context.CancelFunc) {
 			return signal.NotifyContext(ctx, os.Interrupt)
 		},
@@ -455,12 +464,12 @@ func newCLI(in io.Reader, out, errOut io.Writer) *cli {
 		bridge:      &atomic.Pointer[channel.Bridge]{},
 		slackBridge: &atomic.Pointer[channel.Bridge]{},
 		newSandbox:  sandbox.Posix,
-		openWeb:     openWebSignIn,
+		openWeb:     desk.OpenSignIn,
 		cwd:         os.Getwd,
 		home:        os.UserHomeDir,
 		documents:   dirs.Documents,
-		pickFolder:  pickFolder,
-		canPick:     canPick,
+		pickFolder:  desk.PickFolder,
+		canPick:     desk.CanPick,
 		traces:      &tracing{},
 		traceWarned: &atomic.Bool{},
 	}
@@ -488,7 +497,7 @@ func (c *cli) app() *orpheus.App {
 	app := orpheus.New("ringil").
 		SetDescription("Run an AI agent from the terminal").
 		SetVersion(version)
-	addGlobals(app)
+	globals.Add(app)
 	app.AddCommand(withWorkspace(orpheus.NewCommand("chat", "Talk to the agent; /reset clears the history, /exit quits").SetHandler(c.firstRun(c.withConfig(c.cmdChat)))))
 	app.AddCommand(withWorkspace(orpheus.NewCommand("serve", "Answer a local HTTP API (loopback only, bearer token) until Ctrl-C; each run gets its own agent; set up in the serve section of ringil.yaml").SetHandler(c.withConfig(c.cmdServe)).
 		AddBoolFlag("open", "", false, "open the app in the browser even without a terminal (an installer that starts serve)").
@@ -577,9 +586,6 @@ type serving struct {
 	ctx *orpheus.Context
 }
 
-// ErrUsage marks a mistake in how the command was invoked.
-const ErrUsage errors.ErrorCode = "USAGE"
-
 func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 	c.acceptEdits = c.flagBool(ctx, "accept-edits")
 	if c.roleName == "" {
@@ -650,7 +656,7 @@ func (c *cli) agent(ctx *orpheus.Context) (agent.Agent, error) {
 // /automate run add) and the operator's instructions. The skills come as
 // a context block, so one installed during a session is listed.
 func (c *cli) prompts() (system, instructions string, err error) {
-	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(basePrompt))))
+	system = c.workSystem(c.projectSystem(c.automateSystem(c.chatSystem(baseprompt.Text))))
 	instructions, err = c.instructions()
 	return system, instructions, err
 }
@@ -908,7 +914,7 @@ func (c *cli) runContext(nb *notes.Notes, withRules, worker bool, sees seeing) f
 			blocks = append(blocks, agent.ContextBlock{Name: "app-map", Text: c.appMapBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "capabilities", Text: c.capabilitiesBlock()})
 			blocks = append(blocks, agent.ContextBlock{Name: "app", Text: c.appBlock()})
-			blocks = append(blocks, agent.ContextBlock{Name: "language", Text: languageTold(agent.InputText(ctx), agent.ContextHeld(ctx, "language")), Repeat: true})
+			blocks = append(blocks, agent.ContextBlock{Name: "language", Text: tongue.Told(agent.InputText(ctx), agent.ContextHeld(ctx, "language")), Repeat: true})
 			blocks = append(blocks, c.openBlocks(ctx, sees)...)
 		}
 		return blocks, nil
@@ -965,7 +971,7 @@ func (c *cli) rulesConfig() (rules.Config, bool) {
 func (c *cli) cmdRules(*orpheus.Context) error {
 	cfg, ok := c.rulesConfig()
 	if !ok {
-		return errors.New(ErrUsage, "cannot read the current directory")
+		return errors.New(clierr.Usage, "cannot read the current directory")
 	}
 	found := rules.Load(cfg)
 	if len(found) == 0 {
@@ -1025,7 +1031,7 @@ func (c *cli) offersSkills(cat *skills.Catalog) bool {
 func (c *cli) defaultDirs() ([]string, error) {
 	cwd, err := c.cwd()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "cannot read the current directory")
+		return nil, errors.Wrap(err, clierr.Usage, "cannot read the current directory")
 	}
 	dirs := []string{cwd}
 	if home, err := c.home(); err == nil && home != "" && home != cwd {
@@ -1329,7 +1335,7 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 }
 
 // newModel is the provider for model at ep, guarded and priced.
-func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model, thinking string) (agent.Provider, error) {
 	p, err := c.bareModel(ctx, res, ep, model, thinking)
 	if err != nil {
 		return nil, err
@@ -1340,16 +1346,16 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 // bareModel is the client for model at ep: Anthropic's API, ChatGPT's,
 // Google's, Vertex AI's, or an OpenAI-compatible one, with ep's key and no
 // other; thinking is its agent's level (thinking.go).
-func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model, thinking string) (agent.Provider, error) {
 	effort := c.effortAt(ep, model, thinking)
-	switch ep.kind {
-	case providerChatGPT:
-		return c.newChatGPT(ctx, model, ep.base, stallFor(ep.base), effort)
-	case providerAnthropic:
-		return c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base), Effort: effort})
-	case providerGemini, providerVertex:
+	switch ep.Kind {
+	case providers.ChatGPT:
+		return c.newChatGPT(ctx, model, ep.Base, stallFor(ep.Base), effort)
+	case providers.Anthropic:
+		return c.newAnthropic(anthropic.Config{BaseURL: ep.Base, Model: model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.Base), Effort: effort})
+	case providers.Gemini, providers.Vertex:
 		build := gemini.New
-		if ep.kind == providerVertex {
+		if ep.Kind == providers.Vertex {
 			build = gemini.NewVertex
 		}
 		cfg := c.geminiConfig(ctx, res, ep, model)
@@ -1357,18 +1363,18 @@ func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint,
 		return build(cfg)
 	}
 	return c.newProvider(openai.Config{
-		BaseURL:      ep.base,
+		BaseURL:      ep.Base,
 		Model:        model,
-		KeyFunc:      keyFunc(res, ep.keyName),
+		KeyFunc:      keyFunc(res, ep.KeyName),
 		AllowHTTP:    c.flagBool(ctx, "allow-http"),
-		Images:       c.capsOf(modelRef{ep.name, model}).Has(catalog.Images),
-		Videos:       c.servedCaps(modelRef{ep.name, model}, ep).Has(catalog.Video),
-		Audio:        c.heardFormats(modelRef{ep.name, model}, ep),
-		StatesCost:   statesCost(ep.base),
+		Images:       c.capsOf(providers.Ref{Provider: ep.Name, Model: model}).Has(catalog.Images),
+		Videos:       c.servedCaps(providers.Ref{Provider: ep.Name, Model: model}, ep).Has(catalog.Video),
+		Audio:        c.heardFormats(providers.Ref{Provider: ep.Name, Model: model}, ep),
+		StatesCost:   statesCost(ep.Base),
 		CacheMarks:   c.wantsCacheMarks(ctx.Context(), ep, model),
-		Session:      c.routedSession(ep.base),
-		Documents:    readsPDF(ep.base),
-		StallTimeout: stallFor(ep.base),
+		Session:      c.routedSession(ep.Base),
+		Documents:    readsPDF(ep.Base),
+		StallTimeout: stallFor(ep.Base),
 		// only to a model that reasons (effortFor)
 		ReasoningEffort: effort,
 		Reasons:         c.takesThinking(ep, model),
@@ -1376,8 +1382,8 @@ func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint,
 }
 
 // geminiConfig is model at ep, Google's API, with ep's key.
-func (c *cli) geminiConfig(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) gemini.Config {
-	return gemini.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base)}
+func (c *cli) geminiConfig(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) gemini.Config {
+	return gemini.Config{BaseURL: ep.Base, Model: model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.Base)}
 }
 
 // keyFunc reads a provider's key from name; nil, no key, for "". With a
@@ -1414,7 +1420,7 @@ func (c *cli) providerSetting(ctx *orpheus.Context, res secrets.Resolver, flag, 
 	case err != nil:
 		return "", err
 	case found && c.conf().Secrets.Store != "":
-		return "", errors.New(ErrUsage, env+" is in the environment (or the env file), and with a secrets store the provider is ringil.yaml's (or --provider): remove it")
+		return "", errors.New(clierr.Usage, env+" is in the environment (or the env file), and with a secrets store the provider is ringil.yaml's (or --provider): remove it")
 	case found:
 		return v, nil
 	}
@@ -1523,7 +1529,6 @@ func (l lookupEnv) Lookup(ctx context.Context, name string) (string, bool, error
 	return v, v != "", nil
 }
 
-// describe turns an error into one line for the terminal.
 // codeMessage is the words for the person of the error of code in err's
 // chain; err's own when it has none.
 func codeMessage(err error, code errors.ErrorCode) string {
@@ -1538,6 +1543,7 @@ func codeMessage(err error, code errors.ErrorCode) string {
 	return err.Error()
 }
 
+// describe turns an error into one line for the terminal.
 func describe(err error) string {
 	switch {
 	case stderrors.Is(err, context.Canceled):

@@ -16,6 +16,8 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 )
 
@@ -32,13 +34,13 @@ func (c *cli) cmdShortcut(ctx *orpheus.Context) error {
 		return c.line("Ringil is no longer in the system's menu.")
 	}
 	if c.conf().Serve.App == "" { // the icon would start the terminal's chat, with no terminal
-		return errors.New(ErrUsage, "the app is not installed here (serve.app in ringil.yaml): an icon would have nothing to open")
+		return errors.New(clierr.Usage, "the app is not installed here (serve.app in ringil.yaml): an icon would have nothing to open")
 	}
 	exe, err := shortcutExe(os.Args[0])
 	if err != nil {
 		return err
 	}
-	flags, err := absGlobals(givenGlobals(ctx))
+	flags, err := absGlobals(globals.Given(ctx))
 	if err != nil {
 		return err
 	}
@@ -59,7 +61,7 @@ func (c *cli) cmdShortcut(ctx *orpheus.Context) error {
 func shortcutExe(arg0 string) (string, error) {
 	exe, err := os.Executable()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot find ringil's own program")
+		return "", errors.Wrap(err, clierr.Usage, "cannot find ringil's own program")
 	}
 	called := arg0
 	if !strings.ContainsRune(arg0, filepath.Separator) && !strings.ContainsRune(arg0, '/') {
@@ -90,7 +92,7 @@ func absGlobals(flags []string) ([]string, error) {
 		if pathFlags[name] && value != "" {
 			abs, err := filepath.Abs(value)
 			if err != nil {
-				return nil, errors.Wrap(err, ErrUsage, "cannot make "+value+" absolute")
+				return nil, errors.Wrap(err, clierr.Usage, "cannot make "+value+" absolute")
 			}
 			out[i] = "--" + name + "=" + abs
 		}
@@ -126,7 +128,7 @@ func windowed(exe []byte) ([]byte, error) {
 		return nil, err
 	}
 	if s := binary.LittleEndian.Uint16(exe[sub:]); s != peConsole && s != peWindows {
-		return nil, errors.New(ErrUsage, "not a console program")
+		return nil, errors.New(clierr.Usage, "not a console program")
 	}
 	out := append([]byte(nil), exe...)
 	binary.LittleEndian.PutUint16(out[sub:], peWindows)
@@ -159,7 +161,7 @@ func unsigned(exe []byte, opt int) []byte {
 
 // subsystemAt is where a PE program's Subsystem field is.
 func subsystemAt(exe []byte) (int, error) {
-	bad := errors.New(ErrUsage, "not a Windows program")
+	bad := errors.New(clierr.Usage, "not a Windows program")
 	if len(exe) < 0x40 || exe[0] != 'M' || exe[1] != 'Z' {
 		return 0, bad
 	}
@@ -179,16 +181,16 @@ func subsystemAt(exe []byte) (int, error) {
 func writeAtomic(path string, data []byte, mode os.FileMode) error {
 	root, err := os.OpenRoot(filepath.Dir(path))
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot open "+filepath.Dir(path))
+		return errors.Wrap(err, clierr.Usage, "cannot open "+filepath.Dir(path))
 	}
 	defer closeQuietly(root)
 	name := filepath.Base(path)
 	if err := atomicfile.Write(root, name, data); err != nil {
-		return errors.Wrap(err, ErrUsage, "cannot write "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot write "+path)
 	}
 	if mode != 0o600 {
 		if err := root.Chmod(name, mode); err != nil {
-			return errors.Wrap(err, ErrUsage, "cannot make "+path+" runnable")
+			return errors.Wrap(err, clierr.Usage, "cannot make "+path+" runnable")
 		}
 	}
 	return nil

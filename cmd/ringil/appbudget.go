@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -62,17 +64,17 @@ func (c *cli) getBudget(w http.ResponseWriter, r *http.Request) {
 }
 
 // modelPrice is m's price and where it comes from.
-func (c *cli) modelPrice(r *http.Request, m modelRef) ModelPrice {
+func (c *cli) modelPrice(r *http.Request, m providers.Ref) ModelPrice {
 	out := ModelPrice{Model: m.String()}
-	if ep, err := c.conf().endpointNamed(m.provider); err == nil && (ep.kind == providerChatGPT || local(ep.base)) {
+	if ep, err := c.conf().Providers.At(m.Provider); err == nil && (ep.Kind == providers.ChatGPT || local(ep.Base)) {
 		out.Source = "free"
 		return out
 	}
-	if p, ok := c.conf().priceTable().Lookup(m.model); ok { // as the cost finds it
+	if p, ok := c.conf().priceTable().Lookup(m.Model); ok { // as the cost finds it
 		out.Input, out.Output, out.Source = p.Input, p.Output, "mine"
 		return out
 	}
-	if p, ok := c.priceOf(r.Context(), m.model); ok {
+	if p, ok := c.priceOf(r.Context(), m.Model); ok {
 		out.Input, out.Output, out.Source = p.Input, p.Output, "list"
 	}
 	return out
@@ -105,8 +107,8 @@ func (c *cli) putBudget(w http.ResponseWriter, r *http.Request) {
 		}
 		next.MonthlyLimit = in.MonthlyLimit
 		return nil
-	}, func(ed *edit) {
-		ed.set("monthly_limit", zeroAsNone(in.MonthlyLimit))
+	}, func(ed *configfile.Edit) {
+		ed.Set("monthly_limit", zeroAsNone(in.MonthlyLimit))
 	})
 }
 
@@ -130,7 +132,7 @@ func (c *cli) deletePrice(w http.ResponseWriter, r *http.Request) {
 // setPrice sets the person's price of model (provider:model), or takes it
 // away (nil). The prices are written whole: a model's name may hold dots.
 func (c *cli) setPrice(w http.ResponseWriter, model string, e *priceEntry) {
-	m, err := parseModel(model)
+	m, err := providers.ParseRef(model)
 	if err != nil {
 		fail(w, http.StatusBadRequest, "SETTINGS_INPUT", "a model is provider:model")
 		return
@@ -142,14 +144,14 @@ func (c *cli) setPrice(w http.ResponseWriter, model string, e *priceEntry) {
 		}
 		next.Prices = cloneMap(next.Prices)
 		if e == nil {
-			delete(next.Prices, m.model)
+			delete(next.Prices, m.Model)
 		} else {
-			next.Prices[m.model] = *e
+			next.Prices[m.Model] = *e
 		}
 		all = next.Prices
 		return nil
-	}, func(ed *edit) {
-		ed.set("prices", pricesYAML(all))
+	}, func(ed *configfile.Edit) {
+		ed.Set("prices", pricesYAML(all))
 	})
 }
 

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/circuit"
 	"github.com/agilira/ringil-agent-sdk/provider/guard"
 	"github.com/agilira/ringil-agent-sdk/provider/ratelimit"
@@ -37,8 +38,8 @@ func newGuards() *guard.Guards {
 }
 
 // guarded is the guard of model at ep, with ep's key.
-func (c *cli) guarded(ep endpoint, model string) *guard.Guard {
-	return c.guards.For(ep.kind+" "+strings.TrimRight(ep.base, "/")+" "+ep.keyName, model)
+func (c *cli) guarded(ep providers.Endpoint, model string) *guard.Guard {
+	return c.guards.For(ep.Kind+" "+strings.TrimRight(ep.Base, "/")+" "+ep.KeyName, model)
 }
 
 // guardedSearch is a search service behind its guard.

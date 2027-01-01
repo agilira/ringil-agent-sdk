@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/docstyle"
 	"github.com/agilira/ringil-agent-sdk/fonts"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
@@ -32,7 +33,7 @@ func (c *cli) revisions() (*revision.Shelf, error) {
 		}
 		base, err := c.configDir()
 		if err != nil {
-			c.revisionsErr = errors.Wrap(err, ErrUsage, "no user config directory")
+			c.revisionsErr = errors.Wrap(err, clierr.Usage, "no user config directory")
 			return
 		}
 		c.revisionShelf, c.revisionsErr = revision.Open(filepath.Join(base, "ringil", "revisions"))

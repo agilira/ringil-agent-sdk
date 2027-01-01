@@ -20,6 +20,8 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
@@ -54,7 +56,7 @@ func (c *cli) setupStatus(octx *orpheus.Context) http.HandlerFunc {
 		out := Setup{Models: len(text) > 0, SecretsStore: f.Secrets.Store}
 		if len(text) > 0 {
 			m := text[0]
-			if ep, err := f.endpointNamed(m.provider); err == nil {
+			if ep, err := f.Providers.At(m.Provider); err == nil {
 				res, _ := c.resolver(octx)
 				out.KeySet = res != nil && c.reachableIn(r.Context(), res, ep)
 			}
@@ -91,7 +93,7 @@ func (c *cli) ownInstructions() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := readPrivate(path)
+	data, err := configfile.ReadPrivate(path)
 	if os.IsNotExist(err) {
 		return "", nil
 	}
@@ -158,7 +160,7 @@ func (c *cli) writeInstructionsLocked(w http.ResponseWriter, text string) bool {
 func (c *cli) writeInstructions(text string) error {
 	disk, err := c.settings.onDisk(c)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "ringil.yaml on disk is not valid, fix it first")
+		return errors.Wrap(err, clierr.Usage, "ringil.yaml on disk is not valid, fix it first")
 	}
 	path, named, err := c.instructionsPathOf(disk)
 	if err != nil {
@@ -170,7 +172,7 @@ func (c *cli) writeInstructions(text string) error {
 	if named {
 		return nil
 	}
-	return c.changeLocked(func(next *config) { next.Instructions = path }, func(ed *edit) { ed.set("instructions", c.asWritten(path)) })
+	return c.changeLocked(func(next *config) { next.Instructions = path }, func(ed *configfile.Edit) { ed.Set("instructions", c.asWritten(path)) })
 }
 
 // asWritten is path as ringil.yaml names it: from the file's folder when
@@ -186,10 +188,10 @@ func (c *cli) asWritten(path string) string {
 
 // changeLocked makes one change to ringil.yaml on the file as it is on
 // disk, checked as every change is (see change); the caller holds keepMu.
-func (c *cli) changeLocked(mutate func(next *config), apply func(*edit)) error {
+func (c *cli) changeLocked(mutate func(next *config), apply func(*configfile.Edit)) error {
 	cur, err := c.settings.onDisk(c)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "ringil.yaml on disk is not valid, fix it first")
+		return errors.Wrap(err, clierr.Usage, "ringil.yaml on disk is not valid, fix it first")
 	}
 	next := cur.clone()
 	mutate(next)
@@ -205,15 +207,15 @@ func (c *cli) changeLocked(mutate func(next *config), apply func(*edit)) error {
 // writePrivateFile writes data to path whole, private to the user.
 func writePrivateFile(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil { // #nosec G703 -- callers give paths of their own (an agent's name checked by profileName)
-		return errors.Wrap(err, ErrUsage, "cannot create "+filepath.Dir(path))
+		return errors.Wrap(err, clierr.Usage, "cannot create "+filepath.Dir(path))
 	}
 	tmp := filepath.Join(filepath.Dir(path), "."+filepath.Base(path)+"."+rand.Text()[:8]+".tmp")
 	if err := os.WriteFile(tmp, data, 0o600); err != nil { // #nosec G703 -- beside the user's own file
-		return errors.Wrap(err, ErrUsage, "cannot write "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot write "+path)
 	}
 	if err := os.Rename(tmp, path); err != nil { // #nosec G703 -- as above
 		_ = os.Remove(tmp) // #nosec G703 -- as above
-		return errors.Wrap(err, ErrUsage, "cannot write "+path)
+		return errors.Wrap(err, clierr.Usage, "cannot write "+path)
 	}
 	return nil
 }
@@ -242,7 +244,7 @@ func (c *cli) appStore(ctx context.Context, base secrets.Resolver) (secrets.Stor
 	}
 	cur, err := c.settings.onDisk(c)
 	if err != nil {
-		return nil, false, errors.Wrap(err, ErrUsage, "ringil.yaml on disk is not valid, fix it first")
+		return nil, false, errors.Wrap(err, clierr.Usage, "ringil.yaml on disk is not valid, fix it first")
 	}
 	if cur.Secrets.Store != "" {
 		dir, err := c.configDir()
@@ -271,7 +273,7 @@ func (c *cli) defaultStore(ctx context.Context, base secrets.Resolver) (secrets.
 	if err != nil {
 		return nil, false, err
 	}
-	err = c.changeLocked(func(next *config) { next.Secrets = section }, func(ed *edit) { ed.set("secrets", section.yaml()) })
+	err = c.changeLocked(func(next *config) { next.Secrets = section }, func(ed *configfile.Edit) { ed.Set("secrets", section.yaml()) })
 	if err != nil {
 		return nil, false, err
 	}
@@ -282,7 +284,7 @@ func (c *cli) defaultStore(ctx context.Context, base secrets.Resolver) (secrets.
 func (c *cli) keyringStore(ctx context.Context, root string, base secrets.Resolver) (secrets.Store, secretsConfig, error) {
 	section := secretsConfig{Store: store.Keyring}
 	if c.noKeyring {
-		return nil, section, errors.New(ErrUsage, "no keyring")
+		return nil, section, errors.New(clierr.Usage, "no keyring")
 	}
 	st, err := c.secrets.Store(ctx, section.store(root), base)
 	if err == nil {
@@ -297,10 +299,10 @@ func (c *cli) fileStore(ctx context.Context, root string, base secrets.Resolver)
 	dir := filepath.Join(root, secretsDir)
 	section := secretsConfig{Store: store.File, File: filepath.Join(dir, secretsEnc), PassphraseEnv: appPassphrase}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return nil, section, errors.Wrap(err, ErrUsage, "cannot create "+dir)
+		return nil, section, errors.Wrap(err, clierr.Usage, "cannot create "+dir)
 	}
 	if err := os.Chmod(dir, 0o700); err != nil { // #nosec G302 -- a directory: 0700 is private
-		return nil, section, errors.Wrap(err, ErrUsage, "cannot make "+dir+" private")
+		return nil, section, errors.Wrap(err, clierr.Usage, "cannot make "+dir+" private")
 	}
 	if err := ensureKeyFile(filepath.Join(dir, keyFile)); err != nil {
 		return nil, section, err
@@ -317,7 +319,7 @@ func (c *cli) fileStore(ctx context.Context, root string, base secrets.Resolver)
 // (no session bus) fails here.
 func probeStore(ctx context.Context, st secrets.Store) error {
 	if st == nil {
-		return errors.New(ErrUsage, "no store")
+		return errors.New(clierr.Usage, "no store")
 	}
 	if err := st.Set(ctx, "RINGIL_STORE_PROBE", "ok"); err != nil {
 		return err

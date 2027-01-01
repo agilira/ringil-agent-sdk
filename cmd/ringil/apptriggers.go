@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 )
@@ -109,7 +110,7 @@ func triggerFail(w http.ResponseWriter, err error) {
 	switch {
 	case errors.HasCode(err, trigger.ErrNotFound):
 		code = http.StatusNotFound
-	case errors.HasCode(err, trigger.ErrConfig), errors.HasCode(err, ErrUsage):
+	case errors.HasCode(err, trigger.ErrConfig), errors.HasCode(err, clierr.Usage):
 		code = http.StatusBadRequest
 	case errors.HasCode(err, trigger.ErrRunning), errors.HasCode(err, trigger.ErrStopped):
 		code = http.StatusConflict
@@ -228,7 +229,7 @@ func stored(store *trigger.Store, name string) trigger.Trigger {
 // state nor credentials). A path is made absolute.
 func (c *cli) checkAppTrigger(octx *orpheus.Context, t *trigger.Trigger) error {
 	if t.Ended(time.Now()) {
-		return errors.New(ErrUsage, "its period is over already (until)")
+		return errors.New(clierr.Usage, "its period is over already (until)")
 	}
 	if err := c.checkTriggerPath(t); err != nil {
 		return err
@@ -253,11 +254,11 @@ func (c *cli) checkTriggerPath(t *trigger.Trigger) error {
 	}
 	abs, err := filepath.Abs(t.Path)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "bad path")
+		return errors.Wrap(err, clierr.Usage, "bad path")
 	}
 	t.Path = abs
 	if c.forbiddenTriggerPath(t.Path) {
-		return errors.New(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
+		return errors.New(clierr.Usage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
 	}
 	return nil
 }
@@ -285,14 +286,14 @@ func (c *cli) checkTriggerTools(octx *orpheus.Context, t trigger.Trigger) error 
 	defer r.shutdown()
 	reg, err := r.tools(octx, nil, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "the tools cannot be listed")
+		return errors.Wrap(err, clierr.Usage, "the tools cannot be listed")
 	}
 	if t.Tool != "" && !readsOnly(reg, t.Tool) {
-		return errors.New(ErrUsage, "a trigger looks only with a tool there is and that only reads; "+t.Tool+" is not one")
+		return errors.New(clierr.Usage, "a trigger looks only with a tool there is and that only reads; "+t.Tool+" is not one")
 	}
 	for _, name := range t.Allow {
 		if !hasTriggerTool(reg, name) {
-			return errors.New(ErrUsage, "no such tool: "+name)
+			return errors.New(clierr.Usage, "no such tool: "+name)
 		}
 	}
 	return nil

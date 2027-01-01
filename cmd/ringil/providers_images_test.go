@@ -5,21 +5,25 @@
 
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+)
 
 func TestKeptImages(t *testing.T) {
 	for _, x := range []struct {
-		ep   endpoint
+		ep   providers.Endpoint
 		want int
 	}{
-		{endpoint{name: "anthropic", kind: providerAnthropic}, 0},
-		{endpoint{name: "openrouter", kind: providerOpenAI, base: "https://openrouter.ai/api/v1"}, hostedImages},
-		{endpoint{name: "openrouter", kind: providerOpenAI, base: "http://127.0.0.1:8080/v1"}, 1},
-		{endpoint{name: "mio-server", kind: providerOpenAI, base: "https://gpu.example/v1"}, 1},
-		{endpoint{name: "ollama", kind: providerOpenAI, base: "http://nas:11434/v1", ollama: true}, 1},
+		{providers.Endpoint{Name: "anthropic", Kind: providers.Anthropic}, 0},
+		{providers.Endpoint{Name: "openrouter", Kind: providers.OpenAI, Base: "https://openrouter.ai/api/v1"}, hostedImages},
+		{providers.Endpoint{Name: "openrouter", Kind: providers.OpenAI, Base: "http://127.0.0.1:8080/v1"}, 1},
+		{providers.Endpoint{Name: "mio-server", Kind: providers.OpenAI, Base: "https://gpu.example/v1"}, 1},
+		{providers.Endpoint{Name: "ollama", Kind: providers.OpenAI, Base: "http://nas:11434/v1", Ollama: true}, 1},
 	} {
-		if got := x.ep.keptImages(); got != x.want {
-			t.Errorf("%s at %s: %d, not %d", x.ep.name, x.ep.base, got, x.want)
+		if got := keptImages(x.ep); got != x.want {
+			t.Errorf("%s at %s: %d, not %d", x.ep.Name, x.ep.Base, got, x.want)
 		}
 	}
 }

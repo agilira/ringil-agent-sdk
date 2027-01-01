@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
@@ -24,7 +25,7 @@ import (
 func (c *cli) cmdSandbox(ctx *orpheus.Context) error {
 	argv := ctx.Positional()
 	if len(argv) == 0 {
-		return errors.New(ErrUsage, "usage: ringil sandbox [--mount DIR[:/dest][:rw]]... [--allow-domain D]... -- command [args...]")
+		return errors.New(clierr.Usage, "usage: ringil sandbox [--mount DIR[:/dest][:rw]]... [--allow-domain D]... -- command [args...]")
 	}
 	mounts, err := parseMounts(ctx.GetFlagStringSlice("mount"))
 	if err != nil {
@@ -61,7 +62,7 @@ func (c *cli) cmdSandbox(ctx *orpheus.Context) error {
 func proxied(ctx *orpheus.Context, spec *sandbox.Spec, domains []string) (func(), error) {
 	p, err := egress.New(egress.Config{Allow: domains})
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "--allow-domain: "+err.Error())
+		return nil, errors.Wrap(err, clierr.Usage, "--allow-domain: "+clierr.Said(err))
 	}
 	sock, stop, err := p.Listen(ctx.Context(), nil)
 	if err != nil {
@@ -89,11 +90,11 @@ func parseMount(s string) (sandbox.Mount, error) {
 	windows := runtime.GOOS == "windows"
 	src, dest, writable := splitMount(s, windows)
 	if src == "" || strings.Contains(dest, ":") || (windows && strings.Contains(src[driveOf(src, windows):], ":")) {
-		return sandbox.Mount{}, errors.New(ErrUsage, "--mount takes DIR[:/dest][:rw]")
+		return sandbox.Mount{}, errors.New(clierr.Usage, "--mount takes DIR[:/dest][:rw]")
 	}
 	abs, err := filepath.Abs(src)
 	if err != nil {
-		return sandbox.Mount{}, errors.Wrap(err, ErrUsage, "cannot resolve "+src)
+		return sandbox.Mount{}, errors.Wrap(err, clierr.Usage, "cannot resolve "+src)
 	}
 	return sandbox.Mount{Source: abs, Target: dest, Writable: writable}, nil
 }
@@ -123,7 +124,7 @@ func driveOf(s string, windows bool) int {
 func exitStatus(err error) error {
 	var exit *exec.ExitError
 	if stderrors.As(err, &exit) {
-		return errors.New(ErrUsage, "command exited with status "+exit.String())
+		return errors.New(clierr.Usage, "command exited with status "+exit.String())
 	}
 	return err
 }

@@ -12,13 +12,15 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 )
 
 // askCredential is the provider's credential: a sign-in for a ChatGPT
 // subscription, else a key.
 func (s *setup) askCredential() error {
-	if s.endpoint.kind == providerChatGPT {
+	if s.endpoint.Kind == providers.ChatGPT {
 		return s.signInChatGPT()
 	}
 	return s.askKey()
@@ -59,7 +61,7 @@ func (s *setup) signInChatGPT() error {
 // chatgptModels are the subscription's models, in its order.
 func (s *setup) chatgptModels() ([]string, error) {
 	if s.session == nil {
-		return nil, errors.New(ErrUsage, "not signed in to ChatGPT")
+		return nil, errors.New(clierr.Usage, "not signed in to ChatGPT")
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
 	defer cancel()

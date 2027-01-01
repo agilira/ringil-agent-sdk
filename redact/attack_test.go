@@ -540,9 +540,11 @@ func TestAttackMarks(t *testing.T) {
 func TestAttackInTime(t *testing.T) {
 	for _, unit := range []string{"key=", "key=1&token=2&", "this.token=e.token,", "a.token=", "a.key=b.key||c.d&&"} {
 		// the least of each size: a pause of the machine is not the filter's
-		// (24/12: a macOS runner took 3.8 times as long once)
+		// (24/12: a macOS runner took 3.8 times as long once; 1/1: a Linux
+		// one, busy with the other packages, four times in a row). What is
+		// quadratic is so however many times it is measured.
 		took := findTimes(unit)
-		for range 3 {
+		for range 12 {
 			if took[2] <= 3*took[1] {
 				break
 			}

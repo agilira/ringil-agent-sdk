@@ -16,10 +16,10 @@ import (
 	"testing"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
-	"go.yaml.in/yaml/v4"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
@@ -63,49 +63,6 @@ func TestAnthropicMainModel(t *testing.T) {
 	writeProfiles(t, h.dir, `{"providers":{"anthropic":{"base":"https://gw.example.com","key_env":"MY_KEY"}}}`)
 	if code := h.run("--no-tools", "run", "hi"); code != exitOK || *key != "mine" || cfg.BaseURL != "https://gw.example.com" {
 		t.Fatalf("exit %d, key %q, base %q: %s", code, *key, cfg.BaseURL, h.err)
-	}
-}
-
-// Every built-in provider resolves to its documented endpoint and key;
-// an entry of ringil.yaml adds one, or changes a built-in's base or key.
-func TestBuiltinAndOwnProviders(t *testing.T) {
-	f := &config{Providers: []providerEntry{
-		{Name: "vllm", Base: "https://vllm.lan/v1", Key: "VLLM_KEY"},
-		{Name: "gateway", Kind: providerAnthropic, Base: "https://gw.example.com"},
-		{Name: "open", Base: "http://127.0.0.1:8000/v1"},
-		{Name: "deepseek", Key: "TEAM_DEEPSEEK"},
-		{Name: "own-ollama", Kind: providerOllama, Base: "http://gpu.lan:11434/v1"},
-	}}
-	for name, want := range map[string]endpoint{
-		"google":     {"google", providerGemini, "https://generativelanguage.googleapis.com/v1beta", "GEMINI_API_KEY", false, ""},
-		"moonshot":   {"moonshot", providerOpenAI, "https://api.moonshot.ai/v1", "MOONSHOT_API_KEY", false, ""},
-		"xai":        {"xai", providerOpenAI, "https://api.x.ai/v1", "XAI_API_KEY", false, ""},
-		"mistral":    {"mistral", providerOpenAI, "https://api.mistral.ai/v1", "MISTRAL_API_KEY", false, ""},
-		"ollama":     {"ollama", providerOpenAI, ollamaBase, "", true, ""},
-		"chatgpt":    {"chatgpt", providerChatGPT, "", "", false, ""},
-		"vllm":       {"vllm", providerOpenAI, "https://vllm.lan/v1", "VLLM_KEY", false, ""},
-		"gateway":    {"gateway", providerAnthropic, "https://gw.example.com", "", false, ""},
-		"open":       {"open", providerOpenAI, "http://127.0.0.1:8000/v1", "", false, ""},
-		"deepseek":   {"deepseek", providerOpenAI, "https://api.deepseek.com", "TEAM_DEEPSEEK", false, ""},
-		"own-ollama": {"own-ollama", providerOpenAI, "http://gpu.lan:11434/v1", "", true, ""},
-	} {
-		got, err := f.endpointNamed(name)
-		got.listURL = "" // below
-		if err != nil || got != want {
-			t.Errorf("%s: %+v %v", name, got, err)
-		}
-	}
-	if err := f.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string]string{"google": "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000",
-		"xai": "https://api.x.ai/v1/models", "deepseek": "https://api.deepseek.com/models", "vllm": "", "chatgpt": ""} {
-		if got, _ := f.endpointNamed(name); got.listURL != want {
-			t.Errorf("%s lists at %q", name, got.listURL)
-		}
-	}
-	if _, err := f.endpointNamed("nowhere"); err == nil {
-		t.Fatal("an unknown provider resolved")
 	}
 }
 
@@ -281,89 +238,23 @@ func TestAudioConfigsSkipsUnreachableFirst(t *testing.T) {
 	})
 }
 
-// 02/12: Cloudflare, Azure and Bedrock take a part of their address in
-// params; the address and the list are composed with it, a missing or
-// bad one is refused, and only these natives take params.
-func TestNativeParams(t *testing.T) {
-	f := &config{Providers: []providerEntry{
-		{Name: "azure", Params: map[string]string{"resource": "my-res"}},
-		{Name: "cloudflare", Params: map[string]string{"account": "0123abcd"}},
-		{Name: "bedrock", Params: map[string]string{"region": "eu-west-1"}},
-	}}
-	if err := f.Validate(); err != nil {
-		t.Fatal(err)
-	}
-	for name, want := range map[string][2]string{
-		"azure":      {"https://my-res.openai.azure.com/openai/v1", "https://my-res.openai.azure.com/openai/v1/models"},
-		"cloudflare": {"https://api.cloudflare.com/client/v4/accounts/0123abcd/ai/v1", "https://api.cloudflare.com/client/v4/accounts/0123abcd/ai/models/search?per_page=100"},
-		"bedrock":    {"https://bedrock-mantle.eu-west-1.api.aws/v1", "https://bedrock-mantle.eu-west-1.api.aws/v1/models"},
-	} {
-		ep, err := f.endpointNamed(name)
-		if err != nil || ep.base != want[0] || ep.listURL != want[1] {
-			t.Errorf("%s: %+v %v", name, ep, err)
-		}
-	}
-}
-
-// A missing or bad part, params where none are wanted, or both params and
-// a base of its own: refused.
-func TestNativeParamsRefused(t *testing.T) {
-	for _, bad := range []providerEntry{
-		{Name: "azure"},
-		{Name: "azure", Params: map[string]string{"resource": "evil.example"}},
-		{Name: "azure", Params: map[string]string{"resource": "r", "region": "x"}},
-		{Name: "azure", Params: map[string]string{"resource": "r"}, Base: "https://proxy.example/v1", Key: "AZURE_OPENAI_API_KEY"},
-		{Name: "openai", Params: map[string]string{"resource": "r"}},
-		{Name: "mine", Base: "https://x.example/v1", Params: map[string]string{"resource": "r"}},
-	} {
-		if err := checkProvider(bad); err == nil {
-			t.Errorf("taken: %+v", bad)
-		}
-	}
-	// named but not in the file: no part, no address
-	if _, err := (&config{}).endpointNamed("bedrock"); err == nil {
-		t.Error("bedrock resolved without its region")
-	}
-	// another base of its own replaces the composed one
-	own := &config{Providers: []providerEntry{{Name: "azure", Base: "https://proxy.example/v1", Key: "AZURE_OPENAI_API_KEY"}}}
-	if ep, err := own.endpointNamed("azure"); err != nil || ep.base != "https://proxy.example/v1" || ep.listURL != "" {
-		t.Errorf("own base: %+v %v", ep, err)
-	}
-}
-
-// params survive ringil.yaml: written in flow, read back the same.
-func TestParamsYAML(t *testing.T) {
-	list := []providerEntry{{Name: "azure", Params: map[string]string{"resource": "my-res"}}}
-	out, err := yaml.Marshal(providersYAML(list))
-	if err != nil || !strings.Contains(string(out), "params: {resource: my-res}") {
-		t.Fatalf("%s %v", out, err)
-	}
-	var back interface{}
-	if err := yaml.Unmarshal(out, &back); err != nil {
-		t.Fatal(err)
-	}
-	if got := providersFrom(back); len(got) != 1 || got[0].Params["resource"] != "my-res" {
-		t.Errorf("read back %+v", got)
-	}
-}
-
 // Audit 02/12: verifying a native's parts keeps the file's entry (its own
 // key's name); one's own provider is the body whole; no body, the file's.
 func TestVerifyEntry(t *testing.T) {
-	f := &config{Providers: []providerEntry{{Name: "azure", Key: "AZURE_KEY_PROD", Params: map[string]string{"resource": "r"}}}}
+	f := &config{Providers: []providers.Entry{{Name: "azure", Key: "AZURE_KEY_PROD", Params: map[string]string{"resource": "r"}}}}
 	e, ok := verifyEntry(f, "azure", verifyIn{Params: map[string]string{"resource": "s"}})
 	if !ok || e.Key != "AZURE_KEY_PROD" || e.Params["resource"] != "s" {
 		t.Errorf("native: %+v %v", e, ok)
 	}
 	f.Providers = append(f.Providers, e)
-	if ep, err := f.endpointNamed("azure"); err == nil && ep.keyName != "AZURE_KEY_PROD" {
-		t.Errorf("key %s", ep.keyName)
+	if ep, err := f.Providers.At("azure"); err == nil && ep.KeyName != "AZURE_KEY_PROD" {
+		t.Errorf("key %s", ep.KeyName)
 	}
 }
 
 // One's own provider is the verify body whole; no body, the file's entry.
 func TestVerifyEntryOwn(t *testing.T) {
-	f := &config{Providers: []providerEntry{{Name: "azure", Params: map[string]string{"resource": "r"}}}}
+	f := &config{Providers: []providers.Entry{{Name: "azure", Params: map[string]string{"resource": "r"}}}}
 	if e, ok := verifyEntry(f, "mine", verifyIn{Base: "https://x.example/v1"}); !ok || e.Base != "https://x.example/v1" || e.Key != "" {
 		t.Errorf("own: %+v %v", e, ok)
 	}
@@ -394,11 +285,11 @@ func TestSavedListingByBase(t *testing.T) {
 // verify proposes none, and says the user adds them (audit 02/12).
 func TestAzureModelsByHand(t *testing.T) {
 	listed := []catalog.Listed{{ID: "gpt-4o-2024-08-06"}}
-	v := (&cli{}).verified("azure", endpoint{}, listed, false, catalog.Known{})
+	v := (&cli{}).verified("azure", providers.Endpoint{}, listed, false, catalog.Known{})
 	if !v.ByHand || len(v.Models) != 0 || len(v.Defaults) != 0 {
 		t.Fatalf("%+v", v)
 	}
-	if v := (&cli{}).verified("openai", endpoint{}, listed, false, catalog.Known{}); v.ByHand || len(v.Models) != 1 {
+	if v := (&cli{}).verified("openai", providers.Endpoint{}, listed, false, catalog.Known{}); v.ByHand || len(v.Models) != 1 {
 		t.Fatalf("openai %+v", v)
 	}
 }
@@ -470,11 +361,11 @@ func TestGoogleVoiceAndMemory(t *testing.T) {
 // One's own provider may speak Google's API, at Google's address when it
 // gives none.
 func TestOwnGeminiProvider(t *testing.T) {
-	f := &config{Providers: []providerEntry{{Name: "mine", Kind: providerGemini, Key: "MINE_KEY", Models: []modelEntry{{ID: "gemini-x", Caps: []string{"text", "embed"}}}}}}
+	f := &config{Providers: []providers.Entry{{Name: "mine", Kind: providers.Gemini, Key: "MINE_KEY", Models: []providers.Model{{ID: "gemini-x", Caps: []string{"text", "embed"}}}}}}
 	if err := f.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if ep, err := f.endpointNamed("mine"); err != nil || ep.kind != providerGemini || ep.base != "" {
+	if ep, err := f.Providers.At("mine"); err != nil || ep.Kind != providers.Gemini || ep.Base != "" {
 		t.Errorf("%+v %v", ep, err)
 	}
 	f.Providers[0].Kind = "bard"
@@ -524,7 +415,7 @@ func TestVoiceCachesTranscriberUntilConfigChanges(t *testing.T) {
 			t.Fatalf("expected cached transcriber pointer, got %p vs %p (%v)", t1, t2, err)
 		}
 		next := *h.c.conf()
-		next.Providers = append([]providerEntry(nil), next.Providers...)
+		next.Providers = append([]providers.Entry(nil), next.Providers...)
 		next.Providers[0].Base = srv2.URL
 		h.c.settings.current.Store(&next)
 		t3, err := v.Transcriber(context.Background())

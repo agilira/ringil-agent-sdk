@@ -102,15 +102,6 @@ func waitReady(t *testing.T, h *harness, call func(method, p, body string) (int,
 	}
 }
 
-// Only a link of this machine is ever handed to the browser.
-func TestOpenBrowserOnlyLoopback(t *testing.T) {
-	for _, bad := range []string{"https://evil.example.com", "file:///etc/passwd", "http://10.0.0.1:8765/"} {
-		if err := openBrowser(bad); err == nil {
-			t.Errorf("%s opened", bad)
-		}
-	}
-}
-
 // A passphrase of another store in the environment never opens or locks
 // the one ringil made: its own name, answered by the key file alone.
 func TestAppStoreOwnPassphrase(t *testing.T) {

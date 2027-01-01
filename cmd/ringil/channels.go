@@ -19,6 +19,8 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -84,7 +86,7 @@ func (c *cli) startTelegram(ctx *orpheus.Context, run context.Context, res secre
 func (c *cli) telegramConfig(ctx *orpheus.Context, run context.Context, res secrets.Resolver, token string, srv *serve.Server) (channel.Config, error) {
 	tg, err := telegram.New(run, telegram.Config{Token: token})
 	if err != nil {
-		return channel.Config{}, errors.Wrap(err, ErrUsage, "telegram: "+err.Error())
+		return channel.Config{}, errors.Wrap(err, clierr.Usage, "telegram: "+clierr.Said(err))
 	}
 	cfg, err := c.bridgeConfig(ctx, res, "telegram")
 	if err != nil {
@@ -154,7 +156,7 @@ func newAfter(s string) (time.Duration, error) {
 	}
 	d, err := time.ParseDuration(s)
 	if err != nil || d < time.Minute {
-		return 0, errors.New(ErrUsage, "serve.new_after is a duration of a minute or more (such as 24h or 90m), or never")
+		return 0, errors.New(clierr.Usage, "serve.new_after is a duration of a minute or more (such as 24h or 90m), or never")
 	}
 	return d, nil
 }
@@ -192,11 +194,11 @@ func failures(e channel.Event) string {
 func (c *cli) inboxDir() (string, error) {
 	base, err := c.dataDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user data directory for the documents sent in the chats")
+		return "", errors.Wrap(err, clierr.Usage, "no user data directory for the documents sent in the chats")
 	}
 	dir := filepath.Join(base, "inbox")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot create "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot create "+dir)
 	}
 	return dir, nil
 }
@@ -303,13 +305,13 @@ func (c *cli) audioConfigs(ctx *orpheus.Context, res secrets.Resolver, cap catal
 func (c *cli) audioConfigsIn(reqCtx context.Context, ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) []audioModel {
 	var out []audioModel
 	for _, m := range c.capModels(cap) {
-		ep, err := c.conf().endpointNamed(m.provider)
-		if err != nil || !hearsAndSpeaks(ep.kind) || !c.reachableIn(reqCtx, res, ep) {
+		ep, err := c.conf().Providers.At(m.Provider)
+		if err != nil || !providers.HearsAndSpeaks(ep.Kind) || !c.reachableIn(reqCtx, res, ep) {
 			continue
 		}
-		p, _ := c.conf().entry(m.provider)
-		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.kind == providerGemini, guard: c.guarded(ep, m.model),
-			cfg: openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
+		p, _ := c.conf().Providers.Named(m.Provider)
+		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.Kind == providers.Gemini, guard: c.guarded(ep, m.Model),
+			cfg: openai.Config{BaseURL: ep.Base, Model: m.Model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
 	}
 	return out
 }
@@ -345,7 +347,7 @@ func (c *cli) hear(chat, text string) {
 func (c *cli) stateDir() (string, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user config directory")
+		return "", errors.Wrap(err, clierr.Usage, "no user config directory")
 	}
 	return filepath.Join(base, "ringil"), nil
 }

@@ -13,6 +13,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/session/file"
 )
 
@@ -33,7 +34,7 @@ func (c *cli) sessionsDir(ctx *orpheus.Context) (string, error) {
 	}
 	base, err := c.configDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user config directory; use --sessions-dir")
+		return "", errors.Wrap(err, clierr.Usage, "no user config directory; use --sessions-dir")
 	}
 	return filepath.Join(base, "ringil", "sessions"), nil
 }
@@ -82,7 +83,7 @@ func (c *cli) cmdSessions(ctx *orpheus.Context) error {
 func (c *cli) cmdSessionRemove(ctx *orpheus.Context) error {
 	ids := ctx.Positional()
 	if len(ids) == 0 {
-		return errors.New(ErrUsage, "name the sessions to delete")
+		return errors.New(clierr.Usage, "name the sessions to delete")
 	}
 	store, err := c.store(ctx)
 	if err != nil {

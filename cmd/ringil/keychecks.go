@@ -25,6 +25,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/tools/websearch"
 )
@@ -217,13 +218,13 @@ func (m checkedModel) Generate(ctx context.Context, req *agent.Request, sink age
 }
 
 // checked is p, its answers marking ep's key; p itself when ep has none.
-func (c *cli) checked(p agent.Provider, res secrets.Resolver, ep endpoint) agent.Provider {
-	if ep.keyName == "" || ep.kind == providerChatGPT {
+func (c *cli) checked(p agent.Provider, res secrets.Resolver, ep providers.Endpoint) agent.Provider {
+	if ep.KeyName == "" || ep.Kind == providers.ChatGPT {
 		return p
 	}
 	return checkedModel{Provider: p,
-		key:  func(ctx context.Context) string { return keyNow(ctx, res, ep.keyName) },
-		note: func(key, state string) { c.noteKey(ep.keyName, key, state) }}
+		key:  func(ctx context.Context) string { return keyNow(ctx, res, ep.KeyName) },
+		note: func(key, state string) { c.noteKey(ep.KeyName, key, state) }}
 }
 
 // checkedSearch is a search service whose answers mark the key it was
@@ -258,9 +259,9 @@ var badKeyWords = regexp.MustCompile(`(?i)api_key_(invalid|expired)|(incorrect|i
 var publicListing = []string{"openrouter.ai", "integrate.api.nvidia.com", "router.huggingface.co"}
 
 // listsToAnyKey: ep's list of models is one of those.
-func listsToAnyKey(ep endpoint) bool {
-	base := ep.base
-	if n, ok := native(ep.name); ok && base == "" {
+func listsToAnyKey(ep providers.Endpoint) bool {
+	base := ep.Base
+	if n, ok := providers.Native(ep.Name); ok && base == "" {
 		base = n.Base
 	}
 	u, err := url.Parse(base)
@@ -269,15 +270,15 @@ func listsToAnyKey(ep endpoint) bool {
 
 // noteVerified marks the key a provider's check tried: refused; good
 // when the list answered for it, now, and only to a key.
-func (c *cli) noteVerified(ep endpoint, key string, saved bool, err error) {
-	if c.keyMarks == nil || ep.keyName == "" {
+func (c *cli) noteVerified(ep providers.Endpoint, key string, saved bool, err error) {
+	if c.keyMarks == nil || ep.KeyName == "" {
 		return
 	}
 	switch {
 	case errors.HasCode(err, errKeyRefused):
-		c.keyMarks.note(c.keyChecksPath, ep.keyName, key, keyBad)
+		c.keyMarks.note(c.keyChecksPath, ep.KeyName, key, keyBad)
 	case err == nil && !saved && !listsToAnyKey(ep):
-		c.keyMarks.note(c.keyChecksPath, ep.keyName, key, keyGood)
+		c.keyMarks.note(c.keyChecksPath, ep.KeyName, key, keyGood)
 	}
 }
 
@@ -350,7 +351,7 @@ func (c *cli) nativeStates(ctx context.Context, res secrets.Resolver, out []Nati
 	var reach []func()
 	for i := range out {
 		v := &out[i]
-		n, ok := native(v.Name)
+		n, ok := providers.Native(v.Name)
 		switch {
 		case !ok:
 		case v.Local:

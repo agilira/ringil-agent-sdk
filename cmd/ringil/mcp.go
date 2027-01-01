@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -19,6 +18,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -65,36 +65,6 @@ type oauthEntry struct {
 	ClientID     string `argus:"client_id"`
 	ClientSecret string `argus:"client_secret"`
 	Port         int    `argus:"port"`
-}
-
-// readPrivate reads a regular file of the user's, not writable by others,
-// checking the file it opened rather than the path, and following no
-// symbolic link at its name.
-func readPrivate(path string) ([]byte, error) {
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	defer closeRoot(root)
-	f, err := root.OpenFile(filepath.Base(path), os.O_RDONLY|noFollow, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer closeFile(f)
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || !private(info) {
-		return nil, errors.New(ErrUsage, "the configuration must be a regular file of yours, not writable by others")
-	}
-	return io.ReadAll(io.LimitReader(f, 1<<20))
-}
-
-func closeRoot(r *os.Root) {
-	if err := r.Close(); err != nil {
-		return // read-only handle
-	}
 }
 
 func closeFile(f *os.File) {
@@ -190,7 +160,7 @@ func (c *cli) sandboxServer(srv mcp.Server, e mcpEntry) (mcp.Server, error) {
 	srv.Sandbox = sb
 	if len(e.AllowDomains) > 0 {
 		if srv.Proxy, err = egress.New(egress.Config{Allow: e.AllowDomains}); err != nil {
-			return srv, errors.Wrap(err, ErrUsage, "mcp_servers."+srv.Name+".allow_domains: "+err.Error())
+			return srv, errors.Wrap(err, clierr.Usage, "mcp_servers."+srv.Name+".allow_domains: "+clierr.Said(err))
 		}
 		name := srv.Name
 		srv.Refused = func(host, why string) {
@@ -200,7 +170,7 @@ func (c *cli) sandboxServer(srv mcp.Server, e mcpEntry) (mcp.Server, error) {
 	for _, m := range e.Mounts {
 		mount, ok := maskedMount(m)
 		if !ok {
-			return srv, errors.New(ErrUsage, "cannot mount "+m+" for the MCP server")
+			return srv, errors.New(clierr.Usage, "cannot mount "+m+" for the MCP server")
 		}
 		srv.Mounts = append(srv.Mounts, mount)
 	}
@@ -215,9 +185,9 @@ var mcpServerName = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,32}$`)
 func (e mcpEntry) check(name string) error {
 	switch {
 	case !mcpServerName.MatchString(name):
-		return errors.New(ErrUsage, "MCP server names are 1-32 letters, digits, - and _: "+name)
+		return errors.New(clierr.Usage, "MCP server names are 1-32 letters, digits, - and _: "+name)
 	case e.Type != "" && e.Type != "stdio" && e.Type != "http" && e.Type != "streamable-http":
-		return errors.New(ErrUsage, "unknown server type "+e.Type)
+		return errors.New(clierr.Usage, "unknown server type "+e.Type)
 	}
 	if err := e.checkEndpoint(); err != nil {
 		return err
@@ -228,9 +198,9 @@ func (e mcpEntry) check(name string) error {
 func (e mcpEntry) checkEndpoint() error {
 	switch {
 	case e.URL == "" && e.Command == "":
-		return errors.New(ErrUsage, "give either a command or a url")
+		return errors.New(clierr.Usage, "give either a command or a url")
 	case e.URL != "" && e.Command != "":
-		return errors.New(ErrUsage, "give either a command or a url, not both")
+		return errors.New(clierr.Usage, "give either a command or a url, not both")
 	}
 	return nil
 }
@@ -240,9 +210,9 @@ func (e mcpEntry) checkEndpoint() error {
 func (e mcpEntry) checkSandbox() error {
 	switch {
 	case e.OldNetwork != nil:
-		return errors.New(ErrUsage, "network is gone: a sandboxed server reaches only its allow_domains, through the egress proxy")
+		return errors.New(clierr.Usage, "network is gone: a sandboxed server reaches only its allow_domains, through the egress proxy")
 	case !e.Sandbox && (len(e.Mounts) > 0 || len(e.AllowDomains) > 0):
-		return errors.New(ErrUsage, "mounts and allow_domains are the sandbox's: add sandbox: true")
+		return errors.New(clierr.Usage, "mounts and allow_domains are the sandbox's: add sandbox: true")
 	}
 	return nil
 }
@@ -310,9 +280,9 @@ func expandAll(ctx context.Context, raw map[string]string, res secrets.Resolver)
 			switch {
 			case failed != nil:
 			case err != nil:
-				failed = errors.Wrap(err, ErrUsage, "cannot resolve ${"+name+"}")
+				failed = errors.Wrap(err, clierr.Usage, "cannot resolve ${"+name+"}")
 			case !found:
-				failed = errors.New(ErrUsage, "${"+name+"} is not set in the environment or the --env-file")
+				failed = errors.New(clierr.Usage, "${"+name+"} is not set in the environment or the --env-file")
 			}
 			return val
 		})

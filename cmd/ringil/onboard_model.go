@@ -24,6 +24,9 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -90,9 +93,9 @@ func (s *setup) chooseProvider() error {
 	if choice.name == "" {
 		return s.askServer()
 	}
-	s.endpoint, err = (&config{}).endpointNamed(choice.name)
+	s.endpoint, err = (&config{}).Providers.At(choice.name)
 	if base, ok := s.c.setupBases[choice.name]; ok {
-		s.endpoint.base = base
+		s.endpoint.Base = base
 	}
 	return err
 }
@@ -112,7 +115,7 @@ func (s *setup) pick(question string, choices []providerChoice) (providerChoice,
 // checkServer accepts an https address, an http one on this machine, or
 // an http one elsewhere the user allows (the key travels in clear).
 func (s *setup) checkServer(v string) error {
-	u, err := parseBase(v)
+	u, err := providers.ParseBase(v)
 	if err != nil {
 		return err
 	}
@@ -121,7 +124,7 @@ func (s *setup) checkServer(v string) error {
 	}
 	yes, err := s.p.Confirm("Plain http to another machine: the key and every message travel unencrypted. Allow it?", false)
 	if err != nil || !yes {
-		return errors.New(ErrUsage, "give an https:// address, or one on this machine")
+		return errors.New(clierr.Usage, "give an https:// address, or one on this machine")
 	}
 	s.allowHTTP = true
 	return nil
@@ -137,11 +140,11 @@ func (s *setup) askServer() error {
 		return err
 	}
 	name := freeName(serverName(base), s.takenNames())
-	s.endpoint = endpoint{name: name, kind: providerOpenAI, base: base, keyName: keyNameOf(name)}
+	s.endpoint = providers.Endpoint{Name: name, Kind: providers.OpenAI, Base: base, KeyName: keyNameOf(name)}
 	s.custom = true
 	needs, err := s.p.Confirm("Does the server need an API key?", true)
 	if err == nil && !needs {
-		s.endpoint.keyName = ""
+		s.endpoint.KeyName = ""
 	}
 	return err
 }
@@ -156,7 +159,7 @@ func serverName(base string) string {
 		name = "server-" + name // an address: its key's name cannot start with a digit
 	}
 	name = strings.TrimSuffix(name[:min(len(name), 58)], "-")
-	if _, isNative := native(name); isNative || nativeKey(keyNameOf(name)) {
+	if _, isNative := providers.Native(name); isNative || providers.NativeKey(keyNameOf(name)) {
 		name += "-own" // neither a vendor's name nor its key (audit 23/11: gemini, GEMINI_API_KEY)
 	}
 	return name
@@ -188,13 +191,13 @@ func (s *setup) takenNames() map[string]bool {
 	if old, isMap := w.GetValue("providers").(map[string]interface{}); isMap { // of before the list: setup moves it
 		for name, entry := range old {
 			taken[strings.ToUpper(keyNameOf(name))] = true
-			if k := stringOf(asMap(entry)["key_env"]); k != "" {
+			if k := yamlval.Text(yamlval.Map(entry)["key_env"]); k != "" {
 				taken[strings.ToUpper(k)] = true
 			}
 		}
 		return taken
 	}
-	for _, p := range providersFrom(w.GetValue("providers")) {
+	for _, p := range providers.From(w.GetValue("providers")) {
 		taken[strings.ToUpper(keyNameOf(p.Name))] = true
 		if p.Key != "" {
 			taken[strings.ToUpper(p.Key)] = true
@@ -220,7 +223,7 @@ func keyNameOf(name string) string {
 // askKey asks the key (unless the server needs none) and checks it by
 // listing the models; a refused key is asked again.
 func (s *setup) askKey() error {
-	if s.endpoint.keyName == "" {
+	if s.endpoint.KeyName == "" {
 		return nil
 	}
 	for range 3 {
@@ -239,19 +242,19 @@ func (s *setup) askKey() error {
 		if err != nil { // not refused, not checked: the server could not list its models
 			keep, cerr := s.p.Confirm("The key could not be checked ("+describe(err)+"). Keep it anyway? (the last step tries it)", true)
 			if cerr != nil || !keep {
-				return errors.New(ErrUsage, "setup stopped: the key was not kept")
+				return errors.New(clierr.Usage, "setup stopped: the key was not kept")
 			}
 		}
-		return s.keep(s.endpoint.keyName, key)
+		return s.keep(s.endpoint.KeyName, key)
 	}
-	return errors.New(ErrUsage, "the key was refused three times")
+	return errors.New(clierr.Usage, "the key was refused three times")
 }
 
 const errKeyRefused errors.ErrorCode = "SETUP_KEY_REFUSED"
 
 // models lists the endpoint's models, newest names first.
 func (s *setup) models() ([]string, error) {
-	if s.endpoint.kind == providerChatGPT {
+	if s.endpoint.Kind == providers.ChatGPT {
 		return s.chatgptModels()
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 20*time.Second)
@@ -262,7 +265,7 @@ func (s *setup) models() ([]string, error) {
 	}
 	resp, err := (&http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}).Do(req)
 	if err != nil {
-		return nil, errors.New(ErrUsage, "the server did not answer")
+		return nil, errors.New(clierr.Usage, "the server did not answer")
 	}
 	defer func() { _ = resp.Body.Close() }() // #nosec G104 -- read below
 	body, err := io.ReadAll(http.MaxBytesReader(nil, resp.Body, 8<<20))
@@ -270,11 +273,11 @@ func (s *setup) models() ([]string, error) {
 		return nil, errors.New(errKeyRefused, "the key was refused")
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, errors.New(ErrUsage, "the server answered "+strconv.Itoa(resp.StatusCode))
+		return nil, errors.New(clierr.Usage, "the server answered "+strconv.Itoa(resp.StatusCode))
 	}
 	list, ok := parseModelList(body)
 	if err != nil || !ok {
-		return nil, errors.New(ErrUsage, "the server's list of models is not one")
+		return nil, errors.New(clierr.Usage, "the server's list of models is not one")
 	}
 	return modelIDs(list), nil
 }
@@ -327,12 +330,12 @@ func (m listedModel) when() int64 {
 
 // modelsRequest is the listing's request, with the key as the API wants.
 func (s *setup) modelsRequest(ctx context.Context) (*http.Request, error) {
-	base := strings.TrimRight(s.endpoint.base, "/")
+	base := strings.TrimRight(s.endpoint.Base, "/")
 	url := base + "/models"
-	switch s.endpoint.kind {
-	case providerAnthropic:
+	switch s.endpoint.Kind {
+	case providers.Anthropic:
 		url = cmp.Or(base, anthropicAPI) + "/v1/models?limit=100"
-	case providerGemini:
+	case providers.Gemini:
 		url = cmp.Or(base, gemini.DefaultBaseURL) + "/models?pageSize=1000"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
@@ -343,10 +346,10 @@ func (s *setup) modelsRequest(ctx context.Context) (*http.Request, error) {
 		return nil, err
 	}
 	switch {
-	case s.endpoint.kind == providerAnthropic:
+	case s.endpoint.Kind == providers.Anthropic:
 		req.Header.Set("x-api-key", s.key)
 		req.Header.Set("anthropic-version", "2023-06-01")
-	case s.endpoint.kind == providerGemini && s.key != "":
+	case s.endpoint.Kind == providers.Gemini && s.key != "":
 		req.Header.Set("x-goog-api-key", s.key)
 	case s.key != "":
 		req.Header.Set("Authorization", "Bearer "+s.key)
@@ -361,7 +364,7 @@ func (s *setup) checkModelsHTTP(u *url.URL) error {
 	if s.allowHTTP || (s.c != nil && s.c.conf().AllowHTTP) {
 		return nil
 	}
-	return errors.New(ErrUsage, "plain http:// to a remote host needs allow_http")
+	return errors.New(clierr.Usage, "plain http:// to a remote host needs allow_http")
 }
 
 // modelIDs are the listed models, newest first (by their date, in the
@@ -417,7 +420,7 @@ func (s *setup) chooseModel() error {
 func nonEmpty(what string) func(string) error {
 	return func(v string) error {
 		if v == "" {
-			return errors.New(ErrUsage, "give "+what)
+			return errors.New(clierr.Usage, "give "+what)
 		}
 		return nil
 	}
@@ -434,28 +437,28 @@ func (s *setup) tryModel() error {
 	req := &agent.Request{Messages: []agent.Message{agent.UserText("Reply with the single word: ready")}, MaxTokens: 64}
 	resp, err := p.Generate(ctx, req, nil)
 	if err != nil {
-		return errors.Wrap(err, ErrUsage, "ringil.yaml is written, but the model did not answer: "+describe(err))
+		return errors.Wrap(err, clierr.Usage, "ringil.yaml is written, but the model did not answer: "+describe(err))
 	}
 	return s.c.line("  the model answered: " + short(strings.TrimSpace(resp.Message.Text())))
 }
 
 func (s *setup) newProvider() (agent.Provider, error) {
 	key := func(context.Context) (string, error) { return s.key, nil }
-	switch s.endpoint.kind {
-	case providerAnthropic:
+	switch s.endpoint.Kind {
+	case providers.Anthropic:
 		return s.c.newAnthropic(anthropic.Config{Model: s.model, KeyFunc: key})
-	case providerChatGPT:
+	case providers.ChatGPT:
 		return chatgpt.New(chatgpt.Config{Model: s.model, Session: s.session, BaseURL: s.c.chatgptBase})
-	case providerGemini:
-		return gemini.New(gemini.Config{BaseURL: s.endpoint.base, Model: s.model, KeyFunc: key, AllowHTTP: s.allowHTTP})
+	case providers.Gemini:
+		return gemini.New(gemini.Config{BaseURL: s.endpoint.Base, Model: s.model, KeyFunc: key, AllowHTTP: s.allowHTTP})
 	}
-	return s.c.newProvider(openai.Config{BaseURL: s.endpoint.base, Model: s.model, KeyFunc: key, AllowHTTP: s.allowHTTP})
+	return s.c.newProvider(openai.Config{BaseURL: s.endpoint.Base, Model: s.model, KeyFunc: key, AllowHTTP: s.allowHTTP})
 }
 
 // label names the chosen provider to the user.
 func (s *setup) label() string {
 	if s.custom {
-		return s.endpoint.name
+		return s.endpoint.Name
 	}
 	return s.provider.label
 }

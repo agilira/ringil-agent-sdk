@@ -16,6 +16,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/gallery"
 )
 
@@ -48,7 +49,7 @@ func (c *cli) appKept() (*artifact.Local, *gallery.Local, error) {
 func (c *cli) appGallery() (*gallery.Local, error) {
 	data, err := c.dataDir()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "no user data directory")
+		return nil, errors.Wrap(err, clierr.Usage, "no user data directory")
 	}
 	return gallery.NewLocal(filepath.Join(data, "gallery"))
 }
@@ -74,7 +75,7 @@ func (c *cli) galleryFiles() []string {
 func (c *cli) artifactStore(name string) (*artifact.Local, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "no user config directory")
+		return nil, errors.Wrap(err, clierr.Usage, "no user config directory")
 	}
 	return artifact.NewLocal(filepath.Join(base, "ringil", name))
 }
@@ -165,7 +166,7 @@ func (c *cli) cmdArtifacts(ctx *orpheus.Context) error {
 // cmdArtifactRemove takes artifacts off the list; their files stay.
 func (c *cli) cmdArtifactRemove(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) == 0 {
-		return errors.New(ErrUsage, "ringil artifact rm <id...>")
+		return errors.New(clierr.Usage, "ringil artifact rm <id...>")
 	}
 	store, err := c.artifacts()
 	if err != nil {

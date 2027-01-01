@@ -15,8 +15,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/agilira/ringil-agent-sdk/internal/tunnel"
 )
 
+// tempUnixSocket is a socket as the proxy opens its own.
 func tempUnixSocket(t *testing.T) (string, net.Listener) {
 	t.Helper()
 	dir, err := os.MkdirTemp("", "rb-")
@@ -25,7 +28,7 @@ func tempUnixSocket(t *testing.T) (string, net.Listener) {
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	sock := filepath.Join(dir, "s.sock")
-	l, err := net.Listen("unix", sock)
+	l, err := tunnel.Listen(sock) // as the egress proxy does
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -10,6 +10,8 @@ import (
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
+
 	agent "github.com/agilira/ringil-agent-sdk"
 )
 
@@ -46,14 +48,14 @@ func (c *cli) summarizer(ctx *orpheus.Context) agent.Provider {
 	if err != nil || len(list) == 0 {
 		return nil
 	}
-	if svc, err := parseModel(c.conf().ServiceModel); err == nil && c.onPremises(list[0]) && !c.onPremises(svc) {
+	if svc, err := providers.ParseRef(c.conf().ServiceModel); err == nil && c.onPremises(list[0]) && !c.onPremises(svc) {
 		return nil
 	}
 	return c.serviceModel(ctx)
 }
 
 // onPremises says whether m runs on this machine or this network.
-func (c *cli) onPremises(m modelRef) bool {
-	ep, err := c.conf().endpointNamed(m.provider)
-	return err == nil && onPremises(ep.base)
+func (c *cli) onPremises(m providers.Ref) bool {
+	ep, err := c.conf().Providers.At(m.Provider)
+	return err == nil && onPremises(ep.Base)
 }

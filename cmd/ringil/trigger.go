@@ -25,6 +25,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
@@ -35,7 +36,7 @@ import (
 func (c *cli) triggerStore() (*trigger.Store, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "no user config directory for the triggers")
+		return nil, errors.Wrap(err, clierr.Usage, "no user config directory for the triggers")
 	}
 	return trigger.OpenStore(filepath.Join(base, "ringil", "triggers"))
 }
@@ -143,7 +144,7 @@ func oneLine(s string, max int) string {
 func (c *cli) cmdTriggerAdd(ctx *orpheus.Context) error {
 	args := ctx.Positional()
 	if len(args) < 1 {
-		return errors.New(ErrUsage, "usage: ringil trigger add NAME [--kind time|tool|file|message|webhook] [--skill S | --workflow W] [PROMPT...]")
+		return errors.New(clierr.Usage, "usage: ringil trigger add NAME [--kind time|tool|file|message|webhook] [--skill S | --workflow W] [PROMPT...]")
 	}
 	prompt, err := c.triggerPrompt(args[1:])
 	if err != nil {
@@ -189,12 +190,12 @@ func triggerFromFlags(ctx *orpheus.Context, name, prompt string) (trigger.Trigge
 		t.Secret = rand.Text() + rand.Text()
 	}
 	if t.Ended(time.Now()) {
-		return t, errors.New(ErrUsage, "its period is over already (--until)")
+		return t, errors.New(clierr.Usage, "its period is over already (--until)")
 	}
 	if t.Kind == trigger.File && t.Path != "" {
 		abs, err := filepath.Abs(t.Path)
 		if err != nil {
-			return t, errors.Wrap(err, ErrUsage, "bad path")
+			return t, errors.Wrap(err, clierr.Usage, "bad path")
 		}
 		t.Path = abs
 	}
@@ -206,7 +207,7 @@ func triggerFromFlags(ctx *orpheus.Context, name, prompt string) (trigger.Trigge
 // become a link to a place no trigger watches since it was made.
 func (c *cli) watchable(p string) error {
 	if c.forbiddenTriggerPath(p) {
-		return errors.New(ErrUsage, p+" holds credentials, the agent's own state, or no file")
+		return errors.New(clierr.Usage, p+" holds credentials, the agent's own state, or no file")
 	}
 	return nil
 }
@@ -215,7 +216,7 @@ func (c *cli) watchable(p string) error {
 // checked for, the path too; then its profile and its workflow.
 func (c *cli) checkTriggerFromFlags(t trigger.Trigger) error {
 	if c.forbiddenTriggerPath(t.Path) {
-		return errors.New(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
+		return errors.New(clierr.Usage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
 	}
 	if err := c.checkTriggerProfile(t.Profile); err != nil {
 		return err
@@ -250,7 +251,7 @@ func (c *cli) checkTriggerProfile(profile string) error {
 		}
 	}
 	if _, ok := f.Profiles[profile]; !ok {
-		return errors.New(ErrUsage, "no profile "+profile+" in "+c.configName())
+		return errors.New(clierr.Usage, "no profile "+profile+" in "+c.configName())
 	}
 	return nil
 }
@@ -267,7 +268,7 @@ func (c *cli) checkTriggerWorkflow(name string) error {
 	}
 	defer closeQuietly(lib)
 	if _, err := lib.Get(name); err != nil {
-		return errors.Wrap(err, ErrUsage, "no saved workflow "+name)
+		return errors.Wrap(err, clierr.Usage, "no saved workflow "+name)
 	}
 	return nil
 }
@@ -280,7 +281,7 @@ func (c *cli) triggerPrompt(words []string) (string, error) {
 	}
 	data, err := io.ReadAll(io.LimitReader(c.in, trigger.MaxInput+1))
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot read the prompt from standard input")
+		return "", errors.Wrap(err, clierr.Usage, "cannot read the prompt from standard input")
 	}
 	return string(data), nil
 }
@@ -300,7 +301,7 @@ func (c *cli) cmdTriggerResume(ctx *orpheus.Context) error {
 func (c *cli) eachTrigger(ctx *orpheus.Context, usage string, do func(*trigger.Store, string) error) error {
 	names := ctx.Positional()
 	if len(names) == 0 {
-		return errors.New(ErrUsage, "usage: ringil "+usage+" NAME...")
+		return errors.New(clierr.Usage, "usage: ringil "+usage+" NAME...")
 	}
 	store, err := c.triggerStore()
 	if err != nil {
@@ -361,7 +362,7 @@ func (c *cli) startWebhooks(addr string, runner *trigger.Runner) (func(), error)
 	}
 	l, err := net.Listen("tcp", addr)
 	if err != nil {
-		return nil, errors.Wrap(err, ErrUsage, "cannot listen for webhooks on "+addr)
+		return nil, errors.Wrap(err, clierr.Usage, "cannot listen for webhooks on "+addr)
 	}
 	srv := &http.Server{Handler: runner.WebhookHandler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10}
@@ -389,7 +390,7 @@ func (c *cli) triggerRun(octx *orpheus.Context, srv *serve.Server) trigger.Run {
 		case ctx.Err() == context.Canceled:
 			// serve is stopping: nothing went wrong to tell
 		case ctx.Err() == context.DeadlineExceeded:
-			late := errors.New(ErrUsage, "stopped: it took longer than its timeout")
+			late := errors.New(clierr.Usage, "stopped: it took longer than its timeout")
 			c.deliver(t, out, late)
 			c.automationNote(t.Name, late)
 		default:
@@ -485,9 +486,9 @@ func runEnded(end serve.Snapshot) error {
 	case serve.Completed:
 		return nil
 	case serve.Cancelled:
-		return errors.Wrap(context.Canceled, ErrUsage, why)
+		return errors.Wrap(context.Canceled, clierr.Usage, why)
 	}
-	return errors.New(ErrUsage, why)
+	return errors.New(clierr.Usage, why)
 }
 
 // triggerWorkflow runs the saved workflow of a trigger, each step a run
@@ -590,16 +591,16 @@ func (c *cli) triggerCall(octx *orpheus.Context) trigger.Call {
 		spec, ok := specOf(reg, tool)
 		switch {
 		case !ok:
-			return "", errors.New(ErrUsage, "no tool "+tool)
+			return "", errors.New(clierr.Usage, "no tool "+tool)
 		case spec.Annotations.Destructive || !spec.Annotations.ReadOnly:
-			return "", errors.New(ErrUsage, "a trigger looks only with tools that change nothing; "+tool+" is not one")
+			return "", errors.New(clierr.Usage, "a trigger looks only with tools that change nothing; "+tool+" is not one")
 		}
 		if len(args) == 0 {
 			args = json.RawMessage(`{}`)
 		}
 		call := agent.ToolCall{ID: "trigger-" + rand.Text()[:8], Name: tool, Input: args}
 		if r.policy(ctx).Effect(call, spec) != agent.EffectAllow { // ask too: no one is there to be asked
-			return "", errors.New(ErrUsage, "tool "+tool+" is not allowed without asking, and a trigger cannot ask")
+			return "", errors.New(clierr.Usage, "tool "+tool+" is not allowed without asking, and a trigger cannot ask")
 		}
 		res, err := reg.Execute(ctx, call)
 		if err != nil {
@@ -607,7 +608,7 @@ func (c *cli) triggerCall(octx *orpheus.Context) trigger.Call {
 		}
 		res = c.filter().Result(res) // kept with the trigger, and said in its run
 		if res.IsError {
-			return "", errors.New(ErrUsage, "tool "+tool+": "+oneLine(res.Content, 300))
+			return "", errors.New(clierr.Usage, "tool "+tool+": "+oneLine(res.Content, 300))
 		}
 		return res.Content, nil
 	}
@@ -687,15 +688,15 @@ func (c *cli) checkTrigger(_ context.Context, t trigger.Trigger) error {
 		return err
 	}
 	if err := c.checkTriggerWorkflow(t.Workflow); err != nil {
-		return agent.ToolError(ErrUsage, agent.ModelMessage(err))
+		return agent.ToolError(clierr.Usage, agent.ModelMessage(err))
 	}
 	for _, name := range t.Allow {
 		if _, ok := specOf(c.finalTools, name); !ok {
-			return agent.ToolError(ErrUsage, "no such tool: "+name)
+			return agent.ToolError(clierr.Usage, "no such tool: "+name)
 		}
 	}
 	if c.forbiddenTriggerPath(t.Path) {
-		return agent.ToolError(ErrUsage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
+		return agent.ToolError(clierr.Usage, "a trigger may not watch "+t.Path+": it holds credentials, the agent's own state, or no file")
 	}
 	return nil
 }
@@ -717,10 +718,10 @@ func (c *cli) checkLookTool(tool string) error {
 	}
 	spec, ok := specOf(c.finalTools, tool)
 	if !ok || spec.Annotations.Destructive || !spec.Annotations.ReadOnly {
-		return agent.ToolError(ErrUsage, "a trigger looks only with a tool there is and that only reads; "+tool+" is not one")
+		return agent.ToolError(clierr.Usage, "a trigger looks only with a tool there is and that only reads; "+tool+" is not one")
 	}
 	if c.policy(context.Background()).Effect(agent.ToolCall{Name: tool, Input: json.RawMessage("{}")}, spec) != agent.EffectAllow {
-		return agent.ToolError(ErrUsage, "tool "+tool+" is not allowed without asking, and a trigger cannot ask")
+		return agent.ToolError(clierr.Usage, "tool "+tool+" is not allowed without asking, and a trigger cannot ask")
 	}
 	return nil
 }
@@ -790,7 +791,7 @@ func (c *cli) automateSystem(system string) string {
 func (c *cli) cmdAutomate(ctx *orpheus.Context) error {
 	what := strings.TrimSpace(strings.Join(ctx.Positional(), " "))
 	if what == "" {
-		return errors.New(ErrUsage, `nothing to automate; usage: ringil automate "every weekday at 8, summarize my mail"`)
+		return errors.New(clierr.Usage, `nothing to automate; usage: ringil automate "every weekday at 8, summarize my mail"`)
 	}
 	c.automating = true
 	defer c.shutdown()

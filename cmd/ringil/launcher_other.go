@@ -9,6 +9,3 @@ package main
 
 // launchFromIcon: only Windows has a launcher of its own (ringilw.exe).
 func launchFromIcon() bool { return false }
-
-// platformAlert: outside Windows desktopAlert uses the desktop's tools.
-func platformAlert(string) bool { return false }

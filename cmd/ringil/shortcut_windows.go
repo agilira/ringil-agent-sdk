@@ -13,10 +13,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
-	"unsafe"
 
 	"github.com/agilira/go-errors"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
 )
 
 // iconICO is Ringil's icon for Windows, made from icon/ringil.svg.
@@ -41,7 +43,7 @@ type launcher struct {
 func launcherDir() (string, error) {
 	local := os.Getenv("LOCALAPPDATA")
 	if !filepath.IsAbs(local) {
-		return "", errors.New(ErrUsage, "no LOCALAPPDATA: no launcher here")
+		return "", errors.New(clierr.Usage, "no LOCALAPPDATA: no launcher here")
 	}
 	return filepath.Join(local, "ringil"), nil
 }
@@ -59,10 +61,10 @@ const lnkScript = `[Console]::OutputEncoding=[Text.Encoding]::UTF8; $p=Join-Path
 func runLnk(env ...string) (string, error) {
 	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", lnkScript) // #nosec G204 -- a fixed script; its data in the environment
 	cmd.Env = append(os.Environ(), env...)
-	hideConsole(cmd)
+	procs.HideConsole(cmd)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "the Start menu's Ringil (PowerShell, which a locked-down system may refuse): "+strings.TrimSpace(string(out)))
+		return "", errors.Wrap(err, clierr.Usage, "the Start menu's Ringil (PowerShell, which a locked-down system may refuse): "+strings.TrimSpace(string(out)))
 	}
 	return strings.TrimSpace(string(out)), nil
 }
@@ -77,11 +79,11 @@ func (c *cli) makeShortcut(exe string, flags []string) (string, error) {
 		return "", err
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot make "+dir)
+		return "", errors.Wrap(err, clierr.Usage, "cannot make "+dir)
 	}
 	self, err := os.ReadFile(exe) // #nosec G304 G703 -- ringil's own program
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "cannot read "+exe)
+		return "", errors.Wrap(err, clierr.Usage, "cannot read "+exe)
 	}
 	w, err := windowed(self)
 	if err != nil {
@@ -117,7 +119,7 @@ func launchFromIcon() bool {
 		return false // a ringil.exe renamed, not the launcher: it is ringil
 	}
 	if msg := runTarget(target); msg != "" {
-		messageBox("Ringil", msg)
+		desk.Alert(msg)
 	}
 	return true
 }
@@ -135,28 +137,10 @@ func runTarget(path string) string {
 	// no bound here: ringil bounds its own waits, and a message box it
 	// shows stays until the person closes it; its output is nobody's
 	cmd := exec.Command(t.Exe, append(t.Args, "app", "--from-icon")...) // #nosec G204 -- ringil, as its shortcut was made
-	hideConsole(cmd)
+	procs.HideConsole(cmd)
 	err = cmd.Run()
 	if _, exited := err.(*exec.ExitError); err != nil && !exited {
 		return "Ringil could not start: " + describe(err)
 	}
 	return "" // ringil, from the icon, shows what went wrong itself
-}
-
-// platformAlert shows text in a message box: Windows' way for desktopAlert.
-func platformAlert(text string) bool {
-	messageBox("Ringil", text)
-	return true
-}
-
-// messageBox shows text in a message box (MessageBoxW).
-func messageBox(title, text string) {
-	t, err1 := syscall.UTF16PtrFromString(title)
-	m, err2 := syscall.UTF16PtrFromString(text)
-	if err1 != nil || err2 != nil {
-		return
-	}
-	const mbIconWarning = 0x30
-	// #nosec G103 -- the Windows call's own convention: two UTF-16 strings kept alive by the call
-	_, _, _ = syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(m)), uintptr(unsafe.Pointer(t)), mbIconWarning)
 }

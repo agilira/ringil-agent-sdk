@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
@@ -29,7 +30,7 @@ import (
 func (c *cli) skillsDir() (string, error) {
 	base, err := c.configDir()
 	if err != nil {
-		return "", errors.Wrap(err, ErrUsage, "no user config directory")
+		return "", errors.Wrap(err, clierr.Usage, "no user config directory")
 	}
 	return filepath.Join(base, "ringil", "skills"), nil
 }
@@ -268,7 +269,7 @@ func (c *cli) cmdSkills(*orpheus.Context) error {
 
 func (c *cli) cmdSkillInstall(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) != 1 {
-		return errors.New(ErrUsage, "name the skill directory: ringil skill install <dir>")
+		return errors.New(clierr.Usage, "name the skill directory: ringil skill install <dir>")
 	}
 	dir, err := c.skillsDir()
 	if err != nil {
@@ -283,7 +284,7 @@ func (c *cli) cmdSkillInstall(ctx *orpheus.Context) error {
 
 func (c *cli) cmdSkillRemove(ctx *orpheus.Context) error {
 	if len(ctx.Positional()) == 0 {
-		return errors.New(ErrUsage, "name the skills to remove (see: ringil skill)")
+		return errors.New(clierr.Usage, "name the skills to remove (see: ringil skill)")
 	}
 	dir, err := c.skillsDir()
 	if err != nil {
