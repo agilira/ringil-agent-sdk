@@ -200,13 +200,13 @@ func (c *cli) dropGone(path string) error {
 	return nil
 }
 
-// dropKeys takes the dropped keys out of w: what went, and why.
+// dropKeys takes the dropped keys out of w: what went, and why, by name.
 func dropKeys(w *argus.ConfigWriter) []string {
 	var notes []string
-	for k, why := range droppedKeys {
+	for _, k := range slices.Sorted(maps.Keys(droppedKeys)) {
 		if w.GetValue(k) != nil {
 			(&edit{w: w}).set(k, nil)
-			notes = append(notes, k+" removed: "+why)
+			notes = append(notes, k+" removed: "+droppedKeys[k])
 		}
 	}
 	return notes

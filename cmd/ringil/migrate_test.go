@@ -9,12 +9,14 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/argus"
+
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -135,6 +137,25 @@ func TestMigrateForms(t *testing.T) {
 			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}},
 				{Name: "ollama", Models: []providers.Model{{ID: "l", Caps: []string{"text", "images"}, OnlyChosen: true}, {ID: "le", Caps: []string{"embed"}, OnlyChosen: true}}}},
 			profiles: map[string][]string{"local": {"ollama:l", "ollama:le"}}},
+		{name: "a model that writes, hears and speaks is one, with all",
+			body: "models: [openai:m]\ntranscribe: {model: m}\nspeech: {model: m}\n",
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m", Caps: []string{"text", "transcribe", "speech"}}}}}},
+		{name: "a main model that reads images for a profile reads them for all",
+			body: "models: [openai:m]\nprofiles:\n  p: {models: [\"openai:m\"], images: true}\n",
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m", Caps: []string{"text", "images"}}}}}, profiles: map[string][]string{"p": {"openai:m"}}, note: "for every agent"},
+		{name: "a profile's images at a provider that reads them anyway",
+			body: "profiles:\n  p: {models: [\"anthropic:c\"], images: true}\n", profiles: map[string][]string{"p": {"anthropic:c"}}},
+		{name: "images with the environment's model", body: "images: true\n", note: "no models to give it to"},
+		{name: "an embedder at no address",
+			body: "models: [openai:m]\nembedder: {kind: ollama, url: \"ftp://gpu.lan\", model: e}\n",
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}}, note: "ftp://gpu.lan is not one"},
+		{name: "ollama-embed was somewhere else",
+			body: "models: [ollama:q]\nproviders:\n  ollama-embed: {kind: ollama, base: \"http://old:1/v1\"}\nembedder: {kind: ollama, url: \"http://gpu.lan:11434\", model: e}\n",
+			want: []providers.Entry{{Name: "ollama", Models: []providers.Model{{ID: "q"}}},
+				{Name: "ollama-embed", Kind: "ollama", Base: "http://gpu.lan:11434/v1", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}, note: "was at http://old:1/v1"},
+		{name: "a role's embed_model at the main provider, which had none",
+			body: "models: [openai:m]\nprofiles:\n  p: {models: [\"openai:mini\"], embed_model: x}\n",
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}}, profiles: map[string][]string{"p": {"openai:mini"}}, note: "(none) was used"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, notes, err := migrated(t, tc.body, tc.env)
@@ -321,5 +342,70 @@ func TestMainAgentTitleIsDropped(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	if strings.Contains(string(data), "Vendite") || strings.Contains(string(data), "segue") || !strings.Contains(string(data), "mine.md") {
 		t.Fatalf("%s", data)
+	}
+}
+
+// fileMoved writes body as a file of mode, has it moved, and answers the
+// file after it, what was said and the error.
+func fileMoved(t *testing.T, body string, mode os.FileMode) (path, now, said string, err error) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "ringil.yaml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(path, mode); err != nil {
+		t.Fatal(err)
+	}
+	out := &strings.Builder{}
+	err = newCLI(strings.NewReader(""), &strings.Builder{}, out).migrateConfig(path, runProvider{})
+	b, rerr := os.ReadFile(path)
+	if rerr != nil {
+		t.Fatal(rerr)
+	}
+	return path, string(b), out.String(), err
+}
+
+// Settings that are gone are taken out and said, always in one order; the
+// rest of the file stays, and the old one is kept beside it.
+func TestGoneSettingsAreTakenOut(t *testing.T) {
+	const body = "# mine\nsummarize: true\nagent:\n  title: T\n  description: D\n  default_model: 'openai:m'\nmax_turns: 3\n"
+	inOrder := regexp.MustCompile(`(?s)agent\.description removed.*agent\.title removed.*summarize removed`)
+	gone := regexp.MustCompile(`summarize|title|description`)
+	stays := regexp.MustCompile(`(?s)# mine.*default_model.*max_turns: 3`)
+	for range 5 {
+		path, now, said, err := fileMoved(t, body, 0o600)
+		if err != nil || gone.MatchString(now) || !stays.MatchString(now) || !inOrder.MatchString(said) {
+			t.Fatalf("%v\n%s\nsaid %q", err, now, said)
+		}
+		baks, _ := filepath.Glob(path + ".bak-*")
+		if len(baks) != 1 {
+			t.Fatalf("%q", baks)
+		}
+		if old, _ := os.ReadFile(baks[0]); string(old) != body {
+			t.Fatalf("kept %q", old)
+		}
+	}
+}
+
+// What is not there, or cannot be read as YAML, is left to the reading,
+// which says what is wrong.
+func TestGoneSettingsLeftAlone(t *testing.T) {
+	c := newCLI(strings.NewReader(""), &strings.Builder{}, &strings.Builder{})
+	if err := c.migrateConfig(filepath.Join(t.TempDir(), "none.yaml"), runProvider{}); err != nil {
+		t.Error("no file:", err)
+	}
+	const broken = "summarize: [\n"
+	if _, now, said, err := fileMoved(t, broken, 0o600); err != nil || now != broken || said != "" {
+		t.Errorf("not YAML: %v, %q, said %q", err, now, said)
+	}
+}
+
+// A file others can write is not changed, even to take out what is gone.
+func TestSecurityGoneSettingsOfAFileOthersCanWrite(t *testing.T) {
+	if os.PathSeparator == '\\' {
+		t.Skip("no such mode bits on Windows")
+	}
+	if _, now, _, err := fileMoved(t, "summarize: true\n", 0o666); err == nil || !strings.Contains(err.Error(), "cannot read the configuration") || now != "summarize: true\n" {
+		t.Errorf("%v, %q", err, now)
 	}
 }
