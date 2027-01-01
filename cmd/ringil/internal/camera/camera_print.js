@@ -42,7 +42,10 @@
       if (Math.abs(t - high) < 3 && Math.abs(tall(e.parentElement) - t) >= 3) { // a hair more or less, page after page, would be seen
         if (e.previousElementSibling) e.style.breakBefore = "page";
         if (e.nextElementSibling) e.style.breakAfter = "page";
-        if (webkit && t < Math.ceil(high)) e.style.paddingBottom = `${parseFloat(s.paddingBottom) + Math.ceil(high) - t}px`; // or a white thread shows under it
+        if (!webkit) { // 100vh is a pixel less there than it is here
+          const edges = s.boxSizing === "border-box" ? 0 : ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce((n, side) => n + parseFloat(s[side]), 0);
+          e.style.minHeight = `${Math.min(t, high) - edges}px`;
+        } else if (t < Math.ceil(high)) e.style.paddingBottom = `${parseFloat(s.paddingBottom) + Math.ceil(high) - t}px`; // or a white thread shows under it
         continue;
       }
       if (s.breakInside !== "auto" || t > high * 0.6) continue;
@@ -257,7 +260,7 @@
       for (const [e, at, was] of turned) e.style[at] = was;
     }
   };
-  const plain = filters({ every, style, realNow, realWait });
+  const plain = filters({ every, style, realNow, realWait, webkit });
   let softened = 0;
   const ready = async () => {
     for (const root of roots)
@@ -285,8 +288,13 @@
         c.replaceWith(copy);
       }
     }
+    // \\computer\folder is of the network here, and not of the web's
+    for (const a of every("a[href], area[href]")) if (/^\s*\\/.test(a.getAttribute("href"))) a.setAttribute("href", "file:" + a.getAttribute("href").trim());
     kept();
-    if (!webkit) return;
+    if (!webkit) {
+      softened = await plain();
+      return;
+    }
     try { softened = await plain(); } finally {
       for (const e of every("*")) if (style(e).filter !== "none") e.style.setProperty("filter", "none", "important"); // a black box otherwise
     }
@@ -361,7 +369,7 @@
       const picture = /^(img|canvas|video)$/i.test(e.localName) && style(e).position !== "absolute";
       const texts = [...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
       if (!picture && !texts.length) continue;
-      const by = within(e);
+      const by = within(picture ? (e.parentElement ?? e.getRootNode().host) : e); // a picture hides what is past it by itself, for Chromium
       if (!by) continue;
       if (picture && out(e.getBoundingClientRect(), by)) found.push("a picture" + (e.alt ? " (" + e.alt.slice(0, 60) + ")" : ""));
       for (const n of texts) {

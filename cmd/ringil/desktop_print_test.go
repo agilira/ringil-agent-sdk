@@ -423,24 +423,32 @@ func goesTo(t *testing.T, data []byte) {
 	if err != nil || len(links) != 2 {
 		t.Fatal(links, err)
 	}
-	fourth, err := f.PageDictIndRef(t.Context(), 4)
-	if err != nil {
-		t.Fatal(err)
-	}
-	said := fmt.Sprint(doesOf(f, links[0]), doesOf(f, links[1]))
-	if !strings.Contains(said, fmt.Sprintf("%X", "https://e.com/x")) || !strings.Contains(said, fourth.String()) {
-		t.Errorf("no way to %s, or out, in %s", fourth, said)
+	if said := goes(t, f, links[0]) + " " + goes(t, f, links[1]); said != "page 4 https://e.com/x" {
+		t.Errorf("the links go to %s", said)
 	}
 }
 
-// doesOf is what a link does, as the PDF says it.
-func doesOf(f *model.Context, link types.Object) (said []types.Object) {
+// goes is where a link goes, in the ways the browsers write it: an address, or
+// a page, by the action or by the place, each there or somewhere else.
+func goes(t *testing.T, f *model.Context, link types.Object) string {
+	t.Helper()
 	d, _ := f.DereferenceDict(link)
-	for _, name := range []string{"Dest", "A"} {
-		o, _ := f.Dereference(d[name])
-		said = append(said, o)
+	does, _ := f.DereferenceDict(d["A"])
+	if does["URI"] != nil {
+		to, _ := f.DereferenceStringOrHexLiteral(does["URI"], model.V10, nil)
+		return to
 	}
-	return said
+	at := d["Dest"]
+	if at == nil {
+		at = does["D"]
+	}
+	to, err := f.DereferenceArray(at)
+	if err != nil || len(to) == 0 {
+		return fmt.Sprint(d)
+	}
+	page, _ := to[0].(types.IndirectRef)
+	n, _ := f.PageNumber(t.Context(), page.ObjectNumber.Value())
+	return fmt.Sprintf("page %d", n)
 }
 
 // What is past the paper, or in a part that scrolls, is told: it is in no PDF.
@@ -462,6 +470,17 @@ func TestLivePrintCut(t *testing.T) {
 		}
 		if got := strings.Join(out.Page.Cut, "|"); got != x.cut {
 			t.Errorf("%s: cut %q, not %q", name, got, x.cut)
+		}
+	}
+}
+
+// tellsNothing checks that nothing in f, seen on its pages or not, says where the page
+// was, or the user's folders.
+func tellsNothing(t *testing.T, f *model.Context) {
+	t.Helper()
+	for n, o := range f.Table {
+		if said := fmt.Sprint(o.Object); strings.Contains(said, "segreto") || strings.Contains(said, "127.0.0.1") {
+			t.Errorf("object %d says %s", n, said)
 		}
 	}
 }
@@ -489,11 +508,10 @@ func TestLivePrintFileLinks(t *testing.T) {
 	}
 	said := ""
 	for _, a := range all {
-		link, _ := f.DereferenceDict(a)
-		to, _ := f.DereferenceStringOrHexLiteral(link.DictEntry("A")["URI"], model.V10, nil)
-		said += to + "|"
+		said += goes(t, f, a) + "|"
 	}
-	if said != "https://e.com/a|" || bytes.Contains(out.PDF, []byte("127.0.0.1")) {
-		t.Errorf("links: %q", said)
+	if said != "https://e.com/a|" || out.Lost != 8 {
+		t.Errorf("links: %q, %d lost", said, out.Lost)
 	}
+	tellsNothing(t, f)
 }

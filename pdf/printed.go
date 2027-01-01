@@ -152,8 +152,21 @@ func (p Printed) whole(f *model.Context, page types.Dict, size types.Rectangle) 
 			return matrix{A: float32(x), D: float32(y), E: float32(to.x0 - x*of.x0), F: float32(to.y0 - y*of.y0)}
 		}
 	}
+	if bytes.Contains(p.Plain, []byte("Skia/PDF")) {
+		return p.pixels(size)
+	}
 	by := p.Wide / size.Width()
 	return matrix{A: float32(by), D: float32(by), E: float32(-by * size.LL.X), F: float32(p.High - by*size.UR.Y)}
+}
+
+// pixels is how a page by Chromium is moved to fill the paper. It draws in
+// whole pixels, on a paper of whole points: what is as tall as the paper asked
+// for is as many pixels as that is, rounded, and a white thread would be left
+// under it (Windows, CI 1/1).
+func (p Printed) pixels(size types.Rectangle) matrix {
+	const px = 0.75
+	x, y := p.Wide/(px*math.Round(p.Wide/px)), p.High/(px*math.Round(p.High/px))
+	return matrix{A: float32(x), D: float32(y), E: float32(-x * size.LL.X), F: float32(p.High - y*size.UR.Y)}
 }
 
 // macPage is how a page that the Mac drew begins: all in a place of its own.
@@ -234,7 +247,13 @@ func (p Printed) unlink(ctx context.Context, f *model.Context) (lost int, err er
 		for i, d := range links {
 			if p.ours(f, d) {
 				lost++
+				for _, k := range []string{"A", "PA", "Contents"} { // what the pages are made of (StructTreeRoot) still has it
+					delete(d, k)
+				}
 				continue
+			}
+			if err := direct(f, d); err != nil {
+				return 0, err
 			}
 			kept = append(kept, all[i])
 		}
@@ -242,7 +261,47 @@ func (p Printed) unlink(ctx context.Context, f *model.Context) (lost int, err er
 			page["Annots"] = kept
 		}
 	}
-	return lost, nil
+	return lost, p.untitled(f)
+}
+
+// direct has a link that goes to a place by its name go there by itself: put
+// with other pages, two places may have one name.
+func direct(f *model.Context, link types.Dict) error {
+	name, ok := link["Dest"].(types.Name)
+	if !ok {
+		return nil
+	}
+	root, err := f.Catalog()
+	if err != nil {
+		return err
+	}
+	all, err := f.DereferenceDict(root["Dests"])
+	if err != nil {
+		return err
+	}
+	if to, ok := all.Find(name.Value()); ok {
+		link["Dest"] = to
+	}
+	return nil
+}
+
+// untitled takes out the title a browser gives a page that has none: the
+// address it was given at.
+func (p Printed) untitled(f *model.Context) error {
+	_, at, _ := strings.Cut(p.Own, "//")
+	if f.Info == nil || at == "" {
+		return nil
+	}
+	info, err := f.DereferenceDict(*f.Info)
+	if err != nil || info == nil {
+		return err
+	}
+	title, err := f.DereferenceStringOrHexLiteral(info["Title"], model.V10, nil)
+	if err == nil && strings.Contains(title, at) {
+		delete(info, "Title")
+		f.Title = ""
+	}
+	return nil
 }
 
 // ours: the link goes to the page's own address, or to what is no address of

@@ -6,8 +6,10 @@
 package pdf
 
 import (
+	"bytes"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 
@@ -124,15 +126,8 @@ func TestPrintedWholePoints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		all, _ := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) {
-			err := x.DecodeWithLimit(maxPage)
-			return x.Content, err == nil
-		})
-		var m matrix
+		m := movedBy(t, f, page)
 		var b box
-		if _, err := fmt.Sscanf(string(all), "q %f %f %f %f %f %f cm", &m.A, &m.B, &m.C, &m.D, &m.E, &m.F); err != nil {
-			t.Fatal(err, string(all))
-		}
 		if _, err := fmt.Sscanf(x.clip, "%f %f %f %f", &b.x0, &b.y0, &b.x1, &b.y1); err != nil {
 			t.Fatal(err)
 		}
@@ -227,4 +222,69 @@ func TestPrintedFileLinks(t *testing.T) {
 	if got := strings.Join(linksIn(t, out), "|"); got != "1 10 10 50 20 https://e.com/a|1 10 10 50 20 MAILTO:a@e.com|1 10 10 50 20 page 1 9" {
 		t.Error(got)
 	}
+}
+
+// What Chromium prints: pages of whole points, a title that is the page's
+// address, a place gone to by its name, and the links again in what the pages
+// are made of.
+func chromiumPDF(title string) []byte {
+	return built("<</Type/Catalog/Pages 2 0 R/Dests 8 0 R/StructTreeRoot 9 0 R/MarkInfo<</Marked true>>>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 283.92 595.92]/Contents 4 0 R/Resources<<>>/StructParents 0/Annots[5 0 R 6 0 R 7 0 R]>>",
+		"<</Length 38>>\nstream\n0 .6667 .2667 rg 0 .41998 283.5 595.5 re f\nendstream",
+		"<</Type/Annot/Subtype/Link/Rect[10 10 50 20]/StructParent 1/A<</S/URI/URI(file:///home/segreto/a)>>/Contents(segreto)>>",
+		"<</Type/Annot/Subtype/Link/Rect[10 30 50 40]/StructParent 2/Dest/due>>",
+		"<</Type/Annot/Subtype/Link/Rect[10 50 50 60]/StructParent 3/Dest/manca>>",
+		"<</due[3 0 R/XYZ 0 300 0]>>",
+		"<</Type/StructTreeRoot/K 10 0 R/ParentTree<</Nums[0[10 0 R]1 10 0 R 2 10 0 R 3 10 0 R]>>>>",
+		"<</Type/StructElem/S/Link/P 9 0 R/Pg 3 0 R/K[<</Type/OBJR/Obj 5 0 R/Pg 3 0 R>><</Type/OBJR/Obj 6 0 R/Pg 3 0 R>>]>>",
+		"<</Producer(Skia/PDF m158)/Title("+title+")>>")
+}
+
+// Nothing of it says where the page was, or the user's folders; the link by
+// name goes there by itself, and the colour gets to the edges (CI 1/1).
+func TestPrintedByChromium(t *testing.T) {
+	for title, left := range map[string]bool{"127.0.0.1:4000/x": false, "Fattura": true} {
+		data := bytes.Replace(chromiumPDF(title), []byte("/Root 1 0 R"), []byte("/Root 1 0 R/Info 11 0 R"), 1)
+		out, lost, err := Printed{Plain: data, Wide: 283.4646, High: 595.2756, Own: "http://127.0.0.1:4000"}.Finish(t.Context())
+		if err != nil || lost != 1 {
+			t.Fatal(lost, err)
+		}
+		f := read(t, out)
+		if got := [2]bool{says(f, "segreto", "127.0.0.1"), says(f, "Fattura")}; got != [2]bool{false, left} {
+			t.Errorf("%q: what it says of the computer, and its title: %v", title, got)
+		}
+		page, _, _, err := f.PageDict(t.Context(), 1, false)
+		if err != nil || len(page.ArrayEntry("Annots")) != 2 {
+			t.Fatal(page, err)
+		}
+		if link, _ := f.DereferenceDict(page.ArrayEntry("Annots")[0]); len(link.ArrayEntry("Dest")) == 0 {
+			t.Errorf("it goes by name: %v", link)
+		}
+		if b := (box{0, 0.41998, 283.5, 595.92}).through(movedBy(t, f, page)); min(b.x1-283.46, 0.01-b.y0, b.y1-595.27) < 0 {
+			t.Errorf("its colour is in %v", b)
+		}
+	}
+}
+
+// says: something of f, seen on its pages or not, has one of the words.
+func says(f *model.Context, words ...string) bool {
+	for _, o := range f.Table {
+		if slices.ContainsFunc(words, func(w string) bool { return strings.Contains(fmt.Sprint(o.Object), w) }) {
+			return true
+		}
+	}
+	return false
+}
+
+// movedBy is how all of the page is moved.
+func movedBy(t *testing.T, f *model.Context, page types.Dict) (m matrix) {
+	t.Helper()
+	all, _ := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) {
+		err := x.DecodeWithLimit(maxPage)
+		return x.Content, err == nil
+	})
+	if _, err := fmt.Sscanf(string(all), "q %f %f %f %f %f %f cm", &m.A, &m.B, &m.C, &m.D, &m.E, &m.F); err != nil {
+		t.Fatal(err, string(all))
+	}
+	return m
 }

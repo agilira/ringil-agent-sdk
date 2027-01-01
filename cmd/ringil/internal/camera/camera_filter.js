@@ -1,8 +1,9 @@
 // camera_filter.js: what has a filter (blur, drop-shadow, grayscale...), made
-// so that it can be printed (camera_print.js): WebKit prints it as a black box.
+// so that it can be printed (camera_print.js): WebKit prints it as a black box,
+// Chromium as a picture, its words and its links gone.
 // What has no words becomes a picture of itself, fine enough for paper; words
 // stay words, and the filter is done on their colours and shadows.
-(({ every, style, realNow, realWait }) => {
+(({ every, style, realNow, realWait, webkit }) => {
   const parts = (filter) => [...filter.matchAll(/([a-z-]+)\(((?:[^()]|\([^()]*\))*)\)/g)].map(([, name, value]) => ({ name, value }));
   const number = (v) => (v.endsWith("%") ? parseFloat(v) / 100 : parseFloat(v));
   const clamp = (v) => Math.min(255, Math.max(0, v));
@@ -159,7 +160,7 @@
   // plain leaves no filter in the page, and says how many could not be done
   return async () => {
     const until = realNow() + 12000;
-    for (const svg of every("svg")) { // one inside a drawing: the drawing is made a picture whole
+    for (const svg of webkit ? every("svg") : []) { // one inside a drawing: the drawing is made a picture whole
       if (svg.ownerSVGElement || !svg.isConnected) continue;
       const some = [...svg.querySelectorAll("*")].filter((x) => style(x).filter !== "none");
       if (!some.length) continue;
@@ -170,6 +171,7 @@
     for (const e of every("*")) {
       const s = style(e), filter = s.filter;
       if (filter === "none" || !e.isConnected) continue;
+      if (!webkit && (e instanceof SVGElement || !(words(e) || e.matches("a[href]")))) continue; // a picture, well made by itself
       const late = realNow() > until || /url\(/.test(filter) || !e.getClientRects().length;
       if (!late && !words(e) && e !== document.body && e !== document.documentElement && (await picture(e, filter))) continue;
       set(e, { filter: "none", "will-change": "filter" });
