@@ -14,6 +14,7 @@ package pdftext
 
 import (
 	"math"
+	"strings"
 
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
@@ -59,6 +60,14 @@ func Read(in pdfium.Pdfium, page references.FPDF_TEXTPAGE, limit int, stop func(
 type reader struct {
 	in   pdfium.Pdfium
 	page references.FPDF_TEXTPAGE
+	last [4]known // the last places asked for: each is weighed with its neighbours
+}
+
+// known is the place of the character at, from 1: 0 for none yet.
+type known struct {
+	at int
+	place
+	ok bool
 }
 
 // rows is all with each row in one piece, and each on its own.
@@ -79,8 +88,13 @@ func (r *reader) next(all []Char, i int) ([]Char, int) {
 		return []Char{{'-', all[i].At}}, 1
 	case r.below(all, i):
 		return []Char{{'\n', -1}}, 1
-	case r.under(all, i):
-		return []Char{{'\n', -1}, all[i]}, 1
+	}
+	if by := r.parted(all, i); by != 0 {
+		is := all[i]
+		if is.R == hyphen {
+			is.R = '-'
+		}
+		return []Char{{by, -1}, is}, 1
 	}
 	switch r.broken(all, i) {
 	case touching:
@@ -124,15 +138,52 @@ func (r *reader) between(all []Char, i, j int) seam {
 
 func digit(r rune) bool { return r >= '0' && r <= '9' }
 
-// under: the i-th character, a digit right after another, stands under it:
-// the numbers of a column are not one.
-func (r *reader) under(all []Char, i int) bool {
-	if i == 0 || !digit(all[i].R) || !digit(all[i-1].R) {
-		return false
+// numerals: one of the two is a digit, and the other too, or what an empty
+// cell of a table may hold, that would change the number next to it.
+func numerals(a, b rune) bool {
+	sign := func(c rune) bool { return c == hyphen || strings.ContainsRune("-−–—+.,:/%€$£'’", c) }
+	return digit(a) && (digit(b) || sign(b)) || digit(b) && sign(a)
+}
+
+// parted is what goes before the i-th character where the engine put nothing,
+// and two numbers, or a number and a sign, are not one: a line break in a
+// column, a space in a row; 0 for nothing.
+func (r *reader) parted(all []Char, i int) rune {
+	if i == 0 || !numerals(all[i-1].R, all[i].R) {
+		return 0
 	}
-	a, err := r.origin(all[i-1].At)
-	b, wrong := r.origin(all[i].At)
-	return err == nil && wrong == nil && b.X <= a.X && r.parts(all, i-1, i)
+	a, b, ok := r.pair(all, i-1)
+	switch {
+	case !ok:
+		return 0
+	case a.over(b) || math.Abs(a.up-b.up) > fullRow*max(a.size, b.size):
+		return '\n'
+	case digit(all[i-1].R) && digit(all[i].R) && r.strays(all, i, b.along-a.along-a.wide):
+		return ' '
+	}
+	return 0
+}
+
+// pair is where the i-th character and the next are; not ok when they do not
+// go the same way.
+func (r *reader) pair(all []Char, i int) (a, b place, ok bool) {
+	a, ok = r.place(all[i].At)
+	b, good := r.place(all[i+1].At)
+	return a, b, ok && good && a.turn == b.turn
+}
+
+// strays: the digit at i is as far from the one before, gap, as those of its
+// number are not from each other: it is of the next cell.
+func (r *reader) strays(all []Char, i int, gap float64) bool {
+	for _, n := range []int{i - 2, i} { // the pair before, or the one after
+		if n < 0 || n+1 >= len(all) || !digit(all[n].R) || !digit(all[n+1].R) {
+			continue
+		}
+		if a, b, ok := r.pair(all, n); ok && math.Abs(a.up-b.up) < a.size/10 {
+			return gap > b.along-a.along-a.wide+room*min(a.size, b.size)
+		}
+	}
+	return false
 }
 
 // below: there is a space at i, and it parts two rows, the second under the first.
@@ -145,7 +196,12 @@ func (r *reader) below(all []Char, i int) bool {
 func (r *reader) parts(all []Char, i, j int) bool {
 	a, ok := r.place(all[i].At)
 	b, good := r.place(all[j].At)
-	return ok && good && a.turn == b.turn && b.along <= a.along+a.wide/2 && a.up-b.up > min(a.high, b.high)/2
+	return ok && good && a.turn == b.turn && a.over(b)
+}
+
+// over: b is on a row under that of a, and not after it.
+func (a place) over(b place) bool {
+	return b.along <= a.along+a.wide/2 && a.up-b.up > min(a.high, b.high)/2
 }
 
 // place is where a character stands, seen as its line goes: along it, and up.
@@ -160,11 +216,14 @@ type place struct {
 
 // room is the part of a letter's size past which the room after it is a
 // space: a space is a fifth of it or more, and the letters of a word set wide
-// leave less between them. Two digits must touch: the cells of a table may be
-// as near as that, and two numbers are never to be read as one.
+// leave less between them. Two digits must be nearer: the cells of a table may
+// be as near as that, and two numbers are never to be read as one. fullRow is
+// how far up or down a character is of another row, wherever it stands: a power
+// goes half its size.
 const (
 	room       = 0.14
-	roomDigits = 0.03
+	roomDigits = 0.08
+	fullRow    = 0.7
 )
 
 func (a place) to(b place) seam {
@@ -200,6 +259,18 @@ func (r *reader) origin(i int) (*responses.FPDFText_GetCharOrigin, error) {
 
 // place is the i-th character's; not ok for one askew, or with no place.
 func (r *reader) place(i int) (place, bool) {
+	if i < 0 {
+		return place{}, false
+	}
+	k := &r.last[i%len(r.last)]
+	if k.at != i+1 {
+		p, ok := r.find(i)
+		*k = known{i + 1, p, ok}
+	}
+	return k.place, k.ok
+}
+
+func (r *reader) find(i int) (place, bool) {
 	o, err := r.origin(i)
 	if err != nil {
 		return place{}, false

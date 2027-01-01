@@ -8,6 +8,8 @@ package document
 import (
 	"bytes"
 	"fmt"
+	"math"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -134,6 +136,71 @@ func TestPDFNumbersApart(t *testing.T) {
 		"a column": {word(60, 700, 10, "1") + word(60, 688, 10, "2") + word(60, 676, 10, "3"), "1\n2\n3\na"},
 	} {
 		if got := textOf(t, pdfOf(c.draw+far)); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// turned is text, its first letter at x, y of a page turned by quarters.
+func turned(quarters int, x, y float64, text string) string {
+	sin, cos := math.Sincos(float64(quarters) * math.Pi / 2)
+	x, y = x-306, y-396
+	return fmt.Sprintf("BT /F1 10 Tf %.0f %.0f %.0f %.0f %.3f %.3f Tm (%s) Tj ET\n", cos, sin, -sin, cos, 306+x*cos-y*sin, 396+x*sin+y*cos, text)
+}
+
+func wideOf(text string) (w float64) {
+	for _, r := range text {
+		w += float64(helvetica(r)) / 100
+	}
+	return w
+}
+
+// The cells of a column are as many as they are, set to the left, to the right
+// or in the middle, a hair aside or more, whichever way the page is turned. An
+// empty one holds a dash or a comma.
+func TestPDFNumbersInColumns(t *testing.T) {
+	cells := [][]string{
+		{"1137", "9", "2050"}, {"-", "5", "12"}, {"1250", "-", "7"}, {"1250", ",", "7"}, {"3", "-5", "-12,50", "8"},
+		{"7", "1250", "3", "99"}, {"12%", "4", "+5", "1.200"}, {"1", "2", "3", "4"},
+	}
+	for quarters := range 4 {
+		for _, column := range cells {
+			for name, from := range map[string]float64{"left": 0, "middle": 0.5, "right": 1} {
+				for _, aside := range []float64{0, 0.001, 0.3, 4, 9} {
+					var b strings.Builder
+					for i, c := range column {
+						b.WriteString(turned(quarters, 250-from*wideOf(c)+float64(i%2)*aside, 700-12*float64(i), c))
+					}
+					b.WriteString(turned(quarters, 500, 600, "a"))
+					got, want := strings.Fields(textOf(t, pdfOf(b.String())))[3:], append(slices.Clone(column), "a")
+					if quarters == 3 { // the engine has the rows in an order of its own
+						slices.Sort(got)
+						slices.Sort(want)
+					}
+					if !slices.Equal(got, want) {
+						t.Errorf("%v, %s, %d quarters, %g aside: %q", column, name, quarters, aside, got)
+					}
+				}
+			}
+		}
+	}
+}
+
+// A number is one, its sign, its power's digits and its letters set wide too,
+// and the cell right after it is another.
+func TestPDFNumbersInARow(t *testing.T) {
+	word := func(x, y float64, s string) string { return turned(0, x, y, s) }
+	wide := func(em float64, text string) string {
+		return shortRows([]string{text, "Bari"}, 10, func(r rune) int { return helvetica(r) + int(em*1000) })
+	}
+	for name, c := range map[string]struct{ draw, want string }{
+		"two points apart":              {word(200, 700, "1250") + word(224.24, 700, "3") + word(200, 688, "1380") + word(224.24, 688, "5"), "1250 3\n1380 5\n"},
+		"the same, across a wide page":  {word(60, 700, "Questa riga e' lunga quanto la pagina, e poi ce n'e' un'altra ancora") + word(60, 688, "1250") + word(84.24, 688, "3") + word(60, 676, "Anche questa e' lunga quanto la pagina, da un margine all'altro"), "\n1250 3\n"},
+		"a sign":                        {word(200, 700, "-5") + word(200, 688, "12"), "-5\n12\n"},
+		"a little room between letters": {wide(0.03, "Anno 2027"), "Anno 2027\nBari "},
+		"more room between letters":     {wide(0.05, "Anno 2027"), "Anno 2027\nBari "},
+	} {
+		if got := textOf(t, pdfOf(c.draw+word(500, 600, "a"))); !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q", name, got)
 		}
 	}
