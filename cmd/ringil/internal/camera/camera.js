@@ -267,12 +267,11 @@
     await Promise.race([Promise.all(all), new Promise((r) => realWait(r, 1500))]);
   };
   // look tells what changed since, and meets what began to move
-  let looked = 0, deadline = 0, short = 0;
-  const look = () => { looked = clock; told(); meet(); paint(); };
+  let looked = 0, unseen = false, deadline = 0, short = 0;
+  const look = () => { looked = clock; unseen = false; told(); meet(); paint(); };
   // pass lets the clock go, up to until: whatever is next, in its order
   const pass = async (until) => {
     while (realNow() < deadline) {
-      if (clock - looked >= 16) look();
       let at = Infinity, run;
       for (const [id, x] of timers)
         if (x.at < at) {
@@ -284,6 +283,13 @@
           };
         }
       for (const [a, m] of moving) if (m.at < at) { at = m.at; run = () => stepped(a, m); }
+      // what ran is looked at before the clock leaves it: what it set moving
+      // begins there, not where the clock goes next (1/1, a picture taken
+      // before a transition had begun)
+      if (unseen && Math.min(at, until) - looked >= 16) {
+        look();
+        continue;
+      }
       if (at > until) {
         if (looked === until) break;
         clock = Math.max(clock, until);
@@ -294,6 +300,7 @@
       }
       clock = Math.max(clock, at);
       theirs(run);
+      unseen = true;
       await turn();
     }
     place();
