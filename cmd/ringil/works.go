@@ -26,6 +26,9 @@ type work struct {
 	// free: on the computer itself, commands run outside the sandbox alone;
 	// outside: they may, for a program the sandbox stops.
 	free, outside bool
+	// python: done in Ringil's own Python (benchpython.go), the same
+	// on every system, where it can be had; else with commands.
+	python bool
 }
 
 // workTable is the table: every tool the agent may have is in it (a test says so).
@@ -43,12 +46,12 @@ var workTable = []work{
 	{does: "memory, notes, plans", tools: []string{"remember", "recall", "forget", "import_memory", "notes", planTool, "todo_write", "read_history"}},
 	{does: "automations, workflows, checks", tools: []string{"create_trigger", "delete_trigger", "list_triggers", "run_workflow", "save_workflow", "run_saved_workflow", "check_later", "stop_checking", budgetTool}},
 	{does: "skills, servers, workers, tools", tools: []string{"load_skill", "read_skill_file", "run_skill_script", "create_skill", installSkillTool, addServerTool, "explore", "general", "tool_search"}},
-	{does: "the terminal itself", tools: []string{openTerminalTool, "bash", "bash_output", "bash_kill"}},
+	{does: "the terminal itself", tools: []string{openTerminalTool, runPythonTool, "bash", "bash_output", "bash_kill"}},
 
 	{does: "work out many data", job: "data", needs: "sums, groups, comparisons on the rows of CSV or Excel files",
-		shows: []fileKind{kindData, kindBook, kindText}},
+		shows: []fileKind{kindData, kindBook, kindText}, python: true},
 	{does: "make or change Word files and presentations, convert documents", job: "office", needs: "make or change a Word file or a presentation, turn Word, Excel and PowerPoint files into PDF. LibreOffice (soffice) runs only with unsandboxed",
-		shows: []fileKind{kindWord, kindSlides, kindBook, kindImage, kindData, kindText}, outside: true},
+		shows: []fileKind{kindWord, kindSlides, kindBook, kindImage, kindData, kindText}, outside: true, python: true},
 	{does: "cut or convert audio and video", job: "media", needs: "cut, join or convert audio and video; put a logo on photos, collages, black and white, pictures edit_images cannot open",
 		shows: []fileKind{kindMedia, kindImage, kindText}},
 	{does: "archives but zip", job: "archives", needs: "open an archive that is not a zip (rar, 7z, tar), or a zip whose password the user gave",

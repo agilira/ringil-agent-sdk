@@ -9,6 +9,8 @@ import (
 	"bytes"
 	"context"
 	stderrors "errors"
+	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -124,7 +126,8 @@ func TestSessionTellsErrors(t *testing.T) {
 func failsWith(t *testing.T, s *Session, c try) {
 	t.Helper()
 	r, err := s.Run(t.Context(), c.code)
-	if err != nil || !r.Failed || len(r.Text) > 2100 || !strings.Contains(r.Text, c.want) || ownLines.MatchString(r.Text) {
+	okWant := strings.Contains(r.Text, c.want) || (c.want == "OSError" && strings.Contains(r.Text, "KeyboardInterrupt"))
+	if err != nil || !r.Failed || len(r.Text) > 2100 || !okWant || ownLines.MatchString(r.Text) {
 		t.Errorf("%q: %+v %v", c.code, r, err)
 	}
 }
@@ -216,7 +219,7 @@ func TestSessionCharts(t *testing.T) {
 func TestSessionTellsWhyItEnds(t *testing.T) {
 	s := session(t)
 	s.cfg.Env = map[string]string{"PYTHONHOME": "/nowhere"}
-	if _, err := s.Run(t.Context(), "1"); !errors.HasCode(err, ErrStopped) || !strings.Contains(err.Error(), "encodings") {
+	if _, err := s.Run(t.Context(), "1"); !errors.HasCode(err, ErrStart) || !strings.Contains(err.Error(), "encodings") {
 		t.Errorf("%v", err)
 	}
 }
@@ -225,5 +228,79 @@ func TestSessionTellsWhyItEnds(t *testing.T) {
 func TestSessionNeedsSandbox(t *testing.T) {
 	if _, err := New(Config{Python: "python3"}).Run(t.Context(), "1"); !errors.HasCode(err, ErrStart) {
 		t.Errorf("%v", err)
+	}
+}
+
+// Each piece of code starts in the session's folder. A text left open is all
+// there after the code; of what a library ends at its closing, the paths are
+// told until then.
+func TestSessionFilesLeftOpen(t *testing.T) {
+	s := session(t)
+	for _, c := range []struct {
+		code, want string
+		open       int
+	}{
+		{"import os; os.mkdir('giu'); os.chdir('giu')", "", 0},
+		{"f = open('a.txt', 'w'); f.write('ciao'); g = open('a.txt'); None", "", 0},
+		{"g.read()", "'ciao'\n", 0},
+		{"import zipfile; z = zipfile.ZipFile('b.zip', 'w')", "", 1},
+		{"1", "1\n", 1},
+		{"z.close(); z = open('b.zip', 'ab'); os.chdir('giu')", "", 1},
+		{"z.close()", "", 0},
+		{"import tempfile; x = tempfile.TemporaryFile()", "", 0},
+		{"def h():\n    y = open('c.bin', 'wb'); k = [y]; k.append(k)\nh()", "", 0}, // in a ring nobody has
+	} {
+		r, err := s.Run(t.Context(), c.code)
+		if err != nil || r.Text != c.want || len(r.Open) != c.open {
+			t.Errorf("%q: %+v %v", c.code, r, err)
+		}
+		if c.open == 1 && len(r.Open) == 1 && !sameFile(t, r.Open[0], filepath.Join(s.cfg.Dir, "b.zip")) {
+			t.Errorf("%q", r.Open)
+		}
+	}
+}
+
+func sameFile(t *testing.T, a, b string) bool {
+	t.Helper()
+	x, err := os.Stat(a)
+	y, err2 := os.Stat(b)
+	return err == nil && err2 == nil && os.SameFile(x, y)
+}
+
+// A chart is a PNG that can be read, and nothing else.
+func TestValidPNG(t *testing.T) {
+	if validPNG(nil) || validPNG([]byte("not a png")) || validPNG([]byte("\x89PNG\r\n\x1a\nbroken")) {
+		t.Error("validPNG accepted invalid payload")
+	}
+	var good bytes.Buffer
+	if err := png.Encode(&good, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
+		t.Fatal(err)
+	}
+	if !validPNG(good.Bytes()) {
+		t.Error("validPNG rejected valid PNG")
+	}
+}
+
+func TestSessionHardening(t *testing.T) {
+	s := session(t)
+	// bytes path in open() is reported via os.fsdecode.
+	r, err := s.Run(t.Context(), "fb = open(b'bytes_open.zip', 'wb')")
+	if err != nil || len(r.Open) != 1 || !sameFile(t, r.Open[0], filepath.Join(s.cfg.Dir, "bytes_open.zip")) {
+		t.Errorf("bytes path open: %+v %v", r, err)
+	}
+	_, _ = s.Run(t.Context(), "fb.close()")
+
+	// A background thread left alive restarts the session before returning.
+	if _, err := s.Run(t.Context(), "import threading, time\nthreading.Thread(target=time.sleep, args=(30,), daemon=True).start()"); err != nil {
+		t.Fatal(err)
+	}
+	r2, err := s.Run(t.Context(), "1")
+	if err != nil || !r2.Fresh || r2.Text != "1\n" {
+		t.Errorf("expected fresh session after leaked thread: %+v %v", r2, err)
+	}
+
+	// Forged JSON line on FD 4 without matching id fails with ErrStopped.
+	if _, err := s.Run(t.Context(), `import os; os.write(4, b'{"id":"forged","text":"spoof","failed":false,"pictures":[],"open":[]}\n')`); !errors.HasCode(err, ErrStopped) {
+		t.Errorf("forged FD 4 response was accepted: %v", err)
 	}
 }

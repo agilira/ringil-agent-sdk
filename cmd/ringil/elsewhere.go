@@ -399,7 +399,7 @@ func (o *elsewhere) unasked() bool {
 }
 
 // listsNames are the tools whose answer tells what there is.
-var listsNames = map[string]bool{"list_directory": true, "glob": true, "grep": true, "bash": true, "list_artifacts": true}
+var listsNames = map[string]bool{"list_directory": true, "glob": true, "grep": true, "bash": true, runPythonTool: true, "list_artifacts": true}
 
 // goesElsewhere: the call names a place that is another chat's, or that
 // holds some.
@@ -408,13 +408,17 @@ func (c *cli) goesElsewhere(ctx context.Context, tool string, input json.RawMess
 		Path    string   `json:"path"`
 		Pattern string   `json:"pattern"`
 		Command string   `json:"command"`
+		Code    string   `json:"code"`
 		From    []string `json:"from"`
-		Here    bool     `json:"here"`
+		Sheets  []struct {
+			RowsFrom string `json:"rows_from"`
+		} `json:"sheets"`
+		Here bool `json:"here"`
 	}
 	_ = json.Unmarshal(input, &in)
 	switch {
-	case tool == "bash":
-		return c.commandGoes(in.Command)
+	case tool == "bash", tool == runPythonTool:
+		return c.commandGoes(in.Command + in.Code)
 	case tool == "list_artifacts":
 		return !in.Here && (c.goesTo(c.sharedFolder(), true) || c.hasOtherArtifacts(ctx))
 	case tool == "glob" && filepath.IsAbs(in.Pattern):
@@ -423,7 +427,15 @@ func (c *cli) goesElsewhere(ctx context.Context, tool string, input json.RawMess
 		return c.goesTo(in.Path, true)
 	}
 	organized, _ := organizedPaths(input) // none in another tool's
-	return slices.ContainsFunc(slices.Concat(in.From, organized, []string{in.Path}), func(p string) bool { return p != "" && c.goesTo(p, false) })
+	all := slices.Concat(in.From, organized, []string{in.Path})
+	for _, s := range in.Sheets {
+		all = append(all, s.RowsFrom)
+	}
+	return c.goesToAny(all)
+}
+
+func (c *cli) goesToAny(paths []string) bool {
+	return slices.ContainsFunc(paths, func(p string) bool { return p != "" && c.goesTo(p, false) })
 }
 
 // hasOtherArtifacts: the store holds an artifact that is not this chat's.

@@ -80,8 +80,10 @@ const wordsOf = (name: string) =>
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
-// gestureOf is the first gesture a tool's name says.
+// gestureOf is the first gesture a tool's name says; the program one runs on
+// is no news to the person.
 export function gestureOf(name: string): Gesture {
+  if (name === "run_python") return "use";
   for (const w of wordsOf(name)) {
     const g = gestures.get(w);
     if (g) return g;

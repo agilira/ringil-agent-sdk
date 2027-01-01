@@ -30,10 +30,13 @@ func (o *openTo) closedError() error {
 
 // behindDoor puts use_terminal before bash, that runs only while it is open:
 // in the user's folder when they asked to build there, else on the bench.
-func (c *cli) behindDoor(sh []agent.Tool, dir string) []agent.Tool {
+func (c *cli) behindDoor(sh []agent.Tool, dir string, sees bool) []agent.Tool {
 	c.addCloser(c.terminal.close)
 	sweepBenches()
 	out := []agent.Tool{c.openTerminal()}
+	if len(sh) > 0 {
+		out = append(out, c.showMade([]agent.Tool{c.runPython(sees)}, dir)...)
+	}
 	for _, t := range c.showMade(sh, dir) {
 		if t.Spec().Name == "bash" {
 			t = doorBash{Tool: t, c: c, bench: c.showMade([]agent.Tool{benchBash{Tool: t, c: c}}, dir)[0]}
@@ -92,6 +95,14 @@ func (c *cli) notRun(o *openTo, in bashIn) string {
 	if why := c.answered(o, in.Command); why != "" || o.inFolder() {
 		return why
 	}
+	if o.onlyPython() && (!in.Unsandboxed || !o.mayLeave()) {
+		return "this job is done in Python, and what it read and worked out is there: call " + runPythonTool + "."
+	}
+	return o.otherwise(in)
+}
+
+// otherwise is how a command is to be run instead, "" for as it is.
+func (o *openTo) otherwise(in bashIn) string {
 	switch {
 	case in.Unsandboxed && !o.mayLeave():
 		return "for this job commands run in the sandbox. Run it without unsandboxed."
@@ -127,36 +138,49 @@ func (b benchBash) Call(ctx context.Context, input json.RawMessage) (agent.ToolO
 		return agent.ToolOutput{}, agent.ToolError(ErrTerminal, "The command is not one.")
 	}
 	command, _ := in["command"].(string)
-	t := b.c.terminal
-	on, err := t.benchOf(ctx, b.c)
+	return b.c.onBench(ctx, command, false, func(on *bench, r *bringer) (agent.ToolOutput, error) {
+		in["command"] = r.asRun(command)
+		input, err := json.Marshal(in)
+		if err != nil {
+			return agent.ToolOutput{}, err
+		}
+		out, err := on.bash.Call(ctx, input)
+		r.halted = stoppedSaid.MatchString(out.Content)
+		return out, err
+	})
+}
+
+// onBench has run work on the bench, a command that is line, or code inPython,
+// with the files it is given there, and puts what it makes in the user's folder.
+func (c *cli) onBench(ctx context.Context, line string, inPython bool, run func(on *bench, r *bringer) (agent.ToolOutput, error)) (agent.ToolOutput, error) {
+	t := c.terminal
+	on, err := t.benchOf(ctx, c)
 	if err != nil {
 		return agent.ToolOutput{}, err
 	}
 	on.mu.Lock()
 	defer on.mu.Unlock()
-	o := t.view(ctx, b.c) // now: a worker's command may have been the last
+	o := t.view(ctx, c) // now: a worker's command may have been the last
 	if !o.open() {
 		return agent.ToolOutput{}, o.closedError()
 	}
-	g := newGiver(on, b.c, &o)
-	if err := g.fill(ctx, command); err != nil {
+	g := newGiver(on, c, &o)
+	if err := g.fill(ctx, line); err != nil {
 		return agent.ToolOutput{}, err
 	}
-	in["command"] = g.asRun(command)
-	if input, err = json.Marshal(in); err != nil {
-		return agent.ToolOutput{}, err
-	}
-	r := g.before(command, o.opensArchives())
-	out, err := on.bash.Call(ctx, input)
+	r := g.before(line, o.opensArchives() && !inPython) // archives are opened with commands
+	r.python = inPython
+	out, err := run(on, r)
 	if err != nil {
+		r.stopped() // halfway, or never begun: nothing of it is taken for good
 		return out, err
 	}
-	made := r.after(ctx, out.Content)
-	out.Content = replacePath(out.Content, on.dir, g.start) + made + g.said()
+	notes := g.said() // of what it was given, before that is copied anew
+	out.Content = g.theirs(out.Content) + r.after(ctx) + notes
 	if r.opened { // what comes out is worked on in the user's folder, by the tools for it
 		on.keep(func(rel string) bool { return on.given[rel] != nil })
 	}
-	out.Content += t.ran(ctx, b.c)
+	out.Content += t.ran(ctx, c, inPython)
 	return out, nil
 }
 

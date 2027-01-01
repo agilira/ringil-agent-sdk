@@ -36,8 +36,9 @@ func (c *cli) showMade(tools []agent.Tool, dir string) []agent.Tool {
 			t = following{Tool: t, c: c}
 		case editImagesTool:
 			t = showingAll{Tool: t, c: c}
-		case "bash":
+		case "bash", runPythonTool:
 			_, done := t.(benchBash) // it works its workbooks out itself
+			done = done || t.Spec().Name == runPythonTool
 			t = bashShowing{Tool: t, c: c, dir: dir, big: new(atomic.Bool), done: done}
 		}
 		out[i] = t

@@ -28,12 +28,15 @@ func openStep(job string, paths ...string) fake.Step {
 	return fake.Call(openTerminalTool, saidJSON(map[string]any{"job": job, "files": paths}))
 }
 
+// behind are the tools kept until the terminal is open.
+var behind = []string{runPythonTool, "bash", "bash_output", "bash_kill"}
+
 // hasBash says whether a request gives the model the terminal; last, after
 // every other tool.
 func hasBash(t *testing.T, r *agent.Request) bool {
 	t.Helper()
 	at := slices.IndexFunc(r.Tools, func(s agent.ToolSpec) bool { return s.Name == "bash" })
-	if at >= 0 && at != len(r.Tools)-3 {
+	if at >= 0 && slices.ContainsFunc(r.Tools[at:], func(s agent.ToolSpec) bool { return !slices.Contains(behind, s.Name) }) {
 		t.Errorf("bash is the %d. of %d tools: what comes after it is out of the cache", at+1, len(r.Tools))
 	}
 	return at >= 0

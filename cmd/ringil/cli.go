@@ -709,7 +709,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	if err != nil {
 		return nil, err
 	}
-	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(c.lastTries(sayWrites(c, c.worksOnBench(ws.WriteTools())))))), dirs[0])), c.behindDoor(sh, dirs[0]), c.imageTools(ctx), c.looksOnBench(c.viewTools(ctx)), c.tryTools(c.sees(ctx)), c.fontTools())))...)
+	return reg.With(slices.Concat(c.readTools, c.lookGuards(slices.Concat(c.copiesSent(c.showMade(c.projectWrites(c.shopWrites(c.checksFonts(c.lastTries(sayWrites(c, c.worksOnBench(ws.WriteTools())))))), dirs[0])), c.behindDoor(sh, dirs[0], c.sees(ctx).images), c.imageTools(ctx), c.looksOnBench(c.viewTools(ctx)), c.tryTools(c.sees(ctx)), c.fontTools())))...)
 }
 
 // contextFiles are the files the agent reads for the context of the work

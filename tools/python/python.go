@@ -11,12 +11,16 @@ package python
 
 import (
 	"bufio"
+	"bytes"
 	"cmp"
 	"context"
+	"crypto/rand"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	stderrors "errors"
+	"image"
+	_ "image/png"
 	"io"
 	"maps"
 	"os"
@@ -28,6 +32,8 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
 
@@ -43,7 +49,10 @@ const (
 const DefaultMaxOutput = 30_000
 
 // maxAnswer bounds an answer: its text and its pictures.
-const maxAnswer = 64 << 20
+const (
+	maxAnswer   = 64 << 20
+	maxPictures = 4
+)
 
 // Config is where a Session runs, and with what.
 type Config struct {
@@ -74,12 +83,15 @@ type Result struct {
 	Failed bool
 	// Pictures are the charts it left open, PNG.
 	Pictures [][]byte
+	// Open are the files it holds open to write in that are not whole before it
+	// closes them, by their real paths: a workbook, an archive.
+	Open []string
 	// Fresh: Python was started for it, and holds nothing of before.
 	Fresh bool
 }
 
 // Session is a Python that is started at the first code, and again after it
-// was stopped. It is safe for concurrent use: one piece of code at a time.
+// was stopped; each piece of code starts in Dir. It is safe for concurrent use: one piece of code at a time.
 type Session struct {
 	cfg  Config
 	turn chan struct{} // held by the code that runs
@@ -123,19 +135,35 @@ func (s *Session) Run(ctx context.Context, code string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	r, err := on.ask(ctx, code)
-	if err != nil {
-		on.close()
-		if why := on.said.String(); why != "" && ctx.Err() == nil {
-			err = errors.Wrap(err, ErrStopped, "Python ended: "+why)
+	if fresh { // nothing of the code's: that it answers at all
+		if _, _, err := on.ask(ctx, ""); err != nil {
+			return Result{}, s.ended(ctx, on, err, ErrStart)
 		}
+	}
+	r, leaked, err := on.ask(ctx, code)
+	if err != nil {
+		return Result{}, s.ended(ctx, on, err, ErrStopped)
+	}
+	if leaked {
+		on.close()
 		s.mu.Lock()
 		s.on = nil
 		s.mu.Unlock()
-		return Result{}, err
 	}
 	r.Fresh = fresh
 	return r, nil
+}
+
+// ended puts away on, that gave err, and says why.
+func (s *Session) ended(ctx context.Context, on *running, err error, code errors.ErrorCode) error {
+	on.close()
+	s.mu.Lock()
+	s.on = nil
+	s.mu.Unlock()
+	if ctx.Err() != nil {
+		return err
+	}
+	return errors.Wrap(err, code, strings.TrimSuffix("Python ended: "+on.said.String(), ": "))
 }
 
 // running is the Python that is on, started if none is: fresh then.
@@ -237,53 +265,69 @@ func slashed(paths []string) []string {
 }
 
 // ask gives code to Python and waits for its answer.
-func (r *running) ask(ctx context.Context, code string) (Result, error) {
+func (r *running) ask(ctx context.Context, code string) (Result, bool, error) {
 	type answered struct {
 		Result
-		err error
+		leaked bool
+		err    error
 	}
 	got := make(chan answered, 1)
 	go func() {
-		res, err := r.exchange(code)
-		got <- answered{res, err}
+		res, leaked, err := r.exchange(code)
+		got <- answered{res, leaked, err}
 	}()
 	select {
 	case a := <-got:
-		return a.Result, a.err
+		return a.Result, a.leaked, a.err
 	case <-ctx.Done():
 		r.close() // ends the exchange too
 		<-got
-		return Result{}, ctx.Err()
+		return Result{}, false, ctx.Err()
 	}
 }
 
-func (r *running) exchange(code string) (Result, error) {
-	ask, err := json.Marshal(map[string]string{"code": code})
+func (r *running) exchange(code string) (Result, bool, error) {
+	id := rand.Text()[:12]
+	ask, err := json.Marshal(map[string]string{"id": id, "code": code})
 	if err != nil {
-		return Result{}, errors.Wrap(err, ErrStopped, "the code cannot be sent")
+		return Result{}, false, errors.Wrap(err, ErrStopped, "the code cannot be sent")
 	}
 	if _, err := r.asks.Write(append(ask, '\n')); err != nil {
-		return Result{}, errors.Wrap(err, ErrStopped, "Python ended")
+		return Result{}, false, errors.Wrap(err, ErrStopped, "Python ended")
 	}
 	line, err := r.line()
 	if err != nil {
-		return Result{}, errors.Wrap(err, ErrStopped, "Python ended before the code did")
+		return Result{}, false, errors.Wrap(err, ErrStopped, "Python ended before the code did")
 	}
 	var a struct {
+		ID       string   `json:"id"`
 		Text     string   `json:"text"`
 		Failed   bool     `json:"failed"`
 		Pictures []string `json:"pictures"`
+		Open     []string `json:"open"`
+		Leaked   bool     `json:"leaked"`
 	}
 	if err := json.Unmarshal(line, &a); err != nil {
-		return Result{}, errors.Wrap(err, ErrStopped, "Python's answer is not one")
+		return Result{}, false, errors.Wrap(err, ErrStopped, "Python's answer is not one")
 	}
-	out := Result{Text: a.Text, Failed: a.Failed}
-	for _, p := range a.Pictures {
-		if png, err := base64.StdEncoding.DecodeString(p); err == nil {
+	if a.ID != id {
+		return Result{}, false, errors.New(ErrStopped, "Python's answer is out of order")
+	}
+	out := Result{Text: a.Text, Failed: a.Failed, Open: a.Open}
+	for _, p := range a.Pictures[:min(len(a.Pictures), maxPictures)] {
+		if png, err := base64.StdEncoding.DecodeString(p); err == nil && validPNG(png) {
 			out.Pictures = append(out.Pictures, png)
 		}
 	}
-	return out, nil
+	return out, a.Leaked, nil
+}
+
+func validPNG(data []byte) bool {
+	if len(data) == 0 || len(data) > agent.MaxImageBytes || !bytes.HasPrefix(data, []byte("\x89PNG")) {
+		return false
+	}
+	c, format, err := image.DecodeConfig(bytes.NewReader(data))
+	return err == nil && format == "png" && picture.Bounded(c)
 }
 
 // line is the next line of Python's, of maxAnswer at most.

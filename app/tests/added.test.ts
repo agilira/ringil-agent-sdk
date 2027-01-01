@@ -168,6 +168,7 @@ describe("files shown that moved, or are gone", () => {
       true,
     );
     expect(movedBy("organize_files", said)).toBe(true);
+    expect(movedBy("run_python", said)).toBe(true);
     expect(movedBy("bash", "done")).toBe(false);
     expect(movedBy("read_file", said)).toBe(false);
     expect(movedBy("bash", undefined)).toBe(false);

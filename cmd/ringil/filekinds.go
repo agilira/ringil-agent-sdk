@@ -8,6 +8,7 @@ package main
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"os"
@@ -72,6 +73,26 @@ func kindOfFile(path string) fileKind {
 		return byName
 	}
 	defer func() { _ = f.Close() }()
+	return kindOfOpened(path, f)
+}
+
+// kindOfRoot is kindOfFile confined to root, never following links outside it.
+func kindOfRoot(root *os.Root, rel string) fileKind {
+	byName := kindsByName[strings.ToLower(filepath.Ext(rel))]
+	info, err := root.Lstat(rel)
+	if err != nil || !info.Mode().IsRegular() {
+		return byName
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return byName
+	}
+	defer func() { _ = f.Close() }()
+	return kindOfOpened(rel, f)
+}
+
+func kindOfOpened(name string, f *os.File) fileKind {
+	byName := kindsByName[strings.ToLower(filepath.Ext(name))]
 	head := make([]byte, maxHead)
 	n, _ := io.ReadFull(f, head)
 	kind := kindOfHead(head[:n], f)
@@ -124,6 +145,44 @@ func kindOfMIME(mime string) fileKind {
 		return kindPage
 	}
 	return ""
+}
+
+// plainTableRoot: the workbook rel of root was first made after since, and has no
+// charts nor pictures. One opened and saved again, or copied, keeps the day it
+// was made. A link is none.
+func plainTableRoot(root *os.Root, rel string, since time.Time) bool {
+	info, err := root.Lstat(rel)
+	if err != nil || !info.Mode().IsRegular() {
+		return false
+	}
+	f, err := root.Open(rel)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	z, err := zip.NewReader(f, info.Size())
+	if err != nil {
+		return false
+	}
+	return plainTableZip(z, since)
+}
+
+func plainTableZip(z *zip.Reader, since time.Time) bool {
+	if slices.ContainsFunc(z.File, func(f *zip.File) bool {
+		return strings.HasPrefix(f.Name, "xl/charts/") || strings.HasPrefix(f.Name, "xl/media/")
+	}) {
+		return false
+	}
+	f, err := z.Open("docProps/core.xml")
+	if err != nil {
+		return false
+	}
+	defer func() { _ = f.Close() }()
+	var about struct {
+		Created time.Time `xml:"created"`
+	}
+	err = xml.NewDecoder(io.LimitReader(f, 1<<20)).Decode(&about)
+	return err == nil && !about.Created.Before(since.Truncate(time.Second))
 }
 
 // kindOfZip tells a workbook, a document and a presentation, which are

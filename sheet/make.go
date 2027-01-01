@@ -44,8 +44,11 @@ type Table struct {
 	Name    string   `json:"name" desc:"The sheet's name"`
 	Columns []Column `json:"columns" min:"1" desc:"The columns, from A. Their heads go in row 1"`
 	Rows    [][]Cell `json:"rows,omitempty" desc:"The rows of data, from row 2: in each a value for each column, that is text, a number, true, false, null, or a formula that begins with ="`
-	Blank   bool     `json:"blank,omitempty" desc:"True only when the user asked for an empty table to fill in: leave rows out and it has 20 to fill in, with the columns' formulas and the totals. Give each column its format"`
-	Totals  [][]Cell `json:"totals,omitempty" desc:"The rows of totals, right below the data, written in bold. In their formulas {first} and {last} are the first and the last row of data and {row} is the row itself; {row-1} is the one above. Such as [\"Total\", null, \"=SUM(C{first}:C{last})\"]"`
+	// RowsFrom is for who reads the file (Table.Take).
+	RowsFrom string   `json:"rows_from,omitempty" desc:"In place of rows, when they are many or a script worked them out: the path of a CSV file with them, its first line the columns' heads, as pandas' to_csv(index=False) writes it"`
+	fromCSV  bool     // rows loaded from CSV data are literal text, never formulas
+	Blank    bool     `json:"blank,omitempty" desc:"True only when the user asked for an empty table to fill in: leave rows out and it has 20 to fill in, with the columns' formulas and the totals. Give each column its format"`
+	Totals   [][]Cell `json:"totals,omitempty" desc:"The rows of totals, right below the data, written in bold. In their formulas {first} and {last} are the first and the last row of data and {row} is the row itself; {row-1} is the one above. Such as [\"Total\", null, \"=SUM(C{first}:C{last})\"]"`
 }
 
 // Make gives a new workbook with tables as its sheets, in a plain style that
@@ -132,16 +135,24 @@ func (t Table) tidy() Table {
 	}
 	if t.endsInTotal(n) && t.sumsUp(n-1) {
 		n--
-		t.Totals = [][]Cell{t.withFormulas(t.Rows[n])}
+		t.Totals = t.totalsWith(t.Rows[n])
 	}
 	t.Rows = t.Rows[:n]
 	return t
 }
 
-// endsInTotal: the last of the n rows is named as a total, and there is no
-// other.
+// totalsWith are the totals with row, a total given with the data, if they have
+// none named so.
+func (t Table) totalsWith(row []Cell) [][]Cell {
+	if slices.ContainsFunc(t.Totals, func(r []Cell) bool { return slices.ContainsFunc(r, isTotalName) }) {
+		return t.Totals
+	}
+	return append([][]Cell{t.withFormulas(row)}, t.Totals...)
+}
+
+// endsInTotal: the last of the n rows is named as a total.
 func (t Table) endsInTotal(n int) bool {
-	return n > 1 && len(t.Totals) == 0 && slices.ContainsFunc(t.Rows[n-1], isTotalName)
+	return n > 1 && slices.ContainsFunc(t.Rows[n-1], isTotalName)
 }
 
 // sumsUp: the ith row is the total of those above.
@@ -216,7 +227,7 @@ func (t Table) filled() error {
 		}
 	}
 	if !some {
-		return bad("Sheet ", t.Name, " has no data. If the user has not given it, ask for it before making the file. If they want an example, write example rows and say that they are examples. If they asked for an empty table to fill in, set blank.")
+		return bad("Sheet ", t.Name, " has no data: no rows, and no rows_from inside this sheet. If the user has not given it, ask for it before making the file. If they want an example, write example rows and say that they are examples. If they asked for an empty table to fill in, set blank.")
 	}
 	return nil
 }
@@ -337,9 +348,7 @@ func (w *tableWriter) row(at, last int, values []Cell, data bool) error {
 		cell := cellAt(i+1, at)
 		v, err := readValue(raw)
 		if err == nil {
-			if v.kind == formula {
-				v.text = placed(v.text, at, max(2, last))
-			}
+			v = w.settled(v, c, at, last, data)
 			err = setValue(w.f, w.t.Name, cell, v, formatCode(c.Format), w.chk)
 		}
 		if err != nil {
@@ -351,6 +360,19 @@ func (w *tableWriter) row(at, last int, values []Cell, data bool) error {
 		}
 	}
 	return nil
+}
+
+// settled is the value v of the row at in the column c: a formula with the
+// numbers of its rows, what a CSV file has is a text and no formula.
+func (w *tableWriter) settled(v value, c Column, at, last int, data bool) value {
+	switch {
+	case v.kind != formula:
+	case data && w.t.fromCSV && c.Formula == "":
+		v.kind = text
+	default:
+		v.text = placed(v.text, at, max(2, last))
+	}
+	return v
 }
 
 var place = regexp.MustCompile(`\{(row|first|last)(?:([+-]\d{1,6}))?\}`)

@@ -14,6 +14,7 @@ const showing = new Set([
   "edit_pdf",
   "edit_images",
   "bash",
+  "run_python",
 ]);
 
 // addedBy are the artifacts a call of tool added, among artifacts: those
@@ -46,7 +47,7 @@ const stem = (path: string) => path.replace(/\.[^./\\]*$/, "");
 // command are shown all at once, after it, by name: photo-2 is before
 // photo-10.
 function inOrder(mine: Artifact[], tool: string) {
-  if (tool === "bash")
+  if (tool === "bash" || tool === "run_python")
     return [...mine].sort((a, b) =>
       stem(a.path).localeCompare(stem(b.path), "en", { numeric: true }),
     );
@@ -116,7 +117,7 @@ const movedLine = / shown to the user before moved with it: still shown\.$/m;
 
 // movedBy: the call moved files shown, so the list is read again at once.
 export const movedBy = (tool: string | undefined, content: unknown) =>
-  (tool === "bash" || tool === "organize_files") &&
+  (tool === "bash" || tool === "run_python" || tool === "organize_files") &&
   typeof content === "string" &&
   movedLine.test(content);
 

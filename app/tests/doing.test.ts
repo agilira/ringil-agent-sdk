@@ -54,6 +54,7 @@ describe("doing", () => {
     expect(it_(["recall", { query: "x" }])).toBe("Cerco nella memoria");
     expect(en(["pick_fonts", {}])).toBe("Choosing the fonts");
     expect(en(["use_app", { place: "x" }])).toBe("Working");
+    expect(en(["run_python", { code: "x" }])).toBe("Working");
   });
   it("calls a file as the person knows it", () => {
     expect(it_(["edit_file", { path: "site/index.html" }])).toBe(

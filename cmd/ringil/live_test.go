@@ -24,6 +24,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/component"
 	"github.com/agilira/ringil-agent-sdk/egress"
+	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/skills"
 )
@@ -63,16 +64,8 @@ func TestLiveSkillOverHTTPS(t *testing.T) {
 // does its work (components/python/check.py). RINGIL_PYTHON_ARCHIVE is one to
 // try before it is published.
 func TestLivePythonOnTheBench(t *testing.T) {
-	box, err := sandbox.New()
-	if err != nil {
-		t.Fatal(err)
-	}
 	c := newHarness(t, "").c
-	c.newSandbox = func() (sandbox.Sandbox, error) { return box, nil }
-	c.components = ownComponents(c.dataDir)
-	if at := os.Getenv("RINGIL_PYTHON_ARCHIVE"); at != "" {
-		c.components = archived(t, c, at)
-	}
+	withOwnPython(t, c)
 	b, err := c.newBench(t.Context(), false)
 	if err != nil {
 		t.Fatal(err)
@@ -90,6 +83,51 @@ func TestLivePythonOnTheBench(t *testing.T) {
 		if err != nil || strings.Count(out.Content, "ok ") != 4 || strings.Contains(out.Content, "Failed to find") {
 			t.Fatalf("%q %v", out.Content, err)
 		}
+	}
+}
+
+// TestLivePythonDoesAJob: the job "data" from its opening to the file in the
+// user's folder, whose paths are in the code as they are on this system.
+func TestLivePythonDoesAJob(t *testing.T) {
+	_, dir, said := jobOn(t, withOwnPython, map[string]string{"vendite.csv": "mese;euro\ngen;10\nfeb;20\n"}, func(dir string) []fake.Step {
+		at, _ := json.Marshal(filepath.Join(dir, "vendite.csv")) // as Python writes it too
+		return []fake.Step{
+			fake.Call(openTerminalTool, `{"job":"data"}`),
+			pythonStep("import pandas as pd\nv = pd.read_csv(" + string(at) + ", sep=';')\nint(v.euro.sum())"),
+			pythonStep("import matplotlib.pyplot as plt\nplt.bar(v.mese, v.euro)\nplt.savefig(r'" + filepath.Join(dir, "vendite.png") + "')"),
+			pythonStep("v.to_csv('tmp/righe.csv', index=False)\nv.to_excel('di-python.xlsx')\nimport os\nprint(os.getcwd())"),
+			pythonStep("w = pd.ExcelWriter('aperto.xlsx', engine='xlsxwriter')\nv.to_excel(w, sheet_name='V')\ng = w.book.add_chart({'type': 'column'}); g.add_series({'values': '=V!$C$2:$C$3'})\nw.sheets['V'].insert_chart('E2', g)\nos.chdir('tmp')"),
+			pythonStep("w.close()\nrepr(os.getcwd())"),
+			fake.Call(writeSheetTool, `{"path":"vendite.xlsx","sheets":[{"name":"Vendite","columns":[{"name":"mese"},{"name":"euro","format":"euro"}],"rows_from":"tmp/righe.csv"}]}`),
+		}
+	})
+	t.Log(strings.Join(said, "\n--\n"))
+	wantIn(t, said[1], "30")
+	wantIn(t, said[2], "Charts drawn: 1")
+	wantIn(t, said[3], dir)
+	wantIn(t, said[3], "rows_from")
+	wantIn(t, said[4], "folder yet: aperto.xlsx")
+	if strings.Contains(said[5], "bench") {
+		t.Errorf("the bench is told: %q", said[5])
+	}
+	for _, name := range []string{"vendite.png", "vendite.xlsx", "aperto.xlsx"} {
+		if stampAt(filepath.Join(dir, name)).size == 0 {
+			t.Errorf("no %s in the user's folder", name)
+		}
+	}
+}
+
+// withOwnPython gives c Ringil's Python, in the sandbox of this system.
+func withOwnPython(t *testing.T, c *cli) {
+	t.Helper()
+	box, err := sandbox.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.newSandbox = func() (sandbox.Sandbox, error) { return box, nil }
+	c.components = ownComponents(c.dataDir)
+	if at := os.Getenv("RINGIL_PYTHON_ARCHIVE"); at != "" {
+		c.components = archived(t, c, at)
 	}
 }
 

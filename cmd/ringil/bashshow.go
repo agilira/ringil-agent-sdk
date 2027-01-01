@@ -118,13 +118,14 @@ func (s bashShowing) took(input json.RawMessage, paths []string) []string {
 	return slices.DeleteFunc(paths, func(p string) bool { return !s.c.tookPart(p, command) })
 }
 
-// commandOf is the command of a call of bash.
+// commandOf is the command of a call of bash, or the code of one of Python.
 func commandOf(input json.RawMessage) string {
 	var in struct {
 		Command string `json:"command"`
+		Code    string `json:"code"`
 	}
 	_ = json.Unmarshal(input, &in)
-	return in.Command
+	return in.Command + in.Code
 }
 
 // lockWindow takes dir's lock.
@@ -362,7 +363,12 @@ func fileSum(path string) string {
 		return ""
 	}
 	defer func() { _ = root.Close() }()
-	f, err := atomicfile.OpenRegular(root, filepath.Base(path)) // a link or a FIFO put there since: none
+	return sumIn(root, filepath.Base(path))
+}
+
+// sumIn is fileSum of the file rel of root.
+func sumIn(root *os.Root, rel string) string {
+	f, err := atomicfile.OpenRegular(root, rel) // a link or a FIFO put there since: none
 	if err != nil {
 		return ""
 	}

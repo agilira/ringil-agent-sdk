@@ -143,13 +143,52 @@ func TestChangedTwice(t *testing.T) {
 	if textAt(t, filepath.Join(dir, "a.csv")) != "a;b\n" || exists(filepath.Join(dir, "a-2.csv")) || exists(filepath.Join(dir, "a-3.csv")) || exists(filepath.Join(dir, "uguale-2.csv")) {
 		t.Errorf("%q", said)
 	}
-	wantIn(t, said[2], "a,B\na.csv\nuguale.csv\n")
+	wantIn(t, said[2], "a,B\na.csv\ntmp\nuguale.csv\n")
 	if textAt(t, filepath.Join(dir, "c.csv")) != "a,B\n" {
 		t.Errorf("%q", said[3])
 	}
 	if strings.Contains(said[4], "a.csv") || strings.Contains(said[4], "a-2.csv") {
 		t.Errorf("%q", said[4])
 	}
+}
+
+// What Ringil made for a request, made again for a later one, takes its place,
+// and the one before goes in the trash; one the user touched since stays.
+func TestMadeAgainInALaterRequest(t *testing.T) {
+	for _, x := range []struct{ touched, files, conti, trashed string }{
+		{"", "a.csv conti.csv", "due\n", "uno\n"},
+		{"mio\n", "a.csv conti-2.csv conti.csv", "mio\n", ""},
+	} {
+		dir, trashed := madeTwice(t, x.touched)
+		files, conti := strings.Join(entriesOf(t, dir), " "), textAt(t, filepath.Join(dir, "conti.csv"))
+		if files != x.files || conti != x.conti || trashed != x.trashed {
+			t.Errorf("%+v: %s, %q, trashed %q", x, files, conti, trashed)
+		}
+	}
+}
+
+// madeTwice has conti.csv made in two requests, and touched between them if
+// that is not empty; trashed is what the trash was given.
+func madeTwice(t *testing.T, touched string) (dir, trashed string) {
+	t.Helper()
+	if _, err := sandbox.Posix(); err != nil {
+		t.Skip(err)
+	}
+	dir = t.TempDir()
+	writeTexts(t, dir, map[string]string{"a.csv": "1\n"})
+	h := newHarness(t, "", openStep("data"), bashStep("echo uno > conti.csv"), fake.Call("add_artifact", `{"path":"conti.csv"}`), fake.Reply("ok"),
+		openStep("data"), bashStep("echo due > conti.csv"), fake.Reply("ok"))
+	h.c.newSandbox = sandbox.Posix
+	h.c.trash = func(p string) error { trashed += textAt(t, p); return os.Remove(p) }
+	for range 2 {
+		if code := h.run("--no-approvals", "run", "-w", dir, "sistema i conti"); code != exitOK {
+			t.Fatalf("exit %d: %s", code, h.err)
+		}
+		if touched != "" {
+			writeTexts(t, dir, map[string]string{"conti.csv": touched})
+		}
+	}
+	return dir, trashed
 }
 
 // A link that comes out of an archive, or that a command makes, leads nowhere:
@@ -516,6 +555,24 @@ func TestNamedForNoOracleOutsideGrant(t *testing.T) {
 	}
 	if strings.Contains(said, "There is no ") {
 		t.Errorf("openFor leaked non-existence outside grant: %q", said)
+	}
+}
+
+func TestWriteSheetRowsFromElsewhere(t *testing.T) {
+	dir := t.TempDir()
+	other := filepath.Join(dir, "other")
+	writeTexts(t, other, map[string]string{"rows.csv": "A,B\n1,2\n"})
+	ws, err := files.New(files.Config{Dirs: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &cli{ws: ws, others: &elsewhere{shared: []string{dir}}}
+	input := saidJSON(map[string]any{
+		"path":   filepath.Join(dir, "out.xlsx"),
+		"sheets": []map[string]any{{"name": "S", "columns": []map[string]any{{"name": "A"}}, "rows_from": filepath.Join(other, "rows.csv")}},
+	})
+	if !c.goesElsewhere(t.Context(), writeSheetTool, []byte(input)) {
+		t.Error("goesElsewhere missed write_sheet rows_from pointing into another chat's folder")
 	}
 }
 

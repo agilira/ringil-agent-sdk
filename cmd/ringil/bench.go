@@ -23,6 +23,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/agilira/go-errors"
@@ -52,7 +53,11 @@ type bench struct {
 	root  *os.Root
 	shell *bash.Shell
 	bash  agent.Tool
-	used  time.Time
+	born  time.Time
+	used  atomic.Int64 // when it was last at work, in Unix nanoseconds
+
+	pythons map[string]*pythonOf // by the run of the agent whose it is
+	rest    *time.Timer          // stops them when nothing more is asked of them
 
 	given  map[string]*lent       // the user's files, by their path on the bench
 	at     map[string]string      // what commands made, by its path on the bench: where it is in the user's folder
@@ -127,8 +132,11 @@ func (c *cli) benchIn(ctx context.Context, dir string, asked bool) (*bench, erro
 	if err != nil {
 		return nil, errors.Wrap(err, ErrTerminal, "no folder for commands")
 	}
-	return &bench{dir: dir, root: root, shell: sh, bash: sh.Tools()[0], used: time.Now(),
-		given: map[string]*lent{}, at: map[string]string{}, made: map[string]os.FileInfo{}, over: map[string]fileStamp{}, gone: map[string]bool{}, told: map[string]bool{}, others: map[string]fileStamp{}}, nil
+	_ = root.MkdirAll(workDir, 0o700) // there for who is told of it
+	b := &bench{dir: dir, born: time.Now(), root: root, shell: sh, bash: sh.Tools()[0], pythons: map[string]*pythonOf{},
+		given: map[string]*lent{}, at: map[string]string{}, made: map[string]os.FileInfo{}, over: map[string]fileStamp{}, gone: map[string]bool{}, told: map[string]bool{}, others: map[string]fileStamp{}}
+	b.touch()
+	return b, nil
 }
 
 // benchReads are, of all, what programs are made of: in the home only what
@@ -165,11 +173,16 @@ func sweepBenches() {
 
 // touch says the bench is at work.
 func (b *bench) touch() {
-	b.used = time.Now()
-	_ = os.Chtimes(b.dir, b.used, b.used)
+	now := time.Now()
+	b.used.Store(now.UnixNano())
+	_ = os.Chtimes(b.dir, now, now)
 }
 
+// idle is for how long nothing was done on it.
+func (b *bench) idle() time.Duration { return time.Since(time.Unix(0, b.used.Load())) }
+
 func (b *bench) close() error {
+	b.stopPython()
 	err := b.shell.Close()
 	_ = b.root.Close()
 	if rerr := os.RemoveAll(b.dir); err == nil && rerr != nil {
@@ -241,7 +254,8 @@ func stampAt(path string) fileStamp {
 	return leftAs(info)
 }
 
-// there are the files on the bench; the hidden ones only if all.
+// there are the files on the bench, but Python's own (pyLibs); the other hidden
+// ones only if all.
 func (b *bench) there(all bool) map[string]fileStamp {
 	out := map[string]fileStamp{}
 	_ = filepath.WalkDir(b.dir, func(p string, d fs.DirEntry, err error) error {
@@ -249,7 +263,7 @@ func (b *bench) there(all bool) map[string]fileStamp {
 		case err != nil:
 			return skipEntry(d)
 		case p == b.dir:
-		case !all && (strings.HasPrefix(d.Name(), ".") || unlistedDirs[d.Name()] || exists(filepath.Join(p, "pyvenv.cfg"))):
+		case p == filepath.Join(b.dir, pyLibs), !all && unlisted(p):
 			return skipEntry(d)
 		case d.Type().IsRegular():
 			if info, err := d.Info(); err == nil {
@@ -262,10 +276,15 @@ func (b *bench) there(all bool) map[string]fileStamp {
 	return out
 }
 
-// keep takes off the bench all files but those.
+func unlisted(path string) bool {
+	name := filepath.Base(path)
+	return strings.HasPrefix(name, ".") || unlistedDirs[name] || exists(filepath.Join(path, "pyvenv.cfg"))
+}
+
+// keep takes off the bench all files but those, and what is no result.
 func (b *bench) keep(those func(rel string) bool) {
 	for rel := range b.there(true) {
-		if !those(rel) {
+		if !those(rel) && !inWork(rel) {
 			_ = b.root.Remove(rel)
 			delete(b.given, rel)
 			delete(b.at, rel)

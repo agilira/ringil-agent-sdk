@@ -3,11 +3,12 @@
 # SPDX: MPL-2.0
 #
 # A line of JSON in, {"code": ...}; a line of JSON out, {"text", "failed",
-# "pictures"}. What the code writes, its programs' too, goes in a file and from
+# "pictures", "open"}. What the code writes, its programs' too, goes in a file and from
 # there in text: the pipe to the host is the session's alone.
 import _thread
 import ast
 import base64
+import gc
 import io
 import json
 import linecache
@@ -26,6 +27,7 @@ MOST_WRITTEN = 200 << 20  # before the code is stopped: a disk is not filled
 MOST_PIXELS = 2000  # of a picture's longer side
 
 session = os.getpid()
+home = os.getcwd()
 
 asks = os.fdopen(os.dup(0), "r", encoding="utf-8")
 answers = os.fdopen(os.dup(1), "w", encoding="utf-8", newline="\n")
@@ -35,9 +37,10 @@ written = tempfile.TemporaryFile()
 main = types.ModuleType("__main__")
 main.__dict__["__builtins__"] = __builtins__
 sys.modules["__main__"] = main
-sys.path.append(os.getcwd())  # last: a random.py of the user's takes no library's place
+sys.path.append(home)  # last: a random.py of the user's takes no library's place
 sys.argv = [""]
 warnings.filterwarnings("ignore", message=".*non-interactive, and thus cannot be shown")
+warnings.filterwarnings("ignore", message=".*multi-threaded, use of fork.*")
 
 
 def streams():
@@ -95,6 +98,47 @@ def pictures():
     return out, max(more, 0)
 
 
+def place(one):
+    """Where the file one is, whose name may be told from a folder the code has
+    left since."""
+    name = os.fsdecode(one.name)
+    for base in (os.getcwd(), home):
+        at = os.path.realpath(os.path.join(base, name))
+        if os.path.exists(at) and os.path.samestat(os.stat(at), os.fstat(one.fileno())):
+            return at
+    return ""
+
+
+def files():
+    """The files the code holds open to write in. What it wrote goes in them:
+    a text is then all there, and of the others, that a library ends when it
+    closes them (a workbook, an archive), the paths are answered."""
+    held = [one for one in gc.get_objects() if issubclass(type(one), io.IOBase)]
+    under = set()
+    out = []
+    for one in sorted(held, key=lambda one: not issubclass(type(one), io.TextIOWrapper)):
+        try:
+            if one.closed or not one.writable():
+                continue
+            one.flush()
+            if issubclass(type(one), io.TextIOWrapper):
+                under |= {id(one.buffer), id(getattr(one.buffer, "raw", None))}
+            elif id(one) not in under and not isinstance(one.name, int):
+                out.append(place(one))
+        except Exception:
+            pass  # one of the code's own making, or a full disk
+    return sorted(set(out) - {""})
+
+
+def unfinished():
+    """files(), without those nobody can close any more."""
+    out = files()
+    if out:
+        gc.collect()
+        out = files()
+    return out
+
+
 def said(why):
     """What went wrong, from the code's own lines on."""
     at = why.__traceback__
@@ -144,15 +188,19 @@ def text(out, failed):
 
 
 busy = False
-if os.name == "nt":
-    threading.Thread(target=watch, daemon=True).start()
+threading.Thread(target=watch, daemon=True).start()
+base_threads = threading.active_count()
 count = 0
 for line in asks:
-    count += 1
+    req = json.loads(line)
+    req_id = req.get("id", "")
+    code = req["code"]
+    count += code != ""  # the host's first, to see that Python is on
+    os.chdir(home)
     failed, seen, out = "", [], streams()
     busy = True
     try:
-        run(json.loads(line)["code"], f"<code {count}>")
+        run(code, f"<code {count}>")
     except SystemExit as why:
         failed = f"The code ended itself: {why.code!r}\n" if why.code else ""
     except BaseException as why:
@@ -166,5 +214,6 @@ for line in asks:
             os.write(1, b"[%d more charts are not shown: at most %d at a time]\n" % (more, MOST_PICTURES))
     except Exception as why:
         failed += f"The chart cannot be drawn: {why}\n"
-    answers.write(json.dumps({"text": text(out, failed), "failed": failed != "", "pictures": seen}) + "\n")
+    leaked = threading.active_count() > base_threads
+    answers.write(json.dumps({"id": req_id, "text": text(out, failed), "failed": failed != "", "pictures": seen, "open": unfinished(), "leaked": leaked}) + "\n")
     answers.flush()

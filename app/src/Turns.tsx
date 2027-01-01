@@ -202,6 +202,7 @@ type Noun =
   | "page"
   | "fonts"
   | "files_organized"
+  | "files_worked"
   | "tools_ready"
   | "images_edited"
   | "image"
@@ -254,6 +255,12 @@ const verbs: Record<string, Verb> = {
     verb: "stepOrganizedFiles",
     summary: "stepOrganized",
     noun: "files_organized",
+    bare: true,
+  },
+  run_python: {
+    verb: "stepWorkedFiles",
+    summary: "stepWorked",
+    noun: "files_worked",
     bare: true,
   },
   use_terminal: {

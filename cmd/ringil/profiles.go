@@ -170,8 +170,9 @@ func (c *cli) onlyTools(tools agent.Registry) (agent.Registry, error) {
 }
 
 // companions come with a tool listed: bash's background commands are read
-// and stopped by two tools of their own, and one opens it.
-var companions = map[string][]string{"bash": {"bash_output", "bash_kill", openTerminalTool}}
+// and stopped by two tools of their own, one opens it, and Python is behind the
+// same door.
+var companions = map[string][]string{"bash": {"bash_output", "bash_kill", openTerminalTool, runPythonTool}}
 
 func withCompanions(names []string) []string {
 	out := append([]string(nil), names...)

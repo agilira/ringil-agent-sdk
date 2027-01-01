@@ -8,8 +8,10 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	stderrors "errors"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -36,6 +38,12 @@ type bringer struct {
 	books  map[string]bookThen
 	opened bool   // what is made may come out of an archive: code too is the user's
 	line   string // the command
+	python bool   // it is code of Python's
+	kept   bool   // something it made is not for the user
+	halted bool   // it was stopped before its end
+	// open are the files a session of Python has not ended yet, closed those it
+	// had not and now has.
+	open, closed map[string]bool
 }
 
 func (g *giver) before(line string, opened bool) *bringer {
@@ -60,8 +68,8 @@ func (r *bringer) sheets(files map[string]fileStamp) map[string]int64 {
 var stoppedSaid = regexp.MustCompile(`^(?:Stopped after \S+ \(timeout\)|Exit status 137)\.(?:\n|$)`)
 
 // after deals with what the command made, once it answered.
-func (r *bringer) after(ctx context.Context, answer string) string {
-	if stoppedSaid.MatchString(answer) {
+func (r *bringer) after(ctx context.Context) string {
+	if r.halted {
 		return r.stopped()
 	}
 	return r.bringBack(ctx)
@@ -92,10 +100,17 @@ func (r *bringer) bringBack(ctx context.Context) string {
 	} else if kept > 0 {
 		said += "\n\nCode stays here, and is not in the user's folder: if they asked for it, write it with write_file."
 	}
-	if len(not) > 0 {
+	if r.kept = len(not) > 0; r.kept {
 		said += "\n\nNot put in the user's folder. " + listedSome(not)
 	}
-	return said + r.takenAway(ctx)
+	return said + r.stillOpen() + r.takenAway(ctx)
+}
+
+func (r *bringer) stillOpen() string {
+	if len(r.open) == 0 {
+		return ""
+	}
+	return "\n\nNot put in the user's folder yet: " + listedSome(slices.Sorted(maps.Keys(r.open))) + ". The code holds it open, and it is whole only once closed: close it, or write it in a with block."
 }
 
 // fresh are the files made or changed, and how many of them are code, left
@@ -103,7 +118,7 @@ func (r *bringer) bringBack(ctx context.Context) string {
 func (r *bringer) fresh() (fresh []string, kept int) {
 	for rel, now := range r.b.there(r.opened) {
 		switch {
-		case r.before[rel] == now:
+		case r.before[rel] == now && !r.closed[rel], r.open[rel], inWork(rel) && !exists(filepath.Join(r.start, workDir)):
 		case !r.opened && r.isScrap(rel):
 		case !r.opened && meansKinds[strings.ToLower(filepath.Ext(rel))]:
 			kept++
@@ -121,14 +136,18 @@ const workDir = "tmp"
 // scraps are files programs keep for themselves.
 var scraps = setOf("package.json package-lock.json pnpm-lock.yaml yarn.lock tsconfig.json requirements.txt thumbs.db desktop.ini")
 
-// isScrap: rel is no result: in the folder for that, a program's own, or a piece
-// of an Office file or a book taken apart.
+// inWork: rel is in workDir.
+func inWork(rel string) bool {
+	return strings.HasPrefix(filepath.ToSlash(rel), workDir+"/")
+}
+
+// isScrap: rel is no result: a program's own, or a piece of an Office file or a
+// book taken apart.
 func (r *bringer) isScrap(rel string) bool {
-	top, _, in := strings.Cut(filepath.ToSlash(rel), "/")
-	if in && top == workDir && !exists(filepath.Join(r.start, workDir)) || scraps[strings.ToLower(filepath.Base(rel))] {
+	if scraps[strings.ToLower(filepath.Base(rel))] {
 		return true
 	}
-	for dir := filepath.Dir(rel); in && dir != "."; dir = filepath.Dir(dir) {
+	for dir := filepath.Dir(rel); dir != "."; dir = filepath.Dir(dir) {
 		at := filepath.Join(r.b.dir, dir)
 		if exists(filepath.Join(at, "[Content_Types].xml")) || exists(filepath.Join(at, "META-INF", "container.xml")) {
 			return true
@@ -139,10 +158,17 @@ func (r *bringer) isScrap(rel string) bool {
 
 // stopped takes away what a command stopped halfway made: it is no result.
 func (r *bringer) stopped() string {
-	fresh, _ := r.fresh()
-	for _, rel := range fresh {
-		_ = r.b.root.Remove(rel)
-		delete(r.b.given, rel) // copied anew
+	now := r.b.there(r.opened)
+	for rel, is := range now {
+		if r.before[rel] != is {
+			_ = r.b.root.Remove(rel)
+			delete(r.b.given, rel) // copied anew
+		}
+	}
+	for rel := range r.before {
+		if _, still := now[rel]; !still {
+			delete(r.b.given, rel)
+		}
 	}
 	return "\n\nNothing was put in the user's folder: the command was stopped before its end. Give it the timeout it needs, or less to do."
 }
@@ -157,7 +183,8 @@ func (r *bringer) takenAway(ctx context.Context) string {
 		}
 		r.b.gone[rel] = true
 		if real := r.b.at[rel]; real != "" {
-			if !r.c.ws.TakeBack(ctx, real) {
+			// what was not put there may be this one under its new name
+			if r.kept || !r.c.ws.TakeBack(ctx, real) {
 				still = append(still, r.nameOf(real))
 			}
 			r.b.gone[r.nameOf(real)] = true
@@ -202,14 +229,14 @@ func listedSome(names []string) string {
 // commands made before if that was not touched since, and says its name there;
 // "" for one that is as the user's.
 func (r *bringer) bring(ctx context.Context, rel string) (string, error) {
-	b, at := r.b, filepath.Join(r.b.dir, rel)
-	if r.lacks && kindOfFile(at) == kindArchive && mentionsToken(r.line, filepath.Base(rel)) {
-		return "", agent.ToolError(ErrTerminal, "an archive made here lacks the files commands are not given. "+organizeTool+" makes a zip of all.")
+	b := r.b
+	if err := r.unfit(rel); err != nil {
+		return "", err
 	}
 	to := r.placeOf(rel)
-	if b.at[rel] == "" && sameFiles(at, to) {
+	if b.at[rel] == "" && sameBenchFile(b.root, rel, to) {
 		if l := b.given[rel]; l != nil {
-			l.is = stampAt(at)
+			l.is = rootStampAt(b.root, rel)
 		}
 		return "", nil
 	}
@@ -228,6 +255,60 @@ func (r *bringer) bring(ctx context.Context, rel string) (string, error) {
 	b.at[rel], b.made[real] = real, info
 	b.over[rel] = stampAt(filepath.Join(r.start, rel))
 	return r.nameOf(real), nil
+}
+
+func rootStampAt(root *os.Root, rel string) fileStamp {
+	info, err := root.Lstat(rel)
+	if err != nil {
+		return fileStamp{}
+	}
+	return leftAs(info)
+}
+
+// sameBenchFile: the file rel of root holds the same as to. A link is none.
+func sameBenchFile(root *os.Root, rel, to string) bool {
+	if size, ok := sizeIn(root, rel); !ok || !exists(to) || size != stampAt(to).size {
+		return false
+	}
+	sum := sumIn(root, rel)
+	return sum != "" && sum == fileSum(to)
+}
+
+// sizeIn is how long the file rel of root is, if it is one and no link.
+func sizeIn(root *os.Root, rel string) (int64, bool) {
+	info, err := root.Lstat(rel)
+	if err != nil || !info.Mode().IsRegular() {
+		return 0, false
+	}
+	return info.Size(), true
+}
+
+// mayBeEmpty are the kinds of files that with nothing in them are whole.
+var mayBeEmpty = map[fileKind]bool{"": true, kindText: true, kindData: true, kindPage: true}
+
+// unfit is why the file rel on the bench is not for the user, if so.
+func (r *bringer) unfit(rel string) error {
+	size, ok := sizeIn(r.b.root, rel)
+	if !ok {
+		return agent.ToolError(ErrTerminal, "it is no longer a regular file.")
+	}
+	kind := kindOfRoot(r.b.root, rel)
+	switch {
+	case r.lacks && kind == kindArchive && mentionsToken(r.line, filepath.Base(rel)):
+		return agent.ToolError(ErrTerminal, "an archive made here lacks the files commands are not given. "+organizeTool+" makes a zip of all.")
+	case r.ownBook(rel, size) && kind == kindBook:
+		return agent.ToolError(ErrTerminal, "a workbook is made with "+writeSheetTool+", that gives it its look and works its formulas out. Write its rows with to_csv('"+workDir+"/rows.csv', index=False), then call "+writeSheetTool+" with that path in rows_from, a formula in each column that comes from others, and the totals.")
+	case size == 0 && !mayBeEmpty[kind]:
+		return agent.ToolError(ErrTerminal, "it is empty: what was to be in it was not written, or it was not closed.")
+	}
+	return nil
+}
+
+// ownBook: rel is a new file of Python's that, if it is a workbook, our own
+// library makes better: a table written from nothing. One that comes from
+// another, or has charts or pictures, it could not make again.
+func (r *bringer) ownBook(rel string, size int64) bool {
+	return r.python && r.b.given[rel] == nil && r.b.at[rel] == "" && size > 0 && plainTableRoot(r.b.root, rel, r.b.born)
 }
 
 // same says whether the file of the user's at real is the one rel is of: what
@@ -259,7 +340,7 @@ func (c *cli) madeBefore(ctx context.Context, real string) bool {
 	}
 	all, err := store.List(ctx, "")
 	return err == nil && slices.ContainsFunc(all, func(a artifact.Artifact) bool {
-		return a.Path == real && (a.By == "agent" || a.By == "worker") && a.Size == stampAt(real).size && a.SHA256 == fileSum(real)
+		return a.Path == real && (a.By == "agent" || a.By == "worker") && a.Size == stampAt(real).size && a.SHA256 == hex.EncodeToString([]byte(fileSum(real)))
 	})
 }
 
@@ -294,16 +375,6 @@ func (r *bringer) theirPaths(f *os.File) io.Reader {
 		return f
 	}
 	return bytes.NewReader(data)
-}
-
-// sameFiles: the two hold the same.
-func sameFiles(a, b string) bool {
-	x, y := stampAt(a), stampAt(b)
-	if x.size != y.size || !exists(b) {
-		return false
-	}
-	sum := fileSum(a)
-	return sum != "" && sum == fileSum(b)
 }
 
 // meansKinds are the endings of what a command is done with, and is no result.

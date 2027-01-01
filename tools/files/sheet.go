@@ -40,7 +40,7 @@ func (w *workspace) writeSheetTool() agent.Tool {
 	return agent.NewTool("write_sheet",
 		"Create an Excel workbook (.xlsx). Give the data and the formulas: this tool sets a plain look, calculates every formula and writes the results. "+
 			"Write formulas in English, with commas and points; Excel shows them in the user's language. Use a formula for each value that comes from others. "+
-			"Do not make a workbook with a script. To change a workbook, use edit_sheet. The look is made here, plain on purpose: add no colors and no styles after, unless the user asks for them. Granted directories: "+w.dirList()+".",
+			"Do not make a workbook with a script: rows a script worked out, or too many to write here, go in a CSV file that rows_from names, inside that sheet and not beside sheets. To change a workbook, use edit_sheet. The look is made here, plain on purpose: add no colors and no styles after, unless the user asks for them. Granted directories: "+w.dirList()+".",
 		w.writeSheet, agent.Edits())
 }
 
@@ -68,7 +68,7 @@ func (w *workspace) writeSheet(ctx context.Context, in writeSheetIn) (string, er
 			return "", err
 		}
 	}
-	if err := w.revealTables(sheetFileText(t.name, now), in.Sheets); err != nil {
+	if err := w.tables(ctx, sheetFileText(t.name, now), in.Sheets); err != nil {
 		return "", err
 	}
 	data, r, err := sheet.Make(ctx, in.Sheets)
@@ -83,6 +83,31 @@ func (w *workspace) writeSheet(ctx context.Context, in writeSheetIn) (string, er
 		verb = "Wrote "
 	}
 	return verb + w.display(t.real) + "." + r.String() + w.sheetText(t.name, data), nil
+}
+
+// tables puts back in the sheets, for file, the secrets the model saw as marks,
+// and gives them their rows from the files that have them.
+func (w *workspace) tables(ctx context.Context, file string, sheets []sheet.Table) error {
+	if err := w.revealTables(file, sheets); err != nil {
+		return err
+	}
+	for i, t := range sheets {
+		if t.RowsFrom == "" {
+			continue
+		}
+		f, err := w.ReadFile(ctx, t.RowsFrom, maxWrite)
+		if err != nil {
+			return err
+		}
+		text, ok := textOf(f.Data)
+		if !ok {
+			return agent.ToolError(ErrInput, "The file of rows_from is no text: write it as a CSV in UTF-8.")
+		}
+		if err := sheets[i].Take([]byte(text)); err != nil {
+			return sheetError(err)
+		}
+	}
+	return nil
 }
 
 func (w *workspace) editSheet(ctx context.Context, in editSheetIn) (string, error) {

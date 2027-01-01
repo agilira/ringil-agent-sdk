@@ -45,12 +45,17 @@ func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
 	}
 	if bin := own("python", pythonCommand()); bin != "" {
 		cfg.Read = append(cfg.Read, wholePython(bin))
-		libs := filepath.Join(cfg.Dir, pyLibs)
-		cfg.Env = map[string]string{"PYTHONUSERBASE": libs, "PYTHONPYCACHEPREFIX": filepath.Join(libs, "cache"), "MPLCONFIGDIR": filepath.Join(libs, "charts"), "PYTHONUTF8": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_WARN_SCRIPT_LOCATION": "1"}
+		cfg.Env = pythonEnv(cfg.Dir)
 	}
 	if bin := own("ffmpeg", "ffmpeg"); bin != "" {
 		cfg.Read = append(cfg.Read, bin)
 	}
+}
+
+// pythonEnv is Python's environment on the bench in dir.
+func pythonEnv(dir string) map[string]string {
+	libs := filepath.Join(dir, pyLibs)
+	return map[string]string{"PYTHONUSERBASE": libs, "PYTHONPYCACHEPREFIX": filepath.Join(libs, "cache"), "MPLCONFIGDIR": filepath.Join(libs, "charts"), "PYTHONUTF8": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_WARN_SCRIPT_LOCATION": "1"}
 }
 
 // pythonCommand is how Python is called where it was installed by its maker.

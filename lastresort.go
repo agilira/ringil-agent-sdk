@@ -19,9 +19,9 @@ import (
 type LastResort struct {
 	// Tools are their names; none keeps nothing back.
 	Tools []string
-	// Open says whether they are open, asked before each model call with the
-	// run's ctx (RootRunID, UserSaid); nil never opens them.
-	Open func(ctx context.Context) bool
+	// Open says whether the one of that name is open, asked before each model
+	// call with the run's ctx (RootRunID, UserSaid); nil never opens them.
+	Open func(ctx context.Context, name string) bool
 }
 
 // split are the tools of specs always given, and those kept back.
@@ -41,8 +41,14 @@ func (l LastResort) split(specs []ToolSpec) (given, back []ToolSpec) {
 
 // opened are the ones of back to give now.
 func (l LastResort) opened(ctx context.Context, back []ToolSpec) []ToolSpec {
-	if len(back) == 0 || l.Open == nil || !l.Open(ctx) {
+	if l.Open == nil {
 		return nil
 	}
-	return back
+	var out []ToolSpec
+	for _, s := range back {
+		if l.Open(ctx, s.Name) {
+			out = append(out, s)
+		}
+	}
+	return out
 }

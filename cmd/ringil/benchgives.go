@@ -472,6 +472,15 @@ func (g *giver) here(text string) string {
 	return g.moved(g.moved(text, g.c.terminalStart(), g.b.dir), g.start, g.b.dir)
 }
 
+// theirs is text with the bench told as the user's folder.
+func (g *giver) theirs(text string) string {
+	text = replacePath(text, g.b.dir, g.start)
+	if runtime.GOOS == "windows" { // as Python writes it
+		text = replacePath(text, strings.ReplaceAll(g.b.dir, `\`, `\\`), strings.ReplaceAll(g.start, `\`, `\\`))
+	}
+	return text
+}
+
 // moved is text with to in place of from, however it is written.
 func (g *giver) moved(text, from, to string) string {
 	if in, err := filepath.Rel(g.c.homeOr(), from); err == nil && filepath.IsLocal(in) && in != "." {

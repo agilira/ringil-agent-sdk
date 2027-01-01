@@ -15,7 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
+	"sync/atomic"
 
 	"github.com/agilira/go-errors"
 
@@ -44,6 +44,8 @@ type terminal struct {
 	mu    sync.Mutex
 	runs  map[string]*openTo
 	order []string
+
+	noPython atomic.Bool // Ringil's does not start on this computer
 }
 
 // openTo is what the terminal is open to in a request.
@@ -52,14 +54,17 @@ type openTo struct {
 	asked bool // the user asked for it, and it works on all there is
 	aside bool // on the bench: they asked for a program that works on files, not to build
 	jobs  []*work
-	files map[string]bool // named, by their paths
-	tried map[string]bool // those a tool of ours could not work on
-	left  int             // the commands left for tried
-	spent map[string]bool // the files whose commands are used up
-	tries int             // how many times it was opened for tried
-	runs  int             // the commands run aside, for the program asked for
-	over  bool            // and they were too many: not opened for it again
-	bench *bench          // where the jobs' commands work; nil before the first
+	own   bool // Ringil's Python is there for the jobs done in it
+	// noPython: and it does not start (terminal.noPython)
+	noPython bool
+	files    map[string]bool // named, by their paths
+	tried    map[string]bool // those a tool of ours could not work on
+	left     int             // the commands left for tried
+	spent    map[string]bool // the files whose commands are used up
+	tries    int             // how many times it was opened for tried
+	runs     int             // the commands run aside, for the program asked for
+	over     bool            // and they were too many: not opened for it again
+	bench    *bench          // where the jobs' commands work; nil before the first
 }
 
 // maxRuns is how many requests are remembered: a long session's old ones are
@@ -117,6 +122,7 @@ func (t *terminal) view(ctx context.Context, c *cli) openTo {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	o := *t.of(ctx, c)
+	o.noPython = t.noPython.Load()
 	o.jobs, o.files, o.tried = slices.Clone(o.jobs), maps.Clone(o.files), maps.Clone(o.tried)
 	return o
 }
@@ -127,7 +133,7 @@ func (t *terminal) clear(but string) {
 		if id == but || o.bench == nil || !o.bench.mu.TryLock() {
 			continue
 		}
-		if time.Since(o.bench.used) > benchLife {
+		if o.bench.idle() > benchLife {
 			_ = o.bench.close()
 			o.bench.mu.Unlock()
 			o.bench = nil
@@ -186,15 +192,28 @@ func (o *openTo) mayLeave() bool {
 	return o.asked || slices.ContainsFunc(o.jobs, func(w *work) bool { return w.free || w.outside })
 }
 
+// inPython: there is a job open that is done in Ringil's Python.
+func (o *openTo) inPython() bool {
+	return o.own && !o.noPython && slices.ContainsFunc(o.jobs, func(w *work) bool { return w.python })
+}
+
+// onlyPython: no job open is done with commands.
+func (o *openTo) onlyPython() bool {
+	return o.inPython() && !o.asked && len(o.tried) == 0 && !slices.ContainsFunc(o.jobs, func(w *work) bool { return !w.python })
+}
+
 func (o *openTo) worksOnComputer() bool {
 	return slices.ContainsFunc(o.jobs, func(w *work) bool { return w.free })
 }
 
 // lastResort keeps the terminal from the model while it is closed.
 func (c *cli) lastResort() agent.LastResort {
-	return agent.LastResort{Tools: []string{"bash", "bash_output", "bash_kill"}, Open: func(ctx context.Context) bool {
+	return agent.LastResort{Tools: []string{runPythonTool, "bash", "bash_output", "bash_kill"}, Open: func(ctx context.Context, name string) bool {
 		v := c.terminal.view(ctx, c)
-		return v.open()
+		if name == runPythonTool {
+			return v.open() && v.inPython()
+		}
+		return v.open() && (!v.onlyPython() || v.mayLeave())
 	}}
 }
 
@@ -207,7 +226,7 @@ type openTerminalIn struct {
 // openTerminal is the door: a job of the table opens the terminal on its files.
 func (c *cli) openTerminal() agent.Tool {
 	_, said := jobsSaid()
-	return agent.NewTool(openTerminalTool, "Open the terminal (bash) for the current request, only for a job no other tool does. The jobs: "+said+
+	return agent.NewTool(openTerminalTool, "Open the terminal (bash, or Python for data and Office files) for the current request, only for a job no other tool does. The jobs: "+said+
 		". Any other work is done with the other tools: the terminal is not for listing, reading, moving or writing files, and sees only the files of its job.",
 		func(ctx context.Context, in openTerminalIn) (string, error) {
 			before := c.terminal.view(ctx, c)
@@ -232,21 +251,30 @@ func (c *cli) openFor(ctx context.Context, in openTerminalIn) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	own := w.python && !c.terminal.noPython.Load() && c.ownPython(ctx) != "" // it may be on its way: waited for before the lock
 	t := c.terminal
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	o := t.of(ctx, c)
+	o.own, o.noPython = o.own || own, t.noPython.Load()
 	if err := o.openAs(w, w.job == askedJob && c.worksOnFiles(in.Said)); err != nil {
 		return "", err
 	}
+	for _, p := range named {
+		o.files[p] = true
+	}
+	return openedSaid(w, o) + c.missing(named), nil
+}
+
+// missing says which of the files named are not there.
+func (c *cli) missing(named []string) string {
 	said, open := "", c.inOpenFolders()
 	for _, p := range named {
 		if open(pathsec.Real(p)) && !exists(p) {
 			said += " There is no " + p + "."
 		}
-		o.files[p] = true
 	}
-	return openedSaid(w, o) + said, nil
+	return said
 }
 
 // inOpenFolders says whether a real path is in the folders the user opened: of what is
@@ -299,6 +327,12 @@ func openedSaid(w *work, o *openTo) string {
 		return "The terminal is open on the user's computer: call bash."
 	}
 	said := "The terminal is open for this request: call bash."
+	if w.python && o.inPython() {
+		said = "Python is open for this request: call " + runPythonTool + "."
+		if w.outside {
+			said += " bash is for LibreOffice alone, with unsandboxed true."
+		}
+	}
 	if o.inFolder() {
 		return said
 	}
@@ -484,14 +518,14 @@ func (o *openTo) ranAside() string {
 
 // ran counts a command run on the files tried, and says when it was the last;
 // they are then off the bench, with what is like them.
-func (t *terminal) ran(ctx context.Context, c *cli) string {
+func (t *terminal) ran(ctx context.Context, c *cli, inPython bool) string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	o := t.of(ctx, c)
 	if o.aside {
 		return o.ranAside()
 	}
-	if len(o.tried) == 0 {
+	if len(o.tried) == 0 || inPython { // of its job, not a try on that file
 		return ""
 	}
 	if o.left--; o.left > 0 {

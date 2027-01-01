@@ -1,3 +1,8 @@
+# Python 3.14.11-1
+
+With the libraries for data, documents and pictures inside: pandas, NumPy, openpyxl, XlsxWriter, python-docx,
+python-pptx, pypdf, pdfplumber, ReportLab, Matplotlib, seaborn, Pillow, lxml, Beautiful Soup, Markdown and Jinja.
+
 # Python 3.14.11
 
 ## Security

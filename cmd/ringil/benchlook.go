@@ -43,8 +43,11 @@ func (c *cli) looksOnBench(tools []agent.Tool) []agent.Tool {
 func (c *cli) worksOnBench(tools []agent.Tool) []agent.Tool {
 	out := slices.Clone(tools)
 	for i, t := range out {
-		if name := t.Spec().Name; name == "write_file" || name == "edit_file" {
+		switch t.Spec().Name {
+		case "write_file", "edit_file":
 			out[i] = benchLook{Tool: t, c: c, writes: true}
+		case writeSheetTool:
+			out[i] = benchRows{Tool: t, c: c}
 		}
 	}
 	return out
@@ -102,6 +105,61 @@ func (b benchLook) Call(ctx context.Context, input json.RawMessage) (agent.ToolO
 	out, err := b.Tool.Call(ctx, moved)
 	out.Content = replacePath(out.Content, b.c.benchDir(ctx), pathsec.Real(b.c.terminalStart()))
 	return out, err
+}
+
+// benchRows is write_sheet, that takes rows from the files of the bench too:
+// what Python worked out goes in a workbook by our own library.
+type benchRows struct {
+	agent.Tool
+	c *cli
+}
+
+const writeSheetTool = "write_sheet"
+
+func (b benchRows) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	var in map[string]json.RawMessage
+	var sheets []map[string]json.RawMessage
+	if json.Unmarshal(input, &in) != nil || json.Unmarshal(in["sheets"], &sheets) != nil {
+		return b.Tool.Call(ctx, input)
+	}
+	for _, s := range sheets {
+		var path string
+		if json.Unmarshal(s["rows_from"], &path) != nil {
+			continue
+		}
+		if at := b.c.workedAt(ctx, path); at != "" {
+			s["rows_from"], _ = json.Marshal(at)
+		}
+	}
+	in["sheets"], _ = json.Marshal(sheets)
+	moved, err := json.Marshal(in)
+	if err != nil {
+		return b.Tool.Call(ctx, input)
+	}
+	out, err := b.Tool.Call(ctx, moved)
+	out.Content = replacePath(out.Content, b.c.benchDir(ctx), pathsec.Real(b.c.terminalStart()))
+	return out, err
+}
+
+// workedAt is asideAt for what commands worked out: what they wrote under the
+// name of a file of the user's, that stays as it was, is theirs.
+func (c *cli) workedAt(ctx context.Context, path string) string {
+	if at := c.asideAt(ctx, path); at != "" || c.terminal == nil {
+		return at
+	}
+	at := pathsec.Real(c.absPath(path))
+	rel, err := filepath.Rel(pathsec.Real(c.terminalStart()), at)
+	b := c.terminal.view(ctx, c).bench
+	if err != nil || b == nil || !filepath.IsLocal(rel) {
+		return ""
+	}
+	b.mu.Lock()
+	made := b.at[rel]
+	b.mu.Unlock()
+	if made == "" || made == at {
+		return ""
+	}
+	return b.fileAt(rel)
 }
 
 // asideAt is where on the bench the file is that the model calls path; "" when
