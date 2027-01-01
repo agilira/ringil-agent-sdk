@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
@@ -242,10 +243,10 @@ func (s *setup) chooseStore() error {
 func (s *setup) keptSecrets(kind string) secretsConfig {
 	c := secretsConfig{Store: kind}
 	w, err := argus.NewConfigWriter(s.path, argus.FormatYAML, nil)
-	if err != nil || stringOf(w.GetValue("secrets.store")) != kind {
+	if err != nil || yamlval.Text(w.GetValue("secrets.store")) != kind {
 		return c // a file that does not read is refused when written
 	}
-	get := func(k string) string { return stringOf(w.GetValue("secrets." + k)) }
+	get := func(k string) string { return yamlval.Text(w.GetValue("secrets." + k)) }
 	c.Service, c.File, c.PassphraseEnv = get("keyring_service"), get("file"), get("passphrase_env")
 	c.Vault = vaultConfig{Mount: get("vault.mount"), TokenEnv: get("vault.token_env"), Namespace: get("vault.namespace"),
 		URL: get("vault.url"), Path: get("vault.path")}

@@ -18,6 +18,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/mcp/composio"
 )
@@ -96,7 +97,7 @@ func (s *setup) composioSection(e *edit) {
 	servers, _ := e.w.GetValue("mcp_servers").(map[string]interface{})
 	name := composioEntry(servers)
 	for n, entry := range servers {
-		if m, ok := entry.(map[string]interface{}); ok && strings.Contains(n, ".") && isComposio(stringOf(m["url"])) {
+		if m, ok := entry.(map[string]interface{}); ok && strings.Contains(n, ".") && isComposio(yamlval.Text(m["url"])) {
 			s.c.note("MCP server " + n + " also reaches Composio, but a name with a dot cannot be edited: remove it by hand, the key is under \"composio\"")
 		}
 	}
@@ -133,7 +134,7 @@ func (s *setup) dropOAuthToken() {
 // else "composio" (a name with a dot cannot be addressed: a new one).
 func composioEntry(servers map[string]interface{}) string {
 	for _, n := range slices.Sorted(maps.Keys(servers)) {
-		if entry, ok := servers[n].(map[string]interface{}); ok && !strings.Contains(n, ".") && isComposio(stringOf(entry["url"])) {
+		if entry, ok := servers[n].(map[string]interface{}); ok && !strings.Contains(n, ".") && isComposio(yamlval.Text(entry["url"])) {
 			return n
 		}
 	}
@@ -143,9 +144,4 @@ func composioEntry(servers map[string]interface{}) string {
 func isComposio(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && strings.EqualFold(u.Hostname(), "connect.composio.dev")
-}
-
-func stringOf(v interface{}) string {
-	s, _ := v.(string)
-	return s
 }

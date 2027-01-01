@@ -5,7 +5,11 @@
 
 package main
 
-import "go.yaml.in/yaml/v4"
+import (
+	"go.yaml.in/yaml/v4"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
+)
 
 // providerYAML and modelYAML are the entries as written: the name first,
 // empty fields left out, capabilities on one line.
@@ -54,12 +58,12 @@ func providersFrom(v interface{}) []providerEntry {
 	items, _ := v.([]interface{})
 	out := make([]providerEntry, 0, len(items))
 	for _, item := range items {
-		p := asMap(item)
-		e := providerEntry{Name: stringOf(p["name"]), Kind: stringOf(p["kind"]), Base: stringOf(p["base"]), Key: stringOf(p["key"]), Voice: stringOf(p["voice"]), Title: stringOf(p["title"]), Params: paramsOf(p["params"])}
+		p := yamlval.Map(item)
+		e := providerEntry{Name: yamlval.Text(p["name"]), Kind: yamlval.Text(p["kind"]), Base: yamlval.Text(p["base"]), Key: yamlval.Text(p["key"]), Voice: yamlval.Text(p["voice"]), Title: yamlval.Text(p["title"]), Params: paramsOf(p["params"])}
 		models, _ := p["models"].([]interface{})
 		for _, mv := range models {
-			m := asMap(mv)
-			e.Models = append(e.Models, modelEntry{ID: stringOf(m["id"]), Caps: stringsOf(m["caps"]), OnlyChosen: m["only_chosen"] == true})
+			m := yamlval.Map(mv)
+			e.Models = append(e.Models, modelEntry{ID: yamlval.Text(m["id"]), Caps: yamlval.Texts(m["caps"]), OnlyChosen: m["only_chosen"] == true})
 		}
 		out = append(out, e)
 	}
@@ -68,7 +72,7 @@ func providersFrom(v interface{}) []providerEntry {
 
 // paramsOf reads a provider's params, the strings among them.
 func paramsOf(v interface{}) map[string]string {
-	m := asMap(v)
+	m := yamlval.Map(v)
 	if len(m) == 0 {
 		return nil
 	}

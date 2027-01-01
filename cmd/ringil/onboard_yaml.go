@@ -8,7 +8,6 @@ package main
 import (
 	"cmp"
 	"crypto/rand"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
 
@@ -84,7 +84,7 @@ func (s *setup) answer(w *argus.ConfigWriter) error {
 	e.set("providers", providersYAML(s.providers(providersFrom(w.GetValue("providers")))))
 	s.mergeSections(e)
 	if len(s.owners) > 0 {
-		e.set("serve.telegram.owners", union(stringsOf(w.GetValue("serve.telegram.owners")), s.owners))
+		e.set("serve.telegram.owners", union(yamlval.Texts(w.GetValue("serve.telegram.owners")), s.owners))
 	}
 	if e.err != nil {
 		return errors.Wrap(e.err, clierr.Usage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
@@ -230,7 +230,7 @@ func (s *setup) mergeSections(e *edit) {
 // section holds stays; of another, it goes (audit 27/11: mem0's raw left
 // with SQLite, a file the next start refused).
 func (s *setup) memorySection(e *edit) {
-	if cmp.Or(stringOf(e.w.GetValue("memory_store.kind")), "sqlite") != s.memory.Kind {
+	if cmp.Or(yamlval.Text(e.w.GetValue("memory_store.kind")), "sqlite") != s.memory.Kind {
 		for _, k := range []string{"tenant", "database", "collection_prefix", "headers", "raw"} {
 			e.set("memory_store."+k, nil)
 		}
@@ -292,23 +292,6 @@ func newBackup(path string) (*os.File, error) {
 		}
 	}
 	return nil, err
-}
-
-// stringsOf is a list of strings as the writer gives it; numbers are
-// their text (owners: [111, 222], as the loader accepts them: dropped, the
-// setup lost them, audit 22/11).
-func stringsOf(v interface{}) []string {
-	items, _ := v.([]interface{})
-	var out []string
-	for _, item := range items {
-		switch x := item.(type) {
-		case string:
-			out = append(out, x)
-		case int, int64, uint64:
-			out = append(out, fmt.Sprint(x))
-		}
-	}
-	return out
 }
 
 func union(a, b []string) []string {

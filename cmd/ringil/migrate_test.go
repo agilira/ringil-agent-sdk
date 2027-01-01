@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/argus"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -163,7 +164,7 @@ func checkMoved(t *testing.T, w *argus.ConfigWriter, profiles map[string][]strin
 		}
 	}
 	for name, want := range profiles {
-		if got := stringsOf(w.GetValue("profiles." + name + ".models")); !reflect.DeepEqual(got, want) {
+		if got := yamlval.Texts(w.GetValue("profiles." + name + ".models")); !reflect.DeepEqual(got, want) {
 			t.Errorf("profile %s: %v, want %v", name, got, want)
 		}
 		if w.GetValue("profiles."+name+".images") != nil || w.GetValue("profiles."+name+".embed_model") != nil {

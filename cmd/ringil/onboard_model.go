@@ -25,6 +25,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/anthropic"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -189,7 +190,7 @@ func (s *setup) takenNames() map[string]bool {
 	if old, isMap := w.GetValue("providers").(map[string]interface{}); isMap { // of before the list: setup moves it
 		for name, entry := range old {
 			taken[strings.ToUpper(keyNameOf(name))] = true
-			if k := stringOf(asMap(entry)["key_env"]); k != "" {
+			if k := yamlval.Text(yamlval.Map(entry)["key_env"]); k != "" {
 				taken[strings.ToUpper(k)] = true
 			}
 		}

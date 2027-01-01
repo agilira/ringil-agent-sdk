@@ -18,6 +18,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -300,7 +301,7 @@ func (c *cli) writeRuleLocked(r agent.Rule) error {
 	if err != nil {
 		return errors.Wrap(err, clierr.Usage, path+" cannot be edited: the rule holds for this session only ("+describe(err)+")")
 	}
-	allow := stringsOf(w.GetValue("permissions.allow"))
+	allow := yamlval.Texts(w.GetValue("permissions.allow"))
 	if slices.Contains(allow, r.String()) {
 		return nil
 	}
