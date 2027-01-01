@@ -105,7 +105,10 @@ func TestBooksWritten(t *testing.T) {
 }
 
 func TestCalculatedTooMany(t *testing.T) {
-	if said := Calculated(context.Background(), make([]string, maxCalculated+2), nil); !strings.Contains(said, "2 more workbooks") {
-		t.Errorf("said %q", said)
+	for more, want := range map[int]string{0: "", 1: "1 more workbooks", 2: "2 more workbooks"} {
+		said := Calculated(context.Background(), make([]string, maxCalculated+more), nil)
+		if want == "" && strings.Contains(said, "more workbooks") || !strings.Contains(said, want) {
+			t.Errorf("%d more: %q", more, said)
+		}
 	}
 }

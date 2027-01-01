@@ -19,6 +19,7 @@ import (
 // script, a shortcut, a disk image, an executable or a file gone is only
 // shown in its folder.
 func TestSecurityOpenNeverRunsAProgram(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // nothing of the real desktop is started, were a check to fail
 	dir := t.TempDir()
 	write := func(name string, mode os.FileMode) string {
 		p := filepath.Join(dir, name)
@@ -33,8 +34,8 @@ func TestSecurityOpenNeverRunsAProgram(t *testing.T) {
 		if opens(p) {
 			t.Errorf("%s would be opened", filepath.Base(p))
 		}
-		if err := OpenFile(p, false); err == nil {
-			t.Errorf("%s opened", filepath.Base(p))
+		if err := OpenFile(p, false); err == nil || !strings.Contains(err.Error(), "open it from its folder") {
+			t.Errorf("%s: %v", filepath.Base(p), err)
 		}
 	}
 	checkDocumentsOpen(t, write)
@@ -54,6 +55,7 @@ func checkDocumentsOpen(t *testing.T, write func(string, os.FileMode) string) {
 
 // The opener takes a sign-in page by its name, no other file.
 func TestOpenBrowserOnlyThePage(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // nothing of the real desktop is started, were a check to fail
 	for _, p := range []string{filepath.Join(t.TempDir(), "x.html"), signin.Page("c"), filepath.Join(t.TempDir(), ".ringil-signin-zz.html"), "file:///etc/passwd"} {
 		if err := OpenBrowser(p); err == nil || !strings.Contains(err.Error(), "only a link of this machine") {
 			t.Errorf("%q: %v", p, err)
@@ -66,6 +68,7 @@ func TestOpenBrowserOnlyThePage(t *testing.T) {
 
 // Only a link of this machine is ever handed to the browser.
 func TestOpenBrowserOnlyLoopback(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // nothing of the real desktop is started, were a check to fail
 	for _, bad := range []string{"https://evil.example.com", "file:///etc/passwd", "http://10.0.0.1:8765/"} {
 		if err := OpenBrowser(bad); err == nil {
 			t.Errorf("%s opened", bad)
@@ -76,6 +79,7 @@ func TestOpenBrowserOnlyLoopback(t *testing.T) {
 // A service gives its sign-in page: an https address of the internet, and
 // nothing a system's opener could read as more.
 func TestSecurityOpenSignInOnlyAPublicAddress(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // nothing of the real desktop is started, were a check to fail
 	for bad, why := range map[string]string{
 		"http://example.com/":        "https address",
 		"https:example.com":          "https address",
