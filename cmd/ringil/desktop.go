@@ -60,12 +60,14 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	again := &signInAgain{key: rand.Text()}
 	notes := newWindowNotes(&win)
 	c.desktopNotes = notes
+	look := windowTheme{dir: c.stateDir}
 	c.camera = camera.Browser()
 	wa := application.New(application.Options{ // a second launch exits in here, before any serve starts
 		Name: "Ringil",
 		RawMessageHandler: func(_ application.Window, m string, _ *application.OriginInfo) {
 			again.asked(m)
 			notes.asked(m)
+			look.asked(m)
 			spelling.Asked(m)
 			printAsked(again.key, m, func() {
 				if w := win.Load(); w != nil {
@@ -76,8 +78,9 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "tech.ringil.app", OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			if w := win.Load(); w != nil {
-				w.Show()
-				w.Focus()
+				// off this thread: both wait on the window's, which waits
+				// on this one when launches pile up
+				go func() { w.Show().Focus() }()
 			}
 		}},
 		Mac:   application.MacOptions{ApplicationShouldTerminateAfterLastWindowClosed: true},
@@ -89,18 +92,24 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	}
 	again.relink = sv.relink
 	sv.link = again.marked(sv.link)
-	w := wa.Window.NewWithOptions(windowOptions(sv))
-	again.open = func(link string) { w.SetURL(link) }
+	var first firstLink
+	again.open = first.open
 	wa.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		if sv.own {
-			awaitOwnTitleBar(w)
-		}
-		awaitNative(w, spelling.Window)
-		w.Show()
+		o := fitWindow(windowOptions(sv), wa.Screen.GetPrimary(), look.dark(wa.Env.IsDarkMode()))
+		openWindow(func() *application.WebviewWindow { return wa.Window.NewWithOptions(o) },
+			func(w *application.WebviewWindow) { // before anything else: the page loads already
+				win.Store(w)
+				first.to(func(link string) { w.SetURL(link) })
+			},
+			func(w *application.WebviewWindow) {
+				if sv.own {
+					frame.OwnTitleBar(w)
+				}
+				spelling.Window(w)
+			})
 		notes.start()
 	})
 	defer notes.stop()
-	win.Store(w)
 	return runWindow(wa, sv.served, sv.stop)
 }
 
@@ -193,22 +202,6 @@ func windowOptions(sv desktopRun) application.WebviewWindowOptions {
 		o.Mac = application.MacWindow{TitleBar: application.MacTitleBarHiddenInset}
 	}
 	return o
-}
-
-// awaitOwnTitleBar gives the window the app's title bar as soon as GTK
-// has made it: Wails makes it on the main thread, in an order with this
-// event it does not promise (audit 07/12); never more than a second.
-func awaitOwnTitleBar(w *application.WebviewWindow) { awaitNative(w, frame.OwnTitleBar) }
-
-// awaitNative runs do on the window as soon as GTK has made it (do says
-// false before), never waiting more than a second.
-func awaitNative(w *application.WebviewWindow, do func(*application.WebviewWindow) bool) {
-	for range 100 {
-		if do(w) {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
 }
 
 // windowActions answers the title bar's buttons (POST /v1/window/{action}:

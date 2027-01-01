@@ -298,6 +298,11 @@ export function sayLanguage(language: string) {
   send("ringil:lang:" + language);
 }
 
+// sayTheme tells the window the theme chosen: it opens in its colour.
+export function sayTheme(theme: string) {
+  send("ringil:theme:" + theme);
+}
+
 // followNotes: a notification clicked brings the window in front and
 // asks for the app's page it is about ("ringil:open", a path): go opens
 // it, a step of history as a link of the app would be. Only a path of

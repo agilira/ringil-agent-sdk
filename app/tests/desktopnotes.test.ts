@@ -39,6 +39,14 @@ test("the page says its language to the window", async () => {
   ]);
 });
 
+test("the page says its theme to the window", async () => {
+  const { sayTheme } = await import("../src/desktop");
+  sayTheme("dark");
+  expect(sent.filter((m) => m.startsWith("ringil:"))).toEqual([
+    "ringil:theme:dark",
+  ]);
+});
+
 test("a note clicked opens its page", async () => {
   const { followNotes } = await import("../src/desktop");
   const went: string[] = [];
