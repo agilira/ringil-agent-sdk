@@ -21,7 +21,7 @@ c'è sempre come `ringil chat`.
 `ringil shortcut` mette Ringil nel menu del sistema con la sua icona (Linux: menu delle
 applicazioni; macOS: `~/Applications/Ringil.app`; Windows: menu Start, senza finestra di console);
 `ringil shortcut --remove` lo toglie. Le icone vengono da `icon/ringil.svg` (e `icon/small.svg` fino
-a 32 px): `icon/make-icons.sh` rigenera `.ico` e `.icns`.
+a 32 px): `icon/make-icons.sh` rigenera `.ico`, `.icns` e l'icona dentro il programma di Windows.
 
 ```sh
 ./ringil                                    # l'app, già dentro
