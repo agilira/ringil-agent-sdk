@@ -90,7 +90,21 @@ func TestSecurityOpenSignInOnlyAPublicAddress(t *testing.T) {
 		"https://localhost/":         "public address",
 		"https://A.LOCALHOST/":       "public address",
 		"https://127.0.0.1/":         "public address",
+		"https://１２７.１/":             "public address",
+		"https://ｌocalhost/":         "public address",
 		"https://[::1]/":             "public address",
+		"https://localhost./":        "public address",
+		"https://a.localhost./":      "public address",
+		"https://127.0.0.1./":        "public address",
+		"https://127.1/":             "public address",
+		"https://2130706433/":        "public address",
+		"https://0x7f.0.0.1/":        "public address",
+		"https://0x7f000001/":        "public address",
+		"https://0X7F.1/":            "public address",
+		"https://192.168.257/":       "public address",
+		"https://[::ffff:10.0.0.1]/": "public address",
+		"https://example.com../":     "public address",
+		"https://%E2%91%A027.0.0.1/": "public address",
 		"https://192.168.1.1/":       "public address",
 		"https://169.254.169.254/":   "public address",
 		"https://example.com/?a='b'": "unsafe characters",
@@ -98,6 +112,15 @@ func TestSecurityOpenSignInOnlyAPublicAddress(t *testing.T) {
 	} {
 		if err := OpenSignIn(bad); err == nil || !strings.Contains(err.Error(), why) {
 			t.Errorf("%s: %v, want %q", bad, err, why)
+		}
+	}
+}
+
+// Names with numbers in them are names.
+func TestPublicHost(t *testing.T) {
+	for _, host := range []string{"example.com", "example.com.", "1.example.com", "8.8.8.8", "a.0xyz", "1e100.net", "xn--bcher-kva.example", "0x7f.example", "[2001:4860:4860::8888]"} {
+		if !publicHost(strings.Trim(host, "[]")) {
+			t.Errorf("%s refused", host)
 		}
 	}
 }

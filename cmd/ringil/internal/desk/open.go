@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"unicode"
 
 	"github.com/agilira/go-errors"
 
@@ -68,13 +69,30 @@ func OpenSignIn(link string) error {
 	return startBrowser(raw)
 }
 
-// publicHost: neither this machine nor an address of its network.
+// publicHost: neither this machine nor an address of its network, however
+// it is written: a browser reads localhost. as localhost, and any name that
+// ends in a number (127.1, 2130706433, 0x7f.1) as an address; letters and
+// digits that are not ASCII it turns into others (an address has none, RFC
+// 3986: a name of theirs is written xn--).
 func publicHost(host string) bool {
-	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+	host = strings.TrimSuffix(host, ".")
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.ContainsFunc(host, notASCII) {
 		return false
 	}
-	ip := net.ParseIP(host)
-	return ip == nil || (ip.IsGlobalUnicast() && !ip.IsPrivate())
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsGlobalUnicast() && !ip.IsPrivate()
+	}
+	return !numeric(host[strings.LastIndexByte(host, '.')+1:])
+}
+
+func notASCII(r rune) bool { return r > unicode.MaxASCII }
+
+// numeric: a browser reads label, the last of a name, as a number.
+func numeric(label string) bool {
+	if hex, ok := strings.CutPrefix(label, "0x"); ok {
+		return strings.Trim(hex, "0123456789abcdef") == ""
+	}
+	return strings.Trim(label, "0123456789") == ""
 }
 
 // unsafeInLink: what a system's opener could read as more than a link.
