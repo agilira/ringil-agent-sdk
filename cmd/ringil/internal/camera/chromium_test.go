@@ -15,10 +15,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +33,7 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/testpages"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -43,8 +46,8 @@ type chromium struct {
 	n       int
 }
 
-// chromiumPrint prints pages with it (Printer).
-func chromiumPrint(t *testing.T) Printer {
+// chromiumPrint is the browser, begun.
+func chromiumPrint(t *testing.T) *chromium {
 	t.Helper()
 	program := os.Getenv("RINGIL_LIVE_CHROMIUM")
 	if program == "" {
@@ -79,7 +82,7 @@ func chromiumPrint(t *testing.T) Printer {
 		stop()
 		_, _ = to.Close(), from.Close()
 	})
-	return c.print
+	return c
 }
 
 // does gives an order, and reads what it answers in out.
@@ -118,33 +121,9 @@ func (c *chromium) does(method string, with map[string]any, out any) error {
 }
 
 func (c *chromium) print(ctx context.Context, s Sheet) (out Printout, err error) {
-	c.session = ""
-	var got struct {
-		TargetID, SessionID string
-		Data                []byte
-		Result              struct{ Value string }
-	}
-	if err := c.does("Target.createTarget", map[string]any{"url": "about:blank"}, &got); err != nil {
+	got, err := c.opens(ctx, s.Shot)
+	if err != nil {
 		return out, err
-	}
-	if err := c.does("Target.attachToTarget", map[string]any{"targetId": got.TargetID, "flatten": true}, &got); err != nil {
-		return out, err
-	}
-	c.session = got.SessionID
-	if err := c.does("Emulation.setDeviceMetricsOverride", map[string]any{"width": s.Width, "height": s.Height, "deviceScaleFactor": 1, "mobile": false}, &got); err != nil {
-		return out, err
-	}
-	if err := c.does("Page.navigate", map[string]any{"url": s.Link}, &got); err != nil {
-		return out, err
-	}
-	for got.Result.Value == "" {
-		if err := ctx.Err(); err != nil {
-			return out, err
-		}
-		time.Sleep(20 * time.Millisecond)
-		if err := c.does("Runtime.evaluate", map[string]any{"expression": fmt.Sprintf("window[%q]||''", s.Ready)}, &got); err != nil {
-			return out, err
-		}
 	}
 	p := s.Paper
 	if err := c.does("Page.printToPDF", map[string]any{"printBackground": true, "preferCSSPageSize": false, "displayHeaderFooter": false, "scale": 1,
@@ -152,6 +131,55 @@ func (c *chromium) print(ctx context.Context, s Sheet) (out Printout, err error)
 		return out, err
 	}
 	return Printout{Said: got.Result.Value}, os.WriteFile(s.Plain, got.Data, 0o600)
+}
+
+// shoot takes the picture of a page (Shooter).
+func (c *chromium) shoot(ctx context.Context, s Shot) (image.Image, string, error) {
+	got, err := c.opens(ctx, s)
+	if err != nil {
+		return nil, "", err
+	}
+	whole := map[string]any{"x": 0, "y": 0, "width": s.Width, "height": readPage(got.Result.Value).tall, "scale": 1}
+	if err := c.does("Page.captureScreenshot", map[string]any{"captureBeyondViewport": true, "clip": whole}, &got); err != nil {
+		return nil, "", err
+	}
+	img, err := png.Decode(bytes.NewReader(got.Data))
+	return img, got.Result.Value, err
+}
+
+// answer is what the browser answers.
+type answer struct {
+	TargetID, SessionID string
+	Data                []byte
+	Result              struct{ Value string }
+}
+
+// opens opens the page of s, and waits until it is ready.
+func (c *chromium) opens(ctx context.Context, s Shot) (got answer, err error) {
+	c.session = ""
+	if err := c.does("Target.createTarget", map[string]any{"url": "about:blank"}, &got); err != nil {
+		return got, err
+	}
+	if err := c.does("Target.attachToTarget", map[string]any{"targetId": got.TargetID, "flatten": true}, &got); err != nil {
+		return got, err
+	}
+	c.session = got.SessionID
+	if err := c.does("Emulation.setDeviceMetricsOverride", map[string]any{"width": s.Width, "height": s.Height, "deviceScaleFactor": 1, "mobile": false}, &got); err != nil {
+		return got, err
+	}
+	if err := c.does("Page.navigate", map[string]any{"url": s.Link}, &got); err != nil {
+		return got, err
+	}
+	for got.Result.Value == "" {
+		if err := ctx.Err(); err != nil {
+			return got, err
+		}
+		time.Sleep(20 * time.Millisecond)
+		if err := c.does("Runtime.evaluate", map[string]any{"expression": fmt.Sprintf("window[%q]||''", s.Ready)}, &got); err != nil {
+			return got, err
+		}
+	}
+	return got, nil
 }
 
 const chromiumFull = `<style>body{margin:0}section{background:#0a4}</style>`
@@ -177,12 +205,10 @@ var chromiumPages = map[string]struct {
 // What is printed is on all of its paper, its words are words, its links go
 // where they say, and it tells nothing of the computer.
 func TestChromiumPrint(t *testing.T) {
-	press := chromiumPrint(t)
+	press := chromiumPrint(t).print
 	for name, x := range chromiumPages {
 		t.Run(name, func(t *testing.T) {
-			at := filepath.Join(t.TempDir(), "a.html")
-			out, err := Print(t.Context(), press, func() string { return "" }, serve.ToDraw{Kind: artifact.HTML, Path: at, Root: filepath.Dir(at),
-				Data: []byte("<!doctype html><meta charset=utf-8>" + x.page), May: func(string) bool { return false }})
+			out, err := Print(t.Context(), press, func() string { return "" }, pageOf(t, x.page))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -193,6 +219,48 @@ func TestChromiumPrint(t *testing.T) {
 				t.Errorf("links: %q, not %q", got, x.links)
 			}
 			seenOn(t, out.PDF, x.sheets, x.reads, x.full)
+		})
+	}
+}
+
+// pageOf is page, to be drawn or printed.
+func pageOf(t *testing.T, page string) serve.ToDraw {
+	t.Helper()
+	at := filepath.Join(t.TempDir(), "a.html")
+	return serve.ToDraw{Kind: artifact.HTML, Path: at, Root: filepath.Dir(at), Data: []byte("<!doctype html><meta charset=utf-8>" + page), May: func(string) bool { return false }}
+}
+
+// A PDF is the page as on a screen: what it would give a printer counts for
+// nothing but its paper.
+func TestChromiumPrintScreen(t *testing.T) {
+	out, err := Print(t.Context(), chromiumPrint(t).print, func() string { return "" }, pageOf(t, testpages.Screen))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, err := document.Read(bytes.NewReader(out.PDF), int64(len(out.PDF)), "x.pdf", document.Limits{})
+	if err != nil || strings.Contains(d.Text, testpages.ScreenNever) {
+		t.Errorf("%q, %v", d.Text, err)
+	}
+	seenOn(t, out.PDF, 1, testpages.ScreenWords, true)
+}
+
+// Slides exported to PDF are as on the screen.
+func TestChromiumPrintSlides(t *testing.T) {
+	c := chromiumPrint(t)
+	for _, size := range []image.Point{{X: 1280, Y: 720}, {X: 1920, Y: 1080}} {
+		t.Run(size.String(), func(t *testing.T) {
+			page, none := pageOf(t, testpages.Slides(size.X, size.Y)), func() string { return "" }
+			out, err := Print(t.Context(), c.print, none, page)
+			if err != nil || len(out.Page.Cut) != 0 {
+				t.Fatal(out.Page.Cut, err)
+			}
+			s := WindowOf(artifact.HTML, size.X)
+			page.Script, page.Nonce = Script(s.Ready, nil), rand.Text()
+			img, _, err := Take(t.Context(), c.shoot, none, s, page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			testpages.SameSlides(t, out.PDF, img, size.X, size.Y)
 		})
 	}
 }

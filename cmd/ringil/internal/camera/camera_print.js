@@ -1,28 +1,29 @@
 // camera_print.js: a page made ready to be printed (print.go), once camera.js
 // has brought it to how it is seen.
-((wide, high, filters, drawing) => ({ every, roots, style, realNow, realWait, CSSStyleSheet }) => {
+((wide, high, filters, drawing) => ({ every, roots, style, realNow, realWait, CSSStyleSheet, screened }) => {
   const sheet = (rules) => {
     const s = new CSSStyleSheet();
     s.replaceSync(rules);
     for (const root of roots) root.adoptedStyleSheets = [...root.adoptedStyleSheets, s];
     return () => { for (const root of roots) root.adoptedStyleSheets = [...root.adoptedStyleSheets].filter((x) => x !== s); };
   };
-  // paper is a media query as it is for paper: what is measured here is then
-  // what is printed
-  const paper = (media) => media.split(",").map((one) => {
-    const [, not, kind] = /^\s*(?:only\s+)?(not\s+)?(print|screen|speech)?/i.exec(one.toLowerCase());
-    if (!kind) return one;
-    return (kind === "print") === !not ? one.replace(/^\s*(only\s+|not\s+)?(print|screen|speech)/i, "all") : "not all";
-  }).join(",");
-  // printed takes out the @page rules: the paper is given to the browser,
-  // that would mind them in part (WebKit: the margins, not the size)
-  const printed = (rules) => {
+  // onScreen leaves as it is on a screen a sheet, a rule or a picture's source with a media
+  // query of its own
+  const onScreen = (x) => { if (/print|screen|speech/i.test(x.media.mediaText)) x.media.mediaText = screened(x.media.mediaText); };
+  const sheets = (all) => {
+    for (const s of all) try { onScreen(s); ruled(s.cssRules); } catch { /* another's */ }
+  };
+  // ruled has the rules as on a screen, and takes out those of @page: the paper
+  // is given to the browser, that would mind them in part (WebKit: the margins,
+  // not the size)
+  const ruled = (rules) => {
     for (let i = rules.length - 1; i >= 0; i--) {
       const r = rules[i];
       if (r instanceof CSSPageRule) (r.parentRule ?? r.parentStyleSheet).deleteRule(i);
+      else if (r instanceof CSSImportRule) { onScreen(r); if (r.styleSheet) sheets([r.styleSheet]); }
       else if (r.cssRules) {
-        if (r instanceof CSSMediaRule && /print|screen|speech/i.test(r.media.mediaText)) r.media.mediaText = paper(r.media.mediaText);
-        printed(r.cssRules);
+        if (r instanceof CSSMediaRule) onScreen(r);
+        ruled(r.cssRules);
       }
     }
   };
@@ -260,15 +261,17 @@
       for (const [e, at, was] of turned) e.style[at] = was;
     }
   };
+  // coloured has the colour of the page go on to the end of its last sheet, as
+  // it goes on to the end of a window: WebKit leaves it where the words end
+  const coloured = () => {
+    const page = document.documentElement, own = [page, document.body].map((e) => e && style(e)).find((s) => s && (s.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor)));
+    if (own && own.backgroundImage === "none" && pages) page.style.setProperty("min-height", `${pages * Math.ceil(high)}px`, "important");
+  };
   const plain = filters({ every, style, realNow, realWait, webkit });
   let softened = 0;
   const ready = async () => {
-    for (const root of roots)
-      for (const s of [...root.styleSheets, ...root.adoptedStyleSheets])
-        try {
-          if (/print|screen|speech/i.test(s.media.mediaText)) s.media.mediaText = paper(s.media.mediaText);
-          printed(s.cssRules);
-        } catch { /* another's */ }
+    for (const root of roots) sheets([...root.styleSheets, ...root.adoptedStyleSheets]);
+    for (const e of every("source[media]")) if (/print|screen|speech/i.test(e.media)) e.media = screened(e.media);
     // wider than its paper, WebKit makes it all smaller; letters joined in one
     // sign cannot be looked for in the PDF
     sheet(`html{width:${wide}px!important;min-width:0!important;max-width:none!important}
@@ -303,6 +306,7 @@
       if (style(e).display === "grid") flat(e);
     }
     paged();
+    coloured();
   };
 
   // mark gives each link, and the place in the page it goes to, a colour of

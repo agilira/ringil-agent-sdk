@@ -11,6 +11,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"fmt"
 	"image"
 	"math"
@@ -28,8 +29,10 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/testpages"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/fonts"
+	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
@@ -85,7 +88,6 @@ var printCases = []struct {
 	{"a5-orizzontale", `<style>@page{size:A5 landscape;margin:0}section{height:148mm}</style>` + liveFull + many(2, `<section>Foglio %d</section>`), 2, true, 0, nil},
 	{"finestra", `<style>@page{margin:0}section{min-height:100vh}</style>` + liveFull + many(2, `<section>Foglio %d</section>`), 2, true, 0, nil},
 	{"solo-margine", `<style>@page{margin:0}body{margin:0}main{padding:10mm}p{height:275mm;margin:0}</style><main><p>x</p></main>`, 1, false, 0, nil},
-	{"schermo", `<style>@media screen{i{display:none}}@media print{b{display:none}}</style><b>schermo</b><i>carta</i>`, 1, false, 0, []string{"carta"}},
 	{"font", `<link rel=stylesheet href="https://fonts.googleapis.com/css2?family=Lato"><style>body{font:14pt Lato}</style><p>Perché la città è così: ufficio, soffitto, fiducia, attività, tutti, «caffè» 12,50 € ß œ`, 1, false, 0,
 		[]string{"Perché la città è così", "ufficio", "soffitto", "fiducia", "attività", "tutti", "«caffè» 12,50 € ß œ"}},
 	{"link", `<a href="https://e.com/a">uno</a> <a href="#fine">due</a> <a href="altra.html">tre</a> <a href="https://e.com/f" style="filter:blur(1px)">quattro</a><div style="height:300mm"></div><h2 id=fine>Fine</h2>`, 2, false, 1, nil},
@@ -111,6 +113,45 @@ func TestLivePrint(t *testing.T) {
 			if x.full {
 				fullOf(t, sheets)
 			}
+		})
+	}
+}
+
+// A PDF is the page as on a screen: what it would give a printer, its menu
+// gone and its colours too, counts for nothing but its paper.
+func TestLivePrintScreen(t *testing.T) {
+	prints := livePrint(t)
+	out, err := prints(t.Context(), "schermo", testpages.Screen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	words, sheets := readBack(t, out.PDF)
+	if got := strings.Join(strings.Fields(strings.Join(words, " ")), " "); len(sheets) != 1 || !strings.Contains(got, testpages.ScreenWords) || strings.Contains(got, testpages.ScreenNever) {
+		t.Errorf("%d sheets, %q", len(sheets), got)
+	}
+	fullOf(t, sheets)
+	if b := sheets[0].Bounds(); b.Dx()*210 > b.Dy()*149 || b.Dx()*210 < b.Dy()*147 {
+		t.Errorf("not on the paper it asks for: %v", b)
+	}
+}
+
+// Slides exported to PDF are as on the screen.
+func TestLivePrintSlides(t *testing.T) {
+	prints := livePrint(t)
+	for _, size := range []image.Point{{X: 1280, Y: 720}, {X: 1920, Y: 1080}} {
+		t.Run(size.String(), func(t *testing.T) {
+			name, page := fmt.Sprintf("slide-%d", size.X), testpages.Slides(size.X, size.Y)
+			out, err := prints(t.Context(), name, page)
+			if err != nil || len(out.Page.Cut) != 0 {
+				t.Fatal(out.Page.Cut, err)
+			}
+			at, s := filepath.Join(t.TempDir(), "a.html"), camera.WindowOf(artifact.HTML, size.X)
+			img, _, err := camera.Take(t.Context(), camera.Browser(), func() string { return "" }, s, serve.ToDraw{Kind: artifact.HTML, Path: at, Root: filepath.Dir(at),
+				Data: []byte("<!doctype html><meta charset=utf-8>" + page), May: func(string) bool { return false }, Script: camera.Script(s.Ready, nil), Nonce: rand.Text()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			testpages.SameSlides(t, out.PDF, img, size.X, size.Y)
 		})
 	}
 }

@@ -26,8 +26,8 @@ type Printed struct {
 }
 
 // printTold is what edit_pdf says of pages, where they can be printed.
-const printTold = "To make a PDF of something new, or of a page there already, write it as one HTML page and give that in from: it is printed as it is, with the pictures, styles and typefaces of its folder, its text real text and its links live. " +
-	"The page says its paper: @page { size: A4; margin: 15mm }, and each part that begins a sheet has break-before: page. An SVG is printed on paper of its own size. " +
+const printTold = "To make a PDF of something new, or of a page there already, write it as one HTML page and give that in from: the PDF is that design as it is on a screen, with the pictures, styles and typefaces of its folder, its text real text and its links live. What @media print says counts for nothing, but for its paper. " +
+	"The page says its paper: @page { size: A4; margin: 15mm }, and each part that begins a sheet has break-before: page; slides are @page { size: 1280px 720px; margin: 0 }, each as large as that. An SVG has paper of its own size. " +
 	"To correct what it says or how it looks, change the page and call this again with the same path. "
 
 // isPage: path is of a page or a drawing, which is printed.

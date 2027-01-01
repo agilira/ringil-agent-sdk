@@ -26,14 +26,14 @@ import (
 )
 
 type editPDFIn struct {
-	From    []pdfFrom    `json:"from" min:"1" max:"50" desc:"What to start from, always: a PDF, or some of its pages, or a page (.html) or a drawing (.svg) to print, or many to put together in this order. They stay as they are. To change further a PDF that edit_pdf made, give it here and in path"`
+	From    []pdfFrom    `json:"from" min:"1" max:"50" desc:"What to start from, always: a PDF, or some of its pages, or a page (.html) or a drawing (.svg) to make a PDF of, or many to put together in this order. They stay as they are. To change further a PDF that edit_pdf made, give it here and in path"`
 	Path    string       `json:"path" desc:"The .pdf file to write: a new name, or a PDF that edit_pdf made. Absolute, or relative to the first granted directory"`
 	Changes []pdf.Change `json:"changes,omitempty" max:"200" desc:"The changes, made in order, all or none. Each counts pages as they are after those before it"`
 	Unsign  bool         `json:"unsign,omitempty" desc:"true only when the user said that the digital signature may be lost"`
 }
 
 type pdfFrom struct {
-	Path  string `json:"path" desc:"Path of the PDF, or of the page to print"`
+	Path  string `json:"path" desc:"Path of the PDF, or of the page to make one of"`
 	Pages string `json:"pages,omitempty" desc:"Only these, such as 1,3-5; default all"`
 }
 

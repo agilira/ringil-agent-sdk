@@ -55,6 +55,20 @@
   });
   RealDate.prototype.constructor = window.Date;
 
+  // A PDF is the page as it is on a screen, not what the page would have
+  // given a printer (Antonio, 1/1): screened is a media query with its answer
+  // on a screen written in it, for it is the printer's turn when it is read.
+  const screened = (media) => media.split(",").map((one) => {
+    const [all, not, kind] = /^\s*(?:only\s+)?(not\s+)?(print|screen|speech)?/i.exec(one.toLowerCase());
+    if (!kind) return one;
+    return not && kind !== "screen" ? "all" : (not || kind !== "screen" ? "not all" : "all") + one.slice(all.length);
+  }).join(",");
+  if (printing) {
+    const match = matchMedia.bind(window);
+    window.matchMedia = (media) => Object.defineProperty(match(screened(String(media))), "media", { value: match(media).media });
+    for (const name of ["beforeprint", "afterprint"]) listen(name, (e) => e.stopImmediatePropagation(), true);
+  }
+
   // What is in sight, and how large: told as the clock goes.
   const always = (name, value) => Object.defineProperty(document, name, { get: () => value });
   always("visibilityState", "visible");
@@ -440,7 +454,7 @@
     let pages, softened, columns, cut;
     if (printing) { // on paper: no window to see it through
       scroll({ top: 0, behavior: "instant" });
-      const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet });
+      const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet, screened });
       try { await paper.ready(); } catch { /* printed as it is */ }
       pages = paper.pages();
       softened = paper.softened();
