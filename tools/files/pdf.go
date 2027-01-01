@@ -89,7 +89,7 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 	for _, n := range append(r.Notes, r.said...) {
 		out.Content += "\n" + n
 	}
-	out.Content += w.tookStep(ctx, in, t.real)
+	out.Content += notesGone(ctx, was, in) + w.tookStep(ctx, in, t.real)
 	out, shown := w.withPages(out, data, r.Pages, len(r.said) > 0)
 	w.look(t.real, l, data, shown)
 	return out, nil
@@ -109,7 +109,7 @@ func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earli
 		return madePDF{}, looked{}, err
 	}
 	goesOn := slices.ContainsFunc(sources, func(s source) bool { return pathsec.Real(s.Path) == real })
-	if earlier && !(goesOn && whole(sources)) { // put together with others, or cut, it would be lost too
+	if earlier && !w.goesOver(ctx, sources, real, goesOn) { // put together with others, or cut, it would be lost too
 		return madePDF{}, looked{}, agent.ToolError(ErrInput, w.display(real)+" is there already, from an earlier work: made anew, that would be lost. Give in path a new name, and tell the user which file is the new one.")
 	}
 	l, err := w.again(agent.RunID(ctx), real, !goesOn)
@@ -486,7 +486,7 @@ func (w *workspace) sawPDF(ctx context.Context, o *opened, doc *document.Doc, fo
 		}
 		now.blank = blanks
 	}
-	doc.Text = notesText(ctx, o) + chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
+	doc.Text = w.originText(ctx, o.real) + notesText(ctx, o) + chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
 	doc.Scans = scansIn(doc.Text, doc.Scans)
 	w.remember(o.real, now)
 	return nil

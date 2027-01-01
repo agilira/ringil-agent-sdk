@@ -21,6 +21,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -130,6 +131,66 @@ func TestAPageSentAndPrintedIsNoCopy(t *testing.T) {
 		copies := sentCopiesIn(t, h.c)
 		if len(copies) != 1 || filepath.Ext(copies[0].Path) != ".html" || textAt(t, copies[0].Path) != "<p>due</p>" {
 			t.Errorf("%+v %s", copies, lastTold(h))
+		}
+	})
+}
+
+// printCall is edit_pdf of the page listino.html, into that PDF.
+func printCall(path string, changes ...map[string]any) fake.Step {
+	return fake.Call("edit_pdf", saidJSON(map[string]any{"path": path, "from": []any{map[string]string{"path": "listino.html"}}, "changes": changes}))
+}
+
+func readPDF(path string) fake.Step {
+	return fake.Call("read_document", saidJSON(map[string]string{"path": path}))
+}
+
+// In a later request of the app opened again, the PDF says which page it was
+// printed from, that page moved too, and is printed again in its place; one
+// changed itself since is not.
+func TestAPDFKnowsItsPage(t *testing.T) {
+	pdfStarted(t)
+	var given []string
+	work := []fake.Step{fake.Call("start_work", `{"title":"Listino"}`), fake.Call("write_file", `{"path":"listino.html","content":"<p>uno</p>"}`),
+		printCall("listino.pdf"), printCall("timbrato.pdf", map[string]any{"action": "watermark", "text": "BOZZA"}),
+		fake.Call("organize_files", `{"changes":[{"do":"move","path":"listino.html","to":"pagine/listino.html"}]}`), fake.Reply("fatto"), {}, {}, {}, {}, fake.Reply("fatto")}
+	appAPISetup(t, nil, "models: [openai:m]\n", work, func(c *cli) { c.press = pressOf(t, &given) }, func(h *harness, _ *serve.Server, call appCall) {
+		ask := func(chat string) {
+			settled(t, call, runID(must(t, call, "POST", "/v1/runs", saidJSON(map[string]any{"profile": "default", "conversation": chat, "mode": "accept-edits", "input": "correggi il listino"}), http.StatusCreated)))
+		}
+		ask("c-1")
+		made, _ := filepath.Glob(filepath.Join(pathsec.Real(h.c.sharedFolder()), "*", "listino.pdf"))
+		if len(made) != 1 {
+			t.Fatal(made, lastTold(h))
+		}
+		dir := filepath.Dir(made[0])
+		page := filepath.Join(dir, "pagine", "listino.html")
+		again := func(name string) fake.Step {
+			return fake.Call("edit_pdf", saidJSON(map[string]any{"path": filepath.Join(dir, name), "from": []any{map[string]string{"path": page}}}))
+		}
+		work[6], work[7] = readPDF(made[0]), again("listino.pdf")
+		work[8], work[9] = readPDF(filepath.Join(dir, "timbrato.pdf")), again("timbrato.pdf")
+		ask("c-1")
+		told := lastTold(h)
+		for _, w := range []string{"printed from the page", "pagine", "in path this same PDF", "Wrote listino.pdf", "was changed itself since", "from an earlier work"} {
+			if !strings.Contains(filepath.ToSlash(told), w) {
+				t.Errorf("no %q in %s", w, told)
+			}
+		}
+		if data := textAt(t, made[0]); strings.Contains(data, "listino.html") || strings.Contains(data, filepath.Base(dir)) {
+			t.Error("the PDF says where it comes from")
+		}
+	})
+}
+
+// A PDF made in tmp is a step of the agent's: the user is not shown it.
+func TestAStepInTmpIsNotShown(t *testing.T) {
+	pdfStarted(t)
+	var given []string
+	steps := []fake.Step{fake.Call("start_work", `{"title":"Prova"}`), fake.Call("write_file", `{"path":"listino.html","content":"<p>uno</p>"}`), printCall("tmp/full.pdf"), fake.Reply("fatto")}
+	appAPISetup(t, nil, "models: [openai:m]\n", steps, func(c *cli) { c.press = pressOf(t, &given) }, func(h *harness, _ *serve.Server, call appCall) {
+		settled(t, call, runID(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"c-1","mode":"accept-edits","input":"prova"}`, http.StatusCreated)))
+		if told := lastTold(h); !strings.Contains(told, "Created tmp") || showsPDF(t, h.c) {
+			t.Error("shown, or not made:", told)
 		}
 	})
 }

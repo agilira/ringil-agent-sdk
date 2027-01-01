@@ -8,12 +8,16 @@ package files
 import (
 	"bytes"
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/pdf"
 )
 
 // Printed is a page as a PDF, and what the model is told of it: above all what
@@ -97,4 +101,57 @@ func upTo(n int) []int {
 		out[i] = i + 1
 	}
 	return out
+}
+
+// origin is the page that the PDF at real was printed from, "" for none.
+func (w *workspace) origin(ctx context.Context, real string) (page string, reworked bool) {
+	if w.printedFrom == nil || w.print == nil {
+		return "", false
+	}
+	return w.printedFrom(ctx, real)
+}
+
+// goesOver: what is made of sources may take the place of the PDF at real, of an
+// earlier work, with nothing of it lost; goesOn, that PDF is one of them.
+func (w *workspace) goesOver(ctx context.Context, sources []source, real string, goesOn bool) bool {
+	return goesOn && whole(sources) || w.printsAgain(ctx, sources, real)
+}
+
+// printsAgain: sources are the page that the PDF at real was printed from, and
+// nothing that was done to the PDF since would be lost.
+func (w *workspace) printsAgain(ctx context.Context, sources []source, real string) bool {
+	if !whole(sources) || !isPage(sources[0].Path) {
+		return false
+	}
+	page, reworked := w.origin(ctx, real)
+	return page != "" && !reworked && pathsec.Real(page) == pathsec.Real(sources[0].Path)
+}
+
+// originText says what page the PDF at real was printed from: to correct it, it
+// is that page that is changed.
+func (w *workspace) originText(ctx context.Context, real string) string {
+	page, reworked := w.origin(ctx, real)
+	if page == "" {
+		return ""
+	}
+	if _, err := os.Stat(page); err != nil {
+		return "[It was printed from a page that is no longer there, " + w.display(page) + ". To change its text, make the page again and a new PDF of it, and tell the user.]\n\n"
+	}
+	said := "[It was printed from the page " + w.display(page) + ". To change what it says or how it looks, correct that page and print it again: edit_pdf with the page in from, and in path "
+	if reworked {
+		return said + "a new name: this PDF was changed itself since, and that would be lost. Make those changes again, if they are still wanted.]\n\n"
+	}
+	return said + "this same PDF.]\n\n"
+}
+
+// notesGone says that the PDF was, now printed again, had notes on it.
+func notesGone(ctx context.Context, was []byte, in editPDFIn) string {
+	if len(was) == 0 || !isPage(in.From[0].Path) {
+		return ""
+	}
+	all, _, err := pdf.Notes(ctx, bytes.NewReader(was), int64(len(was)))
+	if err != nil || len(all) == 0 {
+		return ""
+	}
+	return "\nThe notes that were marked on it, " + strconv.Itoa(len(all)) + ", are not on the new one: tell the user."
 }

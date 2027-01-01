@@ -168,7 +168,7 @@ func (c *cli) notOver(input json.RawMessage, path string) string {
 		return before
 	}
 	starts := slices.ContainsFunc(from, func(f string) bool { return f == at || sameFile(f, at) })
-	if p.goesAt(at, origin, starts) {
+	if p.goesAt(at, origin, starts) || c.printsAgain(from, at) {
 		return path
 	}
 	free := freeAfter(path)

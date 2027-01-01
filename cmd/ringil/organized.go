@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
@@ -122,7 +123,18 @@ func (c *cli) whereMoved(ctx context.Context, done []files.Organized) (moved map
 			shown++
 		}
 	}
+	pagesMoved(rows, done, moved)
 	return moved, shown
+}
+
+// pagesMoved has in moved the pages that the PDFs of rows were printed from:
+// one of the user's is in no chat.
+func pagesMoved(rows []artifact.Artifact, done []files.Organized, moved map[string]string) {
+	for _, a := range rows {
+		if to := goneTo(a.PrintedFrom, done); a.PrintedFrom != "" && to != a.PrintedFrom {
+			moved[a.PrintedFrom] = to
+		}
+	}
 }
 
 // goneTo is where path is after done, in its order.

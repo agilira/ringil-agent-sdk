@@ -121,6 +121,7 @@ func (idx *index) moveFile(from, to, title string) map[string]string {
 		idx.Artifacts[i].Title = cmp.Or(title, a.Title)
 		ids[a.ID] = idx.Artifacts[i].ID
 	}
+	idx.movePages(placesOf(map[string]string{from: to}).now)
 	for i := range idx.Sets {
 		if at := slices.Index(idx.Sets[i].Paths, from); at >= 0 {
 			idx.Sets[i].Paths[at] = to

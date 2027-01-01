@@ -705,7 +705,7 @@ func (c *cli) tools(ctx *orpheus.Context, mem agent.Memory, cat *skills.Catalog)
 	gf := c.galleryFiles()
 	c.toolsSet, c.galleryGranted = true, len(gf) > 0
 	ws, err := files.New(files.Config{Dirs: dirs, ReadOnly: append(slices.Clone(c.links), gf...), Kept: c.sentFolders(), Own: c.ownDirs(), OwnRead: own, ReadFiles: linked, Ask: c.askAccess, AllowFile: c.wroteFile, ConfirmProtected: c.confirmProtected, Exclude: c.excluded(),
-		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Print: c.pagePrinter(), Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed, Blind: !c.sees(ctx).images, Trash: c.toTrash(), Organized: c.organized})
+		Protected: protectedPatterns, ProtectedFiles: c.protectedFiles(ctx), Print: c.pagePrinter(), PrintedFrom: c.printedFrom, Movable: c.movable(), Reveal: c.reveal, Hide: c.filter().Of, Closed: c.closed, Blind: !c.sees(ctx).images, Trash: c.toTrash(), Organized: c.organized})
 	if err != nil {
 		return nil, err
 	}
