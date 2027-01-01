@@ -115,7 +115,6 @@ jobs:
         echo "GOCACHE=$RUNNER_TEMP/go-results" >> "$GITHUB_ENV"
         echo "IMAGE=$ImageOS-$ImageVersion-$(bwrap --version 2>/dev/null | tr ' ' '-' || true)" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
-      id: results
       if: env.FRESH != 'true'
       with:
         path: ${{ runner.temp }}/go-results
@@ -124,8 +123,11 @@ jobs:
           ${{ matrix.part }}-${{ runner.os }}-${{ env.IMAGE }}-
           ${{ matrix.part }}-${{ runner.os }}-
     - name: Results of another image left out
-      if: env.FRESH != 'true' && !contains(steps.results.outputs.cache-matched-key, env.IMAGE)
-      run: go clean -testcache
+      if: env.FRESH != 'true'
+      shell: bash
+      run: |
+        if [ "$(cat "$GOCACHE/image" 2>/dev/null)" = "$IMAGE" ]; then echo "same image"; exit; fi
+        mkdir -p "$GOCACHE" && go clean -testcache && echo "$IMAGE" > "$GOCACHE/image"
     - name: Library
       if: matrix.part == 'library'
       # the PDF tests alone take five minutes on a slow runner
@@ -289,7 +291,6 @@ jobs:
         echo "GOCACHE=$RUNNER_TEMP/go-results" >> "$GITHUB_ENV"
         echo "IMAGE=$ImageOS-$ImageVersion-$(bwrap --version 2>/dev/null | tr ' ' '-' || true)" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
-      id: results
       if: env.FRESH != 'true'
       with:
         path: ${{ runner.temp }}/go-results
@@ -298,8 +299,11 @@ jobs:
           vet-${{ runner.os }}-${{ env.IMAGE }}-
           vet-${{ runner.os }}-
     - name: Results of another image left out
-      if: env.FRESH != 'true' && !contains(steps.results.outputs.cache-matched-key, env.IMAGE)
-      run: go clean -testcache
+      if: env.FRESH != 'true'
+      shell: bash
+      run: |
+        if [ "$(cat "$GOCACHE/image" 2>/dev/null)" = "$IMAGE" ]; then echo "same image"; exit; fi
+        mkdir -p "$GOCACHE" && go clean -testcache && echo "$IMAGE" > "$GOCACHE/image"
     - name: Vet
       # The sandbox has per-architecture and per-OS code paths.
       run: |
