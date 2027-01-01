@@ -510,7 +510,7 @@ func TestLivePrintFileLinks(t *testing.T) {
 	for _, a := range all {
 		said += goes(t, f, a) + "|"
 	}
-	if said != "https://e.com/a|" || out.Lost != 8 {
+	if said != "https://e.com/a|" || out.Lost < 7 { // WebKit on Linux does not count the script
 		t.Errorf("links: %q, %d lost", said, out.Lost)
 	}
 	tellsNothing(t, f)

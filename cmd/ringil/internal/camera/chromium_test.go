@@ -4,7 +4,7 @@
 //
 // WebView2 is Chromium: one with no window, given the same orders as
 // browser_windows.go gives, prints the same. RINGIL_LIVE_CHROMIUM is its
-// program.
+// program: unset, this is not tried.
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -50,6 +50,10 @@ func chromiumPrint(t *testing.T) Printer {
 	if program == "" {
 		t.Skip("RINGIL_LIVE_CHROMIUM is not set")
 	}
+	program, err := exec.LookPath(program)
+	if err != nil {
+		t.Fatalf("RINGIL_LIVE_CHROMIUM names no browser, and nothing is tried of what Windows prints: %v", err)
+	}
 	home := t.TempDir()
 	theirs, to, err := os.Pipe()
 	if err != nil {
@@ -60,7 +64,7 @@ func chromiumPrint(t *testing.T) Printer {
 		t.Fatal(err)
 	}
 	ctx, stop := context.WithTimeout(context.Background(), 2*time.Minute)
-	cmd := exec.CommandContext(ctx, program, "--headless", "--no-sandbox", "--disable-gpu", "--remote-debugging-pipe", "--user-data-dir="+home, "about:blank") // #nosec G204 G702 -- the trial's own, pages of this file alone
+	cmd := exec.CommandContext(ctx, program, "--headless", "--no-sandbox", "--disable-gpu", "--no-first-run", "--password-store=basic", "--remote-debugging-pipe", "--user-data-dir="+home, "about:blank") // #nosec G204 G702 -- the trial's own, pages of this file alone
 	cmd.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "TMPDIR=" + home, "DBUS_SESSION_BUS_ADDRESS=disabled:"}
 	cmd.ExtraFiles = []*os.File{theirs, answers}
 	if err := cmd.Start(); err != nil {

@@ -288,3 +288,32 @@ func movedBy(t *testing.T, f *model.Context, page types.Dict) (m matrix) {
 	}
 	return m
 }
+
+// Two pages put together, each with a place of the same name: a link goes to
+// the place of its own page.
+func TestPrintedSameNames(t *testing.T) {
+	out, _, err := Printed{Plain: chromiumPDF("x"), Wide: 283.4646, High: 595.2756}.Finish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	one := Source{R: bytes.NewReader(out), Size: int64(len(out))}
+	both, err := Merge(t.Context(), []Source{one, one}, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := read(t, both.Data)
+	for n := 1; n <= 2; n++ {
+		page, _, _, err := f.PageDict(t.Context(), n, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		own, err := f.PageDictIndRef(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, _ := f.DereferenceDict(page.ArrayEntry("Annots")[0])
+		if to := link.ArrayEntry("Dest"); len(to) == 0 || to[0] != types.Object(*own) {
+			t.Errorf("the link of page %d goes to %v, not to %v", n, link["Dest"], own)
+		}
+	}
+}

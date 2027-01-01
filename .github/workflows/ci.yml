@@ -204,6 +204,11 @@ jobs:
       run: |
         rm -rf appdist && cp -r ../../app/dist appdist && touch appdist/index.html
         RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -count=1 -tags desktop,nodynamic -run 'LiveCamera|LivePrint' -v -timeout 10m .
+    - name: Pages printed as Windows does (live)
+      # WebView2 is Chromium: the runner's Chrome gives the same PDF
+      if: matrix.part == 'modules' && runner.os == 'Linux'
+      working-directory: cmd/ringil
+      run: RINGIL_LIVE_CHROMIUM=google-chrome go test -count=1 -tags nodynamic -run TestChromiumPrint -v -timeout 5m ./internal/camera
     - name: What it printed
       if: always() && matrix.part == 'modules' && runner.os != 'Linux'
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
