@@ -257,7 +257,7 @@ func TestWindowsRecoversAfterCrash(t *testing.T) {
 // middle of the run, and returns the run's name.
 func crashHost(t *testing.T, b bench) string {
 	t.Helper()
-	host := exec.Command(os.Args[0])
+	host := exec.Command(b.exe)
 	host.Env = append(os.Environ(), "RINGIL_SANDBOX_HOST="+b.bin+";"+b.work+";"+b.exe)
 	stdout, err := host.StdoutPipe()
 	if err != nil {

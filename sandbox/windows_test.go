@@ -15,16 +15,18 @@ import (
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"golang.org/x/sys/windows"
 )
 
-// The sandboxed program is this test binary, copied where the sandbox
-// may read it, run in helper mode: RINGIL_SANDBOX_HELPER says what to do.
+// The sandboxed program is this package's tests, put where the sandbox may
+// read it and run in helper mode: RINGIL_SANDBOX_HELPER says what to do.
 func TestMain(m *testing.M) {
 	if what := os.Getenv("RINGIL_SANDBOX_HELPER"); what != "" {
 		os.Exit(helper(what, os.Args[len(os.Args)-1]))
@@ -114,6 +116,23 @@ type bench struct {
 	exe                string
 }
 
+// helperProgram is these tests built without the race detector, whatever
+// they run with themselves: each of the many programs started here would ask
+// Windows for its memory at a fixed address, and now and then one finds it
+// taken and ends before it begins (1/1, error 487).
+var helperProgram = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "ringil-helper-")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	exe := filepath.Join(dir, "helper.exe")
+	if out, err := exec.Command("go", "test", "-c", "-o", exe, ".").CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("the helper is not built: %w: %s", err, out)
+	}
+	return os.ReadFile(exe)
+})
+
 func newBench(t *testing.T) bench {
 	t.Helper()
 	root := t.TempDir()
@@ -123,12 +142,8 @@ func newBench(t *testing.T) bench {
 			t.Fatal(err)
 		}
 	}
-	self, err := os.Executable()
-	if err != nil {
-		t.Fatal(err)
-	}
 	b.exe = filepath.Join(b.bin, "helper.exe")
-	data, err := os.ReadFile(self)
+	data, err := helperProgram()
 	if err != nil {
 		t.Fatal(err)
 	}

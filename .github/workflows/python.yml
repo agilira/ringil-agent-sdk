@@ -20,6 +20,11 @@ on:
         description: 'Which making of its libraries: 1, then 2 when they change'
         required: true
         default: '1'
+      system:
+        description: 'Where it is tried: one alone does not publish'
+        type: choice
+        options: [all, linux, windows, darwin]
+        default: all
       publish:
         description: 'Publish it, once every system has tried it'
         type: boolean
@@ -32,8 +37,28 @@ jobs:
   # Nothing is compiled: one machine makes them all.
   build:
     runs-on: ubuntu-24.04
+    outputs:
+      systems: ${{ steps.systems.outputs.list }}
     steps:
     - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - name: Where it is tried
+      id: systems
+      env:
+        SYSTEM: ${{ inputs.system }}
+        # On an older Linux on its own alone: its bubblewrap is too old for the
+        # sandbox.
+        ALL: |
+          [
+            {"target": "linux-amd64", "runner": "ubuntu-22.04", "alone": true},
+            {"target": "linux-amd64", "runner": "ubuntu-24.04"},
+            {"target": "linux-arm64", "runner": "ubuntu-22.04-arm", "alone": true},
+            {"target": "linux-arm64", "runner": "ubuntu-24.04-arm"},
+            {"target": "windows-amd64", "runner": "windows-latest"},
+            {"target": "darwin-arm64", "runner": "macos-15"},
+            {"target": "darwin-amd64", "runner": "macos-15-intel"}
+          ]
+      run: |
+        echo "list=$(jq -c --arg s "$SYSTEM" 'map(select($s == "all" or (.target | startswith($s))))' <<<"$ALL")" >> "$GITHUB_OUTPUT"
     - name: Build
       env:
         VERSION: ${{ inputs.version }}
@@ -51,30 +76,12 @@ jobs:
         compression-level: 0
         if-no-files-found: error
 
-  # On an older Linux on its own alone: its bubblewrap is too old for the
-  # sandbox.
   check:
     needs: build
     strategy:
       fail-fast: false
       matrix:
-        include:
-        - target: linux-amd64
-          runner: ubuntu-22.04
-          alone: true
-        - target: linux-amd64
-          runner: ubuntu-24.04
-        - target: linux-arm64
-          runner: ubuntu-22.04-arm
-          alone: true
-        - target: linux-arm64
-          runner: ubuntu-24.04-arm
-        - target: windows-amd64
-          runner: windows-latest
-        - target: darwin-arm64
-          runner: macos-15
-        - target: darwin-amd64
-          runner: macos-15-intel
+        include: ${{ fromJSON(needs.build.outputs.systems) }}
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -122,7 +129,7 @@ jobs:
         cd cmd/ringil && go test -run LivePython -v -timeout 15m .
 
   publish:
-    if: inputs.publish
+    if: inputs.publish && inputs.system == 'all'
     needs: check
     runs-on: ubuntu-24.04
     permissions:
