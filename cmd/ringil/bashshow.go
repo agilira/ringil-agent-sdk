@@ -6,6 +6,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
@@ -171,27 +173,43 @@ func (c *cli) showChanged(ctx context.Context, paths []string) string {
 	return said
 }
 
+// lastWrite is one of the user's files as it was last written; sum is its
+// content's, when it was just written: a disk's clock may go by ticks, and
+// two writes fall in one.
+type lastWrite struct {
+	fileStamp
+	sum string
+}
+
+// clockTick is the longest tick of a disk's clock (FAT's: two seconds).
+const clockTick = 2 * time.Second
+
 // writtenAt is each of the user's files in got as it was last written.
-func (c *cli) writtenAt(got map[string]int64) map[string]fileStamp {
-	out := map[string]fileStamp{}
+func (c *cli) writtenAt(got map[string]int64) map[string]lastWrite {
+	out := map[string]lastWrite{}
 	for path := range got {
 		if !c.isUsersFile(path) {
 			continue
 		}
-		if info, err := os.Lstat(path); err == nil {
-			out[path] = leftAs(info)
+		info, err := os.Lstat(path)
+		if err != nil {
+			continue
 		}
+		w := lastWrite{fileStamp: leftAs(info)}
+		if time.Since(w.at) <= clockTick {
+			w.sum = fileSum(path)
+		}
+		out[path] = w
 	}
 	return out
 }
 
 // rewrittenFiles are the files in before written again in after, by path;
-// none when a command writes too many (a build, a checkout). By their size
-// too: a disk's clock may go by ticks, and two writes fall in one.
-func rewrittenFiles(before, after map[string]fileStamp) []string {
+// none when a command writes too many (a build, a checkout).
+func rewrittenFiles(before, after map[string]lastWrite) []string {
 	var out []string
-	for path, at := range after {
-		if was, ok := before[path]; ok && (!was.at.Equal(at.at) || was.size != at.size) {
+	for path, now := range after {
+		if was, ok := before[path]; ok && was.again(path, now) {
 			out = append(out, path)
 		}
 	}
@@ -200,6 +218,18 @@ func rewrittenFiles(before, after map[string]fileStamp) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// again: the file at path, now as it is, was written since w.
+func (w lastWrite) again(path string, now lastWrite) bool {
+	if !w.at.Equal(now.at) || w.size != now.size {
+		return true
+	}
+	if w.sum == "" {
+		return false
+	}
+	sum := cmp.Or(now.sum, fileSum(path))
+	return sum != "" && sum != w.sum
 }
 
 // keptPaths are the paths of the conversation's artifacts.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -356,13 +357,44 @@ func TestAProjectInAHiddenFolderIsShown(t *testing.T) {
 	}
 }
 
-// A file is written again when its time changes, or its size alone: two
-// writes may fall in one tick of the disk's clock.
+// A file is written again when its time changes, or its size, or what it
+// says: two writes may fall in one tick of the disk's clock.
 func TestWrittenAgainInTheSameTick(t *testing.T) {
-	now := time.Now()
-	before := map[string]fileStamp{"same": {now, 3}, "longer": {now, 3}, "later": {now, 3}, "gone": {now, 3}}
-	after := map[string]fileStamp{"same": {now, 3}, "longer": {now, 7}, "later": {now.Add(time.Nanosecond), 3}, "new": {now, 3}}
-	if got := strings.Join(rewrittenFiles(before, after), " "); got != "later longer" {
-		t.Errorf("%q", got)
+	dir, now := t.TempDir(), time.Now()
+	c := &cli{cwd: func() (string, error) { return dir, nil }}
+	old := now.Add(-time.Hour)
+	write := func(name, body string, at time.Time) string {
+		path := filepath.Join(dir, name+".html")
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	got := map[string]int64{}
+	for _, name := range []string{"same", "other words", "longer", "later", "gone"} {
+		got[write(name, "abc", now)] = 3
+	}
+	got[write("old", "abc", old)] = 3
+	before := c.writtenAt(got)
+	write("same", "abc", now)
+	write("other words", "xyz", now)
+	write("longer", "abcd", now)
+	write("later", "abc", now.Add(time.Second))
+	got[write("new", "abc", now)] = 3
+	if err := os.Remove(filepath.Join(dir, "gone.html")); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, path := range rewrittenFiles(before, c.writtenAt(got)) {
+		names = append(names, strings.TrimSuffix(filepath.Base(path), ".html"))
+	}
+	if !slices.Equal(names, []string{"later", "longer", "other words"}) {
+		t.Errorf("%q", names)
+	}
+	if before[filepath.Join(dir, "same.html")].sum == "" || before[filepath.Join(dir, "old.html")].sum != "" {
+		t.Error("only a file just written is read")
 	}
 }
