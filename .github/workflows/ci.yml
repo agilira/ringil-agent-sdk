@@ -103,9 +103,10 @@ jobs:
       run: echo "RINGIL_REQUIRE_SANDBOX=1" >> "$GITHUB_ENV"
     # What Go built and tested before is kept: a package none of whose
     # files changed, nor those it is made of or reads, is not tested again
-    # (1/1). Kept for one image of the runner and one sandbox: a new one
-    # tests everything, and so does a fresh run, which neither takes nor
-    # leaves results: one that fails at times would stay hidden.
+    # (1/1). Results are good for one image of the runner and one sandbox:
+    # on a new one everything is tested, from what was already built. A
+    # fresh run neither takes nor leaves results: a test that fails at
+    # times would stay hidden.
     - name: Results kept
       if: env.FRESH != 'true'
       shell: bash
@@ -114,11 +115,17 @@ jobs:
         echo "GOCACHE=$RUNNER_TEMP/go-results" >> "$GITHUB_ENV"
         echo "IMAGE=$ImageOS-$ImageVersion-$(bwrap --version 2>/dev/null | tr ' ' '-' || true)" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
+      id: results
       if: env.FRESH != 'true'
       with:
         path: ${{ runner.temp }}/go-results
         key: ${{ matrix.part }}-${{ runner.os }}-${{ env.IMAGE }}-${{ github.sha }}
-        restore-keys: ${{ matrix.part }}-${{ runner.os }}-${{ env.IMAGE }}-
+        restore-keys: |
+          ${{ matrix.part }}-${{ runner.os }}-${{ env.IMAGE }}-
+          ${{ matrix.part }}-${{ runner.os }}-
+    - name: Results of another image left out
+      if: env.FRESH != 'true' && !contains(steps.results.outputs.cache-matched-key, env.IMAGE)
+      run: go clean -testcache
     - name: Library
       if: matrix.part == 'library'
       # the PDF tests alone take five minutes on a slow runner
@@ -282,11 +289,17 @@ jobs:
         echo "GOCACHE=$RUNNER_TEMP/go-results" >> "$GITHUB_ENV"
         echo "IMAGE=$ImageOS-$ImageVersion-$(bwrap --version 2>/dev/null | tr ' ' '-' || true)" >> "$GITHUB_ENV"
     - uses: actions/cache@v4
+      id: results
       if: env.FRESH != 'true'
       with:
         path: ${{ runner.temp }}/go-results
         key: vet-${{ runner.os }}-${{ env.IMAGE }}-${{ github.sha }}
-        restore-keys: vet-${{ runner.os }}-${{ env.IMAGE }}-
+        restore-keys: |
+          vet-${{ runner.os }}-${{ env.IMAGE }}-
+          vet-${{ runner.os }}-
+    - name: Results of another image left out
+      if: env.FRESH != 'true' && !contains(steps.results.outputs.cache-matched-key, env.IMAGE)
+      run: go clean -testcache
     - name: Vet
       # The sandbox has per-architecture and per-OS code paths.
       run: |
