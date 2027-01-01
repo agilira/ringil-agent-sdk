@@ -89,8 +89,9 @@ func (p PrintedPage) Said() string {
 		on += ", for the page asks for none (@page { size: ...; margin: ... })"
 	}
 	add(true, on+".")
-	add(len(p.Page.Cut) > 0, "CUT OFF, past the edge of the paper or in a part that scrolls: "+few(p.Page.Cut, " | ")+". Correct the page before you say it is done: what is in it is as wide as the paper (width: 100%, smaller letters, or @page { size: A4 landscape }), and nothing scrolls (no fixed height, no overflow: auto).")
+	add(len(p.Page.Cut) > 0, "CUT OFF, past the edge of the paper, in a part that scrolls, or closed: "+few(p.Page.Cut, " | ")+". Correct the page before you say it is done: what is in it is as wide as the paper (width: 100%, smaller letters, or @page { size: A4 landscape }), nothing scrolls (no fixed height, no overflow: auto), and each <details> is open.")
 	add(p.Lost > 0, fmt.Sprintf("Links that do not work in the PDF: %d. One goes to a whole address (https://...) or to a place of the page (#name), not to another file.", p.Lost))
+	add(p.Page.Columns > 0, fmt.Sprintf("Texts in columns (CSS columns) that are in ONE column in the PDF: %d. To have them side by side, put the text in separate boxes of a row (display: flex or grid), each no taller than a page, and print again.", p.Page.Columns))
 	add(p.Page.Softened > 0, fmt.Sprintf("Things whose filter (blur, shadow, black and white, ...) is not in the PDF: %d. They are there, without it.", p.Page.Softened))
 	add(p.Paper.More, "What @page says of some pages alone, or puts in the margins (a page number), is not in the PDF.")
 	add(p.Page.Broken > 0, fmt.Sprintf("Pictures that are not in the PDF: %d. A page has those of its own folder, nothing from the web.", p.Page.Broken))

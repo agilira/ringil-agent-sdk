@@ -18,9 +18,11 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -191,6 +193,39 @@ func TestAStepInTmpIsNotShown(t *testing.T) {
 		settled(t, call, runID(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"c-1","mode":"accept-edits","input":"prova"}`, http.StatusCreated)))
 		if told := lastTold(h); !strings.Contains(told, "Created tmp") || showsPDF(t, h.c) {
 			t.Error("shown, or not made:", told)
+		}
+	})
+}
+
+// A stamp put by a worker that shows nothing is not lost to a new print: the PDF
+// is known to be changed since.
+func TestAWorkersStampIsNotPrintedOver(t *testing.T) {
+	pdfStarted(t)
+	var given []string
+	work := []fake.Step{fake.Call("start_work", `{"title":"Listino"}`), fake.Call("write_file", `{"path":"listino.html","content":"<p>uno</p>"}`), printCall("listino.pdf"), fake.Reply("fatto")}
+	appAPISetup(t, nil, "models: [openai:m]\n", work, func(c *cli) { c.press = pressOf(t, &given) }, func(h *harness, _ *serve.Server, call appCall) {
+		settled(t, call, runID(must(t, call, "POST", "/v1/runs", `{"profile":"default","conversation":"c-1","mode":"accept-edits","input":"x"}`, http.StatusCreated)))
+		made, _ := filepath.Glob(filepath.Join(pathsec.Real(h.c.sharedFolder()), "*", "listino.pdf"))
+		if len(made) != 1 {
+			t.Fatal(lastTold(h))
+		}
+		page, _ := h.c.printedFrom(t.Context(), made[0])
+		if !h.c.printsAgain([]string{page}, made[0]) {
+			t.Fatal("not printed again even before the stamp")
+		}
+		stamping := agent.NewTool("edit_pdf", "x", func(context.Context, struct {
+			Path string `json:"path"`
+		}) (agent.ToolOutput, error) {
+			return agent.ToolOutput{Content: "ok"}, nil
+		})
+		in := saidJSON(map[string]any{"path": made[0], "from": []any{map[string]string{"path": made[0]}}, "changes": []any{map[string]string{"action": "watermark", "text": "VISTO"}}})
+		h.c.workerAdds = map[string]bool{"timbri": false}
+		ctx := delegate.WithCurrent(artifact.WithScope(t.Context(), "c-1"), delegate.Info{Task: 1, Worker: "timbri"})
+		if _, err := (showingPDF{showing{Tool: stamping, c: h.c}}).Call(ctx, []byte(in)); err != nil {
+			t.Fatal(err)
+		}
+		if h.c.printsAgain([]string{page}, made[0]) {
+			t.Error("the stamp would be printed over")
 		}
 	})
 }

@@ -205,3 +205,26 @@ func TestPrintedPaper(t *testing.T) {
 		t.Error("no PDF was taken")
 	}
 }
+
+// Of the links that a browser wrote, those to what is on the computer, and the
+// page's own, are not left: they would say the user's folders.
+func TestPrintedFileLinks(t *testing.T) {
+	const own = "http://127.0.0.1:4000/x"
+	link := func(does string) string {
+		return "<</Type/Annot/Subtype/Link/Rect[10 10 50 20]/A<<" + does + ">>>>"
+	}
+	links := ""
+	for _, to := range []string{"https://e.com/a", "MAILTO:a@e.com", "FILE:///home/u/a", "file:///a", "c:/Users/u/a.html", `c:\\Users\\u`, "smb://nas/a", "javascript:x", "altra.html", own + "/b.html", ""} {
+		links += link("/S/URI/URI(" + to + ")")
+	}
+	links += link("/S/Launch/F(a.exe)") + link("/S/GoTo/D[3 0 R/XYZ null 9 null]")
+	data := built("<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<<>>/Annots["+links+"]>>", "<</Length 1>>\nstream\n \nendstream")
+	out, lost, err := Printed{Plain: data, Wide: 595, High: 842, Own: own}.Finish(t.Context())
+	if err != nil || lost != 10 {
+		t.Fatal(lost, err)
+	}
+	if got := strings.Join(linksIn(t, out), "|"); got != "1 10 10 50 20 https://e.com/a|1 10 10 50 20 MAILTO:a@e.com|1 10 10 50 20 page 1 9" {
+		t.Error(got)
+	}
+}

@@ -104,7 +104,7 @@ func (s showingPDF) Call(ctx context.Context, input json.RawMessage) (agent.Tool
 	}
 	was := s.c.originOf(ctx, input) // before: a PDF that was a step to this one is gone after
 	out, err := s.showing.Call(ctx, input)
-	if err == nil && s.c.mayShow(ctx) {
+	if err == nil { // a worker that shows nothing may still change what is shown
 		s.c.keepOrigin(ctx, input, s.c.absPath(in.Path), was)
 	}
 	return out, err

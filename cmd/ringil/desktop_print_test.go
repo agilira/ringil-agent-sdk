@@ -77,6 +77,8 @@ var printCases = []struct {
 	lost  int
 	reads []string
 }{
+	{"tre-colonne", `<div style="columns:3">` + many(12, `<p>riga %d. `+liveWords) + `</div>`, 1, false, 0, []string{"riga 0.", "riga 5.", "riga 11."}},
+	{"firme", `<style>@page{size:A4;margin:20mm}body{margin:0}</style><div style="height:252mm">Contratto</div><div style="display:flex;gap:20mm"><div style="border-bottom:1px solid;width:60mm;height:20mm"><b></b></div></div>`, 2, false, 0, []string{"Contratto"}},
 	{"senza-misura", `<h1>Titolo</h1><p>ciao`, 1, false, 0, []string{"Titolo"}},
 	{"volantino", `<style>@page{size:100mm 210mm;margin:0}section{height:210mm;break-after:page}</style>` + liveFull + many(3, `<section>Lato %d</section>`), 3, true, 0, nil},
 	{"a4-pieno", `<style>@page{size:A4;margin:0}section{height:297mm}</style>` + liveFull + many(50, `<section>Foglio %d.</section>`), 50, true, 0, []string{"Foglio 49."}},
@@ -132,7 +134,11 @@ func readBack(t *testing.T, data []byte) (words []string, sheets []image.Image) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.Split(d.Text, "--- Page "), sheets
+	words = strings.Split("\n"+d.Text, "\n## Page ")[1:]
+	if d.Cut || len(words) != n && len(d.Scans) == 0 { // or nothing would be looked at
+		t.Fatalf("the words of %d pages, not of %d", len(words), n)
+	}
+	return words, sheets
 }
 
 // fullOf checks that the colour of the sheets goes to their edges.
@@ -262,6 +268,10 @@ func linkAt(t *testing.T, f *model.Context, link types.Object) (at [4]float64) {
 	return at
 }
 
+// invoice is a long one, whose rows end a hair from where its pages do.
+var invoice = `<style>@page{size:A4;margin:15mm}body{font:10pt Arial}header{display:flex;justify-content:space-between;border-bottom:2px solid #246}table{width:100%;border-collapse:collapse;margin-top:8mm}th{background:#246;padding:4px}td{padding:4px;border-bottom:1px solid #ccc}</style>` +
+	`<header><div><h1>Officina Rossi</h1><p>Via Roma 1, Bari</p></div><div><b>Fattura 12/2027</b><br>1 gennaio 2027</div></header><table><thead><tr><th>Capo<th>Voce</thead>` + many(120, `<tr><td>Riga %d.<td>fine %d.</tr>`) + `</table>`
+
 // Nothing is cut between two pages: each row, each card and each line of
 // words is read whole on one of them.
 func TestLivePrintWhole(t *testing.T) {
@@ -272,6 +282,8 @@ func TestLivePrintWhole(t *testing.T) {
 		heads bool
 	}{
 		"tabella":  {`<style>@page{margin:15mm}table{border-collapse:collapse}td{border:1px solid;padding:6px}td:nth-child(2){width:50%}</style><h1>Elenco</h1><table><thead><tr><th>Capo<th>Voce<th>X</thead>` + many(650, row) + `</table>`, true},
+		"a filo":   {`<style>@page{size:A4;margin:15mm}body{margin:0}table{border-spacing:0;width:100%}td,th{padding:0;height:101px}</style><table><thead><tr><th>Capo<th>X</thead>` + many(30, `<tr><td>Riga %d.<td>fine %d.</tr>`) + `</table>`, true},
+		"fattura":  {invoice, true},
 		"staccata": {`<table border=1><thead><tr><th>Capo<th>Voce<th>X</thead>` + many(80, row) + `</table>`, true},
 		"griglia":  {`<style>main{display:grid;grid-template-columns:1fr 1fr;gap:10px}div{border:1px solid;padding:10px}</style><main>` + many(60, `<div>Riga %d.<br>`+liveWords+`<br>fine %d.</div>`) + `</main>`, false},
 		"fila":     {`<style>main{display:flex;flex-wrap:wrap;gap:10px}div{border:1px solid;padding:10px;width:40%}</style><main>` + many(60, `<div>Riga %d.<br>`+liveWords+`<br>fine %d.</div>`) + `</main>`, false},
@@ -283,12 +295,13 @@ func TestLivePrintWhole(t *testing.T) {
 				t.Fatal(err)
 			}
 			words, _ := readBack(t, out.PDF)
-			for n, w := range words[1:] {
+			for n, w := range words {
+				w = strings.Join(strings.Fields(w), "") // PDFium reads some letters as far apart
 				if x.heads && strings.Count(w, "Capo") != 1 {
-					t.Errorf("page %d has its head %d times", n+1, strings.Count(w, "Capo"))
+					t.Errorf("page %d has its head %d times: %.200q", n+1, strings.Count(w, "Capo"), w)
 				}
-				if a, b := strings.Count(w, "Riga "), strings.Count(w, "fine "); a != b || a == 0 {
-					t.Errorf("page %d: %d begin, %d end", n+1, a, b)
+				if a, b := strings.Count(w, "Riga"), strings.Count(w, "fine"); a != b || a == 0 {
+					t.Errorf("page %d: %d begin, %d end in %.300q", n+1, a, b, w)
 				}
 			}
 		})
@@ -440,6 +453,8 @@ func TestLivePrintCut(t *testing.T) {
 		"nascosta": {`<div style="overflow:hidden"><p style="white-space:nowrap;margin-left:700px">fuori anche sullo schermo</div>`, ""},
 		"giusta":   {`<h1>Titolo</h1><p>` + strings.Repeat(liveWords, 30) + `<table style="width:100%"><tr><td>a<td style="text-align:right">b</table><div style="overflow:auto">tutto</div>`, ""},
 		"colonne":  {`<div style="columns:2">` + many(60, `<p>riga %d `+liveWords) + `</div>`, ""},
+		"modulo":   {"<textarea rows=2>uno\ndue\ntre\nquattro</textarea>", "uno due tre quattro"},
+		"chiusa":   {`<details><summary>Quanto costa?</summary>Dieci euro.</details><details open><summary>E poi?</summary>Basta.</details>`, "closed: Quanto costa?"},
 	} {
 		out, err := prints(t.Context(), "taglio-"+name, x.page)
 		if err != nil {
@@ -448,5 +463,37 @@ func TestLivePrintCut(t *testing.T) {
 		if got := strings.Join(out.Page.Cut, "|"); got != x.cut {
 			t.Errorf("%s: cut %q, not %q", name, got, x.cut)
 		}
+	}
+}
+
+// A link to what is on the computer is in no PDF: it would say the user's
+// folders to who is given it. One of the web is.
+func TestLivePrintFileLinks(t *testing.T) {
+	prints := livePrint(t)
+	page := `<a href="https://e.com/a">web</a> `
+	for _, to := range []string{"file:///home/segreto/a.html", "FILE:///C:/Users/segreto/a.html", "C:/Users/segreto/a.html", `C:\Users\segreto\a.html`, `\\nas\segreto\a`, "smb://nas/segreto/a", "segreto/a.html", "javascript:'segreto'"} {
+		page += `<p><a href="` + to + `">uno</a>`
+	}
+	out, err := prints(t.Context(), "link-file", page)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := pagesOf(t, out.PDF, 1)
+	d, _, _, err := f.PageDict(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := f.DereferenceArray(d["Annots"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := ""
+	for _, a := range all {
+		link, _ := f.DereferenceDict(a)
+		to, _ := f.DereferenceStringOrHexLiteral(link.DictEntry("A")["URI"], model.V10, nil)
+		said += to + "|"
+	}
+	if said != "https://e.com/a|" || bytes.Contains(out.PDF, []byte("127.0.0.1")) {
+		t.Errorf("links: %q", said)
 	}
 }

@@ -100,8 +100,8 @@ func TestPrintedSaid(t *testing.T) {
 		t.Error(got)
 	}
 	a4.Asked, a4.More = false, true
-	all := PrintedPage{Paper: a4, Lost: 2, Page: Page{Broken: 3, Fontless: true, pageFound: pageFound{Softened: 4, Cut: []string{"Totale 24"}, Errors: []string{"x is not defined"}}}}.Said()
-	for _, w := range []string{"asks for none", "do not work in the PDF: 2.", "is not in the PDF: 4.", "CUT OFF", "Totale 24", "@page says of some pages", "not in the PDF: 3.", "typeface", "x is not defined"} {
+	all := PrintedPage{Paper: a4, Lost: 2, Page: Page{Broken: 3, Fontless: true, pageFound: pageFound{Softened: 4, Columns: 5, Cut: []string{"Totale 24"}, Errors: []string{"x is not defined"}}}}.Said()
+	for _, w := range []string{"asks for none", "do not work in the PDF: 2.", "is not in the PDF: 4.", "CUT OFF", "ONE column in the PDF: 5.", "Totale 24", "@page says of some pages", "not in the PDF: 3.", "typeface", "x is not defined"} {
 		if !strings.Contains(all, w) {
 			t.Errorf("no %q in %s", w, all)
 		}

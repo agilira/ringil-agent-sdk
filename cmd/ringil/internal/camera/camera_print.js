@@ -26,6 +26,8 @@
       }
     }
   };
+  const edged = (s) => ["Top", "Right", "Bottom", "Left"].some((side) => parseFloat(s[`border${side}Width`]) > 0) || s.boxShadow !== "none" ||
+    s.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor);
   const webkit = !!window.webkit?.messageHandlers; // the others cut their pages well by themselves
   let pages = 0; // how many there are, when known
   const forced = /^(page|always|left|right|recto|verso)$/;
@@ -44,11 +46,22 @@
         continue;
       }
       if (s.breakInside !== "auto" || t > high * 0.6) continue;
-      const edged = ["Top", "Left"].some((side) => parseFloat(s[`border${side}Width`]) > 0) || s.boxShadow !== "none" ||
-        s.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor);
-      if (edged) e.style.breakInside = "avoid";
+      if (edged(s)) e.style.breakInside = "avoid";
     }
     for (let e = document.body; e; e = e.lastElementChild) e.style?.setProperty("break-after", "auto", "important"); // no empty page at the end
+  };
+
+  // single puts one under the other the columns of a text. WebKit prints each
+  // twice as far as it is: the third is off the paper, and a line is cut at the
+  // end of each page (audit 1/1)
+  let columns = 0;
+  const single = (e) => {
+    const s = style(e);
+    if (s.columnCount === "auto" && s.columnWidth === "auto") return;
+    const gap = parseFloat(s.columnGap) || parseFloat(s.fontSize), wide = e.clientWidth - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight);
+    const fit = s.columnWidth === "auto" ? Infinity : Math.max(1, Math.floor((wide + gap) / (parseFloat(s.columnWidth) + gap)));
+    if (Math.min(fit, s.columnCount === "auto" ? Infinity : +s.columnCount) > 1) columns++;
+    e.style.setProperty("columns", "auto", "important");
   };
 
   // flat makes of a grid a flexible box with all in the same place, where that
@@ -169,7 +182,9 @@
         let end = i + 1; // rows one cell goes through are one
         for (let j = i; j < end; j++) for (const c of all[j].cells) end = Math.min(all.length, Math.max(end, j + (c.rowSpan || all.length)));
         const h = all.slice(i, end).reduce((n, r) => n + heights.get(r) + between, 0);
-        if (y > 1 + head && y + h > page + 0.5 && h < page * 0.9) {
+        // a row that ends where the page does goes on the next: on paper a
+        // thread of it may not fit, and the one after would have no head
+        if (y > 1 + head && y + h > page - 0.5 && h < page * 0.9) {
           const left = Math.ceil(page - y) + 3; // a row is whole pixels
           turns.push({ from: all[i], left });
           y += left - page + head;
@@ -210,12 +225,16 @@
       all.selectNodeContents(e);
       return [...all.getClientRects()].some((r) => r.top - top < page - 1 && r.bottom - top > page + 1);
     };
-    // ends is the page where what there is to see of e ends, its edges and
-    // the room around it apart: a page of them alone is not printed
+    // ends is the page where what there is to see of e ends. Of a box with no
+    // words of its own, it is where its edges or its colour begin: what is left
+    // of them on a page more is not printed
     const ends = (e) => {
       let of = e;
       if (e.firstElementChild && !(e instanceof SVGElement)) {
-        if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) return 0;
+        if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) {
+          const r = edged(style(e)) && e.getClientRects()[0];
+          return r && r.width && r.height ? Math.floor((r.left + 5) / wide) + 1 : 0;
+        }
         of = document.createRange();
         of.selectNodeContents(e);
       }
@@ -271,7 +290,10 @@
     try { softened = await plain(); } finally {
       for (const e of every("*")) if (style(e).filter !== "none") e.style.setProperty("filter", "none", "important"); // a black box otherwise
     }
-    for (const e of every("body, body *")) if (style(e).display === "grid") flat(e);
+    for (const e of every("body, body *")) {
+      if (e instanceof HTMLElement) single(e);
+      if (style(e).display === "grid") flat(e);
+    }
     paged();
   };
 
@@ -313,8 +335,9 @@
     for (const e of every(`${all},a${all} *`)) if (e.style.getPropertyPriority("background-color")) e.style.setProperty("background", "var(--ringil-mark)", "important"); // as camera_filter.js left it
     return JSON.stringify(links);
   };
-  // cut is what one reads or sees on a screen by scrolling, and no PDF has: past
-  // the edge of the paper, or in a part that scrolls by itself. What the page
+  // cut is what one reads or sees on a screen by scrolling or opening it, and no
+  // PDF has: past the edge of the paper, in a part that scrolls by itself, in a
+  // <details> that is closed. What the page
   // hides on a screen too is as it wants it.
   const cut = () => {
     const found = [], rtl = style(document.documentElement).direction === "rtl", range = document.createRange();
@@ -332,6 +355,9 @@
     for (const e of every("body *")) {
       if (found.length > 15) break;
       if (/^(script|style|template|noscript)$/i.test(e.localName) || !e.getClientRects().length || style(e).visibility !== "visible") continue;
+      const first = (text) => text.trim().replace(/\s+/g, " ").slice(0, 60);
+      if (e.localName === "details" && !e.open) found.push("closed: " + first(e.querySelector("summary")?.textContent ?? ""));
+      if (e.localName === "textarea" && e.scrollHeight > e.clientHeight + 2) found.push(first(e.value));
       const picture = /^(img|canvas|video)$/i.test(e.localName) && style(e).position !== "absolute";
       const texts = [...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
       if (!picture && !texts.length) continue;
@@ -340,10 +366,10 @@
       if (picture && out(e.getBoundingClientRect(), by)) found.push("a picture" + (e.alt ? " (" + e.alt.slice(0, 60) + ")" : ""));
       for (const n of texts) {
         range.selectNodeContents(n);
-        if ([...range.getClientRects()].some((r) => out(r, by))) found.push(n.data.trim().replace(/\s+/g, " ").slice(0, 60));
+        if ([...range.getClientRects()].some((r) => out(r, by))) found.push(first(n.data));
       }
     }
     return found;
   };
-  return { ready, mark, cut, pages: () => pages, softened: () => softened };
+  return { ready, mark, cut, pages: () => pages, softened: () => softened, columns: () => columns };
 })

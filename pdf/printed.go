@@ -218,7 +218,7 @@ func moved(f *model.Context, page types.Dict, m matrix) error {
 	return nil
 }
 
-// unlink takes out the links the browser wrote to the page's own address, and
+// unlink takes out the links the browser wrote that go nowhere for others, and
 // says how many they were.
 func (p Printed) unlink(ctx context.Context, f *model.Context) (lost int, err error) {
 	for n := 1; n <= f.PageCount; n++ {
@@ -245,14 +245,25 @@ func (p Printed) unlink(ctx context.Context, f *model.Context) (lost int, err er
 	return lost, nil
 }
 
-// ours: the link goes to the page's own address, or to a file.
+// ours: the link goes to the page's own address, or to what is no address of
+// the web's: a file's would say the user's folders (audit 1/1).
 func (p Printed) ours(f *model.Context, link types.Dict) bool {
 	does, err := f.DereferenceDict(link["A"])
 	if err != nil || does == nil {
 		return false
 	}
 	to, err := f.DereferenceStringOrHexLiteral(does["URI"], model.V10, nil)
-	return err == nil && (p.Own != "" && strings.HasPrefix(to, p.Own) || strings.HasPrefix(to, "file:"))
+	if err != nil || to == "" {
+		return does["URI"] != nil || !goesInside(does)
+	}
+	u, err := url.Parse(to)
+	return err != nil || !outside(u) || p.Own != "" && strings.HasPrefix(to, p.Own)
+}
+
+// goesInside: the action goes to a place of the PDF itself.
+func goesInside(does types.Dict) bool {
+	s := does.NameEntry("S")
+	return s != nil && *s == "GoTo"
 }
 
 // within has before, that begins with a q, come before all that page draws.
@@ -370,7 +381,7 @@ func (p Printed) link(ctx context.Context, f *model.Context, on []matrix) (lost 
 func (l Link) action(ctx context.Context, f *model.Context, to []markedAt, on []matrix) (types.Dict, error) {
 	if l.To == 0 {
 		u, err := url.Parse(l.Address)
-		if err != nil || len(l.Address) > maxAddress || !slices.Contains([]string{"http", "https", "mailto", "tel"}, strings.ToLower(u.Scheme)) {
+		if err != nil || len(l.Address) > maxAddress || !outside(u) {
 			return nil, nil
 		}
 		return types.Dict{"Type": types.Name("Action"), "S": types.Name("URI"), "URI": types.NewHexLiteral([]byte(ascii(u.String())))}, nil
@@ -385,6 +396,11 @@ func (l Link) action(ctx context.Context, f *model.Context, to []markedAt, on []
 	}
 	top := types.Float(first.through(on[first.page-1]).y1)
 	return types.Dict{"Type": types.Name("Action"), "S": types.Name("GoTo"), "D": types.Array{*page, types.Name("XYZ"), nil, top, nil}}, nil
+}
+
+// outside: u goes out of the computer, and not to a file or a script.
+func outside(u *url.URL) bool {
+	return slices.Contains([]string{"http", "https", "mailto", "tel"}, strings.ToLower(u.Scheme))
 }
 
 // ascii is an address as a PDF has it: its other letters by their bytes.

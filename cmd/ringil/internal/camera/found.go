@@ -30,7 +30,10 @@ type pageFound struct {
 	Pages int
 	// Softened are the things whose filter (blur, shadow) is not in the print.
 	Softened int
-	// Cut is what a page printed has past its paper, or in a part that scrolls.
+	// Columns are the texts in columns (CSS columns) printed in one.
+	Columns int
+	// Cut is what a page printed has past its paper, in a part that scrolls, or
+	// closed.
 	Cut []string
 }
 
