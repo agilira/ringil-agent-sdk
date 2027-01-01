@@ -22,6 +22,7 @@ import (
 
 	"github.com/agilira/ringil-agent-sdk/backup"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 )
 
 // stateRoot is where the state lives, and its lock: <config>/ringil.
@@ -237,18 +238,18 @@ func keepMemoryDir(path, dir string) error {
 	if err != nil {
 		return errors.Wrap(err, clierr.Usage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" cannot be edited to say so")
 	}
-	ed := &edit{w: w}
+	ed := &configfile.Edit{W: w}
 	if dir != "" {
-		ed.set("memory_store.dir", dir)
+		ed.Set("memory_store.dir", dir)
 	} else {
-		ed.set("memory_store.dir", nil)
-		dropEmpty(ed, "memory_store")
+		ed.Set("memory_store.dir", nil)
+		ed.DropEmpty("memory_store")
 	}
-	if ed.err == nil && w.HasChanges() {
-		ed.err = w.WriteConfig()
+	if ed.Err == nil && w.HasChanges() {
+		ed.Err = w.WriteConfig()
 	}
-	if ed.err != nil {
-		return errors.Wrap(ed.err, clierr.Usage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" names another folder: set memory_store.dir")
+	if ed.Err != nil {
+		return errors.Wrap(ed.Err, clierr.Usage, "the memory is in "+cmpOr(dir, "its default folder")+", but "+path+" names another folder: set memory_store.dir")
 	}
 	return nil
 }

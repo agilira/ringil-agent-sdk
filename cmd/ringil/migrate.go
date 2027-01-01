@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -111,21 +112,21 @@ func migrateFile(w *argus.ConfigWriter, run runProvider) ([]string, error) {
 // write puts what was moved in w: the providers list, the earlier keys
 // out, the profiles' models.
 func (m *migration) write(w *argus.ConfigWriter, profiles map[string][]string) error {
-	e := &edit{w: w}
-	e.set("providers", providers.YAML(m.out))
+	e := &configfile.Edit{W: w}
+	e.Set("providers", providers.YAML(m.out))
 	for _, k := range oldKeys {
-		e.set(k, nil)
+		e.Set(k, nil)
 	}
 	if em, ok := w.GetValue("embedder").(map[string]interface{}); ok && len(em) == 0 {
-		e.set("embedder", nil)
+		e.Set("embedder", nil)
 	}
 	for name, p := range profiles {
-		e.set("profiles."+name+".images", nil)
-		e.set("profiles."+name+".embed_model", nil)
-		e.set("profiles."+name+".models", listOrNil(p))
+		e.Set("profiles."+name+".images", nil)
+		e.Set("profiles."+name+".embed_model", nil)
+		e.Set("profiles."+name+".models", listOrNil(p))
 	}
-	if e.err != nil {
-		return errors.Wrap(e.err, clierr.Usage, "ringil.yaml could not be moved to the providers list ("+describe(e.err)+")")
+	if e.Err != nil {
+		return errors.Wrap(e.Err, clierr.Usage, "ringil.yaml could not be moved to the providers list ("+describe(e.Err)+")")
 	}
 	return nil
 }
@@ -146,7 +147,7 @@ func (c *cli) toProviders(path string, run runProvider) error {
 	if !earlierForm(path) {
 		return nil
 	}
-	if _, err := readPrivate(path); err != nil { // a file others can write is not ours to move
+	if _, err := configfile.ReadPrivate(path); err != nil { // a file others can write is not ours to move
 		return errors.Wrap(err, clierr.Usage, "cannot read the configuration in "+path)
 	}
 	w, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
@@ -157,7 +158,7 @@ func (c *cli) toProviders(path string, run runProvider) error {
 	if err != nil || !w.HasChanges() {
 		return err
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	if err := w.WriteConfig(); err != nil {
@@ -206,7 +207,7 @@ func dropKeys(w *argus.ConfigWriter) []string {
 	var notes []string
 	for _, k := range slices.Sorted(maps.Keys(droppedKeys)) {
 		if w.GetValue(k) != nil {
-			(&edit{w: w}).set(k, nil)
+			(&configfile.Edit{W: w}).Set(k, nil)
 			notes = append(notes, k+" removed: "+droppedKeys[k])
 		}
 	}
@@ -215,10 +216,10 @@ func dropKeys(w *argus.ConfigWriter) []string {
 
 // writeKept writes w over path, a file of ours, its old form kept beside it.
 func writeKept(path string, w *argus.ConfigWriter) error {
-	if _, err := readPrivate(path); err != nil { // a file others can write is not ours to change
+	if _, err := configfile.ReadPrivate(path); err != nil { // a file others can write is not ours to change
 		return errors.Wrap(err, clierr.Usage, "cannot read the configuration in "+path)
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	if err := w.WriteConfig(); err != nil {

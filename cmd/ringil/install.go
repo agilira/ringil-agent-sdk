@@ -15,6 +15,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -199,30 +200,30 @@ func (c *cli) saveServer(name string, e mcpEntry) error {
 	if err := writeServerFields(w, name, e); err != nil {
 		return err
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	return w.WriteConfig()
 }
 
 func writeServerFields(w *argus.ConfigWriter, name string, e mcpEntry) error {
-	ed := &edit{w: w}
+	ed := &configfile.Edit{W: w}
 	key := "mcp_servers." + name + "."
-	ed.set(key+"command", e.Command)
+	ed.Set(key+"command", e.Command)
 	if len(e.Args) > 0 {
-		ed.set(key+"args", e.Args)
+		ed.Set(key+"args", e.Args)
 	}
-	ed.set(key+"url", e.URL)
-	ed.set(key+"source", e.Source)
+	ed.Set(key+"url", e.URL)
+	ed.Set(key+"source", e.Source)
 	setMap(ed, key+"env", e.Env)
 	setMap(ed, key+"headers", e.Headers)
 	if e.OAuth != nil {
-		ed.set(key+"oauth", map[string]interface{}{})
+		ed.Set(key+"oauth", map[string]interface{}{})
 	}
-	return ed.err
+	return ed.Err
 }
 
-func setMap(ed *edit, key string, m map[string]string) {
+func setMap(ed *configfile.Edit, key string, m map[string]string) {
 	if len(m) == 0 {
 		return
 	}
@@ -230,5 +231,5 @@ func setMap(ed *edit, key string, m map[string]string) {
 	for k, s := range m {
 		v[k] = s
 	}
-	ed.set(key, v)
+	ed.Set(key, v)
 }

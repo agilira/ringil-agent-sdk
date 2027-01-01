@@ -23,6 +23,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -366,12 +367,12 @@ func (c *cli) changeProviders(w http.ResponseWriter, apply func(*config) *refusa
 		})
 		next, order = f.Providers, f.Order
 		return nil
-	}, func(ed *edit) {
-		ed.set("providers", providers.YAML(next))
+	}, func(ed *configfile.Edit) {
+		ed.Set("providers", providers.YAML(next))
 		if len(order) == 0 {
-			ed.set("order", nil)
+			ed.Set("order", nil)
 		} else {
-			ed.set("order", order)
+			ed.Set("order", order)
 		}
 	})
 	if written {

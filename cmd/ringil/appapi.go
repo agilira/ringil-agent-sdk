@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -237,7 +238,7 @@ func (c *cli) deleteMCP(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(next.MCPServers, name)
 		return nil
-	}, func(ed *edit) { ed.set("mcp_servers."+name, nil) }) {
+	}, func(ed *configfile.Edit) { ed.Set("mcp_servers."+name, nil) }) {
 		_ = c.added.drop(name)
 		c.answerInForce(w)
 	}
@@ -276,13 +277,13 @@ func notFound(what string) *refusal {
 // a file that is not valid is said, not changed on top): mutate checks and
 // makes the change on a copy, which must pass every check a revision
 // passes; then apply writes it, and the watcher is woken.
-func (c *cli) change(w http.ResponseWriter, mutate func(next *config) *refusal, apply func(*edit)) {
+func (c *cli) change(w http.ResponseWriter, mutate func(next *config) *refusal, apply func(*configfile.Edit)) {
 	if c.writeChangeLocked(w, mutate, apply) {
 		c.answerInForce(w)
 	}
 }
 
-func (c *cli) writeChangeLocked(w http.ResponseWriter, mutate func(next *config) *refusal, apply func(*edit)) bool {
+func (c *cli) writeChangeLocked(w http.ResponseWriter, mutate func(next *config) *refusal, apply func(*configfile.Edit)) bool {
 	defer c.lockKeep()()
 	path := ""
 	if c.settings != nil {
@@ -330,17 +331,17 @@ func (c *cli) answerInForce(w http.ResponseWriter) {
 
 // writeSettings changes the file through argus's writer, after a backup.
 // The caller holds keepMu.
-func writeSettings(path string, apply func(*edit)) error {
+func writeSettings(path string, apply func(*configfile.Edit)) error {
 	wr, err := argus.NewConfigWriter(path, argus.FormatYAML, nil)
 	if err != nil {
 		return errors.Wrap(err, clierr.Usage, path+" cannot be edited")
 	}
-	ed := &edit{w: wr}
+	ed := &configfile.Edit{W: wr}
 	apply(ed)
-	if ed.err != nil {
-		return ed.err
+	if ed.Err != nil {
+		return ed.Err
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	return wr.WriteConfig()

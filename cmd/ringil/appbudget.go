@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -106,8 +107,8 @@ func (c *cli) putBudget(w http.ResponseWriter, r *http.Request) {
 		}
 		next.MonthlyLimit = in.MonthlyLimit
 		return nil
-	}, func(ed *edit) {
-		ed.set("monthly_limit", zeroAsNone(in.MonthlyLimit))
+	}, func(ed *configfile.Edit) {
+		ed.Set("monthly_limit", zeroAsNone(in.MonthlyLimit))
 	})
 }
 
@@ -149,8 +150,8 @@ func (c *cli) setPrice(w http.ResponseWriter, model string, e *priceEntry) {
 		}
 		all = next.Prices
 		return nil
-	}, func(ed *edit) {
-		ed.set("prices", pricesYAML(all))
+	}, func(ed *configfile.Edit) {
+		ed.Set("prices", pricesYAML(all))
 	})
 }
 

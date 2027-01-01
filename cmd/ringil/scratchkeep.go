@@ -17,6 +17,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 )
 
 // scratchConfig keeps the scratchpads of the runs that would throw them
@@ -203,11 +204,11 @@ func (c *cli) putScratchpads(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Scratchpads = scratchConfig{Keep: in.Keep, Dir: dir, Days: in.Days}
 		return nil
-	}, func(ed *edit) {
-		ed.set("scratchpads", nil)
-		ed.set("scratchpads.keep", trueOrNone(in.Keep))
-		ed.set("scratchpads.dir", dir)
-		ed.set("scratchpads.days", positiveOrNone(in.Days))
+	}, func(ed *configfile.Edit) {
+		ed.Set("scratchpads", nil)
+		ed.Set("scratchpads.keep", trueOrNone(in.Keep))
+		ed.Set("scratchpads.dir", dir)
+		ed.Set("scratchpads.days", positiveOrNone(in.Days))
 	})
 }
 

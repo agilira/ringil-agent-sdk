@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -343,48 +342,6 @@ func TestSetupMergesAndKeepsEveryBackup(t *testing.T) {
 		t.Fatalf("backups %v", baks)
 	}
 	startsClean(t, h)
-}
-
-// Audit 27/11: the backup's name was the second's, written through
-// whatever was there. Each is new, of its own name, private, and a link
-// planted under the old name is left alone.
-func TestKeepBackupIsNewEachTime(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "ringil.yaml")
-	if err := os.WriteFile(path, []byte("model: m\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	target := filepath.Join(dir, "elsewhere")
-	if err := os.Symlink(target, path+".bak-"+time.Now().Format("20060102-150405")); err != nil {
-		t.Skip("no links here:", err)
-	}
-	for range 3 {
-		if err := keepBackup(path); err != nil {
-			t.Fatal(err)
-		}
-	}
-	checkBackups(t, path, 3)
-	if _, err := os.Stat(target); !os.IsNotExist(err) {
-		t.Fatalf("written through the link: %v", err)
-	}
-}
-
-// checkBackups: n backups of path, private regular files of its text.
-func checkBackups(t *testing.T, path string, n int) {
-	t.Helper()
-	baks, _ := filepath.Glob(path + ".bak-*-*-*")
-	if len(baks) != n {
-		t.Fatalf("backups %v", baks)
-	}
-	for _, b := range baks {
-		info, err := os.Lstat(b)
-		if data, _ := os.ReadFile(b); err != nil || !info.Mode().IsRegular() || string(data) != "model: m\n" {
-			t.Fatalf("%s: %v %q", b, info.Mode(), data)
-		}
-		if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
-			t.Errorf("%s: mode %v", b, info.Mode())
-		}
-	}
 }
 
 // startsClean: the file the setup wrote is one ringil starts with.

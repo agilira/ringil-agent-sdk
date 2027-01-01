@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -370,15 +371,15 @@ func (c *cli) switchStore(next secretsConfig) error {
 	if err != nil {
 		return errors.Wrap(err, clierr.Usage, path+" cannot be edited ("+describe(err)+"): the keys are copied, the file still names the old store")
 	}
-	e := &edit{w: w}
-	e.set("secrets.store", next.Store)
+	e := &configfile.Edit{W: w}
+	e.Set("secrets.store", next.Store)
 	if next.Store == store.Vault {
-		e.merge("secrets.vault", "url", next.Vault.URL, "path", next.Vault.Path)
+		e.Merge("secrets.vault", "url", next.Vault.URL, "path", next.Vault.Path)
 	}
-	if e.err != nil {
-		return errors.Wrap(e.err, clierr.Usage, "cannot set the store in "+path+" ("+describe(e.err)+")")
+	if e.Err != nil {
+		return errors.Wrap(e.Err, clierr.Usage, "cannot set the store in "+path+" ("+describe(e.Err)+")")
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	return w.WriteConfig()

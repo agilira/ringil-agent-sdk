@@ -26,6 +26,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 )
 
@@ -154,7 +155,7 @@ func (c *cli) loadConfig(ctx *orpheus.Context) error {
 func (c *cli) loadSettings(ctx *orpheus.Context) error {
 	path, explicit := c.configPath(ctx)
 	if _, err := os.Lstat(path); path != "" && (err == nil || explicit) {
-		if _, err := readPrivate(path); err != nil {
+		if _, err := configfile.ReadPrivate(path); err != nil {
 			return errors.Wrap(err, clierr.Usage, "cannot read the configuration in "+path)
 		}
 		c.runProvider = c.runProviderOf(ctx)
@@ -676,7 +677,7 @@ func (c *cli) applyConfig(s *settings, next *config) error {
 // acceptable checks what a revision needs beyond the file's own rules.
 func (s *settings) acceptable() error {
 	if _, err := os.Lstat(s.path); s.path != "" && err == nil {
-		if _, err := readPrivate(s.path); err != nil {
+		if _, err := configfile.ReadPrivate(s.path); err != nil {
 			return err
 		}
 	}

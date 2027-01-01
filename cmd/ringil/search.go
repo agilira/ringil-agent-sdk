@@ -16,6 +16,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -286,7 +287,7 @@ func (c *cli) putSearch(w http.ResponseWriter, r *http.Request) {
 			return &refusal{http.StatusBadRequest, "SETTINGS_INPUT", describe(err)}
 		}
 		return nil
-	}, func(ed *edit) {
+	}, func(ed *configfile.Edit) {
 		setList(ed, "search", list)
 		setList(ed, "search_always", always)
 	})
@@ -318,15 +319,15 @@ func (c *cli) putSearchAlways(w http.ResponseWriter, r *http.Request) {
 		}
 		next.SearchAlways = list
 		return nil
-	}, func(ed *edit) { setList(ed, "search_always", list) })
+	}, func(ed *configfile.Edit) { setList(ed, "search_always", list) })
 }
 
 // setList writes list under key, none taking the key off.
-func setList(ed *edit, key string, list []string) {
+func setList(ed *configfile.Edit, key string, list []string) {
 	if len(list) == 0 {
-		ed.set(key, nil)
+		ed.Set(key, nil)
 	} else {
-		ed.set(key, list)
+		ed.Set(key, list)
 	}
 }
 

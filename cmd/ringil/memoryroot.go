@@ -35,10 +35,3 @@ func (c *cli) memoryRootOr(def string) string {
 	}
 	return def
 }
-
-// dropEmpty removes key when nothing is left under it.
-func dropEmpty(ed *edit, key string) {
-	if m, ok := ed.w.GetValue(key).(map[string]interface{}); ok && len(m) == 0 {
-		ed.set(key, nil)
-	}
-}

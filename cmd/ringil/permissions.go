@@ -18,6 +18,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -305,12 +306,12 @@ func (c *cli) writeRuleLocked(r agent.Rule) error {
 	if slices.Contains(allow, r.String()) {
 		return nil
 	}
-	e := &edit{w: w}
-	e.set("permissions.allow", append(allow, r.String()))
-	if e.err != nil {
-		return e.err
+	e := &configfile.Edit{W: w}
+	e.Set("permissions.allow", append(allow, r.String()))
+	if e.Err != nil {
+		return e.Err
 	}
-	if err := keepBackup(path); err != nil {
+	if err := configfile.KeepBackup(path); err != nil {
 		return err
 	}
 	return w.WriteConfig()

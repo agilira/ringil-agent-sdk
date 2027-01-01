@@ -7,7 +7,6 @@ package main
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -21,7 +20,6 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/egress"
-	"github.com/agilira/ringil-agent-sdk/internal/lockfile"
 	"github.com/agilira/ringil-agent-sdk/mcp"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -67,44 +65,6 @@ type oauthEntry struct {
 	ClientID     string `argus:"client_id"`
 	ClientSecret string `argus:"client_secret"`
 	Port         int    `argus:"port"`
-}
-
-// readPrivate reads a regular file of the user's, not writable by others,
-// checking the file it opened rather than the path, and following no
-// symbolic link at its name. One over maxPrivate is refused, never cut: what
-// is read may be written back.
-func readPrivate(path string) ([]byte, error) {
-	root, err := os.OpenRoot(filepath.Dir(path))
-	if err != nil {
-		return nil, err
-	}
-	defer closeRoot(root)
-	f, err := root.OpenFile(filepath.Base(path), os.O_RDONLY|lockfile.NoFollow, 0)
-	if err != nil {
-		return nil, err
-	}
-	defer closeFile(f)
-	info, err := f.Stat()
-	if err != nil {
-		return nil, err
-	}
-	if !info.Mode().IsRegular() || lockfile.CheckPrivate(info) != nil {
-		return nil, errors.New(clierr.Usage, "the configuration must be a regular file of yours, not writable by others")
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxPrivate+1))
-	if err == nil && len(data) > maxPrivate {
-		return nil, errors.New(clierr.Usage, "the file is over 1 MiB")
-	}
-	return data, err
-}
-
-// maxPrivate bounds a file of settings or instructions.
-const maxPrivate = 1 << 20
-
-func closeRoot(r *os.Root) {
-	if err := r.Close(); err != nil {
-		return // read-only handle
-	}
 }
 
 func closeFile(f *os.File) {

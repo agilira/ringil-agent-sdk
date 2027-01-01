@@ -21,6 +21,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/configfile"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
@@ -92,7 +93,7 @@ func (c *cli) ownInstructions() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	data, err := readPrivate(path)
+	data, err := configfile.ReadPrivate(path)
 	if os.IsNotExist(err) {
 		return "", nil
 	}
@@ -171,7 +172,7 @@ func (c *cli) writeInstructions(text string) error {
 	if named {
 		return nil
 	}
-	return c.changeLocked(func(next *config) { next.Instructions = path }, func(ed *edit) { ed.set("instructions", c.asWritten(path)) })
+	return c.changeLocked(func(next *config) { next.Instructions = path }, func(ed *configfile.Edit) { ed.Set("instructions", c.asWritten(path)) })
 }
 
 // asWritten is path as ringil.yaml names it: from the file's folder when
@@ -187,7 +188,7 @@ func (c *cli) asWritten(path string) string {
 
 // changeLocked makes one change to ringil.yaml on the file as it is on
 // disk, checked as every change is (see change); the caller holds keepMu.
-func (c *cli) changeLocked(mutate func(next *config), apply func(*edit)) error {
+func (c *cli) changeLocked(mutate func(next *config), apply func(*configfile.Edit)) error {
 	cur, err := c.settings.onDisk(c)
 	if err != nil {
 		return errors.Wrap(err, clierr.Usage, "ringil.yaml on disk is not valid, fix it first")
@@ -272,7 +273,7 @@ func (c *cli) defaultStore(ctx context.Context, base secrets.Resolver) (secrets.
 	if err != nil {
 		return nil, false, err
 	}
-	err = c.changeLocked(func(next *config) { next.Secrets = section }, func(ed *edit) { ed.set("secrets", section.yaml()) })
+	err = c.changeLocked(func(next *config) { next.Secrets = section }, func(ed *configfile.Edit) { ed.Set("secrets", section.yaml()) })
 	if err != nil {
 		return nil, false, err
 	}
