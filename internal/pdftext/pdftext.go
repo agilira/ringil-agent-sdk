@@ -18,6 +18,7 @@ import (
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
+	"github.com/klippa-app/go-pdfium/responses"
 )
 
 // Char is a character: its number on the page, as the engine counts, or -1
@@ -50,7 +51,9 @@ func Read(in pdfium.Pdfium, page references.FPDF_TEXTPAGE, limit int, stop func(
 		}
 		all = append(all, Char{rune(u.Unicode), i}) // #nosec G115 -- a character
 	}
-	return (&reader{in: in, page: page}).rows(all), nil
+	all = (&reader{in: in, page: page}).rows(all)
+	// what is asked of an engine stopped meanwhile has no answer
+	return all, stop()
 }
 
 type reader struct {
@@ -61,30 +64,36 @@ type reader struct {
 // rows is all with each row in one piece, and each on its own.
 func (r *reader) rows(all []Char) []Char {
 	out := make([]Char, 0, len(all))
-	for i := 0; i < len(all); i++ {
-		c := all[i]
-		switch {
-		case c.R == hyphen && r.between(all, i, i+1) == touching:
-			c.R = '-'
-		case c.R == ' ' && r.below(all, i):
-			c = Char{'\n', -1}
-		case c.R == '\r':
-			if how := r.broken(all, i); how != apart {
-				i++ // its \n
-				if how == touching {
-					continue
-				}
-				c = Char{' ', -1}
-			}
-		}
-		out = append(out, c)
+	for i := 0; i < len(all); {
+		is, n := r.next(all, i)
+		out = append(out, is...)
+		i += n
 	}
 	return out
 }
 
-// broken is how the characters parted by the line break at i stand.
+// next is what is read at i, and how many characters it stands for.
+func (r *reader) next(all []Char, i int) ([]Char, int) {
+	switch {
+	case all[i].R == hyphen && r.between(all, i, i+1) == touching:
+		return []Char{{'-', all[i].At}}, 1
+	case r.below(all, i):
+		return []Char{{'\n', -1}}, 1
+	case r.under(all, i):
+		return []Char{{'\n', -1}, all[i]}, 1
+	}
+	switch r.broken(all, i) {
+	case touching:
+		return nil, 2
+	case spaced:
+		return []Char{{' ', -1}}, 2
+	}
+	return all[i : i+1], 1
+}
+
+// broken is how the characters parted by a line break at i stand.
 func (r *reader) broken(all []Char, i int) seam {
-	if i+1 == len(all) || all[i+1].R != '\n' {
+	if all[i].R != '\r' || i+1 == len(all) || all[i+1].R != '\n' {
 		return apart
 	}
 	return r.between(all, i-1, i+2)
@@ -109,30 +118,54 @@ func (r *reader) between(all []Char, i, j int) seam {
 	if !ok || !good {
 		return apart
 	}
+	a.digit, b.digit = digit(all[i].R), digit(all[j].R)
 	return a.to(b)
 }
 
-// below: the space at i parts two rows, the second under the first.
-func (r *reader) below(all []Char, i int) bool {
-	if i == 0 || i+1 == len(all) || all[i-1].R <= ' ' || all[i+1].R <= ' ' {
+func digit(r rune) bool { return r >= '0' && r <= '9' }
+
+// under: the i-th character, a digit right after another, stands under it:
+// the numbers of a column are not one.
+func (r *reader) under(all []Char, i int) bool {
+	if i == 0 || !digit(all[i].R) || !digit(all[i-1].R) {
 		return false
 	}
-	a, ok := r.place(all[i-1].At)
-	b, good := r.place(all[i+1].At)
-	return ok && good && a.turn == b.turn && b.along < a.along && a.up-b.up > min(a.high, b.high)/2
+	a, err := r.origin(all[i-1].At)
+	b, wrong := r.origin(all[i].At)
+	return err == nil && wrong == nil && b.X <= a.X && r.parts(all, i-1, i)
+}
+
+// below: there is a space at i, and it parts two rows, the second under the first.
+func (r *reader) below(all []Char, i int) bool {
+	return all[i].R == ' ' && i > 0 && i+1 < len(all) && all[i-1].R > ' ' && all[i+1].R > ' ' && r.parts(all, i-1, i+1)
+}
+
+// parts: the j-th character is on a row under that of the i-th, and not
+// after it.
+func (r *reader) parts(all []Char, i, j int) bool {
+	a, ok := r.place(all[i].At)
+	b, good := r.place(all[j].At)
+	return ok && good && a.turn == b.turn && b.along <= a.along+a.wide/2 && a.up-b.up > min(a.high, b.high)/2
 }
 
 // place is where a character stands, seen as its line goes: along it, and up.
 type place struct {
 	along, up  float64
 	wide, high float64 // the room it takes
-	turn       int     // the quarters of a turn its line makes
+	size       float64 // that of its font, as it is seen
+	lean       float64 // how far its top is to the side, to its height
+	digit      bool
+	turn       int // the quarters of a turn its line makes
 }
 
-// room is the part of a letter's height past which the room after it is a
-// space: a space is a fourth of a letter or more, and the letters of a row
-// leave less between them.
-const room = 0.125
+// room is the part of a letter's size past which the room after it is a
+// space: a space is a fifth of it or more, and the letters of a word set wide
+// leave less between them. Two digits must touch: the cells of a table may be
+// as near as that, and two numbers are never to be read as one.
+const (
+	room       = 0.14
+	roomDigits = 0.03
+)
 
 func (a place) to(b place) seam {
 	gap := b.along - a.along - a.wide
@@ -141,15 +174,31 @@ func (a place) to(b place) seam {
 		return apart
 	case b.along <= a.along || gap < -a.wide/2:
 		return apart // it goes back: another line, or another column
-	case gap > room*max(a.high, b.high):
+	case gap > a.most(b):
 		return spaced
 	}
 	return touching
 }
 
+// most is the widest room there may be between two characters of a word.
+func (a place) most(b place) float64 {
+	size := min(a.size, b.size)
+	switch {
+	case !a.digit || !b.digit:
+		return room * size
+	case math.Abs(a.up-b.up) > size/10 || max(a.size, b.size) > size*1.1:
+		return math.Inf(-1) // a power, or the number of a note
+	}
+	return roomDigits * size
+}
+
+func (r *reader) origin(i int) (*responses.FPDFText_GetCharOrigin, error) {
+	return r.in.FPDFText_GetCharOrigin(&requests.FPDFText_GetCharOrigin{TextPage: r.page, Index: i})
+}
+
 // place is the i-th character's; not ok for one askew, or with no place.
 func (r *reader) place(i int) (place, bool) {
-	o, err := r.in.FPDFText_GetCharOrigin(&requests.FPDFText_GetCharOrigin{TextPage: r.page, Index: i})
+	o, err := r.origin(i)
 	if err != nil {
 		return place{}, false
 	}
@@ -157,23 +206,49 @@ func (r *reader) place(i int) (place, bool) {
 	if err != nil {
 		return place{}, false
 	}
-	a, err := r.in.FPDFText_GetCharAngle(&requests.FPDFText_GetCharAngle{TextPage: r.page, Index: i})
-	if err != nil || a.CharAngle < 0 {
-		return place{}, false
-	}
-	quarters := float64(a.CharAngle) / (math.Pi / 2)
-	turn := math.Round(quarters)
-	if math.Abs(quarters-turn) > 0.02 {
+	p, ok := r.shape(i)
+	if !ok {
 		return place{}, false
 	}
 	wide, high := math.Abs(float64(l.Rect.Right-l.Rect.Left)), math.Abs(float64(l.Rect.Top-l.Rect.Bottom))
-	switch int(turn) % 4 { // it turns as a clock does
-	case 1:
-		return place{-o.Y, o.X, high, wide, 1}, true
-	case 2:
-		return place{-o.X, -o.Y, wide, high, 2}, true
-	case 3:
-		return place{o.Y, -o.X, high, wide, 3}, true
+	if p.turn%2 == 1 {
+		wide, high = high, wide
 	}
-	return place{o.X, o.Y, wide, high, 0}, true
+	p.wide, p.high = wide-high*p.lean, high
+	switch p.turn { // as a clock turns
+	case 0:
+		p.along, p.up = o.X, o.Y
+	case 1:
+		p.along, p.up = -o.Y, o.X
+	case 2:
+		p.along, p.up = -o.X, -o.Y
+	case 3:
+		p.along, p.up = o.Y, -o.X
+	}
+	return p, true
+}
+
+// shape is a place with the size, the turn and the lean of the i-th
+// character; not ok for a line askew.
+func (r *reader) shape(i int) (place, bool) {
+	z, err := r.in.FPDFText_GetFontSize(&requests.FPDFText_GetFontSize{TextPage: r.page, Index: i})
+	if err != nil {
+		return place{}, false
+	}
+	m, err := r.in.FPDFText_GetMatrix(&requests.FPDFText_GetMatrix{TextPage: r.page, Index: i})
+	if err != nil {
+		return place{}, false
+	}
+	a, b, c, d := float64(m.Matrix.A), float64(m.Matrix.B), float64(m.Matrix.C), float64(m.Matrix.D)
+	across := math.Abs(a*d - b*c)
+	quarters := -math.Atan2(b, a) / (math.Pi / 2)
+	turn := math.Round(quarters)
+	if across == 0 || math.Abs(quarters-turn) > 0.02 {
+		return place{}, false
+	}
+	return place{
+		size: math.Abs(z.FontSize) * math.Hypot(a, b),
+		turn: (int(turn) + 4) % 4,
+		lean: math.Abs(a*c+b*d) / across,
+	}, true
 }

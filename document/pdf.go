@@ -149,7 +149,12 @@ func (p pdfPages) page(n int) (string, error) {
 			_, _ = p.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: t.TextPage})
 		}
 	}()
-	all, err := pdftext.Read(p.inst, t.TextPage, math.MaxInt, func() error { return nil })
+	all, err := pdftext.Read(p.inst, t.TextPage, math.MaxInt, func() error {
+		if p.stopped.Load() {
+			return errors.New(errFull, "the time was up")
+		}
+		return nil
+	})
 	if err != nil {
 		return "", err
 	}

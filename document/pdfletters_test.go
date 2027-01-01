@@ -115,3 +115,43 @@ func TestPDFLettersChinese(t *testing.T) {
 		}
 	}
 }
+
+// Two numbers never become one, however near they are: in the cells of a row,
+// in a column, or of two sizes.
+func TestPDFNumbersApart(t *testing.T) {
+	word := func(x, y, size float64, s string) string {
+		return fmt.Sprintf("BT /F1 %g Tf %g %g Td (%s) Tj ET\n", size, x, y, s)
+	}
+	far := word(500, 600, 10, "a")
+	for name, c := range map[string]struct {
+		draw string
+		want string
+	}{
+		"digits":   {word(94.44, 700, 10, "1") + word(101, 700, 10, "2") + word(94.44, 688, 10, "3") + word(101, 688, 10, "4"), "1 2\n3 4\na"},
+		"a number": {word(77.76, 700, 10, "1250") + word(101, 700, 10, "3") + word(77.76, 688, 10, "1380") + word(101, 688, 10, "5"), "1250 3\n1380 5\na"},
+		"sizes":    {word(60, 700, 24, "7") + word(76.1, 700, 10, "8") + word(60, 660, 24, "7"), "7 8\n7\na"},
+		"a power":  {word(60, 700, 10, "1") + word(65.56, 700, 10, "0") + word(71.12, 703, 6, "2") + word(60, 680, 10, "5"), "10 2\n5\na"},
+		"a column": {word(60, 700, 10, "1") + word(60, 688, 10, "2") + word(60, 676, 10, "3"), "1\n2\n3\na"},
+	} {
+		if got := textOf(t, pdfOf(c.draw+far)); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// Letters that lean on an upright line are read as the others.
+func TestPDFLettersLeaning(t *testing.T) {
+	draw := shortRows([]string{"Via Roma 1", "Bari", "Capo ufficio"}, 10, helvetica)
+	var b strings.Builder
+	for _, l := range strings.Split(strings.TrimSpace(draw), "\n") {
+		var size, x, y float64
+		var c string
+		if _, err := fmt.Sscanf(l, "BT /F1 %g Tf %g %g Td %s", &size, &x, &y, &c); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Fprintf(&b, "BT /F1 1 Tf 10 0 2.5 10 %g %g Tm %s Tj ET\n", x, y, c)
+	}
+	if got := textOf(t, pdfOf(b.String())); !strings.Contains(got, "Via Roma 1\nBari\nCapo ufficio\n") {
+		t.Errorf("%q", got)
+	}
+}
