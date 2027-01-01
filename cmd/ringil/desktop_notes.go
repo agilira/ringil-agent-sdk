@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"sync/atomic"
 
@@ -52,7 +53,14 @@ func systemLang(getenv func(string) string) string {
 // bundle) a note is said nowhere.
 func (n *windowNotes) start() {
 	ns := notifications.New()
-	if err := ns.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+	startup := func() error { return ns.ServiceStartup(context.Background(), application.ServiceOptions{}) }
+	var err error
+	if runtime.GOOS == "windows" { // COM, which tells of a click, is on in the window's thread
+		err = application.InvokeSyncWithError(startup)
+	} else {
+		err = startup()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "ringil: no notifications:", err)
 		return
 	}

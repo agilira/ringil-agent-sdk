@@ -1,7 +1,10 @@
 #!/bin/sh
 # make-icons.sh: ringil.ico (Windows) and ringil.icns (macOS) from
 # ringil.svg, the one source; small.svg, when there, draws the sizes up
-# to 32 px. Needs ImageMagick (magick) and Python with Pillow. The
+# to 32 px; and ringil.ico in ../icon_windows_amd64.syso, which go build
+# puts in the program: 3 is where Wails looks for the icon of the window
+# and of the notifications. Needs ImageMagick (magick), Python with Pillow
+# and MinGW (x86_64-w64-mingw32-windres). The
 # results are committed: a build needs neither.
 set -eu
 cd "$(dirname "$0")"
@@ -23,3 +26,4 @@ big = Image.open(f"{tmp}/1024.png")
 rest = [Image.open(f"{tmp}/{n}.png") for n in (16, 32, 64, 128, 256, 512)]
 big.save("ringil.icns", append_images=rest)
 PY
+echo '3 ICON "ringil.ico"' | x86_64-w64-mingw32-windres -O coff -o ../icon_windows_amd64.syso

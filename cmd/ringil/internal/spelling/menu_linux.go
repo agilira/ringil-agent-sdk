@@ -454,17 +454,13 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
 
-// Window turns the spell checker on in the window, once GTK has
-// made it (false before): on the main thread.
-func Window(w *application.WebviewWindow) bool {
-	done := false
+// Window turns the spell checker on in the window: on the main thread.
+func Window(w *application.WebviewWindow) {
 	application.InvokeSync(func() {
 		if p := w.NativeWindow(); p != nil {
 			spellOn(p)
-			done = true
 		}
 	})
-	return done
 }
 
 // spellOn: the checker and its menu, with the languages one can pick (a

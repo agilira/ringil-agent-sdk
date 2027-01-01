@@ -14,4 +14,4 @@ import "github.com/wailsapp/wails/v3/pkg/application"
 // window's own here (the Mac's, WebView2's): nothing to do.
 func Asked(string) {}
 
-func Window(*application.WebviewWindow) bool { return true }
+func Window(*application.WebviewWindow) {}

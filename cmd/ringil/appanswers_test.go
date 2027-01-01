@@ -32,12 +32,18 @@ func settled(t *testing.T, call appCall, id string) serve.Snapshot {
 	return sn
 }
 
-// answer answers a run's question and waits until the run has taken it:
-// a run read at once may still show the question (audit 05/12, a macOS
-// runner started the next run while this one was still going).
+// answer answers a run's question and waits until the run has taken it.
 func answer(t *testing.T, call appCall, run, id, body string) {
 	t.Helper()
 	must(t, call, "POST", "/v1/runs/"+run+"/approvals/"+id, body, http.StatusNoContent)
+	taken(t, call, run, id)
+}
+
+// taken waits until a run has taken the answer to its question: read at once,
+// it may still show the question (audit 05/12, a macOS runner started the next
+// run while this one was still going; CI 1/1, taken for a new question).
+func taken(t *testing.T, call appCall, run, id string) {
+	t.Helper()
 	eventually.True(t, "the answer was not taken", func() bool {
 		var sn serve.Snapshot
 		_ = json.Unmarshal([]byte(must(t, call, "GET", "/v1/runs/"+run, "", http.StatusOK)), &sn)
