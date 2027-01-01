@@ -38,6 +38,8 @@ func printing(t *testing.T, files map[string]string) (dir string, r agent.Regist
 		return Printed{PDF: []byte(onePDF(drawn...)), Said: "Links that do not work in the PDF: 2."}, nil
 	}, PrintedFrom: func(_ context.Context, real string) (string, bool) { // the page of its name
 		return strings.TrimSuffix(real, ".pdf") + ".html", false
+	}, Trash: func(path string) error { // in a folder "bin", where there is one
+		return os.Rename(path, filepath.Join(dir, "bin", filepath.Base(path)))
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -131,7 +133,7 @@ func TestEditPDFPrintRefused(t *testing.T) {
 // one; read, or told so, the page is printed over it. Marked anew, they stop it
 // again.
 func TestEditPDFPrintsOverNotes(t *testing.T) {
-	dir, r, asked := printing(t, map[string]string{"p.html": "Uno"})
+	dir, r, asked := printing(t, map[string]string{"p.html": "Uno", "bin/x": "x"})
 	print := args{"path": "p.pdf", "from": from("p.html")}
 	mark := func(text string) { marked(t, filepath.Join(dir, "p.pdf"), text) }
 	refused := func(note string) {
@@ -145,8 +147,11 @@ func TestEditPDFPrintsOverNotes(t *testing.T) {
 	mustCall(t, r, "edit_pdf", print)
 	mark("piu' grande")
 	refused("piu' grande")
-	if out := callPDF(t, r, print); out.IsError || !strings.Contains(out.Content, "The notes that were marked on it, 1,") {
+	if out := callPDF(t, r, print); out.IsError || !strings.Contains(out.Content, "is in the trash, as p (note).pdf") {
 		t.Error(out.Content)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "bin", "p (note).pdf")); err != nil || !strings.Contains(notesIn(t, data), "piu' grande") { // #nosec G304 -- a test's file
+		t.Error("what was there cannot be had back:", err)
 	}
 	mark("rosso")
 	mustCall(t, r, "read_document", args{"path": "p.pdf"})
@@ -170,5 +175,39 @@ func marked(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, KeepMade(data, noted.Data), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func notesIn(t *testing.T, data []byte) string {
+	t.Helper()
+	all, _, err := pdf.Notes(t.Context(), bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return notesList(all)
+}
+
+// The trash has only what has notes of the person's; when it takes nothing, the
+// PDF stays as it is.
+func TestEditPDFTrashOfNotes(t *testing.T) {
+	dir, r, asked := printing(t, map[string]string{"p.html": "Uno"}) // no bin: the trash takes nothing
+	print := args{"path": "p.pdf", "from": from("p.html")}
+	mustCall(t, r, "edit_pdf", print)
+	if out := mustCall(t, r, "edit_pdf", print); strings.Contains(out, "trash") { // no notes
+		t.Error(out)
+	}
+	at := filepath.Join(dir, "p.pdf")
+	marked(t, at, "tieni")
+	mustCall(t, r, "read_document", args{"path": "p.pdf"})
+	was, _ := os.ReadFile(at) // #nosec G304 -- a test's file
+	if said := failCall(t, r, "edit_pdf", print, ErrIO); said != "" {
+		t.Log(said)
+	}
+	now, _ := os.ReadFile(at) // #nosec G304 -- a test's file
+	if !bytes.Equal(was, now) || len(*asked) != 3 {
+		t.Error("written over, with no copy in the trash")
+	}
+	if left, _ := filepath.Glob(filepath.Join(dir, "*note*")); len(left) != 0 {
+		t.Error(left)
 	}
 }

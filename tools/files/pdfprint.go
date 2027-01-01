@@ -11,13 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
-	"github.com/agilira/ringil-agent-sdk/pdf"
 )
 
 // Printed is a page as a PDF, and what the model is told of it: above all what
@@ -142,16 +140,4 @@ func (w *workspace) originText(ctx context.Context, real string) string {
 		return said + "a new name: this PDF was changed itself since, and that would be lost. Make those changes again, if they are still wanted.]\n\n"
 	}
 	return said + "this same PDF.]\n\n"
-}
-
-// notesGone says that the PDF was, now printed again, had notes on it.
-func notesGone(ctx context.Context, was []byte, in editPDFIn) string {
-	if len(was) == 0 || !isPage(in.From[0].Path) {
-		return ""
-	}
-	all, _, err := pdf.Notes(ctx, bytes.NewReader(was), int64(len(was)))
-	if err != nil || len(all) == 0 {
-		return ""
-	}
-	return "\nThe notes that were marked on it, " + strconv.Itoa(len(all)) + ", are not on the new one: tell the user."
 }

@@ -77,6 +77,10 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 		return none, err
 	}
 	data := append(r.Data, pdfMade...)
+	gone, err := w.keepNoted(ctx, t, in, was)
+	if err != nil {
+		return none, err
+	}
 	if err := w.replacePDF(ctx, t, in.Path, was, data); err != nil {
 		return none, err
 	}
@@ -89,7 +93,7 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 	for _, n := range append(r.Notes, r.said...) {
 		out.Content += "\n" + n
 	}
-	out.Content += notesGone(ctx, was, in) + w.tookStep(ctx, in, t.real)
+	out.Content += gone + w.tookStep(ctx, in, t.real)
 	out, shown := w.withPages(out, data, r.Pages, len(r.said) > 0)
 	w.look(t.real, l, data, shown)
 	return out, nil
@@ -112,7 +116,7 @@ func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, was [
 	if earlier && !w.goesOver(ctx, sources, real, goesOn) { // put together with others, or cut, it would be lost too
 		return madePDF{}, looked{}, agent.ToolError(ErrInput, w.display(real)+" is there already, from an earlier work: made anew, that would be lost. Give in path a new name, and tell the user which file is the new one.")
 	}
-	if err := w.notesFirst(ctx, sources, real, was); err != nil {
+	if err := w.notesFirst(ctx, in, real, was); err != nil {
 		return madePDF{}, looked{}, err
 	}
 	l, err := w.again(agent.RunID(ctx), real, !goesOn)

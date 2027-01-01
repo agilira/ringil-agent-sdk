@@ -340,6 +340,7 @@ func (w *workspace) rebase(from, to string) {
 	follow(w.looks, from, to)
 	follow(w.shuts, from, to)
 	follow(w.found, from, to)
+	follow(w.noted, from, to)
 	follow(w.made, from, to)
 	if w.start != "" && to != "" && contains(from, w.start) {
 		w.start = moved(w.start, from, to)
