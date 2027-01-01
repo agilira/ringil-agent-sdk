@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -91,7 +92,7 @@ func TestOpeningModelStaysWithTheChatsPlace(t *testing.T) {
 	h := newHarness(t, "")
 	writeConfig(t, h.dir, "models: [ollama:q]\nopening_model: openai:luna\n")
 	loaded(t, h.c, nil, func(*orpheus.Context) error {
-		if h.c.opens(modelRef{"openai", "luna"}, []modelRef{{"ollama", "q"}}) {
+		if h.c.opens(providers.Ref{Provider: "openai", Model: "luna"}, []providers.Ref{{Provider: "ollama", Model: "q"}}) {
 			t.Error("a chat of this machine opened in the cloud")
 		}
 		return nil

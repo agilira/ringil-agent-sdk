@@ -99,7 +99,7 @@ func TestReplicateMakes(t *testing.T) {
 			t.Fatal(err)
 		}
 		here := h.c.imageCandidates(ctx, res)
-		if len(here) != 1 || here[0].ref.provider != "replicate" {
+		if len(here) != 1 || here[0].ref.Provider != "replicate" {
 			t.Fatalf("%+v", here)
 		}
 		out, err := h.c.makeImages(t.Context(), here[0], imageIn{Prompt: "a plate", Path: "a.png", Aspect: "1:1", Count: 2}, nil)

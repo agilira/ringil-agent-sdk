@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/trigger"
@@ -194,7 +195,7 @@ func (c *cli) unknownModel(model string, models []string) string {
 	if model == "" {
 		return ""
 	}
-	if _, err := parseModel(model); err != nil {
+	if _, err := providers.ParseRef(model); err != nil {
 		return "model: " + describe(err)
 	}
 	if !slices.Contains(models, model) {

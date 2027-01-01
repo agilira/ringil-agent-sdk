@@ -55,7 +55,7 @@ func (c *cli) setupStatus(octx *orpheus.Context) http.HandlerFunc {
 		out := Setup{Models: len(text) > 0, SecretsStore: f.Secrets.Store}
 		if len(text) > 0 {
 			m := text[0]
-			if ep, err := f.Providers.At(m.provider); err == nil {
+			if ep, err := f.Providers.At(m.Provider); err == nil {
 				res, _ := c.resolver(octx)
 				out.KeySet = res != nil && c.reachableIn(r.Context(), res, ep)
 			}

@@ -187,7 +187,7 @@ func withModel(models []providers.Model, e providers.Model) []providers.Model {
 // ollama at another address (its models, its address, a profile: each
 // keeps its host).
 func withOllamaEmbedder(list []providers.Entry, url, model string, inProfiles bool) []providers.Entry {
-	base, ok := ollamaAddress(url)
+	base, ok := providers.OllamaAddress(url)
 	if !ok {
 		base = strings.TrimRight(url, "/") + "/v1" // checked as asked: not reached
 	}

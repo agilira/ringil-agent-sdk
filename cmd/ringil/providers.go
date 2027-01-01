@@ -21,7 +21,7 @@ func (c *cli) runEndpoint(ctx *orpheus.Context, res secrets.Resolver) (providers
 	if err != nil {
 		return providers.Endpoint{}, err
 	}
-	return c.conf().Providers.At(list[0].provider)
+	return c.conf().Providers.At(list[0].Provider)
 }
 
 // hostedImages is how many of the latest messages send their images to a

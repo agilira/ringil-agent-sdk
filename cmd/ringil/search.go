@@ -239,18 +239,18 @@ var ownSearch = []string{providers.Anthropic, providers.ChatGPT, providers.Gemin
 // searchesItself: m's adapter searches by itself, as the globe says it:
 // a native provider at its own address (a gateway of the same kind may
 // not, audit 03/12), Gemini from 3 on.
-func searchesItself(ep providers.Endpoint, m modelRef) bool {
-	n, isNative := providers.Native(m.provider)
+func searchesItself(ep providers.Endpoint, m providers.Ref) bool {
+	n, isNative := providers.Native(m.Provider)
 	atNative := isNative && (ep.Base == "" || strings.TrimRight(ep.Base, "/") == strings.TrimRight(n.Base, "/"))
-	return atNative && slices.Contains(ownSearch, ep.Kind) && (ep.Kind != providers.Gemini || gemini.OwnSearch(m.model))
+	return atNative && slices.Contains(ownSearch, ep.Kind) && (ep.Kind != providers.Gemini || gemini.OwnSearch(m.Model))
 }
 
 func (c *cli) searchStatus(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		m, err := parseModel(r.URL.Query().Get("model"))
+		m, err := providers.ParseRef(r.URL.Query().Get("model"))
 		var ep providers.Endpoint
 		if err == nil {
-			ep, err = c.conf().Providers.At(m.provider)
+			ep, err = c.conf().Providers.At(m.Provider)
 		}
 		if err != nil {
 			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))

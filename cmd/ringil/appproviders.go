@@ -157,8 +157,8 @@ func (c *cli) getProviders(octx *orpheus.Context) http.HandlerFunc {
 				Base: p.Base, Key: p.Key, Voice: p.Voice, Params: p.Params, Models: []ModelView{}, Defaults: map[string]string{}}
 			eps = append(eps, ep)
 			for _, m := range p.Models {
-				caps := f.capsOf(mods, modelRef{p.Name, m.ID})
-				v.Models = append(v.Models, ModelView{ID: m.ID, Caps: caps, Can: f.knownCaps(mods, modelRef{p.Name, m.ID}),
+				caps := f.capsOf(mods, providers.Ref{Provider: p.Name, Model: m.ID})
+				v.Models = append(v.Models, ModelView{ID: m.ID, Caps: caps, Can: f.knownCaps(mods, providers.Ref{Provider: p.Name, Model: m.ID}),
 					Declared: len(m.Caps) > 0, OnlyChosen: m.OnlyChosen, Reasons: c.takesThinking(ep, m.ID)})
 				v.Caps |= caps
 				for _, cp := range caps.List() {
@@ -251,9 +251,9 @@ func (c *cli) putOrder(w http.ResponseWriter, r *http.Request) {
 	}
 	c.changeProviders(w, func(next *config) *refusal {
 		listed := next.listed()
-		seen := map[modelRef]bool{}
+		seen := map[providers.Ref]bool{}
 		for _, e := range in.Order {
-			m, err := parseModel(e)
+			m, err := providers.ParseRef(e)
 			if err != nil || !slices.Contains(listed, m) || seen[m] {
 				return &refusal{http.StatusBadRequest, "SETTINGS_INPUT", "the order names every model of the list, once: " + e}
 			}
@@ -357,12 +357,12 @@ func (c *cli) changeProviders(w http.ResponseWriter, apply func(*config) *refusa
 			return r
 		}
 		f.Order = slices.DeleteFunc(f.Order, func(e string) bool {
-			m, err := parseModel(e)
+			m, err := providers.ParseRef(e)
 			if err != nil {
 				return true
 			}
-			p, ok := f.Providers.Named(m.provider)
-			return !ok || !slices.ContainsFunc(p.Models, func(x providers.Model) bool { return x.ID == m.model })
+			p, ok := f.Providers.Named(m.Provider)
+			return !ok || !slices.ContainsFunc(p.Models, func(x providers.Model) bool { return x.ID == m.Model })
 		})
 		next, order = f.Providers, f.Order
 		return nil

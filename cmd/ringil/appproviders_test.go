@@ -174,7 +174,7 @@ func TestKeyHint(t *testing.T) {
 	}
 }
 
-func refs(list []modelRef) string {
+func refs(list []providers.Ref) string {
 	out := make([]string, 0, len(list))
 	for _, m := range list {
 		out = append(out, m.String())

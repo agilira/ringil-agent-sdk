@@ -1366,9 +1366,9 @@ func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep providers
 		Model:        model,
 		KeyFunc:      keyFunc(res, ep.KeyName),
 		AllowHTTP:    c.flagBool(ctx, "allow-http"),
-		Images:       c.capsOf(modelRef{ep.Name, model}).Has(catalog.Images),
-		Videos:       c.servedCaps(modelRef{ep.Name, model}, ep).Has(catalog.Video),
-		Audio:        c.heardFormats(modelRef{ep.Name, model}, ep),
+		Images:       c.capsOf(providers.Ref{Provider: ep.Name, Model: model}).Has(catalog.Images),
+		Videos:       c.servedCaps(providers.Ref{Provider: ep.Name, Model: model}, ep).Has(catalog.Video),
+		Audio:        c.heardFormats(providers.Ref{Provider: ep.Name, Model: model}, ep),
 		StatesCost:   statesCost(ep.Base),
 		CacheMarks:   c.wantsCacheMarks(ctx.Context(), ep, model),
 		Session:      c.routedSession(ep.Base),
@@ -1528,7 +1528,6 @@ func (l lookupEnv) Lookup(ctx context.Context, name string) (string, bool, error
 	return v, v != "", nil
 }
 
-// describe turns an error into one line for the terminal.
 // codeMessage is the words for the person of the error of code in err's
 // chain; err's own when it has none.
 func codeMessage(err error, code errors.ErrorCode) string {
@@ -1543,6 +1542,7 @@ func codeMessage(err error, code errors.ErrorCode) string {
 	return err.Error()
 }
 
+// describe turns an error into one line for the terminal.
 func describe(err error) string {
 	switch {
 	case stderrors.Is(err, context.Canceled):

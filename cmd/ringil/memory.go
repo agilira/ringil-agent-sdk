@@ -209,7 +209,7 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 		return nil, nil
 	}
 	m := list[0]
-	ep, err := c.conf().Providers.At(m.provider)
+	ep, err := c.conf().Providers.At(m.Provider)
 	switch {
 	case err != nil:
 		return nil, err
@@ -217,18 +217,18 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 		return nil, errors.New(clierr.Usage, m.String()+": "+ep.Name+" speaks "+ep.Kind+", which has no embedding models here")
 	case ep.Ollama:
 		e := c.conf().Embedder
-		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/v1"), Model: m.model,
+		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/v1"), Model: m.Model,
 			QueryPrefix: e.QueryPrefix, DocumentPrefix: e.DocumentPrefix, Dimensions: e.Dimensions, AllowHTTP: c.flagBool(ctx, "allow-http")})
 		if err != nil {
 			return nil, err
 		}
-		return c.guarded(ep, m.model).Embedder(c.filter().Embedder(emb)), nil
+		return c.guarded(ep, m.Model).Embedder(c.filter().Embedder(emb)), nil
 	}
 	res, err := c.resolver(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return c.endpointEmbedder(ctx, res, ep, m.model)
+	return c.endpointEmbedder(ctx, res, ep, m.Model)
 }
 
 // endpointEmbedder is model at ep, with its key, guarded.

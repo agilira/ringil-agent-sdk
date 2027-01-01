@@ -15,8 +15,10 @@ import (
 	"testing"
 
 	"github.com/agilira/go-errors"
+
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
@@ -138,7 +140,7 @@ func (m maker) MakeImages(context.Context, agent.ImageRequest) (*agent.ImageResu
 
 func makes(ctx context.Context, h *harness, in imageIn, before func() error) error {
 	in.Prompt = "x"
-	_, err := h.c.makeImages(ctx, imageModel{ref: modelRef{"google", "a"}, maker: maker{before}, edits: true}, in, nil)
+	_, err := h.c.makeImages(ctx, imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: maker{before}, edits: true}, in, nil)
 	return err
 }
 

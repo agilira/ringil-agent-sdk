@@ -91,7 +91,7 @@ func (c *cli) thinkingNamed(name string) string {
 
 // takesThinking: model at ep takes a level (effortFor gives it one).
 func (c *cli) takesThinking(ep providers.Endpoint, model string) bool {
-	reasons := c.conf().knownCaps(c.caps.get(c), modelRef{ep.Name, model}).Has(catalog.Reasoning)
+	reasons := c.conf().knownCaps(c.caps.get(c), providers.Ref{Provider: ep.Name, Model: model}).Has(catalog.Reasoning)
 	return effortFor(ep.Kind, model, "high", reasons) != ""
 }
 
@@ -105,7 +105,7 @@ func (c *cli) leastEffort(ep providers.Endpoint, model string) string {
 	if !statesCost(ep.Base) {
 		return ""
 	}
-	takes := c.conf().knownCaps(c.caps.get(c), modelRef{ep.Name, model})
+	takes := c.conf().knownCaps(c.caps.get(c), providers.Ref{Provider: ep.Name, Model: model})
 	switch {
 	case takes.Has(catalog.EffortNone):
 		return "none"

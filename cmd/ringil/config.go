@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
@@ -438,8 +439,8 @@ func voiceOf(f *config) string {
 		list := f.withCap(catalog.Known{}, f.listed(), c)
 		var models []string
 		for _, m := range list {
-			ep, _ := f.Providers.At(m.provider)
-			p, _ := f.Providers.Named(m.provider)
+			ep, _ := f.Providers.At(m.Provider)
+			p, _ := f.Providers.Named(m.Provider)
 			models = append(models, strings.Join([]string{m.String(), ep.Kind, ep.Base, ep.KeyName, p.Voice}, "|"))
 		}
 		parts = append(parts, strings.Join(models, ";"))

@@ -36,7 +36,7 @@ const generateImageTool = "generate_image"
 
 // imageModel is a model that makes images, and where it is.
 type imageModel struct {
-	ref   modelRef
+	ref   providers.Ref
 	maker agent.ImageMaker
 	edits bool // it starts from images: Replicate's do not (replicate.check)
 }
@@ -50,15 +50,15 @@ type imageModel struct {
 func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imageModel {
 	var here []imageModel
 	for _, ref := range c.conf().withCap(c.caps.get(c), c.conf().listed(), catalog.ImageGen) {
-		ep, err := c.conf().Providers.At(ref.provider)
+		ep, err := c.conf().Providers.At(ref.Provider)
 		if err != nil || !c.reachable(ctx, res, ep) {
 			continue
 		}
-		mk, err := c.bareImageMaker(ctx, res, ep, ref.model)
+		mk, err := c.bareImageMaker(ctx, res, ep, ref.Model)
 		if err != nil {
 			continue
 		}
-		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk), edits: ep.Kind != providers.Replicate})
+		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.Model).ImageMaker(mk), edits: ep.Kind != providers.Replicate})
 	}
 	return here
 }
@@ -492,16 +492,16 @@ func (c *cli) makeWith(ctx context.Context, m imageModel, req agent.ImageRequest
 func (c *cli) countImages(ctx context.Context, by imageModel, made *agent.ImageResult) float64 {
 	u := made.Usage
 	if u.Cost == 0 {
-		pr, ok := c.priceOf(ctx, by.ref.model)
+		pr, ok := c.priceOf(ctx, by.ref.Model)
 		if !ok {
-			c.unpriced.Store(&by.ref.model)
+			c.unpriced.Store(&by.ref.Model)
 			return 0
 		}
 		u.Cost = pr.Cost(u)
 	}
 	agent.ToolSpent(ctx, u.Cost)
 	if l := c.ledger(); l != nil {
-		l.Observe(agent.Event{Kind: agent.EventModel, Usage: u, Model: cmp.Or(made.Model, by.ref.model), Provider: by.ref.provider})
+		l.Observe(agent.Event{Kind: agent.EventModel, Usage: u, Model: cmp.Or(made.Model, by.ref.Model), Provider: by.ref.Provider})
 	}
 	return u.Cost
 }

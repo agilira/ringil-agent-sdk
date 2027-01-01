@@ -32,9 +32,9 @@ func (c *cli) getMedia(octx *orpheus.Context) http.HandlerFunc {
 		out := map[string][]MediaModel{"image": {}, "video": {}, "audio": {}}
 		if res, err := c.resolver(octx); err == nil {
 			for _, m := range c.imageCandidates(octx, res) {
-				v := MediaModel{Ref: m.ref.String(), Model: m.ref.model}
-				if _, ok := providers.Native(m.ref.provider); ok {
-					v.Logo = m.ref.provider
+				v := MediaModel{Ref: m.ref.String(), Model: m.ref.Model}
+				if _, ok := providers.Native(m.ref.Provider); ok {
+					v.Logo = m.ref.Provider
 				}
 				out["image"] = append(out["image"], v)
 			}

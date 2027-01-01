@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/argus"
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
+
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
@@ -75,7 +76,7 @@ type migration struct {
 	notes []string
 	// embed is the model that embeds, as moved; embedAll: Ollama's own,
 	// which every role used.
-	embed    modelRef
+	embed    providers.Ref
 	embedAll bool
 }
 
@@ -350,14 +351,14 @@ func needsMigration(get func(string) interface{}) bool {
 // provider (Anthropic's and ChatGPT's read them anyway).
 func (m *migration) providers() {
 	old := yamlval.Map(m.get("providers"))
-	list, _ := parseModels(yamlval.Texts(m.get("models")))
+	list, _ := providers.ParseRefs(yamlval.Texts(m.get("models")))
 	images := m.get("images") == true
 	for _, ref := range list {
-		e := providers.Model{ID: ref.model}
-		if images && m.compatible(ref.provider, old) {
+		e := providers.Model{ID: ref.Model}
+		if images && m.compatible(ref.Provider, old) {
 			e.Caps = []string{"text", "images"}
 		}
-		m.add(ref.provider, old, e)
+		m.add(ref.Provider, old, e)
 	}
 	for _, name := range slices.Sorted(maps.Keys(old)) {
 		m.entry(name, old)
@@ -374,13 +375,13 @@ func (m *migration) providers() {
 }
 
 // interleaved: a provider comes back in list after another's model.
-func interleaved(list []modelRef) bool {
+func interleaved(list []providers.Ref) bool {
 	seen := map[string]bool{}
 	for i, ref := range list {
-		if seen[ref.provider] && list[i-1].provider != ref.provider {
+		if seen[ref.Provider] && list[i-1].Provider != ref.Provider {
 			return true
 		}
-		seen[ref.provider] = true
+		seen[ref.Provider] = true
 	}
 	return false
 }
@@ -448,9 +449,9 @@ func (m *migration) mainProvider() string {
 	if m.run != "" {
 		return m.run
 	}
-	list, _ := parseModels(yamlval.Texts(m.get("models")))
+	list, _ := providers.ParseRefs(yamlval.Texts(m.get("models")))
 	if len(list) > 0 {
-		return list[0].provider
+		return list[0].Provider
 	}
 	if _, isList := m.get("providers").([]interface{}); isList && len(m.out) > 0 {
 		return m.out[0].Name // the new form, an old key pasted in: its first provider
@@ -507,7 +508,7 @@ func (m *migration) embedder() {
 		return
 	}
 	m.add(prov, old, providers.Model{ID: model, Caps: []string{"embed"}})
-	m.embed = modelRef{prov, model}
+	m.embed = providers.Ref{Provider: prov, Model: model}
 	m.note("embed_model: " + model + " moved to provider " + prov + ", as the model that embeds")
 }
 
@@ -518,7 +519,7 @@ func (m *migration) embedder() {
 func (m *migration) ollamaEmbedder() {
 	old := yamlval.Map(m.get("providers"))
 	model := yamlval.Text(m.get("embedder.model"))
-	base, ok := ollamaAddress(yamlval.Text(m.get("embedder.url")))
+	base, ok := providers.OllamaAddress(yamlval.Text(m.get("embedder.url")))
 	if !ok {
 		m.note("embedder: Ollama's address " + yamlval.Text(m.get("embedder.url")) + " is not one (http://host:port): left out, as it never embedded")
 		return
@@ -540,7 +541,7 @@ func (m *migration) ollamaEmbedder() {
 		m.out[j].Kind, m.out[j].Base = providers.Ollama, base
 	}
 	m.add(name, old, providers.Model{ID: model, Caps: []string{"embed"}})
-	m.embed, m.embedAll = modelRef{name, model}, true
+	m.embed, m.embedAll = providers.Ref{Provider: name, Model: model}, true
 	m.note("embedder: Ollama's " + model + " moved to provider " + name + ", as the model that embeds")
 }
 
@@ -554,29 +555,12 @@ func (m *migration) ollamaInUse(i int) bool {
 // of provider.
 func profilesUse(profiles interface{}, provider string) bool {
 	for _, p := range yamlval.Map(profiles) {
-		list, _ := parseModels(yamlval.Texts(yamlval.Map(p)["models"]))
-		if slices.ContainsFunc(list, func(r modelRef) bool { return r.provider == provider }) {
+		list, _ := providers.ParseRefs(yamlval.Texts(yamlval.Map(p)["models"]))
+		if slices.ContainsFunc(list, func(r providers.Ref) bool { return r.Provider == provider }) {
 			return true
 		}
 	}
 	return false
-}
-
-// ollamaAddress is the OpenAI-compatible base of an Ollama address as
-// embedder.url held it ("" the local one; no scheme is http; a trailing
-// /v1 is kept once); false when it is not an address.
-func ollamaAddress(url string) (string, bool) {
-	url = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(url), "/"), "/v1")
-	if url == "" {
-		return providers.OllamaBase, true
-	}
-	if !strings.Contains(url, "://") {
-		url = "http://" + url
-	}
-	if _, err := providers.ParseBase(url + "/v1"); err != nil {
-		return "", false
-	}
-	return url + "/v1", true
 }
 
 // profiles moves the profiles' images and embed_model: the role's models
@@ -589,7 +573,7 @@ func (m *migration) profiles() map[string][]string {
 	for _, name := range slices.Sorted(maps.Keys(all)) {
 		p := yamlval.Map(all[name])
 		models := yamlval.Texts(p["models"])
-		list, err := parseModels(models)
+		list, err := providers.ParseRefs(models)
 		switch {
 		case err != nil || len(list) == 0:
 			if p["images"] != nil || p["embed_model"] != nil {
@@ -606,18 +590,18 @@ func (m *migration) profiles() map[string][]string {
 // inherits: a role with models of its own used Ollama's embedder always,
 // and the main embedding model at the main provider; it keeps it, now
 // that a role uses its models alone.
-func (m *migration) inherits(list []modelRef) bool {
-	if m.embed.model == "" || slices.Contains(list, m.embed) {
+func (m *migration) inherits(list []providers.Ref) bool {
+	if m.embed.Model == "" || slices.Contains(list, m.embed) {
 		return false
 	}
-	return m.embedAll || list[0].provider == m.mainProvider()
+	return m.embedAll || list[0].Provider == m.mainProvider()
 }
 
 // profile moves one profile's images and embed_model, and is its models
 // after. Which model embedded for it is as before: Ollama's own for every
 // role; a role at the main provider the main one (its own embed_model was
 // not used); a role at another provider its own.
-func (m *migration) profile(name string, p map[string]interface{}, list []modelRef, models []string) []string {
+func (m *migration) profile(name string, p map[string]interface{}, list []providers.Ref, models []string) []string {
 	if p["images"] == true {
 		m.profileImages(name, list)
 	}
@@ -629,25 +613,25 @@ func (m *migration) profile(name string, p map[string]interface{}, list []modelR
 		if e != "" {
 			m.note("profiles." + name + ".embed_model: " + e + " left out, as " + m.embed.String() + " embedded for it")
 		}
-	case e != "" && list[0].provider == m.mainProvider():
+	case e != "" && list[0].Provider == m.mainProvider():
 		m.note("profiles." + name + ".embed_model: " + e + " left out, as at the main provider the main embedding model (none) was used")
 	case e != "":
-		models = m.profileEmbed(name, list[0].provider, e, models)
+		models = m.profileEmbed(name, list[0].Provider, e, models)
 	}
 	return models
 }
 
 // profileImages gives the role's models at an OpenAI-compatible provider
 // images.
-func (m *migration) profileImages(name string, list []modelRef) {
+func (m *migration) profileImages(name string, list []providers.Ref) {
 	old := yamlval.Map(m.get("providers"))
 	moved := false
 	for _, ref := range list {
-		if !m.compatible(ref.provider, old) {
+		if !m.compatible(ref.Provider, old) {
 			continue
 		}
 		moved = true
-		m.add(ref.provider, old, providers.Model{ID: ref.model, Caps: []string{"text", "images"}, OnlyChosen: !m.inMain(ref)})
+		m.add(ref.Provider, old, providers.Model{ID: ref.Model, Caps: []string{"text", "images"}, OnlyChosen: !m.inMain(ref)})
 		if m.inMain(ref) && m.get("images") != true {
 			m.note("profiles." + name + ".images: " + ref.String() + " is a main model too: it now reads images for every agent")
 		}
@@ -664,15 +648,15 @@ func (m *migration) profileEmbed(name, prov, e string, models []string) []string
 		m.note("profiles." + name + ".embed_model: " + e + " left out, as " + prov + " has no embedding models (it never embedded)")
 		return models
 	}
-	ref := modelRef{prov, e}
+	ref := providers.Ref{Provider: prov, Model: e}
 	m.add(prov, old, providers.Model{ID: e, Caps: []string{"embed"}, OnlyChosen: !m.inMain(ref)})
 	m.note("profiles." + name + ".embed_model: " + ref.String() + " joined its models")
 	return append(models, ref.String())
 }
 
 // inMain: ref is one of the top level's models.
-func (m *migration) inMain(ref modelRef) bool {
-	list, _ := parseModels(yamlval.Texts(m.get("models")))
+func (m *migration) inMain(ref providers.Ref) bool {
+	list, _ := providers.ParseRefs(yamlval.Texts(m.get("models")))
 	return slices.Contains(list, ref)
 }
 

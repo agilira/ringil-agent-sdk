@@ -25,6 +25,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
@@ -66,14 +67,14 @@ func imageCLI(t *testing.T) *harness {
 func TestImagesNoFallBackAndCount(t *testing.T) {
 	h := imageCLI(t)
 	failed := &fakeMaker{res: &agent.ImageResult{Usage: agent.Usage{Cost: 0.01}}, err: errors.New(agent.ErrProviderResponse, "no")}
-	if _, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil); err == nil || strings.Contains(err.Error(), "google") {
+	if _, err := h.c.makeImages(context.Background(), imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: failed}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil); err == nil || strings.Contains(err.Error(), "google") {
 		t.Fatalf("made: %v", err)
 	}
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}}, Usage: agent.Usage{Cost: 0.02}}}
 	if err := os.WriteFile(filepath.Join(h.dir, "cover.png"), []byte("theirs"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "b"}, maker: made}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil)
+	out, err := h.c.makeImages(context.Background(), imageModel{ref: providers.Ref{Provider: "google", Model: "b"}, maker: made}, imageIn{Prompt: "a plate", Path: "cover.png"}, nil)
 	if err != nil || !strings.Contains(out, "cover-2.png") {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -88,7 +89,7 @@ func TestImagesNoFallBackAndCount(t *testing.T) {
 // The chat's image model is the one chosen for it, else the first; one
 // chosen that is not here is said, never replaced by another.
 func TestImagesPickModel(t *testing.T) {
-	here := []imageModel{{ref: modelRef{"google", "nano"}}, {ref: modelRef{"google", "pro"}}}
+	here := []imageModel{{ref: providers.Ref{Provider: "google", Model: "nano"}}, {ref: providers.Ref{Provider: "google", Model: "pro"}}}
 	for _, c := range []struct {
 		here         []imageModel
 		chosen, want string
@@ -101,7 +102,7 @@ func TestImagesPickModel(t *testing.T) {
 	} {
 		m, ok, err := pickModel(c.here, c.chosen, "image")
 		said := err != nil && !strings.Contains(err.Error(), c.chosen) && strings.Contains(err.Error(), "Tell the user")
-		if m.ref.model != c.want || ok != c.ok || (err != nil) != c.refused || (c.refused && !said) {
+		if m.ref.Model != c.want || ok != c.ok || (err != nil) != c.refused || (c.refused && !said) {
 			t.Errorf("%q: %+v %v %v", c.chosen, m, ok, err)
 		}
 	}
@@ -112,7 +113,7 @@ func TestImagesPickModel(t *testing.T) {
 func TestImagesRefused(t *testing.T) {
 	h := imageCLI(t)
 	refusing := &fakeMaker{res: &agent.ImageResult{Text: "I cannot."}, err: errors.New(agent.ErrMedia, "the model made no image. I cannot.")}
-	model := imageModel{ref: modelRef{"google", "a"}, maker: refusing}
+	model := imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: refusing}
 	if _, err := h.c.makeImages(context.Background(), model, imageIn{Prompt: "x", Path: "a.png"}, nil); err == nil || !strings.Contains(err.Error(), "I cannot") {
 		t.Fatalf("%v", err)
 	}
@@ -136,7 +137,7 @@ func TestImagesRefused(t *testing.T) {
 func TestImagesSavedInPart(t *testing.T) {
 	h := imageCLI(t)
 	made := &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: pngData}, {Type: agent.PartImage, MIME: "image/png"}}}}
-	out, err := h.c.makeImages(context.Background(), imageModel{ref: modelRef{"google", "a"}, maker: made}, imageIn{Prompt: "x", Path: "a.png"}, nil)
+	out, err := h.c.makeImages(context.Background(), imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: made}, imageIn{Prompt: "x", Path: "a.png"}, nil)
 	if err != nil || !strings.Contains(out, "Made 1 of 2") || !strings.Contains(out, "(") || !strings.Contains(out, "others were not saved") {
 		t.Fatalf("%q %v", out, err)
 	}
@@ -144,7 +145,7 @@ func TestImagesSavedInPart(t *testing.T) {
 
 // madeOf is a fake maker of one image, data.
 func madeOf(data []byte) imageModel {
-	return imageModel{ref: modelRef{"google", "a"}, maker: &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: data}}}}}
+	return imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: &fakeMaker{res: &agent.ImageResult{Images: []agent.Part{{Type: agent.PartImage, MIME: "image/png", Data: data}}}}}
 }
 
 // photoPNG is a w x h PNG of noise, opaque: as large as a photo made.
@@ -247,7 +248,7 @@ func TestEditGuardPaidLost(t *testing.T) {
 	one := context.WithValue(context.Background(), runKey{}, "one")
 	h := imageCLI(t)
 	fails := func(u agent.Usage, code errors.ErrorCode) {
-		m := imageModel{ref: modelRef{"google", "gpt-5"}, maker: &fakeMaker{res: &agent.ImageResult{Usage: u}, err: errors.New(code, "no")}}
+		m := imageModel{ref: providers.Ref{Provider: "google", Model: "gpt-5"}, maker: &fakeMaker{res: &agent.ImageResult{Usage: u}, err: errors.New(code, "no")}}
 		_, err := h.c.makeImages(one, m, imageIn{Prompt: "x", Path: "a.png"}, nil)
 		g.done(one, imageIn{Prompt: "x"}, err)
 	}
@@ -287,7 +288,7 @@ func TestMakeWithCancelIsNotPaidLost(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	m := imageModel{
-		ref: modelRef{provider: "replicate", model: "black-forest-labs/flux-schnell"},
+		ref: providers.Ref{Provider: "replicate", Model: "black-forest-labs/flux-schnell"},
 		maker: makerFunc(func(context.Context, agent.ImageRequest) (*agent.ImageResult, error) {
 			return &agent.ImageResult{Usage: agent.Usage{Cost: 0.003}}, context.Canceled
 		}),
@@ -439,7 +440,7 @@ func TestImagesAreMadeTogether(t *testing.T) {
 	var mu sync.Mutex
 	going, most := 0, 0
 	full := make(chan struct{})
-	model := imageModel{ref: modelRef{"google", "a"}, maker: makerFunc(func(ctx context.Context, _ agent.ImageRequest) (*agent.ImageResult, error) {
+	model := imageModel{ref: providers.Ref{Provider: "google", Model: "a"}, maker: makerFunc(func(ctx context.Context, _ agent.ImageRequest) (*agent.ImageResult, error) {
 		mu.Lock()
 		if going++; going > most {
 			if most = going; most == imagesAtOnce {

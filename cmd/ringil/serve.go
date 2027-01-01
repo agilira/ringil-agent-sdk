@@ -335,7 +335,7 @@ func (c *cli) readsImages(ctx *orpheus.Context, name string) func() bool {
 // ringil serves it (the router sends an image, a video, a sound, to one
 // that takes it).
 func (c *cli) sees(ctx *orpheus.Context) seeing {
-	var list []modelRef
+	var list []providers.Ref
 	if res, err := c.resolver(ctx); err == nil {
 		list, _ = c.runModels(ctx, res)
 	} else {
@@ -343,7 +343,7 @@ func (c *cli) sees(ctx *orpheus.Context) seeing {
 	}
 	var out seeing
 	for _, m := range list {
-		ep, err := c.conf().Providers.At(m.provider)
+		ep, err := c.conf().Providers.At(m.Provider)
 		if err != nil {
 			continue
 		}
@@ -361,7 +361,7 @@ type seeing struct{ images, videos, audio bool }
 // servedCaps are m's capabilities as ringil serves it at ep: video and
 // audio only where its API takes them sent inline (takesVideo,
 // takesAudio).
-func (c *cli) servedCaps(m modelRef, ep providers.Endpoint) catalog.Set {
+func (c *cli) servedCaps(m providers.Ref, ep providers.Endpoint) catalog.Set {
 	caps := c.capsOf(m)
 	if !takesVideo(ep) {
 		caps &^= catalog.SetOf(catalog.Video)
@@ -374,7 +374,7 @@ func (c *cli) servedCaps(m modelRef, ep providers.Endpoint) catalog.Set {
 
 // heardFormats are the formats of the sounds m is sent at ep, as
 // input_audio: none to a model that does not hear.
-func (c *cli) heardFormats(m modelRef, ep providers.Endpoint) []string {
+func (c *cli) heardFormats(m providers.Ref, ep providers.Endpoint) []string {
 	if !c.servedCaps(m, ep).Has(catalog.Audio) {
 		return nil
 	}

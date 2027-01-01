@@ -258,7 +258,7 @@ func TestVideoGoesWhereItIsTaken(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		p, err := h.c.chain(ctx, res, []modelRef{{"zai", "glm-x"}, {"openrouter", "z-ai/glm-x"}}, "")
+		p, err := h.c.chain(ctx, res, []providers.Ref{{Provider: "zai", Model: "glm-x"}, {Provider: "openrouter", Model: "z-ai/glm-x"}}, "")
 		if err != nil {
 			return err
 		}
@@ -398,10 +398,10 @@ func TestHeardFormatsOnlyToAModelThatHears(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if got := h.c.heardFormats(modelRef{"openrouter", "some/text"}, ep); got != nil {
+		if got := h.c.heardFormats(providers.Ref{Provider: "openrouter", Model: "some/text"}, ep); got != nil {
 			t.Errorf("a model that does not hear given %v", got)
 		}
-		if got := h.c.heardFormats(modelRef{"openrouter", "google/gemini-x"}, ep); len(got) == 0 {
+		if got := h.c.heardFormats(providers.Ref{Provider: "openrouter", Model: "google/gemini-x"}, ep); len(got) == 0 {
 			t.Error("a model that hears given no format")
 		}
 		return nil
@@ -424,7 +424,7 @@ func TestAudioGoesWhereItIsTaken(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		p, err := h.c.chain(ctx, res, []modelRef{{"zai", "glm-x"}, {"openrouter", "google/gemini-x"}}, "")
+		p, err := h.c.chain(ctx, res, []providers.Ref{{Provider: "zai", Model: "glm-x"}, {Provider: "openrouter", Model: "google/gemini-x"}}, "")
 		if err != nil {
 			return err
 		}

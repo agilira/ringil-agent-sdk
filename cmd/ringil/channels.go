@@ -305,13 +305,13 @@ func (c *cli) audioConfigs(ctx *orpheus.Context, res secrets.Resolver, cap catal
 func (c *cli) audioConfigsIn(reqCtx context.Context, ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) []audioModel {
 	var out []audioModel
 	for _, m := range c.capModels(cap) {
-		ep, err := c.conf().Providers.At(m.provider)
+		ep, err := c.conf().Providers.At(m.Provider)
 		if err != nil || !providers.HearsAndSpeaks(ep.Kind) || !c.reachableIn(reqCtx, res, ep) {
 			continue
 		}
-		p, _ := c.conf().Providers.Named(m.provider)
-		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.Kind == providers.Gemini, guard: c.guarded(ep, m.model),
-			cfg: openai.Config{BaseURL: ep.Base, Model: m.model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
+		p, _ := c.conf().Providers.Named(m.Provider)
+		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.Kind == providers.Gemini, guard: c.guarded(ep, m.Model),
+			cfg: openai.Config{BaseURL: ep.Base, Model: m.Model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
 	}
 	return out
 }
