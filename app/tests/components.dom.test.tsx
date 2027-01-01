@@ -60,7 +60,7 @@ const pass = (ms: number) =>
   });
 
 describe("the basic components", () => {
-  it("are told once while they install, and asked no more after", async () => {
+  it("are told once, when they are in, and asked no more after", async () => {
     answers = [
       at("checking"),
       at("fetching", 1),
@@ -75,17 +75,25 @@ describe("the basic components", () => {
         </>,
       ),
     );
+    await pass(3000);
+    expect(box.querySelector(".toast")).toBeNull();
     await pass(1500);
-    expect(box.querySelectorAll(".toast-info").length).toBe(1);
+    const told = box.querySelectorAll(".toast-success");
+    expect([...told].map((x) => x.textContent)).toEqual(["Update successful"]);
     await pass(8000);
-    expect(box.querySelectorAll(".toast-info").length).toBe(0);
+    expect(box.querySelectorAll(".toast").length).toBe(0);
     const then = asked;
     await pass(20000);
     expect(asked).toBe(then);
   });
 
-  it("are told when a later try starts, the first one failed", async () => {
-    answers = [at("waiting"), at("fetching", 1), at("installed")];
+  it("are told when a later try is done, the first one failed", async () => {
+    answers = [
+      at("fetching", 1),
+      at("waiting"),
+      at("fetching", 1),
+      at("installed"),
+    ];
     await act(async () =>
       root.render(
         <>
@@ -94,10 +102,27 @@ describe("the basic components", () => {
         </>,
       ),
     );
+    await pass(1500);
     await pass(4000);
-    expect(asked).toBe(1); // nothing moves: not asked every moment
+    expect(asked).toBe(2); // nothing moves: not asked every moment
     await pass(1000);
-    expect(box.querySelectorAll(".toast-info").length).toBe(1);
+    expect(box.querySelector(".toast")).toBeNull(); // on its way: silence
+    await pass(1500);
+    expect(box.querySelectorAll(".toast-success").length).toBe(1);
+  });
+
+  it("not to be had here are not said to be in", async () => {
+    answers = [at("fetching", 1), at("missing")];
+    await act(async () =>
+      root.render(
+        <>
+          <ComponentsNote />
+          <Toaster />
+        </>,
+      ),
+    );
+    await pass(3000);
+    expect(box.querySelector(".toast")).toBeNull();
   });
 
   it("already there are not told", async () => {
@@ -111,7 +136,7 @@ describe("the basic components", () => {
       ),
     );
     await pass(5000);
-    expect(box.querySelectorAll(".toast-info").length).toBe(0);
+    expect(box.querySelectorAll(".toast").length).toBe(0);
   });
 
   it("turn until they are there, through a server down and a failed try", async () => {

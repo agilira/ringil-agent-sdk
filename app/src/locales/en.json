@@ -920,7 +920,7 @@
   "linkGone": "no longer there",
   "nothingFound": "No results",
   "contextBatchTooLarge": "Too many bytes to upload at once: 45 MB at most per save",
-  "componentsInstalling": "Installing what Ringil needs…",
+  "componentsUpdated": "Update successful",
   "componentInstalled": "Installed",
   "componentFetching": "Installing…",
   "componentMissing": "Not available on this computer",

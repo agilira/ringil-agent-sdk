@@ -920,7 +920,7 @@
   "linkGone": "non c'è più",
   "nothingFound": "Nessun risultato",
   "contextBatchTooLarge": "Troppi dati da caricare in una volta: al massimo 45 MB per salvataggio",
-  "componentsInstalling": "Installazione componenti necessari…",
+  "componentsUpdated": "Aggiornamento completato",
   "componentInstalled": "Installato",
   "componentFetching": "Installazione…",
   "componentMissing": "Non disponibile su questo computer",

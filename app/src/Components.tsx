@@ -26,7 +26,7 @@ import type { PathSetter } from "./state";
 import { Markdown } from "./ui";
 
 // Components.tsx: the programs Ringil runs beside itself (ffmpeg), which
-// it fetches alone the first time (21/12): said once as it starts, shown
+// it fetches alone the first time (21/12): said once when they are in, shown
 // in the Extensions page as what is there.
 
 export type Component = {
@@ -102,17 +102,22 @@ function useComponents() {
   return list;
 }
 
-// ComponentsNote tells, once, that they are being installed: nothing
-// waits for them.
+// ComponentsNote tells, once, that those fetched are in: never while they
+// come, as nothing waits for them (Antonio, 1/1).
 export function ComponentsNote() {
   const { t } = useI18n();
-  const fetching = useComponents().some((c) => c.state === "fetching");
-  const told = useRef(false);
+  const list = useComponents();
+  const fetched = useRef(new Set<string>());
   useEffect(() => {
-    if (!fetching || told.current) return;
-    told.current = true;
-    notify("info", t("componentsInstalling"));
-  }, [fetching]);
+    for (const c of list)
+      if (c.state === "fetching") fetched.current.add(c.name);
+    if (fetched.current.size === 0 || !ended(list)) return;
+    const all = list.every(
+      (c) => c.state === "installed" || !fetched.current.has(c.name),
+    );
+    fetched.current.clear();
+    if (all) notify("success", t("componentsUpdated"));
+  }, [list]);
   return null;
 }
 
