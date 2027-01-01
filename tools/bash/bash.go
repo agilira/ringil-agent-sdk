@@ -35,7 +35,6 @@ package bash
 
 import (
 	"context"
-	"github.com/agilira/ringil-agent-sdk/dirs"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -46,6 +45,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 )
@@ -388,7 +388,7 @@ func (t *tool) result(ctx context.Context, out *capture, err error, timeout time
 	if err != nil {
 		return agent.ToolOutput{}, err
 	}
-	text := out.String()
+	text := sandbox.PlainOutput(out.String())
 	var b strings.Builder
 	switch {
 	case ctx.Err() == context.DeadlineExceeded:

@@ -1,0 +1,142 @@
+name: python component
+
+# Makes Ringil's Python with its libraries inside (components/python/build.sh),
+# has each archive work on the system it is for, in Ringil's own sandbox, and
+# publishes them as a release of this repository: where the app fetches them
+# (package component). Run by hand, for a new Python or new libraries; never
+# on a push.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Python (e.g. 3.14.11)'
+        required: true
+        default: '3.14.11'
+      release:
+        description: 'Release of python-build-standalone (e.g. 20261215)'
+        required: true
+        default: '20261215'
+      making:
+        description: 'Which making of its libraries: 1, then 2 when they change'
+        required: true
+        default: '1'
+      publish:
+        description: 'Publish it, once every system has tried it'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  # Nothing is compiled: one machine makes them all.
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - name: Build
+      env:
+        VERSION: ${{ inputs.version }}
+        RELEASE: ${{ inputs.release }}
+        MAKING: ${{ inputs.making }}
+      run: |
+        pipx install uv==0.11.14
+        for target in linux-amd64 linux-arm64 windows-amd64 darwin-arm64 darwin-amd64; do
+          components/python/build.sh "$VERSION" "$RELEASE" "$MAKING" "$target" dist
+        done
+    - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: python
+        path: dist/
+        compression-level: 0
+        if-no-files-found: error
+
+  check:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+        - target: linux-amd64
+          runner: ubuntu-22.04
+        - target: linux-arm64
+          runner: ubuntu-22.04-arm
+        - target: windows-amd64
+          runner: windows-latest
+        - target: darwin-arm64
+          runner: macos-15
+        - target: darwin-amd64
+          runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: '1.27.x'
+        check-latest: true
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        name: python
+        path: dist
+    - name: Sandbox prerequisites
+      if: runner.os == 'Linux'
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q bubblewrap socat
+    - name: On its own
+      env:
+        ARCHIVE: python-${{ inputs.version }}-${{ inputs.making }}-${{ matrix.target }}.tar.gz
+      run: |
+        mkdir tried && tar xzf "dist/$ARCHIVE" -C tried
+        python=tried/python/bin/python3
+        [ "$RUNNER_OS" != Windows ] || python=tried/python/python3.exe
+        "$python" -I -B components/python/check.py
+    - name: The session
+      env:
+        RINGIL_REQUIRE_SANDBOX: 1
+      run: |
+        export RINGIL_PYTHON="$PWD/tried/python/bin/python3.14"
+        [ "$RUNNER_OS" != Windows ] || RINGIL_PYTHON=$(cygpath -w "$PWD/tried/python/python.exe")
+        go test -v -timeout 10m ./tools/python
+    - name: In Ringil's sandbox
+      env:
+        GOFLAGS: -tags=nodynamic,live
+        ARCHIVE: python-${{ inputs.version }}-${{ inputs.making }}-${{ matrix.target }}.tar.gz
+      run: |
+        export RINGIL_PYTHON_ARCHIVE="$PWD/dist/$ARCHIVE"
+        [ "$RUNNER_OS" != Windows ] || RINGIL_PYTHON_ARCHIVE=$(cygpath -w "$RINGIL_PYTHON_ARCHIVE")
+        cd cmd/ringil && go test -run LivePython -v -timeout 15m .
+
+  publish:
+    if: inputs.publish
+    needs: check
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+    - uses: actions/setup-go@v5
+      with:
+        go-version: '1.27.x'
+        check-latest: true
+    - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+      with:
+        name: python
+        path: dist
+    - name: Release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        VERSION: ${{ inputs.version }}-${{ inputs.making }}
+        RELEASE: ${{ inputs.release }}
+        REPO: ${{ github.repository }}
+      run: |
+        go run ./components/python "$VERSION" dist > component-python.json
+        cp components/python/requirements.txt dist/
+        (cd dist && sha256sum -- * > SHA256SUMS)
+        gh release create "python-$VERSION" --repo "$REPO" --prerelease --target "$GITHUB_SHA" \
+          --title "Python $VERSION (Ringil component)" \
+          --notes "CPython of python-build-standalone $RELEASE, with the libraries of requirements.txt inside, as PyPI publishes them, without their tests: made by components/python/build.sh. Each library's licence is in its folder (site-packages/*.dist-info)." \
+          dist/* component-python.json

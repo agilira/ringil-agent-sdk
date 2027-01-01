@@ -70,8 +70,8 @@ var componentAbouts = map[string]componentAbout{
 	"python": {
 		Author: "Python Software Foundation", Verified: true,
 		Project: "https://www.python.org",
-		Source:  "https://github.com/astral-sh/python-build-standalone",
-		License: "PSF-2.0",
+		Source:  "https://github.com/agilira/ringil-agent-sdk/tree/main/components/python",
+		License: "PSF-2.0, and its libraries' own",
 	},
 	"office": {
 		Author: "Ringil Technologies", Verified: true,

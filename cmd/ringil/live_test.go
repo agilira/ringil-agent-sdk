@@ -8,13 +8,21 @@
 package main
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/component"
 	"github.com/agilira/ringil-agent-sdk/egress"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -48,6 +56,64 @@ func TestLiveSkillOverHTTPS(t *testing.T) {
 		return
 	}
 	t.Fatal("no run_skill_script")
+}
+
+// TestLivePythonOnTheBench: commands have Ringil's Python with its
+// libraries, in the sandbox of this system and with no network: each of them
+// does its work (components/python/check.py). RINGIL_PYTHON_ARCHIVE is one to
+// try before it is published.
+func TestLivePythonOnTheBench(t *testing.T) {
+	box, err := sandbox.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newHarness(t, "").c
+	c.newSandbox = func() (sandbox.Sandbox, error) { return box, nil }
+	c.components = ownComponents(c.dataDir)
+	if at := os.Getenv("RINGIL_PYTHON_ARCHIVE"); at != "" {
+		c.components = archived(t, c, at)
+	}
+	b, err := c.newBench(t.Context(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.close() })
+	writeTexts(t, b.dir, map[string]string{"check.py": textAt(t, filepath.Join("..", "..", "components", "python", "check.py"))})
+	for range 2 { // what a command costs before it does anything
+		start := time.Now()
+		_, err := b.bash.Call(t.Context(), json.RawMessage(`{"command":"echo"}`))
+		t.Log("an empty command:", time.Since(start), err)
+	}
+	for range 2 { // the second time as the first
+		out, err := b.bash.Call(t.Context(), json.RawMessage(`{"command":"python3 check.py","timeout":300}`))
+		t.Log(out.Content)
+		if err != nil || strings.Count(out.Content, "ok ") != 4 || strings.Contains(out.Content, "Failed to find") {
+			t.Fatalf("%q %v", out.Content, err)
+		}
+	}
+}
+
+// archived is Ringil's Python from the archive at path, fetched as from its
+// release.
+func archived(t *testing.T, c *cli, path string) *components {
+	t.Helper()
+	body, err := os.ReadFile(path) // #nosec G304 -- who runs the test says it
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(body) }))
+	t.Cleanup(srv.Close)
+	tree, err := component.TreeOf(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	exe := "python/bin/python3.14"
+	if runtime.GOOS == "windows" {
+		exe = "python/python.exe"
+	}
+	sum := sha256.Sum256(body)
+	return newComponents(c.dataDir, &component.Store{Client: srv.Client()}, component.Component{Name: "python", Version: "try", Files: map[string]component.File{
+		component.Platform(): {URL: srv.URL + "/python.tar.gz", SHA256: hex.EncodeToString(sum[:]), Size: int64(len(body)), Exe: exe, Tree: tree}}})
 }
 
 // sitesSkill is a catalog of one skill, whose script says each site's

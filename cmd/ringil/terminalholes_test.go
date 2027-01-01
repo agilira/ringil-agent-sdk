@@ -589,11 +589,12 @@ func TestAsideHasAnEnd(t *testing.T) {
 // Who asks for Python gets their own; any other job, Ringil's; and Ringil's
 // stands in where the computer has none.
 func TestWhosePython(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("there it is the computer's (TASK-53)")
-	}
 	has, none := t.TempDir(), t.TempDir()
-	if err := os.WriteFile(filepath.Join(has, "python3"), []byte("#!/bin/sh\n"), 0o700); err != nil { // #nosec G306 -- a program of the test
+	name := pythonCommand()
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if err := os.WriteFile(filepath.Join(has, name), []byte("#!/bin/sh\n"), 0o700); err != nil { // #nosec G306 -- a program of the test
 		t.Fatal(err)
 	}
 	c := newHarness(t, "").c

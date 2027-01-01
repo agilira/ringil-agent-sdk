@@ -1,0 +1,32 @@
+# What Ringil's Python has already, so that nothing is installed while it
+# works: documents, workbooks, slides, pictures, data and charts. Licences that
+# allow a product to be sold; none of the AGPL (PyMuPDF).
+# requirements.txt is made from it (build.sh lock).
+
+# PDF
+pypdf
+pdfplumber
+pypdfium2
+reportlab
+# Word, Excel, PowerPoint
+python-docx
+openpyxl
+XlsxWriter
+python-pptx
+lxml
+# pictures, data, charts
+pillow
+numpy
+pandas
+matplotlib
+seaborn
+# pages and texts
+beautifulsoup4
+requests
+markdown
+jinja2
+
+# pdfplumber's, for PDFs with a password: the last with a wheel for Intel Macs
+# there. Its known flaws are in certificates and PKCS#7, that nothing here uses.
+cryptography>=51 ; sys_platform != 'darwin' or platform_machine != 'x86_64'
+cryptography<49 ; sys_platform == 'darwin' and platform_machine == 'x86_64'

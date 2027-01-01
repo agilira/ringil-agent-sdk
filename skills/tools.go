@@ -539,7 +539,7 @@ func (r *runner) wait(ctx context.Context, spec sandbox.Spec, out *capped) (stri
 		return "", errors.Wrap(err, ErrScript, "cannot start the sandbox").WithUserMessage("The sandbox could not start the script: " + err.Error())
 	}
 	werr := proc.Wait()
-	text := plainOutput(out.String())
+	text := sandbox.PlainOutput(out.String())
 	if why := refused.String(); why != "" {
 		text += "\n[Sandbox: " + why + ".]"
 	}

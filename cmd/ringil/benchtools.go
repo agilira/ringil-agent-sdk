@@ -12,24 +12,26 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/tools/bash"
 	"github.com/agilira/ringil-agent-sdk/trigger"
 )
 
-// pyLibs is the folder on the bench of what pip installs: hidden, so it is no
-// result, and there for the next commands of the request.
+// pyLibs is the folder on the bench of what pip installs, and of what Python
+// and its charts keep to start sooner (a table's library in half a second, not
+// three): hidden, so it is no result, and there for the next commands of the
+// request.
 const pyLibs = ".python"
 
 // ownPrograms gives commands Ringil's own Python and FFmpeg, before those of
 // the computer: most people have none, and a system's Python refuses to install
 // a library. A user who asked for the program expects their own, with its
 // libraries: there Ringil's stand in for what is missing (31/12, Antonio).
-// Windows' sandbox needs more for Python (skills/python.go): there it is as it
-// was. One on its way is waited for; one that cannot be had is left out.
+// One on its way is waited for; one that cannot be had is left out.
 func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
-	if c.components == nil || runtime.GOOS == "windows" {
+	if c.components == nil {
 		return
 	}
 	var first []string
@@ -44,9 +46,10 @@ func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
 		first = append(first, filepath.Dir(exe))
 		return filepath.Dir(exe)
 	}
-	if bin := own("python", "python3"); bin != "" {
-		cfg.Read = append(cfg.Read, filepath.Dir(bin))
-		cfg.Env = map[string]string{"PYTHONUSERBASE": filepath.Join(cfg.Dir, pyLibs), "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_WARN_SCRIPT_LOCATION": "1"}
+	if bin := own("python", pythonCommand()); bin != "" {
+		cfg.Read = append(cfg.Read, wholePython(bin))
+		libs := filepath.Join(cfg.Dir, pyLibs)
+		cfg.Env = map[string]string{"PYTHONUSERBASE": libs, "PYTHONPYCACHEPREFIX": filepath.Join(libs, "cache"), "MPLCONFIGDIR": filepath.Join(libs, "charts"), "PYTHONUTF8": "1", "PIP_DISABLE_PIP_VERSION_CHECK": "1", "PIP_NO_WARN_SCRIPT_LOCATION": "1"}
 	}
 	if bin := own("ffmpeg", "ffmpeg"); bin != "" {
 		cfg.Read = append(cfg.Read, bin)
@@ -56,11 +59,29 @@ func (c *cli) ownPrograms(ctx context.Context, cfg *bash.Config, asked bool) {
 	}
 }
 
+// pythonCommand is how Python is called where it was installed by its maker.
+func pythonCommand() string {
+	if runtime.GOOS == "windows" {
+		return "python"
+	}
+	return "python3"
+}
+
+// wholePython is the folder of all of the Python whose program is in bin: on
+// Windows the same one.
+func wholePython(bin string) string {
+	if filepath.Base(bin) == "bin" {
+		return filepath.Dir(bin)
+	}
+	return bin
+}
+
 // hasProgram: the computer has it. macOS has a python3 that only offers to
-// install the developer tools, where they are not.
+// install the developer tools, where they are not; Windows a python that only
+// opens the Store.
 func hasProgram(command string) bool {
 	at, err := exec.LookPath(command)
-	if err != nil {
+	if err != nil || strings.Contains(strings.ToLower(at), `\microsoft\windowsapps\`) {
 		return false
 	}
 	return runtime.GOOS != "darwin" || at != "/usr/bin/python3" || exists("/Library/Developer/CommandLineTools") || exists("/Applications/Xcode.app")

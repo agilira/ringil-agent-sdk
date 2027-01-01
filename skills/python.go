@@ -11,7 +11,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -147,17 +146,4 @@ func prependEnvPath(env map[string]string, name, dir string) {
 		return
 	}
 	env[name] = dir
-}
-
-// notRealPath is what Python says at every start in the Windows sandbox,
-// which does not tell a program the name of its own folder: nothing is
-// wrong, and a model would take it for an error.
-var notRealPath = regexp.MustCompile(`(?mi)^Failed to find real location of [^\r\n]*\\python\.exe\r?\n`)
-
-// plainOutput is a script's output without notRealPath, on Windows.
-func plainOutput(text string) string {
-	if runtime.GOOS != "windows" {
-		return text
-	}
-	return notRealPath.ReplaceAllString(text, "")
 }
