@@ -4,7 +4,7 @@
 // A window never shown draws nothing by itself: no frame comes, nothing
 // comes into view, its timers are slowed (26/12). The page is given a
 // clock of its own instead, run ahead: its first seconds pass at once.
-((ready, tallest, most, steps, trying) => {
+((ready, tallest, most, steps, trying, printing) => {
   // What a page names its own way later is taken now: a class Event, a
   // function scrollTo of its own (audit 26/12), a class Map (27/12).
   const { Map, Set, WeakSet, Promise, Object, Math, JSON, Number, Infinity, Element, Animation, HTMLCanvasElement, SVGSVGElement, TextDecoder, Uint8Array, DOMParser } = window;
@@ -430,21 +430,29 @@
       await lived();
       if (steps.length) did = await used();
     } catch { /* drawn as it is */ }
+    let pages;
+    if (printing) { // on paper: no window to see it through
+      scroll({ top: 0, behavior: "instant" });
+      const paper = printing({ every, roots, style, realNow, CSSStyleSheet });
+      quietly(paper.ready);
+      pages = paper.pages();
+      Object.defineProperty(window, ready + "mark", { value: (n) => quietly(() => paper.mark(n)) ?? "[]" });
+    }
     const past = page.scrollWidth > innerWidth && sideways(page) ? page.scrollWidth : 0;
     const seems = quietly(tried.measured) ?? [];
-    const more = quietly(still) ?? 0; // it may be shorter then
+    const more = printing ? 0 : quietly(still) ?? 0; // it may be shorter then
     const height = Math.max(page.scrollHeight, document.body ? document.body.scrollHeight : 0), wide = page.scrollWidth;
     const missing = every("img").filter((p) => p.complete && !p.naturalWidth && (p.getAttribute("src") || p.srcset)).length +
       every("svg image").filter((p) => !/^(data:|#)/.test(p.getAttribute("href") ?? p.getAttribute("xlink:href") ?? "data:")).length;
     const all = Math.min(height, tallest);
-    if (height > tallest || wide * all > most) { // what is past it is not even drawn: gigabytes, and the app waits
+    if (!printing && (height > tallest || wide * all > most)) { // what is past it is not even drawn: gigabytes, and the app waits
       const cut = (x, rules) => { for (const [name, value] of Object.entries(rules)) x.style.setProperty(name, value, "important"); };
       cut(page, { contain: "paint", height: all + "px", "min-height": "0", "max-height": "none", width: innerWidth + "px", "max-width": "none", overflow: "hidden" });
       if (document.body) cut(document.body, { "max-height": all + "px", overflow: "hidden" });
       void page.scrollWidth; // laid out again before its picture
       await turn();
     }
-    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did })].join(" ");
+    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did, pages })].join(" ");
     Object.defineProperty(window, ready, { value: said });
     messages?.postMessage(ready + " " + said);
   };

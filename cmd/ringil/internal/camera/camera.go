@@ -81,11 +81,15 @@ var cameraTryJS string
 // Script is what a page is drawn with: camera.js, told the word it
 // is ready by and the steps to do in the page.
 func Script(ready string, steps []Step) string {
+	return script(ready, steps, "null")
+}
+
+func script(ready string, steps []Step, printing string) string {
 	does, err := json.Marshal(append([]Step{}, steps...)) // < is written \u003c: it ends no script
 	if err != nil {
 		does = []byte("[]")
 	}
-	return fmt.Sprintf("%s(%q, %d, %d, %s, %s)", strings.TrimSpace(cameraJS), ready, MaxTall, maxPixels, does, strings.TrimSpace(cameraTryJS))
+	return fmt.Sprintf("%s(%q, %d, %d, %s, %s, %s)", strings.TrimSpace(cameraJS), ready, MaxTall, maxPixels, does, strings.TrimSpace(cameraTryJS), printing)
 }
 
 // oneShot: a picture at a time, whoever asks.
@@ -114,21 +118,30 @@ func WindowOf(kind string, width int) Shot {
 	return s
 }
 
-// Take has shoot draw the file, its page given at an address of its own on
-// this computer, nobody else knows, for as long as the picture takes; office
-// is where the library Office files are drawn with is.
-func Take(ctx context.Context, shoot Shooter, office func() string, s Shot, file serve.ToDraw) (image.Image, Page, error) {
+// Take has shoot draw the file.
+func Take(ctx context.Context, shoot Shooter, office func() string, s Shot, file serve.ToDraw) (img image.Image, page Page, err error) {
+	page, err = given(ctx, office, s, file, shotTime, errPageSlow, func(ctx context.Context, s Shot) (said string, err error) {
+		img, said, err = shoot(ctx, s)
+		return said, err
+	})
+	return img, page, err
+}
+
+// given has do look at the file, its page given at an address of its own on
+// this computer, nobody else knows, for as long as that takes, limit at most, then slow;
+// office is where the library Office files are drawn with is.
+func given(ctx context.Context, office func() string, s Shot, file serve.ToDraw, limit time.Duration, slow error, do func(context.Context, Shot) (string, error)) (Page, error) {
 	select {
 	case oneShot <- struct{}{}:
 		defer func() { <-oneShot }()
 	case <-ctx.Done():
-		return nil, Page{}, ctx.Err()
+		return Page{}, ctx.Err()
 	}
-	ctx, asked, stop := shotClock(ctx, openTime, shotTime)
+	ctx, asked, stop := shotClock(ctx, openTime, limit, slow)
 	defer stop()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
-		return nil, Page{}, errors.Wrap(err, clierr.Usage, "no address for the page")
+		return Page{}, errors.Wrap(err, clierr.Usage, "no address for the page")
 	}
 	at := "/" + rand.Text()
 	s.Link = "http://" + l.Addr().String() + at
@@ -164,13 +177,13 @@ func Take(ctx context.Context, shoot Shooter, office func() string, s Shot, file
 	})}
 	go func() { _ = srv.Serve(l) }()
 	defer func() { _ = srv.Close() }()
-	img, said, err := shoot(ctx, s)
+	said, err := do(ctx, s)
 	if err != nil && ctx.Err() != nil {
 		err = context.Cause(ctx)
 	}
 	read := readPage(said)
 	read.again, read.Fontless = again.Load(), typefaces.lost.Load()
-	return img, read, err
+	return read, err
 }
 
 var (
@@ -180,12 +193,12 @@ var (
 
 // shotClock ends ctx when the browser has not asked for the page in open,
 // or its picture is not there in page from when it did (asked).
-func shotClock(ctx context.Context, open, page time.Duration) (_ context.Context, asked, stop func()) {
+func shotClock(ctx context.Context, open, page time.Duration, slow error) (_ context.Context, asked, stop func()) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	opening := time.AfterFunc(open, func() { cancel(errBrowserSlow) })
 	asked = func() {
 		if opening.Stop() {
-			drawing := time.AfterFunc(page, func() { cancel(errPageSlow) })
+			drawing := time.AfterFunc(page, func() { cancel(slow) })
 			context.AfterFunc(ctx, func() { drawing.Stop() })
 		}
 	}

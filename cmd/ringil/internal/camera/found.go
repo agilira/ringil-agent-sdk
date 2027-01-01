@@ -26,6 +26,8 @@ type Step struct {
 type pageFound struct {
 	Errors, Asked, Seems []string
 	Did                  []stepDid
+	// Pages is how many a page printed has, 0 when not known.
+	Pages int
 }
 
 type stepDid struct {

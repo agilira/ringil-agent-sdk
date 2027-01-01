@@ -29,9 +29,12 @@ import (
 // Browser takes pages' pictures with the window's browser.
 func Browser() Shooter { return windowShot }
 
+// Press prints none yet: WebKit's print for the Mac is still to come.
+func Press() Printer { return nil }
+
 // windowShot takes a page's picture (shooter).
 func windowShot(ctx context.Context, s Shot) (image.Image, string, error) {
-	img, said, err := awaitShot(ctx, func(id uint64) {
+	t := awaitShot(ctx, func(id uint64) {
 		application.InvokeAsync(func() {
 			link, ready := C.CString(s.Link), C.CString(s.Ready)
 			defer C.free(unsafe.Pointer(link))
@@ -41,8 +44,8 @@ func windowShot(ctx context.Context, s Shot) (image.Image, string, error) {
 	}, func(id uint64) {
 		application.InvokeAsync(func() { C.ringil_shot_end(C.uint64_t(id)) })
 	})
-	if err != nil {
-		return nil, "", err
+	if t.err != nil {
+		return nil, "", t.err
 	}
-	return img, said, nil
+	return t.img, t.said, nil
 }

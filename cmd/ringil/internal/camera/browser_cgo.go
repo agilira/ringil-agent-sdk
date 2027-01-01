@@ -26,6 +26,8 @@ type taken struct {
 	img  *image.NRGBA
 	said string
 	err  error
+	// links are those of a page printed, as it says them (Sheet.Mark)
+	links string
 }
 
 // shots are who waits for a picture, by its number.
@@ -40,10 +42,7 @@ var shots struct {
 //
 //export ringilShot
 func ringilShot(id C.uint64_t, said *C.char, pixels unsafe.Pointer, width, height C.int, failed *C.char) {
-	shots.Lock()
-	to := shots.waiting[uint64(id)]
-	delete(shots.waiting, uint64(id))
-	shots.Unlock()
+	to := whoAwaits(uint64(id))
 	if to == nil {
 		return
 	}
@@ -60,9 +59,27 @@ func ringilShot(id C.uint64_t, said *C.char, pixels unsafe.Pointer, width, heigh
 	to <- taken{img: img, said: C.GoString(said)}
 }
 
+// ringilPrinted is told that the page id is in its files.
+//
+//export ringilPrinted
+func ringilPrinted(id C.uint64_t, said, links *C.char) {
+	if to := whoAwaits(uint64(id)); to != nil {
+		to <- taken{said: C.GoString(said), links: C.GoString(links)}
+	}
+}
+
+// whoAwaits is who waits for the picture id, no longer: nil for none.
+func whoAwaits(id uint64) chan taken {
+	shots.Lock()
+	defer shots.Unlock()
+	to := shots.waiting[id]
+	delete(shots.waiting, id)
+	return to
+}
+
 // awaitShot has start take a picture, given its number, and waits for it;
 // end is told once it is there, or no longer waited for.
-func awaitShot(ctx context.Context, start, end func(id uint64)) (*image.NRGBA, string, error) {
+func awaitShot(ctx context.Context, start, end func(id uint64)) taken {
 	got := make(chan taken, 1)
 	shots.Lock()
 	shots.last++
@@ -76,11 +93,11 @@ func awaitShot(ctx context.Context, start, end func(id uint64)) (*image.NRGBA, s
 	defer end(id)
 	select {
 	case t := <-got:
-		return t.img, t.said, t.err
+		return t
 	case <-ctx.Done():
 		shots.Lock()
 		delete(shots.waiting, id)
 		shots.Unlock()
-		return nil, "", ctx.Err()
+		return taken{err: ctx.Err()}
 	}
 }

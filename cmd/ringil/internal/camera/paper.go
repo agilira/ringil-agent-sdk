@@ -190,6 +190,16 @@ func blockOf(css string) (block, bool) {
 	if open >= len(css) {
 		return block{}, false
 	}
+	end := closed(css, open)
+	b := block{before: css[:start], head: css[start:open], body: css[open+1 : end]}
+	if end < len(css) {
+		b.rest = css[end+1:]
+	}
+	return b, true
+}
+
+// closed is where the { at open is closed: at the end of css, when it is not.
+func closed(css string, open int) int {
 	for i, deep := open, 0; i < len(css); i = after(css, i) {
 		switch css[i] {
 		case '{':
@@ -198,10 +208,10 @@ func blockOf(css string) (block, bool) {
 			deep--
 		}
 		if deep == 0 {
-			return block{css[:start], css[start:open], css[open+1 : i], css[i+1:]}, true
+			return i
 		}
 	}
-	return block{css[:start], css[start:open], css[open+1:], ""}, true // never closed: it ends with the style
+	return len(css)
 }
 
 // after is what comes after the letter at i, or what is in the quotes there.

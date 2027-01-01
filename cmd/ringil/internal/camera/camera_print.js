@@ -1,0 +1,298 @@
+// camera_print.js: a page made ready to be printed (print.go), once camera.js
+// has brought it to how it is seen.
+((wide, high) => ({ every, roots, style, realNow, CSSStyleSheet }) => {
+  const sheet = (rules) => {
+    const s = new CSSStyleSheet();
+    s.replaceSync(rules);
+    for (const root of roots) root.adoptedStyleSheets = [...root.adoptedStyleSheets, s];
+    return () => { for (const root of roots) root.adoptedStyleSheets = [...root.adoptedStyleSheets].filter((x) => x !== s); };
+  };
+  // paper is a media query as it is for paper: what is measured here is then
+  // what is printed
+  const paper = (media) => media.split(",").map((one) => {
+    const [, not, kind] = /^\s*(?:only\s+)?(not\s+)?(print|screen|speech)?/i.exec(one.toLowerCase());
+    if (!kind) return one;
+    return (kind === "print") === !not ? one.replace(/^\s*(only\s+|not\s+)?(print|screen|speech)/i, "all") : "not all";
+  }).join(",");
+  // printed takes out the @page rules: the paper is given to the browser,
+  // that would mind them in part (WebKit: the margins, not the size)
+  const printed = (rules) => {
+    for (let i = rules.length - 1; i >= 0; i--) {
+      const r = rules[i];
+      if (r instanceof CSSPageRule) (r.parentRule ?? r.parentStyleSheet).deleteRule(i);
+      else if (r.cssRules) {
+        if (r instanceof CSSMediaRule && /print|screen|speech/i.test(r.media.mediaText)) r.media.mediaText = paper(r.media.mediaText);
+        printed(r.cssRules);
+      }
+    }
+  };
+  let pages = 0; // how many there are, when known
+  const forced = /^(page|always|left|right|recto|verso)$/;
+  const tall = (e) => e.getBoundingClientRect().height;
+  // kept: what has an edge of its own, a box or a card, is not cut between two
+  // pages when it fits well in one; what is as tall as a page has its own
+  const kept = () => {
+    for (const e of every("body *")) {
+      if (!(e instanceof HTMLElement)) continue;
+      const s = style(e), t = tall(e);
+      if (!t || s.display.startsWith("inline") || s.display.startsWith("table-")) continue;
+      if (Math.abs(t - high) < 3 && Math.abs(tall(e.parentElement) - t) >= 3) { // a hair more or less, page after page, would be seen
+        if (e.previousElementSibling) e.style.breakBefore = "page";
+        if (e.nextElementSibling) e.style.breakAfter = "page";
+        if (t < Math.ceil(high)) e.style.paddingBottom = `${parseFloat(s.paddingBottom) + Math.ceil(high) - t}px`; // or a white thread shows under it
+        continue;
+      }
+      if (s.breakInside !== "auto" || t > high * 0.6) continue;
+      const edged = ["Top", "Left"].some((side) => parseFloat(s[`border${side}Width`]) > 0) || s.boxShadow !== "none" ||
+        s.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor);
+      if (edged) e.style.breakInside = "avoid";
+    }
+    for (let e = document.body; e; e = e.lastElementChild) e.style?.setProperty("break-after", "auto", "important"); // no empty page at the end
+  };
+
+  // flat makes of a grid a flexible box with all in the same place, where that
+  // can be: in a grid WebKit prints as if its pages ended elsewhere, and cuts
+  // the words in two. What goes through more rows stays as it is.
+  const flat = (grid) => {
+    if ([...grid.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) return;
+    const s = style(grid), box = grid.getBoundingClientRect(), items = [];
+    for (const e of grid.children) {
+      const own = style(e);
+      if (own.display === "none" || /absolute|fixed/.test(own.position)) continue;
+      if (own.order !== "0" || own.transform !== "none" || own.display === "contents") return;
+      items.push({ e, own, r: e.getBoundingClientRect() });
+    }
+    const from = box.left + parseFloat(s.borderLeftWidth) + parseFloat(s.paddingLeft), to = box.right - parseFloat(s.borderRightWidth) - parseFloat(s.paddingRight);
+    const lines = [];
+    let end = -Infinity;
+    for (const x of items) {
+      const line = lines.at(-1), last = line?.at(-1);
+      if (last && x.r.left >= last.r.right - 0.5 && x.r.top < end) line.push(x);
+      else if (x.r.top >= end - 0.5) lines.push([x]);
+      else return;
+      end = Math.max(end, x.r.bottom);
+    }
+    if (items.some((x) => x.r.left < from - 0.5 || x.r.right > to + 0.5)) return;
+    const gaps = lines.slice(1).map((line, i) => Math.min(...line.map((x) => x.r.top)) - Math.max(...lines[i].map((x) => x.r.bottom)));
+    const set = (e, rules) => { for (const [name, value] of Object.entries(rules)) e.style.setProperty(name, value, "important"); };
+    set(grid, { display: "flex", "flex-flow": "row wrap", gap: "0", "justify-content": "flex-start", "align-content": "flex-start" });
+    lines.forEach((line, i) => {
+      const top = Math.min(...line.map((x) => x.r.top)), bottom = Math.max(...line.map((x) => x.r.bottom));
+      let at = from;
+      for (const { e, own, r } of line) {
+        const edges = own.boxSizing === "border-box" ? 0 : ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((n, x) => n + parseFloat(own[x]), 0);
+        set(e, { flex: `0 0 ${r.width - edges}px`, width: `${r.width - edges}px`, "min-width": "0", "max-width": "none", "justify-self": "auto",
+          "align-self": r.height >= bottom - top - 0.5 ? "stretch" : "flex-start",
+          margin: `${r.top - top + (gaps[i - 1] ?? 0)}px ${e === line.at(-1).e ? Math.max(0, to - r.right - 0.1) : 0}px 0 ${r.left - at}px` });
+        at = r.right;
+      }
+    });
+  };
+
+  // paged keeps whole what WebKit cuts anyway, rows of a table and of a grid,
+  // and gives a table its head again on each page. The page is laid out as
+  // columns as large as the paper, cut as the print will be.
+  const paged = () => {
+    const page = Math.ceil(high), until = realNow() + 20000, turned = [], heights = new Map(every("thead, tr").map((e) => [e, tall(e)]));
+    for (const e of every("body *")) {
+      const s = style(e);
+      for (const at of ["breakBefore", "breakAfter"]) if (forced.test(s[at])) { turned.push([e, at, e.style[at]]); e.style[at] = "column"; }
+    }
+    const undo = sheet(`html{columns:${Math.round(wide)}px 1!important;column-width:${Math.round(wide)}px!important;column-count:auto!important;column-gap:0!important;column-fill:auto!important;height:${page}px!important;overflow:visible!important}`);
+    const top = document.documentElement.getBoundingClientRect().top;
+    // over is how much of its page is left where e begins, when what begins
+    // there, so tall, does not fit in it; 0 when it does
+    const over = (e, t) => {
+      const r = e.getClientRects()[0];
+      if (!r || t > page * 0.9) return 0;
+      const y = r.top - top;
+      return y > 1 && y + t > page + 0.5 ? page - y : 0;
+    };
+    // begun makes more of the room left until first begins the next page, and
+    // not a hair before: what is over it may have moved with it
+    const begun = (first, left, room) => {
+      for (let n = 0; n < 3; n++) {
+        room(left += 3);
+        const r = first.getClientRects()[0], y = r ? r.top - top : 0;
+        if (y < page / 2) return;
+        left += page - y;
+      }
+    };
+    const down = (line, left) => {
+      const was = line.map((e) => parseFloat(style(e).marginTop) || 0);
+      begun(line[0], left, (more) => line.forEach((e, i) => e.style.setProperty("margin-top", `${was[i] + more}px`, "important")));
+    };
+    // turn has the row from begin a page, once the room it gives is made, under the head of its table once more.
+    // The head is a <thead> and the rows stay as many, even or odd, for the
+    // rules of the page that say how they look
+    const turn = (from) => {
+      const t = from.closest("table"), within = from.parentElement, head = t.tHead;
+      const made = (name, css, ...inside) => { const e = document.createElement(name); e.style.cssText = css; e.append(...inside); return e; };
+      const none = () => made("tr", "display:none!important");
+      const cell = made("td", "all:initial;display:table-cell;padding:0;border:0;line-height:0");
+      cell.colSpan = Math.max(1, ...[...t.rows].slice(0, 50).map((r) => [...r.cells].reduce((n, c) => n + c.colSpan, 0)));
+      const space = made("tr", "all:initial;display:table-row", cell);
+      let first = from.cells[0];
+      if (within === t) from.before(space);
+      else {
+        const at = [...within.rows].indexOf(from);
+        let next = within;
+        if (at > 0) {
+          next = within.cloneNode(false);
+          next.append(none(), ...(at % 2 ? [] : [none()]), ...[...within.rows].slice(at));
+          within.append(none());
+          within.after(next);
+        }
+        next.before(made("tbody", "all:initial;display:table-row-group", space));
+        if (head?.rows.length && within !== head && heights.get(head) < page / 4) {
+          const again = head.cloneNode(true);
+          again.style.setProperty("display", "table-row-group", "important");
+          next.before(again);
+          first = again.rows[0].cells[0] ?? first;
+        }
+      }
+      return { first, cell };
+    };
+    // rows turns the pages of a table: where is reckoned at once, by how tall
+    // its rows are, then looked at. Each page laid out after the other, one of
+    // sixty took 20 seconds
+    const rows = (t) => {
+      const all = [...t.rows].filter((r) => r.parentElement !== t.tHead && r.cells.length), turns = [];
+      if (!all.length || tall(t) === 0) return;
+      const start = all[0].cells[0].getClientRects()[0];
+      if (!start) return;
+      const head = t.tHead && heights.get(t.tHead) < page / 4 ? heights.get(t.tHead) : 0;
+      const s = style(t), between = s.borderCollapse === "collapse" ? 0 : parseFloat(s.borderSpacing.split(" ").at(-1)) || 0;
+      let y = start.top - top;
+      for (let i = 0; i < all.length;) {
+        let end = i + 1; // rows one cell goes through are one
+        for (let j = i; j < end; j++) for (const c of all[j].cells) end = Math.min(all.length, Math.max(end, j + (c.rowSpan || all.length)));
+        const h = all.slice(i, end).reduce((n, r) => n + heights.get(r) + between, 0);
+        if (y > 1 + head && y + h > page + 0.5 && h < page * 0.9) {
+          const left = Math.ceil(page - y) + 3; // a row is whole pixels
+          turns.push({ from: all[i], left });
+          y += left - page + head;
+        }
+        y = (y + h) % page;
+        i = end;
+      }
+      for (const x of turns) {
+        Object.assign(x, turn(x.from));
+        x.cell.style.height = x.left + "px";
+      }
+      for (let i = 0, tries = turns.length * 2 + 4; i < turns.length && tries-- > 0 && realNow() < until;) {
+        const x = turns[i], r = x.first.getClientRects()[0];
+        if (!r) return;
+        const at = r.top - top, off = at > page / 2 ? page - at + 3 : at > 12 ? 3 - at : 0;
+        if (!off || x.left + off < 0 || x.again === 2) { i++; continue; }
+        x.again = (x.again ?? 0) + 1;
+        x.left += off;
+        x.cell.style.height = x.left + "px";
+      }
+    };
+    const lines = (box) => {
+      const items = [...box.children].filter((e) => e instanceof HTMLElement && e.offsetHeight && !/absolute|fixed/.test(style(e).position));
+      for (let i = 0; i < items.length && realNow() < until;) {
+        const at = (e) => { const r = e.getClientRects()[0]; return [Math.round(r.top), Math.floor((r.left + 5) / wide)].join(); };
+        let end = i + 1;
+        while (end < items.length && at(items[end]) === at(items[i])) end++;
+        const line = items.slice(i, end), left = over(items[i], Math.max(...line.map((e) => e.offsetHeight)));
+        if (left) down(line, left);
+        i = end;
+      }
+    };
+    // cut: a line of the words of e is on two pages. In a grid WebKit does not
+    // know where a page ends
+    const cut = (e) => {
+      if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) return false;
+      const all = document.createRange();
+      all.selectNodeContents(e);
+      return [...all.getClientRects()].some((r) => r.top - top < page - 1 && r.bottom - top > page + 1);
+    };
+    // ends is the page where what there is to see of e ends, its edges and
+    // the room around it apart: a page of them alone is not printed
+    const ends = (e) => {
+      let of = e;
+      if (e.firstElementChild && !(e instanceof SVGElement)) {
+        if (![...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())) return 0;
+        of = document.createRange();
+        of.selectNodeContents(e);
+      }
+      return Math.max(0, ...[...of.getClientRects()].map((r) => (r.width && r.height ? Math.floor((r.left + 5) / wide) + 1 : 0)));
+    };
+    try {
+      for (const e of every("body, body *")) {
+        if (realNow() > until) break;
+        const s = style(e);
+        if (e instanceof HTMLTableElement) rows(e);
+        else if (/^(flex|grid)$/.test(s.display)) lines(e);
+        else if (e instanceof HTMLElement && /^(block|list-item|flow-root)$/.test(s.display) && (s.breakInside === "avoid" || cut(e))) {
+          const left = over(e, e.offsetHeight);
+          if (left) down([e], left);
+        }
+      }
+      pages = Math.max(1, ...every("body *").map(ends));
+    } finally {
+      undo();
+      for (const [e, at, was] of turned) e.style[at] = was;
+    }
+  };
+  const ready = () => {
+    for (const root of roots)
+      for (const s of [...root.styleSheets, ...root.adoptedStyleSheets])
+        try {
+          if (/print|screen|speech/i.test(s.media.mediaText)) s.media.mediaText = paper(s.media.mediaText);
+          printed(s.cssRules);
+        } catch { /* another's */ }
+    // wider than its paper, WebKit makes it all smaller; letters joined in one
+    // sign cannot be looked for in the PDF
+    sheet(`html{width:${wide}px!important;min-width:0!important;max-width:none!important}
+*{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important;font-variant-ligatures:no-common-ligatures!important}
+:where(tr,img,svg,canvas,video,figure){break-inside:avoid}:where(h1,h2,h3,h4,h5,h6){break-after:avoid}`);
+    kept();
+    if (!window.webkit?.messageHandlers) return;
+    // WebKit prints what has a filter as a black box: it goes without
+    for (const e of every("*")) if (style(e).filter !== "none") { e.style.setProperty("filter", "none", "important"); e.style.willChange = "filter"; }
+    for (const e of every("body, body *")) if (style(e).display === "grid") flat(e);
+    paged();
+  };
+
+  // mark gives each link, and the place in the page it goes to, a colour of
+  // its own (pdf.MarkColor), moving nothing: WebKit writes no links
+  const mark = (most) => {
+    const links = [], marks = new Map();
+    const marked = (e) => {
+      if (!marks.has(e)) {
+        if (marks.size >= most) return 0;
+        const n = marks.size + 1;
+        marks.set(e, n);
+        e.setAttribute("data-ringil-mark", "");
+        e.style.setProperty("--ringil-mark", `rgb(${n >> 8},${n & 255},167)`);
+      }
+      return marks.get(e);
+    };
+    const sized = (e) => [...e.getClientRects()].some((r) => r.width && r.height);
+    const placed = (name) => {
+      let e = document.getElementById(name) ?? document.getElementsByName(name)[0];
+      if (!e && (name === "" || name === "top")) e = document.body;
+      while (e && !(e instanceof HTMLElement && sized(e))) e = e.nextElementSibling ?? e.parentElement;
+      return e;
+    };
+    for (const a of every("a[href], area[href]")) {
+      if (![a, ...a.querySelectorAll("*")].some(sized)) continue;
+      const href = a.getAttribute("href").trim();
+      if (!href || /^javascript:/i.test(href)) continue;
+      const own = marked(a);
+      if (!own) break;
+      let name = href.slice(1);
+      try { name = decodeURIComponent(name); } catch { /* as it is */ }
+      if (href[0] !== "#") links.push({ mark: own, address: href.startsWith("//") ? "https:" + href : href });
+      else if (placed(name)) links.push({ mark: own, to: marked(placed(name)) });
+      else links.push({ mark: own });
+    }
+    const all = "[data-ringil-mark]";
+    sheet(`${all},a${all} *,a${all}::before,a${all}::after,a${all} *::before,a${all} *::after{background:var(--ringil-mark)!important;border-radius:0!important;transition:none!important}`);
+    return JSON.stringify(links);
+  };
+  return { ready, mark, pages: () => pages };
+})
