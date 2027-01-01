@@ -15,6 +15,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/argus"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
@@ -40,99 +41,99 @@ func migrated(t *testing.T, body, envProvider string) (*argus.ConfigWriter, []st
 func TestMigrateForms(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, env string
-		want            []providerEntry
+		want            []providers.Entry
 		profiles        map[string][]string
 		note            string
 	}{
 		{name: "models in order, grouped by provider",
 			body: "models: [anthropic:claude-opus-5-5, ollama:qwen3:8b, anthropic:claude-haiku-5-5]\n",
-			want: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "claude-opus-5-5"}, {ID: "claude-haiku-5-5"}}},
-				{Name: "ollama", Models: []modelEntry{{ID: "qwen3:8b"}}}},
+			want: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "claude-opus-5-5"}, {ID: "claude-haiku-5-5"}}},
+				{Name: "ollama", Models: []providers.Model{{ID: "qwen3:8b"}}}},
 			note: "cannot be kept"},
 		{name: "own providers, key_env to key, the unused after",
 			body: "models: [work:m]\nproviders:\n  work: {base: \"https://w.example/v1\", key_env: WORK_KEY}\n  gw: {kind: anthropic, base: \"https://gw.example\", key_env: GW_KEY}\n",
-			want: []providerEntry{{Name: "work", Base: "https://w.example/v1", Key: "WORK_KEY", Models: []modelEntry{{ID: "m"}}},
+			want: []providers.Entry{{Name: "work", Base: "https://w.example/v1", Key: "WORK_KEY", Models: []providers.Model{{ID: "m"}}},
 				{Name: "gw", Kind: "anthropic", Base: "https://gw.example", Key: "GW_KEY"}}},
 		{name: "images for compatible models only",
 			body: "models: [work:m, anthropic:c]\nimages: true\nproviders:\n  work: {base: \"https://w.example/v1\"}\n",
-			want: []providerEntry{{Name: "work", Base: "https://w.example/v1", Models: []modelEntry{{ID: "m", Caps: []string{"text", "images"}}}},
-				{Name: "anthropic", Models: []modelEntry{{ID: "c"}}}}},
+			want: []providers.Entry{{Name: "work", Base: "https://w.example/v1", Models: []providers.Model{{ID: "m", Caps: []string{"text", "images"}}}},
+				{Name: "anthropic", Models: []providers.Model{{ID: "c"}}}}},
 		{name: "voice to its provider, else the main one",
 			body: "models: [openai:m]\ntranscribe: {model: whisper-1}\nspeech: {model: tts, voice: alloy, provider: work}\nproviders:\n  work: {base: \"https://w.example/v1\"}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}, {ID: "whisper-1", Caps: []string{"transcribe"}}}},
-				{Name: "work", Base: "https://w.example/v1", Voice: "alloy", Models: []modelEntry{{ID: "tts", Caps: []string{"speech"}}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}, {ID: "whisper-1", Caps: []string{"transcribe"}}}},
+				{Name: "work", Base: "https://w.example/v1", Voice: "alloy", Models: []providers.Model{{ID: "tts", Caps: []string{"speech"}}}}}},
 		{name: "embed_model at the main provider",
 			body: "models: [openai:m]\nembed_model: e\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}, {ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}, {ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "embed_model at the environment's provider",
 			body: "embed_model: e\n", env: "openai",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "embed_model with no provider at all", body: "embed_model: e\n", note: "left out"},
 		{name: "Ollama's embedder, at another address",
 			body: "models: [openai:m]\nembed_model: ignored\nembedder: {kind: ollama, url: \"http://gpu.lan:11434\", model: qwen3-embedding, document_prefix: \"d: \"}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}},
-				{Name: "ollama", Base: "http://gpu.lan:11434/v1", Models: []modelEntry{{ID: "qwen3-embedding", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}},
+				{Name: "ollama", Base: "http://gpu.lan:11434/v1", Models: []providers.Model{{ID: "qwen3-embedding", Caps: []string{"embed"}}}}}},
 		{name: "Ollama chats here, embeds there: each keeps its host (audit 01/12)",
 			body: "models: [ollama:qwen3:8b]\nembedder: {kind: ollama, url: \"http://gpu.lan:11434\", model: e}\n",
-			want: []providerEntry{{Name: "ollama", Models: []modelEntry{{ID: "qwen3:8b"}}},
-				{Name: "ollama-embed", Kind: "ollama", Base: "http://gpu.lan:11434/v1", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "ollama", Models: []providers.Model{{ID: "qwen3:8b"}}},
+				{Name: "ollama-embed", Kind: "ollama", Base: "http://gpu.lan:11434/v1", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "Ollama chats there, embeds here (audit 01/12)",
 			body: "models: [ollama:q]\nproviders:\n  ollama: {base: \"http://gpu.lan:11434/v1\"}\nembedder: {kind: ollama, model: e}\n",
-			want: []providerEntry{{Name: "ollama", Base: "http://gpu.lan:11434/v1", Models: []modelEntry{{ID: "q"}}},
-				{Name: "ollama-embed", Kind: "ollama", Base: ollamaBase, Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "ollama", Base: "http://gpu.lan:11434/v1", Models: []providers.Model{{ID: "q"}}},
+				{Name: "ollama-embed", Kind: "ollama", Base: providers.OllamaBase, Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "the new form with an old key pasted in keeps its providers (audit 01/12)",
 			body: "providers:\n  - name: anthropic\n    models:\n      - id: c\n  - name: work\n    base: \"https://w.example/v1\"\n    key: W\nembed_model: e\n", env: "work",
-			want: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "c"}}},
-				{Name: "work", Base: "https://w.example/v1", Key: "W", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "c"}}},
+				{Name: "work", Base: "https://w.example/v1", Key: "W", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "a profile's images without models goes (audit 01/12)",
 			body: "models: [openai:m]\nprofiles:\n  p: {images: true}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}}}, profiles: map[string][]string{"p": nil}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}}, profiles: map[string][]string{"p": nil}},
 		{name: "voice at a provider without audio is left out (audit 01/12)",
 			body: "models: [anthropic:c]\ntranscribe: {model: whisper-1}\n",
-			want: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "c"}}}}, note: "never answered"},
+			want: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "c"}}}}, note: "never answered"},
 		{name: "the environment's provider is the main one, as at a run",
 			body: "models: [anthropic:c]\nembed_model: e\n", env: "openai",
-			want: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "c"}}}, {Name: "openai", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "c"}}}, {Name: "openai", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "under a secrets store the environment names no provider (audit 01/12)",
 			body: "secrets: {store: file}\nmodels: [anthropic:c]\nembed_model: e\n", env: "deepseek",
-			want: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "c"}}}}, note: "left out"},
+			want: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "c"}}}}, note: "left out"},
 		{name: "a role at the main provider keeps the embedding model it used (audit 01/12)",
 			body:     "models: [openai:m]\nembed_model: e\nprofiles:\n  w: {models: [\"openai:mini\"]}\n  o: {models: [\"deepseek:d\"]}\n",
-			want:     []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}, {ID: "e", Caps: []string{"embed"}}}}},
+			want:     []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}, {ID: "e", Caps: []string{"embed"}}}}},
 			profiles: map[string][]string{"w": {"openai:mini", "openai:e"}}},
 		{name: "a profile's embed_model at a provider without embeddings is left out",
 			body: "profiles:\n  x: {models: [\"anthropic:m\"], embed_model: e}\n",
 			want: nil, profiles: map[string][]string{"x": {"anthropic:m"}}, note: "has no embedding models"},
 		{name: "Ollama used by a profile keeps its host; the embedder gets its own (audit 01/12)",
 			body: "models: [openai:m]\nembedder: {kind: ollama, url: \"gpu.lan:11434\", model: e}\nprofiles:\n  local: {models: [\"ollama:q\"]}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}}, {Name: "ollama"},
-				{Name: "ollama-embed", Kind: "ollama", Base: "http://gpu.lan:11434/v1", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}, {Name: "ollama"},
+				{Name: "ollama-embed", Kind: "ollama", Base: "http://gpu.lan:11434/v1", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}},
 			profiles: map[string][]string{"local": {"ollama:q", "ollama-embed:e"}}},
 		{name: "an address ending in /v1 is not doubled",
 			body: "models: [openai:m]\nembedder: {kind: ollama, url: \"http://gpu.lan:11434/v1/\", model: e}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}},
-				{Name: "ollama", Base: "http://gpu.lan:11434/v1", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}},
+				{Name: "ollama", Base: "http://gpu.lan:11434/v1", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "Ollama's embedder wins over a role's embed_model, as before (audit 01/12)",
 			body:     "models: [openai:m]\nembedder: {kind: ollama, model: e}\nprofiles:\n  p: {models: [\"openai:mini\"], embed_model: x}\n",
-			want:     []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}}, {Name: "ollama", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}},
+			want:     []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}, {Name: "ollama", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}},
 			profiles: map[string][]string{"p": {"openai:mini", "ollama:e"}}, note: "x left out"},
 		{name: "a role at the main provider kept the main embedding model, not its own (audit 01/12)",
 			body:     "models: [openai:m]\nembed_model: small\nprofiles:\n  p: {models: [\"openai:mini\"], embed_model: large}\n",
-			want:     []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}, {ID: "small", Caps: []string{"embed"}}}}},
+			want:     []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}, {ID: "small", Caps: []string{"embed"}}}}},
 			profiles: map[string][]string{"p": {"openai:mini", "openai:small"}}, note: "large left out"},
 		{name: "the new form with an old key and no other hint: its first provider (audit 01/12)",
 			body: "providers:\n  - name: openai\n    models:\n      - id: m\nembed_model: e\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}, {ID: "e", Caps: []string{"embed"}}}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}, {ID: "e", Caps: []string{"embed"}}}}}},
 		{name: "a voice without its model is said", body: "models: [openai:m]\nspeech: {voice: nova}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}}}, note: "speech.voice"},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}}, note: "speech.voice"},
 		{name: "Ollama's embedder was every role's",
 			body:     "models: [openai:m]\nembedder: {kind: ollama, model: e}\nprofiles:\n  o: {models: [\"deepseek:d\"]}\n",
-			want:     []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}}, {Name: "ollama", Models: []modelEntry{{ID: "e", Caps: []string{"embed"}}}}},
+			want:     []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}}, {Name: "ollama", Models: []providers.Model{{ID: "e", Caps: []string{"embed"}}}}},
 			profiles: map[string][]string{"o": {"deepseek:d", "ollama:e"}}},
 		{name: "a profile's images and embed_model, kept to it",
 			body: "models: [openai:m]\nprofiles:\n  local: {models: [\"ollama:l\"], images: true, embed_model: le}\n",
-			want: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: "m"}}},
-				{Name: "ollama", Models: []modelEntry{{ID: "l", Caps: []string{"text", "images"}, OnlyChosen: true}, {ID: "le", Caps: []string{"embed"}, OnlyChosen: true}}}},
+			want: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: "m"}}},
+				{Name: "ollama", Models: []providers.Model{{ID: "l", Caps: []string{"text", "images"}, OnlyChosen: true}, {ID: "le", Caps: []string{"embed"}, OnlyChosen: true}}}},
 			profiles: map[string][]string{"local": {"ollama:l", "ollama:le"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -140,11 +141,11 @@ func TestMigrateForms(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := providersFrom(w.GetValue("providers")); !reflect.DeepEqual(nilIfEmpty(got), tc.want) {
+			if got := providers.From(w.GetValue("providers")); !reflect.DeepEqual(nilIfEmpty(got), tc.want) {
 				t.Errorf("providers\n got %+v\nwant %+v", got, tc.want)
 			}
 			checkMoved(t, w, tc.profiles)
-			if err := (&config{Providers: providersFrom(w.GetValue("providers"))}).checkProviders(); err != nil {
+			if err := (&config{Providers: providers.From(w.GetValue("providers"))}).Providers.Check(); err != nil {
 				t.Errorf("the file moved is refused: %v", err)
 			}
 			if tc.note != "" && !strings.Contains(strings.Join(notes, "\n"), tc.note) {
@@ -173,7 +174,7 @@ func checkMoved(t *testing.T, w *argus.ConfigWriter, profiles map[string][]strin
 	}
 }
 
-func nilIfEmpty(list []providerEntry) []providerEntry {
+func nilIfEmpty(list []providers.Entry) []providers.Entry {
 	if len(list) == 0 {
 		return nil
 	}
@@ -283,7 +284,7 @@ func TestMigrateGoogleToItsAPI(t *testing.T) {
 		movedGoogle(t, body)
 	}
 	w, _, _ := migrated(t, "providers:\n  - name: google\n    base: https://generativelanguage.googleapis.com/v1beta/openai\n    key: GEMINI_API_KEY\n    models:\n      - id: gemini-x\n        caps: [text, images]\nmax_turns: 3\n", "")
-	list := providersFrom(w.GetValue("providers"))
+	list := providers.From(w.GetValue("providers"))
 	if list[0].Key != "GEMINI_API_KEY" || !reflect.DeepEqual(list[0].Models[0].Caps, []string{"text", "images"}) || w.GetValue("max_turns") != 3 {
 		t.Errorf("%+v %v", list, w.GetValue("max_turns"))
 	}
@@ -296,7 +297,7 @@ func movedGoogle(t *testing.T, body string) {
 	if err != nil || !w.HasChanges() || !strings.Contains(strings.Join(notes, " "), "Google's own API") {
 		t.Fatalf("%q: %v %v", body, notes, err)
 	}
-	list := providersFrom(w.GetValue("providers"))
+	list := providers.From(w.GetValue("providers"))
 	if len(list) == 0 || list[0].Name != "google" || list[0].Base != "" || list[0].Models[0].ID != "gemini-x" {
 		t.Errorf("%q: %+v", body, list)
 	}

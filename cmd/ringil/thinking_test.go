@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -23,18 +24,18 @@ func TestThinkingInEachProvidersWords(t *testing.T) {
 		kind, model, level, want string
 		reasons                  bool
 	}{
-		{providerAnthropic, "claude-opus-5-5", "max", "max", true},
-		{providerAnthropic, "claude-opus-5-5", "extra", "xhigh", true},
-		{providerAnthropic, "claude-haiku-4-5", "high", "", true},
-		{providerGemini, "gemini-3.5-flash", "max", "high", true},
-		{providerVertex, "gemini-3.5-pro", "extra", "high", true},
-		{providerGemini, "gemini-2.5-pro", "max", "", true},
-		{providerVertex, "gemini-2.5-flash", "high", "", true},
-		{providerChatGPT, "gpt-5.6", "extra", "xhigh", true},
+		{providers.Anthropic, "claude-opus-5-5", "max", "max", true},
+		{providers.Anthropic, "claude-opus-5-5", "extra", "xhigh", true},
+		{providers.Anthropic, "claude-haiku-4-5", "high", "", true},
+		{providers.Gemini, "gemini-3.5-flash", "max", "high", true},
+		{providers.Vertex, "gemini-3.5-pro", "extra", "high", true},
+		{providers.Gemini, "gemini-2.5-pro", "max", "", true},
+		{providers.Vertex, "gemini-2.5-flash", "high", "", true},
+		{providers.ChatGPT, "gpt-5.6", "extra", "xhigh", true},
 		{"openai", "o5", "max", "high", true},
 		{"openai", "gpt-4o", "high", "", false},
-		{providerAnthropic, "claude-opus-5-5", "", "", true},
-		{providerGemini, "gemini-3.5-flash", "auto", "", true},
+		{providers.Anthropic, "claude-opus-5-5", "", "", true},
+		{providers.Gemini, "gemini-3.5-flash", "auto", "", true},
 		{"openai", "o5", "huge", "", true},
 	} {
 		if got := effortFor(c.kind, c.model, c.level, c.reasons); got != c.want {
@@ -79,12 +80,12 @@ func TestTheLeastEffort(t *testing.T) {
 	}
 	appAPI(t, "models: [openai:m]\n", []fake.Step{}, func(h *harness, _ *serve.Server, _ appCall) {
 		h.c.caps = &savedCaps{at: time.Now(), known: catalog.Known{OpenRouter: or}}
-		here := endpoint{name: "openrouter", base: "https://openrouter.ai/api/v1"}
+		here := providers.Endpoint{Name: "openrouter", Base: "https://openrouter.ai/api/v1"}
 		for _, x := range []struct{ base, model, level, want string }{
-			{here.base, "a/off", "", "none"}, {here.base, "a/always", "", "low"}, {here.base, "a/silent", "", ""}, {here.base, "a/odd", "", ""}, {here.base, "a/plain", "", ""},
-			{here.base, "a/off", "high", "high"}, {here.base, "a/off", "auto", "none"}, {"https://api.example.com/v1", "a/off", "", ""},
+			{here.Base, "a/off", "", "none"}, {here.Base, "a/always", "", "low"}, {here.Base, "a/silent", "", ""}, {here.Base, "a/odd", "", ""}, {here.Base, "a/plain", "", ""},
+			{here.Base, "a/off", "high", "high"}, {here.Base, "a/off", "auto", "none"}, {"https://api.example.com/v1", "a/off", "", ""},
 		} {
-			if got := h.c.effortAt(endpoint{name: here.name, base: x.base}, x.model, x.level); got != x.want {
+			if got := h.c.effortAt(providers.Endpoint{Name: here.Name, Base: x.base}, x.model, x.level); got != x.want {
 				t.Errorf("%s at %s, %q: %q, want %q", x.model, x.base, x.level, got, x.want)
 			}
 		}

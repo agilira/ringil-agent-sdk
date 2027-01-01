@@ -24,6 +24,7 @@ import (
 	ringilotel "github.com/agilira/ringil-agent-sdk/otel"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -123,9 +124,9 @@ func TestConfigRevisionsTraced(t *testing.T) {
 	srv, bodies, _ := collector(t)
 	h := newHarness(t, "")
 	env(h, map[string]string{"OTEL_EXPORTER_OTLP_ENDPOINT": srv.URL})
-	before := &config{digest: "aaaaaaaaaaaaaaaa", Providers: append(providersOf("openai:m"), providerEntry{Name: "gw", Base: "https://gw.example.com/v1", Key: "GW_KEY"})}
+	before := &config{digest: "aaaaaaaaaaaaaaaa", Providers: append(providersOf("openai:m"), providers.Entry{Name: "gw", Base: "https://gw.example.com/v1", Key: "GW_KEY"})}
 	after := &config{digest: "bbbbbbbbbbbbbbbb", MaxCost: 2,
-		Providers: append(providersOf("openai:m", "secret-provider:secret-model"), providerEntry{Name: "gw", Base: "https://secret.example.com/v1", Key: "GW_KEY"})}
+		Providers: append(providersOf("openai:m", "secret-provider:secret-model"), providers.Entry{Name: "gw", Base: "https://secret.example.com/v1", Key: "GW_KEY"})}
 	h.c.traceConfig(configApplied, before, after, "allow_http and providers for the chats' voice", nil)
 	h.c.traceConfig(configRefused, after, nil, "", errors.New(clierr.Usage, "models secret-provider:x: no provider secret-provider"))
 	h.c.flushTraces()

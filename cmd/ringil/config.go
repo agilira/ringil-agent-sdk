@@ -19,17 +19,18 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 )
 
 // config is ringil.yaml. A setting given as a flag wins for that command;
 // --provider and --model (RINGIL_PROVIDER, RINGIL_MODEL) put a model of
-// their own first. The providers are one ordered list (providers.go): for
+// their own first. The providers are one ordered list (internal/providers): for
 // each capability the first that has it answers, the others in order when
 // it does not. Keys are the global flags' names with _ for -. Secrets are
 // never in it: key and ${NAME} name the variables that hold them. A file
 // of an earlier form is moved to this one when it is read (migrate.go).
 type config struct {
-	Providers []providerEntry `argus:"providers"`
+	Providers providers.List `argus:"providers"`
 	// Order is the models' order across providers ("ollama:nomic-embed"):
 	// for each capability the first that has it answers. Models it does
 	// not name follow, by provider in order; none, the providers' order.
@@ -331,7 +332,7 @@ func (s serveConfig) fixed() serveConfig {
 // Validate is what a file must be to be applied at all: a reload that
 // fails it is refused and the last good file stays.
 func (f *config) Validate() error {
-	checks := []func() error{f.Proxy.check, f.Permissions.check, f.checkProviders, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Scratchpads.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
+	checks := []func() error{f.Proxy.check, f.Permissions.check, f.Providers.Check, f.checkOrder, f.checkSearch, f.checkProfiles, f.checkPaths, f.Memory.check, f.Scratchpads.check, f.Embedder.check, f.checkMCP, f.Serve.check, f.Secrets.check, f.checkCosts, f.checkAllModels, f.Hooks.check}
 	for _, check := range checks {
 		if err := check(); err != nil {
 			return err
@@ -437,9 +438,9 @@ func voiceOf(f *config) string {
 		list := f.withCap(catalog.Known{}, f.listed(), c)
 		var models []string
 		for _, m := range list {
-			ep, _ := f.endpointNamed(m.provider)
-			p, _ := f.entry(m.provider)
-			models = append(models, strings.Join([]string{m.String(), ep.kind, ep.base, ep.keyName, p.Voice}, "|"))
+			ep, _ := f.Providers.At(m.provider)
+			p, _ := f.Providers.Named(m.provider)
+			models = append(models, strings.Join([]string{m.String(), ep.Kind, ep.Base, ep.KeyName, p.Voice}, "|"))
 		}
 		parts = append(parts, strings.Join(models, ";"))
 	}

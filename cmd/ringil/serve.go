@@ -37,6 +37,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/eventlog"
@@ -342,7 +343,7 @@ func (c *cli) sees(ctx *orpheus.Context) seeing {
 	}
 	var out seeing
 	for _, m := range list {
-		ep, err := c.conf().endpointNamed(m.provider)
+		ep, err := c.conf().Providers.At(m.provider)
 		if err != nil {
 			continue
 		}
@@ -360,7 +361,7 @@ type seeing struct{ images, videos, audio bool }
 // servedCaps are m's capabilities as ringil serves it at ep: video and
 // audio only where its API takes them sent inline (takesVideo,
 // takesAudio).
-func (c *cli) servedCaps(m modelRef, ep endpoint) catalog.Set {
+func (c *cli) servedCaps(m modelRef, ep providers.Endpoint) catalog.Set {
 	caps := c.capsOf(m)
 	if !takesVideo(ep) {
 		caps &^= catalog.SetOf(catalog.Video)
@@ -373,7 +374,7 @@ func (c *cli) servedCaps(m modelRef, ep endpoint) catalog.Set {
 
 // heardFormats are the formats of the sounds m is sent at ep, as
 // input_audio: none to a model that does not hear.
-func (c *cli) heardFormats(m modelRef, ep endpoint) []string {
+func (c *cli) heardFormats(m modelRef, ep providers.Endpoint) []string {
 	if !c.servedCaps(m, ep).Has(catalog.Audio) {
 		return nil
 	}

@@ -13,13 +13,14 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 )
 
 // askCredential is the provider's credential: a sign-in for a ChatGPT
 // subscription, else a key.
 func (s *setup) askCredential() error {
-	if s.endpoint.kind == providerChatGPT {
+	if s.endpoint.Kind == providers.ChatGPT {
 		return s.signInChatGPT()
 	}
 	return s.askKey()

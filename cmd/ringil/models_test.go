@@ -15,6 +15,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 )
@@ -84,7 +85,7 @@ func TestModelsChecked(t *testing.T) {
 		{Profiles: map[string]profile{"p": {Models: []string{"openai:"}}}},
 		{Providers: providersOf("nowhere:m")},
 		{Profiles: map[string]profile{"p": {Models: []string{"nowhere:m"}}}},
-		{Providers: []providerEntry{{Name: "openai", Models: []modelEntry{{ID: " "}}}}},
+		{Providers: []providers.Entry{{Name: "openai", Models: []providers.Model{{ID: " "}}}}},
 	} {
 		if err := f.Validate(); err == nil {
 			t.Errorf("%+v accepted", f)
@@ -122,18 +123,18 @@ func fileModel(f *config) string {
 
 // providersOf is the providers list of models given as provider:model,
 // in order, as the migration makes it.
-func providersOf(entries ...string) []providerEntry {
-	var out []providerEntry
+func providersOf(entries ...string) []providers.Entry {
+	var out []providers.Entry
 	for _, e := range entries {
 		m, err := parseModel(e)
 		if err != nil {
 			panic(err)
 		}
-		i := slices.IndexFunc(out, func(p providerEntry) bool { return p.Name == m.provider })
+		i := slices.IndexFunc(out, func(p providers.Entry) bool { return p.Name == m.provider })
 		if i < 0 {
-			out, i = append(out, providerEntry{Name: m.provider}), len(out)
+			out, i = append(out, providers.Entry{Name: m.provider}), len(out)
 		}
-		out[i].Models = append(out[i].Models, modelEntry{ID: m.model})
+		out[i].Models = append(out[i].Models, providers.Model{ID: m.model})
 	}
 	return out
 }

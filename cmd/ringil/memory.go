@@ -21,6 +21,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/memory"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
@@ -208,15 +209,15 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 		return nil, nil
 	}
 	m := list[0]
-	ep, err := c.conf().endpointNamed(m.provider)
+	ep, err := c.conf().Providers.At(m.provider)
 	switch {
 	case err != nil:
 		return nil, err
-	case !hearsAndSpeaks(ep.kind):
-		return nil, errors.New(clierr.Usage, m.String()+": "+ep.name+" speaks "+ep.kind+", which has no embedding models here")
-	case ep.ollama:
+	case !providers.HearsAndSpeaks(ep.Kind):
+		return nil, errors.New(clierr.Usage, m.String()+": "+ep.Name+" speaks "+ep.Kind+", which has no embedding models here")
+	case ep.Ollama:
 		e := c.conf().Embedder
-		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.base, "/"), "/v1"), Model: m.model,
+		emb, err := ollama.NewEmbedder(ollama.Config{URL: strings.TrimSuffix(strings.TrimRight(ep.Base, "/"), "/v1"), Model: m.model,
 			QueryPrefix: e.QueryPrefix, DocumentPrefix: e.DocumentPrefix, Dimensions: e.Dimensions, AllowHTTP: c.flagBool(ctx, "allow-http")})
 		if err != nil {
 			return nil, err
@@ -231,7 +232,7 @@ func (c *cli) embedder(ctx *orpheus.Context) (agent.Embedder, error) {
 }
 
 // endpointEmbedder is model at ep, with its key, guarded.
-func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {
+func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) (agent.Embedder, error) {
 	emb, err := c.bareEmbedder(ctx, res, ep, model)
 	if err != nil {
 		return nil, err
@@ -239,17 +240,17 @@ func (c *cli) endpointEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep en
 	return c.guarded(ep, model).Embedder(c.filter().Embedder(emb)), nil
 }
 
-func (c *cli) bareEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.Embedder, error) {
-	if ep.kind == providerGemini {
+func (c *cli) bareEmbedder(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) (agent.Embedder, error) {
+	if ep.Kind == providers.Gemini {
 		cfg := c.geminiConfig(ctx, res, ep, model)
 		cfg.Dimensions = c.conf().Embedder.Dimensions
 		return gemini.NewEmbedder(cfg)
 	}
 	inputType, hasInputType, _ := secrets.Lookup(ctx.Context(), res, "RINGIL_EMBED_INPUT_TYPE")
 	return c.newEmbedder(openai.Config{
-		BaseURL:   ep.base,
+		BaseURL:   ep.Base,
 		Model:     model,
-		KeyFunc:   keyFunc(res, ep.keyName),
+		KeyFunc:   keyFunc(res, ep.KeyName),
 		AllowHTTP: c.flagBool(ctx, "allow-http"),
 		// Asymmetric models (NVIDIA NIM) need input_type.
 		EmbedInputType: (hasInputType && strings.TrimSpace(inputType) == "1") || c.conf().EmbedInputType,

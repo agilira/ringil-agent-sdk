@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -34,10 +35,10 @@ type setup struct {
 	base        secrets.Map // what opens the store (a passphrase, a token), for this setup only
 	keys        secrets.Store
 	provider    providerChoice
-	endpoint    endpoint // the chosen provider, resolved
-	custom      bool     // a server of one's own: written to the providers section
-	allowHTTP   bool     // plain http to another host, which the user allowed
-	key         string   // the model's key, to list the models and try one
+	endpoint    providers.Endpoint // the chosen provider, resolved
+	custom      bool               // a server of one's own: written to the providers section
+	allowHTTP   bool               // plain http to another host, which the user allowed
+	key         string             // the model's key, to list the models and try one
 	model       string
 	prompt      string
 	memory      memoryStore

@@ -24,6 +24,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 
 	"github.com/agilira/ringil-agent-sdk/channel"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/internal/eventually"
 	"github.com/agilira/ringil-agent-sdk/memory/chroma"
 	"github.com/agilira/ringil-agent-sdk/memory/mem0"
@@ -557,7 +558,7 @@ func TestPatternsAreNotInstructionsPaths(t *testing.T) {
 			t.Errorf("accepted %+v", f)
 		}
 	}
-	if err := (&config{Providers: []providerEntry{{Name: "anthropic", Models: []modelEntry{{ID: "t", Caps: []string{"speech"}}}}}}).Validate(); err == nil {
+	if err := (&config{Providers: []providers.Entry{{Name: "anthropic", Models: []providers.Model{{ID: "t", Caps: []string{"speech"}}}}}}).Validate(); err == nil {
 		t.Error("speech at a provider without audio models")
 	}
 }
@@ -774,7 +775,7 @@ func TestChatCollectionNames(t *testing.T) {
 func keyEnvOf(c *cli, ctx *orpheus.Context) string {
 	res, _ := c.resolver(ctx)
 	ep, _ := c.runEndpoint(ctx, res)
-	return ep.keyName
+	return ep.KeyName
 }
 
 // Audit 27/11: a run pinned to a revision still records where its keys
@@ -838,7 +839,7 @@ func TestEndpointEmbedderReadsInputTypeFromResolver(t *testing.T) {
 		return nil, nil
 	}
 	app := orpheus.New("ringil").AddCommand(orpheus.NewCommand("run", "r").SetHandler(func(ctx *orpheus.Context) error {
-		ep, _ := h.c.conf().endpointNamed("openai")
+		ep, _ := h.c.conf().Providers.At("openai")
 		_, err := h.c.endpointEmbedder(ctx, secrets.Map{"RINGIL_EMBED_INPUT_TYPE": "1"}, ep, "embed")
 		return err
 	}))
@@ -871,8 +872,8 @@ func TestExplicitConfigPathIsAbsolute(t *testing.T) {
 // voice models, not only the primary one.
 func TestRestartForRepliesAndFallbackVoice(t *testing.T) {
 	base := &config{
-		Providers: []providerEntry{
-			{Name: "openai", Models: []modelEntry{{ID: "tts-1", Caps: []string{"speech"}}, {ID: "tts-2", Caps: []string{"speech"}}}},
+		Providers: []providers.Entry{
+			{Name: "openai", Models: []providers.Model{{ID: "tts-1", Caps: []string{"speech"}}, {ID: "tts-2", Caps: []string{"speech"}}}},
 		},
 		Serve: serveConfig{Replies: "voice"},
 	}
@@ -886,8 +887,8 @@ func TestRestartForRepliesAndFallbackVoice(t *testing.T) {
 	}
 
 	altFallback := &config{
-		Providers: []providerEntry{
-			{Name: "openai", Models: []modelEntry{{ID: "tts-1", Caps: []string{"speech"}}, {ID: "tts-hd", Caps: []string{"speech"}}}},
+		Providers: []providers.Entry{
+			{Name: "openai", Models: []providers.Model{{ID: "tts-1", Caps: []string{"speech"}}, {ID: "tts-hd", Caps: []string{"speech"}}}},
 		},
 		Serve: serveConfig{Replies: "voice"},
 	}

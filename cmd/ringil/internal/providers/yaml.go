@@ -1,9 +1,9 @@
-// providers_yaml.go: the providers section as ringil.yaml holds it
+// yaml.go: the providers section as ringil.yaml holds it
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
 
-package main
+package providers
 
 import (
 	"go.yaml.in/yaml/v4"
@@ -30,9 +30,9 @@ type modelYAML struct {
 	OnlyChosen bool     `yaml:"only_chosen,omitempty"`
 }
 
-// providersYAML is list as written in ringil.yaml, a document node of its
+// YAML is list as written in ringil.yaml, a document node of its
 // own so its order holds; nil (the key removed) for no providers.
-func providersYAML(list []providerEntry) interface{} {
+func YAML(list []Entry) interface{} {
 	if len(list) == 0 {
 		return nil
 	}
@@ -51,19 +51,19 @@ func providersYAML(list []providerEntry) interface{} {
 	return &n
 }
 
-// providersFrom reads the providers list as the writer holds it (setup
+// From reads the providers list as the writer holds it (setup
 // edits it in place); anything not of its shape is left out, and the
 // checks of the file refuse it when it is written.
-func providersFrom(v interface{}) []providerEntry {
+func From(v interface{}) []Entry {
 	items, _ := v.([]interface{})
-	out := make([]providerEntry, 0, len(items))
+	out := make([]Entry, 0, len(items))
 	for _, item := range items {
 		p := yamlval.Map(item)
-		e := providerEntry{Name: yamlval.Text(p["name"]), Kind: yamlval.Text(p["kind"]), Base: yamlval.Text(p["base"]), Key: yamlval.Text(p["key"]), Voice: yamlval.Text(p["voice"]), Title: yamlval.Text(p["title"]), Params: paramsOf(p["params"])}
+		e := Entry{Name: yamlval.Text(p["name"]), Kind: yamlval.Text(p["kind"]), Base: yamlval.Text(p["base"]), Key: yamlval.Text(p["key"]), Voice: yamlval.Text(p["voice"]), Title: yamlval.Text(p["title"]), Params: paramsOf(p["params"])}
 		models, _ := p["models"].([]interface{})
 		for _, mv := range models {
 			m := yamlval.Map(mv)
-			e.Models = append(e.Models, modelEntry{ID: yamlval.Text(m["id"]), Caps: yamlval.Texts(m["caps"]), OnlyChosen: m["only_chosen"] == true})
+			e.Models = append(e.Models, Model{ID: yamlval.Text(m["id"]), Caps: yamlval.Texts(m["caps"]), OnlyChosen: m["only_chosen"] == true})
 		}
 		out = append(out, e)
 	}

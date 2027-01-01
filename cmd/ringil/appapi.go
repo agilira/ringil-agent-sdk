@@ -23,6 +23,7 @@ import (
 	"github.com/agilira/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/skills"
@@ -111,11 +112,11 @@ func (c *cli) restartNeeded() string {
 }
 
 // reachableIn: ep needs no key, or its key is there.
-func (c *cli) reachableIn(ctx context.Context, res secrets.Resolver, ep endpoint) bool {
-	if ep.kind == providerChatGPT || ep.keyName == "" {
+func (c *cli) reachableIn(ctx context.Context, res secrets.Resolver, ep providers.Endpoint) bool {
+	if ep.Kind == providers.ChatGPT || ep.KeyName == "" {
 		return true
 	}
-	key, err := keyFunc(res, ep.keyName)(ctx)
+	key, err := keyFunc(res, ep.KeyName)(ctx)
 	return err == nil && key != ""
 }
 
@@ -127,16 +128,16 @@ func zeroAsNone(v float64) interface{} {
 	return v
 }
 
-func (c *cli) resolveModelsAuth(ctx context.Context, s *setup, res secrets.Resolver, ep endpoint) error {
-	if ep.kind == providerChatGPT {
+func (c *cli) resolveModelsAuth(ctx context.Context, s *setup, res secrets.Resolver, ep providers.Endpoint) error {
+	if ep.Kind == providers.ChatGPT {
 		sess, err := c.chatgptSession(res)
 		if err != nil {
 			return err
 		}
 		s.session = sess
 	}
-	if ep.keyName != "" {
-		k, err := keyFunc(res, ep.keyName)(ctx)
+	if ep.KeyName != "" {
+		k, err := keyFunc(res, ep.KeyName)(ctx)
 		if err != nil {
 			return err
 		}

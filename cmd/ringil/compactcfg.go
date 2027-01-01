@@ -54,6 +54,6 @@ func (c *cli) summarizer(ctx *orpheus.Context) agent.Provider {
 
 // onPremises says whether m runs on this machine or this network.
 func (c *cli) onPremises(m modelRef) bool {
-	ep, err := c.conf().endpointNamed(m.provider)
-	return err == nil && onPremises(ep.base)
+	ep, err := c.conf().Providers.At(m.provider)
+	return err == nil && onPremises(ep.Base)
 }

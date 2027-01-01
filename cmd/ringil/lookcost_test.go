@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/price"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -87,16 +88,16 @@ func TestWhoWantsCacheMarks(t *testing.T) {
 	c.prices = func(context.Context) (price.Table, error) {
 		return price.Table{"claude-x": {Input: 1, CacheWrite: 1.25}, "qwen-max": {Input: 1, CacheWrite: 1.25}, "qwen-small": {Input: 1, CacheWrite: 1}, "gpt-x": {Input: 1, CacheWrite: 1.25}}, nil
 	}
-	router, other := endpoint{base: "https://openrouter.ai/api/v1"}, endpoint{base: "https://api.groq.com/openai/v1"}
+	router, other := providers.Endpoint{Base: "https://openrouter.ai/api/v1"}, providers.Endpoint{Base: "https://api.groq.com/openai/v1"}
 	for model, want := range map[string]bool{"anthropic/claude-x": true, "~anthropic/claude-x": true, "qwen/qwen-max": true, "qwen/qwen-small": false, "openai/gpt-x": false, "qwen/unknown": false} {
 		if got := c.wantsCacheMarks(t.Context(), router, model); got != want {
 			t.Errorf("%s: %v", model, got)
 		}
 	}
-	if c.wantsCacheMarks(t.Context(), other, "anthropic/claude-x") || c.routedSession(other.base) != "" {
+	if c.wantsCacheMarks(t.Context(), other, "anthropic/claude-x") || c.routedSession(other.Base) != "" {
 		t.Error("another server was told")
 	}
-	if s := c.routedSession(router.base); s == "" || strings.Contains(s, "c-abc") || s != c.routedSession(router.base) {
+	if s := c.routedSession(router.Base); s == "" || strings.Contains(s, "c-abc") || s != c.routedSession(router.Base) {
 		t.Errorf("session %q", s)
 	}
 }

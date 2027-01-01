@@ -72,7 +72,7 @@ func (c *cli) watchers(ctx *orpheus.Context) []modelRef {
 		return nil
 	}
 	return slices.DeleteFunc(slices.Clone(c.capModels(catalog.Video)), func(m modelRef) bool {
-		ep, err := c.conf().endpointNamed(m.provider)
+		ep, err := c.conf().Providers.At(m.provider)
 		if err != nil {
 			return true
 		}

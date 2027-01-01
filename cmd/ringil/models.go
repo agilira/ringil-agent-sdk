@@ -16,6 +16,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/router"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -56,10 +57,10 @@ func (f *config) checkModels(where string, entries []string) error {
 		return errors.New(clierr.Usage, where+clierr.Said(err))
 	}
 	for _, m := range list {
-		if _, err := f.endpointNamed(m.provider); err != nil {
+		if _, err := f.Providers.At(m.provider); err != nil {
 			return errors.New(clierr.Usage, where+"models "+m.String()+": "+clierr.Said(err))
 		}
-		if err := checkModelID(m.model); err != nil {
+		if err := providers.CheckModelID(m.model); err != nil {
 			return errors.New(clierr.Usage, where+clierr.Said(err))
 		}
 	}
@@ -121,7 +122,7 @@ func (f *config) byProvider() []modelRef {
 }
 
 // maxOrder bounds order: every model of every provider.
-const maxOrder = maxProviderEntries * maxModelEntries
+const maxOrder = providers.MaxEntries * providers.MaxModels
 
 // checkOrder: order names models of the providers section, each once.
 func (f *config) checkOrder() error {
@@ -134,8 +135,8 @@ func (f *config) checkOrder() error {
 		if err != nil {
 			return errors.New(clierr.Usage, "order: "+clierr.Said(err))
 		}
-		p, ok := f.entry(m.provider)
-		if !ok || !slices.ContainsFunc(p.Models, func(x modelEntry) bool { return x.ID == m.model }) {
+		p, ok := f.Providers.Named(m.provider)
+		if !ok || !slices.ContainsFunc(p.Models, func(x providers.Model) bool { return x.ID == m.model }) {
 			return errors.New(clierr.Usage, "order: "+e+" is not a model of the providers list")
 		}
 		if seen[m] {
@@ -152,10 +153,10 @@ func (f *config) checkOrder() error {
 // never the network), with images for Anthropic's and ChatGPT's models,
 // which all read them; text when nothing is known.
 func (f *config) capsOf(mod catalog.Known, m modelRef) catalog.Set {
-	if p, ok := f.entry(m.provider); ok {
+	if p, ok := f.Providers.Named(m.provider); ok {
 		for _, e := range p.Models {
 			if e.ID == m.model && len(e.Caps) > 0 {
-				return f.withSenses(mod, m, capsSet(e.Caps))
+				return f.withSenses(mod, m, e.CapsSaid())
 			}
 		}
 	}
@@ -183,7 +184,7 @@ func (f *config) catalogCaps(mod catalog.Known, m modelRef) catalog.Set {
 	if caps := f.knownCaps(mod, m); caps != 0 {
 		return caps
 	}
-	if _, useless := catalog.Lookup(m.provider, m.model, mod, natives); useless {
+	if _, useless := catalog.Lookup(m.provider, m.model, mod, providers.Natives); useless {
 		return 0 // a voice model (21/12: gpt-audio): no chat
 	}
 	return catalog.SetOf(catalog.Text)
@@ -193,21 +194,11 @@ func (f *config) catalogCaps(mod catalog.Known, m modelRef) catalog.Set {
 // model list, with images for Anthropic's and ChatGPT's models, which all
 // read them; none when it does not know the model.
 func (f *config) knownCaps(mod catalog.Known, m modelRef) catalog.Set {
-	caps, _ := catalog.Lookup(m.provider, m.model, mod, natives)
-	if ep, err := f.endpointNamed(m.provider); err == nil && (ep.kind == providerAnthropic || ep.kind == providerChatGPT) {
+	caps, _ := catalog.Lookup(m.provider, m.model, mod, providers.Natives)
+	if ep, err := f.Providers.At(m.provider); err == nil && (ep.Kind == providers.Anthropic || ep.Kind == providers.ChatGPT) {
 		caps |= catalog.SetOf(catalog.Text, catalog.Images)
 	}
 	return caps
-}
-
-func capsSet(names []string) catalog.Set {
-	var s catalog.Set
-	for _, n := range names {
-		if c, ok := catalog.ParseCapability(n); ok {
-			s |= catalog.SetOf(c)
-		}
-	}
-	return s
 }
 
 // withCap are the models of list that have c, in order.
@@ -372,7 +363,7 @@ func choose(prov, model string, top modelRef) (modelRef, error) {
 func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef, thinking string) (agent.Provider, error) {
 	var cands []router.Candidate
 	for i, m := range list {
-		ep, err := c.conf().endpointNamed(m.provider)
+		ep, err := c.conf().Providers.At(m.provider)
 		if err != nil {
 			return nil, err
 		}
@@ -394,7 +385,7 @@ func (c *cli) chain(ctx *orpheus.Context, res secrets.Resolver, list []modelRef,
 }
 
 // reachable: ep needs no key, or its key is there.
-func (c *cli) reachable(ctx *orpheus.Context, res secrets.Resolver, ep endpoint) bool {
+func (c *cli) reachable(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint) bool {
 	return c.reachableIn(ctx.Context(), res, ep)
 }
 

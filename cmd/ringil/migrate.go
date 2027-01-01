@@ -16,6 +16,7 @@ import (
 	"github.com/agilira/go-errors"
 	"github.com/agilira/orpheus/pkg/orpheus"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
@@ -70,7 +71,7 @@ type migration struct {
 	get func(string) interface{}
 	// run is the provider a run put first (runProvider), "" for none.
 	run   string
-	out   []providerEntry
+	out   []providers.Entry
 	notes []string
 	// embed is the model that embeds, as moved; embedAll: Ollama's own,
 	// which every role used.
@@ -93,7 +94,7 @@ func migrateFile(w *argus.ConfigWriter, run runProvider) ([]string, error) {
 		m.run = "" // under a store the environment names no provider (audit 23/11)
 	}
 	if _, isList := w.GetValue("providers").([]interface{}); isList {
-		m.out = providersFrom(w.GetValue("providers")) // the new form, with an old key in it: kept, the key moved
+		m.out = providers.From(w.GetValue("providers")) // the new form, with an old key in it: kept, the key moved
 	}
 	m.providers()
 	m.googleOnItsAPI()
@@ -110,7 +111,7 @@ func migrateFile(w *argus.ConfigWriter, run runProvider) ([]string, error) {
 // out, the profiles' models.
 func (m *migration) write(w *argus.ConfigWriter, profiles map[string][]string) error {
 	e := &edit{w: w}
-	e.set("providers", providersYAML(m.out))
+	e.set("providers", providers.YAML(m.out))
 	for _, k := range oldKeys {
 		e.set(k, nil)
 	}
@@ -305,7 +306,7 @@ func profileLeftovers(name string, p map[string]interface{}) error {
 // until 02/12: Google is on its own API now, at its own address.
 const oldGoogleBase = "https://generativelanguage.googleapis.com/v1beta/openai"
 
-func isOldGoogle(p providerEntry) bool {
+func isOldGoogle(p providers.Entry) bool {
 	return p.Name == "google" && strings.TrimRight(p.Base, "/") == oldGoogleBase
 }
 
@@ -325,7 +326,7 @@ func needsMigration(get func(string) interface{}) bool {
 	if _, isMap := get("providers").(map[string]interface{}); isMap {
 		return true
 	}
-	if slices.ContainsFunc(providersFrom(get("providers")), isOldGoogle) {
+	if slices.ContainsFunc(providers.From(get("providers")), isOldGoogle) {
 		return true
 	}
 	for _, k := range oldKeys {
@@ -352,7 +353,7 @@ func (m *migration) providers() {
 	list, _ := parseModels(yamlval.Texts(m.get("models")))
 	images := m.get("images") == true
 	for _, ref := range list {
-		e := modelEntry{ID: ref.model}
+		e := providers.Model{ID: ref.model}
 		if images && m.compatible(ref.provider, old) {
 			e.Caps = []string{"text", "images"}
 		}
@@ -384,7 +385,7 @@ func interleaved(list []modelRef) bool {
 	return false
 }
 
-func namesOf(list []providerEntry) []string {
+func namesOf(list []providers.Entry) []string {
 	out := make([]string, 0, len(list))
 	for _, p := range list {
 		out = append(out, p.Name)
@@ -395,33 +396,33 @@ func namesOf(list []providerEntry) []string {
 // compatible: name speaks the OpenAI-compatible API, or Google's, which
 // read images, embed and speak as it does.
 func (m *migration) compatible(name string, old map[string]interface{}) bool {
-	if n, ok := native(name); ok {
-		return n.Kind == providerOpenAI || n.Kind == providerGemini
+	if n, ok := providers.Native(name); ok {
+		return n.Kind == providers.OpenAI || n.Kind == providers.Gemini
 	}
 	kind := yamlval.Text(yamlval.Map(old[name])["kind"])
-	if i := slices.IndexFunc(m.out, func(p providerEntry) bool { return p.Name == name }); i >= 0 {
+	if i := slices.IndexFunc(m.out, func(p providers.Entry) bool { return p.Name == name }); i >= 0 {
 		kind = m.out[i].Kind
 	}
-	return kind == "" || hearsAndSpeaks(kind)
+	return kind == "" || providers.HearsAndSpeaks(kind)
 }
 
 // entry is the index of name in the list made so far, added when new
 // with what the old providers map said of it.
 func (m *migration) entry(name string, old map[string]interface{}) int {
-	if i := slices.IndexFunc(m.out, func(p providerEntry) bool { return p.Name == name }); i >= 0 {
+	if i := slices.IndexFunc(m.out, func(p providers.Entry) bool { return p.Name == name }); i >= 0 {
 		return i
 	}
 	o := yamlval.Map(old[name])
-	m.out = append(m.out, providerEntry{Name: name, Kind: yamlval.Text(o["kind"]), Base: yamlval.Text(o["base"]), Key: yamlval.Text(o["key_env"])})
+	m.out = append(m.out, providers.Entry{Name: name, Kind: yamlval.Text(o["kind"]), Base: yamlval.Text(o["base"]), Key: yamlval.Text(o["key_env"])})
 	return len(m.out) - 1
 }
 
 // add puts e last among name's models, or merges its capabilities into
 // the entry of the same model.
-func (m *migration) add(name string, old map[string]interface{}, e modelEntry) {
+func (m *migration) add(name string, old map[string]interface{}, e providers.Model) {
 	i := m.entry(name, old)
 	models := m.out[i].Models
-	if j := slices.IndexFunc(models, func(x modelEntry) bool { return x.ID == e.ID }); j >= 0 {
+	if j := slices.IndexFunc(models, func(x providers.Model) bool { return x.ID == e.ID }); j >= 0 {
 		if len(models[j].Caps) > 0 || len(e.Caps) > 0 {
 			models[j].Caps = union(capsOrText(models[j].Caps), e.Caps)
 		}
@@ -478,7 +479,7 @@ func (m *migration) audio() {
 			m.note(a.key + ": " + model + " had no OpenAI-compatible provider (" + cmp.Or(prov, "none") + "): left out, as it never answered; give such a provider a model with caps [" + a.cap + "]")
 			continue
 		}
-		m.add(prov, old, modelEntry{ID: model, Caps: []string{a.cap}})
+		m.add(prov, old, providers.Model{ID: model, Caps: []string{a.cap}})
 		if voice := yamlval.Text(m.get(a.key + ".voice")); voice != "" {
 			m.out[m.entry(prov, old)].Voice = voice
 		}
@@ -505,7 +506,7 @@ func (m *migration) embedder() {
 		m.note("embed_model: " + model + " had no OpenAI-compatible provider (" + cmp.Or(prov, "none") + "): left out, as it never embedded; give such a provider a model with caps [embed]")
 		return
 	}
-	m.add(prov, old, modelEntry{ID: model, Caps: []string{"embed"}})
+	m.add(prov, old, providers.Model{ID: model, Caps: []string{"embed"}})
 	m.embed = modelRef{prov, model}
 	m.note("embed_model: " + model + " moved to provider " + prov + ", as the model that embeds")
 }
@@ -524,10 +525,10 @@ func (m *migration) ollamaEmbedder() {
 	}
 	name := "ollama"
 	i := m.entry(name, old)
-	chat := cmp.Or(m.out[i].Base, ollamaBase)
+	chat := cmp.Or(m.out[i].Base, providers.OllamaBase)
 	switch {
 	case !m.ollamaInUse(i):
-		if base != ollamaBase {
+		if base != providers.OllamaBase {
 			m.out[i].Base = base
 		}
 	case chat != base:
@@ -536,9 +537,9 @@ func (m *migration) ollamaEmbedder() {
 		if m.out[j].Base != "" && m.out[j].Base != base {
 			m.note("embedder: ollama-embed was at " + m.out[j].Base + ": now at " + base)
 		}
-		m.out[j].Kind, m.out[j].Base = providerOllama, base
+		m.out[j].Kind, m.out[j].Base = providers.Ollama, base
 	}
-	m.add(name, old, modelEntry{ID: model, Caps: []string{"embed"}})
+	m.add(name, old, providers.Model{ID: model, Caps: []string{"embed"}})
 	m.embed, m.embedAll = modelRef{name, model}, true
 	m.note("embedder: Ollama's " + model + " moved to provider " + name + ", as the model that embeds")
 }
@@ -567,12 +568,12 @@ func profilesUse(profiles interface{}, provider string) bool {
 func ollamaAddress(url string) (string, bool) {
 	url = strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(url), "/"), "/v1")
 	if url == "" {
-		return ollamaBase, true
+		return providers.OllamaBase, true
 	}
 	if !strings.Contains(url, "://") {
 		url = "http://" + url
 	}
-	if _, err := parseBase(url + "/v1"); err != nil {
+	if _, err := providers.ParseBase(url + "/v1"); err != nil {
 		return "", false
 	}
 	return url + "/v1", true
@@ -646,7 +647,7 @@ func (m *migration) profileImages(name string, list []modelRef) {
 			continue
 		}
 		moved = true
-		m.add(ref.provider, old, modelEntry{ID: ref.model, Caps: []string{"text", "images"}, OnlyChosen: !m.inMain(ref)})
+		m.add(ref.provider, old, providers.Model{ID: ref.model, Caps: []string{"text", "images"}, OnlyChosen: !m.inMain(ref)})
 		if m.inMain(ref) && m.get("images") != true {
 			m.note("profiles." + name + ".images: " + ref.String() + " is a main model too: it now reads images for every agent")
 		}
@@ -664,7 +665,7 @@ func (m *migration) profileEmbed(name, prov, e string, models []string) []string
 		return models
 	}
 	ref := modelRef{prov, e}
-	m.add(prov, old, modelEntry{ID: e, Caps: []string{"embed"}, OnlyChosen: !m.inMain(ref)})
+	m.add(prov, old, providers.Model{ID: e, Caps: []string{"embed"}, OnlyChosen: !m.inMain(ref)})
 	m.note("profiles." + name + ".embed_model: " + ref.String() + " joined its models")
 	return append(models, ref.String())
 }

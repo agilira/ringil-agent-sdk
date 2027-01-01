@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/agilira/ringil-agent-sdk/catalog"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
 
@@ -64,7 +65,7 @@ func (c *cli) getBudget(w http.ResponseWriter, r *http.Request) {
 // modelPrice is m's price and where it comes from.
 func (c *cli) modelPrice(r *http.Request, m modelRef) ModelPrice {
 	out := ModelPrice{Model: m.String()}
-	if ep, err := c.conf().endpointNamed(m.provider); err == nil && (ep.kind == providerChatGPT || local(ep.base)) {
+	if ep, err := c.conf().Providers.At(m.provider); err == nil && (ep.Kind == providers.ChatGPT || local(ep.Base)) {
 		out.Source = "free"
 		return out
 	}

@@ -28,6 +28,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/circuit"
 	"github.com/agilira/ringil-agent-sdk/provider/openai"
 	"github.com/agilira/ringil-agent-sdk/tools/websearch"
@@ -365,10 +366,10 @@ func TestSingleProviderDownCoalescesAndThrottles(t *testing.T) {
 
 func TestAnAccountIsOneHoweverItsAddressIsWritten(t *testing.T) {
 	c := &cli{guards: newGuards()}
-	if c.guarded(endpoint{base: "https://x/v1", keyName: "K"}, "m") != c.guarded(endpoint{base: "https://x/v1/", keyName: "K"}, "m") {
+	if c.guarded(providers.Endpoint{Base: "https://x/v1", KeyName: "K"}, "m") != c.guarded(providers.Endpoint{Base: "https://x/v1/", KeyName: "K"}, "m") {
 		t.Error("a trailing slash makes another account")
 	}
-	if c.guarded(endpoint{base: "https://x/v1", keyName: "K"}, "m") == c.guarded(endpoint{base: "https://x/v1", keyName: "J"}, "m") {
+	if c.guarded(providers.Endpoint{Base: "https://x/v1", KeyName: "K"}, "m") == c.guarded(providers.Endpoint{Base: "https://x/v1", KeyName: "J"}, "m") {
 		t.Error("two keys are one account")
 	}
 }

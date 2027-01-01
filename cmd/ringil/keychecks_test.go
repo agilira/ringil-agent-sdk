@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 )
 
@@ -125,11 +126,11 @@ func TestNoteVerified(t *testing.T) {
 	dir := t.TempDir()
 	c.dataDir = func() (string, error) { return dir, nil }
 	at := c.keyChecksPath
-	c.noteVerified(endpoint{name: "openai", keyName: "OPENAI_API_KEY"}, "k1", false, nil)
-	c.noteVerified(endpoint{name: "mistral", keyName: "MISTRAL_API_KEY"}, "k2", false, errors.New(errKeyRefused, "no"))
-	c.noteVerified(endpoint{name: "openrouter", keyName: "OPENROUTER_API_KEY"}, "k3", false, nil)
-	c.noteVerified(endpoint{name: "groq", keyName: "GROQ_API_KEY"}, "k4", true, nil)
-	c.noteVerified(endpoint{name: "myrouter", base: "https://OpenRouter.ai/api/v1", keyName: "MY_KEY"}, "k5", false, nil)
+	c.noteVerified(providers.Endpoint{Name: "openai", KeyName: "OPENAI_API_KEY"}, "k1", false, nil)
+	c.noteVerified(providers.Endpoint{Name: "mistral", KeyName: "MISTRAL_API_KEY"}, "k2", false, errors.New(errKeyRefused, "no"))
+	c.noteVerified(providers.Endpoint{Name: "openrouter", KeyName: "OPENROUTER_API_KEY"}, "k3", false, nil)
+	c.noteVerified(providers.Endpoint{Name: "groq", KeyName: "GROQ_API_KEY"}, "k4", true, nil)
+	c.noteVerified(providers.Endpoint{Name: "myrouter", Base: "https://OpenRouter.ai/api/v1", KeyName: "MY_KEY"}, "k5", false, nil)
 	m := c.keyMarks
 	if m.state(at, "OPENAI_API_KEY", "k1") != keyGood || m.state(at, "MISTRAL_API_KEY", "k2") != keyBad ||
 		m.state(at, "OPENROUTER_API_KEY", "k3") != "" || m.state(at, "GROQ_API_KEY", "k4") != "" || m.state(at, "MY_KEY", "k5") != "" {
@@ -175,7 +176,7 @@ func TestReachOnlyHere(t *testing.T) {
 	}
 	defer func() { _ = l.Close() }()
 	c := newCLI(nil, io.Discard, io.Discard)
-	eps := []endpoint{{name: "here", kind: "openai", base: "http://" + l.Addr().String() + "/v1"}, {name: "there", kind: "openai", base: "http://192.0.2.1:8080/v1"}}
+	eps := []providers.Endpoint{{Name: "here", Kind: "openai", Base: "http://" + l.Addr().String() + "/v1"}, {Name: "there", Kind: "openai", Base: "http://192.0.2.1:8080/v1"}}
 	out := make([]ProviderView, 2)
 	c.keyViews(context.Background(), secrets.Map{}, eps, out)
 	if out[0].Reach != "up" || out[1].Reach != "" {

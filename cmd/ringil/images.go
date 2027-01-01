@@ -24,6 +24,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/catalog"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/internal/picture"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/provider/replicate"
@@ -49,7 +50,7 @@ type imageModel struct {
 func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imageModel {
 	var here []imageModel
 	for _, ref := range c.conf().withCap(c.caps.get(c), c.conf().listed(), catalog.ImageGen) {
-		ep, err := c.conf().endpointNamed(ref.provider)
+		ep, err := c.conf().Providers.At(ref.provider)
 		if err != nil || !c.reachable(ctx, res, ep) {
 			continue
 		}
@@ -57,20 +58,20 @@ func (c *cli) imageCandidates(ctx *orpheus.Context, res secrets.Resolver) []imag
 		if err != nil {
 			continue
 		}
-		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk), edits: ep.kind != providerReplicate})
+		here = append(here, imageModel{ref: ref, maker: c.guarded(ep, ref.model).ImageMaker(mk), edits: ep.Kind != providers.Replicate})
 	}
 	return here
 }
 
 // bareImageMaker is the client for model at ep, whose API makes images.
-func (c *cli) bareImageMaker(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) (agent.ImageMaker, error) {
-	switch ep.kind {
-	case providerGemini:
+func (c *cli) bareImageMaker(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) (agent.ImageMaker, error) {
+	switch ep.Kind {
+	case providers.Gemini:
 		return gemini.NewImageMaker(c.geminiConfig(ctx, res, ep, model))
-	case providerReplicate:
-		return replicate.NewImageMaker(replicate.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")})
+	case providers.Replicate:
+		return replicate.NewImageMaker(replicate.Config{BaseURL: ep.Base, Model: model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http")})
 	}
-	return nil, errors.New(clierr.Usage, "ringil makes no images with "+ep.name)
+	return nil, errors.New(clierr.Usage, "ringil makes no images with "+ep.Name)
 }
 
 // chatImageModel is the chat's image model: the one chosen for it

@@ -18,6 +18,7 @@ import (
 	"github.com/agilira/go-errors"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/yamlval"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
 )
@@ -64,7 +65,7 @@ func (s *setup) moveEarlier(w *argus.ConfigWriter) error {
 	if e.err != nil {
 		return errors.Wrap(e.err, clierr.Usage, "cannot set the answers in "+s.path+" ("+describe(e.err)+")")
 	}
-	notes, err := migrateFile(w, runProvider{name: s.endpoint.name}) // the provider chosen goes first
+	notes, err := migrateFile(w, runProvider{name: s.endpoint.Name}) // the provider chosen goes first
 	for _, n := range notes {
 		s.c.note(n)
 	}
@@ -81,7 +82,7 @@ func (s *setup) answer(w *argus.ConfigWriter) error {
 	// The provider chosen goes first, its model first in it; the others
 	// stay after it, in their order.
 	s.ollamaInProfiles = profilesUse(w.GetValue("profiles"), "ollama")
-	e.set("providers", providersYAML(s.providers(providersFrom(w.GetValue("providers")))))
+	e.set("providers", providers.YAML(s.providers(providers.From(w.GetValue("providers")))))
 	s.mergeSections(e)
 	if len(s.owners) > 0 {
 		e.set("serve.telegram.owners", union(yamlval.Texts(w.GetValue("serve.telegram.owners")), s.owners))
@@ -138,23 +139,23 @@ func (s *setup) settings() []keyValue {
 // none: an entry of the file that sent its key elsewhere goes, audit
 // 23/11); the embedding model chosen, at the chat model's server or at
 // Ollama's.
-func (s *setup) providers(list []providerEntry) []providerEntry {
-	i := slices.IndexFunc(list, func(p providerEntry) bool { return p.Name == s.endpoint.name })
-	var p providerEntry
+func (s *setup) providers(list []providers.Entry) []providers.Entry {
+	i := slices.IndexFunc(list, func(p providers.Entry) bool { return p.Name == s.endpoint.Name })
+	var p providers.Entry
 	if i >= 0 {
 		p, list = list[i], slices.Delete(list, i, i+1)
 	}
-	p.Name, p.Kind, p.Base, p.Key = s.endpoint.name, "", "", ""
-	if n, isNative := native(s.endpoint.name); !isNative || s.custom || s.endpoint.base != n.Base {
-		p.Base, p.Key = s.endpoint.base, s.endpoint.keyName
+	p.Name, p.Kind, p.Base, p.Key = s.endpoint.Name, "", "", ""
+	if n, isNative := providers.Native(s.endpoint.Name); !isNative || s.custom || s.endpoint.Base != n.Base {
+		p.Base, p.Key = s.endpoint.Base, s.endpoint.KeyName
 		if !isNative {
-			p.Kind = s.endpoint.kind
+			p.Kind = s.endpoint.Kind
 		}
 	}
-	p.Models = withFirstModel(p.Models, modelEntry{ID: s.model})
-	list = append([]providerEntry{p}, list...)
+	p.Models = withFirstModel(p.Models, providers.Model{ID: s.model})
+	list = append([]providers.Entry{p}, list...)
 	if s.embedModel != "" {
-		list[0].Models = withModel(list[0].Models, modelEntry{ID: s.embedModel, Caps: []string{"embed"}})
+		list[0].Models = withModel(list[0].Models, providers.Model{ID: s.embedModel, Caps: []string{"embed"}})
 	}
 	if s.ollamaModel != "" {
 		list = withOllamaEmbedder(list, s.ollamaURL, s.ollamaModel, s.ollamaInProfiles)
@@ -163,17 +164,17 @@ func (s *setup) providers(list []providerEntry) []providerEntry {
 }
 
 // withFirstModel is models with e first (its entry kept when there).
-func withFirstModel(models []modelEntry, e modelEntry) []modelEntry {
-	if j := slices.IndexFunc(models, func(m modelEntry) bool { return m.ID == e.ID }); j >= 0 {
+func withFirstModel(models []providers.Model, e providers.Model) []providers.Model {
+	if j := slices.IndexFunc(models, func(m providers.Model) bool { return m.ID == e.ID }); j >= 0 {
 		e = models[j]
 		models = slices.Delete(slices.Clone(models), j, j+1)
 	}
-	return append([]modelEntry{e}, models...)
+	return append([]providers.Model{e}, models...)
 }
 
 // withModel is models with e, replacing the entry of the same model.
-func withModel(models []modelEntry, e modelEntry) []modelEntry {
-	if j := slices.IndexFunc(models, func(m modelEntry) bool { return m.ID == e.ID }); j >= 0 {
+func withModel(models []providers.Model, e providers.Model) []providers.Model {
+	if j := slices.IndexFunc(models, func(m providers.Model) bool { return m.ID == e.ID }); j >= 0 {
 		models = slices.Clone(models)
 		models[j] = e
 		return models
@@ -185,29 +186,29 @@ func withModel(models []modelEntry, e modelEntry) []modelEntry {
 // the provider ollama, or at one of its own when something else talks to
 // ollama at another address (its models, its address, a profile: each
 // keeps its host).
-func withOllamaEmbedder(list []providerEntry, url, model string, inProfiles bool) []providerEntry {
+func withOllamaEmbedder(list []providers.Entry, url, model string, inProfiles bool) []providers.Entry {
 	base, ok := ollamaAddress(url)
 	if !ok {
 		base = strings.TrimRight(url, "/") + "/v1" // checked as asked: not reached
 	}
-	i := slices.IndexFunc(list, func(p providerEntry) bool { return p.Name == "ollama" })
+	i := slices.IndexFunc(list, func(p providers.Entry) bool { return p.Name == "ollama" })
 	if i < 0 {
-		list, i = append(list, providerEntry{Name: "ollama"}), len(list)
+		list, i = append(list, providers.Entry{Name: "ollama"}), len(list)
 	}
 	inUse := len(list[i].Models) > 0 || list[i].Base != "" || inProfiles
-	if chat := cmp.Or(list[i].Base, ollamaBase); inUse && chat != base {
-		j := slices.IndexFunc(list, func(p providerEntry) bool { return p.Name == "ollama-embed" })
+	if chat := cmp.Or(list[i].Base, providers.OllamaBase); inUse && chat != base {
+		j := slices.IndexFunc(list, func(p providers.Entry) bool { return p.Name == "ollama-embed" })
 		if j < 0 {
-			list, j = append(list, providerEntry{Name: "ollama-embed"}), len(list)
+			list, j = append(list, providers.Entry{Name: "ollama-embed"}), len(list)
 		}
-		list[j].Kind, list[j].Base = providerOllama, base
-		list[j].Models = withModel(list[j].Models, modelEntry{ID: model, Caps: []string{"embed"}})
+		list[j].Kind, list[j].Base = providers.Ollama, base
+		list[j].Models = withModel(list[j].Models, providers.Model{ID: model, Caps: []string{"embed"}})
 		return list
 	}
-	if base != ollamaBase {
+	if base != providers.OllamaBase {
 		list[i].Base = base
 	}
-	list[i].Models = withModel(list[i].Models, modelEntry{ID: model, Caps: []string{"embed"}})
+	list[i].Models = withModel(list[i].Models, providers.Model{ID: model, Caps: []string{"embed"}})
 	return list
 }
 

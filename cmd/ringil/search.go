@@ -16,6 +16,7 @@ import (
 
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
 	"github.com/agilira/ringil-agent-sdk/secrets"
@@ -69,7 +70,7 @@ func (c *cli) keyedSearch(ctx context.Context, res secrets.Resolver) []searchNat
 		if !ok {
 			continue
 		}
-		if set, _ := c.keyState(ctx, res, endpoint{name: n.Name, keyName: n.Key}); set {
+		if set, _ := c.keyState(ctx, res, providers.Endpoint{Name: n.Name, KeyName: n.Key}); set {
 			out = append(out, n)
 		}
 	}
@@ -233,23 +234,23 @@ type SearchNamed struct {
 
 // ownSearch are the kinds whose adapter has a search of its own (Vertex's
 // takes no other tool with it: ringil always has some).
-var ownSearch = []string{providerAnthropic, providerChatGPT, providerGemini}
+var ownSearch = []string{providers.Anthropic, providers.ChatGPT, providers.Gemini}
 
 // searchesItself: m's adapter searches by itself, as the globe says it:
 // a native provider at its own address (a gateway of the same kind may
 // not, audit 03/12), Gemini from 3 on.
-func searchesItself(ep endpoint, m modelRef) bool {
-	n, isNative := native(m.provider)
-	atNative := isNative && (ep.base == "" || strings.TrimRight(ep.base, "/") == strings.TrimRight(n.Base, "/"))
-	return atNative && slices.Contains(ownSearch, ep.kind) && (ep.kind != providerGemini || gemini.OwnSearch(m.model))
+func searchesItself(ep providers.Endpoint, m modelRef) bool {
+	n, isNative := providers.Native(m.provider)
+	atNative := isNative && (ep.Base == "" || strings.TrimRight(ep.Base, "/") == strings.TrimRight(n.Base, "/"))
+	return atNative && slices.Contains(ownSearch, ep.Kind) && (ep.Kind != providers.Gemini || gemini.OwnSearch(m.model))
 }
 
 func (c *cli) searchStatus(octx *orpheus.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		m, err := parseModel(r.URL.Query().Get("model"))
-		var ep endpoint
+		var ep providers.Endpoint
 		if err == nil {
-			ep, err = c.conf().endpointNamed(m.provider)
+			ep, err = c.conf().Providers.At(m.provider)
 		}
 		if err != nil {
 			fail(w, http.StatusBadRequest, "SETTINGS_INPUT", describe(err))

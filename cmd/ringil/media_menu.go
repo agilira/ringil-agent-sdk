@@ -10,6 +10,8 @@ import (
 	"net/http"
 
 	"github.com/agilira/orpheus/pkg/orpheus"
+
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 )
 
 // MediaModel is one model of a top bar's menu: its provider:model, and
@@ -31,7 +33,7 @@ func (c *cli) getMedia(octx *orpheus.Context) http.HandlerFunc {
 		if res, err := c.resolver(octx); err == nil {
 			for _, m := range c.imageCandidates(octx, res) {
 				v := MediaModel{Ref: m.ref.String(), Model: m.ref.model}
-				if _, ok := native(m.ref.provider); ok {
+				if _, ok := providers.Native(m.ref.provider); ok {
 					v.Logo = m.ref.provider
 				}
 				out["image"] = append(out["image"], v)

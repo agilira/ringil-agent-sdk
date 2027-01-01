@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/orpheus/pkg/orpheus"
 
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/provider/chatgpt"
 	"github.com/agilira/ringil-agent-sdk/secrets"
 	"github.com/agilira/ringil-agent-sdk/secrets/store"
@@ -43,14 +44,14 @@ func (f *config) secretNames() []string {
 		chatgptLogin:             true,
 		chatgptLogin + "_ACCESS": true,
 	}
-	for _, p := range natives.Providers {
+	for _, p := range providers.Natives.Providers {
 		if p.Key != "" {
 			names[p.Key] = true
 		}
 	}
 	for _, p := range f.Providers {
-		if ep, err := f.endpointNamed(p.Name); err == nil && ep.keyName != "" {
-			names[ep.keyName] = true
+		if ep, err := f.Providers.At(p.Name); err == nil && ep.KeyName != "" {
+			names[ep.KeyName] = true
 		}
 	}
 	addReferences(names, f.credentials())

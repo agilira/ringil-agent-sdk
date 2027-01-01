@@ -20,6 +20,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/channel"
 	"github.com/agilira/ringil-agent-sdk/channel/telegram"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/provider/fallback"
 	"github.com/agilira/ringil-agent-sdk/provider/gemini"
@@ -304,13 +305,13 @@ func (c *cli) audioConfigs(ctx *orpheus.Context, res secrets.Resolver, cap catal
 func (c *cli) audioConfigsIn(reqCtx context.Context, ctx *orpheus.Context, res secrets.Resolver, cap catalog.Capability) []audioModel {
 	var out []audioModel
 	for _, m := range c.capModels(cap) {
-		ep, err := c.conf().endpointNamed(m.provider)
-		if err != nil || !hearsAndSpeaks(ep.kind) || !c.reachableIn(reqCtx, res, ep) {
+		ep, err := c.conf().Providers.At(m.provider)
+		if err != nil || !providers.HearsAndSpeaks(ep.Kind) || !c.reachableIn(reqCtx, res, ep) {
 			continue
 		}
-		p, _ := c.conf().entry(m.provider)
-		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.kind == providerGemini, guard: c.guarded(ep, m.model),
-			cfg: openai.Config{BaseURL: ep.base, Model: m.model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
+		p, _ := c.conf().Providers.Named(m.provider)
+		out = append(out, audioModel{name: m.String(), voice: p.Voice, gemini: ep.Kind == providers.Gemini, guard: c.guarded(ep, m.model),
+			cfg: openai.Config{BaseURL: ep.Base, Model: m.model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http")}})
 	}
 	return out
 }

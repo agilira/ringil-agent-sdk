@@ -39,6 +39,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/desk"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/globals"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/procs"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/providers"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/tongue"
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
@@ -1333,7 +1334,7 @@ func (c *cli) provider(ctx *orpheus.Context) (agent.Provider, error) {
 }
 
 // newModel is the provider for model at ep, guarded and priced.
-func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model, thinking string) (agent.Provider, error) {
 	p, err := c.bareModel(ctx, res, ep, model, thinking)
 	if err != nil {
 		return nil, err
@@ -1344,16 +1345,16 @@ func (c *cli) newModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, 
 // bareModel is the client for model at ep: Anthropic's API, ChatGPT's,
 // Google's, Vertex AI's, or an OpenAI-compatible one, with ep's key and no
 // other; thinking is its agent's level (thinking.go).
-func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model, thinking string) (agent.Provider, error) {
+func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model, thinking string) (agent.Provider, error) {
 	effort := c.effortAt(ep, model, thinking)
-	switch ep.kind {
-	case providerChatGPT:
-		return c.newChatGPT(ctx, model, ep.base, stallFor(ep.base), effort)
-	case providerAnthropic:
-		return c.newAnthropic(anthropic.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base), Effort: effort})
-	case providerGemini, providerVertex:
+	switch ep.Kind {
+	case providers.ChatGPT:
+		return c.newChatGPT(ctx, model, ep.Base, stallFor(ep.Base), effort)
+	case providers.Anthropic:
+		return c.newAnthropic(anthropic.Config{BaseURL: ep.Base, Model: model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.Base), Effort: effort})
+	case providers.Gemini, providers.Vertex:
 		build := gemini.New
-		if ep.kind == providerVertex {
+		if ep.Kind == providers.Vertex {
 			build = gemini.NewVertex
 		}
 		cfg := c.geminiConfig(ctx, res, ep, model)
@@ -1361,18 +1362,18 @@ func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint,
 		return build(cfg)
 	}
 	return c.newProvider(openai.Config{
-		BaseURL:      ep.base,
+		BaseURL:      ep.Base,
 		Model:        model,
-		KeyFunc:      keyFunc(res, ep.keyName),
+		KeyFunc:      keyFunc(res, ep.KeyName),
 		AllowHTTP:    c.flagBool(ctx, "allow-http"),
-		Images:       c.capsOf(modelRef{ep.name, model}).Has(catalog.Images),
-		Videos:       c.servedCaps(modelRef{ep.name, model}, ep).Has(catalog.Video),
-		Audio:        c.heardFormats(modelRef{ep.name, model}, ep),
-		StatesCost:   statesCost(ep.base),
+		Images:       c.capsOf(modelRef{ep.Name, model}).Has(catalog.Images),
+		Videos:       c.servedCaps(modelRef{ep.Name, model}, ep).Has(catalog.Video),
+		Audio:        c.heardFormats(modelRef{ep.Name, model}, ep),
+		StatesCost:   statesCost(ep.Base),
 		CacheMarks:   c.wantsCacheMarks(ctx.Context(), ep, model),
-		Session:      c.routedSession(ep.base),
-		Documents:    readsPDF(ep.base),
-		StallTimeout: stallFor(ep.base),
+		Session:      c.routedSession(ep.Base),
+		Documents:    readsPDF(ep.Base),
+		StallTimeout: stallFor(ep.Base),
 		// only to a model that reasons (effortFor)
 		ReasoningEffort: effort,
 		Reasons:         c.takesThinking(ep, model),
@@ -1380,8 +1381,8 @@ func (c *cli) bareModel(ctx *orpheus.Context, res secrets.Resolver, ep endpoint,
 }
 
 // geminiConfig is model at ep, Google's API, with ep's key.
-func (c *cli) geminiConfig(ctx *orpheus.Context, res secrets.Resolver, ep endpoint, model string) gemini.Config {
-	return gemini.Config{BaseURL: ep.base, Model: model, KeyFunc: keyFunc(res, ep.keyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.base)}
+func (c *cli) geminiConfig(ctx *orpheus.Context, res secrets.Resolver, ep providers.Endpoint, model string) gemini.Config {
+	return gemini.Config{BaseURL: ep.Base, Model: model, KeyFunc: keyFunc(res, ep.KeyName), AllowHTTP: c.flagBool(ctx, "allow-http"), StallTimeout: stallFor(ep.Base)}
 }
 
 // keyFunc reads a provider's key from name; nil, no key, for "". With a
