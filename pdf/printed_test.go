@@ -124,7 +124,10 @@ func TestPrintedWholePoints(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		all, _ := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) { err := x.Decode(); return x.Content, err == nil })
+		all, _ := contentsOf(f, page, func(x types.StreamDict) ([]byte, bool) {
+			err := x.DecodeWithLimit(maxPage)
+			return x.Content, err == nil
+		})
 		var m matrix
 		var b box
 		if _, err := fmt.Sscanf(string(all), "q %f %f %f %f %f %f cm", &m.A, &m.B, &m.C, &m.D, &m.E, &m.F); err != nil {
