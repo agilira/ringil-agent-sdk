@@ -196,14 +196,22 @@ jobs:
       working-directory: app
       run: npm ci && npx vite build -c vite.card.config.ts
     - name: Camera (live)
-      # The window's browser takes pages' pictures: WKWebView, WebView2.
+      # The window's browser takes pages' pictures, and prints them: WKWebView, WebView2.
       # WebKitGTK is tried where the app is made: Linux runners lack it.
       if: matrix.part == 'modules' && runner.os != 'Linux'
       working-directory: cmd/ringil
       shell: bash
       run: |
         rm -rf appdist && cp -r ../../app/dist appdist && touch appdist/index.html
-        RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -count=1 -tags desktop,nodynamic -run LiveCamera -v -timeout 5m .
+        RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -count=1 -tags desktop,nodynamic -run 'LiveCamera|LivePrint' -v -timeout 10m .
+    - name: What it printed
+      if: always() && matrix.part == 'modules' && runner.os != 'Linux'
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      with:
+        name: printed-${{ runner.os }}
+        path: ${{ runner.temp }}/*.pdf
+        if-no-files-found: ignore
+        retention-days: 7
     - name: Network in the sandbox (live)
       if: matrix.part == 'modules'
       # The terminal, and a skill's script run by ringil's own Python,

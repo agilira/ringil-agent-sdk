@@ -67,9 +67,9 @@ func linksIn(t *testing.T, data []byte) (out []string) {
 				said += fmt.Sprintf(" %.0f", v)
 			}
 			does := link.DictEntry("A")
-			if uri := does.HexLiteralEntry("URI"); uri != nil {
-				b, _ := uri.Bytes()
-				out = append(out, said+" "+string(b))
+			if does["URI"] != nil {
+				uri, _ := f.DereferenceStringOrHexLiteral(does["URI"], model.V10, nil)
+				out = append(out, said+" "+uri)
 				continue
 			}
 			to := does.ArrayEntry("D")
@@ -100,6 +100,24 @@ func TestPrintedLinks(t *testing.T) {
 		"1 200 699 210 709 page 2 699|1 220 699 230 709 http://e.com|1 210 44 310 64 tel:+39"
 	if got := strings.Join(linksIn(t, data), "|"); got != want {
 		t.Errorf("%s\nnot\n%s", got, want)
+	}
+}
+
+// A browser that writes the links itself: they go with the page, and those to
+// the address it was given at are no more.
+func TestPrintedOwnLinks(t *testing.T) {
+	link := func(at, does string) string {
+		return fmt.Sprintf("<</Type/Annot/Subtype/Link/Rect[%s]/A<<%s>>>>", at, does)
+	}
+	data := built("<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Count 1/Kids[3 0 R]>>",
+		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 297.64 422]/Annots["+link("10 400 60 412", "/S/URI/URI(https://e.com/a)")+link("10 300 60 312", "/S/URI/URI(http://127.0.0.1:9/altra.html)")+
+			link("10 200 60 212", "/S/GoTo/D[3 0 R/XYZ null 100 null]")+"]>>")
+	out, lost, err := Printed{Plain: data, Wide: 297.64, High: 420.94, Own: "http://127.0.0.1:9"}.Finish(t.Context())
+	if err != nil || lost != 1 {
+		t.Fatal(lost, err)
+	}
+	if got := strings.Join(linksIn(t, out), "|"); got != "1 10 399 60 411 https://e.com/a|1 10 199 60 211 page 1 100" {
+		t.Error(got)
 	}
 }
 

@@ -1,6 +1,6 @@
 //go:build desktop && cgo
 
-// browser_darwin.m: a page's picture by WKWebView, never shown
+// browser_darwin.m: a page's picture and its print by WKWebView, never shown
 //
 // WKWebView gives what its window shows and no more: a page taller than it
 // is taken a windowful at a time, scrolled, and put together here. All on
@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 extern void ringilShot(uint64_t id, char *title, void *pixels, int width, int height, char *failed);
+extern void ringilPrinted(uint64_t id, char *said, char *links);
 
 // WebKit's own, not in its public headers: asked for before they are used
 @interface NSObject (RingilWebKit)
@@ -40,7 +41,10 @@ static WKWebsiteDataStore *ringil_shot_store(void) {
 @public
 	uint64_t number;
 	WKWebView *view;
-	NSString *link, *ready, *said;
+	NSString *link, *ready, *said, *printed; // printed: the file it is printed in, none for a picture
+	NSSize paper;
+	NSEdgeInsets margins;
+	NSWindow *aside;
 	int width, height, tall, tallest;
 	CGContextRef sheet;
 	BOOL asked;
@@ -88,6 +92,8 @@ static RingilShot *ringil_now; // one at a time: camera.go
 	[link release];
 	[ready release];
 	[said release];
+	[printed release];
+	[aside release];
 	if (sheet) CGContextRelease(sheet);
 	view = nil;
 	sheet = NULL;
@@ -114,6 +120,10 @@ static RingilShot *ringil_now; // one at a time: camera.go
 	asked = YES;
 	said = [[told substringFromIndex:ready.length] copy]; // " tall wide ..."
 	NSArray *words = [said componentsSeparatedByString:@" "];
+	if (printed) {
+		[self print];
+		return;
+	}
 	tall = words.count > 1 ? [words[1] intValue] : height;
 	tall = MIN(MAX(tall, height), tallest);
 	if (height < 100) { // a drawing: no window's height matters to it, taken at once
@@ -139,6 +149,49 @@ static RingilShot *ringil_now; // one at a time: camera.go
 	[view evaluateJavaScript:@"{ const still = new CSSStyleSheet(); still.replaceSync('*{scroll-snap-type:none!important;scroll-behavior:auto!important}');"
 		"document.adoptedStyleSheets = [...document.adoptedStyleSheets, still]; } 0"
 		completionHandler:^(id r, NSError *e) { [self takeFrom:0]; }];
+}
+
+// print prints the page in its file, no panel shown. WebKit does its part on
+// another thread while this one answers it, which is how an operation goes that
+// is run for a window: here one never shown. It writes the links too.
+- (void)print {
+	NSPrintInfo *info = [[[NSPrintInfo alloc] initWithDictionary:@{}] autorelease];
+	info.paperSize = paper;
+	info.topMargin = margins.top;
+	info.rightMargin = margins.right;
+	info.bottomMargin = margins.bottom;
+	info.leftMargin = margins.left;
+	info.horizontallyCentered = NO;
+	info.verticallyCentered = NO;
+	info.scalingFactor = 1;
+	info.jobDisposition = NSPrintSaveJob;
+	info.dictionary[NSPrintJobSavingURL] = [NSURL fileURLWithPath:printed];
+	NSPrintOperation *o = nil;
+	if (@available(macOS 11.0, *)) o = [view printOperationWithPrintInfo:info];
+	if (!o) {
+		[self failed:@"this version of macOS cannot print a page: it takes macOS 11"];
+		return;
+	}
+	o.showsPrintPanel = NO;
+	o.showsProgressPanel = NO;
+	o.canSpawnSeparateThread = YES;
+	o.view.frame = NSMakeRect(0, 0, paper.width, paper.height); // it has none, and nothing would be drawn
+	aside = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, 100, 100) styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:YES];
+	aside.releasedWhenClosed = NO;
+	[self retain]; // both until it is told, even once nobody waits
+	[o retain];
+	[o runOperationModalForWindow:aside delegate:self didRunSelector:@selector(printed:well:info:) contextInfo:NULL];
+}
+
+- (void)printed:(NSPrintOperation *)o well:(BOOL)well info:(void *)info {
+	dispatch_async(dispatch_get_main_queue(), ^{
+		if (ringil_now == self) {
+			if (well) ringilPrinted(number, (char *)said.UTF8String, "");
+			else [self failed:@"the page was not printed"];
+		}
+		[o release];
+		[self release];
+	});
 }
 
 // takeFrom takes the windowful at y, then those after it
@@ -171,7 +224,7 @@ static RingilShot *ringil_now; // one at a time: camera.go
 
 void ringil_shot_end(uint64_t id);
 
-void ringil_shot_start(uint64_t id, const char *link, const char *ready, int width, int height, int tallest) {
+static RingilShot *ringil_shot_of(uint64_t id, const char *link, const char *ready, int width, int height) {
 	if (ringil_now) ringil_shot_end(ringil_now->number);
 	RingilShot *s = [[RingilShot alloc] init];
 	s->number = id;
@@ -179,8 +232,23 @@ void ringil_shot_start(uint64_t id, const char *link, const char *ready, int wid
 	s->ready = [[NSString alloc] initWithUTF8String:ready];
 	s->width = width;
 	s->height = height;
-	s->tallest = tallest;
 	ringil_now = s;
+	return s;
+}
+
+void ringil_shot_start(uint64_t id, const char *link, const char *ready, int width, int height, int tallest) {
+	RingilShot *s = ringil_shot_of(id, link, ready, width, height);
+	s->tallest = tallest;
+	[s begin];
+}
+
+// ringil_print_start prints the page in the file to, all in points
+void ringil_print_start(uint64_t id, const char *link, const char *ready, int width, int height, const char *to,
+	double wide, double high, double top, double right, double bottom, double left) {
+	RingilShot *s = ringil_shot_of(id, link, ready, width, height);
+	s->printed = [[NSString alloc] initWithUTF8String:to];
+	s->paper = NSMakeSize(wide, high);
+	s->margins = NSEdgeInsetsMake(top, left, bottom, right);
 	[s begin];
 }
 

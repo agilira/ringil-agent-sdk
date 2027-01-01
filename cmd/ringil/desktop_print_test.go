@@ -13,12 +13,17 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/pdfcpu/pdfcpu/pkg/api"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
@@ -139,6 +144,62 @@ func fullOf(t *testing.T, sheets []image.Image) {
 			}
 		}
 	}
+}
+
+// The paper is the one asked for, to the point, and the links are where they
+// are seen.
+func TestLivePrintLinks(t *testing.T) {
+	prints := livePrint(t)
+	box := `style="position:absolute;display:block;left:20mm;width:40mm;height:10mm;background:#ddd;top:`
+	out, err := prints(t.Context(), "posti", `<style>@page{size:A4;margin:0}body{margin:0}</style><a href="https://e.com/a" `+box+`30mm">uno</a><a href="#fine" `+box+`60mm">due</a>`+
+		`<a href="altra.html" `+box+`90mm">tre</a><div style="height:320mm"></div><h2 id=fine>Fine</h2>`)
+	if err != nil || out.Lost != 1 {
+		t.Fatal(out.Lost, err)
+	}
+	f, err := api.ReadContext(t.Context(), bytes.NewReader(out.PDF), model.NewDefaultConfiguration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.EnsurePageCount(); err != nil || f.PageCount != 2 {
+		t.Fatal(f.PageCount, err)
+	}
+	page, _, up, err := f.PageDict(t.Context(), 1, false)
+	if err != nil || math.Abs(up.MediaBox.Width()-595.28) > 0.01 || math.Abs(up.MediaBox.Height()-841.89) > 0.01 {
+		t.Errorf("%v %v", up.MediaBox, err)
+	}
+	all, err := f.DereferenceArray(page["Annots"])
+	if err != nil || len(all) != 2 {
+		t.Fatalf("%d links, %v", len(all), err)
+	}
+	const mm = 72 / 25.4
+	for i, top := range []float64{30, 60} {
+		at := linkAt(t, f, all[i])
+		for k, want := range []float64{20 * mm, 841.89 - (top+10)*mm, 60 * mm, 841.89 - top*mm} {
+			if math.Abs(at[k]-want) > 1.5 {
+				t.Errorf("link %d at %.1f, not %.1f", i+1, at, want)
+			}
+		}
+	}
+}
+
+// linkAt is the place of a link.
+func linkAt(t *testing.T, f *model.Context, link types.Object) (at [4]float64) {
+	t.Helper()
+	d, err := f.DereferenceDict(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(d)
+	r, err := f.DereferenceArray(d["Rect"])
+	if err != nil || len(r) != 4 {
+		t.Fatal(r, err)
+	}
+	for i, x := range r {
+		if at[i], err = f.DereferenceNumber(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return at
 }
 
 // Nothing is cut between two pages: each row, each card and each line of

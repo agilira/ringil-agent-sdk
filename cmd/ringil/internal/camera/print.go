@@ -115,7 +115,7 @@ func (p Paper) rounded() float64 {
 
 // finished is the PDF of the page, from the files it was printed in.
 func (s Sheet) finished(ctx context.Context, links string, pages int) (data []byte, lost int, err error) {
-	p := pdf.Printed{Wide: s.Paper.Wide * 72 / perInch, High: s.Paper.High * 72 / perInch, Pages: pages}
+	p := pdf.Printed{Wide: s.Paper.Wide * 72 / perInch, High: s.Paper.High * 72 / perInch, Pages: pages, Own: s.Link[:strings.LastIndex(s.Link, "/")]}
 	if p.Plain, err = printedIn(s.Plain); err != nil {
 		return nil, 0, err
 	}

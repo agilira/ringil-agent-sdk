@@ -37,6 +37,9 @@ type Printed struct {
 	// Pages is how many have something in them, 0 when not known: the room
 	// under the last words may make one more, of nothing.
 	Pages int
+	// Own is the address the page was given at, gone by now: a link there, as
+	// one to a page beside it, goes nowhere.
+	Own string
 }
 
 // Link is a link of a printed page: what it is marked with, and the address it
@@ -73,14 +76,17 @@ func (p Printed) Finish(ctx context.Context) (data []byte, lost int, err error) 
 	if err != nil {
 		return nil, 0, err
 	}
-	down, err := p.fit(ctx, f)
+	on, err := p.fit(ctx, f)
 	if err != nil {
 		return nil, 0, err
 	}
 	if p.Marked != nil && len(p.Links) > 0 {
-		if lost, err = p.link(ctx, f, down); err != nil {
-			return nil, 0, err
-		}
+		lost, err = p.link(ctx, f, on)
+	} else {
+		lost, err = p.unlink(ctx, f)
+	}
+	if err != nil {
+		return nil, 0, err
 	}
 	if p.Pages > 0 && f.PageCount == p.Pages+1 {
 		if err := p.shorter(ctx, f); err != nil {
@@ -105,9 +111,9 @@ func counted(ctx context.Context, data []byte) (*model.Context, error) {
 	return f, f.EnsurePageCount()
 }
 
-// fit gives the pages the size asked for, and says how much each went down for
-// it: what there is too much of is at the bottom.
-func (p Printed) fit(ctx context.Context, f *model.Context) (down []float64, err error) {
+// fit gives the pages the size asked for, and says how each was moved for it:
+// as wide as the paper, from its top, what there is too much of at the bottom.
+func (p Printed) fit(ctx context.Context, f *model.Context) (on []matrix, err error) {
 	for n := 1; n <= f.PageCount; n++ {
 		page, _, up, err := f.PageDict(ctx, n, false)
 		if err != nil {
@@ -117,17 +123,96 @@ func (p Printed) fit(ctx context.Context, f *model.Context) (down []float64, err
 		if is == nil || max(math.Abs(is.Width()-p.Wide), math.Abs(is.Height()-p.High)) > offPaper+p.High/50 {
 			return nil, fmt.Errorf("page %d is not on the paper asked for", n)
 		}
-		down = append(down, is.UR.Y-p.High)
+		by := p.Wide / is.Width()
+		m := matrix{A: float32(by), D: float32(by), E: float32(-by * is.LL.X), F: float32(p.High - by*is.UR.Y)}
+		on = append(on, m)
 		page["MediaBox"] = types.NewNumberArray(0, 0, p.Wide, p.High)
 		delete(page, "CropBox")
-		if page["Annots"] != nil || *is == *types.NewRectangle(0, 0, p.Wide, p.High) { // the links of a browser that writes them are where they should
-			continue
+		if err := within(f, page, fmt.Sprintf("q %.6f 0 0 %.6f %.4f %.4f cm\n", m.A, m.D, m.E, m.F)); err != nil {
+			return nil, err
 		}
-		if err := within(f, page, fmt.Sprintf("q %.6f 0 0 1 %.4f %.4f cm\n", p.Wide/is.Width(), -is.LL.X, p.High-is.UR.Y)); err != nil {
+		if err := moved(f, page, m); err != nil {
 			return nil, err
 		}
 	}
-	return down, nil
+	return on, nil
+}
+
+// linksOf are the links a page has already, by a browser that writes them.
+func linksOf(f *model.Context, page types.Dict) (all types.Array, links []types.Dict, err error) {
+	if all, err = f.DereferenceArray(page["Annots"]); err != nil {
+		return nil, nil, err
+	}
+	for _, o := range all {
+		d, err := f.DereferenceDict(o)
+		if err != nil {
+			return nil, nil, err
+		}
+		links = append(links, d)
+	}
+	return all, links, nil
+}
+
+// moved has the links of the page go with what it draws. Where in a page they
+// go to is left: it is off by less than a line.
+func moved(f *model.Context, page types.Dict, m matrix) error {
+	_, links, err := linksOf(f, page)
+	if err != nil {
+		return err
+	}
+	for _, d := range links {
+		r, err := f.DereferenceArray(d["Rect"])
+		if err != nil || len(r) != 4 {
+			return errCircle
+		}
+		var at [4]float64
+		for i, x := range r {
+			if at[i], err = f.DereferenceNumber(x); err != nil {
+				return err
+			}
+		}
+		to := around(at[0], at[1], at[2], at[3]).through(m)
+		d["Rect"] = types.NewNumberArray(to.x0, to.y0, to.x1, to.y1)
+		delete(d, "QuadPoints")
+	}
+	return nil
+}
+
+// unlink takes out the links the browser wrote to the page's own address, and
+// says how many they were.
+func (p Printed) unlink(ctx context.Context, f *model.Context) (lost int, err error) {
+	for n := 1; n <= f.PageCount; n++ {
+		page, _, _, err := f.PageDict(ctx, n, false)
+		if err != nil {
+			return 0, err
+		}
+		all, links, err := linksOf(f, page)
+		if err != nil {
+			return 0, err
+		}
+		kept := types.Array{}
+		for i, d := range links {
+			if p.ours(f, d) {
+				lost++
+				continue
+			}
+			kept = append(kept, all[i])
+		}
+		if len(kept) < len(all) {
+			page["Annots"] = kept
+		}
+	}
+	return lost, nil
+}
+
+// ours: the link goes to the page's own address, or to a file.
+func (p Printed) ours(f *model.Context, link types.Dict) bool {
+	does, err := f.DereferenceDict(link["A"])
+	if err != nil || does == nil {
+		return false
+	}
+	to, err := f.DereferenceStringOrHexLiteral(does["URI"], model.V10, nil)
+	return err == nil && (p.Own != "" && strings.HasPrefix(to, p.Own) || strings.HasPrefix(to, "file:"))
 }
 
 // within has before, that begins with a q, come before all that page draws.
@@ -215,7 +300,7 @@ func (s *session) bare(page requests.Page) (bool, error) {
 }
 
 // link writes the links on the pages.
-func (p Printed) link(ctx context.Context, f *model.Context, down []float64) (lost int, err error) {
+func (p Printed) link(ctx context.Context, f *model.Context, on []matrix) (lost int, err error) {
 	where, pages, err := p.marks(ctx)
 	if err != nil {
 		return 0, err
@@ -224,7 +309,7 @@ func (p Printed) link(ctx context.Context, f *model.Context, down []float64) (lo
 		return len(p.Links), nil
 	}
 	for _, l := range p.Links {
-		does, err := l.action(ctx, f, where[l.To], down)
+		does, err := l.action(ctx, f, where[l.To], on)
 		if err != nil {
 			return 0, err
 		}
@@ -233,7 +318,7 @@ func (p Printed) link(ctx context.Context, f *model.Context, down []float64) (lo
 			continue
 		}
 		for _, s := range outermost(where[l.Mark]) {
-			if err := s.write(ctx, f, does, down[s.page-1]); err != nil {
+			if err := s.write(ctx, f, does, on[s.page-1]); err != nil {
 				return 0, err
 			}
 		}
@@ -242,7 +327,7 @@ func (p Printed) link(ctx context.Context, f *model.Context, down []float64) (lo
 }
 
 // action is what a click on the link does, nil for one that goes nowhere.
-func (l Link) action(ctx context.Context, f *model.Context, to []markedAt, down []float64) (types.Dict, error) {
+func (l Link) action(ctx context.Context, f *model.Context, to []markedAt, on []matrix) (types.Dict, error) {
 	if l.To == 0 {
 		u, err := url.Parse(l.Address)
 		if err != nil || len(l.Address) > maxAddress || !slices.Contains([]string{"http", "https", "mailto", "tel"}, strings.ToLower(u.Scheme)) {
@@ -258,7 +343,7 @@ func (l Link) action(ctx context.Context, f *model.Context, to []markedAt, down 
 	if err != nil {
 		return nil, err
 	}
-	top := types.Float(first.y1 - down[first.page-1])
+	top := types.Float(first.through(on[first.page-1]).y1)
 	return types.Dict{"Type": types.Name("Action"), "S": types.Name("GoTo"), "D": types.Array{*page, types.Name("XYZ"), nil, top, nil}}, nil
 }
 
@@ -289,8 +374,8 @@ func outermost(all []markedAt) (out []markedAt) {
 	return out
 }
 
-// write puts a link there, that went down with its page.
-func (s markedAt) write(ctx context.Context, f *model.Context, does types.Dict, down float64) error {
+// write puts a link there, moved with its page.
+func (s markedAt) write(ctx context.Context, f *model.Context, does types.Dict, on matrix) error {
 	page, _, _, err := f.PageDict(ctx, s.page, false)
 	if err != nil {
 		return err
@@ -299,9 +384,10 @@ func (s markedAt) write(ctx context.Context, f *model.Context, does types.Dict, 
 	if err != nil {
 		return err
 	}
+	at := s.through(on)
 	link, err := f.IndRefForNewObject(types.Dict{
 		"Type": types.Name("Annot"), "Subtype": types.Name("Link"), "F": types.Integer(4), // printed with the page
-		"Rect":   types.NewNumberArray(s.x0, s.y0-down, s.x1, s.y1-down),
+		"Rect":   types.NewNumberArray(at.x0, at.y0, at.x1, at.y1),
 		"Border": types.NewIntegerArray(0, 0, 0), "A": does,
 	})
 	if err != nil {
