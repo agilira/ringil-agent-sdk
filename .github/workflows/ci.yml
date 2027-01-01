@@ -311,3 +311,18 @@ jobs:
         for t in linux/386 linux/arm openbsd/amd64 freebsd/amd64 netbsd/amd64; do
           GOOS=${t%/*} GOARCH=${t#*/} go vet ./internal/filestamp || exit 1
         done
+
+  tidy:
+    name: Old results left out
+    needs: [ test, vet ]
+    # a pull request's token may not
+    if: always() && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+    steps:
+    - uses: actions/checkout@v4
+    - env:
+        GH_TOKEN: ${{ github.token }}
+      run: .github/tidy.sh "$GITHUB_REF"
