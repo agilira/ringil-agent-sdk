@@ -155,3 +155,43 @@ func TestPDFLettersLeaning(t *testing.T) {
 		t.Errorf("%q", got)
 	}
 }
+
+// Columns, tables and small letters above a row, drawn letter by letter.
+func TestPDFLettersLaidOut(t *testing.T) {
+	type at struct {
+		x, y, size float64
+		said       string
+	}
+	for name, c := range map[string]struct {
+		draw []at
+		want string
+	}{
+		"two columns": {[]at{
+			{60, 700, 10, "la prima parte"}, {60, 688, 10, "paga subito."},
+			{320, 700, 10, "Seconda parte"}, {320, 688, 10, "con altro testo"},
+		}, "la prima parte\npaga subito.\nSeconda parte\ncon altro testo\n"},
+		"a table, row by row": {[]at{
+			{60, 700, 10, "Mele"}, {90, 700, 10, "3"}, {120, 700, 10, "7"},
+			{60, 688, 10, "Pere"}, {90, 688, 10, "12"}, {120, 688, 10, "5"},
+			{60, 676, 10, "Uva"}, {90, 676, 10, "4"}, {120, 676, 10, "120"},
+		}, "Mele 3 7\nPere 12 5\nUva 4 120\n"},
+		"cells side by side": {[]at{
+			{77.76, 700, 10, "1250"}, {101, 700, 10, "3"},
+			{88.88, 688, 10, "80"}, {101, 688, 10, "12"},
+		}, "1250 3\n80 12\n"},
+		"a unit, and a note on a number": {[]at{
+			{60, 700, 10, "24 m"}, {82.5, 704, 6, "2"},
+			{60, 688, 10, "euro 80"}, {97.5, 692, 6, "1"},
+			{60, 660, 8, "1 netto"},
+		}, "24 m2\neuro 80 1\n1 netto\n"},
+	} {
+		var draw strings.Builder
+		for _, a := range c.draw {
+			draw.WriteString(letters(a.x, a.y, a.size, a.said, helvetica))
+		}
+		draw.WriteString(letters(500, 600, 10, "ab", helvetica))
+		if got := textOf(t, pdfOf(draw.String())); !strings.Contains(got, c.want) {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}

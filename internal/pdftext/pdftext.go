@@ -169,8 +169,10 @@ const (
 
 func (a place) to(b place) seam {
 	gap := b.along - a.along - a.wide
-	switch high := min(a.high, b.high); {
-	case a.turn != b.turn || high <= 0 || math.Abs(a.up-b.up) > high/2:
+	switch {
+	case a.turn != b.turn || min(a.high, b.high) <= 0:
+		return apart
+	case math.Abs(a.up-b.up) > max(a.high, b.high)/2: // a small letter may stand well above a row
 		return apart
 	case b.along <= a.along || gap < -a.wide/2:
 		return apart // it goes back: another line, or another column
