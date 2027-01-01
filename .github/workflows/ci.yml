@@ -10,6 +10,13 @@ on:
       os:
         description: 'Systems to test: all, or some of linux windows macos'
         default: all
+      fresh:
+        description: 'Test everything again, results kept or not (before a release)'
+        type: boolean
+        default: false
+  # Everything again once a week, on Sunday night.
+  schedule:
+    - cron: '0 2 * * 0'
 
 permissions:
   contents: read
@@ -18,6 +25,7 @@ permissions:
 # system's libwebp (15/12)
 env:
   GOFLAGS: -tags=nodynamic
+  FRESH: ${{ github.event_name == 'schedule' || inputs.fresh == true }}
 
 # A new push to the same branch or pull request cancels the run before it:
 # only the last commit's result counts, and old runs fill the queue (10/12).
@@ -93,6 +101,24 @@ jobs:
     - name: Sandbox required (macOS)
       if: runner.os == 'macOS'
       run: echo "RINGIL_REQUIRE_SANDBOX=1" >> "$GITHUB_ENV"
+    # What Go built and tested before is kept: a package none of whose
+    # files changed, nor those it is made of or reads, is not tested again
+    # (1/1). Kept for one image of the runner and one sandbox: a new one
+    # tests everything, and so does a fresh run, which neither takes nor
+    # leaves results: one that fails at times would stay hidden.
+    - name: Results kept
+      if: env.FRESH != 'true'
+      shell: bash
+      run: |
+        go run .github/stamps.go
+        echo "GOCACHE=$RUNNER_TEMP/go-results" >> "$GITHUB_ENV"
+        echo "IMAGE=$ImageOS-$ImageVersion-$(bwrap --version 2>/dev/null | tr ' ' '-' || true)" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      if: env.FRESH != 'true'
+      with:
+        path: ${{ runner.temp }}/go-results
+        key: ${{ matrix.part }}-${{ runner.os }}-${{ env.IMAGE }}-${{ github.sha }}
+        restore-keys: ${{ matrix.part }}-${{ runner.os }}-${{ env.IMAGE }}-
     - name: Library
       if: matrix.part == 'library'
       # the PDF tests alone take five minutes on a slow runner
@@ -130,7 +156,7 @@ jobs:
       working-directory: secrets/keyring
       # The live tests use the runner's own keychain or credential
       # manager, with a service of their own; Linux runners have none.
-      run: go mod verify && go vet ./... && go test -race -timeout 5m ./... && go test -tags live,nodynamic -run Live -timeout 5m ./...
+      run: go mod verify && go vet ./... && go test -race -timeout 5m ./... && go test -count=1 -tags live,nodynamic -run Live -timeout 5m ./...
     - name: Secrets (store)
       if: matrix.part == 'modules'
       working-directory: secrets/store
@@ -168,15 +194,15 @@ jobs:
       shell: bash
       run: |
         rm -rf appdist && cp -r ../../app/dist appdist && touch appdist/index.html
-        RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -tags desktop,nodynamic -run LiveCamera -v -timeout 5m .
+        RINGIL_LIVE_CAMERA="$RUNNER_TEMP" go test -count=1 -tags desktop,nodynamic -run LiveCamera -v -timeout 5m .
     - name: Network in the sandbox (live)
       if: matrix.part == 'modules'
       # The terminal, and a skill's script run by ringil's own Python,
       # over HTTPS: each system keeps its certificates its own way.
       shell: bash
       run: |
-        go test -tags live -run LiveNetwork -v ./tools/bash
-        cd cmd/ringil && go test -tags live -run LiveSkill -v .
+        go test -count=1 -tags live -run LiveNetwork -v ./tools/bash
+        cd cmd/ringil && go test -count=1 -tags live -run LiveSkill -v .
     - name: Secrets (Vault, live)
       # A Vault dev server on the Linux runner: the store against the real
       # API at every push.
@@ -184,7 +210,7 @@ jobs:
       run: |
         docker run -d --name vault --cap-add=IPC_LOCK -p 127.0.0.1:8200:8200 -e VAULT_DEV_ROOT_TOKEN_ID=ci-root hashicorp/vault:1.19
         for i in $(seq 30); do curl -sf http://127.0.0.1:8200/v1/sys/health >/dev/null && break; sleep 1; done
-        VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=ci-root go test -tags live,nodynamic -run LiveVault -v ./secrets/vault/
+        VAULT_ADDR=http://127.0.0.1:8200 VAULT_TOKEN=ci-root go test -count=1 -tags live,nodynamic -run LiveVault -v ./secrets/vault/
 
   app:
     name: App
@@ -248,6 +274,19 @@ jobs:
         go-version: '1.27.x'
         check-latest: true
         cache: true
+    - name: Results kept
+      if: env.FRESH != 'true'
+      shell: bash
+      run: |
+        go run .github/stamps.go
+        echo "GOCACHE=$RUNNER_TEMP/go-results" >> "$GITHUB_ENV"
+        echo "IMAGE=$ImageOS-$ImageVersion-$(bwrap --version 2>/dev/null | tr ' ' '-' || true)" >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      if: env.FRESH != 'true'
+      with:
+        path: ${{ runner.temp }}/go-results
+        key: vet-${{ runner.os }}-${{ env.IMAGE }}-${{ github.sha }}
+        restore-keys: vet-${{ runner.os }}-${{ env.IMAGE }}-
     - name: Vet
       # The sandbox has per-architecture and per-OS code paths.
       run: |
