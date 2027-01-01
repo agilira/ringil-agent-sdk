@@ -11,7 +11,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
 
@@ -32,13 +31,10 @@ func openWindow[W interface{ Show() application.Window }](create func() W, ready
 	w.Show()
 }
 
-// fitWindow is the window's options on this screen: on Windows, which
+// fitWindow is the window's options on this screen, for Windows, which
 // shrinks no window larger than the screen (its title bar would be out of
 // reach) and paints it until its page is there.
 func fitWindow(o application.WebviewWindowOptions, screen *application.Screen, dark bool) application.WebviewWindowOptions {
-	if runtime.GOOS != "windows" {
-		return o
-	}
 	if o.Screen = screen; screen != nil {
 		o.Width, o.Height = fitted(o.Width, o.Height, screen.WorkArea)
 	}

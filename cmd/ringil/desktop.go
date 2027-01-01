@@ -94,8 +94,15 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	sv.link = again.marked(sv.link)
 	var first firstLink
 	again.open = first.open
-	wa.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		o := fitWindow(windowOptions(sv), wa.Screen.GetPrimary(), look.dark(wa.Env.IsDarkMode()))
+	// once: GTK says it again each time the app is asked forward
+	started := sync.OnceFunc(func() {
+		if wa.Context().Err() != nil {
+			return // ended already: Wails takes no window more
+		}
+		o := windowOptions(sv)
+		if runtime.GOOS == "windows" {
+			o = fitWindow(o, wa.Screen.GetPrimary(), look.dark(wa.Env.IsDarkMode()))
+		}
 		openWindow(func() *application.WebviewWindow { return wa.Window.NewWithOptions(o) },
 			func(w *application.WebviewWindow) { // before anything else: the page loads already
 				win.Store(w)
@@ -109,6 +116,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 			})
 		notes.start()
 	})
+	wa.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { started() })
 	defer notes.stop()
 	return runWindow(wa, sv.served, sv.stop)
 }

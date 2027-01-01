@@ -97,3 +97,15 @@ func TestWindowTheme(t *testing.T) {
 		}
 	}
 }
+
+// On a small screen the window is fitted to it, in the colour of the page.
+func TestFitWindow(t *testing.T) {
+	small := &application.Screen{WorkArea: application.Rect{Width: 1093, Height: 574}} // 1366x768 at 125%
+	o := fitWindow(windowOptions(desktopRun{}), small, true)
+	if o.Width != 1093 || o.Height != 574 || o.Screen != small || o.BackgroundColour != pageColour(true) {
+		t.Errorf("%dx%d, screen %v, colour %v", o.Width, o.Height, o.Screen, o.BackgroundColour)
+	}
+	if o = fitWindow(windowOptions(desktopRun{}), nil, false); o.Width != 1280 || o.Height != 820 {
+		t.Errorf("with no screen known: %dx%d", o.Width, o.Height)
+	}
+}
