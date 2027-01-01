@@ -1,0 +1,149 @@
+// printed_test.go: what a browser printed, on its paper and with its links
+//
+// Copyright (c) 2026 AGILira - A. Giordano
+// SPDX-License-Identifier: MPL-2.0
+
+package pdf
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
+	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
+)
+
+// browserPDF is a PDF as WebKit prints it, each page of wide by high points
+// drawing what is in pages.
+func browserPDF(t *testing.T, wide, high float64, pages ...string) []byte {
+	t.Helper()
+	stream := func(dict, s string) string {
+		return fmt.Sprintf("<<%s/Length %d>>\nstream\n%s\nendstream", dict, len(s), s)
+	}
+	kids, all := "", []string{"<</Type/Catalog/Pages 2 0 R>>", "",
+		stream("/Type/XObject/Subtype/Form/BBox[0 0 900 900]/Group<</S/Transparency>>", "0 0.0235294 0.654902 rg 100 20 50 10 re f")} // mark 6, half hidden
+	for _, s := range pages {
+		kids += fmt.Sprintf("%d 0 R ", len(all)+1)
+		all = append(all, fmt.Sprintf("<</Type/Page/Parent 2 0 R/MediaBox[0 0 %g %g]/Contents %d 0 R/Resources<</XObject<</F 3 0 R>>>>>>", wide, high, len(all)+2), stream("", s))
+	}
+	all[1] = fmt.Sprintf("<</Type/Pages/Count %d/Kids[%s]>>", len(pages), kids)
+	return built(all...)
+}
+
+// filled is a box of mark's colour.
+func filled(mark int, x, y, wide, high float64) string {
+	r, g, b := MarkColor(mark)
+	return fmt.Sprintf("%f %f %f rg %g %g %g %g re f\n", float64(r)/255, float64(g)/255, float64(b)/255, x, y, wide, high)
+}
+
+// linksIn are the links of data, each as its page, its place and where it goes.
+func linksIn(t *testing.T, data []byte) (out []string) {
+	t.Helper()
+	f := read(t, data)
+	pages := map[int]int{}
+	for n := 1; n <= f.PageCount; n++ {
+		p, err := f.PageDictIndRef(t.Context(), n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		pages[p.ObjectNumber.Value()] = n
+	}
+	for n := 1; n <= f.PageCount; n++ {
+		page, _, _, err := f.PageDict(t.Context(), n, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, _ := f.DereferenceArray(page["Annots"])
+		for _, o := range all {
+			link, err := f.DereferenceDict(o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			said := fmt.Sprintf("%d", n)
+			for _, x := range link.ArrayEntry("Rect") {
+				v, _ := f.DereferenceNumber(x)
+				said += fmt.Sprintf(" %.0f", v)
+			}
+			does := link.DictEntry("A")
+			if uri := does.HexLiteralEntry("URI"); uri != nil {
+				b, _ := uri.Bytes()
+				out = append(out, said+" "+string(b))
+				continue
+			}
+			to := does.ArrayEntry("D")
+			top, _ := f.DereferenceNumber(to[3])
+			out = append(out, fmt.Sprintf("%s page %d %.0f", said, pages[to[0].(types.IndirectRef).ObjectNumber.Value()], top))
+		}
+	}
+	return out
+}
+
+func TestPrintedLinks(t *testing.T) {
+	plain := browserPDF(t, 595, 843, "0 g 10 10 20 20 re f", "0 g 10 10 20 20 re f")
+	first := filled(1, 50, 700, 100, 15) + filled(1, 50, 680, 30, 15) + // on two lines
+		filled(2, 50, 600, 80, 15) + filled(2, 40, 590, 120, 60) + // a picture in its line
+		filled(300, 200, 700, 10, 10) + filled(4, 220, 700, 10, 10) + // one beside the other, a mark past 255
+		filled(77, 10, 10, 10, 10) + // a colour of the page's own
+		"q 2 0 0 2 10 5 cm /F Do Q" // half hidden: in a piece of its own, twice as large
+	marked := browserPDF(t, 595, 843, first, filled(5, 0, 400, 595, 300))
+	p := Printed{Plain: plain, Marked: marked, Wide: 595.28, High: 841.89, Links: []Link{
+		{Mark: 1, Address: "https://e.com/a b?q=è"}, {Mark: 2, Address: "mailto:a@e.com"}, {Mark: 300, To: 5}, {Mark: 4, Address: "HTTP://e.com"}, {Mark: 6, Address: "tel:+39"},
+		{Mark: 4, Address: "file:///etc/passwd"}, {Mark: 4, Address: "altra.html"}, {Mark: 4, Address: "javascript:x"}, {Mark: 4, To: 9}, {Mark: 8, Address: "https://e.com/none"}, {Mark: 4},
+	}}
+	data, lost, err := p.Finish(t.Context())
+	if err != nil || lost != 6 {
+		t.Fatal(lost, err)
+	}
+	want := "1 50 699 150 714 https://e.com/a%20b?q=%C3%A8|1 50 679 80 694 https://e.com/a%20b?q=%C3%A8|1 40 589 160 649 mailto:a@e.com|" +
+		"1 200 699 210 709 page 2 699|1 220 699 230 709 http://e.com|1 210 44 310 64 tel:+39"
+	if got := strings.Join(linksIn(t, data), "|"); got != want {
+		t.Errorf("%s\nnot\n%s", got, want)
+	}
+}
+
+// A page printed again, marked, on other pages is no guide.
+func TestPrintedMarksElsewhere(t *testing.T) {
+	p := Printed{Plain: browserPDF(t, 595, 842, ""), Marked: browserPDF(t, 595, 842, filled(1, 1, 1, 9, 9), ""), Wide: 595.28, High: 841.89, Links: []Link{{Mark: 1, Address: "https://e.com"}}}
+	data, lost, err := p.Finish(t.Context())
+	if err != nil || lost != 1 || len(linksIn(t, data)) != 0 {
+		t.Error(lost, err)
+	}
+}
+
+// onA4 checks the paper of each page of f.
+func onA4(t *testing.T, f *model.Context) {
+	t.Helper()
+	for n := 1; n <= f.PageCount; n++ {
+		_, _, up, err := f.PageDict(t.Context(), n, false)
+		if err != nil || math.Abs(up.MediaBox.Width()-595.28) > 0.01 || math.Abs(up.MediaBox.Height()-841.89) > 0.01 || up.MediaBox.LL.Y != 0 {
+			t.Errorf("page %d: %v %v", n, up.MediaBox, err)
+		}
+	}
+}
+
+func TestPrintedPaper(t *testing.T) {
+	three := []string{"1 0 0 rg 0 0 595 843 re f", "1 0 0 rg 0 0 595 843 re f", "1 0 0 rg 0 800 595 43 re f"}
+	for _, x := range []struct{ pages, want int }{{0, 3}, {3, 3}, {2, 2}, {1, 3}, {9, 3}} {
+		data, _, err := Printed{Plain: browserPDF(t, 595, 843, three...), Wide: 595.28, High: 841.89, Pages: x.pages}.Finish(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		f := read(t, data)
+		if f.PageCount != x.want {
+			t.Errorf("%d pages, not %d", f.PageCount, x.want)
+		}
+		onA4(t, f)
+	}
+	full := Printed{Plain: browserPDF(t, 595, 843, "", "/F Do"), Wide: 595.28, High: 841.89, Pages: 1}
+	if data, _, err := full.Finish(t.Context()); err != nil || read(t, data).PageCount != 2 {
+		t.Error("a page with something in it was taken away", err)
+	}
+	if _, _, err := (Printed{Plain: browserPDF(t, 612, 792, ""), Wide: 595.28, High: 841.89}).Finish(t.Context()); err == nil {
+		t.Error("another paper was taken")
+	}
+	if _, _, err := (Printed{Plain: []byte("none"), Wide: 1, High: 1}).Finish(t.Context()); err == nil {
+		t.Error("no PDF was taken")
+	}
+}
