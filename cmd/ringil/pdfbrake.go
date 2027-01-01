@@ -22,27 +22,33 @@ import (
 const (
 	pdfQuoted = `[rRbBfF]{0,2}(?:"([^"\n]*\.(?i:pdf))"|'([^'\n]*\.(?i:pdf))')`
 	// opensIn are the calls of Python that read the file they are given first.
-	opensIn = `(?:\b(?:open|ZipFile|PdfReader|PdfFileReader|Document|copy|copy2|copyfile|Path|FileIO)\s*\(\s*)`
+	opensIn = `\b(?:open|ZipFile|PdfReader|PdfFileReader|Document|copy|copy2|copyfile|FileIO)\s*\(\s*`
+	// writes is a file opened to be written.
+	writes = `\s*,\s*(?:mode\s*=\s*)?["'][rb]?[wax]`
+	// before is what may come before the name of a command.
+	before = `(?:(?:if|then|do|while|until|else|!|time|env|nice|sudo|exec|timeout(?:\s+-\S+)*\s+\d\S*|\w+=[^\s;|&]*)\s+)*(?:[\w./~-]*/)?`
 )
 
 var (
-	// pdfPython finds the libraries that only read or change PDFs.
-	pdfPython = regexp.MustCompile(`(?m)^\s*(?:import|from)\s+(?:fitz|pymupdf|pypdf\w*|PyPDF2|pdfplumber|pikepdf|pdfminer)\b`)
-	pdfOpened = regexp.MustCompile(opensIn + pdfQuoted + `(\s*,\s*["'][wax])?`)
-	pdfNamed  = regexp.MustCompile(`(?:\b(\w+)\s*=\s*)?` + pdfQuoted)
-	varOpened = regexp.MustCompile(opensIn + `(\w+)\s*[),]`)
+	pdfOpened = regexp.MustCompile(opensIn + pdfQuoted + `(` + writes + `)?`)
+	varOpened = regexp.MustCompile(opensIn + `(\w+)\s*(?:` + `(` + writes + `)|[),])`)
+	pdfNamed  = regexp.MustCompile(`\b(\w+)\s*(?:=|\bin\b)\s*[\[(]?\s*` + pdfQuoted)
 	// pdfCommand finds the commands that read the files they name, and what
 	// comes with them.
-	pdfCommand = regexp.MustCompile(`(?m)(?:^|[;|&(])\s*(?:cat|head|tail|wc|strings|cp|xxd|od|hexdump|file|unzip|qpdf|mutool|pdf\w+|ocrmypdf)\s([^;|&\n]*)`)
-	pdfWord    = regexp.MustCompile(pdfQuoted + `|((?:\\.|[^\s"'\\;|&()<>=])+\.(?i:pdf))(?:\s|$)`)
+	pdfCommand = regexp.MustCompile("(?m)(?:^|[;|&(`])\\s*" + before + "(?:cat|head|tail|wc|strings|cp|xxd|od|hexdump|file|unzip|qpdf|mutool|gs|pdf\\w+|ocrmypdf)\\s([^;|&\\n`]*)")
+	pdfWord    = regexp.MustCompile(pdfQuoted + `|((?:\\.|[^\s"'\\;|&()<>=])+\.(?i:pdf))(?:\s|\)|$)`)
+	// notRead is what a command writes in, and what it only says.
+	notRead = regexp.MustCompile(`\d*>+\s*(?:"[^"\n]*"|'[^'\n]*'|(?:\\.|[^\s\\])+)|\s#.*`)
+	hereIn  = regexp.MustCompile(`<<-?\s*["']?(\w+)`)
 )
 
 // pdfsOpened are the PDFs that a command, or code of Python, would read: one
-// only said, as in a list, is not.
+// only said, as in a list, or written, is not. Not every way to open one is
+// known here: the others end as any file that is not there.
 func pdfsOpened(line string) []string {
 	names := openedInPython(line)
-	for _, c := range pdfCommand.FindAllStringSubmatch(line, -1) {
-		for _, m := range pdfWord.FindAllStringSubmatch(c[1], -1) {
+	for _, c := range pdfCommand.FindAllStringSubmatch(withoutHere(line), -1) {
+		for _, m := range pdfWord.FindAllStringSubmatch(notRead.ReplaceAllString(c[1], ""), -1) {
 			names = append(names, m[1]+m[2]+strings.ReplaceAll(m[3], `\`, "")) // one of them alone
 		}
 	}
@@ -50,21 +56,42 @@ func pdfsOpened(line string) []string {
 }
 
 func openedInPython(line string) (names []string) {
-	library, held := pdfPython.MatchString(line), map[string]bool{}
+	held := map[string]bool{}
 	for _, m := range varOpened.FindAllStringSubmatch(line, -1) {
-		held[m[1]] = true
+		if m[2] == "" { // else it is written
+			held[m[1]] = true
+		}
 	}
 	for _, m := range pdfNamed.FindAllStringSubmatch(line, -1) {
-		if library || held[m[1]] {
+		if held[m[1]] {
 			names = append(names, m[2]+m[3])
 		}
 	}
 	for _, m := range pdfOpened.FindAllStringSubmatch(line, -1) {
-		if m[3] == "" { // else it is written
+		if m[3] == "" {
 			names = append(names, m[1]+m[2])
 		}
 	}
 	return names
+}
+
+// withoutHere is a command without the texts given in it (<<EOF).
+func withoutHere(line string) string {
+	var out []string
+	end := ""
+	for l := range strings.Lines(line) {
+		if end != "" {
+			if strings.TrimSpace(l) == end {
+				end = ""
+			}
+			continue
+		}
+		out = append(out, l)
+		if m := hereIn.FindStringSubmatch(l); m != nil {
+			end = m[1]
+		}
+	}
+	return strings.Join(out, "")
 }
 
 // noPDFHere is what is said of a command that would open a PDF of the user's
