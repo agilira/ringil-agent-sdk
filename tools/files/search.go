@@ -501,8 +501,8 @@ func (g *grepRun) search(ctx context.Context, o *opened) error {
 func (g *grepRun) scan(ctx context.Context, r *bufio.Reader, name string, hider func() func(string) string) error {
 	header := name + ":\n"
 	_, err := scanLines(ctx, r, func(n int, line []byte, _ int) error {
-		if g.re.Match(line) {
-			g.page.add(fmt.Sprintf("  %d: %s", n, clipMatch(hider()(string(line)))), header)
+		if text, _ := readable(line); g.re.MatchString(text) {
+			g.page.add(fmt.Sprintf("  %d: %s", n, clipMatch(hider()(text))), header)
 			header = ""
 		}
 		return nil

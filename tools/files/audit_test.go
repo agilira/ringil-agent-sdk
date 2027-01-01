@@ -160,7 +160,27 @@ func TestBinaryAfterFirstBlock(t *testing.T) {
 	dir := tree(t, map[string]string{"late.bin": strings.Repeat("testo\n", 3000) + "\x00\xff", "latin1.txt": "caf\xe9\n"})
 	r := open(t, Config{Dirs: []string{dir}})
 	failCall(t, r, "read_file", map[string]any{"path": "late.bin"}, ErrBinary)
-	failCall(t, r, "read_file", map[string]any{"path": "latin1.txt"}, ErrBinary)
+}
+
+// What Excel saves as CSV in Italy is not UTF-8: it is read and searched.
+func TestOldWindowsText(t *testing.T) {
+	long := strings.Repeat("Forl\xec;1.582,32\r\n", 2000)
+	dir := tree(t, map[string]string{"v.csv": "Citt\xe0;Importo (\x80)\r\n" + long, "no.dat": "ab\x01\xe0cd efgh", "suono.dat": strings.Repeat("\xe0a", 99), "vuoto.dat": "testo \x81 testo",
+		"rel.pdf": "%PDF-1.4\n%\x93\x8c\x8b\x9e ReportLab\n1 0 obj\n", "tardi.csv": strings.Repeat("riga;1\n", 1500) + "Citt\xe0;2\n"})
+	r := open(t, Config{Dirs: []string{dir}})
+	out := mustCall(t, r, "read_file", map[string]any{"path": "v.csv"})
+	if !strings.Contains(out, "lines 1-2000 of 2001") || !strings.Contains(out, "cp1252") || !strings.Contains(out, "\tCittà;Importo (€)\n") || strings.Count(out, "Forlì;1.582,32\n") != 1999 {
+		t.Errorf("%.300q", out)
+	}
+	if out := mustCall(t, r, "grep", map[string]any{"pattern": "Città"}); !strings.Contains(out, "1: Città;Importo (€)") {
+		t.Errorf("%.300q", out)
+	}
+	for _, n := range []string{"no.dat", "suono.dat", "vuoto.dat", "rel.pdf"} {
+		failCall(t, r, "read_file", map[string]any{"path": n}, ErrBinary)
+	}
+	if out := mustCall(t, r, "read_file", map[string]any{"path": "tardi.csv"}); !strings.Contains(out, "\tCittà;2\n") || !strings.Contains(out, "cp1252") {
+		t.Errorf("%.300q", out[max(0, len(out)-300):])
+	}
 }
 
 // Plausible findings: case and trailing dots on case-insensitive systems.
@@ -177,6 +197,34 @@ func TestExclusionIgnoresCaseAndTrailingDots(t *testing.T) {
 	for _, name := range []string{"/h/.env.example", "/h/gh/x", "/h/.config/other", "/h/README.md"} {
 		if p.excluded(name) {
 			t.Errorf("%s excluded", name)
+		}
+	}
+}
+
+// Such a file keeps its encoding when it is changed, or written anew: Excel
+// goes on opening it with its accents. What it has no letter for makes it UTF-8.
+func TestOldWindowsTextKept(t *testing.T) {
+	dir := tree(t, map[string]string{"v.csv": "Citt\xe0;\x80\r\nForl\xec;1\r\n"})
+	w, err := New(Config{Dirs: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range []struct {
+		tool string
+		in   map[string]string
+		want string
+	}{
+		{"read_file", map[string]string{}, "Citt\xe0;\x80\r\nForl\xec;1\r\n"},
+		{"edit_file", map[string]string{"old_string": "Forlì;1", "new_string": "Forlì;2 €"}, "Citt\xe0;\x80\r\nForl\xec;2 \x80\r\n"},
+		{"write_file", map[string]string{"content": "Novità;3\n"}, "Novit\xe0;3\n"},
+		{"write_file", map[string]string{"content": "Łódź;3\n"}, "Łódź;3\n"},
+	} {
+		x.in["path"] = filepath.Join(dir, "v.csv")
+		if err := callTool(t, w, x.tool, x.in); err != nil {
+			t.Fatalf("%s: %v", x.tool, err)
+		}
+		if got, _ := os.ReadFile(x.in["path"]); string(got) != x.want {
+			t.Errorf("%s: %q", x.tool, got)
 		}
 	}
 }

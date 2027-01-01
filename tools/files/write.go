@@ -15,7 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"unicode/utf8"
 
 	"github.com/agilira/go-errors"
 
@@ -134,10 +133,14 @@ func (w *workspace) write(ctx context.Context, in writeIn) (string, error) {
 			return "", err
 		}
 	}
-	if err := w.reveal(string(now), &in.Content); err != nil {
+	prev, ok := textOf(now)
+	if !ok {
+		prev = string(now)
+	}
+	if err := w.reveal(prev, &in.Content); err != nil {
 		return "", err
 	}
-	if err := w.commit(ctx, t, []byte(in.Content)); err != nil {
+	if err := w.commit(ctx, t, encodedAs(now, in.Content)); err != nil {
 		return "", err
 	}
 	verb := "Created "
@@ -163,14 +166,15 @@ func (w *workspace) edit(ctx context.Context, in editIn) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if !utf8.Valid(data) {
+	text, ok := textOf(data)
+	if !ok {
 		return "", agent.ToolError(ErrBinary, "That is not a text file.")
 	}
-	next, n, line, err := w.replaced(string(data), changes)
+	next, n, line, err := w.replaced(text, changes)
 	if err != nil {
 		return "", err
 	}
-	if err := w.commit(ctx, t, []byte(next)); err != nil {
+	if err := w.commit(ctx, t, encodedAs(data, next)); err != nil {
 		return "", err
 	}
 	return "Edited " + w.display(t.real) + ": " + strconv.Itoa(n) + " replacement(s), the first at line " + strconv.Itoa(line) + ".", nil

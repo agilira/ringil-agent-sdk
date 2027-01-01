@@ -12,8 +12,11 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"unicode/utf8"
+
+	"golang.org/x/text/encoding/charmap"
 
 	"github.com/agilira/go-errors"
 
@@ -103,6 +106,7 @@ type linePage struct {
 	full          bool
 	cut           bool // a shown line was clipped
 	total         int
+	old           bool // a shown line was not UTF-8 (readable)
 }
 
 // whole reports whether the page showed the whole file, uncut: only then
@@ -132,7 +136,8 @@ func (p *linePage) add(n int, line []byte, cut int) error {
 	if n < p.offset || p.full || n-p.offset >= p.limit {
 		return nil
 	}
-	text := string(line)
+	text, old := readable(line)
+	p.old = p.old || old
 	if cut > 0 {
 		text += fmt.Sprintf(" [line truncated, %d more bytes]", cut)
 		p.cut = true
@@ -159,17 +164,78 @@ func (p *linePage) header(name string, total int) string {
 	if p.last < total {
 		h += fmt.Sprintf(" (continue with offset %d)", p.last+1)
 	}
+	if p.old {
+		h += " (its encoding is not UTF-8: read as Windows-1252, cp1252)"
+	}
 	return h + "\n"
 }
 
+// readable is a line as text. One that is not UTF-8 is of what Excel and
+// Notepad save on Windows, and is read so: the first may come after thousands
+// that are plain.
+func readable(line []byte) (text string, old bool) {
+	if utf8.Valid(line) {
+		return string(line), false
+	}
+	out, err := charmap.Windows1252.NewDecoder().Bytes(line)
+	return string(out), err == nil
+}
+
+// textOf is a whole file as readable says its lines, if it is text.
+func textOf(data []byte) (string, bool) {
+	if utf8.Valid(data) {
+		return string(data), true
+	}
+	if !oldText(data) {
+		return "", false
+	}
+	var out strings.Builder
+	for line := range bytes.Lines(data) {
+		text, _ := readable(line)
+		out.WriteString(text)
+	}
+	return out.String(), true
+}
+
+// encodedAs is text in the encoding of was, the file it takes the place of: a
+// CSV of Excel's goes on opening there with its accents. What that encoding has
+// no letters for is in UTF-8.
+func encodedAs(was []byte, text string) []byte {
+	if !utf8.Valid(was) && oldText(was) {
+		if out, err := charmap.Windows1252.NewEncoder().Bytes([]byte(text)); err == nil {
+			return out
+		}
+	}
+	return []byte(text)
+}
+
+// oldText says whether head is text in Windows-1252: of no kind known by how it
+// begins (a PDF), no control characters, no bytes that stand for nothing in it,
+// and mostly plain letters.
+func oldText(head []byte) bool {
+	if !strings.HasPrefix(http.DetectContentType(head), "text/") {
+		return false
+	}
+	high := 0
+	for _, b := range head {
+		switch {
+		case b < ' ' && !bytes.Contains([]byte("\t\n\f\r"), []byte{b}), b == 0x7f, charmap.Windows1252.DecodeByte(b) == utf8.RuneError:
+			return false
+		case b >= 0x80:
+			high++
+		}
+	}
+	return high*4 < len(head)
+}
+
 // sniff looks at the first block: a NUL byte or invalid UTF-8 means
-// binary. A multi-byte character cut by the end of the block is fine.
+// binary, if it is not oldText. A multi-byte character cut by the end of the block is fine.
 func sniff(r *bufio.Reader) (bool, error) {
 	head, err := r.Peek(sniffBytes)
 	if err != nil && err != io.EOF && err != bufio.ErrBufferFull {
 		return false, errors.Wrap(err, ErrIO, "cannot read the file")
 	}
-	return isBinary(head, len(head) == sniffBytes), nil
+	return isBinary(head, len(head) == sniffBytes) && !oldText(head), nil
 }
 
 func isBinary(head []byte, truncated bool) bool {
