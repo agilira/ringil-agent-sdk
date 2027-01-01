@@ -7,6 +7,7 @@ package document
 
 import (
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/ringil-agent-sdk/internal/pdfengine"
+	"github.com/agilira/ringil-agent-sdk/internal/pdftext"
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
@@ -138,11 +140,31 @@ var pdfNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 // page is page n's text, its lines ended by \n; a page the engine cannot
 // read is an error, not the end of the document.
 func (p pdfPages) page(n int) (string, error) {
-	res, err := p.inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: p.doc, Index: n - 1}}})
+	t, err := p.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: p.doc, Index: n - 1}}})
 	if err != nil {
 		return "", err
 	}
-	return pdfNewlines.Replace(res.Text), nil
+	defer func() {
+		if !p.stopped.Load() {
+			_, _ = p.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: t.TextPage})
+		}
+	}()
+	all, err := pdftext.Read(p.inst, t.TextPage, math.MaxInt, func() error {
+		if p.stopped.Load() {
+			return errors.New(errFull, "the time was up")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	var text strings.Builder
+	for _, c := range all {
+		if c.R != 0 {
+			text.WriteRune(c.R)
+		}
+	}
+	return pdfNewlines.Replace(text.String()), nil
 }
 
 // pageNote is a page's text as written: a note for a page that could not

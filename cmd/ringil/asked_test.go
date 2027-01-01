@@ -71,6 +71,7 @@ func TestANoStays(t *testing.T) {
 		if err := srv.Decide(sn.ID, sn.Pending[0].ID, agent.Answer{Message: "no, non voglio skill"}); err != nil {
 			t.Fatal(err)
 		}
+		taken(t, call, sn.ID, sn.Pending[0].ID)
 		if sn = settled(t, call, sn.ID); sn.State != serve.Completed {
 			t.Fatalf("asked again after a no: %s", sn.State)
 		}

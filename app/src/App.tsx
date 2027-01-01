@@ -40,6 +40,7 @@ import {
   hasWindowButtons,
   resizable,
   sayLanguage,
+  sayTheme,
   signInAgain,
   signInStuck,
   windowAction,
@@ -934,6 +935,7 @@ export function App() {
   }, [language]);
   useEffect(() => {
     localStorage.setItem("ringil.theme", theme);
+    sayTheme(theme); // the window opens in its colour
     const mq = matchMedia("(prefers-color-scheme: dark)");
     const apply = () =>
       (document.documentElement.dataset.theme =

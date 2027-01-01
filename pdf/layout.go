@@ -9,6 +9,7 @@ import (
 	"math"
 	"strings"
 
+	"github.com/agilira/ringil-agent-sdk/internal/pdftext"
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
@@ -156,16 +157,16 @@ func (s *session) glyphsOf(page requests.Page, l *layout) error {
 		return err
 	}
 	defer func() { _, _ = s.in.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: t.TextPage}) }()
-	count, err := s.in.FPDFText_CountChars(&requests.FPDFText_CountChars{TextPage: t.TextPage})
+	all, err := pdftext.Read(s.in, t.TextPage, maxGlyphs, s.ctx.Err)
 	if err != nil {
 		return err
 	}
 	spaced := false
-	for i := range min(count.Count, maxGlyphs) {
+	for i, c := range all {
 		if i%1000 == 0 && s.ctx.Err() != nil {
 			return s.ctx.Err()
 		}
-		g, ok := s.glyphAt(t.TextPage, i, l.up)
+		g, ok := s.glyphAt(t.TextPage, c, l.up)
 		g.spaced = spaced
 		spaced = !ok
 		switch {
@@ -178,10 +179,10 @@ func (s *session) glyphsOf(page requests.Page, l *layout) error {
 	return nil
 }
 
-// glyphAt is the i-th character; not ok for a space, or one with no place.
-func (s *session) glyphAt(t references.FPDF_TEXTPAGE, i int, up matrix) (glyph, bool) {
-	u, err := s.in.FPDFText_GetUnicode(&requests.FPDFText_GetUnicode{TextPage: t, Index: i})
-	if err != nil || u.Unicode <= ' ' || u.Unicode == 0xa0 || u.Unicode > 0x10ffff {
+// glyphAt is the character c; not ok for a space, or one with no place.
+func (s *session) glyphAt(t references.FPDF_TEXTPAGE, c pdftext.Char, up matrix) (glyph, bool) {
+	i := c.At
+	if c.R <= ' ' || c.R == 0xa0 || c.R > 0x10ffff {
 		return glyph{}, false
 	}
 	b, err := s.in.FPDFText_GetCharBox(&requests.FPDFText_GetCharBox{TextPage: t, Index: i})
@@ -192,7 +193,7 @@ func (s *session) glyphAt(t references.FPDF_TEXTPAGE, i int, up matrix) (glyph, 
 	if err != nil {
 		return glyph{}, false
 	}
-	g := glyph{r: rune(u.Unicode), box: around(b.Left, b.Bottom, b.Right, b.Top).through(up), at: i}
+	g := glyph{r: c.R, box: around(b.Left, b.Bottom, b.Right, b.Top).through(up), at: i}
 	_, g.base = up.of(o.X, o.Y)
 	if z, err := s.in.FPDFText_GetFontSize(&requests.FPDFText_GetFontSize{TextPage: t, Index: i}); err == nil {
 		g.size = z.FontSize

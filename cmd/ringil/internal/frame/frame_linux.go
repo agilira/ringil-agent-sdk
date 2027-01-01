@@ -45,15 +45,11 @@ import (
 const Frameless = false
 
 // OwnTitleBar empties the window's titlebar, before it is shown (GTK
-// takes a titlebar only then): on the main thread. False while GTK has
-// not made the window yet.
-func OwnTitleBar(w *application.WebviewWindow) bool {
-	done := false
+// takes a titlebar only then): on the main thread.
+func OwnTitleBar(w *application.WebviewWindow) {
 	application.InvokeSync(func() {
 		if p := w.NativeWindow(); p != nil {
 			C.ringil_empty_titlebar(unsafe.Pointer(p))
-			done = true
 		}
 	})
-	return done
 }

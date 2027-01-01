@@ -20,4 +20,4 @@ import (
 const Frameless = runtime.GOOS == "windows"
 
 // OwnTitleBar: nothing to do here, the options did it.
-func OwnTitleBar(*application.WebviewWindow) bool { return true }
+func OwnTitleBar(*application.WebviewWindow) {}
