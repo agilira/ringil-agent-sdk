@@ -39,9 +39,12 @@ const officeScript = "ringil.js"
 // MaxOffice bounds a file shown: it is in the page whole.
 const MaxOffice = 64 << 20
 
-// officeTypes are the files a library is made of.
-var officeTypes = map[string]string{
-	".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".wasm": "application/wasm",
+// codeTypes are the files of code, the app's and a library's: said here, as
+// Windows' registry may give another type, and a browser told not to guess
+// (nosniff) then runs none of them.
+var codeTypes = map[string]string{
+	".mjs": "text/javascript; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+	".css": "text/css; charset=utf-8", ".wasm": "application/wasm",
 }
 
 // OfficeFiles answers a page of an Office file with the library's files,
@@ -71,7 +74,7 @@ func (o *OfficeFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.Set("Access-Control-Allow-Origin", "*") // a page of no origin imports only so
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-store")
-	kind, known := officeTypes[path.Ext(name)]
+	kind, known := codeTypes[path.Ext(name)]
 	if !ok || !known || r.Method != http.MethodGet {
 		http.NotFound(w, r)
 		return

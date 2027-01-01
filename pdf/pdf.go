@@ -109,6 +109,7 @@ type session struct {
 	crowded map[int]bool     // the pages whose pictures the engine cannot all draw
 	stuck   stuck            // the pictures that cannot be made lighter
 	notes   []string
+	shades  int             // the highlights made, that words are to be seen through
 	removed bool            // some page was
 	paged   bool            // some page was turned or moved: blanks are no longer where they were
 	blanks  map[int][]blank // of the pages, by number
@@ -299,8 +300,11 @@ func (s *session) result() (Result, error) {
 		}
 		return Result{}, err
 	}
-	data, err := s.clean(out.Bytes())
+	data, err := s.seenThrough(out.Bytes())
 	if err != nil {
+		return Result{}, err
+	}
+	if data, err = s.clean(data); err != nil {
 		return Result{}, err
 	}
 	if err := s.reread(data); err != nil {

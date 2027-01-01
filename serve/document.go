@@ -153,8 +153,13 @@ func (s *Server) applyStep(w http.ResponseWriter, r *http.Request, a artifact.Ar
 // edited says the document's text is now text: Ringil wrote it, so it is
 // not "changed" (13/12), in any chat that shows it.
 func (s *Server) edited(ctx context.Context, a artifact.Artifact, text string) {
+	s.rewritten(ctx, a, []byte(text))
+}
+
+// rewritten is edited for a file of any kind, now of data.
+func (s *Server) rewritten(ctx context.Context, a artifact.Artifact, data []byte) {
 	bg := context.WithoutCancel(ctx)
-	size, sum := int64(len(text)), sha256.Sum256([]byte(text))
+	size, sum := int64(len(data)), sha256.Sum256(data)
 	digest := hex.EncodeToString(sum[:])
 	s.sameFile(bg, a, func(x artifact.Artifact) { _, _ = s.cfg.Artifacts.Edited(bg, x.ID, size, digest) })
 	_, _ = s.cfg.Artifacts.Edited(bg, a.ID, size, digest)

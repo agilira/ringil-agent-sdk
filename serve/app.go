@@ -716,6 +716,9 @@ func (s *Server) appFiles() http.Handler {
 			name = "."
 		}
 		h.Set("Cache-Control", appCache(name))
+		if kind, ok := codeTypes[path.Ext(name)]; ok {
+			h.Set("Content-Type", kind)
+		}
 		files.ServeHTTP(w, r)
 	})
 }

@@ -160,7 +160,24 @@ func applyOne(root *os.Root, name string, step Files) error {
 // Hold makes the writers of the document id take turns (the person's
 // save, the agent's edit, Back): it returns the release.
 func (s *Shelf) Hold(id string) func() {
+	m := s.turn(id)
+	m.Lock()
+	return m.Unlock
+}
+
+// TryHold is Hold for who does not wait: false when another writes it now.
+func (s *Shelf) TryHold(id string) (release func(), ok bool) {
+	m := s.turn(id)
+	if !m.TryLock() {
+		return nil, false
+	}
+	return m.Unlock, true
+}
+
+// turn is what the writers of the document id take.
+func (s *Shelf) turn(id string) *sync.Mutex {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	if s.held == nil {
 		s.held = map[string]*sync.Mutex{}
 	}
@@ -169,9 +186,7 @@ func (s *Shelf) Hold(id string) func() {
 		m = &sync.Mutex{}
 		s.held[id] = m
 	}
-	s.mu.Unlock()
-	m.Lock()
-	return m.Unlock
+	return m
 }
 
 // maxMoved bounds the files of a folder looked at when it moves.

@@ -6,6 +6,7 @@
 package pdf
 
 import (
+	"crypto/rand"
 	"math"
 	"slices"
 	"strconv"
@@ -13,10 +14,7 @@ import (
 	"unicode"
 
 	"github.com/agilira/go-errors"
-	"github.com/klippa-app/go-pdfium/enums"
-	"github.com/klippa-app/go-pdfium/references"
 	"github.com/klippa-app/go-pdfium/requests"
-	"github.com/klippa-app/go-pdfium/structs"
 )
 
 // found is where some words are: a box for each line they are on.
@@ -161,14 +159,14 @@ func (s *session) highlight(c Change) error {
 		s.notes = append(s.notes, strconv.Quote(c.Find)+" was in "+strconv.Itoa(len(all))+" places: all are highlighted.")
 	}
 	for _, f := range all {
-		if err := s.annotate(f, enums.FPDF_ANNOT_SUBTYPE_HIGHLIGHT, c.Text); err != nil {
+		if err := s.mark(f, c.Text); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// comment puts a note next to words, that are marked.
+// comment marks words with a note.
 func (s *session) comment(c Change) error {
 	if strings.TrimSpace(c.Text) == "" {
 		return errors.New(ErrInput, "Say the comment, in text.")
@@ -177,86 +175,20 @@ func (s *session) comment(c Change) error {
 	if err != nil {
 		return err
 	}
-	if err := s.annotate(f, enums.FPDF_ANNOT_SUBTYPE_HIGHLIGHT, ""); err != nil {
-		return err
-	}
-	first := f.lines[0]
-	f.lines = []box{{max(first.x0-28, 2), first.y1 - 18, max(first.x0-8, 22), first.y1 + 2}}
-	return s.annotate(f, enums.FPDF_ANNOT_SUBTYPE_TEXT, c.Text)
+	return s.mark(f, c.Text)
 }
 
-// annotate puts a note of a kind on f.
-func (s *session) annotate(f found, kind enums.FPDF_ANNOTATION_SUBTYPE, text string) error {
+// mark puts on f a note that says text, one as the user's (Annotate).
+func (s *session) mark(f found, text string) error {
 	return s.open(f.page, func(page requests.Page) error {
 		view, err := s.viewOf(page, f.page)
 		if err != nil {
 			return err
 		}
-		a, err := s.in.FPDFPage_CreateAnnot(&requests.FPDFPage_CreateAnnot{Page: page, Subtype: kind})
-		if err != nil {
-			return err
+		n := Note{ID: noteName + strings.ToLower(rand.Text()), Kind: Highlight, Text: text, Author: "Ringil"}
+		for _, b := range f.lines {
+			n.Quads = append(n.Quads, view.seen(b))
 		}
-		defer func() { _, _ = s.in.FPDFPage_CloseAnnot(&requests.FPDFPage_CloseAnnot{Annotation: a.Annotation}) }()
-		s.marks[f.page-1] = true
-		n := note{s, a.Annotation, view.up.back()}
-		if err := n.look(f.lines, kind == enums.FPDF_ANNOT_SUBTYPE_HIGHLIGHT); err != nil {
-			return err
-		}
-		return n.says(text)
+		return s.putOn(page, view, f.page, []Note{n})
 	})
-}
-
-// note is one on a page; back turns what is seen into the page's own points.
-type note struct {
-	s    *session
-	is   references.FPDF_ANNOTATION
-	back matrix
-}
-
-// look places the note over lines, and colours it.
-func (n note) look(lines []box, over bool) error {
-	all := lines[0]
-	for _, b := range lines {
-		all = box{min(all.x0, b.x0), min(all.y0, b.y0), max(all.x1, b.x1), max(all.y1, b.y1)}
-		if !over {
-			continue
-		}
-		q := n.corners(b)
-		if _, err := n.s.in.FPDFAnnot_AppendAttachmentPoints(&requests.FPDFAnnot_AppendAttachmentPoints{Annotation: n.is, AttachmentPoints: q}); err != nil {
-			return err
-		}
-	}
-	all = all.through(n.back)
-	if _, err := n.s.in.FPDFAnnot_SetRect(&requests.FPDFAnnot_SetRect{Annotation: n.is, Rect: structs.FPDF_FS_RECTF{Left: float32(all.x0), Bottom: float32(all.y0), Right: float32(all.x1), Top: float32(all.y1)}}); err != nil {
-		return err
-	}
-	if _, err := n.s.in.FPDFAnnot_SetFlags(&requests.FPDFAnnot_SetFlags{Annotation: n.is, Flags: enums.FPDF_ANNOT_FLAG_PRINT}); err != nil {
-		return err
-	}
-	_, err := n.s.in.FPDFAnnot_SetColor(&requests.FPDFAnnot_SetColor{Annotation: n.is, ColorType: enums.FPDFANNOT_COLORTYPE_Color, R: 255, G: 212, B: 0, A: 255})
-	return err
-}
-
-// corners are those of b, on the page: top left, top right, bottom left,
-// bottom right.
-func (n note) corners(b box) structs.FPDF_FS_QUADPOINTSF {
-	at := func(x, y float64) (float32, float32) {
-		x, y = n.back.of(x, y)
-		return float32(x), float32(y)
-	}
-	var q structs.FPDF_FS_QUADPOINTSF
-	q.X1, q.Y1 = at(b.x0, b.y1)
-	q.X2, q.Y2 = at(b.x1, b.y1)
-	q.X3, q.Y3 = at(b.x0, b.y0)
-	q.X4, q.Y4 = at(b.x1, b.y0)
-	return q
-}
-
-// says gives the note its text.
-func (n note) says(text string) error {
-	if text == "" {
-		return nil
-	}
-	_, err := n.s.in.FPDFAnnot_SetStringValue(&requests.FPDFAnnot_SetStringValue{Annotation: n.is, Key: "Contents", Value: text})
-	return err
 }

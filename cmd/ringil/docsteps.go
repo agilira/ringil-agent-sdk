@@ -60,6 +60,9 @@ func (c *cli) appRevisions() *revision.Shelf {
 func (c *cli) asStep(ctx context.Context, path string, write func() (agent.ToolOutput, error)) (agent.ToolOutput, error) {
 	doc := realDocument(revision.DocumentOf(path))
 	shelf, err := c.revisions()
+	if err == nil {
+		defer holdPDF(shelf, path)()
+	}
 	if doc == "" || err != nil || !c.mayShow(ctx) {
 		return write()
 	}
@@ -71,13 +74,30 @@ func (c *cli) asStep(ctx context.Context, path string, write func() (agent.ToolO
 	if err != nil {
 		return out, err
 	}
-	if after, err := revision.Read(doc); err == nil && !maps.Equal(before, after) {
-		by := revision.Author{By: revision.Agent, Run: agent.RunID(ctx)}
-		if err := shelf.Record(key, by, before, after); err != nil && c.log != nil {
-			c.log.Warn("the agent's step was not kept", "error", err.Error())
-		}
-	}
+	c.recordStep(ctx, shelf, doc, before)
 	return withStyleProblems(out, path), nil
+}
+
+// recordStep keeps the document doc, before until now, as a step of the
+// agent's turn.
+func (c *cli) recordStep(ctx context.Context, shelf *revision.Shelf, doc string, before map[string]string) {
+	after, err := revision.Read(doc)
+	if err != nil || maps.Equal(before, after) {
+		return
+	}
+	by := revision.Author{By: revision.Agent, Run: agent.RunID(ctx)}
+	if err := shelf.Record(revision.KeyOf(doc), by, before, after); err != nil && c.log != nil {
+		c.log.Warn("the agent's step was not kept", "error", err.Error())
+	}
+}
+
+// holdPDF keeps the person's notes (pdfnotes.go) off the PDF at path until the
+// func it returns; nothing for another file.
+func holdPDF(shelf *revision.Shelf, path string) func() {
+	if !strings.EqualFold(filepath.Ext(path), ".pdf") {
+		return func() {}
+	}
+	return shelf.Hold(revision.KeyOf(pathsec.Real(path)))
 }
 
 // withStyleProblems adds to the agent's output the problems of the style

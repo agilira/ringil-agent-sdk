@@ -60,7 +60,6 @@ import {
   PanelRightIcon,
   PlugIcon,
   ClockIcon,
-  PrinterIcon,
   FolderIcon,
   MaximiseIcon,
   MinimiseIcon,
@@ -98,7 +97,8 @@ import { Divider } from "./Divider";
 import { kept } from "./divider";
 import { sidebarFolded } from "./canvas";
 import { ExportButton, ZoomMenu } from "./DocToolbar";
-import { printSheet } from "./docprint";
+import { documentSheet } from "./docprint";
+import { PrintButton } from "./PrintButton";
 import { shortTitle, titleWaits } from "./titles";
 // titleBarHeight: the top strip, the window's title bar in the desktop app
 // (the frame controls' and the top bar's height, --bar-h and its line;
@@ -372,18 +372,6 @@ export function App() {
   const [whole, setWhole] = useState(false);
   const inChatPanel = panel && side && !narrow;
   const wholeNow = whole && inChatPanel;
-  // Ctrl+P in a Canvas prints its sheet, as Docs' (the system's dialog)
-  useEffect(() => {
-    if (!docCanvas) return;
-    const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      if (e.key.toLowerCase() !== "p" && e.code !== "KeyP") return;
-      e.preventDefault();
-      printSheet();
-    };
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [docCanvas]);
   useEffect(() => {
     if (!inChatPanel) setWhole(false);
   }, [inChatPanel]);
@@ -1371,16 +1359,11 @@ export function App() {
                   docCanvas && (
                     <>
                       <ZoomMenu />
-                      <button
-                        type="button"
+                      <PrintButton
                         className="frame-button"
-                        aria-label={t("docPrint")}
-                        data-tip={t("docPrint")}
-                        data-tip-keys={shortcutText("P", false)}
-                        onClick={printSheet}
-                      >
-                        <PrinterIcon size={18} />
-                      </button>
+                        size={18}
+                        sheet={documentSheet}
+                      />
                       <ExportButton />
                     </>
                   )

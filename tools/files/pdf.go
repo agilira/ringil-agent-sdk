@@ -197,12 +197,12 @@ func (w *workspace) pdfThere(ctx context.Context, t *target, path string) (data 
 	}
 	w.mu.Lock()
 	sum, copied := w.copies[t.real]
-	old := w.found[t.real]
+	old, ours := w.found[t.real], w.ours[t.real]
 	w.mu.Unlock()
 	if copied && sum == sha256.Sum256(f.Data) {
 		return f.Data, old, nil
 	}
-	if bytes.HasSuffix(f.Data, []byte(pdfMade)) {
+	if ours || bytes.HasSuffix(f.Data, []byte(pdfMade)) {
 		w.mu.Lock()
 		if w.found == nil {
 			w.found = map[string]bool{}
@@ -212,6 +212,18 @@ func (w *workspace) pdfThere(ctx context.Context, t *target, path string) (data 
 		return f.Data, true, nil
 	}
 	return nil, false, agent.ToolError(ErrInput, w.display(t.real)+" is the user's: it stays as it is. Give it in from, and in path a new name.")
+}
+
+// Ours says that the PDF at path, with no mark of edit_pdf, was made here all
+// the same: the copy of one sent, that the person noted first. It is changed as
+// one of an earlier work.
+func (w *workspace) Ours(path string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ours == nil {
+		w.ours = map[string]bool{}
+	}
+	w.ours[pathsec.Real(path)] = true
 }
 
 // copied remembers the file at real as made here, of data: until it is
@@ -426,7 +438,7 @@ func (w *workspace) sawPDF(ctx context.Context, o *opened, doc *document.Doc, fo
 		}
 		now.blank = blanks
 	}
-	doc.Text = chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
+	doc.Text = notesText(ctx, o) + chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
 	doc.Scans = scansIn(doc.Text, doc.Scans)
 	w.remember(o.real, now)
 	return nil

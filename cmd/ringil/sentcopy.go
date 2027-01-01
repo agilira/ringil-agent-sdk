@@ -19,6 +19,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/delegate"
 	"github.com/agilira/ringil-agent-sdk/dirs"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/revision"
 	"github.com/agilira/ringil-agent-sdk/serve"
 	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
@@ -66,6 +67,9 @@ type sentCopies struct {
 	folder string // where what is sent is, resolved
 	mu     sync.Mutex
 	at     map[string]*sentCopy // by the file or folder sent
+	// byPerson: who changes them is the person, who sees the file: there is
+	// nothing to read first
+	byPerson bool
 }
 
 // sentCopy is one: made for a change, it is gone again when no change is
@@ -89,7 +93,9 @@ func (t copying) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 	}
 	real := pathsec.Real(t.s.c.absPath(path))
 	item := t.s.itemOf(real)
+	defer t.s.holdSent(append(t.s.fromPaths(in["from"]), real))()
 	if item == "" {
+		t.s.ours(ctx, real)
 		out, err := t.Tool.Call(ctx, input)
 		if err == nil {
 			t.s.madeFrom(ctx, in["from"], real)
@@ -118,6 +124,7 @@ func (t copying) inCopy(ctx context.Context, in map[string]json.RawMessage, item
 	if in["path"], err = json.Marshal(to); err != nil {
 		return agent.ToolOutput{}, err
 	}
+	t.s.ours(ctx, to)
 	input, err := json.Marshal(in)
 	if err != nil {
 		return agent.ToolOutput{}, err
@@ -130,6 +137,43 @@ func (t copying) inCopy(ctx context.Context, in map[string]json.RawMessage, item
 	t.s.keep(ctx, to)
 	out.Content += "\nThe file the user sent stays as it is. This is its copy, " + said(to) + ": make every other change there."
 	return out, nil
+}
+
+// holdSent keeps the person's first note off the PDFs sent among paths until the
+// func it returns (pdfnotes.go): each would make a copy of its own, and the work
+// be in two (audit 1/1/2027).
+func (s *sentCopies) holdSent(paths []string) func() {
+	shelf, err := s.c.revisions()
+	paths = slices.DeleteFunc(paths, func(p string) bool {
+		return s.itemOf(p) == "" || !strings.EqualFold(filepath.Ext(p), ".pdf")
+	})
+	if err != nil || len(paths) == 0 {
+		return func() {}
+	}
+	slices.Sort(paths) // in the same order for all
+	var free []func()
+	for _, p := range slices.Compact(paths) {
+		free = append(free, shelf.Hold(revision.KeyOf(p)))
+	}
+	return func() {
+		for _, f := range free {
+			f()
+		}
+	}
+}
+
+// ours tells the file tools that the PDF at path is the chat's copy of one
+// sent: with the person's notes alone, nothing in it says that we made it.
+func (s *sentCopies) ours(ctx context.Context, path string) {
+	store, err := s.c.artifacts()
+	scope, _ := artifact.ScopeOf(ctx)
+	if err != nil || scope == "" || !strings.EqualFold(filepath.Ext(path), ".pdf") {
+		return
+	}
+	all, _ := store.List(ctx, scope)
+	if slices.ContainsFunc(all, func(a artifact.Artifact) bool { return a.Path == path && a.CopyOf != "" }) {
+		s.c.ws.Ours(path)
+	}
 }
 
 // startsAgain refuses edit_pdf from the file sent, onto its copy, once that is
@@ -199,7 +243,7 @@ func (s *sentCopies) find(ctx context.Context, item, real string) error {
 		s.at[item] = &sentCopy{root: root}
 		return nil
 	}
-	if !s.c.ws.Seen(real) {
+	if !s.byPerson && !s.c.ws.Seen(real) {
 		return agent.ToolError(files.ErrNotRead, "Read "+said(real)+" before changing it. The change is then made in a copy: the file the user sent stays as it is.")
 	}
 	made, err := s.make(ctx, item)

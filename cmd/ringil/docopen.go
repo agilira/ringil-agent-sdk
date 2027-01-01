@@ -91,6 +91,7 @@ func (c *cli) openBlocks(ctx context.Context, sees seeing) []agent.ContextBlock 
 			note, parts = describeNonTextual(a, sees)
 		}
 		b.WriteString(note)
+		b.WriteString(notesMarked(ctx, a))
 	} else {
 		b.WriteString(" Change it by editing that file (edit_file, write_file), never by pasting it into the chat: the person sees each edit.")
 		files := c.openFiles(&b, a, isDoc)

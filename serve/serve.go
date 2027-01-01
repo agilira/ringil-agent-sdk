@@ -233,6 +233,9 @@ type Config struct {
 	// gives it (document.Read): the server keeps no reader of its own.
 	// Nil, a context takes text files alone.
 	ReadDocument func(name string, data []byte) (text string, ok bool, err error)
+	// Notes reads and writes the notes on the pages of a PDF
+	// (/v1/artifacts/{id}/notes). Nil, none are read.
+	Notes *Notes
 	// Workdir is the folder, absolute and real, the chats work in: a
 	// folder in it an agent writes texts in is a work, one artifact
 	// (Projects/<project>/<work> too); a file anywhere else (the
@@ -303,6 +306,9 @@ type Server struct {
 	// renamed, one at a time (T2 #10: never a document made in a folder
 	// moving away)
 	places sync.Mutex
+	// turns is who writes a PDF, without Config.Revisions, that tells it to
+	// the agents too
+	turns revision.Shelf
 }
 
 // fail is an error whose message the API's caller sees.

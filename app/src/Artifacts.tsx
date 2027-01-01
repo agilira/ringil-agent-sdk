@@ -79,6 +79,9 @@ import { cite, citeLabel } from "./cites";
 import type { PathSetter } from "./state";
 import { useErrorNote } from "./notify";
 import { OfficeView } from "./OfficeView";
+import { PdfView } from "./PdfView";
+import { pdfSheet, usePrintable } from "./pdfprint";
+import { PrintButton } from "./PrintButton";
 import { DocEditor, DocReader } from "./DocEditor";
 import { DocFooter, DocToolbar } from "./DocToolbar";
 import { DocBind, docBinding } from "./docbind";
@@ -842,8 +845,9 @@ export function ArtifactPanel({
           <ArtifactView
             // a document edited is written on: the same page as its file
             // changes (its own saves, the agent's), never made again under
-            // the cursor
-            key={editing ? a.id : a.id + a.updated}
+            // the cursor; a PDF reads its file again by itself, its place
+            // kept
+            key={editing || a.kind === "pdf" ? a.id : a.id + a.updated}
             a={a}
             open={open}
             onForget={onForget}
@@ -921,6 +925,7 @@ export function ArtifactPanel({
                     <span>{t("showChat")}</span>
                   </button>
                 )}
+                {a.kind === "pdf" && a.state !== "missing" && <PdfPrint />}
                 {/* its full screen, read or edited beside the chat
                     (20/12, Antonio: full screen, pen, share): the chat
                     hidden, still the chat, and back (Esc too: App.tsx);
@@ -1036,6 +1041,19 @@ export function EmptyPanel({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </aside>
+  );
+}
+
+// PdfPrint prints the PDF shown (1/1, Antonio: the one button more a PDF
+// has); off while there is none yet.
+function PdfPrint() {
+  return (
+    <PrintButton
+      className="bar-button"
+      size={16}
+      ready={usePrintable()}
+      sheet={pdfSheet}
+    />
   );
 }
 
@@ -1923,11 +1941,12 @@ export function Preview({
     );
   if (a.kind === "pdf")
     return (
-      <iframe
-        key={rev}
-        className="artifact-frame"
-        allow="microphone 'none'; camera 'none'; geolocation 'none'"
+      <PdfView
+        key={a.id}
+        id={a.id}
         src={content(a)}
+        version={`${a.version ?? ""}:${a.updated}`}
+        size={a.size}
         title={a.title}
       />
     );

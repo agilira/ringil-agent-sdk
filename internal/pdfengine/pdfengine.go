@@ -230,7 +230,7 @@ func OpenError(err error, stopped bool, after time.Duration) error {
 	case stopped:
 		return errors.New(ErrTooLarge, "the PDF takes more than "+after.String()+" to open")
 	case stderrors.Is(err, pdfiumerrors.ErrPassword):
-		return errors.New(ErrFormat, "a PDF closed with a password: only a copy without it can be opened")
+		return errors.Wrap(err, ErrFormat, "a PDF closed with a password: only a copy without it can be opened")
 	}
 	return errors.New(ErrFormat, "not a valid PDF: it is damaged, or not whole. Only a good copy of it can be opened")
 }

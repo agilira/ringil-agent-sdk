@@ -7,6 +7,7 @@ package serve
 
 import (
 	"io"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -399,5 +400,36 @@ func TestAppSignedInCalled(t *testing.T) {
 	case code := <-got:
 		t.Fatalf("called for a spent code %q", code)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// The app's code has its type from the server, not from the computer:
+// Windows' registry may give .mjs another, and a browser told not to guess
+// (nosniff) then opens no PDF, whose engine is an .mjs.
+func TestAppCodeTypeIsNotTheComputers(t *testing.T) {
+	for _, ext := range []string{".mjs", ".css"} {
+		was := mime.TypeByExtension(ext)
+		if err := mime.AddExtensionType(ext, "text/plain"); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = mime.AddExtensionType(ext, was) })
+	}
+	a := newAPI(t, Config{Profiles: []Profile{profile(t, "default", agent.Config{Provider: fake.New()})}, Container: true, App: fstest.MapFS{
+		"index.html":        {Data: []byte("<html>the app</html>")},
+		"assets/worker.mjs": {Data: []byte("export {}")},
+		"assets/app.js":     {Data: []byte("1")},
+		"assets/app.css":    {Data: []byte("a{}")},
+	}})
+	for at, want := range map[string]string{
+		"/assets/worker.mjs": "text/javascript; charset=utf-8",
+		"/assets/app.js":     "text/javascript; charset=utf-8",
+		"/assets/app.css":    "text/css; charset=utf-8",
+		"/":                  "text/html; charset=utf-8",
+		"/assets/gone.mjs":   "text/html; charset=utf-8", // none of its files: the page
+	} {
+		r := a.raw("GET", at)
+		if got := r.Header.Get("Content-Type"); r.StatusCode != http.StatusOK || got != want {
+			t.Errorf("%s: %d %q, want %q", at, r.StatusCode, got, want)
+		}
 	}
 }

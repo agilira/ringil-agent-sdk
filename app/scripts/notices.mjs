@@ -26,6 +26,29 @@ CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 `;
 
+// carried are the licences of what PDF.js brings and the app ships with it
+// (vite.pdf.ts): the Asian writings' tables, the fonts, the pictures'
+// readers.
+function carried(dir) {
+  const shipped = {
+    cmaps: /^LICENSE$/,
+    standard_fonts: /^LICENSE_/,
+    wasm: /^LICENSE_(PDFJS_)?(JBIG2|OPENJPEG)$/,
+  };
+  return Object.entries(shipped)
+    .flatMap(([part, wanted]) =>
+      readdirSync(join(dir, part))
+        .filter((f) => wanted.test(f))
+        .map(
+          (f) =>
+            `\npdfjs-dist/${part}, ${f}:\n` +
+            readFileSync(join(dir, part, f), "utf8").trim() +
+            "\n",
+        ),
+    )
+    .join("");
+}
+
 const dirs = execFileSync("npm", ["ls", "--omit=dev", "--all", "--parseable"], {
   cwd: app,
   encoding: "utf8",
@@ -40,6 +63,8 @@ const parts = [];
 for (const dir of dirs.sort()) {
   const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
   const id = `${pkg.name}@${pkg.version}`;
+  // PDF.js's drawing for Node: installed for no one, never in the app
+  if (pkg.name.startsWith("@napi-rs/canvas")) continue;
   if (seen.has(id)) continue;
   seen.add(id);
   const file = readdirSync(dir).find((f) =>
@@ -51,7 +76,8 @@ for (const dir of dirs.sort()) {
       : (pkg.license?.type ?? "see the package");
   parts.push(
     `${id} (${licence})\n` +
-      (file ? readFileSync(join(dir, file), "utf8").trim() + "\n" : ""),
+      (file ? readFileSync(join(dir, file), "utf8").trim() + "\n" : "") +
+      (pkg.name === "pdfjs-dist" ? carried(dir) : ""),
   );
 }
 const head = readFileSync(

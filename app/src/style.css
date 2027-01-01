@@ -2728,6 +2728,115 @@ span.picker {
     animation: none;
   }
 }
+/* a PDF (PdfView.tsx): its pages on the panel's ground, white in the dark
+   too; nothing else. Its place is kept by the view, not by the browser */
+.pdf-view {
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
+  overflow: auto;
+  overflow-x: hidden;
+  overflow-anchor: none;
+  /* the bar's room always kept: a page that fits only without the bar
+     would bring it and take it away without end */
+  scrollbar-gutter: stable;
+  padding: 16px 0;
+  background: var(--panel);
+}
+.pdf-view:focus-visible {
+  outline-offset: -2px;
+}
+.pdf-page {
+  position: relative;
+  margin: 0 auto 12px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 8%);
+  contain: strict;
+}
+.pdf-page:last-child {
+  margin-bottom: 0;
+}
+.pdf-picture,
+.pdf-picture canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+/* its words, unseen over the picture, each where PDF.js lays it: what is
+   chosen, copied and read aloud */
+.pdf-text {
+  color-scheme: only light;
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: clip;
+  line-height: 1;
+  text-align: initial;
+  letter-spacing: normal;
+  word-spacing: normal;
+  text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
+  --scale-round-x: 1px;
+  --scale-round-y: 1px;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
+}
+.pdf-text[data-main-rotation="90"] {
+  transform: rotate(90deg) translateY(-100%);
+}
+.pdf-text[data-main-rotation="180"] {
+  transform: rotate(180deg) translate(-100%, -100%);
+}
+.pdf-text[data-main-rotation="270"] {
+  transform: rotate(270deg) translateX(-100%);
+}
+.pdf-text :is(span, br) {
+  position: absolute;
+  color: transparent;
+  white-space: pre;
+  cursor: text;
+  transform-origin: 0 0;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.pdf-text > span {
+  z-index: 1;
+  --font-height: 0;
+  --scale-x: 1;
+  --rotate: 0deg;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x))
+    scale(var(--min-font-size-inv));
+}
+.pdf-text ::selection {
+  background: color-mix(in srgb, #2f6fed 32%, transparent);
+  color: transparent;
+}
+.pdf-text br::selection {
+  background: transparent;
+}
+.pdf-link {
+  position: absolute;
+  z-index: 2;
+  display: block;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+}
+/* while text is chosen: the words under it are */
+.selecting .pdf-link {
+  pointer-events: none;
+}
+.pdf-link:hover {
+  background: rgb(47 111 237 / 12%);
+}
 .office-sheets {
   flex: none;
   display: flex;
@@ -8526,8 +8635,14 @@ button.cap:disabled {
 .icon-button.restart.pending {
   color: var(--accent);
 }
-.icon-button.restart.busy .ico {
+.icon-button.restart.busy .ico,
+.printing .ico {
   animation: spin 1s linear infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .printing .ico {
+    animation: none;
+  }
 }
 /* an answer waiting for its voice: the stop button breathes */
 .action.waiting {
@@ -10882,24 +10997,19 @@ button.cap:disabled {
 }
 
 /* A Canvas printed (18/12, Antonio: the system's own dialog): its copy
-   alone (docprint.ts), as it goes out: an A4 with its own 20 mm
-   margins, at its size whatever the zoom, no shadow nor the app round
+   alone (docprint.ts, its paper too), as it goes out: at its size whatever the zoom, no shadow nor the app round
    it; long text runs on to the next sheet. Unseen on the screen */
-#print-sheet {
+[data-print] {
   display: none;
 }
 @media print {
-  @page {
-    size: A4;
-    margin: 20mm;
-  }
   html,
   body {
     height: auto !important;
     overflow: visible !important;
     background: #ffffff !important;
   }
-  body > :not(#print-sheet) {
+  body > :not([data-print]) {
     display: none !important;
   }
   #print-sheet {
@@ -10925,6 +11035,41 @@ button.cap:disabled {
     padding: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+}
+
+/* a PDF printed (pdfprint.ts): each page a sheet, a picture and nothing
+   else; where the sheet is the dialog's paper (WebKit), at the top of it,
+   never past its edges */
+@media print {
+  html:has(> body > .pdf-sheets),
+  body:has(> .pdf-sheets) {
+    height: 100% !important;
+    margin: 0;
+  }
+  .pdf-sheets {
+    display: block;
+    height: 100%;
+  }
+  .pdf-sheet {
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    break-after: page;
+    break-inside: avoid;
+  }
+  .pdf-sheet:last-of-type {
+    break-after: auto;
+  }
+  .pdf-sheet img {
+    display: block;
+    max-width: 100%;
+    max-height: 100%;
+    object-fit: contain;
+    object-position: top;
   }
 }
 

@@ -20,6 +20,7 @@ import (
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/pdf"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 )
 
@@ -392,5 +393,64 @@ func TestEditPDFLeavesNoStep(t *testing.T) {
 		if there("corto.pdf") != c.left || !there("a.pdf") || !there("fatto.pdf") {
 			t.Errorf("%s: %v %v %v: %v", name, there("corto.pdf"), there("a.pdf"), there("fatto.pdf"), conv.Messages()[len(conv.Messages())-2].Result)
 		}
+	}
+}
+
+// The comment of edit_pdf is one note, that read_document says; and a PDF that
+// has one is still edit_pdf's.
+func TestEditPDFComments(t *testing.T) {
+	dir, _, r := pdfTools(t, map[string]string{"a.pdf": onePDF("(Durata tre anni) Tj")})
+	out := mustCall(t, r, "edit_pdf", args{"from": from("a.pdf"), "path": "b.pdf", "changes": []any{args{"action": "comment", "find": "tre anni", "text": "cinque?"}}})
+	data, err := os.ReadFile(filepath.Join(dir, "b.pdf")) // #nosec G304 -- a test's file
+	if err != nil || bytes.Count(data, []byte("/NM")) != 1 || !bytes.HasSuffix(KeepMade(data, []byte("x")), []byte(pdfMade)) || len(KeepMade([]byte("y"), []byte("x"))) != 1 {
+		t.Fatal(out, err)
+	}
+	said := mustCall(t, r, "read_document", args{"path": "b.pdf"})
+	if !strings.Contains(said, `- page 1, highlighted "tre anni", comment "cinque?", author "Ringil"`) {
+		t.Error(said)
+	}
+}
+
+// The person notes a PDF of edit_pdf: made anew from the first one, their note
+// would go.
+func TestEditPDFKeepsThePersonsNotes(t *testing.T) {
+	dir, _, r := pdfTools(t, map[string]string{"a.pdf": onePDF("(Durata tre anni) Tj")})
+	comment := func(of, text string) args {
+		return args{"from": from(of), "path": "b.pdf", "changes": []any{args{"action": "comment", "find": "tre anni", "text": text}}}
+	}
+	mustCall(t, r, "edit_pdf", comment("a.pdf", "cinque?"))
+	data, err := os.ReadFile(filepath.Join(dir, "b.pdf")) // #nosec G304 -- a test's file
+	if err != nil {
+		t.Fatal(err)
+	}
+	noted, err := pdf.Annotate(t.Context(), bytes.NewReader(data), int64(len(data)), pdf.NotesChange{Add: []pdf.Note{{Page: 1, Kind: pdf.Area, Rect: pdf.Rect{10, 10, 90, 90}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "b.pdf"), KeepMade(data, noted.Data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	failCall(t, r, "edit_pdf", comment("a.pdf", "sei?"), ErrInput)
+	mustCall(t, r, "edit_pdf", comment("b.pdf", "sei?"))
+	if said := mustCall(t, r, "read_document", args{"path": "b.pdf"}); !strings.Contains(said, "on its pages: 3.") || !strings.Contains(said, "a box at the top-left") {
+		t.Error(said)
+	}
+}
+
+// Notes as long as can be leave the PDF's own text in what is read first.
+func TestReadDocumentBoundsNotes(t *testing.T) {
+	var c pdf.NotesChange
+	for range 60 {
+		c.Add = append(c.Add, pdf.Note{Page: 1, Kind: pdf.Area, Rect: pdf.Rect{10, 10, 90, 90}, Text: strings.Repeat("\u202e", 5000)})
+	}
+	data := []byte(onePDF("(Durata tre anni) Tj"))
+	noted, err := pdf.Annotate(t.Context(), bytes.NewReader(data), int64(len(data)), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, r := pdfTools(t, map[string]string{"a.pdf": string(noted.Data)})
+	said := mustCall(t, r, "read_document", args{"path": "a.pdf"})
+	if len(said) > maxNotesText+2000 || !strings.Contains(said, "more notes]") || !strings.Contains(said, "Durata tre anni") {
+		t.Error(len(said), said[max(0, len(said)-300):])
 	}
 }

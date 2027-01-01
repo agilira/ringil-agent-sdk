@@ -177,6 +177,8 @@ func (s *Server) routes() *http.ServeMux {
 	mux.HandleFunc("GET /v1/artifacts/{id}", s.oneArtifact)
 	mux.HandleFunc("GET /v1/artifacts/{id}/content", s.artifactContent)
 	mux.HandleFunc("PUT /v1/artifacts/{id}/content", s.writeDocument)
+	mux.HandleFunc("GET /v1/artifacts/{id}/notes", s.pdfNotes)
+	mux.HandleFunc("POST /v1/artifacts/{id}/notes", s.changeNotes)
 	mux.HandleFunc("GET /v1/artifacts/{id}/preview", s.artifactPreview)
 	mux.HandleFunc("POST /v1/artifacts/{id}/preview", s.newPreview)
 	mux.HandleFunc("GET /v1/fonts", s.listFonts)

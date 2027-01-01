@@ -196,6 +196,7 @@ import { waitForServer } from "./restart";
 import { ImportMemory } from "./ImportMemory";
 import { saved as docsSaved, useUnsaved } from "./docsaved";
 import { imageCalls, placesOf } from "./imageplaces";
+import { samePlace } from "./pdf";
 import { followed, movedFiles } from "./renamed";
 import {
   afterClose,
@@ -738,6 +739,7 @@ export function Chat({
         own.path,
       );
       if (copy) {
+        samePlace(own.id, copy);
         setShown(copy);
         if (canvasNow.current === was) onCanvas?.(copy);
       }
