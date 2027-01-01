@@ -123,7 +123,7 @@
     const layers = [];
     for (const x of there.slice(from)) {
       const l = style(x);
-      if (painted.test(x.tagName) || l.backgroundImage !== "none" || l.filter !== "none" || l.mixBlendMode !== "normal" || (l.backdropFilter && l.backdropFilter !== "none")) return 0;
+      if (painted.test(x.tagName) || l.backgroundImage !== "none" || l.filter !== "none" || l.willChange === "filter" || l.mixBlendMode !== "normal" || (l.backdropFilter && l.backdropFilter !== "none")) return 0;
       const c = colour(l.backgroundColor);
       if (c[3]) layers.push([c[0], c[1], c[2], c[3] * faded(x)]);
       if (layers.at(-1)?.[3] > 0.99) break;

@@ -146,6 +146,53 @@ func fullOf(t *testing.T, sheets []image.Image) {
 	}
 }
 
+// What has a filter is printed with it, and its words are still words.
+func TestLivePrintFilters(t *testing.T) {
+	prints := livePrint(t)
+	box := `<div style="position:absolute;left:40mm;width:60mm;height:30mm;`
+	out, err := prints(t.Context(), "filtri", `<style>@page{size:A4;margin:0}body{margin:0;font:20pt sans-serif}</style>`+
+		box+`top:20mm;background:#f00;filter:grayscale(1)"></div>`+
+		box+`top:80mm;background:#00f;filter:blur(12px)"></div>`+
+		box+`top:140mm;background:#0a0;filter:drop-shadow(0 12mm 0 #f00)"></div>`+
+		box+`top:200mm;background:#f00;filter:grayscale(1)">parolagrigia <a href="https://e.com/a">legame</a></div>`+
+		`<div style="position:absolute;left:120mm;top:200mm;width:60mm;height:30mm;background:url(data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2710%27%20height=%2710%27%3E%3Crect%20width=%2710%27%20height=%2710%27%20fill=%27red%27/%3E%3C/svg%3E);filter:grayscale(1)">parolasopra</div>`+
+		box+`top:250mm;filter:blur(2px)">parolasfocata</div>`+
+		`<canvas id=c width=1600 height=1000 style="position:absolute;left:120mm;top:20mm;width:80mm;height:50mm"></canvas><script>const x=c.getContext("2d");x.fillStyle="#0a0";x.fillRect(0,0,1600,1000)</script>`)
+	if err != nil || out.Lost != 0 {
+		t.Fatal(out.Lost, err)
+	}
+	words, sheets := readBack(t, out.PDF)
+	for _, w := range []string{"parolagrigia", "parolasfocata", "parolasopra"} {
+		if !strings.Contains(strings.Join(words, ""), w) {
+			t.Errorf("%q is not read in it", w)
+		}
+	}
+	for _, x := range []struct {
+		what    string
+		x, y    float64 // mm
+		r, g, b uint32
+	}{
+		{"gray", 70, 35, 54, 54, 54},
+		{"blurred, its middle", 70, 95, 0, 0, 255},
+		{"blurred, its edge", 70, 80, 128, 128, 255},
+		{"its place", 41, 228, 54, 54, 54},
+		{"past its place", 70, 232, 255, 255, 255},
+		{"the shadow", 70, 176, 255, 0, 0},
+		{"a canvas", 130, 30, 0, 170, 0},
+		{"a picture under words", 170, 225, 54, 54, 54},
+		{"gray under words", 90, 225, 54, 54, 54},
+	} {
+		b := sheets[0].Bounds()
+		r, g, bl, _ := sheets[0].At(int(x.x/210*float64(b.Dx())), int(x.y/297*float64(b.Dy()))).RGBA()
+		for i, c := range []uint32{r >> 8, g >> 8, bl >> 8} {
+			if want := []uint32{x.r, x.g, x.b}[i]; max(c, want)-min(c, want) > 45 {
+				t.Errorf("%s: %d %d %d", x.what, r>>8, g>>8, bl>>8)
+				break
+			}
+		}
+	}
+}
+
 // The paper is the one asked for, to the point, and the links are where they
 // are seen.
 func TestLivePrintLinks(t *testing.T) {

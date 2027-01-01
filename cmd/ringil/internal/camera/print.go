@@ -59,6 +59,9 @@ const (
 //go:embed camera_print.js
 var cameraPrintJS string
 
+//go:embed camera_filter.js
+var cameraFilterJS string
+
 var errPrintSlow = errors.New(clierr.Usage, "it took over a minute: a script of the page does not end, or there is too much in it")
 
 // PrintedPage is a page as a PDF.
@@ -83,7 +86,7 @@ func Print(ctx context.Context, press Printer, office func() string, file serve.
 	s.Mark = fmt.Sprintf("window[%q](%d)", s.Ready+"mark", pdf.MaxMarks)
 	wide, high := s.Paper.inside()
 	s.Width, s.Height = int(math.Round(wide*96/perInch)), int(math.Ceil(high*96/perInch))
-	file.Script, file.Nonce = script(s.Ready, nil, fmt.Sprintf("%s(%.3f, %.3f)", strings.TrimSpace(cameraPrintJS), wide*96/perInch, high*96/perInch)), rand.Text()
+	file.Script, file.Nonce = script(s.Ready, nil, fmt.Sprintf("%s(%.3f, %.3f, %s)", strings.TrimSpace(cameraPrintJS), wide*96/perInch, high*96/perInch, strings.TrimSpace(cameraFilterJS))), rand.Text()
 	var did Printout
 	out.Paper = s.Paper
 	out.Page, err = given(ctx, office, s.Shot, file, printTime, errPrintSlow, func(ctx context.Context, shot Shot) (string, error) {

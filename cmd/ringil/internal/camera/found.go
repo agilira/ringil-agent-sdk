@@ -28,6 +28,8 @@ type pageFound struct {
 	Did                  []stepDid
 	// Pages is how many a page printed has, 0 when not known.
 	Pages int
+	// Softened are the things whose filter (blur, shadow) is not in the print.
+	Softened int
 }
 
 type stepDid struct {

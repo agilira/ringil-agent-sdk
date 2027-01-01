@@ -1,6 +1,6 @@
 // camera_print.js: a page made ready to be printed (print.go), once camera.js
 // has brought it to how it is seen.
-((wide, high) => ({ every, roots, style, realNow, CSSStyleSheet }) => {
+((wide, high, filters) => ({ every, roots, style, realNow, realWait, CSSStyleSheet }) => {
   const sheet = (rules) => {
     const s = new CSSStyleSheet();
     s.replaceSync(rules);
@@ -238,7 +238,9 @@
       for (const [e, at, was] of turned) e.style[at] = was;
     }
   };
-  const ready = () => {
+  const plain = filters({ every, style, realNow, realWait });
+  let softened = 0;
+  const ready = async () => {
     for (const root of roots)
       for (const s of [...root.styleSheets, ...root.adoptedStyleSheets])
         try {
@@ -250,10 +252,23 @@
     sheet(`html{width:${wide}px!important;min-width:0!important;max-width:none!important}
 *{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important;font-variant-ligatures:no-common-ligatures!important}
 :where(tr,img,svg,canvas,video,figure){break-inside:avoid}:where(h1,h2,h3,h4,h5,h6){break-after:avoid}`);
+    if (webkit) {
+      // no taller than nothing, as when all in it has a place of its own, it
+      // has no width for WebKit, that prints the page larger
+      const page = document.documentElement;
+      if (!page.offsetHeight) page.style.setProperty("min-height", "1px", "important");
+      for (const c of every("canvas")) { // one of the graphics card prints black
+        const copy = c.cloneNode(false), on = c.width && c.height && copy.getContext("2d", { willReadFrequently: true });
+        if (!on) continue;
+        on.drawImage(c, 0, 0);
+        c.replaceWith(copy);
+      }
+    }
     kept();
     if (!webkit) return;
-    // WebKit prints what has a filter as a black box: it goes without
-    for (const e of every("*")) if (style(e).filter !== "none") { e.style.setProperty("filter", "none", "important"); e.style.willChange = "filter"; }
+    try { softened = await plain(); } finally {
+      for (const e of every("*")) if (style(e).filter !== "none") e.style.setProperty("filter", "none", "important"); // a black box otherwise
+    }
     for (const e of every("body, body *")) if (style(e).display === "grid") flat(e);
     paged();
   };
@@ -293,7 +308,8 @@
     }
     const all = "[data-ringil-mark]";
     sheet(`${all},a${all} *,a${all}::before,a${all}::after,a${all} *::before,a${all} *::after{background:var(--ringil-mark)!important;border-radius:0!important;transition:none!important}`);
+    for (const e of every(`${all},a${all} *`)) if (e.style.getPropertyPriority("background-color")) e.style.setProperty("background", "var(--ringil-mark)", "important"); // as camera_filter.js left it
     return JSON.stringify(links);
   };
-  return { ready, mark, pages: () => pages };
+  return { ready, mark, pages: () => pages, softened: () => softened };
 })
