@@ -220,7 +220,6 @@ func (c *cli) runHook(ctx context.Context, e hookEntry, ev hookEvent) (hookReply
 	cmd.Env = hookEnv(ev.Event)
 	cmd.Dir = c.hookDir()
 	cmd.WaitDelay = outputWait
-	procs.Group(cmd)
 	out, errOut, err := runCommand(cmd)
 	err = cleanWaitDelay(cmd, err)
 	return c.interpretHook(parent, ctx, limit, e, ev, out, errOut, err)
@@ -261,8 +260,8 @@ func (c *cli) interpretHook(parent, ctx context.Context, limit time.Duration, e 
 const outputWait = time.Second
 
 // runCommand runs cmd to its end with its output on pipes of its own
-// (Wait does not wait for them), kept within the bounds; then what it left
-// running in its group is ended, so that a child holding the output open
+// (Wait does not wait for them), kept within the bounds; then what it
+// started and left running is ended, so that a child holding the output open
 // neither loses the hook's answer nor outlives it (audit 27/11).
 func runCommand(cmd *exec.Cmd) (out, errOut []byte, err error) {
 	or, ow, err := os.Pipe()
@@ -275,14 +274,16 @@ func runCommand(cmd *exec.Cmd) (out, errOut []byte, err error) {
 		return nil, nil, err
 	}
 	cmd.Stdout, cmd.Stderr = ow, ew
-	if err := cmd.Start(); err != nil {
+	family := procs.NewFamily(cmd)
+	if err := family.Start(); err != nil {
+		family.End()
 		closeFiles(or, ow, er, ew)
 		return nil, nil, err
 	}
 	closeFiles(ow, ew) // the hook holds them now
 	outc, errc := readCapped(or, maxHookOutput), readCapped(er, maxHookReason)
 	err = cmd.Wait()
-	procs.EndGroup(cmd)
+	family.End()
 	return collect(outc, or), collect(errc, er), err
 }
 

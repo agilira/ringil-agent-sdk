@@ -11,6 +11,13 @@ import (
 	"testing"
 )
 
+// What a shell does here: start a program and wait for it, or leave it.
+var (
+	shell  = []string{"cmd", "/c"}
+	waits  = "echo started& ping -n 30 127.0.0.1"
+	leaves = "start /b ping -n 30 127.0.0.1& echo started"
+)
+
 func TestHideConsole(t *testing.T) {
 	cmd := exec.Command("cmd", "/c", "echo here")
 	HideConsole(cmd)
