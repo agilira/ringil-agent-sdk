@@ -95,7 +95,7 @@ func (x besideCase) check(t *testing.T, root, docs, at, told string) {
 	made, _ := filepath.Glob(filepath.Join(root, "*", "*.pdf"))
 	works, _ := filepath.Glob(filepath.Join(root, "girato*"))
 	if x.want == "" {
-		if len(made) != 1 || !strings.Contains(told, "not in the folder of the user's PDF") {
+		if len(made) != 1 || !strings.Contains(told, "not in the folder of the user's file") {
 			t.Errorf("%v: %s", made, told)
 		}
 		return

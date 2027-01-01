@@ -27,6 +27,7 @@ type Source struct {
 	R     io.ReaderAt
 	Size  int64
 	Pages string // only these; "" for all
+	New   bool   // never seen: its pages are among those changed
 }
 
 // Merge puts PDFs together, in order. Their forms, bookmarks and
@@ -50,6 +51,7 @@ func Merge(ctx context.Context, sources []Source, o Options) (Result, error) {
 			return Result{}, errors.New(ErrInput, "Together the PDFs are larger than 256 MiB: nothing was written.")
 		}
 		all = append(all, bytes.NewReader(one.Data))
+		out.Pages = append(out.Pages, s.fresh(out.Count, one.Count)...)
 		out.Count += one.Count
 		fields += n
 		for _, note := range one.Notes {
@@ -62,6 +64,16 @@ func Merge(ctx context.Context, sources []Source, o Options) (Result, error) {
 	}
 	out.Data = data
 	return out, whole(ctx, data, out.Count, fields)
+}
+
+// fresh are the many pages of s after the first ones, when they are New.
+func (s Source) fresh(after, many int) (pages []int) {
+	for n := range many {
+		if s.New {
+			pages = append(pages, after+n+1)
+		}
+	}
+	return pages
 }
 
 // about says which PDF an error is of.

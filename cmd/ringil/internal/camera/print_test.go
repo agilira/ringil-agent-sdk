@@ -92,3 +92,38 @@ func TestRounded(t *testing.T) {
 		}
 	}
 }
+
+// What the PDF has not is said in words, and nothing when all is there.
+func TestPrintedSaid(t *testing.T) {
+	a4 := Paper{Wide: 210, High: 297, Asked: true}
+	if got := (PrintedPage{Paper: a4}).Said(); got != "Printed on paper of 210 x 297 mm." {
+		t.Error(got)
+	}
+	a4.Asked, a4.More = false, true
+	all := PrintedPage{Paper: a4, Lost: 2, Page: Page{Broken: 3, Fontless: true, pageFound: pageFound{Softened: 4, Cut: []string{"Totale 24"}, Errors: []string{"x is not defined"}}}}.Said()
+	for _, w := range []string{"asks for none", "do not work in the PDF: 2.", "is not in the PDF: 4.", "CUT OFF", "Totale 24", "@page says of some pages", "not in the PDF: 3.", "typeface", "x is not defined"} {
+		if !strings.Contains(all, w) {
+			t.Errorf("no %q in %s", w, all)
+		}
+	}
+}
+
+// A drawing is printed on paper of its own, and one that is not one is refused.
+func TestPrintDrawing(t *testing.T) {
+	drawing := func(data, said string) (PrintedPage, Sheet, error) {
+		var was Sheet
+		file := serve.ToDraw{Kind: artifact.SVG, Path: filepath.Join(t.TempDir(), "d.svg"), Data: []byte(data)}
+		out, err := Print(t.Context(), func(_ context.Context, s Sheet) (Printout, error) {
+			was = s
+			return Printout{Said: said, Links: "[]"}, os.WriteFile(s.Plain, onePage(s), 0o600)
+		}, nowhere, file)
+		return out, was, err
+	}
+	out, was, err := drawing(`<svg viewBox="0 0 960 480"/>`, "10 10 0 0 0 0 0")
+	if err != nil || was.Width != 960 || was.Height != 480 || out.Paper.Wide != 254 {
+		t.Errorf("%+v %v", was, err)
+	}
+	if _, _, err := drawing(`<svg>`, "10 10 -1 0 0 0 0"); err == nil || !strings.Contains(err.Error(), "not a valid SVG") {
+		t.Error(err)
+	}
+}

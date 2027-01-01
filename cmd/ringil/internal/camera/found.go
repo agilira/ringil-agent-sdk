@@ -30,6 +30,8 @@ type pageFound struct {
 	Pages int
 	// Softened are the things whose filter (blur, shadow) is not in the print.
 	Softened int
+	// Cut is what a page printed has past its paper, or in a part that scrolls.
+	Cut []string
 }
 
 type stepDid struct {

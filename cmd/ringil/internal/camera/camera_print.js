@@ -1,6 +1,6 @@
 // camera_print.js: a page made ready to be printed (print.go), once camera.js
 // has brought it to how it is seen.
-((wide, high, filters) => ({ every, roots, style, realNow, realWait, CSSStyleSheet }) => {
+((wide, high, filters, drawing) => ({ every, roots, style, realNow, realWait, CSSStyleSheet }) => {
   const sheet = (rules) => {
     const s = new CSSStyleSheet();
     s.replaceSync(rules);
@@ -252,6 +252,8 @@
     sheet(`html{width:${wide}px!important;min-width:0!important;max-width:none!important}
 *{print-color-adjust:exact!important;-webkit-print-color-adjust:exact!important;font-variant-ligatures:no-common-ligatures!important}
 :where(tr,img,svg,canvas,video,figure){break-inside:avoid}:where(h1,h2,h3,h4,h5,h6){break-after:avoid}`);
+    // a drawing is its paper: what rounding adds would be another page
+    if (drawing) sheet(`body{height:${high}px!important;overflow:hidden!important}body>svg{height:${high}px!important}`);
     if (webkit) {
       // no taller than nothing, as when all in it has a place of its own, it
       // has no width for WebKit, that prints the page larger
@@ -311,5 +313,37 @@
     for (const e of every(`${all},a${all} *`)) if (e.style.getPropertyPriority("background-color")) e.style.setProperty("background", "var(--ringil-mark)", "important"); // as camera_filter.js left it
     return JSON.stringify(links);
   };
-  return { ready, mark, pages: () => pages, softened: () => softened };
+  // cut is what one reads or sees on a screen by scrolling, and no PDF has: past
+  // the edge of the paper, or in a part that scrolls by itself. What the page
+  // hides on a screen too is as it wants it.
+  const cut = () => {
+    const found = [], rtl = style(document.documentElement).direction === "rtl", range = document.createRange();
+    const out = (r, by) => r.width && r.height && (r.right > by.right + 2 || r.left < by.left - 2 || r.bottom > by.bottom + 2);
+    const paper = { left: rtl ? 0 : -Infinity, right: rtl ? Infinity : wide, bottom: Infinity };
+    // within is what e can be seen in, null when the page hides what is past it
+    const within = (e) => {
+      for (let a = e; a && a !== document.documentElement && a !== document.body; a = a.parentElement ?? a.getRootNode().host) {
+        const s = style(a), how = s.overflowX + " " + s.overflowY;
+        if (/auto|scroll/.test(how) && (a.scrollHeight > a.clientHeight + 2 || a.scrollWidth > a.clientWidth + 2)) return a.getBoundingClientRect();
+        if (/hidden|clip/.test(how)) return null;
+      }
+      return paper;
+    };
+    for (const e of every("body *")) {
+      if (found.length > 15) break;
+      if (/^(script|style|template|noscript)$/i.test(e.localName) || !e.getClientRects().length || style(e).visibility !== "visible") continue;
+      const picture = /^(img|canvas|video)$/i.test(e.localName) && style(e).position !== "absolute";
+      const texts = [...e.childNodes].filter((n) => n.nodeType === 3 && n.data.trim());
+      if (!picture && !texts.length) continue;
+      const by = within(e);
+      if (!by) continue;
+      if (picture && out(e.getBoundingClientRect(), by)) found.push("a picture" + (e.alt ? " (" + e.alt.slice(0, 60) + ")" : ""));
+      for (const n of texts) {
+        range.selectNodeContents(n);
+        if ([...range.getClientRects()].some((r) => out(r, by))) found.push(n.data.trim().replace(/\s+/g, " ").slice(0, 60));
+      }
+    }
+    return found;
+  };
+  return { ready, mark, cut, pages: () => pages, softened: () => softened };
 })

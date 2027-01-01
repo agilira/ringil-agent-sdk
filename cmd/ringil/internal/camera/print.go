@@ -25,6 +25,7 @@ import (
 
 	"github.com/agilira/go-errors"
 
+	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/pdf"
 	"github.com/agilira/ringil-agent-sdk/serve"
@@ -74,6 +75,29 @@ type PrintedPage struct {
 	Page Page
 }
 
+// Said is what the agent is told of the page as it was printed: on what, and
+// all that is not in the PDF as it is on a screen.
+func (p PrintedPage) Said() string {
+	var said []string
+	add := func(there bool, what string) {
+		if there {
+			said = append(said, what)
+		}
+	}
+	on := fmt.Sprintf("Printed on paper of %g x %g mm", math.Round(p.Paper.Wide*10)/10, math.Round(p.Paper.High*10)/10)
+	if !p.Paper.Asked {
+		on += ", for the page asks for none (@page { size: ...; margin: ... })"
+	}
+	add(true, on+".")
+	add(len(p.Page.Cut) > 0, "CUT OFF, past the edge of the paper or in a part that scrolls: "+few(p.Page.Cut, " | ")+". Correct the page before you say it is done: what is in it is as wide as the paper (width: 100%, smaller letters, or @page { size: A4 landscape }), and nothing scrolls (no fixed height, no overflow: auto).")
+	add(p.Lost > 0, fmt.Sprintf("Links that do not work in the PDF: %d. One goes to a whole address (https://...) or to a place of the page (#name), not to another file.", p.Lost))
+	add(p.Page.Softened > 0, fmt.Sprintf("Things whose filter (blur, shadow, black and white, ...) is not in the PDF: %d. They are there, without it.", p.Page.Softened))
+	add(p.Paper.More, "What @page says of some pages alone, or puts in the margins (a page number), is not in the PDF.")
+	add(p.Page.Broken > 0, fmt.Sprintf("Pictures that are not in the PDF: %d. A page has those of its own folder, nothing from the web.", p.Page.Broken))
+	add(p.Page.Fontless, "A typeface it asks for could not be had: another is in its place.")
+	return strings.Join(said, "\n") + p.Page.wrong()
+}
+
 // Print has press print the file (Take).
 func Print(ctx context.Context, press Printer, office func() string, file serve.ToDraw) (out PrintedPage, err error) {
 	folder, err := os.MkdirTemp("", "ringil-print-")
@@ -81,12 +105,17 @@ func Print(ctx context.Context, press Printer, office func() string, file serve.
 		return out, errors.Wrap(err, clierr.Usage, "no room to print the page")
 	}
 	defer func() { _ = os.RemoveAll(folder) }()
-	s := Sheet{Plain: filepath.Join(folder, "plain.pdf"), Marked: filepath.Join(folder, "marked.pdf"), Paper: PaperOf(file.Draw().Page)}
+	s := Sheet{Plain: filepath.Join(folder, "plain.pdf"), Marked: filepath.Join(folder, "marked.pdf")}
+	if file.Kind == artifact.SVG {
+		s.Paper = drawingPaper(file.Data)
+	} else {
+		s.Paper = PaperOf(file.Draw().Page)
+	}
 	s.Ready = rand.Text()
 	s.Mark = fmt.Sprintf("window[%q](%d)", s.Ready+"mark", pdf.MaxMarks)
 	wide, high := s.Paper.inside()
 	s.Width, s.Height = int(math.Round(wide*96/perInch)), int(math.Ceil(high*96/perInch))
-	file.Script, file.Nonce = script(s.Ready, nil, fmt.Sprintf("%s(%.3f, %.3f, %s)", strings.TrimSpace(cameraPrintJS), wide*96/perInch, high*96/perInch, strings.TrimSpace(cameraFilterJS))), rand.Text()
+	file.Script, file.Nonce = script(s.Ready, nil, fmt.Sprintf("%s(%.3f, %.3f, %s, %t)", strings.TrimSpace(cameraPrintJS), wide*96/perInch, high*96/perInch, strings.TrimSpace(cameraFilterJS), file.Kind == artifact.SVG)), rand.Text()
 	var did Printout
 	out.Paper = s.Paper
 	out.Page, err = given(ctx, office, s.Shot, file, printTime, errPrintSlow, func(ctx context.Context, shot Shot) (string, error) {
@@ -96,6 +125,9 @@ func Print(ctx context.Context, press Printer, office func() string, file serve.
 	})
 	if err != nil {
 		return out, err
+	}
+	if out.Page.Broken < 0 {
+		return out, errors.New(clierr.Usage, "it is not a valid SVG. Check its XML (every element closed, quotes, & written &amp;, the xmlns)")
 	}
 	out.PDF, out.Lost, err = s.finished(ctx, did.Links, out.Page.Pages)
 	return out, err

@@ -7,6 +7,9 @@ package camera
 
 import (
 	"bytes"
+	"cmp"
+	"encoding/xml"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -61,6 +64,67 @@ func PaperOf(page []byte) Paper {
 			}
 		}
 	}
+}
+
+// drawingPaper is the paper an SVG is printed on, all of it, with no margins: as
+// large as it says it is, or as its viewBox at 96 dots per inch.
+func drawingPaper(drawing []byte) Paper {
+	wide, high := drawingSize(drawing)
+	// a side too short, or too long, and the other with it
+	scale := max(1, minPaper/min(wide, high))
+	scale *= min(1, maxPaper/(max(wide, high)*scale))
+	side := func(v float64) float64 { return max(v*scale, minPaper) }
+	return Paper{Wide: side(wide), High: side(high), Asked: true}
+}
+
+// drawingSize is how large an SVG is, in millimetres: 300 pixels by 150 when
+// it does not say, as in a browser.
+func drawingSize(drawing []byte) (wide, high float64) {
+	said := rootOf(drawing)
+	wide, high = drawnLength(said["width"]), drawnLength(said["height"])
+	across, down := 300*units["px"], 150*units["px"]
+	box := strings.FieldsFunc(said["viewBox"], func(r rune) bool { return strings.ContainsRune(", \t\r\n", r) })
+	if len(box) != 4 || drawnLength(box[2]) == 0 || drawnLength(box[3]) == 0 {
+		return cmp.Or(wide, across), cmp.Or(high, down)
+	}
+	across, down = drawnLength(box[2]), drawnLength(box[3])
+	if wide == 0 && high == 0 {
+		return across, down
+	}
+	return cmp.Or(wide, high*across/down), cmp.Or(high, wide*down/across)
+}
+
+// rootOf is what the first element of an SVG says of itself.
+func rootOf(drawing []byte) map[string]string {
+	d := xml.NewDecoder(bytes.NewReader(drawing))
+	d.Strict = false
+	d.CharsetReader = func(_ string, r io.Reader) (io.Reader, error) { return r, nil } // names and numbers are ASCII
+	said := map[string]string{}
+	for {
+		t, err := d.Token()
+		if err != nil {
+			return said
+		}
+		if root, ok := t.(xml.StartElement); ok {
+			for _, a := range root.Attr {
+				said[a.Name.Local] = a.Value
+			}
+			return said
+		}
+	}
+}
+
+// drawnLength reads a length of an SVG, where a number alone is pixels; 0 for
+// none, or a part of what is around it.
+func drawnLength(v string) float64 {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if n, err := strconv.ParseFloat(v, 64); err == nil {
+		v = strconv.FormatFloat(n, 'f', -1, 64) + "px"
+	}
+	if n, ok := lengthOf(v); ok && n > 0 {
+		return n
+	}
+	return 0
 }
 
 func attribute(t html.Token, name string) string {

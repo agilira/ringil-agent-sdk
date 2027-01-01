@@ -315,9 +315,9 @@ func (p placed) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutp
 	at := pathsec.Real(p.c.absPath(path))
 	p.c.shop.pdfs.keep(at, from)
 	if filepath.Dir(at) != dir {
-		out.Content += "\nIt is not in the folder of the user's PDF: tell them where it is, " + said(at) + "."
+		out.Content += "\nIt is not in the folder of the user's file: tell them where it is, " + said(at) + "."
 	} else {
-		out.Content += "\nIt is in the same folder as the user's PDF: tell them so, with its name."
+		out.Content += "\nIt is in the same folder as the user's file: tell them so, with its name."
 	}
 	if _, worker := delegate.Current(ctx); !worker && !dirs.Within(at, p.c.shop.root) {
 		p.c.shop.leave()

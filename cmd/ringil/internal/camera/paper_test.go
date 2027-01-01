@@ -84,3 +84,24 @@ func FuzzPaperOf(f *testing.F) {
 		}
 	})
 }
+
+func TestDrawingPaper(t *testing.T) {
+	for root, want := range map[string]string{
+		`width="210mm" height="297mm" viewBox="0 0 100 100"`: "210x297",
+		`viewBox="0 0 960 480"`:                              "254x127",
+		`viewBox="0,0,960,480" width="100%"`:                 "254x127",
+		`viewBox="0 0 2 1" width="10cm"`:                     "100x50",
+		`viewBox="0 0 2 1" height="960"`:                     "508x254",
+		`width="960" height="480px"`:                         "254x127",
+		`viewBox="0 0 24 24"`:                                "20x20",
+		`viewBox="0 0 96000 48000"`:                          "2000x1000",
+		`viewBox="0 0 1 100000"`:                             "20x2000",
+		`viewBox="0 0 0 -1" width="NaN" height="Inf"`:        "79.375x39.688",
+		``: "79.375x39.688",
+	} {
+		p := drawingPaper([]byte(`<?xml version="1.0" encoding="latin1"?><!DOCTYPE svg><!-- <b width="1"> --><svg ` + root + `><g width="5" height="5"/>`))
+		if got := fmt.Sprintf("%.5gx%.5g", p.Wide, p.High); got != want || !p.Asked || p.Top+p.Left != 0 {
+			t.Errorf("%s: %s, not %s", root, got, want)
+		}
+	}
+}

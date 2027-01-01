@@ -25,10 +25,12 @@ import (
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 
+	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/document"
 	"github.com/agilira/ringil-agent-sdk/fonts"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
 )
 
 // livePrint prints pages with the window's browser.
@@ -334,5 +336,117 @@ func TestLivePrintNeverEnds(t *testing.T) {
 	}
 	if _, err := prints(t.Context(), "dopo", "<p>ciao"); err != nil {
 		t.Error(err)
+	}
+}
+
+// printTool is edit_pdf with the window's browser, in a folder of these files.
+func printTool(t *testing.T, texts map[string]string) (edit func(path string, from ...string) (agent.ToolResult, error), work, dir string) {
+	t.Helper()
+	c, work, dir := liveCamera(t)
+	if c.press = camera.Press(); c.press == nil {
+		t.Skip("nothing prints on " + runtime.GOOS)
+	}
+	c.fonts = &fonts.Cache{Dir: t.TempDir()}
+	ws, err := files.New(files.Config{Dirs: []string{work}, Print: c.pagePrinter()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := agent.NewRegistry(ws.WriteTools()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.ws = ws
+	writeTexts(t, work, texts)
+	return func(path string, from ...string) (agent.ToolResult, error) {
+		var all []map[string]string
+		for _, f := range from {
+			all = append(all, map[string]string{"path": f})
+		}
+		return reg.Execute(t.Context(), agent.ToolCall{ID: "1", Name: "edit_pdf", Input: []byte(saidJSON(map[string]any{"path": path, "from": all}))})
+	}, work, dir
+}
+
+// edit_pdf prints a page with its files beside it and a drawing on paper of its
+// own, put with a PDF there already; the links still work in it.
+func TestLivePrintTool(t *testing.T) {
+	edit, work, dir := printTool(t, map[string]string{
+		"stile/a.css":   `@page{size:A5;margin:0}body{margin:0}section{height:210mm;background:#0a4 url(q.svg) no-repeat}`,
+		"stile/q.svg":   `<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="#00f"/></svg>`,
+		"pagina.html":   `<!doctype html><meta charset=utf-8><link rel=stylesheet href="stile/a.css"><section><a href="#due" style="position:absolute;top:60mm">alla due</a> <a style="position:absolute;top:70mm" href="https://e.com/x">fuori</a></section><section id=due>Seconda</section>`,
+		"cartolina.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 480"><rect width="960" height="480" fill="#0a4"/><text x="100" y="200" font-size="60">Cartolina</text></svg>`,
+		"vecchio.pdf":   twoPages,
+		"non.svg":       `<svg><g></svg>`,
+	})
+	out, err := edit("insieme.pdf", "vecchio.pdf", "pagina.html", "cartolina.svg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Log(out.Content)
+	data := []byte(textAt(t, filepath.Join(work, "insieme.pdf")))
+	_ = os.WriteFile(filepath.Join(dir, "insieme.pdf"), data, 0o600) // #nosec G703 -- the trial's own folder
+	words, sheets := readBack(t, data)
+	if len(sheets) != 5 || !strings.Contains(strings.Join(words, " "), "Seconda") || !strings.Contains(strings.Join(words, " "), "Cartolina") {
+		t.Fatalf("%d sheets %q", len(sheets), words)
+	}
+	fullOf(t, sheets[2:])
+	if r, _, b, _ := sheets[2].At(10, 10).RGBA(); r>>8 > 30 || b>>8 < 200 {
+		t.Error("the picture that the style names is not there")
+	}
+	goesTo(t, data)
+	if _, err := edit("no.pdf", "non.svg"); err == nil || !strings.Contains(err.Error(), "not a valid SVG") {
+		t.Error(err)
+	}
+}
+
+// goesTo: of the two links of the third page, one goes to the fourth, and one out.
+func goesTo(t *testing.T, data []byte) {
+	t.Helper()
+	f := pagesOf(t, data, 5)
+	page, _, _, err := f.PageDict(t.Context(), 3, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := f.DereferenceArray(page["Annots"])
+	if err != nil || len(links) != 2 {
+		t.Fatal(links, err)
+	}
+	fourth, err := f.PageDictIndRef(t.Context(), 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	said := fmt.Sprint(doesOf(f, links[0]), doesOf(f, links[1]))
+	if !strings.Contains(said, fmt.Sprintf("%X", "https://e.com/x")) || !strings.Contains(said, fourth.String()) {
+		t.Errorf("no way to %s, or out, in %s", fourth, said)
+	}
+}
+
+// doesOf is what a link does, as the PDF says it.
+func doesOf(f *model.Context, link types.Object) (said []types.Object) {
+	d, _ := f.DereferenceDict(link)
+	for _, name := range []string{"Dest", "A"} {
+		o, _ := f.Dereference(d[name])
+		said = append(said, o)
+	}
+	return said
+}
+
+// What is past the paper, or in a part that scrolls, is told: it is in no PDF.
+func TestLivePrintCut(t *testing.T) {
+	prints := livePrint(t)
+	for name, x := range map[string]struct{ page, cut string }{
+		"larga":    {`<table style="width:1600px"><tr><td>prima<td style="text-align:right">ULTIMA</table>`, "ULTIMA"},
+		"scorre":   {`<div style="height:200px;overflow:auto"><p style="height:900px">uno<p>FINE</div>`, "FINE"},
+		"foto":     {`<img alt=panorama style="width:1600px;height:90px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>">`, "a picture (panorama)"},
+		"nascosta": {`<div style="overflow:hidden"><p style="white-space:nowrap;margin-left:700px">fuori anche sullo schermo</div>`, ""},
+		"giusta":   {`<h1>Titolo</h1><p>` + strings.Repeat(liveWords, 30) + `<table style="width:100%"><tr><td>a<td style="text-align:right">b</table><div style="overflow:auto">tutto</div>`, ""},
+		"colonne":  {`<div style="columns:2">` + many(60, `<p>riga %d `+liveWords) + `</div>`, ""},
+	} {
+		out, err := prints(t.Context(), "taglio-"+name, x.page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(out.Page.Cut, "|"); got != x.cut {
+			t.Errorf("%s: cut %q, not %q", name, got, x.cut)
+		}
 	}
 }

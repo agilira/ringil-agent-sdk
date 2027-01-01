@@ -430,13 +430,14 @@
       await lived();
       if (steps.length) did = await used();
     } catch { /* drawn as it is */ }
-    let pages, softened;
+    let pages, softened, cut;
     if (printing) { // on paper: no window to see it through
       scroll({ top: 0, behavior: "instant" });
       const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet });
       try { await paper.ready(); } catch { /* printed as it is */ }
       pages = paper.pages();
       softened = paper.softened();
+      cut = quietly(paper.cut);
       Object.defineProperty(window, ready + "mark", { value: (n) => quietly(() => paper.mark(n)) ?? "[]" });
     }
     const past = page.scrollWidth > innerWidth && sideways(page) ? page.scrollWidth : 0;
@@ -453,7 +454,7 @@
       void page.scrollWidth; // laid out again before its picture
       await turn();
     }
-    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did, pages, softened })].join(" ");
+    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did, pages, softened, cut })].join(" ");
     Object.defineProperty(window, ready, { value: said });
     messages?.postMessage(ready + " " + said);
   };

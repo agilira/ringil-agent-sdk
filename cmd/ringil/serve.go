@@ -464,7 +464,7 @@ func (c *cli) forRun() *cli {
 		newSandbox: c.newSandbox, cwd: c.cwd, home: c.home, documents: c.documents, server: c.server, remote: c.remote, added: c.added, openWeb: c.openWeb, inImage: c.inImage, shared: true, events: c.events,
 		triggers: c.triggers, bridge: c.bridge, slackBridge: c.slackBridge, board: c.board, settings: c.settings, secrets: c.secrets,
 		signIns: c.signIns, caps: c.caps, chatgptIssuer: c.chatgptIssuer, chatgptBase: c.chatgptBase, prices: c.prices,
-		components: c.components, recordings: c.recordings, fonts: c.fonts, camera: c.camera, traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki, noJudge: c.noJudge, answers: c.answers, noTitles: c.noTitles,
+		components: c.components, recordings: c.recordings, fonts: c.fonts, camera: c.camera, press: c.press, traces: c.traces, traceWarned: c.traceWarned, wfRuns: c.wfRuns, serveCtx: c.serveCtx, workflowLife: c.workflowLife, wikis: c.wikis, noWiki: c.noWiki, noJudge: c.noJudge, answers: c.answers, noTitles: c.noTitles,
 		keepLock: c.keepLock, learned: &learnedRules{}, actedIn: c.actedIn, labels: c.labels, spend: c.ledger(), budget: newRunBudget()} // a run's own answers: an "always" lasts in ringil.yaml, revoked by editing it
 }
 

@@ -139,6 +139,9 @@ type Config struct {
 	// Blind: the model sees no pictures. read_document and edit_pdf give
 	// it none, and say so: sent one, the run would end there.
 	Blind bool
+	// Print makes a PDF of the page (HTML, SVG) at path, a real one, that holds
+	// data: edit_pdf then takes pages too. Nil where nothing prints.
+	Print func(ctx context.Context, path string, data []byte) (Printed, error)
 	// Trash moves a real path to the computer's trash (trash.Move); nil,
 	// organize_files deletes nothing.
 	Trash func(path string) error
@@ -257,7 +260,7 @@ func New(cfg Config) (Workspace, error) {
 	if err != nil {
 		return nil, errors.New(ErrConfig, "bad protected pattern")
 	}
-	w := &workspace{policy: pol, ask: cfg.Ask, allowFile: cfg.AllowFile, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed, blind: cfg.Blind, trash: cfg.Trash, organized: cfg.Organized}
+	w := &workspace{policy: pol, ask: cfg.Ask, allowFile: cfg.AllowFile, protected: prot, files: exactFiles(cfg.ProtectedFiles), confirmProtected: cfg.ConfirmProtected, movable: cfg.Movable, revealed: cfg.Reveal, hide: cfg.Hide, closed: cfg.Closed, blind: cfg.Blind, trash: cfg.Trash, print: cfg.Print, organized: cfg.Organized}
 	if err := w.grant(cfg); err != nil {
 		return nil, err
 	}
@@ -409,6 +412,7 @@ type workspace struct {
 	closed           func(abs string) error                 // Config.Closed
 	blind            bool                                   // Config.Blind
 	trash            func(string) error                     // Config.Trash
+	print            func(context.Context, string, []byte) (Printed, error)
 	organized        func(context.Context, []Organized) string
 	organizing       sync.Mutex // one organize_files at a time
 	policy           policy
