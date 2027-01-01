@@ -72,7 +72,7 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 	if err != nil {
 		return none, err
 	}
-	r, l, err := w.newPDF(ctx, in, t.real, earlier)
+	r, l, err := w.newPDF(ctx, in, t.real, was, earlier)
 	if err != nil {
 		return none, err
 	}
@@ -103,7 +103,7 @@ type madePDF struct {
 
 // newPDF is the PDF asked for, to be written at real, with what the run was
 // shown of the one there. One of an earlier work is only changed further.
-func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earlier bool) (madePDF, looked, error) {
+func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, was []byte, earlier bool) (madePDF, looked, error) {
 	sources, err := w.pdfSources(ctx, in.From)
 	if err != nil {
 		return madePDF{}, looked{}, err
@@ -111,6 +111,9 @@ func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earli
 	goesOn := slices.ContainsFunc(sources, func(s source) bool { return pathsec.Real(s.Path) == real })
 	if earlier && !w.goesOver(ctx, sources, real, goesOn) { // put together with others, or cut, it would be lost too
 		return madePDF{}, looked{}, agent.ToolError(ErrInput, w.display(real)+" is there already, from an earlier work: made anew, that would be lost. Give in path a new name, and tell the user which file is the new one.")
+	}
+	if err := w.notesFirst(ctx, sources, real, was); err != nil {
+		return madePDF{}, looked{}, err
 	}
 	l, err := w.again(agent.RunID(ctx), real, !goesOn)
 	if err == nil {
@@ -489,6 +492,7 @@ func (w *workspace) sawPDF(ctx context.Context, o *opened, doc *document.Doc, fo
 	doc.Text = w.originText(ctx, o.real) + notesText(ctx, o) + chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
 	doc.Scans = scansIn(doc.Text, doc.Scans)
 	w.remember(o.real, now)
+	w.toldNotes(agent.RunID(ctx), o.real, now.sum)
 	return nil
 }
 

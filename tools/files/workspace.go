@@ -451,6 +451,7 @@ type workspace struct {
 	copies map[string][sha256.Size]byte
 	// looks are the PDFs edit_pdf made, by their real paths.
 	looks map[string]looked
+	noted map[string]looked    // the PDFs whose notes a run was told, as they were then
 	shuts map[string]time.Time // the PDFs that cannot be opened, and when they were written
 	// settled are the PDFs not made lighter, by the run that was told so
 	settled map[string][]string

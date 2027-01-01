@@ -6,6 +6,7 @@
 package files
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -16,6 +17,7 @@ import (
 	"testing"
 
 	agent "github.com/agilira/ringil-agent-sdk"
+	"github.com/agilira/ringil-agent-sdk/pdf"
 )
 
 // printing is a workspace whose printer makes a page for each line of a page,
@@ -34,6 +36,8 @@ func printing(t *testing.T, files map[string]string) (dir string, r agent.Regist
 			drawn = append(drawn, "("+strings.TrimSpace(l)+") Tj")
 		}
 		return Printed{PDF: []byte(onePDF(drawn...)), Said: "Links that do not work in the PDF: 2."}, nil
+	}, PrintedFrom: func(_ context.Context, real string) (string, bool) { // the page of its name
+		return strings.TrimSuffix(real, ".pdf") + ".html", false
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -120,5 +124,51 @@ func TestEditPDFPrintRefused(t *testing.T) {
 		if strings.Contains(tool.Spec().Description, "@page") {
 			t.Error("pages are offered where nothing prints")
 		}
+	}
+}
+
+// Notes the person marked on a printed PDF stop a new print once, told one by
+// one; read, or told so, the page is printed over it. Marked anew, they stop it
+// again.
+func TestEditPDFPrintsOverNotes(t *testing.T) {
+	dir, r, asked := printing(t, map[string]string{"p.html": "Uno"})
+	print := args{"path": "p.pdf", "from": from("p.html")}
+	mark := func(text string) { marked(t, filepath.Join(dir, "p.pdf"), text) }
+	refused := func(note string) {
+		t.Helper()
+		was := len(*asked)
+		_, err := call(t, r, "edit_pdf", print)
+		if err == nil || !strings.Contains(err.Error(), "notes that you have not read") || !strings.Contains(err.Error(), note) || len(*asked) != was {
+			t.Error(err, len(*asked)-was)
+		}
+	}
+	mustCall(t, r, "edit_pdf", print)
+	mark("piu' grande")
+	refused("piu' grande")
+	if out := callPDF(t, r, print); out.IsError || !strings.Contains(out.Content, "The notes that were marked on it, 1,") {
+		t.Error(out.Content)
+	}
+	mark("rosso")
+	mustCall(t, r, "read_document", args{"path": "p.pdf"})
+	mark("anzi blu")
+	refused("anzi blu")
+	mark("o verde")
+	mustCall(t, r, "read_document", args{"path": "p.pdf"})
+	mustCall(t, r, "edit_pdf", print)
+}
+
+// marked puts a note of the person's on the PDF at path, as the app does.
+func marked(t *testing.T, path, text string) {
+	t.Helper()
+	data, err := os.ReadFile(path) // #nosec G304 -- a test's file
+	if err != nil {
+		t.Fatal(err)
+	}
+	noted, err := pdf.Annotate(t.Context(), bytes.NewReader(data), int64(len(data)), pdf.NotesChange{Add: []pdf.Note{{Page: 1, Kind: pdf.Area, Rect: pdf.Rect{10, 10, 90, 90}, Text: text}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, KeepMade(data, noted.Data), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
