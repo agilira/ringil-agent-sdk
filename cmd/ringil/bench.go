@@ -76,13 +76,17 @@ type lent struct {
 	was, is fileStamp // it, and the copy, when it was made
 }
 
+// windowsWork is the folder in the home that holds the benches on Windows.
+const windowsWork = ".ringil-work"
+
 // benchRoot is the folder of all benches. On Windows the sandbox takes no
-// folder in AppData, where the caches are.
+// folder in AppData, where the caches are; nor is it in a folder named
+// ringilDir, that the file tools never read (1/1).
 func benchRoot() (string, error) {
 	base, err := os.UserCacheDir()
 	if runtime.GOOS == "windows" {
 		if base, err = os.UserHomeDir(); err == nil {
-			base = filepath.Join(base, ".ringil")
+			base = filepath.Join(base, windowsWork)
 		}
 	} else {
 		base = filepath.Join(base, "ringil")

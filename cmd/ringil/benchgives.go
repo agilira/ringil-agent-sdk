@@ -475,8 +475,12 @@ func (g *giver) here(text string) string {
 // theirs is text with the bench told as the user's folder.
 func (g *giver) theirs(text string) string {
 	text = replacePath(text, g.b.dir, g.start)
-	if runtime.GOOS == "windows" { // as Python writes it
-		text = replacePath(text, strings.ReplaceAll(g.b.dir, `\`, `\\`), strings.ReplaceAll(g.start, `\`, `\\`))
+	if runtime.GOOS == "windows" { // as Python writes it, and writes again what it wrote
+		from, to := g.b.dir, g.start
+		for range 2 {
+			from, to = strings.ReplaceAll(from, `\`, `\\`), strings.ReplaceAll(to, `\`, `\\`)
+			text = replacePath(text, from, to)
+		}
 	}
 	return text
 }

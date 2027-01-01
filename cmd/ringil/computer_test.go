@@ -26,6 +26,17 @@ func TestEverySystemIsSeen(t *testing.T) {
 	wantIn(t, computerNow(t.Context()), want...)
 }
 
+// A look that takes longer than the caches may is told all the same.
+func TestASlowComputerIsTold(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("sleep is no program there")
+	}
+	was := looks[runtime.GOOS]
+	t.Cleanup(func() { looks[runtime.GOOS] = was })
+	looks[runtime.GOOS] = []look{{line: []string{"sh", "-c", "sleep 8.5; echo lento"}}}
+	wantIn(t, computerNow(t.Context()), "lento")
+}
+
 func TestTheComputerIsTold(t *testing.T) {
 	if runtime.GOOS != "linux" {
 		t.Skip("what is said is each system's own")

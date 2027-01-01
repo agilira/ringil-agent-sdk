@@ -30,6 +30,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/pathsec"
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
+	"github.com/agilira/ringil-agent-sdk/tools/files"
 	"github.com/agilira/ringil-agent-sdk/tools/python"
 )
 
@@ -192,6 +193,18 @@ func TestBooksFromOthersAreDelivered(t *testing.T) {
 	wantIn(t, said[3], "Not put in the user's folder. nuovo.xlsx")
 	if got := strings.Join(entriesOf(t, dir), " "); got != "a.csv febbraio.xlsx marzo.xlsx" {
 		t.Errorf("%s\n%q", got, said)
+	}
+}
+
+// The file tools read what is on the bench, on every system: on Windows its
+// folder was one they never show (1/1).
+func TestTheBenchIsRead(t *testing.T) {
+	root, err := benchRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if files.Excluded(filepath.Join(root, "b-1", workDir, "rows.csv"), newHarness(t, "").c.excluded()) {
+		t.Errorf("%s is never read", root)
 	}
 }
 

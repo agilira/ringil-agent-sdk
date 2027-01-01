@@ -24,8 +24,12 @@ import (
 )
 
 const (
-	// maxLooking is how long the computer is looked at.
-	maxLooking = 6 * time.Second
+	// maxLooking is how long the computer may take to say how it is: a slow one
+	// is who it is asked of, and Windows' took over 6 seconds (1/1).
+	maxLooking = 20 * time.Second
+	// maxMeasuring is how long its caches are measured: what is not seen by then
+	// is told.
+	maxMeasuring = 6 * time.Second
 	// topLines is what is kept of the programs running, heaviest first.
 	topLines = 20
 	// leastCache is the size from which a cache is told, maxCaches how many are.
@@ -75,6 +79,8 @@ Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Where-Object { $_.Nam
 // computerNow is the state of the computer, for a model; what cannot be seen
 // is left out.
 func computerNow(ctx context.Context) string {
+	measuring, enough := context.WithTimeout(ctx, maxMeasuring)
+	defer enough()
 	ctx, done := context.WithTimeout(ctx, maxLooking)
 	defer done()
 	all := looks[runtime.GOOS]
@@ -83,7 +89,7 @@ func computerNow(ctx context.Context) string {
 		said[i] = make(chan string, 1)
 		go func() {
 			if i == len(all) {
-				said[i] <- cachesNow(ctx)
+				said[i] <- cachesNow(measuring)
 				return
 			}
 			said[i] <- all[i].run(ctx)
@@ -91,11 +97,11 @@ func computerNow(ctx context.Context) string {
 	}
 	var parts, late []string
 	for i, from := range said {
-		what := "the caches"
+		what, until := "the caches", measuring
 		if i < len(all) {
-			what = all[i].line[0]
+			what, until = all[i].line[0], ctx
 		}
-		if got, ok := inTime(ctx, from); got != "" {
+		if got, ok := inTime(until, from); got != "" {
 			parts = append(parts, got)
 		} else if !ok || i < len(all) {
 			late = append(late, what)

@@ -41,7 +41,7 @@ const (
 
 // unlistedDirs are folders never listed: a repository's, Ringil's, what
 // tools install.
-var unlistedDirs = map[string]bool{".git": true, ".ringil": true, "node_modules": true, "__pycache__": true, "vendor": true}
+var unlistedDirs = map[string]bool{".git": true, ".ringil": true, windowsWork: true, "node_modules": true, "__pycache__": true, "vendor": true}
 
 // shownKinds are the kinds of artifact a command's new file is shown as:
 // documents, pages, images and media; never code nor an unknown file.
