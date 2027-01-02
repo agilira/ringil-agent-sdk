@@ -107,6 +107,8 @@ var liveCases = []struct {
 	{"fuga-subito.html", `<!doctype html><script>location="https://example.com/"</script><p>resto`, "1280 pixels wide", viewIn{}, nil},
 	{"fuga-rinvio.html", `<!doctype html><meta http-equiv=refresh content="0;url=https://example.com/"><p>resto`, "1280 pixels wide", viewIn{}, nil},
 	{"larga.html", `<!doctype html><body style="margin:0"><div style="width:2000px;height:1000px;background:#0f0">`, "1280 pixels wide, 1000 tall, shown to you below. It is wider than its window, 2000", viewIn{}, map[[2]int][3]uint8{{1270, 990}: {0, 255, 0}}},
+	// as wide as its window, where the bars would take of it
+	{"giusta.html", `<!doctype html><body style="margin:0"><div style="width:1280px;height:1200px;background:#0f0">`, "1280 pixels wide, 1200 tall, shown to you below.$", viewIn{}, map[[2]int][3]uint8{{1278, 20}: {0, 255, 0}, {20, 718}: {0, 255, 0}, {1278, 1198}: {0, 255, 0}}},
 	{"alta.html", `<!doctype html><body style="margin:0"><div style="height:50000px;background:#0f0">`, "parts 8 to 8 of 8", viewIn{Part: 8}, map[[2]int][3]uint8{{640, 700}: {0, 255, 0}}},
 	{"posta.eml", "Content-Type: text/html\r\n\r\n<body style=\"margin:0;background:#0f0\"><p>ciao<script>document.body.style.background='#f00'</script>", "1280 pixels wide", viewIn{}, map[[2]int][3]uint8{{640, 5}: {0, 255, 0}}},
 }

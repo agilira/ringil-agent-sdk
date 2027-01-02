@@ -27,6 +27,16 @@
   Element.prototype.attachShadow = function (how) { const root = attach.call(this, how); roots.push(root); return root; };
   const every = (what) => roots.flatMap((root) => [...root.querySelectorAll(what)]);
 
+  // Scroll bars take of the page's width where they are always shown, as on a
+  // Mac with a mouse. Hidden before the page is laid out: WebKit keeps their
+  // room in a page just as wide as its window, if it is later (CI 2/1).
+  const noBars = () => {
+    const none = new CSSStyleSheet();
+    none.replaceSync("::-webkit-scrollbar{display:none}");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, none];
+  };
+  noBars();
+
   const own = document.currentScript, tried = trying({ every, style, scroll, listen, realNow, line: own.textContent.split("\n").length - 1 });
   own.remove(); // a page that read it could answer in its place
 
@@ -440,9 +450,10 @@
     let valid = false, did = [];
     try {
       valid = drawing();
+      noBars(); // the page may have put its own sheets in the place of this
       const bare = new CSSStyleSheet();
-      // they take of its width; what the browser itself moves gets no frame
-      bare.replaceSync("::-webkit-scrollbar{display:none}*{scroll-behavior:auto!important}::details-content{transition:none!important}");
+      // what the browser itself moves gets no frame
+      bare.replaceSync("*{scroll-behavior:auto!important}::details-content{transition:none!important}");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, bare];
       adopt();
       meet();
