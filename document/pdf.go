@@ -7,6 +7,7 @@ package document
 
 import (
 	"io"
+	"math"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/agilira/go-errors"
 	"github.com/agilira/ringil-agent-sdk/internal/pdfengine"
+	"github.com/agilira/ringil-agent-sdk/internal/pdftext"
 	"github.com/klippa-app/go-pdfium"
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
@@ -77,7 +79,7 @@ func (p pdfPages) write(out *writer) ([]Scan, error) {
 	var empty []Scan
 	blanks := 0
 	for n := 1; n <= p.pages && n <= maxPages; n++ {
-		text, err := p.page(n)
+		text, err := p.page(n, charsFor(out.max-out.b.Len()))
 		if err != nil && p.stopped.Load() { // a page read whole is kept, even at the bell
 			return empty, out.write("[reading the PDF took more than " + p.after.String() + ": pages " + strconv.Itoa(n) + " to " + strconv.Itoa(p.pages) + " are not read]\n")
 		}
@@ -135,14 +137,44 @@ func (p pdfPages) end(out *writer, empty int) error {
 
 var pdfNewlines = strings.NewReplacer("\r\n", "\n", "\r", "\n")
 
+// charsFor is how many characters of a page are read to fill room bytes: more
+// than fit, as some are not written.
+func charsFor(room int) int {
+	room = max(room, 0)
+	if room > (math.MaxInt-1024)/4 {
+		return math.MaxInt
+	}
+	return room*4 + 1024
+}
+
 // page is page n's text, its lines ended by \n; a page the engine cannot
 // read is an error, not the end of the document.
-func (p pdfPages) page(n int) (string, error) {
-	res, err := p.inst.GetPageText(&requests.GetPageText{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: p.doc, Index: n - 1}}})
+func (p pdfPages) page(n, limit int) (string, error) {
+	t, err := p.inst.FPDFText_LoadPage(&requests.FPDFText_LoadPage{Page: requests.Page{ByIndex: &requests.PageByIndex{Document: p.doc, Index: n - 1}}})
 	if err != nil {
 		return "", err
 	}
-	return pdfNewlines.Replace(res.Text), nil
+	defer func() {
+		if !p.stopped.Load() {
+			_, _ = p.inst.FPDFText_ClosePage(&requests.FPDFText_ClosePage{TextPage: t.TextPage})
+		}
+	}()
+	all, err := pdftext.Read(p.inst, t.TextPage, limit, func() error {
+		if p.stopped.Load() {
+			return errors.New(errFull, "the time was up")
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	var text strings.Builder
+	for _, c := range all {
+		if c.R != 0 {
+			text.WriteRune(c.R)
+		}
+	}
+	return pdfNewlines.Replace(text.String()), nil
 }
 
 // pageNote is a page's text as written: a note for a page that could not

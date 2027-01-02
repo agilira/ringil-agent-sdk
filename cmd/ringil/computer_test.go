@@ -6,11 +6,13 @@
 package main
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agilira/ringil-agent-sdk/provider/fake"
 	"github.com/agilira/ringil-agent-sdk/sandbox"
@@ -23,7 +25,22 @@ func TestEverySystemIsSeen(t *testing.T) {
 	if want == nil || installs[runtime.GOOS] == "" {
 		t.Skip("a system the app is not made for")
 	}
-	wantIn(t, computerNow(t.Context()), want...)
+	var said []string // with the time they need: a busy runner took over the 20 seconds of the app (1/1)
+	for _, l := range looks[runtime.GOOS] {
+		said = append(said, l.run(t.Context()))
+	}
+	wantIn(t, strings.Join(said, "\n"), want...)
+}
+
+// What is not seen in time is said to be unknown, never left out.
+func TestWhatIsNotSeenInTimeIsTold(t *testing.T) {
+	sleep := map[bool][]string{false: {"sleep", "30"}, true: {"powershell", "-NoProfile", "-NonInteractive", "-Command", "Start-Sleep 30"}}[runtime.GOOS == "windows"]
+	was := looks[runtime.GOOS]
+	t.Cleanup(func() { looks[runtime.GOOS] = was })
+	looks[runtime.GOOS] = []look{{line: sleep}}
+	ctx, done := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer done()
+	wantIn(t, computerNow(ctx), "Not known, for want of time: "+sleep[0])
 }
 
 // A look that takes longer than the caches may is told all the same.
