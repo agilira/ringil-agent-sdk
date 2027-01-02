@@ -154,6 +154,7 @@ func (idx *index) moveFiles(moved map[string]string) map[string]string {
 			idx.Artifacts[i].Path, idx.Artifacts[i].ID = to, ids[a.ID]
 		}
 	}
+	idx.movePages(p.now)
 	idx.Works, idx.Begun = rekeyed(idx.Works, p), rekeyed(idx.Begun, p)
 	for i := range idx.Sets {
 		idx.Sets[i].Paths = p.all(idx.Sets[i].Paths)

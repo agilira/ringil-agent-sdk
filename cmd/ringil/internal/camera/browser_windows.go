@@ -39,8 +39,29 @@ import (
 // Browser takes pages' pictures with the system's browser.
 func Browser() Shooter { return windowShot }
 
-// windowShot takes a page's picture (shooter).
+// Press prints pages with the system's browser.
+func Press() Printer { return windowPrint }
+
+// windowShot takes a page's picture (Shooter).
 func windowShot(ctx context.Context, s Shot) (img image.Image, said string, err error) {
+	err = inBrowser(ctx, s, func(w *webShot) (err error) {
+		img, said, err = w.take()
+		return err
+	})
+	return img, said, err
+}
+
+// windowPrint prints a page (Printer): this browser writes the links itself.
+func windowPrint(ctx context.Context, s Sheet) (out Printout, err error) {
+	err = inBrowser(ctx, s.Shot, func(w *webShot) (err error) {
+		out.Said, err = w.print(s)
+		return err
+	})
+	return out, err
+}
+
+// inBrowser does do with a browser, on a thread of its own.
+func inBrowser(ctx context.Context, s Shot, do func(*webShot) error) (err error) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -52,10 +73,10 @@ func windowShot(ctx context.Context, s Shot) (img image.Image, said string, err 
 		defer win.CoUninitialize()
 		w := &webShot{ctx: ctx, shot: s}
 		defer w.close()
-		img, said, err = w.take()
+		err = do(w)
 	}()
 	<-done // it minds ctx itself
-	return img, said, err
+	return err
 }
 
 // comObject is an object of the browser's: its methods, by their place.
@@ -180,20 +201,7 @@ func (w *webShot) until(ok func() bool) error {
 }
 
 func (w *webShot) take() (image.Image, string, error) {
-	if err := w.open(); err != nil {
-		return nil, "", errors.Wrap(err, clierr.Usage, "the browser cannot start")
-	}
-	if _, err := w.dev("Emulation.setDeviceMetricsOverride", fmt.Sprintf(`{"width":%d,"height":%d,"deviceScaleFactor":1,"mobile":false}`, w.shot.Width, w.shot.Height)); err != nil {
-		return nil, "", err
-	}
-	link, err := win.UTF16PtrFromString(w.shot.Link)
-	if err != nil {
-		return nil, "", err
-	}
-	if err := w.view.call(webViewNavigate, uintptr(unsafe.Pointer(link))); err != nil {
-		return nil, "", err
-	}
-	said, err := w.ready()
+	said, err := w.opened()
 	if err != nil {
 		return nil, "", err
 	}
@@ -216,6 +224,46 @@ func (w *webShot) take() (image.Image, string, error) {
 	}
 	img, err := png.Decode(bytes.NewReader(out.Data))
 	return img, said, err
+}
+
+// print prints the page on the sheet.
+func (w *webShot) print(s Sheet) (string, error) {
+	said, err := w.opened()
+	if err != nil {
+		return "", err
+	}
+	p := s.Paper
+	got, err := w.dev("Page.printToPDF", fmt.Sprintf(`{"printBackground":true,"preferCSSPageSize":false,"displayHeaderFooter":false,"scale":1,`+
+		`"paperWidth":%.5f,"paperHeight":%.5f,"marginTop":%.5f,"marginRight":%.5f,"marginBottom":%.5f,"marginLeft":%.5f}`,
+		p.Wide/perInch, p.High/perInch, p.Top/perInch, p.Right/perInch, p.Bottom/perInch, p.Left/perInch))
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		Data []byte `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(got), &out); err != nil {
+		return "", err
+	}
+	return said, os.WriteFile(s.Plain, out.Data, 0o600)
+}
+
+// opened opens the page, and is what it says once it is ready.
+func (w *webShot) opened() (string, error) {
+	if err := w.open(); err != nil {
+		return "", errors.Wrap(err, clierr.Usage, "the browser cannot start")
+	}
+	if _, err := w.dev("Emulation.setDeviceMetricsOverride", fmt.Sprintf(`{"width":%d,"height":%d,"deviceScaleFactor":1,"mobile":false}`, w.shot.Width, w.shot.Height)); err != nil {
+		return "", err
+	}
+	link, err := win.UTF16PtrFromString(w.shot.Link)
+	if err != nil {
+		return "", err
+	}
+	if err := w.view.call(webViewNavigate, uintptr(unsafe.Pointer(link))); err != nil {
+		return "", err
+	}
+	return w.ready()
 }
 
 // ready waits for the page to say it is.

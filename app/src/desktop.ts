@@ -79,19 +79,27 @@ function send(message: string) {
 }
 
 // key: the window's, which its address carries in once (ringil puts it
-// on the sign-in link): with it the page asks to be signed in again when
-// its session ends; kept for the tab's reloads, gone from the address.
+// on the sign-in link, with the page to open where one fallen was): with it
+// the page asks to be signed in again when its session ends; kept for the
+// tab's reloads, gone from the address.
 // An artifact's frame reaches the channel too, but never reads it.
 const keyName = "ringil.desktopKey";
+// started: the window opens the app for the first time, with nothing to
+// come back to
+export let started = false;
 const key = (() => {
   if (typeof location === "undefined" || !post) return "";
-  const m = /^#ringil-desktop=([A-Za-z0-9]+)$/.exec(location.hash);
+  const m = /^#ringil-desktop=([A-Za-z0-9]+)(?:&to=(%2F.*))?$/.exec(
+    location.hash,
+  );
   if (m) {
     sessionStorage.setItem(keyName, m[1]);
+    started = !m[2];
     history.replaceState(
       history.state,
       "",
-      location.pathname + location.search,
+      // another site's is refused by the browser
+      m[2] ? decodeURIComponent(m[2]) : location.pathname + location.search,
     );
   }
   return sessionStorage.getItem(keyName) ?? "";
@@ -301,6 +309,48 @@ export function sayLanguage(language: string) {
 // sayTheme tells the window the theme chosen: it opens in its colour.
 export function sayTheme(theme: string) {
   send("ringil:theme:" + theme);
+}
+
+// next numbers this page's messages: the window may take them in another
+// order.
+const page = Math.random().toString(36).slice(2);
+let count = 0;
+const next = () => page + "." + ++count;
+
+// sayPlace tells the window where the page is, its address and the file
+// open in it ("" none): fallen, the page is opened there again.
+// kind is the file's extension.
+export function sayPlace(path: string, file: string, kind: string) {
+  if (key)
+    send(
+      "ringil:here:" + key + JSON.stringify({ path, file, kind, said: next() }),
+    );
+}
+
+// stayThere has the page, once the app is drawn, say it is there each second
+// while it is seen: silent, it is ended and opened again (desktop_watch.go).
+// Out of sight the browser slows it, and a print dialog may hold it: it says
+// so first. Until it speaks the window gives it the time to open.
+export function stayThere() {
+  if (!key) return () => {};
+  const say = (what: string) => send(`ringil:${what}:` + key + next());
+  const there = () => {
+    if (!document.hidden) say("alive");
+  };
+  const quiet = () => say("quiet");
+  const turned = () => (document.hidden ? quiet() : there());
+  const leaves = () => say("opening");
+  if (document.hidden) quiet();
+  const beat = setInterval(there, 1000);
+  document.addEventListener("visibilitychange", turned);
+  window.addEventListener("beforeprint", quiet);
+  window.addEventListener("pagehide", leaves);
+  return () => {
+    clearInterval(beat);
+    document.removeEventListener("visibilitychange", turned);
+    window.removeEventListener("beforeprint", quiet);
+    window.removeEventListener("pagehide", leaves);
+  };
 }
 
 // followNotes: a notification clicked brings the window in front and

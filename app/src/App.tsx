@@ -43,9 +43,11 @@ import {
   sayTheme,
   signInAgain,
   signInStuck,
+  stayThere,
   windowAction,
 } from "./desktop";
 import { notify, Toaster } from "./notify";
+import { cameBack, saidPath } from "./place";
 import { restarted } from "./restart";
 import { briefUndone } from "./BriefChanged";
 import {
@@ -252,6 +254,15 @@ export function App() {
   const [start] = useState(() =>
     parseRoute(window.location.pathname, settingsTabs),
   );
+  // left: what its chat had, when the page fell or was reloaded
+  const [came] = useState(() => cameBack(start.conversation ?? ""));
+  const [left, setLeft] = useState(
+    start.screen === "newChat" ? came.writing : undefined,
+  );
+  useEffect(() => stayThere(), []);
+  useEffect(() => {
+    if (came.fell) notify("info", t("fileFell"));
+  }, [came]);
   const [screen, setScreen] = useState<Page>(start.screen);
   // Settings has its own sidebar view; back returns to the screen it was
   // opened from.
@@ -313,7 +324,9 @@ export function App() {
   // Greek one has no "o")
   // side: the chat's panel at the right open, for that chat only: another
   // opens closed, never a frame with this one's (audit 14/12)
-  const [sideOf, setSideOf] = useState<string | undefined>(undefined);
+  const [sideOf, setSideOf] = useState<string | undefined>(
+    left?.side ? left.conversation : undefined,
+  );
   const side = !!conversation && sideOf === conversation;
   const setSide = (open: boolean) => {
     if (open) return setSideOf(conversation);
@@ -348,7 +361,10 @@ export function App() {
   // canvas: the artifact a chat's panel shows as its Canvas, entered on
   // purpose (its Edit, 16/12, Antonio), for that chat only as its panel
   // is; it ends with the panel
-  const [canvasOf, setCanvasOf] = useState({ of: "", id: "" });
+  const [canvasOf, setCanvasOf] = useState({
+    of: left?.canvas ? left.conversation : "",
+    id: left?.canvas ?? "",
+  });
   const canvas = side && canvasOf.of === conversation ? canvasOf.id : "";
   const onCanvas = (id: string) => setCanvasOf({ of: conversation, id });
   // on the chat's page: Settings over it is no Canvas
@@ -605,7 +621,7 @@ export function App() {
     message: Message;
     run: Run;
   }>();
-  const [chatProject, setChatProject] = useState("");
+  const [chatProject, setChatProject] = useState(left?.project ?? "");
   // chatRoom: the new chat was opened in a place (its + in the sidebar, a
   // /new in a project): it shows as a chat, titled «New session» until its
   // first message, not as the home whose picker alone would say the place
@@ -790,6 +806,7 @@ export function App() {
       setPlace({ i: i + 1, max: i + 1 }); // a new step drops the forward ones
     }
   }, [screen, settingsTab, conversation, sub]);
+  useEffect(() => saidPath(), [screen, settingsTab, conversation, sub]);
   // A new page takes the focus, so that the keyboard and screen readers go
   // with it: its title (read out as where one is), or in a chat the
   // message field. Not at the first load: the page is where one starts.
@@ -946,9 +963,9 @@ export function App() {
   }, [theme]);
   // showIn: the artifact a chat opened shows in its panel, once (the
   // Artifacts page's Show chat and Ask Ringil, S2)
-  const [showIn, setShowIn] = useState<
-    (ChatShow & { of: string }) | undefined
-  >();
+  const [showIn, setShowIn] = useState<(ChatShow & { of: string }) | undefined>(
+    left?.file ? { of: left.conversation, id: left.file } : undefined,
+  );
   // seed: the files a new chat starts with (a gallery's media used as a
   // reference), and the message it sends with them at once (an
   // artifact's notes, 13/12), taken by that chat alone
@@ -1545,6 +1562,8 @@ export function App() {
                   onCanvasDoc={setCanvasDoc}
                   show={showIn?.of === conversation ? showIn : undefined}
                   onShown={() => setShowIn(undefined)}
+                  back={left}
+                  onBack={() => setLeft(undefined)}
                   whole={wholeNow}
                   onWhole={narrow ? undefined : setWhole}
                   onWorks={onWorks}

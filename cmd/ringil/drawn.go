@@ -62,7 +62,7 @@ func (c *cli) drawn(ctx context.Context, path, kind string, data []byte, in view
 		if ctx.Err() != nil {
 			return agent.ToolOutput{}, ctx.Err()
 		}
-		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" could not be drawn: "+err.Error())
+		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" could not be drawn: "+plainly(err))
 	}
 	if kind == artifact.Office && serve.Blank(img) {
 		return agent.ToolOutput{}, agent.ToolError(agent.ErrToolInput, name+" drew nothing: it is empty, damaged, or too long to be drawn here. Read its text with read_document before you say which.")

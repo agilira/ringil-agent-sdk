@@ -185,7 +185,7 @@ func (c *cli) onBench(ctx context.Context, line string, inPython bool, run func(
 }
 
 // answered is what is said of a command on a PDF that no other way opens, or
-// that a tool of ours gave the answer on.
+// that a tool of ours gave the answer on, or that is not there at all.
 func (c *cli) answered(o *openTo, line string) string {
 	for _, p := range c.shutFiles() {
 		if name := filepath.Base(p); mentionsToken(line, name) {
@@ -195,7 +195,7 @@ func (c *cli) answered(o *openTo, line string) string {
 	if !o.asked && slices.ContainsFunc(c.settledPDFs(o.run), func(name string) bool { return mentionsToken(line, name) }) {
 		return "edit_pdf said why that PDF is not made lighter, and that is the answer. Give it to the user now, in your own words, with what they can do."
 	}
-	return ""
+	return c.noPDFHere(o, line)
 }
 
 // onComputer: the terminal is open for the computer itself, and no more.

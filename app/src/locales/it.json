@@ -527,6 +527,8 @@
   "filesCount": "file",
   "openFile": "Apri il file",
   "openFolder": "Apri cartella",
+  "fileFell": "Impossibile aprire questo file.",
+  "attachAgain": "Da allegare di nuovo:",
   "sentGone": "Non è più dove è stato inviato",
   "folderEmpty": "Una cartella vuota non viene inviata.",
   "inlineTooBig": "Le immagini insieme non superano 45 MB in un messaggio.",

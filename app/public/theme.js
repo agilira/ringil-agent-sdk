@@ -13,5 +13,7 @@
         : dark
           ? "dark"
           : "light";
-  } catch {}
+  } catch {
+    // a storage refused: the page opens in its light colours
+  }
 })();

@@ -131,6 +131,7 @@ export const pageAt = (node: Node | null | undefined): number => {
 // the file (textOf) as they are chosen. Until undone.
 export function copying(
   box: HTMLElement,
+  pages: number,
   textOf: (page: number) => Promise<string>,
 ): () => void {
   const listening = new AbortController();
@@ -143,10 +144,9 @@ export function copying(
     if (!selection?.rangeCount || selection.isCollapsed) return;
     const range = selection.getRangeAt(0);
     if (!box.contains(range.commonAncestorContainer)) return;
-    const pages = [...box.querySelectorAll<HTMLElement>("[data-page]")];
     const from = pageAt(range.startContainer) || 1;
-    const to = pageAt(range.endContainer) || pages.length;
-    return from < to ? { range, pages, from, to } : undefined;
+    const to = pageAt(range.endContainer) || pages;
+    return from < to ? { range, from, to } : undefined;
   };
   type Chosen = NonNullable<ReturnType<typeof chosen>>;
 
@@ -156,14 +156,15 @@ export function copying(
       if (!texts.has(n)) texts.set(n, await textOf(n).catch(() => ""));
   };
   // parts are the ends' own text, taken at once: the choice may move
-  const parts = ({ range, pages, from, to }: Chosen) => {
+  const parts = ({ range, from, to }: Chosen) => {
     const part = (n: number, edge: "start" | "end") => {
       const inside = pageAt(
         edge === "start" ? range.startContainer : range.endContainer,
       );
-      if (!inside) return; // the whole page
+      const page = box.querySelector(`[data-page="${n}"]`);
+      if (!inside || !page) return; // the whole page
       const r = document.createRange();
-      r.selectNodeContents(pages[n - 1]);
+      r.selectNodeContents(page);
       if (edge === "start") r.setStart(range.startContainer, range.startOffset);
       else r.setEnd(range.endContainer, range.endOffset);
       return written(r);

@@ -9,3 +9,6 @@ package camera
 
 // Browser: none.
 func Browser() Shooter { return nil }
+
+// Press prints none.
+func Press() Printer { return nil }

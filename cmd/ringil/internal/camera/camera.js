@@ -4,7 +4,7 @@
 // A window never shown draws nothing by itself: no frame comes, nothing
 // comes into view, its timers are slowed (26/12). The page is given a
 // clock of its own instead, run ahead: its first seconds pass at once.
-((ready, tallest, most, steps, trying) => {
+((ready, tallest, most, steps, trying, printing) => {
   // What a page names its own way later is taken now: a class Event, a
   // function scrollTo of its own (audit 26/12), a class Map (27/12).
   const { Map, Set, WeakSet, Promise, Object, Math, JSON, Number, Infinity, Element, Animation, HTMLCanvasElement, SVGSVGElement, TextDecoder, Uint8Array, DOMParser } = window;
@@ -26,6 +26,16 @@
   const roots = [document], attach = Element.prototype.attachShadow;
   Element.prototype.attachShadow = function (how) { const root = attach.call(this, how); roots.push(root); return root; };
   const every = (what) => roots.flatMap((root) => [...root.querySelectorAll(what)]);
+
+  // Scroll bars take of the page's width where they are always shown, as on a
+  // Mac with a mouse. Hidden before the page is laid out: WebKit keeps their
+  // room in a page just as wide as its window, if it is later (CI 2/1).
+  const noBars = () => {
+    const none = new CSSStyleSheet();
+    none.replaceSync("::-webkit-scrollbar{display:none}");
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, none];
+  };
+  noBars();
 
   const own = document.currentScript, tried = trying({ every, style, scroll, listen, realNow, line: own.textContent.split("\n").length - 1 });
   own.remove(); // a page that read it could answer in its place
@@ -54,6 +64,21 @@
     apply: (D) => new D(D.now()).toString(),
   });
   RealDate.prototype.constructor = window.Date;
+
+  // A PDF is the page as it is on a screen, not what the page would have
+  // given a printer (Antonio, 1/1): screened is a media query with its answer
+  // on a screen written in it, for it is the printer's turn when it is read.
+  const screened = (media) => media.split(",").map((one) => {
+    const [all, not, kind] = /^\s*(?:only\s+)?(not\s+)?(print|screen|speech)?/i.exec(one.toLowerCase());
+    if (!kind) return one;
+    if (kind !== "screen") return not ? "all" : "not all"; // whatever else it asks for
+    return (not ? "not all" : "all") + one.slice(all.length);
+  }).join(",");
+  if (printing) {
+    const match = matchMedia.bind(window);
+    window.matchMedia = (media) => Object.defineProperty(match(screened(String(media))), "media", { value: match(media).media });
+    for (const name of ["beforeprint", "afterprint"]) listen(name, (e) => e.stopImmediatePropagation(), true);
+  }
 
   // What is in sight, and how large: told as the clock goes.
   const always = (name, value) => Object.defineProperty(document, name, { get: () => value });
@@ -267,12 +292,11 @@
     await Promise.race([Promise.all(all), new Promise((r) => realWait(r, 1500))]);
   };
   // look tells what changed since, and meets what began to move
-  let looked = 0, deadline = 0, short = 0;
-  const look = () => { looked = clock; told(); meet(); paint(); };
+  let looked = 0, unseen = false, deadline = 0, short = 0;
+  const look = () => { looked = clock; unseen = false; told(); meet(); paint(); };
   // pass lets the clock go, up to until: whatever is next, in its order
   const pass = async (until) => {
     while (realNow() < deadline) {
-      if (clock - looked >= 16) look();
       let at = Infinity, run;
       for (const [id, x] of timers)
         if (x.at < at) {
@@ -284,6 +308,13 @@
           };
         }
       for (const [a, m] of moving) if (m.at < at) { at = m.at; run = () => stepped(a, m); }
+      // what ran is looked at before the clock leaves it: what it set moving
+      // begins there, not where the clock goes next (1/1, a picture taken
+      // before a transition had begun)
+      if (unseen && Math.min(at, until) - looked >= 16) {
+        look();
+        continue;
+      }
       if (at > until) {
         if (looked === until) break;
         clock = Math.max(clock, until);
@@ -294,6 +325,7 @@
       }
       clock = Math.max(clock, at);
       theirs(run);
+      unseen = true;
       await turn();
     }
     place();
@@ -365,6 +397,28 @@
 
   // shows is whether e is to be seen, in the page
   const shows = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+  // stay has what stays in its place as one scrolls where the first window has
+  // it: on paper too, where a browser puts it on each sheet, and another on none
+  const stay = () => {
+    const stays = [], tall = document.documentElement.scrollHeight;
+    for (const e of every("*")) {
+      const s = style(e);
+      if (s.position === "fixed" || s.position === "sticky") stays.push([e, s, e.getBoundingClientRect()]);
+    }
+    const behind = ([e, s, was]) => s.position === "fixed" && was.left <= 0 && was.top <= 0 && was.right >= innerWidth && was.bottom >= innerHeight &&
+      !e.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2));
+    const under = new Set(stays.filter(behind).map(([e]) => e)); // it is there wherever one is
+    for (const [e, s, was] of stays) {
+      const set = (name, value) => e.style?.setProperty(name, value, "important"), fixed = s.position === "fixed";
+      const [x, y = "0px"] = s.translate === "none" ? ["0px"] : s.translate.split(" ");
+      set("transition", "none");
+      if (fixed) { set("width", s.width); set("height", under.has(e) ? tall + "px" : s.height); }
+      set("position", fixed ? "absolute" : "relative");
+      set("inset", fixed ? "0 auto auto 0" : "auto"); // by the page's top: the window's end is elsewhere on paper
+      const is = e.getBoundingClientRect();
+      if (is.left !== was.left || is.top !== was.top) set("translate", `calc(${x} + ${was.left - is.left}px) calc(${y} + ${was.top - is.top}px)`);
+    }
+  };
   // still is the page ready for its picture, taken whole at once: what
   // stays in its place as one scrolls is where the first window has it, and
   // what is drawn only once near is drawn. It gives how much more there is
@@ -372,7 +426,7 @@
   const still = () => {
     let more = 0;
     scroll({ top: 0, behavior: "instant" });
-    const stays = [], tall = document.documentElement.scrollHeight, { ScrollTimeline: Read = class {}, ViewTimeline: Near = class {} } = window;
+    const { ScrollTimeline: Read = class {}, ViewTimeline: Near = class {} } = window;
     // what tells how far one has read says so of the first window: a page
     // taken whole has nowhere to scroll
     for (const root of roots)
@@ -385,24 +439,11 @@
     for (const e of every("*")) {
       const s = style(e);
       if (s.contentVisibility === "auto") e.style.setProperty("content-visibility", "visible", "important");
-      if (s.position === "fixed" || s.position === "sticky") stays.push([e, s, e.getBoundingClientRect()]);
       if (s.backgroundAttachment.includes("fixed") && e.getBoundingClientRect().bottom > innerHeight) e.style.setProperty("background-attachment", "scroll", "important");
       if (e.scrollHeight > e.clientHeight + 40 && e.clientHeight > innerHeight / 2 && e.clientWidth > innerWidth / 2 && e !== document.scrollingElement && shows(e) && /auto|scroll/.test(s.overflowY))
         more = Math.max(more, e.scrollHeight - e.clientHeight);
     }
-    const behind = ([e, s, was]) => s.position === "fixed" && was.left <= 0 && was.top <= 0 && was.right >= innerWidth && was.bottom >= innerHeight &&
-      !e.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2));
-    const under = new Set(stays.filter(behind).map(([e]) => e)); // it is there wherever one is
-    for (const [e, s, was] of stays) {
-      const set = (name, value) => e.style?.setProperty(name, value, "important"), fixed = s.position === "fixed";
-      const [x, y = "0px"] = s.translate === "none" ? ["0px"] : s.translate.split(" ");
-      set("transition", "none");
-      if (fixed) { set("width", s.width); set("height", under.has(e) ? tall + "px" : s.height); }
-      set("position", fixed ? "absolute" : "relative");
-      if (!fixed) set("inset", "auto");
-      const is = e.getBoundingClientRect();
-      if (is.left !== was.left || is.top !== was.top) set("translate", `calc(${x} + ${was.left - is.left}px) calc(${y} + ${was.top - is.top}px)`);
-    }
+    stay();
     return more;
   };
   // sideways: whether one can go there, to see what is past the window
@@ -419,9 +460,10 @@
     let valid = false, did = [];
     try {
       valid = drawing();
+      noBars(); // the page may have put its own sheets in the place of this
       const bare = new CSSStyleSheet();
-      // they take of its width; what the browser itself moves gets no frame
-      bare.replaceSync("::-webkit-scrollbar{display:none}*{scroll-behavior:auto!important}::details-content{transition:none!important}");
+      // what the browser itself moves gets no frame
+      bare.replaceSync("*{scroll-behavior:auto!important}::details-content{transition:none!important}");
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, bare];
       adopt();
       meet();
@@ -430,21 +472,33 @@
       await lived();
       if (steps.length) did = await used();
     } catch { /* drawn as it is */ }
+    let pages, softened, columns, cut;
+    if (printing) { // on paper: no window to see it through
+      scroll({ top: 0, behavior: "instant" });
+      const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet, screened });
+      quietly(stay);
+      try { await paper.ready(); } catch { /* printed as it is */ }
+      pages = paper.pages();
+      softened = paper.softened();
+      columns = paper.columns();
+      cut = quietly(paper.cut);
+      Object.defineProperty(window, ready + "mark", { value: (n) => quietly(() => paper.mark(n)) ?? "[]" });
+    }
     const past = page.scrollWidth > innerWidth && sideways(page) ? page.scrollWidth : 0;
     const seems = quietly(tried.measured) ?? [];
-    const more = quietly(still) ?? 0; // it may be shorter then
+    const more = printing ? 0 : quietly(still) ?? 0; // it may be shorter then
     const height = Math.max(page.scrollHeight, document.body ? document.body.scrollHeight : 0), wide = page.scrollWidth;
     const missing = every("img").filter((p) => p.complete && !p.naturalWidth && (p.getAttribute("src") || p.srcset)).length +
       every("svg image").filter((p) => !/^(data:|#)/.test(p.getAttribute("href") ?? p.getAttribute("xlink:href") ?? "data:")).length;
     const all = Math.min(height, tallest);
-    if (height > tallest || wide * all > most) { // what is past it is not even drawn: gigabytes, and the app waits
+    if (!printing && (height > tallest || wide * all > most)) { // what is past it is not even drawn: gigabytes, and the app waits
       const cut = (x, rules) => { for (const [name, value] of Object.entries(rules)) x.style.setProperty(name, value, "important"); };
       cut(page, { contain: "paint", height: all + "px", "min-height": "0", "max-height": "none", width: innerWidth + "px", "max-width": "none", overflow: "hidden" });
       if (document.body) cut(document.body, { "max-height": all + "px", overflow: "hidden" });
       void page.scrollWidth; // laid out again before its picture
       await turn();
     }
-    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did })].join(" ");
+    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did, pages, softened, columns, cut })].join(" ");
     Object.defineProperty(window, ready, { value: said });
     messages?.postMessage(ready + " " + said);
   };

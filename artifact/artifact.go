@@ -102,6 +102,12 @@ type Artifact struct {
 	// CopyOf is the file sent it is the copy of, "" for none: the one the
 	// agent changes, that takes its place beside the chat (30/12).
 	CopyOf string `json:"copy_of,omitempty"`
+	// PrintedFrom is the page a PDF was printed from, "" for none: corrected,
+	// it is printed again in its place. Kept here and never in the PDF, which
+	// goes to others. Reworked: the PDF was changed itself since, what a new
+	// print would lose (1/1/2027).
+	PrintedFrom string `json:"printed_from,omitempty"`
+	Reworked    bool   `json:"reworked,omitempty"`
 }
 
 // Store keeps the artifacts.
@@ -122,6 +128,9 @@ type Store interface {
 	// Edited says the file of the artifact id names was edited: now of
 	// size bytes, sha256 its digest; the rest of it stays.
 	Edited(ctx context.Context, id string, size int64, sha256 string) (Artifact, error)
+	// Printed says that the PDF at path, in every scope, was printed from the
+	// page at from ("" for none), and whether it was changed itself since.
+	Printed(ctx context.Context, path, from string, reworked bool) error
 	// Opened says a person looked at the artifact id names now, and
 	// returns it: its Opened, nothing else changed.
 	Opened(ctx context.Context, id string) (Artifact, error)

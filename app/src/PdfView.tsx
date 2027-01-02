@@ -23,11 +23,14 @@ import {
   places,
   scrollOf,
   sharp,
+  tall,
   whyNotPdf,
+  type Layout,
   type Pdf,
   type PdfPlace,
   type Size,
 } from "./pdf";
+import { keepPdf } from "./place";
 import { printable } from "./pdfprint";
 import { copying, pageAt, selecting } from "./pdftext";
 
@@ -97,10 +100,17 @@ function PdfPages({ id, pdf, title }: { id: string; pdf: Pdf; title: string }) {
   const { t } = useI18n();
   const box = useRef<HTMLDivElement>(null);
   const [room, setRoom] = useState(0);
+  const [screen, setScreen] = useState(0);
+  const layout = useMemo(() => layOut(pdf.sizes, room), [pdf, room]);
+  const laid = useRef(layout);
+  const { near, see } = useNear(box);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
-    const measure = () => el.clientWidth && setRoom(el.clientWidth);
+    const measure = () => {
+      if (el.clientWidth) setRoom(el.clientWidth);
+      setScreen(el.clientHeight);
+    };
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(el);
@@ -110,13 +120,13 @@ function PdfPages({ id, pdf, title }: { id: string; pdf: Pdf; title: string }) {
   useEffect(() => (box.current ? selecting(box.current) : undefined), [pdf]);
   useEffect(
     () =>
-      box.current ? copying(box.current, (n) => textOf(pdf, n)) : undefined,
+      box.current
+        ? copying(box.current, pdf.sizes.length, (n) => textOf(pdf, n))
+        : undefined,
     [pdf],
   );
   useEffect(() => printable(id, pdf), [id, pdf]);
 
-  const layout = useMemo(() => layOut(pdf.sizes, room), [pdf, room]);
-  const laid = useRef(layout);
   // the same place on the page, whatever its width now
   useLayoutEffect(() => {
     laid.current = layout;
@@ -124,8 +134,10 @@ function PdfPages({ id, pdf, title }: { id: string; pdf: Pdf; title: string }) {
     if (room && place && box.current)
       box.current.scrollTop = scrollOf(layout, place);
   }, [id, layout, room]);
+  useLayoutEffect(() => {
+    if (room) see(layout);
+  }, [see, layout, room, screen]);
 
-  const near = useNear(box, pdf, room > 0);
   // the pages at rest: what the engine kept of the others is let go
   useEffect(() => {
     const rest = setTimeout(
@@ -138,8 +150,10 @@ function PdfPages({ id, pdf, title }: { id: string; pdf: Pdf; title: string }) {
   const goTo = useCallback(
     async (dest: unknown) => {
       const place = await placeOf(pdf, dest).catch(() => undefined);
-      if (place && box.current)
-        box.current.scrollTop = scrollOf(laid.current, place);
+      if (!place || !box.current) return;
+      // the link goes with its page: the keys stay here
+      box.current.focus({ preventScroll: true });
+      box.current.scrollTop = scrollOf(laid.current, place);
     },
     [pdf],
   );
@@ -150,24 +164,30 @@ function PdfPages({ id, pdf, title }: { id: string; pdf: Pdf; title: string }) {
       role="region"
       aria-label={title}
       tabIndex={0} // scrolled with the keys
-      onScroll={(e) =>
-        places.set(id, placeAt(laid.current, e.currentTarget.scrollTop))
-      }
+      onScroll={(e) => {
+        keepPdf(id, placeAt(laid.current, e.currentTarget.scrollTop));
+        see(laid.current);
+      }}
     >
-      {room > 0 &&
-        pdf.sizes.map((size, i) => (
-          <PdfPage
-            key={i}
-            pdf={pdf}
-            n={i + 1}
-            size={size}
-            scale={layout.scales[i]}
-            height={layout.heights[i]}
-            near={near.has(i + 1)}
-            label={pageLabel(t, i + 1, pdf.sizes.length)}
-            goTo={goTo}
-          />
-        ))}
+      {room > 0 && (
+        <div className="pdf-pages" style={{ height: tall(layout) }}>
+          {near
+            .filter((n) => n <= pdf.sizes.length) // the file before had more
+            .map((n) => (
+              <PdfPage
+                key={n}
+                pdf={pdf}
+                n={n}
+                size={pdf.sizes[n - 1]}
+                scale={layout.scales[n - 1]}
+                top={layout.tops[n - 1]}
+                height={layout.heights[n - 1]}
+                label={pageLabel(t, n, pdf.sizes.length)}
+                goTo={goTo}
+              />
+            ))}
+        </div>
+      )}
     </div>
   );
 }
@@ -175,39 +195,31 @@ function PdfPages({ id, pdf, title }: { id: string; pdf: Pdf; title: string }) {
 const pageLabel = (t: (key: Key) => string, n: number, total: number) =>
   t("pdfPage").replace("{n}", String(n)).replace("{total}", String(total));
 
-// useNear is the pages on the screen and those a screen away: the only
-// ones drawn (a file of 2000 would fill the memory).
-function useNear(box: RefObject<HTMLElement | null>, pdf: Pdf, there: boolean) {
-  const [near, setNear] = useState<ReadonlySet<number>>(new Set());
-  useEffect(() => {
-    const root = box.current;
-    if (!root || !there) return;
-    const seen = new Set<number>();
-    const see = new IntersectionObserver(
-      (changed) => {
-        for (const c of changed) {
-          const n = Number((c.target as HTMLElement).dataset.page);
-          if (c.isIntersecting) seen.add(n);
-          else seen.delete(n);
-        }
-        // the pages a choice begins and ends in stay, or it is lost; those
-        // between are read as it is copied (pdftext.ts)
-        const chosen = document.getSelection();
-        const ends = [chosen?.anchorNode, chosen?.focusNode]
-          .filter((n) => n && root.contains(n))
-          .map(pageAt)
-          .filter(Boolean);
-        setNear(new Set([...seen, ...ends]));
-      },
-      { root, rootMargin: "100% 0px" },
-    );
-    root.querySelectorAll("[data-page]").forEach((p) => see.observe(p));
-    return () => {
-      see.disconnect();
-      setNear(new Set());
-    };
-  }, [box, pdf, there]);
-  return near;
+// useNear is the pages on the screen and those a screen away, by their
+// number: the only ones there are (each of 10,000 with an element of its
+// own, watched, stopped the app half a minute). see looks again.
+function useNear(box: RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState<number[]>([]);
+  const see = useCallback(
+    (layout: Layout) => {
+      const el = box.current;
+      if (!el) return;
+      const { scrollTop: top, clientHeight: screen } = el;
+      const first = placeAt(layout, top - screen).page;
+      const last = placeAt(layout, top + 2 * screen).page;
+      const now = new Set<number>();
+      for (let i = first; i <= last; i++) now.add(i + 1);
+      // the pages a choice begins and ends in stay, or it is lost; those
+      // between are read as it is copied (pdftext.ts)
+      const chosen = document.getSelection();
+      for (const n of [chosen?.anchorNode, chosen?.focusNode])
+        if (n && el.contains(n) && pageAt(n)) now.add(pageAt(n));
+      const all = [...now].sort((a, b) => a - b);
+      setNear((was) => (was.join() === all.join() ? was : all));
+    },
+    [box],
+  );
+  return { near, see };
 }
 
 // textOf is the whole text of page n, its lines as they are.
@@ -255,14 +267,15 @@ type PageProps = {
   n: number;
   size: Size;
   scale: number;
+  top: number;
   height: number;
-  near: boolean;
   label: string;
   goTo: (dest: unknown) => void;
 };
 
 const PdfPage = memo(function PdfPage(p: PageProps) {
   const style = {
+    top: p.top,
     width: Math.round(p.size.width * p.scale),
     height: p.height,
     "--total-scale-factor": p.scale,
@@ -275,7 +288,7 @@ const PdfPage = memo(function PdfPage(p: PageProps) {
       aria-label={p.label}
       style={style}
     >
-      {p.near && <PageDrawn {...p} />}
+      <PageDrawn {...p} />
     </div>
   );
 });

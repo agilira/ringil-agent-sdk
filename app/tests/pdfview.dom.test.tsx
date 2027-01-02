@@ -15,6 +15,10 @@ import { PrintButton } from "../src/PrintButton";
 const engine = vi.hoisted(() => ({ numPages: 1, getPage: vi.fn() }));
 vi.mock("pdfjs-dist/legacy/build/pdf.mjs", () => ({
   GlobalWorkerOptions: {},
+  TextLayer: class {
+    render = () => Promise.resolve();
+    cancel() {}
+  },
   getDocument: () => ({
     promise: Promise.resolve({
       numPages: engine.numPages,
@@ -39,6 +43,10 @@ let root: Root;
 beforeEach(() => {
   engine.getPage.mockReset().mockResolvedValue({
     getViewport: () => ({ width: 300, height: 400 }),
+    render: () => ({ promise: Promise.resolve(), cancel() {} }),
+    streamTextContent() {},
+    getAnnotations: () => Promise.resolve([]),
+    cleanup() {},
   });
   vi.stubGlobal(
     "fetch",
@@ -89,6 +97,29 @@ describe("a PDF beside the chat", () => {
       copy.dispatchEvent(new Event("scroll", { bubbles: true }));
     });
     expect((await open("sent", 12)).scrollTop).toBe(4832);
+  });
+
+  it("has in the page only those near the screen, whatever their number", async () => {
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+    const view = await open("long", 10_000);
+    const there = () =>
+      [...box.querySelectorAll<HTMLElement>(".pdf-page")].map(
+        (p) => p.dataset.page,
+      );
+    expect(there()).toEqual(["1", "2", "3"]);
+    const whole = parseFloat(
+      box.querySelector<HTMLElement>(".pdf-pages")!.style.height,
+    );
+    expect(whole).toBeGreaterThan(10_000 * 400);
+    act(() => {
+      view.scrollTop = whole - 800; // its end
+      view.dispatchEvent(new Event("scroll", { bubbles: true }));
+    });
+    expect(there().at(-1)).toBe("10000");
+    expect(there().length).toBeLessThan(6);
+    expect(
+      box.querySelector(".pdf-page:last-child")?.getAttribute("aria-label"),
+    ).toMatch(/10000/);
   });
 
   it("with too many pages says so, and reads none", async () => {

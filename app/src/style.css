@@ -2740,28 +2740,35 @@ span.picker {
   /* the bar's room always kept: a page that fits only without the bar
      would bring it and take it away without end */
   scrollbar-gutter: stable;
-  padding: 16px 0;
   background: var(--panel);
 }
 .pdf-view:focus-visible {
   outline-offset: -2px;
 }
-.pdf-page {
+/* as tall as them all: only those near the screen are in it (layOut) */
+.pdf-pages {
   position: relative;
-  margin: 0 auto 12px;
+}
+.pdf-page {
+  position: absolute;
+  left: 0;
+  right: 0;
+  margin: 0 auto;
   overflow: hidden;
   background: #fff;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 8%);
   contain: strict;
-}
-.pdf-page:last-child {
-  margin-bottom: 0;
 }
 .pdf-picture,
 .pdf-picture canvas {
   display: block;
   width: 100%;
   height: 100%;
+}
+/* never chosen itself: between two pages chosen it would be all blue */
+.pdf-picture {
+  user-select: none;
+  -webkit-user-select: none;
 }
 /* its words, unseen over the picture, each where PDF.js lays it: what is
    chosen, copied and read aloud */

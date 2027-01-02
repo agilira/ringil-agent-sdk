@@ -18,6 +18,7 @@ require (
 	github.com/agilira/ringil-agent-sdk/secrets/store v0.0.0
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/modelcontextprotocol/go-sdk v1.9.1
+	github.com/pdfcpu/pdfcpu v0.16.4
 	github.com/wailsapp/go-webview2 v1.0.23
 	github.com/wailsapp/wails/v3 v3.2.0
 	go.opentelemetry.io/otel v1.48.0
@@ -76,7 +77,6 @@ require (
 	github.com/ncruces/go-strftime v1.2.2 // indirect
 	github.com/pb33f/go-yaml v0.1.0 // indirect
 	github.com/pb33f/ordered-map/v2 v2.3.2 // indirect
-	github.com/pdfcpu/pdfcpu v0.16.4 // indirect
 	github.com/pjbgf/sha1cd v0.8.0 // indirect
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/richardlehane/mscfb v1.0.7 // indirect

@@ -472,7 +472,7 @@ var sides = []string{"right", "left", "below", "above"}
 // fieldAt is the name of the field that b covers on page n, "" for none.
 func (s *session) fieldAt(n int, b box, view *layout) string {
 	for _, f := range s.fields[n] {
-		if b.wider(-1).touches(f.box.through(view.up)) {
+		if b.wider(-1).touches(f.through(view.up)) {
 			return cmp.Or(f.name, "?")
 		}
 	}
