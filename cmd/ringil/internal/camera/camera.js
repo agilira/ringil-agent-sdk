@@ -399,11 +399,35 @@
   const shows = (e) => e.checkVisibility({ opacityProperty: true, visibilityProperty: true });
   // stay has what stays in its place as one scrolls where the first window has
   // it: on paper too, where a browser puts it on each sheet, and another on none
+  // What waits out of the window, to come in, is never seen: put in the page it
+  // would make it wider, or be read in it (audit 2/1).
   const stay = () => {
     const stays = [], tall = document.documentElement.scrollHeight;
+    const out = (e) => { const r = e.getBoundingClientRect(); return !r.width || !r.height || r.left >= innerWidth - 1 || r.top >= innerHeight - 1 || r.right <= 1 || r.bottom <= 1; };
     for (const e of every("*")) {
       const s = style(e);
-      if (s.position === "fixed" || s.position === "sticky") stays.push([e, s, e.getBoundingClientRect()]);
+      if (s.position !== "fixed" && s.position !== "sticky") continue;
+      if (s.position === "fixed" && out(e) && ![...e.querySelectorAll("*")].some((x) => !out(x))) e.style?.setProperty("display", "none", "important");
+      else stays.push([e, s, e.getBoundingClientRect()]);
+    }
+    // a bar at the window's foot is over words one would scroll to read: on
+    // paper it comes after them
+    const over = (e, by) => {
+      const words = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), range = document.createRange();
+      while (words.nextNode()) {
+        const n = words.currentNode;
+        if (!n.data.trim() || e.contains(n)) continue;
+        range.selectNodeContents(n);
+        if ([...range.getClientRects()].some((r) => r.width && r.bottom > by.top + 1 && r.top < by.bottom - 1 && r.right > by.left && r.left < by.right)) return true;
+      }
+      return false;
+    };
+    for (const [e, s, was] of printing && style(document.body).display === "block" ? [...stays] : []) {
+      if (s.position !== "fixed" || was.top < innerHeight / 2 || was.bottom < innerHeight - 1 || was.width < innerWidth / 2 || e.getRootNode() !== document || !over(e, was)) continue;
+      const as = { opacity: s.opacity, height: s.height, animation: "none", transition: "none", position: "static", transform: "none", translate: "none", width: "auto", "max-width": "none" };
+      document.body.append(e);
+      for (const [name, value] of Object.entries(as)) e.style.setProperty(name, value, "important");
+      stays.splice(stays.findIndex(([x]) => x === e), 1);
     }
     const behind = ([e, s, was]) => s.position === "fixed" && was.left <= 0 && was.top <= 0 && was.right >= innerWidth && was.bottom >= innerHeight &&
       !e.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2));

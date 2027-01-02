@@ -52,9 +52,9 @@ export interface Writing {
   posting?: Posting;
 }
 
-// Posting is a message on its way to the server as the page fell: again,
-// the one before it said the same.
-export type Posting = { conversation: string; text: string; again: boolean };
+// Posting is a message on its way to the server as the page fell, and when it
+// went: the computer's time is the server's.
+export type Posting = { conversation: string; since: number };
 
 const name = "ringil.writing";
 const box = () => (inWindow ? localStorage : sessionStorage);
@@ -97,7 +97,7 @@ function kept(): Writing | undefined {
 export async function landed() {
   const w = started ? undefined : kept();
   if (!w?.posting) return;
-  const { conversation: id, text, again } = w.posting;
+  const { conversation: id, since } = w.posting;
   const soon = AbortSignal.timeout(5000);
   let there = false;
   try {
@@ -105,18 +105,23 @@ export async function landed() {
     there = (await api<Run[]>("/v1/runs", "GET", undefined, soon)).some(
       (r) => r.conversation === id && ["running", "waiting"].includes(r.state),
     );
-    if (!there && !again)
-      there =
-        lastOf(
-          (
-            await api<{ messages?: Message[] }>(
-              `/v1/conversations/${enc(id)}/messages`,
-              "GET",
-              undefined,
-              soon,
-            )
-          ).messages,
-        ) === text.trim();
+    // the person's last message may be many steps before the answer's end
+    for (let from = Infinity, most = 50; !there && from > 0 && most--;) {
+      const page = await api<{ messages?: Message[]; from: number }>(
+        `/v1/conversations/${enc(id)}/messages${from < Infinity ? `?from=${Math.max(0, from - 200)}&limit=${Math.min(200, from)}` : ""}`,
+        "GET",
+        undefined,
+        soon,
+      );
+      const last = (page.messages ?? [])
+        .filter((m) => m.role === "user" && !m.notice)
+        .at(-1);
+      if (last) {
+        there = Date.parse(last.at ?? "") >= since;
+        break;
+      }
+      from = page.from;
+    }
   } catch {
     // no such chat yet, or no answer
   }
@@ -137,13 +142,6 @@ export async function landed() {
   if (!w.conversation)
     history.replaceState(history.state, "", "/chat/" + enc(id));
 }
-
-// lastOf is the person's last message.
-export const lastOf = (messages: Message[] = []) =>
-  [...messages]
-    .reverse()
-    .find((m) => m.role === "user")
-    ?.text?.trim();
 
 // The place in the PDF looked at last, kept as the rest.
 const pdfName = "ringil.pdf";

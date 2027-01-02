@@ -54,6 +54,7 @@ var (
 
 const (
 	slidePaper = `<style>@page{size:1280px 720px;margin:0}body{margin:0;font:40px sans-serif}section{background:#00f;color:#fff;height:720px}</style>`
+	sticksOut  = `<style>.a{height:100vh;position:relative}.a b{position:absolute;right:-80px;bottom:-80px;width:200px;height:200px;background:#ff0}main{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;padding:40px}main div{height:400px;background:#00f;border-radius:10px}</style><nav>Logo</nav><div class=a><b></b></div><main>`
 	a4Bare     = `<style>@page{size:A4;margin:0}body{margin:0}</style>`
 )
 
@@ -82,6 +83,22 @@ var AsSeen = []struct {
 		2, []string{"Uno", "Due"}, []Spot{{1, 50, 1, blue}, {2, 50, 1, blue}, {2, 50, 99, blue}}},
 	{"in its place as one scrolls", a4Bare + `<style>b{position:fixed;right:0;bottom:0;width:100px;height:100px;background:#f00}i{position:absolute;left:0;bottom:0;width:100px;height:100px;background:#f00}p{margin:0;height:200mm}</style><b></b><i></i><p>Prima<p>Seconda<p>Terza`,
 		3, []string{"Prima", "Terza"}, []Spot{{1, 95, 97, red}, {1, 5, 97, red}, {2, 95, 97, white}, {3, 95, 97, white}, {3, 5, 97, white}}},
+	{"out of the window, to come in", a4Bare + `<style>div{position:fixed;background:#f00}p{margin:0}section{height:100px;background:#00f}</style><section></section><p>Negozio</p><div style="top:0;right:-400px;width:400px;height:100vh">Menu</div><div style="bottom:20px;left:20px;width:300px;height:80px;transform:translateY(200px)">Copiato</div>`,
+		1, []string{"Negozio"}, []Spot{{1, 98, 5, blue}, {1, 50, 50, white}, {1, 98, 50, white}}},
+	{"numbers among the words", a4Bare + `<style>div{height:110mm;background:#00f;margin:0 0 10mm;break-inside:avoid}b{position:absolute;left:0;width:60px;height:60px;background:#f00}</style>` + strings.Repeat(`<div><b></b>Passo</div>`, 5),
+		3, nil, []Spot{{1, 3, 1, red}, {1, 3, 42, red}, {2, 3, 1, red}, {2, 3, 42, red}, {3, 3, 1, red}}},
+	{"slides that wait", slidePaper + `<style>body{overflow:hidden}section{position:absolute;inset:0;opacity:0;transform:translateY(100%)}section.on{opacity:1;transform:none}</style><section class=on>Uno</section><section>Due</section><section>Tre</section>`,
+		1, []string{"Uno"}, []Spot{{1, 50, 50, blue}}},
+	{"slides side by side", slidePaper + `<style>body{overflow:hidden;height:100vh}main{display:flex;width:300vw}section{width:100vw}</style><main><section>Uno</section><section>Due</section><section>Tre</section></main>`,
+		1, []string{"Uno"}, []Spot{{1, 50, 50, blue}}},
+	{"comes in as one scrolls", a4Bare + `<style>@supports(animation-timeline:view()){p{opacity:0}}p{margin:0;height:297mm;background:#00f;animation:in linear both;animation-timeline:view();animation-range:entry 0% cover 30%}@keyframes in{from{opacity:0}to{opacity:1}}</style><p>Uno<p>Due<p>Tre`,
+		3, []string{"Uno", "Due", "Tre"}, []Spot{{1, 50, 50, blue}, {2, 50, 50, blue}, {3, 50, 50, blue}}},
+	{"cards after something that sticks out", a4Bare + sticksOut + strings.Repeat(`<div></div>`, 12),
+		4, nil, []Spot{{3, 20, 91, white}, {4, 20, 10, blue}}},
+	{"the same, hidden", a4Bare + `<style>body{overflow-x:hidden}</style>` + sticksOut + strings.Repeat(`<div></div>`, 12),
+		4, nil, []Spot{{3, 20, 91, white}, {4, 20, 10, blue}}},
+	{"a bar at the foot", a4Bare + `<style>footer{position:fixed;bottom:0;left:0;right:0;height:80px;background:#f00}p{margin:0;height:20mm}</style><footer>Partita IVA</footer>` + strings.Repeat(`<p>Voce`, 20),
+		2, []string{"Partita IVA"}, []Spot{{1, 50, 98, white}, {2, 50, 37, red}}},
 }
 
 // SameAsSeen checks the PDF of a page of AsSeen.

@@ -60,7 +60,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	again := &signInAgain{key: rand.Text()}
 	entry := &door{key: again.key, now: time.Now}
 	entry.resume()
-	beat := &pulse{ask: pagewatch.Ask, visible: func() bool { return onScreen(win.Load()) }}
+	beat := &pulse{ask: pagewatch.Ask, visible: func() bool { return onScreen(win.Load()) }, call: func() { callPage(win.Load()) }}
 	notes := newWindowNotes(&win)
 	c.desktopNotes = notes
 	look := windowTheme{dir: c.stateDir}
@@ -99,8 +99,7 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	link, shut, err := entry.serve()
 	if err != nil {
 		sv.stop()
-		_ = <-sv.served
-		return err
+		return cmp.Or(err, <-sv.served)
 	}
 	defer shut()
 	again.open = func() {
@@ -316,6 +315,13 @@ func (c *cli) desktopStartServe(ctx *orpheus.Context, win *atomic.Pointer[applic
 	case err := <-served:
 		cancel()
 		return desktopRun{}, err
+	}
+}
+
+// callPage has the page say how it is.
+func callPage(w *application.WebviewWindow) {
+	if w != nil {
+		w.ExecJS(`window.dispatchEvent(new Event("ringil:there"))`)
 	}
 }
 

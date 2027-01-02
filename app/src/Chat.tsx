@@ -103,7 +103,6 @@ import {
   filesKept,
   filesLost,
   keepWriting,
-  lastOf,
   saidFile,
   type Posting,
   type Writing,
@@ -1755,7 +1754,7 @@ export function Chat({
       if (inlined > 45 << 20) throw new Error(t("inlineTooBig"));
       kept.current.named = new Set(all);
       const sent = await upload(all, kept.current);
-      if (!direct) keepNow.current(); // its files are the message's, whatever happens here
+      if (!direct && mounted.current) keepNow.current(); // its files are the message's, whatever happens here
       const attachments = await Promise.all(
         all
           .flatMap((p) => (p.kind === "file" && inline(p.file) ? [p.file] : []))
@@ -1778,9 +1777,8 @@ export function Chat({
       posted = true;
       await modeKept();
       if (!direct) {
-        const again = lastOf(messages) === value.trim();
-        posting.current = { conversation: id, text: value, again };
-        keepNow.current();
+        posting.current = { conversation: id, since: Date.now() };
+        if (mounted.current) keepNow.current();
       }
       const r = await api<Run>("/v1/runs", "POST", {
         profile,

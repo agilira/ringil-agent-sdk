@@ -105,12 +105,42 @@
     }
     if (n) sheet(rules.join("\n"));
   };
+  // came has what comes in as one scrolls as it is in the middle of the window:
+  // on paper it would stay at its beginning, not there (audit 2/1). Where that
+  // is in its range is reckoned: no window is on the screen, and WebKit does not say
+  const came = () => {
+    const { ViewTimeline: Near = class {} } = window;
+    for (const root of roots)
+      for (const a of root.getAnimations()) {
+        if (!(a.timeline instanceof Near)) continue;
+        const { target, pseudoElement } = a.effect, s = style(target, pseudoElement), { fill, easing } = a.effect.getTiming(), frames = a.effect.getKeyframes();
+        const own = Math.max(0, s.animationName.split(", ").indexOf(a.animationName)), said = (name) => { const all = (s[name] || "normal").split(", "); return all[own % all.length]; };
+        const box = target.getBoundingClientRect(), [less, more] = [box.height, innerHeight].sort((x, y) => x - y).map((x) => x / (box.height + innerHeight));
+        const parts = { cover: [0, 1], contain: [less, more], entry: [0, less], "entry-crossing": [0, box.height / (box.height + innerHeight)], exit: [more, 1], "exit-crossing": [innerHeight / (box.height + innerHeight), 1] };
+        const at = (text, unsaid) => {
+          const [from, to] = parts[text.split(" ")[0]] ?? parts.cover, n = parseFloat(text.match(/-?[\d.]+%/)?.[0]);
+          return from + (to - from) * (isNaN(n) ? unsaid : n / 100);
+        };
+        const from = at(said("animationRangeStart"), 0), to = at(said("animationRangeEnd"), 1);
+        a.cancel();
+        const stays = target.animate(frames.map(({ computedOffset, offset, ...frame }) => ({ ...frame, offset: computedOffset })), { duration: 1000, fill: fill === "auto" ? "none" : fill, easing, pseudoElement });
+        stays.pause();
+        stays.currentTime = to > from ? (1000 * (0.5 - from)) / (to - from) : 1000;
+      }
+  };
   const set = (e, rules) => { for (const [name, value] of Object.entries(rules)) e.style.setProperty(name, value, "important"); };
   // pinned are the things with a place of their own in the page, or in the
   // window: put has each where it is now, by the top, whatever became of what
   // it was in. The window's end is elsewhere on paper
   const pinned = () => {
-    const all = every("body *").filter((e) => e instanceof HTMLElement && style(e).position === "absolute" && e.getClientRects().length && (!e.offsetParent || e.offsetParent === document.body))
+    let all = every("body *").filter((e) => e instanceof HTMLElement && style(e).position === "absolute" && e.getClientRects().length && (!e.offsetParent || e.offsetParent === document.body));
+    // one with no top nor bottom goes with the words it is among: what it was
+    // given is told only of what has no place of its own
+    const own = all.map((e) => [e.style.getPropertyValue("position"), e.style.getPropertyPriority("position")]);
+    for (const e of all) set(e, { position: "static" });
+    const free = new Set(all.filter((e) => style(e).top === "auto" && style(e).bottom === "auto"));
+    all.forEach((e, i) => e.style.setProperty("position", ...own[i]));
+    all = all.filter((e) => !free.has(e))
       .map((e) => { const s = style(e); return { e, was: e.getBoundingClientRect(), top: parseFloat(s.top), left: parseFloat(s.left), width: s.width, height: s.height }; });
     return () => {
       for (const { e, was, top, left, width, height } of all) {
@@ -129,11 +159,12 @@
     if (body && style(body).position === "static") put(); // theirs is the window
     const of = body && s.overflowX === "visible" && s.overflowY === "visible" ? style(body) : s, hides = /hidden|clip/;
     if (!hides.test(of.overflowX) || (page.scrollWidth <= wide + 1 && page.scrollHeight <= Math.max(tall(page), high) + 1)) return;
-    // as tall as what is read in it, hidden or not
+    // as tall as what is read in it, past the window too: not the slides that
+    // wait their turn
     const range = document.createRange(), from = page.getBoundingClientRect().top;
     let bottom = hides.test(of.overflowY) ? high : page.scrollHeight;
     for (const e of every("body *")) {
-      if (/^(script|style|template|noscript)$/i.test(e.localName)) continue;
+      if (/^(script|style|template|noscript)$/i.test(e.localName) || !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
       const words = [...e.childNodes].filter((x) => x.nodeType === 3 && x.data.trim());
       if (/^(img|canvas|video)$/i.test(e.localName)) bottom = Math.max(bottom, e.getBoundingClientRect().bottom - from);
       for (const x of words) { range.selectNodeContents(x); bottom = Math.max(bottom, range.getBoundingClientRect().bottom - from); }
@@ -216,12 +247,19 @@
   // paged keeps whole what WebKit cuts anyway, rows of a table and of a grid,
   // and gives a table its head again on each page. The page is laid out as
   // columns as large as the paper, cut as the print will be.
+  let leaf = Math.ceil(high); // how much of the page a sheet holds
   const paged = () => {
-    const page = Math.ceil(high), until = realNow() + 20000, turned = [], heights = new Map(every("thead, tr").map((e) => [e, tall(e)]));
+    // of one wider than the paper, made smaller, it holds more
+    const body = document.body, held = body?.style.getPropertyValue("contain");
+    leaf = Math.ceil(high * Math.min(2, Math.max(1, document.documentElement.scrollWidth / wide)));
+    const page = leaf, until = realNow() + 20000, turned = [], heights = new Map(every("thead, tr").map((e) => [e, tall(e)]));
     for (const e of every("body *")) {
       const s = style(e);
       for (const at of ["breakBefore", "breakAfter"]) if (forced.test(s[at])) { turned.push([e, at, e.style[at]]); e.style[at] = "column"; }
     }
+    // beside the paper, and not on one more
+    const beside = new Set(every("body *").filter((e) => e.getBoundingClientRect().left >= wide - 1));
+    if (held) set(body, { contain: "none" }); // no column would end in it where one is told to
     const undo = sheet(`html{columns:${Math.round(wide)}px 1!important;column-width:${Math.round(wide)}px!important;column-count:auto!important;column-gap:0!important;column-fill:auto!important;height:${page}px!important;overflow:visible!important}`);
     const top = document.documentElement.getBoundingClientRect().top;
     // over is how much of its page is left where e begins, when what begins
@@ -361,9 +399,10 @@
           if (left) down([e], left);
         }
       }
-      pages = Math.max(1, ...every("body *").map(ends));
+      pages = Math.max(1, ...every("body *").filter((e) => !beside.has(e)).map(ends));
     } finally {
       undo();
+      if (held) set(body, { contain: held });
       for (const [e, at, was] of turned) e.style[at] = was;
     }
   };
@@ -371,7 +410,7 @@
   // it goes on to the end of a window: WebKit leaves it where the words end
   const coloured = () => {
     const page = document.documentElement, own = [page, document.body].map((e) => e && style(e)).find((s) => s && (s.backgroundImage !== "none" || !/^(transparent|rgba\(.*, 0\))$/.test(s.backgroundColor)));
-    if (own && own.backgroundImage === "none" && pages) page.style.setProperty("min-height", `${pages * Math.ceil(high)}px`, "important");
+    if (own && own.backgroundImage === "none" && pages) page.style.setProperty("min-height", `${pages * leaf}px`, "important");
   };
   const plain = filters({ every, style, realNow, realWait, webkit });
   let softened = 0;
@@ -399,6 +438,7 @@
     }
     // \\computer\folder is of the network here, and not of the web's
     for (const a of every("a[href], area[href]")) if (/^\s*\\/.test(a.getAttribute("href"))) a.setAttribute("href", "file:" + a.getAttribute("href").trim());
+    came();
     if (webkit) stilled();
     kept();
     edges();

@@ -343,11 +343,13 @@ export function stayThere() {
   if (document.hidden) quiet();
   const beat = setInterval(there, 1000);
   document.addEventListener("visibilitychange", turned);
+  window.addEventListener("ringil:there", turned); // the window asks
   window.addEventListener("beforeprint", quiet);
   window.addEventListener("pagehide", leaves);
   return () => {
     clearInterval(beat);
     document.removeEventListener("visibilitychange", turned);
+    window.removeEventListener("ringil:there", turned);
     window.removeEventListener("beforeprint", quiet);
     window.removeEventListener("pagehide", leaves);
   };

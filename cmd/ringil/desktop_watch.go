@@ -56,6 +56,7 @@ const (
 type pulse struct {
 	ask     func(answer func()) // answer called on the window's thread; never waits
 	visible func() bool         // the window is on the screen; on its thread
+	call    func()              // has the page say how it is
 
 	mu       sync.Mutex
 	order    order
@@ -109,7 +110,7 @@ func (p *pulse) asked(m string, now time.Time, mine func(m, prefix string) (stri
 // there is the page saying so.
 func (p *pulse) there(now time.Time) {
 	if !p.opening.IsZero() {
-		p.patience = min(now.Sub(p.opening), slowest)
+		p.patience = max(p.patience, min(now.Sub(p.opening), slowest))
 	}
 	p.page, p.opening = now, time.Time{}
 }
@@ -192,6 +193,10 @@ func (p *pulse) answered() {
 	p.mu.Lock()
 	if seen && !p.seen { // back in sight: counted from here
 		p.page, p.opening = movedOn(p.page, time.Hour, p.looked), movedOn(p.opening, time.Hour, p.looked)
+		if p.page.IsZero() && p.opening.IsZero() { // it may have stopped out of sight, where it is not waited for
+			p.opens(p.looked, doorIn)
+			go p.call()
+		}
 	}
 	p.seen, p.wanted = seen, time.Time{}
 	p.mu.Unlock()

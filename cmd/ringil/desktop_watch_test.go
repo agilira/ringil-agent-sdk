@@ -31,7 +31,7 @@ type looked struct {
 
 func newLooked(t *testing.T) *looked {
 	w := &looked{t: t, now: time.Unix(1_800_000_000, 0), seen: true, speaks: true, answers: true, page: "p"}
-	w.p = &pulse{visible: func() bool { return w.seen }, ask: func(answer func()) { w.held = append(w.held, answer) }}
+	w.p = &pulse{visible: func() bool { return w.seen }, ask: func(answer func()) { w.held = append(w.held, answer) }, call: func() {}}
 	return w
 }
 
@@ -128,6 +128,28 @@ func TestSlowToOpenIsSlowAfter(t *testing.T) {
 		w.says(alivePrefix)
 		if what, in := w.run(time.Minute); what != pageStuck || in < most || in > most+lookEvery {
 			t.Errorf("opened in %s: told %q after %s, not %s", took, what, in, most)
+		}
+	}
+}
+
+// A page that stopped while it was out of sight is told of once it is back
+// (audit 2/1); one that says it is still not seen is left alone.
+func TestStuckOutOfSight(t *testing.T) {
+	for _, says := range []bool{false, true} {
+		w := newLooked(t)
+		w.run(time.Minute)
+		w.says(quietPrefix)
+		w.seen, w.speaks = false, false
+		if what, _ := w.run(time.Hour); what != nothingStuck {
+			t.Fatalf("told %s out of sight", what)
+		}
+		w.seen = true
+		w.run(time.Second)
+		if says {
+			w.says(quietPrefix)
+		}
+		if what, in := w.run(time.Hour); (what == pageStuck) == says || in > doorIn+lookEvery {
+			t.Errorf("back in sight, and it says so %v: told %q after %s", says, what, in)
 		}
 	}
 }

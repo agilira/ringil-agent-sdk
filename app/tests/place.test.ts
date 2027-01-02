@@ -130,41 +130,34 @@ test("attachments on the server come back, never sent again", () => {
 
 // A page that fell as its message went (audit 2/1: it was sent, answered,
 // and there to be sent again).
+const went = Date.parse("2027-01-02T01:00:00Z");
+const said = { role: "user", text: "Una riga", at: "2027-01-02T01:00:00.02Z" };
+const before = { ...said, at: "2027-01-02T00:59:00Z" };
+const steps = Array.from({ length: 200 }, () => ({ role: "assistant" }));
 test.each([
-  ["going", "running", [], false, true],
-  [
-    "answered",
-    "done",
-    [{ role: "user", text: "Una riga\nun'altra " }],
-    false,
-    true,
-  ],
-  ["not there", "done", [{ role: "user", text: "Altro" }], false, false],
-  // the one before said the same: written again, never lost
-  [
-    "as before",
-    "done",
-    [{ role: "user", text: "Una riga\nun'altra" }],
-    true,
-    false,
-  ],
-])("a message on its way: %s", async (_, state, messages, again, there) => {
-  const fetched = vi.fn(async (path: string) => ({
-    ok: true,
-    status: 200,
-    text: async () =>
-      JSON.stringify(
-        path.startsWith("/v1/runs")
-          ? [{ id: "r", conversation: "c-1", state }]
-          : { messages },
-      ),
-  }));
+  ["going", "running", [], true],
+  ["answered", "done", [before, said, { role: "assistant" }], true],
+  ["files only", "done", [{ role: "user", at: said.at }], true],
+  // a background task's report is not the person's
+  ["a report after", "done", [said, { ...said, notice: true }], true],
+  ["a long answer", "done", [said, ...steps], true],
+  ["not there", "done", [before], false],
+  ["nothing but a report", "done", [before, { ...said, notice: true }], false],
+])("a message on its way: %s", async (_, state, messages, there) => {
+  const fetched = vi.fn(async (path: string) => {
+    const at = new URL(path, "http://x").searchParams;
+    const from = Number(at.get("from") ?? Math.max(0, messages.length - 200));
+    const body = path.startsWith("/v1/runs")
+      ? [{ id: "r", conversation: "c-1", state }]
+      : {
+          messages: messages.slice(from, from + Number(at.get("limit") ?? 200)),
+          from,
+        };
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  });
   vi.stubGlobal("fetch", fetched);
   const w = written();
-  keepWriting({
-    ...w,
-    posting: { conversation: "c-1", text: w.draft, again },
-  });
+  keepWriting({ ...w, posting: { conversation: "c-1", since: went } });
   await landed();
   const back = cameBack("c-1").writing!;
   expect(back.posting).toBeUndefined();
