@@ -84,6 +84,9 @@ func (n *windowNotes) stop() {
 	}
 }
 
+// language is the app's, it or en.
+func (n *windowNotes) language() string { return n.lang.Load().(string) }
+
 // asked takes the page's language from its message, it or en.
 func (n *windowNotes) asked(m string) {
 	if lang, ok := strings.CutPrefix(m, langPrefix); ok && (lang == "it" || lang == "en") {
@@ -97,7 +100,7 @@ func (n *windowNotes) note(x desktopNote) {
 	if ns == nil || (w != nil && w.IsFocused()) {
 		return // the person is looking at the app
 	}
-	title, body := noteWords(n.lang.Load().(string), x)
+	title, body := noteWords(n.language(), x)
 	if err := ns.SendNotification(notifications.NotificationOptions{ID: x.ID, Title: title, Body: body,
 		Data: map[string]any{"path": x.Path}}); err != nil {
 		fmt.Fprintln(os.Stderr, "ringil: a notification was not shown:", err)

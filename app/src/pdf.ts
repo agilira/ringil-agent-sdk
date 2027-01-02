@@ -32,9 +32,9 @@ export type Pdf = {
 // maxPdf is the largest file the server shows (serve: maxShown).
 export const maxPdf = 256 << 20;
 
-// maxPages is how many pages are shown: each is a place in the window, and
-// a file of 1 KB may say it has millions (1/1, audit: one stopped the whole
-// app). 10,000 open in 10 s at worst, 15,000 in 30 (WebKit, 1/1).
+// maxPages is how many pages are shown: each is read for its size before
+// the first is, and a file of 1 KB may say it has millions (1/1, audit: one
+// stopped the whole app).
 export const maxPages = 10_000;
 
 // NotShown is a PDF read but not shown, and what the person is told.
@@ -135,6 +135,10 @@ export function layOut(sizes: Size[], room: number): Layout {
   return out;
 }
 
+// tall is the height of them all, one under the other.
+export const tall = (l: Layout) =>
+  l.tops.length ? l.tops[l.tops.length - 1] + l.heights.at(-1)! + edge : 0;
+
 // PdfPlace is where the person is: a page, and how far down it.
 export type PdfPlace = { page: number; part: number };
 
@@ -150,7 +154,8 @@ export function placeAt(l: Layout, scroll: number): PdfPlace {
 }
 
 export function scrollOf(l: Layout, p: PdfPlace): number {
-  const page = Math.min(p.page, l.tops.length - 1);
+  if (!l.tops.length) return 0;
+  const page = Math.max(0, Math.min(Math.floor(p.page), l.tops.length - 1));
   return Math.round(l.tops[page] + p.part * l.heights[page]);
 }
 

@@ -13,7 +13,6 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"embed"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
@@ -31,6 +30,7 @@ import (
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/camera"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/clierr"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/frame"
+	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/pagewatch"
 	"github.com/agilira/ringil-agent-sdk/cmd/ringil/internal/spelling"
 	"github.com/agilira/ringil-agent-sdk/serve"
 )
@@ -58,6 +58,9 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	c.embeddedApp = app
 	var win atomic.Pointer[application.WebviewWindow]
 	again := &signInAgain{key: rand.Text()}
+	entry := &door{key: again.key, now: time.Now}
+	entry.resume()
+	beat := &pulse{ask: pagewatch.Ask, visible: func() bool { return onScreen(win.Load()) }, call: func() { callPage(win.Load()) }}
 	notes := newWindowNotes(&win)
 	c.desktopNotes = notes
 	look := windowTheme{dir: c.stateDir}
@@ -68,13 +71,11 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 			again.asked(m)
 			notes.asked(m)
 			look.asked(m)
+			entry.asked(m)
+			beat.asked(m, time.Now(), entry.mine)
 			spelling.Asked(m)
-			printAsked(again.key, m, func() {
-				if w := win.Load(); w != nil {
-					// off the message's thread: Print waits on the window's
-					go func() { _ = w.Print() }()
-				}
-			})
+			// off the message's thread: Print waits on the window's
+			printAsked(again.key, m, func() { go withWindow(&win, func(w *application.WebviewWindow) { _ = w.Print() }) })
 		},
 		SingleInstance: &application.SingleInstanceOptions{UniqueID: "tech.ringil.app", OnSecondInstanceLaunch: func(application.SecondInstanceData) {
 			if w := win.Load(); w != nil {
@@ -90,35 +91,59 @@ func runDesktop(c *cli, ctx *orpheus.Context) error {
 	if err != nil {
 		return err
 	}
-	again.relink = sv.relink
-	sv.link = again.marked(sv.link)
-	var first firstLink
-	again.open = first.open
+	entry.app, entry.relink = sv.app, sv.relink
+	silent := &watcher{beat: beat, entry: entry, stateDir: c.stateDir, restart: c.restartStuck(sv)}
+	entry.fallen = silent.fell
+	entry.close = func() { withWindow(&win, (*application.WebviewWindow).Close) }
+	entry.looks = func() (string, string) { return notes.language(), look.saved() }
+	link, shut, err := entry.serve()
+	if err != nil {
+		sv.stop()
+		return cmp.Or(err, <-sv.served)
+	}
+	defer shut()
+	again.open = func() {
+		if w := win.Load(); w != nil {
+			entry.expect()
+			w.SetURL(link)
+		}
+	}
 	// once: GTK says it again each time the app is asked forward
 	started := sync.OnceFunc(func() {
 		if wa.Context().Err() != nil {
 			return // ended already: Wails takes no window more
 		}
-		o := windowOptions(sv)
+		o := windowOptions(sv, link)
 		if runtime.GOOS == "windows" {
 			o = fitWindow(o, wa.Screen.GetPrimary(), look.dark(wa.Env.IsDarkMode()))
 		}
 		openWindow(func() *application.WebviewWindow { return wa.Window.NewWithOptions(o) },
-			func(w *application.WebviewWindow) { // before anything else: the page loads already
-				first.to(func(link string) { w.SetURL(link) })
-			},
 			func(w *application.WebviewWindow) {
 				if sv.own {
 					frame.OwnTitleBar(w)
 				}
 				spelling.Window(w)
-				win.Store(w) // after dressing: a second launch never calls Show before OwnTitleBar
+				entry.watch(wa, w, link, func() { beat.fell(time.Now()) })
+				win.Store(w) // dressed: a second launch never shows it before
 			})
 		notes.start()
+		go silent.run(wa.Context())
 	})
 	wa.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) { started() })
 	defer notes.stop()
 	return runWindow(wa, sv.served, sv.stop)
+}
+
+// withWindow does do to the window, once there is one.
+func withWindow(win *atomic.Pointer[application.WebviewWindow], do func(*application.WebviewWindow)) {
+	if w := win.Load(); w != nil {
+		do(w)
+	}
+}
+
+// onScreen is whether w is there to be seen.
+func onScreen(w *application.WebviewWindow) bool {
+	return w != nil && w.IsVisible() && !w.IsMinimised()
 }
 
 // printPrefix starts the page's ask to print (a Canvas's Print, 18/12,
@@ -143,11 +168,10 @@ func printAsked(key, m string, print func()) {
 // artifact's frame, which reaches the window's channel too, never sees
 // it: no sign-in, no reload from there.
 type signInAgain struct {
-	key    string
-	relink func() (string, error)
-	open   func(link string) // the window to it
-	mu     sync.Mutex
-	last   time.Time
+	key  string
+	open func() // the window to its door, which signs it in
+	mu   sync.Mutex
+	last time.Time
 }
 
 // signInAgainPrefix starts the page's message; the key follows it.
@@ -157,15 +181,10 @@ const signInAgainPrefix = "ringil:signin:"
 // file not written) shows the page that says so, never a loop.
 const againEvery = time.Minute
 
-// marked is a sign-in link with the key, for the page.
-func (s *signInAgain) marked(link string) string {
-	return link + "#ringil-desktop=" + s.key
-}
-
 // asked signs the window in again, when the message is the page's.
 func (s *signInAgain) asked(m string) {
 	got, ok := strings.CutPrefix(m, signInAgainPrefix)
-	if !ok || s.key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.key)) != 1 || s.open == nil || s.relink == nil {
+	if !ok || s.key == "" || subtle.ConstantTimeCompare([]byte(got), []byte(s.key)) != 1 || s.open == nil {
 		return
 	}
 	s.mu.Lock()
@@ -178,20 +197,15 @@ func (s *signInAgain) asked(m string) {
 	if soon {
 		return
 	}
-	link, err := s.relink()
-	if err != nil { // said; the page, its reload not come, says what to do
-		fmt.Fprintln(os.Stderr, "ringil: the window could not sign in again:", err)
-		return
-	}
-	s.open(s.marked(link))
+	s.open()
 }
 
 // windowOptions: the app draws the title bar (desktop.ts), inside the
 // system's frame and its shadow (desktop_frame_*.go), when its serve has
 // the window's buttons; on the Mac the system's three buttons stay, over
 // it. On another process's serve the system's title bar stays.
-func windowOptions(sv desktopRun) application.WebviewWindowOptions {
-	o := application.WebviewWindowOptions{Title: "Ringil", URL: sv.link, Width: 1280, Height: 820,
+func windowOptions(sv desktopRun, link string) application.WebviewWindowOptions {
+	o := application.WebviewWindowOptions{Title: "Ringil", URL: link, Width: 1280, Height: 820,
 		Frameless: frame.Frameless && sv.own,
 		Hidden:    true, // shown once its titlebar is the app's
 		// on Linux the page gets no folder dropped (WebKitGTK): the window
@@ -235,13 +249,14 @@ func windowActions(win *atomic.Pointer[application.WebviewWindow]) http.Handler 
 	})
 }
 
-// desktopRun is the serve the window shows: its sign-in link, its end
+// desktopRun is the serve the window shows: its address, its end
 // (served) and how to ask for it (stop); own, when it runs in this
 // process, with the title bar's window actions.
 type desktopRun struct {
-	link   string
-	relink func() (string, error) // a new sign-in link, for signInAgain
+	app    string                 // "http://127.0.0.1:8765"
+	relink func() (string, error) // a sign-in link to it, which works once
 	served <-chan error
+	ended  <-chan struct{} // closed once served has its error; nil, another process's
 	stop   func()
 	own    bool
 }
@@ -268,13 +283,9 @@ func (c *cli) desktopOnRunning(ctx *orpheus.Context, token string) (desktopRun, 
 	if err := waitServe(ctx.Context(), localOf(c.serveListen()), token, nil, ""); err != nil {
 		return desktopRun{}, err
 	}
-	link, err := c.signInLink(ctx)
-	if err != nil {
-		return desktopRun{}, err
-	}
 	ended := make(chan error, 1)
 	relink := func() (string, error) { return c.signInLink(ctx) }
-	return desktopRun{link: link, relink: relink, served: ended, stop: func() { ended <- nil }}, nil
+	return desktopRun{app: "http://" + localOf(c.serveListen()), relink: relink, served: ended, stop: func() { ended <- nil }}, nil
 }
 
 // desktopStartServe starts serve in this process, with the title bar's
@@ -285,9 +296,10 @@ func (c *cli) desktopStartServe(ctx *orpheus.Context, win *atomic.Pointer[applic
 		return desktopRun{}, err
 	}
 	run, cancel := context.WithCancel(ctx.Context())
-	ready, served := make(chan *serve.Server, 1), make(chan error, 1)
+	ready, served, ended := make(chan *serve.Server, 1), make(chan error, 1), make(chan struct{})
 	var base string
 	go func() {
+		defer close(ended)
 		defer closeQuietly(l)
 		served <- c.serveOn(ctx, run, l, func(srv *serve.Server, addr string) {
 			srv.Mount("GET /v1/window", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }))
@@ -299,12 +311,22 @@ func (c *cli) desktopStartServe(ctx *orpheus.Context, win *atomic.Pointer[applic
 	select {
 	case srv := <-ready:
 		relink := func() (string, error) { return base + srv.SignInPath(), nil }
-		return desktopRun{link: base + srv.SignInPath(), relink: relink, served: served, stop: cancel, own: true}, nil
+		return desktopRun{app: base, relink: relink, served: served, ended: ended, stop: cancel, own: true}, nil
 	case err := <-served:
 		cancel()
 		return desktopRun{}, err
 	}
 }
+
+// callPage has the page say how it is.
+func callPage(w *application.WebviewWindow) {
+	if w != nil {
+		w.ExecJS(`window.dispatchEvent(new Event("ringil:there"))`)
+	}
+}
+
+// quitsIn is how long the window may take to close.
+const quitsIn = 10 * time.Second
 
 // runWindow runs the app until its window closes (then serve is stopped)
 // or serve ends (then the window closes); the first error of the two.
@@ -319,6 +341,16 @@ func runWindow(wa *application.App, served <-chan error, stop func()) error {
 			// Wails's loop is gone and Quit would wait for it forever (the
 			// process hung on a SIGTERM, 07/12)
 			go wa.Quit()
+			// nor by a window that answers no more: the program ends all the same
+			time.AfterFunc(quitsIn, func() {
+				select {
+				case <-ended:
+				default:
+					if !restarting.Load() {
+						os.Exit(exitError)
+					}
+				}
+			})
 		case <-ended:
 			stop()
 			serr = <-served

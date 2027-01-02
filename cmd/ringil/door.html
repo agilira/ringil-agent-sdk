@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="{{.Lang}}">
+<meta charset="utf-8">
+<title>Ringil</title>
+<style>
+  :root { color-scheme: light; --bg: #ffffff; --ink: #1f1f1f; }
+  {{if eq .Theme "dark"}}:root { color-scheme: dark; --bg: #191919; --ink: #ececec; }
+  {{else if ne .Theme "light"}}@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --bg: #191919; --ink: #ececec; } }
+  {{end}}body { margin: 0; min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 24px; background: var(--bg); color: var(--ink); font: 18px/1.5 system-ui, sans-serif; user-select: none; }
+  h1 { margin: 0; min-height: 1.5em; font-size: 22px; font-weight: 500; text-align: center; }
+  div { display: flex; gap: 12px; }
+  .quiet div { visibility: hidden; }
+  button { font: inherit; font-size: 16px; min-height: 44px; padding: 0 22px; border-radius: 22px; border: 1px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+  #retry { background: var(--ink); color: var(--bg); }
+  button:focus-visible { outline: 3px solid #4c8bf5; outline-offset: 3px; }
+</style>
+<body class="quiet">
+<h1 role="status"></h1>
+<div><button id="retry">{{.Words.Retry}}</button><button id="close">{{.Words.Close}}</button></div>
+<script>
+  const host = window.chrome?.webview ?? window.webkit?.messageHandlers?.external;
+  const retry = document.getElementById("retry");
+  const say = (text) => {
+    document.querySelector("h1").textContent = text;
+    document.body.className = text ? "" : "quiet";
+    if (text) retry.focus();
+  };
+  let asking, slow;
+  // this page stays on the screen until the app's comes: the words on a
+  // slow one need no other page
+  const ask = async () => {
+    asking?.abort();
+    clearTimeout(slow);
+    const mine = (asking = new AbortController());
+    say("");
+    slow = setTimeout(() => say({{.Words.Slow}}), 10000);
+    try {
+      const r = await fetch("ready", { signal: mine.signal });
+      if (!r.ok) throw new Error(r.status);
+      location.replace(await r.text());
+    } catch {
+      if (mine.signal.aborted) return;
+      clearTimeout(slow);
+      say({{.Words.Failed}});
+    }
+  };
+  retry.onclick = ask;
+  document.getElementById("close").onclick = () => host?.postMessage({{.Close}});
+  // the window has no title bar here: it moves by its page
+  document.onmousedown = (e) => {
+    if (e.button === 0 && !e.target.closest("button")) host?.postMessage("wails:drag");
+  };
+  // the window knows that this page is there, and that the app's is to come
+  const own = Math.random().toString(36).slice(2);
+  let said = 0;
+  const beat = () => host?.postMessage((document.hidden ? {{.Quiet}} : {{.Opening}}) + own + "." + ++said);
+  beat();
+  setInterval(beat, 1000);
+  document.addEventListener("visibilitychange", beat);
+  {{if .Goes}}ask();{{else}}say({{.Words.Failed}});{{end}}
+</script>
+</body>
+</html>

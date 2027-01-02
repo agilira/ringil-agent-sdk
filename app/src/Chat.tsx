@@ -98,6 +98,16 @@ import {
 } from "./keptmodel";
 import { notify } from "./notify";
 import {
+  dropWriting,
+  filesBack,
+  filesKept,
+  filesLost,
+  keepWriting,
+  saidFile,
+  type Posting,
+  type Writing,
+} from "./place";
+import {
   copyChanged,
   copyIn,
   keptSaid,
@@ -158,7 +168,6 @@ import {
   drop,
   gone,
   release,
-  newKept,
   type Kept,
   type Pending,
 } from "./Attach";
@@ -300,6 +309,8 @@ export function Chat({
   onCanvasDoc,
   show,
   onShown,
+  back,
+  onBack,
   whole = false,
   onWhole,
   onWorks,
@@ -362,6 +373,10 @@ export function Chat({
   // question sent at once (the Artifacts page's, S2); onShown: taken
   show?: ChatShow;
   onShown?: () => void;
+  // back: what this chat had as its page fell or was reloaded (place.ts);
+  // onBack: taken
+  back?: Writing;
+  onBack?: () => void;
   // whole: the artifact edited alone, the chat hidden (its panel's
   // button, S); App's, which hides the sidebar and keeps Esc
   whole?: boolean;
@@ -422,12 +437,12 @@ export function Chat({
   // text is the answer being written, as it has come (its answer shows it
   // at an even pace)
   const [text, setText] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(back?.draft ?? "");
   // mentions: what the message being written names with @ (15/12)
-  const [mentions, setMentions] = useState<Picked[]>([]);
+  const [mentions, setMentions] = useState<Picked[]>(back?.mentions ?? []);
   // cites are the lines of files picked in a code view, sent with the
   // message
-  const [cites, setCites] = useState<Cite[]>([]);
+  const [cites, setCites] = useState<Cite[]>(back?.cites ?? []);
   // previews are the images just sent, shown from the files themselves:
   // let go when the chat goes (the server's copies replace them)
   const previews = useRef<string[]>([]);
@@ -443,7 +458,11 @@ export function Chat({
   // a chat opened, the app started, a new session: ready to be written
   // in, its caret blinking (15/12, Antonio)
   useEffect(() => {
+    if (back?.draft) input.current?.setText(back.draft, back.mentions);
+    if (back?.lost.length)
+      notify("info", `${t("attachAgain")} ${back.lost.join(", ")}`);
     input.current?.focus();
+    onBack?.();
   }, []);
   useEffect(
     () =>
@@ -463,7 +482,8 @@ export function Chat({
   const [tasks, setTasks] = useState<Tasks>(noTasks);
   const [lost, setLost] = useState(false);
   const [sending, setSending] = useState(false);
-  const [files, setFiles] = useState<Pending[]>([]);
+  const [came] = useState(() => filesBack(back));
+  const [files, setFiles] = useState<Pending[]>(came.files);
   // filesNow are the files as they are now, for an add that comes later
   // than the render it was made in (an image read again)
   const filesNow = useRef(files);
@@ -500,7 +520,7 @@ export function Chat({
   const [shown, setShown] = useState("");
   // sent: the file sent with a message opened last, an artifact of no
   // list; viewable are the chat's artifacts and it, what the panel shows
-  const [sent, setSent] = useState<Artifact | null>(null);
+  const [sent, setSent] = useState<Artifact | null>(back?.sent ?? null);
   const viewable = useMemo(
     () => (sent ? [...arts.artifacts, sent] : arts.artifacts),
     [arts, sent],
@@ -562,7 +582,7 @@ export function Chat({
   }, [conversation]); // eslint-disable-line react-hooks/exhaustive-deps
   // work: what the message being written asks to make (the +'s Create),
   // for that message only: a chip in the field, kept with the message
-  const [work, setWork] = useState(initialWork ?? "");
+  const [work, setWork] = useState(back?.work ?? initialWork ?? "");
   const fileInput = useRef<HTMLInputElement>(null);
   const folderInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLFormElement>(null);
@@ -573,7 +593,7 @@ export function Chat({
     fromPaths(paths).then(addFiles, (e) => setError(message(e))),
   );
   // the files already on the server for the message being written
-  const kept = useRef<Kept>(newKept());
+  const kept = useRef<Kept>(came.kept);
   // the chat left with a message not sent: its files go
   useEffect(
     () => () =>
@@ -684,7 +704,7 @@ export function Chat({
   // Ringil in the chat it was made in, where the agent knows it)
   useEffect(() => {
     if (!show || listOf.current !== conversation) return;
-    const target = arts.artifacts.find((a) => a.id === show.id);
+    const target = viewable.find((a) => a.id === show.id);
     if (target) setShown(target.id);
     const ask = show.ask?.trim();
     if (ask) {
@@ -1243,7 +1263,7 @@ export function Chat({
   const [mode, setMode] = useState(() =>
     conversation && modeOf !== undefined && !initialRun
       ? modeShown(modeOf)
-      : modeAuto,
+      : (back?.mode ?? modeAuto),
   );
   // fixed: the host runs every chat in plan or bypass; there is no choice
   const [fixed, setFixed] = useState(lastSaid.mode?.fixed ?? "");
@@ -1329,8 +1349,8 @@ export function Chat({
   const [choosing, setChoosing] = useState(false);
   // Its memory, on unless turned off for it (16/12, the +): a new chat's
   // goes with its first message, one going on's is changed at once.
-  const [memoryOff, setMemoryOff] = useState(
-    () => !!conversation && memoryOf === "off",
+  const [memoryOff, setMemoryOff] = useState(() =>
+    conversation ? memoryOf === "off" : !!back?.memoryOff,
   );
   useEffect(() => {
     if (conversation && memoryOf !== undefined)
@@ -1734,6 +1754,7 @@ export function Chat({
       if (inlined > 45 << 20) throw new Error(t("inlineTooBig"));
       kept.current.named = new Set(all);
       const sent = await upload(all, kept.current);
+      if (!direct && mounted.current) keepNow.current(); // its files are the message's, whatever happens here
       const attachments = await Promise.all(
         all
           .flatMap((p) => (p.kind === "file" && inline(p.file) ? [p.file] : []))
@@ -1755,6 +1776,10 @@ export function Chat({
         "c-" + crypto.randomUUID().replaceAll("-", "").slice(0, 20);
       posted = true;
       await modeKept();
+      if (!direct) {
+        posting.current = { conversation: id, since: Date.now() };
+        if (mounted.current) keepNow.current();
+      }
       const r = await api<Run>("/v1/runs", "POST", {
         profile,
         input: value,
@@ -1836,6 +1861,7 @@ export function Chat({
       };
       setMessages((m) => [...m, userMessage]);
       if (!direct) {
+        posting.current = undefined; // what is kept next has none of it
         input.current?.setText("");
         setWork(""); // the Create was that message's
         // what was attached while it went is the next message's
@@ -1855,6 +1881,10 @@ export function Chat({
     } catch (e) {
       // refused before the run started, or refused by the server
       if (!posted || e instanceof ApiError) release(kept.current);
+      if (posting.current) {
+        posting.current = undefined;
+        if (mounted.current) keepNow.current();
+      }
       setError(message(e));
     } finally {
       setSending(false);
@@ -2040,6 +2070,63 @@ export function Chat({
           )
         : [],
     ),
+  );
+  // what is written and open here is kept as it changes, for a page that
+  // falls or is reloaded; what an upload going adds, once it ends. The
+  // chat left, there is nothing of it to come back to.
+  const openOne = side
+    ? shownArtifact(viewable, canvas ?? "", shown, cards.at(-1)?.id)
+    : undefined;
+  const openFile = side ? (openOne?.id ?? (canvas || show?.id || "")) : "";
+  const openPath = openOne?.path ?? "";
+  // posting: the message on its way, for a page that falls meanwhile
+  const posting = useRef<Posting | undefined>(undefined);
+  const keepNow = useRef(() => {});
+  keepNow.current = () =>
+    keepWriting({
+      conversation: conversation ?? "",
+      project: project ?? "",
+      mode,
+      memoryOff,
+      draft,
+      mentions,
+      cites,
+      work,
+      files: filesKept(files, kept.current),
+      lost: filesLost(files, kept.current),
+      batch: kept.current.batch,
+      taken: [...kept.current.taken],
+      side,
+      canvas: canvas ?? "",
+      file: openFile,
+      sent,
+      posting: posting.current,
+    });
+  useEffect(() => {
+    keepNow.current();
+    void kept.current.queue.then(() => mounted.current && keepNow.current());
+  }, [
+    conversation,
+    project,
+    mode,
+    memoryOff,
+    draft,
+    mentions,
+    cites,
+    work,
+    files,
+    side,
+    canvas,
+    openFile,
+    sent,
+  ]);
+  useEffect(() => saidFile(openFile, openPath), [openFile, openPath]);
+  useEffect(
+    () => () => {
+      dropWriting();
+      saidFile("");
+    },
+    [],
   );
   // the works the arrows go through, for the panel's badge
   const works = worksOf(cards).length;

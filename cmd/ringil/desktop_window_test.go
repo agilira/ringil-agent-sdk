@@ -47,8 +47,8 @@ func TestWindowShownBeforeItsPage(t *testing.T) {
 	say := func(what string) func(pagelessWindow) {
 		return func(pagelessWindow) { did = append(did, what) }
 	}
-	openWindow(func() pagelessWindow { did = append(did, "create"); return pagelessWindow{&did} }, say("ready"), say("dress"))
-	if want := []string{"create", "ready", "dress", "show"}; !slices.Equal(did, want) {
+	openWindow(func() pagelessWindow { did = append(did, "create"); return pagelessWindow{&did} }, say("dress"))
+	if want := []string{"create", "dress", "show"}; !slices.Equal(did, want) {
 		t.Errorf("%v, not %v", did, want)
 	}
 }
@@ -56,24 +56,9 @@ func TestWindowShownBeforeItsPage(t *testing.T) {
 // Nothing else shows it: Wails, asked to, waits for the page.
 func TestWindowHiddenUntilWeShowIt(t *testing.T) {
 	for _, own := range []bool{true, false} {
-		if !windowOptions(desktopRun{own: own}).Hidden {
+		if !windowOptions(desktopRun{own: own}, "").Hidden {
 			t.Errorf("own %v: the window is left to Wails to show", own)
 		}
-	}
-}
-
-// A link asked before there is a window is the first it goes to, once.
-func TestFirstLinkKept(t *testing.T) {
-	var f firstLink
-	var went []string
-	set := func(l string) { went = append(went, l) }
-	f.open("a")
-	f.open("b")
-	f.to(set)
-	f.open("c")
-	f.to(set)
-	if want := []string{"b", "c"}; !slices.Equal(went, want) {
-		t.Errorf("went to %v, not %v", went, want)
 	}
 }
 
@@ -102,16 +87,14 @@ func TestWindowTheme(t *testing.T) {
 // On a small screen the window is fitted to it, in the colour of the page.
 func TestFitWindow(t *testing.T) {
 	small := &application.Screen{WorkArea: application.Rect{Width: 1093, Height: 574}} // 1366x768 at 125%
-	o := fitWindow(windowOptions(desktopRun{}), small, true)
+	o := fitWindow(windowOptions(desktopRun{}, ""), small, true)
 	if o.Width != 1093 || o.Height != 574 || o.Screen != small || o.BackgroundColour != pageColour(true) {
 		t.Errorf("%dx%d, screen %v, colour %v", o.Width, o.Height, o.Screen, o.BackgroundColour)
 	}
-	if o = fitWindow(windowOptions(desktopRun{}), nil, false); o.Width != 1280 || o.Height != 820 {
-		t.Errorf("with no screen known: %dx%d", o.Width, o.Height)
-	}
-	empty := &application.Screen{WorkArea: application.Rect{}}
-	if o = fitWindow(windowOptions(desktopRun{}), empty, false); o.Width != 1280 || o.Height != 820 {
-		t.Errorf("with empty work area: %dx%d", o.Width, o.Height)
+	for name, unknown := range map[string]*application.Screen{"none": nil, "empty": {}} {
+		if o = fitWindow(windowOptions(desktopRun{}, ""), unknown, false); o.Width != 1280 || o.Height != 820 || o.Screen != nil {
+			t.Errorf("with a screen not known (%s): %dx%d", name, o.Width, o.Height)
+		}
 	}
 }
 

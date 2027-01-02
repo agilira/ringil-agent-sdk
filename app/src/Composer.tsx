@@ -210,8 +210,8 @@ export type Found = { group: MentionGroup; choices: MentionChoice[] }[];
 export interface ComposerHandle {
   focus(): void;
   // setText writes text in it, the caret at its end (a suggestion, the
-  // message seeded); "" empties it
-  setText(text: string): void;
+  // message seeded), what it names with @ as mentions; "" empties it
+  setText(text: string, mentions?: Picked[]): void;
   // append adds text at its end, what is there kept (its mentions too),
   // a space between: what is dictated
   append(text: string): void;
@@ -310,13 +310,26 @@ function Handle({ handle }: { handle: React.ForwardedRef<ComposerHandle> }) {
     handle,
     () => ({
       focus: () => editor.focus(),
-      setText: (text) =>
+      setText: (text, mentions = []) =>
         editor.update(() => {
           const root = $getRoot();
           root.clear();
           const p = $createParagraphNode();
+          const left = [...mentions]; // in the text's order
           text.split("\n").forEach((line, i) => {
             if (i) p.append($createLineBreakNode());
+            for (const m of left.splice(0)) {
+              const at = line.indexOf(m.text);
+              if (at < 0) {
+                left.push(m); // a later line's
+                continue;
+              }
+              if (at) p.append($createTextNode(line.slice(0, at)));
+              p.append(
+                new MentionNode(m.text.slice(1), m.kind, m.name ?? "", m.ref),
+              );
+              line = line.slice(at + m.text.length);
+            }
             if (line) p.append($createTextNode(line));
           });
           root.append(p);

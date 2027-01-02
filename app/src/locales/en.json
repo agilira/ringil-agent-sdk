@@ -527,6 +527,8 @@
   "filesCount": "files",
   "openFile": "Open the file",
   "openFolder": "Open folder",
+  "fileFell": "This file cannot be opened.",
+  "attachAgain": "To attach again:",
   "sentGone": "No longer where it was sent",
   "folderEmpty": "An empty folder is not sent.",
   "inlineTooBig": "Images together are at most 45 MB in a message.",

@@ -11,23 +11,20 @@ package main
 import (
 	"os"
 	"strings"
-	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/agilira/ringil-agent-sdk/internal/atomicfile"
 )
 
-// openWindow makes the window (create), gives it to who needs it (ready),
-// finishes its frame (dress) and shows it. Called once the app has started:
-// Wails then makes the system's window before create returns, where a window
-// asked for earlier is made in an order with that event that it does not
-// promise (on Windows it stayed hidden, 1/1: shown before it was there). It
-// is shown without waiting for its page: on a slow computer that takes long,
-// and nothing promises it ends.
-func openWindow[W interface{ Show() application.Window }](create func() W, ready, dress func(W)) {
+// openWindow makes the window (create), finishes it (dress) and shows it.
+// Called once the app has started: Wails then makes the system's window
+// before create returns, where a window asked for earlier is made in an
+// order with that event that it does not promise (on Windows it stayed
+// hidden, 1/1: shown before it was there). It is shown without waiting for
+// its page: on a slow computer that takes long, and nothing promises it ends.
+func openWindow[W interface{ Show() application.Window }](create func() W, dress func(W)) {
 	w := create()
-	ready(w)
 	dress(w)
 	w.Show()
 }
@@ -36,7 +33,9 @@ func openWindow[W interface{ Show() application.Window }](create func() W, ready
 // shrinks no window larger than the screen (its title bar would be out of
 // reach) and paints it until its page is there.
 func fitWindow(o application.WebviewWindowOptions, screen *application.Screen, dark bool) application.WebviewWindowOptions {
-	if o.Screen = screen; screen != nil {
+	// a screen said with no room is not known: nothing to fit in, or to centre on
+	if screen != nil && screen.WorkArea.Width > 0 && screen.WorkArea.Height > 0 {
+		o.Screen = screen
 		o.Width, o.Height = fitted(o.Width, o.Height, screen.WorkArea)
 	}
 	o.BackgroundColour = pageColour(dark)
@@ -45,13 +44,7 @@ func fitWindow(o application.WebviewWindowOptions, screen *application.Screen, d
 
 // fitted is a window's size, no larger than the room there is.
 func fitted(width, height int, room application.Rect) (int, int) {
-	if room.Width > 0 {
-		width = min(width, room.Width)
-	}
-	if room.Height > 0 {
-		height = min(height, room.Height)
-	}
-	return width, height
+	return min(width, room.Width), min(height, room.Height)
 }
 
 // pageColour is the app's background (style.css, --bg).
@@ -60,36 +53,6 @@ func pageColour(dark bool) application.RGBA {
 		return application.NewRGB(0x19, 0x19, 0x19)
 	}
 	return application.NewRGB(0xff, 0xff, 0xff)
-}
-
-// firstLink brings the window to a link, kept until there is a window.
-type firstLink struct {
-	mu   sync.Mutex
-	set  func(link string)
-	kept string
-}
-
-func (f *firstLink) open(link string) {
-	f.mu.Lock()
-	set := f.set
-	if set == nil {
-		f.kept = link
-	}
-	f.mu.Unlock()
-	if set != nil {
-		set(link)
-	}
-}
-
-// to says how the window goes to a link, and sends it to the one kept.
-func (f *firstLink) to(set func(link string)) {
-	f.mu.Lock()
-	kept := f.kept
-	f.set, f.kept = set, ""
-	f.mu.Unlock()
-	if kept != "" {
-		set(kept)
-	}
 }
 
 // windowTheme keeps the app's theme, which the page alone knows, for the
