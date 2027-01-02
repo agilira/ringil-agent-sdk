@@ -101,18 +101,25 @@ func (c *cli) noPDFHere(o *openTo, line string) string {
 		return ""
 	}
 	start := pathsec.Real(c.terminalStart())
+	if start == "" {
+		return ""
+	}
 	for _, n := range pdfsOpened(line) {
-		at := n
-		if !filepath.IsAbs(at) {
-			at = filepath.Join(start, filepath.FromSlash(n))
-		}
-		real := pathsec.Real(at)
+		real := realFrom(start, n)
 		if !there(real) || kindOfFile(real) != kindPDF || c.closed(real) != nil || o.hasPDF(start, real) {
 			continue
 		}
 		return filepath.Base(real) + " is not worked on in the terminal, and is not in its folder: do not look for it there. " + kindTools[kindPDF] + ". " + c.instead(real)
 	}
 	return ""
+}
+
+// realFrom is the file that a command started in start calls name.
+func realFrom(start, name string) string {
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(start, filepath.FromSlash(name))
+	}
+	return pathsec.Real(name)
 }
 
 // hasPDF: commands made the file at real, or were given it.

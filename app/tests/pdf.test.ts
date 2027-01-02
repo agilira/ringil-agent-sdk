@@ -142,5 +142,11 @@ describe("a PDF's links", () => {
   it("handles degenerate page sizes and empty print sizes safely", () => {
     expect(Number.isFinite(sharp({ width: 0, height: 0 }, 1, 2))).toBe(true);
     expect(paper([])).toBe("");
+    const l = layOut([a4, wide], 700);
+    expect(scrollOf(l, { page: -2, part: 0 })).toBe(l.tops[0]);
+    expect(scrollOf(l, { page: 1.7, part: 0 })).toBe(l.tops[1]);
+    expect(
+      scrollOf({ tops: [], heights: [], scales: [] }, { page: 0, part: 0 }),
+    ).toBe(0);
   });
 });

@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"encoding/xml"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -70,12 +71,26 @@ func PaperOf(page []byte) Paper {
 // large as it says it is, or as its viewBox at 96 dots per inch.
 func drawingPaper(drawing []byte) Paper {
 	wide, high := drawingSize(drawing)
+	if !finite(wide) || !finite(high) || wide <= 0 || high <= 0 {
+		wide, high = 300*units["px"], 150*units["px"]
+	}
 	// a side too short, or too long, and the other with it
 	scale := max(1, minPaper/min(wide, high))
 	scale *= min(1, maxPaper/(max(wide, high)*scale))
-	side := func(v float64) float64 { return max(v*scale, minPaper) }
+	side := func(v float64) float64 {
+		out := v * scale
+		if !finite(out) || out < minPaper {
+			return minPaper
+		}
+		if out > maxPaper {
+			return maxPaper
+		}
+		return out
+	}
 	return Paper{Wide: side(wide), High: side(high), Asked: true}
 }
+
+func finite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 // drawingSize is how large an SVG is, in millimetres: 300 pixels by 150 when
 // it does not say, as in a browser.
@@ -91,7 +106,21 @@ func drawingSize(drawing []byte) (wide, high float64) {
 	if wide == 0 && high == 0 {
 		return across, down
 	}
-	return cmp.Or(wide, high*across/down), cmp.Or(high, wide*down/across)
+	if wide == 0 {
+		wide = lengthOr(high*across/down, across)
+	}
+	if high == 0 {
+		high = lengthOr(wide*down/across, down)
+	}
+	return wide, high
+}
+
+// lengthOr is v, or unsaid when nothing can be that long.
+func lengthOr(v, unsaid float64) float64 {
+	if !finite(v) || v <= 0 {
+		return unsaid
+	}
+	return v
 }
 
 // rootOf is what the first element of an SVG says of itself.
@@ -121,7 +150,7 @@ func drawnLength(v string) float64 {
 	if n, err := strconv.ParseFloat(v, 64); err == nil {
 		v = strconv.FormatFloat(n, 'f', -1, 64) + "px"
 	}
-	if n, ok := lengthOf(v); ok && n > 0 {
+	if n, ok := lengthOf(v); ok && n >= 1e-6 {
 		return n
 	}
 	return 0
@@ -407,7 +436,10 @@ func sizeOf(words []string) (wide, high float64, ok bool) {
 func marginOf(w string, of float64) (float64, bool) {
 	if part, found := strings.CutSuffix(w, "%"); found {
 		v, err := strconv.ParseFloat(part, 64)
-		return v / 100 * of, err == nil
+		if err != nil || !finite(v) || v > 1e6 || v < -1e6 {
+			return 0, false
+		}
+		return v / 100 * of, true
 	}
 	return lengthOf(w)
 }

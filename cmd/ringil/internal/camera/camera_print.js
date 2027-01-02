@@ -1,6 +1,6 @@
 // camera_print.js: a page made ready to be printed (print.go), once camera.js
 // has brought it to how it is seen.
-((wide, high, filters, drawing) => ({ every, roots, style, realNow, realWait, CSSStyleSheet, screened }) => {
+((wide, high, filters, drawing) => ({ every, roots, style, realNow, realWait, CSSStyleSheet, screened, stringify }) => {
   const sheet = (rules) => {
     const s = new CSSStyleSheet();
     s.replaceSync(rules);
@@ -493,7 +493,7 @@
     const all = "[data-ringil-mark]";
     sheet(`${all},a${all} *,a${all}::before,a${all}::after,a${all} *::before,a${all} *::after{background:var(--ringil-mark)!important;border-radius:0!important;transition:none!important}`);
     for (const e of every(`${all},a${all} *`)) if (e.style.getPropertyPriority("background-color")) e.style.setProperty("background", "var(--ringil-mark)", "important"); // as camera_filter.js left it
-    return JSON.stringify(links);
+    return stringify(links);
   };
   // cut is what one reads or sees on a screen by scrolling or opening it, and no
   // PDF has: past the edge of the paper, in a part that scrolls by itself, in a

@@ -76,6 +76,9 @@ type markedAt struct {
 // Finish is what was printed on the paper asked for, to the point, its links
 // live. It says how many of them are not in it, their place not found.
 func (p Printed) Finish(ctx context.Context) (data []byte, lost int, err error) {
+	if side := min(p.Wide, p.High); !(side > 0) || math.IsInf(max(p.Wide, p.High), 0) { // min is NaN when one is
+		return nil, 0, fmt.Errorf("invalid paper size")
+	}
 	f, err := counted(ctx, p.Plain)
 	if err != nil {
 		return nil, 0, err
@@ -84,12 +87,7 @@ func (p Printed) Finish(ctx context.Context) (data []byte, lost int, err error) 
 	if err != nil {
 		return nil, 0, err
 	}
-	if p.Marked != nil && len(p.Links) > 0 {
-		lost, err = p.link(ctx, f, on)
-	} else {
-		lost, err = p.unlink(ctx, f)
-	}
-	if err != nil {
+	if lost, err = p.linked(ctx, f, on); err != nil {
 		return nil, 0, err
 	}
 	if p.Pages > 0 && f.PageCount == p.Pages+1 {
@@ -100,6 +98,19 @@ func (p Printed) Finish(ctx context.Context) (data []byte, lost int, err error) 
 	var out bytes.Buffer
 	err = api.WriteContext(ctx, f, &out)
 	return out.Bytes(), lost, err
+}
+
+// linked gives f its links, and takes out the title that is only its address.
+func (p Printed) linked(ctx context.Context, f *model.Context, on []matrix) (lost int, err error) {
+	if p.Marked != nil && len(p.Links) > 0 {
+		lost, err = p.link(ctx, f, on)
+	} else {
+		lost, err = p.unlink(ctx, f)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return lost, p.untitled(f)
 }
 
 // counted is data as pdfcpu reads it, its pages counted.
@@ -124,7 +135,7 @@ func (p Printed) fit(ctx context.Context, f *model.Context) (on []matrix, err er
 			return nil, err
 		}
 		is := up.MediaBox
-		if is == nil || max(math.Abs(is.Width()-p.Wide), math.Abs(is.Height()-p.High)) > offPaper+p.High/50 {
+		if is == nil || is.Width() <= 0 || is.Height() <= 0 || max(math.Abs(is.Width()-p.Wide), math.Abs(is.Height()-p.High)) > offPaper+p.High/50 {
 			return nil, fmt.Errorf("page %d is not on the paper asked for", n)
 		}
 		m := p.whole(f, page, *is)
@@ -261,7 +272,7 @@ func (p Printed) unlink(ctx context.Context, f *model.Context) (lost int, err er
 			page["Annots"] = kept
 		}
 	}
-	return lost, p.untitled(f)
+	return lost, nil
 }
 
 // direct has a link that goes to a place by its name go there by itself: put
@@ -366,7 +377,7 @@ func (p Printed) shorter(ctx context.Context, f *model.Context) error {
 		if deep > maxDepth {
 			return errCircle
 		}
-		if d, err = oneLess(f, d["Parent"], *last); err != nil {
+		if d, last, err = oneLess(f, d["Parent"], last); err != nil {
 			return err
 		}
 	}
@@ -374,20 +385,28 @@ func (p Printed) shorter(ctx context.Context, f *model.Context) error {
 	return nil
 }
 
-// oneLess has one page less in those under up, the one that goes: it gives up.
-func oneLess(f *model.Context, up types.Object, goes types.IndirectRef) (types.Dict, error) {
+// oneLess has one page less in those under up, and goes, when there is one, out
+// of them: it gives up, and what goes from over it, up itself once it has none.
+func oneLess(f *model.Context, up types.Object, goes *types.IndirectRef) (types.Dict, *types.IndirectRef, error) {
 	d, err := f.DereferenceDict(up)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	kids, err := f.DereferenceArray(d["Kids"])
 	n := d.IntEntry("Count")
 	if err != nil || n == nil {
-		return nil, errCircle
+		return nil, nil, errCircle
 	}
 	d["Count"] = types.Integer(*n - 1)
-	d["Kids"] = slices.DeleteFunc(kids, func(o types.Object) bool { return o == types.Object(goes) })
-	return d, nil
+	if goes == nil {
+		return d, nil, nil
+	}
+	kids = slices.DeleteFunc(kids, func(o types.Object) bool { return o == types.Object(*goes) })
+	d["Kids"] = kids
+	if own, ok := up.(types.IndirectRef); ok && len(kids) == 0 {
+		return d, &own, nil
+	}
+	return d, nil, nil
 }
 
 // bare: nothing is on the page but colours.

@@ -154,7 +154,8 @@ export function placeAt(l: Layout, scroll: number): PdfPlace {
 }
 
 export function scrollOf(l: Layout, p: PdfPlace): number {
-  const page = Math.min(p.page, l.tops.length - 1);
+  if (!l.tops.length) return 0;
+  const page = Math.max(0, Math.min(Math.floor(p.page), l.tops.length - 1));
   return Math.round(l.tops[page] + p.part * l.heights[page]);
 }
 

@@ -32,6 +32,9 @@ func TestPaperOf(t *testing.T) {
 		"@page{size:100mm 200mm landscape}":             unsaid,
 		"@page{size:0 0}":                               unsaid,
 		"@page{size:NaNmm Infmm}":                       unsaid,
+		"@page{margin:NaN%}":                            unsaid,
+		"@page{margin:Inf%}":                            unsaid,
+		"@page{margin:1e308%}":                          unsaid,
 		"@page{size:A5":                                 "148x210 10 10 10 10 asked",
 		"@page{size:1mm 99999mm}":                       "20x2000 10 5 10 5 asked",
 		"@page{size:A5;margin:200mm}":                   "148x210 100 69 100 69 asked",
@@ -97,7 +100,9 @@ func TestDrawingPaper(t *testing.T) {
 		`viewBox="0 0 96000 48000"`:                          "2000x1000",
 		`viewBox="0 0 1 100000"`:                             "20x2000",
 		`viewBox="0 0 0 -1" width="NaN" height="Inf"`:        "79.375x39.688",
-		``: "79.375x39.688",
+		`width="1e-308" height="100"`:                        "79.375x26.458",
+		`width="1e5" viewBox="0 0 1e-308 1"`:                 "2000x20",
+		``:                                                   "79.375x39.688",
 	} {
 		p := drawingPaper([]byte(`<?xml version="1.0" encoding="latin1"?><!DOCTYPE svg><!-- <b width="1"> --><svg ` + root + `><g width="5" height="5"/>`))
 		if got := fmt.Sprintf("%.5gx%.5g", p.Wide, p.High); got != want || !p.Asked || p.Top+p.Left != 0 {

@@ -192,7 +192,12 @@ func (p *pulse) answered() {
 	seen := p.visible()
 	p.mu.Lock()
 	if seen && !p.seen { // back in sight: counted from here
-		p.page, p.opening = movedOn(p.page, time.Hour, p.looked), movedOn(p.opening, time.Hour, p.looked)
+		if !p.page.IsZero() && p.page.Before(p.looked) {
+			p.page = p.looked
+		}
+		if !p.opening.IsZero() && p.opening.Before(p.looked) {
+			p.opening = p.looked
+		}
 		if p.page.IsZero() && p.opening.IsZero() { // it may have stopped out of sight, where it is not waited for
 			p.opens(p.looked, doorIn)
 			go p.call()

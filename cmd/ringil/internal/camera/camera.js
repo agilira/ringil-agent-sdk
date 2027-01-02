@@ -499,7 +499,7 @@
     let pages, softened, columns, cut;
     if (printing) { // on paper: no window to see it through
       scroll({ top: 0, behavior: "instant" });
-      const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet, screened });
+      const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet, screened, stringify });
       quietly(stay);
       try { await paper.ready(); } catch { /* printed as it is */ }
       pages = paper.pages();

@@ -101,15 +101,63 @@ test("a storage with nothing whole, or refused, opens the page anyway", () => {
 test("a file that made it fall twice stays closed, the text comes back", () => {
   keepWriting(written());
   at = new URL("http://127.0.0.1/chat/c-1?file=closed");
-  const got = cameBack("c-1");
-  expect(got.fell).toBe(true);
-  expect(got.writing).toMatchObject({
-    draft: written().draft,
-    side: false,
-    canvas: "",
-    file: "",
-  });
-  expect(at.href).toBe("http://127.0.0.1/chat/c-1"); // said once
+  const first = cameBack("c-1");
+  const second = cameBack("c-1"); // StrictMode invokes useState initializer twice
+  for (const got of [first, second]) {
+    expect(got.fell).toBe(true);
+    expect(got.writing).toMatchObject({
+      draft: written().draft,
+      side: false,
+      canvas: "",
+      file: "",
+    });
+  }
+});
+
+test("kept rejects malformed nested entries", () => {
+  const base = JSON.parse(JSON.stringify(written())) as Record<string, unknown>;
+  const bad = [
+    { ...base, mentions: [{}] },
+    { ...base, files: [{}] },
+    { ...base, files: [{ kind: "local", path: "/x", name: "x" }] },
+    { ...base, lost: [123] },
+    { ...base, taken: [null] },
+    { ...base, sent: { id: "a" } },
+    { ...base, posting: { conversation: "c-1", since: "not-a-number" } },
+    { ...base, side: "yes" },
+  ];
+  for (const b of bad) {
+    sessionStorage.setItem("ringil.writing", JSON.stringify(b));
+    expect(cameBack("c-1").writing, JSON.stringify(b)).toBeUndefined();
+  }
+});
+
+test("pdfBack rejects invalid page values and cleans bad JSON on fresh start", async () => {
+  const { places } = await import("../src/pdf");
+  for (const bad of [
+    JSON.stringify(["p-bad", { page: -1, part: 0 }]),
+    JSON.stringify(["p-bad", { page: 1.5, part: 0 }]),
+    JSON.stringify(["p-bad", { page: 0, part: "x" }]),
+    JSON.stringify([123, { page: 0, part: 0 }]),
+  ]) {
+    places.clear();
+    sessionStorage.setItem("ringil.pdf", bad);
+    cameBack("c-1");
+    expect(places.size, bad).toBe(0);
+  }
+
+  vi.resetModules();
+  vi.doMock("../src/desktop", () => ({
+    inWindow: false,
+    sayPlace: () => {},
+    started: true,
+  }));
+  const freshPlace = await import("../src/place");
+  sessionStorage.setItem("ringil.pdf", "{not json");
+  freshPlace.cameBack("c-1");
+  expect(sessionStorage.getItem("ringil.pdf")).toBeNull();
+  vi.doUnmock("../src/desktop");
+  vi.resetModules();
 });
 
 test("attachments on the server come back, never sent again", () => {

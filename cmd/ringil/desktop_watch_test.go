@@ -184,6 +184,17 @@ func TestSilenceThatIsNormal(t *testing.T) {
 			}
 			w.speaks = true
 		},
+		"hidden over an hour": func(w *looked) {
+			w.seen = false
+			for range 3 {
+				w.run(time.Hour)
+			}
+			w.seen = true
+			if what, _ := w.run(silentFor - time.Second); what != nothingStuck {
+				t.Errorf("told %s after coming back from >1h hidden", what)
+			}
+			w.speaks = true
+		},
 	} {
 		w := newLooked(t)
 		w.run(10 * time.Second)

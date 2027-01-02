@@ -261,7 +261,10 @@ export function App() {
   );
   useEffect(() => stayThere(), []);
   useEffect(() => {
-    if (came.fell) notify("info", t("fileFell"));
+    if (!came.fell) return;
+    if (location.search === "?file=closed")
+      history.replaceState(history.state, "", location.pathname);
+    notify("info", t("fileFell"));
   }, [came]);
   const [screen, setScreen] = useState<Page>(start.screen);
   // Settings has its own sidebar view; back returns to the screen it was

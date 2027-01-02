@@ -97,7 +97,8 @@ static void ringil_print_marked(GObject *v, GAsyncResult *res, gpointer id) {
 	GError *err = NULL;
 	JSCValue *links = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(v), res, &err);
 	if (ringil_now && ringil_now->id == GPOINTER_TO_UINT(id)) {
-		ringil_now->links = links ? jsc_value_to_string(links) : g_strdup("[]");
+		gchar *s = links ? jsc_value_to_string(links) : NULL;
+		ringil_now->links = s ? s : g_strdup("[]");
 		if (strcmp(ringil_now->links, "[]") == 0) ringilPrinted(ringil_now->id, ringil_now->said, ringil_now->links);
 		else ringil_print();
 	}
@@ -123,7 +124,12 @@ static void ringil_print_failed(WebKitPrintOperation *o, GError *err, gpointer i
 // has a name in the user's language: it is looked for by what it does.
 static void ringil_print(void) {
 	gchar *name = NULL;
+	guint64 current = ringil_now->id;
 	gtk_enumerate_printers(ringil_print_to_file, &name, NULL, TRUE);
+	if (!ringil_now || ringil_now->id != current) {
+		g_free(name);
+		return;
+	}
 	if (!name) {
 		ringil_shot_failed("this computer has no way to print to a file");
 		return;

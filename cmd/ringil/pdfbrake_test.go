@@ -6,6 +6,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -142,4 +143,14 @@ func TestSoundShellCommandsAreRunBesideAPDF(t *testing.T) {
 			t.Errorf("%s\n%s", sound[i], s)
 		}
 	}
+}
+
+// One in another folder is not in the terminal either, and is told of as well.
+func TestAPDFOfAnotherFolderIsNotLookedForInTheTerminal(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "Scaricato.pdf")
+	if err := os.WriteFile(name, blankPDF(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, _, said := runsOn(t, map[string]string{"v.csv": "a,1\n"}, "Correggi il PDF scaricato", openStep("data"), bashStep("wc -c '"+filepath.ToSlash(name)+"'"))
+	wantIn(t, said[1], "Not run: Scaricato.pdf is not worked on in the terminal")
 }

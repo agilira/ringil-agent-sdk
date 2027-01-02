@@ -79,13 +79,74 @@ export function dropWriting() {
 // kept is what the storage has, whole, or nothing: the page opens anyway.
 function kept(): Writing | undefined {
   try {
-    const w = JSON.parse(box().getItem(name) ?? "null") as Writing;
-    const whole =
-      typeof w?.draft === "string" &&
-      [w.mentions, w.cites, w.files, w.lost, w.taken].every(
-        (l) => Array.isArray(l) && l.every((x) => x != null),
+    const raw = JSON.parse(box().getItem(name) ?? "null") as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    const w = raw as Record<string, unknown>;
+    const strs = [
+      w.conversation,
+      w.project,
+      w.mode,
+      w.draft,
+      w.work,
+      w.batch,
+      w.canvas,
+      w.file,
+    ].every((s) => typeof s === "string");
+    const bools =
+      typeof w.memoryOff === "boolean" && typeof w.side === "boolean";
+    const mentions =
+      Array.isArray(w.mentions) &&
+      w.mentions.every(
+        (m) =>
+          m &&
+          typeof m === "object" &&
+          typeof (m as Record<string, unknown>).text === "string",
       );
-    return whole ? w : undefined;
+    const cites =
+      Array.isArray(w.cites) &&
+      w.cites.every((c) => c != null && typeof c === "object");
+    const files =
+      Array.isArray(w.files) &&
+      w.files.every((f) => {
+        if (!f || typeof f !== "object") return false;
+        const x = f as Record<string, unknown>;
+        if (x.kind === "link") return typeof x.url === "string";
+        if (x.kind === "local")
+          return (
+            typeof x.path === "string" &&
+            typeof x.name === "string" &&
+            typeof x.folder === "boolean"
+          );
+        return false;
+      });
+    const lost =
+      Array.isArray(w.lost) && w.lost.every((s) => typeof s === "string");
+    const taken =
+      Array.isArray(w.taken) && w.taken.every((s) => typeof s === "string");
+    const sent =
+      w.sent === null ||
+      (typeof w.sent === "object" &&
+        typeof (w.sent as Record<string, unknown>).id === "string" &&
+        typeof (w.sent as Record<string, unknown>).kind === "string" &&
+        typeof (w.sent as Record<string, unknown>).path === "string");
+    const posting =
+      w.posting === undefined ||
+      (w.posting != null &&
+        typeof w.posting === "object" &&
+        typeof (w.posting as Record<string, unknown>).conversation ===
+          "string" &&
+        Number.isFinite((w.posting as Record<string, unknown>).since));
+    const whole =
+      strs &&
+      bools &&
+      mentions &&
+      cites &&
+      files &&
+      lost &&
+      taken &&
+      sent &&
+      posting;
+    return whole ? (raw as Writing) : undefined;
   } catch {
     return undefined;
   }
@@ -140,7 +201,11 @@ export async function landed() {
     taken: [],
   });
   if (!w.conversation)
-    history.replaceState(history.state, "", "/chat/" + enc(id));
+    history.replaceState(
+      history.state,
+      "",
+      "/chat/" + enc(id) + location.search, // ?file=closed is read after
+    );
 }
 
 // The place in the PDF looked at last, kept as the rest.
@@ -159,10 +224,23 @@ export function keepPdf(id: string, place: PdfPlace) {
 }
 function pdfBack() {
   try {
-    const [id, place] = JSON.parse(box().getItem(pdfName) ?? "[]");
-    if (started) box().removeItem(pdfName);
-    else if (id && Number.isFinite(place?.page) && Number.isFinite(place?.part))
-      places.set(id, place);
+    if (started) {
+      box().removeItem(pdfName);
+      return;
+    }
+    const parsed: unknown = JSON.parse(box().getItem(pdfName) ?? "[]");
+    if (!Array.isArray(parsed)) return;
+    const [id, place] = parsed;
+    if (
+      typeof id === "string" &&
+      id !== "" &&
+      place != null &&
+      typeof place === "object" &&
+      Number.isInteger((place as PdfPlace).page) &&
+      (place as PdfPlace).page >= 0 &&
+      Number.isFinite((place as PdfPlace).part)
+    )
+      places.set(id, place as PdfPlace);
   } catch {
     // as above
   }
@@ -170,13 +248,13 @@ function pdfBack() {
 
 // cameBack is what the page being loaded had of this chat. fell: the
 // window says its file made it fall twice (?file=closed), and it comes
-// back with its panel closed.
+// back with its panel closed. Pure with respect to location so StrictMode
+// sees the same result on its second pass; App clears the query in an effect.
 export function cameBack(conversation: string): {
   writing?: Writing;
   fell: boolean;
 } {
   const fell = location.search === "?file=closed";
-  if (fell) history.replaceState(history.state, "", location.pathname);
   if (started) dropWriting();
   pdfBack();
   const w = kept();

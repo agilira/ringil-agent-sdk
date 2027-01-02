@@ -317,3 +317,95 @@ func TestPrintedSameNames(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintedInvalidPaperSize(t *testing.T) {
+	plain := browserPDF(t, 200, 300, "")
+	for _, s := range [][2]float64{
+		{math.NaN(), 300},
+		{200, math.NaN()},
+		{math.Inf(1), 300},
+		{200, math.Inf(-1)},
+		{0, 300},
+		{200, 0},
+	} {
+		if _, _, err := (Printed{Plain: plain, Wide: s[0], High: s[1]}).Finish(t.Context()); err == nil {
+			t.Errorf("expected error for paper size %v", s)
+		}
+	}
+}
+
+func TestPrintedUntitledWithLinks(t *testing.T) {
+	// WebKit PDF with a mark box and /Info /Title containing the local URL.
+	stream := func(dict, s string) string {
+		return fmt.Sprintf("<<%s/Length %d>>\nstream\n%s\nendstream", dict, len(s), s)
+	}
+	data := built(
+		"<</Type/Catalog/Pages 2 0 R>>",
+		"<</Type/Pages/Count 1/Kids[3 0 R]>>",
+		"<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 300]/Contents 4 0 R/Resources<<>>>>",
+		stream("", filled(1, 10, 20, 50, 10)),
+		"<</Title(127.0.0.1:4000/page)>>",
+	)
+	data = bytes.Replace(data, []byte("/Root 1 0 R"), []byte("/Root 1 0 R/Info 5 0 R"), 1)
+	out, _, err := (Printed{
+		Plain:  data,
+		Marked: data,
+		Wide:   200,
+		High:   300,
+		Own:    "http://127.0.0.1:4000",
+		Links:  []Link{{Mark: 1, Address: "https://example.com"}},
+	}).Finish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := read(t, out)
+	if says(f, "127.0.0.1") {
+		t.Errorf("expected local URL title to be stripped when links exist")
+	}
+}
+
+func TestPrintedShorterRemovesEmptyIntermediatePages(t *testing.T) {
+	// Root (2) -> P0 (3) -> Page 1 (5), P1 (4) -> Page 2 (6, empty).
+	// Removing Page 2 should remove P1 from Root's Kids so no empty /Pages node remains.
+	stream := func(s string) string { return fmt.Sprintf("<</Length %d>>\nstream\n%s\nendstream", len(s), s) }
+	data := built(
+		"<</Type/Catalog/Pages 2 0 R>>",
+		"<</Type/Pages/Count 2/Kids[3 0 R 4 0 R]>>",
+		"<</Type/Pages/Parent 2 0 R/Count 1/Kids[5 0 R]>>",
+		"<</Type/Pages/Parent 2 0 R/Count 1/Kids[6 0 R]>>",
+		"<</Type/Page/Parent 3 0 R/MediaBox[0 0 200 300]/Contents 7 0 R/Resources<<>>>>",
+		"<</Type/Page/Parent 4 0 R/MediaBox[0 0 200 300]/Contents 8 0 R/Resources<<>>>>",
+		stream("0 0 0 rg 10 10 50 50 re f\n"),
+		stream(""),
+	)
+	out, _, err := (Printed{Plain: data, Wide: 200, High: 300, Pages: 1}).Finish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := read(t, out)
+	if f.PageCount != 1 {
+		t.Fatalf("got PageCount=%d, want 1", f.PageCount)
+	}
+	root, err := f.Pages()
+	if err != nil {
+		t.Fatal(err)
+	}
+	kids := pagesUnder(t, f, *root)
+	if len(kids) != 1 || len(pagesUnder(t, f, kids[0])) != 1 {
+		t.Fatalf("not one page under one part: %v", kids)
+	}
+}
+
+// pagesUnder are the kids of a part of the pages, as many as it counts.
+func pagesUnder(t *testing.T, f *model.Context, part types.Object) types.Array {
+	t.Helper()
+	d, err := f.DereferenceDict(part)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kids, err := f.DereferenceArray(d["Kids"])
+	if n := d.IntEntry("Count"); err != nil || n == nil || *n != len(kids) {
+		t.Fatalf("%v counts %v, %v", kids, d["Count"], err)
+	}
+	return kids
+}

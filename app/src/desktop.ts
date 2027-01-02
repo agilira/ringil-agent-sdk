@@ -95,12 +95,25 @@ const key = (() => {
   if (m) {
     sessionStorage.setItem(keyName, m[1]);
     started = !m[2];
-    history.replaceState(
-      history.state,
-      "",
-      // another site's is refused by the browser
-      m[2] ? decodeURIComponent(m[2]) : location.pathname + location.search,
-    );
+    const fallback = location.pathname + location.search;
+    let to = fallback;
+    if (m[2]) {
+      try {
+        const decoded = decodeURIComponent(m[2]);
+        if (decoded.startsWith("/") && !decoded.startsWith("//")) to = decoded;
+      } catch {
+        // malformed percent-encoding: stay on the current path
+      }
+    }
+    try {
+      history.replaceState(history.state, "", to);
+    } catch {
+      try {
+        history.replaceState(history.state, "", fallback);
+      } catch {
+        // leave the URL as it is
+      }
+    }
   }
   return sessionStorage.getItem(keyName) ?? "";
 })();
