@@ -203,15 +203,21 @@ const following = (viewer) => {
 const longest = 60000;
 const waited = setTimeout(() => say({ failed: true }), longest);
 
-try {
-  const library = await import(`./${kind}.mjs`);
-  await { docx: word, pptx: slides, xlsx: sheets }[kind](library, await options(library));
-  clearTimeout(waited);
-  say({ ready: true });
-} catch (e) {
-  clearTimeout(waited);
-  console.error(e);
-  box.replaceChildren();
-  say({ failed: true });
-}
-document.getElementById("ringil-hold").remove();
+// show is a function, not awaits at the top of the module: WebKitGTK (2.52.6)
+// runs for ever, and the whole app with it, when a page is taken away while
+// its module's own await is waiting (2/1).
+const show = async () => {
+  try {
+    const library = await import(`./${kind}.mjs`);
+    await { docx: word, pptx: slides, xlsx: sheets }[kind](library, await options(library));
+    clearTimeout(waited);
+    say({ ready: true });
+  } catch (e) {
+    clearTimeout(waited);
+    console.error(e);
+    box.replaceChildren();
+    say({ failed: true });
+  }
+  document.getElementById("ringil-hold").remove();
+};
+void show();

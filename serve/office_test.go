@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -407,6 +408,17 @@ func TestOfficeJSScrolledResizeAndInitialFit(t *testing.T) {
 		if !strings.Contains(officeJS, want) {
 			t.Errorf("office.js missing %q", want)
 		}
+	}
+}
+
+// A page taken away while its module's own await waits holds WebKitGTK, and
+// the app with it, for ever (2/1): office.js awaits in its functions alone.
+func TestOfficeJSAwaitsInNoModuleTop(t *testing.T) {
+	if !strings.Contains(officeJS, "\nvoid show();\n") {
+		t.Error("office.js does not start by a call nobody awaits")
+	}
+	if at := regexp.MustCompile(`(?m)^(try|for|if|while|await|\w+ \w+ = await)\b.*`).FindString(officeJS); at != "" {
+		t.Errorf("office.js may await at its top: %q", at)
 	}
 }
 
