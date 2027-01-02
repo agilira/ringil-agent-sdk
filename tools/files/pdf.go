@@ -26,14 +26,14 @@ import (
 )
 
 type editPDFIn struct {
-	From    []pdfFrom    `json:"from" min:"1" max:"50" desc:"The PDFs to start from, always: one, or some of its pages, or many to put together in this order. They stay as they are. To change further a PDF that edit_pdf made, give it here and in path"`
+	From    []pdfFrom    `json:"from" min:"1" max:"50" desc:"What to start from, always: a PDF, or some of its pages, or a page (.html) or a drawing (.svg) to make a PDF of, or many to put together in this order. They stay as they are. To change further a PDF that edit_pdf made, give it here and in path"`
 	Path    string       `json:"path" desc:"The .pdf file to write: a new name, or a PDF that edit_pdf made. Absolute, or relative to the first granted directory"`
 	Changes []pdf.Change `json:"changes,omitempty" max:"200" desc:"The changes, made in order, all or none. Each counts pages as they are after those before it"`
 	Unsign  bool         `json:"unsign,omitempty" desc:"true only when the user said that the digital signature may be lost"`
 }
 
 type pdfFrom struct {
-	Path  string `json:"path" desc:"Path of the PDF"`
+	Path  string `json:"path" desc:"Path of the PDF, or of the page to make one of"`
 	Pages string `json:"pages,omitempty" desc:"Only these, such as 1,3-5; default all"`
 }
 
@@ -43,9 +43,13 @@ type pdfFrom struct {
 const pdfMade = "\n% edit_pdf\n"
 
 func (w *workspace) editPDFTool() agent.Tool {
+	told := ""
+	if w.print != nil {
+		told = printTold
+	}
 	return agent.NewTool("edit_pdf",
 		"Make a PDF from others, or change one: fill in forms, write on pages, put on them a logo or the picture of a signature, a watermark, highlight, comment, rotate, move, remove or extract pages, put PDFs together, make one weigh less. To split one, call it for each part: read_document says its bookmarks, with their pages. "+
-			"The user's PDF is never changed: it goes in from, and path is a new name. "+
+			told+"The user's PDF is never changed: it goes in from, and path is a new name. "+
 			"To fill in a form, read it first with read_document and form true. The pages changed come back as pictures: look at each one before you say it is done. "+
 			"What was written on a page cannot be taken off: to correct it, make all the changes again from the first PDF, with the same path. "+
 			"It does not rewrite the text of a PDF, nor cover it to write another: for that, offer to make the document again. Do not change a PDF with a script. Granted directories: "+w.dirList()+".",
@@ -68,11 +72,15 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 	if err != nil {
 		return none, err
 	}
-	r, l, err := w.newPDF(ctx, in, t.real, earlier)
+	r, l, err := w.newPDF(ctx, in, t.real, was, earlier)
 	if err != nil {
 		return none, err
 	}
 	data := append(r.Data, pdfMade...)
+	gone, err := w.keepNoted(ctx, t, in, was)
+	if err != nil {
+		return none, err
+	}
 	if err := w.replacePDF(ctx, t, in.Path, was, data); err != nil {
 		return none, err
 	}
@@ -82,32 +90,41 @@ func (w *workspace) editPDF(ctx context.Context, in editPDFIn) (agent.ToolOutput
 		verb = "Wrote "
 	}
 	out := agent.ToolOutput{Content: verb + w.display(t.real) + ": " + counted(r.Count) + "."}
-	for _, n := range r.Notes {
+	for _, n := range append(r.Notes, r.said...) {
 		out.Content += "\n" + n
 	}
-	out.Content += w.tookStep(ctx, in, t.real)
-	out, shown := w.withPages(out, data, r.Pages)
+	out.Content += gone + w.tookStep(ctx, in, t.real)
+	out, shown := w.withPages(out, data, r.Pages, len(r.said) > 0)
 	w.look(t.real, l, data, shown)
 	return out, nil
 }
 
+// madePDF is a PDF made, and what is told of the pages printed in it.
+type madePDF struct {
+	pdf.Result
+	said []string
+}
+
 // newPDF is the PDF asked for, to be written at real, with what the run was
 // shown of the one there. One of an earlier work is only changed further.
-func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earlier bool) (pdf.Result, looked, error) {
+func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, was []byte, earlier bool) (madePDF, looked, error) {
 	sources, err := w.pdfSources(ctx, in.From)
 	if err != nil {
-		return pdf.Result{}, looked{}, err
+		return madePDF{}, looked{}, err
 	}
 	goesOn := slices.ContainsFunc(sources, func(s source) bool { return pathsec.Real(s.Path) == real })
-	if earlier && !(goesOn && whole(sources)) { // put together with others, or cut, it would be lost too
-		return pdf.Result{}, looked{}, agent.ToolError(ErrInput, w.display(real)+" is there already, from an earlier work: made anew, that would be lost. Give in path a new name, and tell the user which file is the new one.")
+	if earlier && !w.goesOver(ctx, sources, real, goesOn) { // put together with others, or cut, it would be lost too
+		return madePDF{}, looked{}, agent.ToolError(ErrInput, w.display(real)+" is there already, from an earlier work: made anew, that would be lost. Give in path a new name, and tell the user which file is the new one.")
+	}
+	if err := w.notesFirst(ctx, in, real, was); err != nil {
+		return madePDF{}, looked{}, err
 	}
 	l, err := w.again(agent.RunID(ctx), real, !goesOn)
-	if err != nil {
-		return pdf.Result{}, l, err
+	if err == nil {
+		err = w.ready(ctx, in, sources)
 	}
-	if err := w.readyPDF(ctx, in, sources); err != nil {
-		return pdf.Result{}, l, err
+	if err != nil {
+		return madePDF{}, l, err
 	}
 	changes, left := asLight(ctx, in.Changes, sources)
 	in.Changes = changes
@@ -116,7 +133,7 @@ func (w *workspace) newPDF(ctx context.Context, in editPDFIn, real string, earli
 		r.Notes = append(r.Notes, "The limit under was left out: it is not one the user said. If they said one, give that very number.")
 	}
 	w.learn(ctx, sources, err)
-	return r, l, pdfError(err)
+	return madePDF{r, saidOf(sources)}, l, pdfError(err)
 }
 
 // whole: sources are one PDF, with all its pages.
@@ -125,7 +142,7 @@ func whole(sources []source) bool { return len(sources) == 1 && sources[0].pages
 // learn remembers what err says of sources: that one cannot be opened, or is
 // not made lighter.
 func (w *workspace) learn(ctx context.Context, sources []source, err error) {
-	if errors.HasCode(err, document.ErrFormat) && len(sources) == 1 {
+	if errors.HasCode(err, document.ErrFormat) && len(sources) == 1 && !sources[0].printed {
 		w.shut(pathsec.Real(sources[0].Path))
 	}
 	if errors.HasCode(err, pdf.ErrStays) {
@@ -156,11 +173,10 @@ func (in editPDFIn) check() error {
 	if !isPDF(in.Path) {
 		return agent.ToolError(ErrInput, "edit_pdf writes .pdf files.")
 	}
-	if slices.ContainsFunc(in.From, func(f pdfFrom) bool { return !isPDF(f.Path) }) {
-		return agent.ToolError(ErrInput, "from takes .pdf files. To put a picture on a page, use a change of action picture.")
+	if slices.ContainsFunc(in.From, func(f pdfFrom) bool { return !isPDF(f.Path) && !isPage(f.Path) }) {
+		return agent.ToolError(ErrInput, "from takes .pdf files, and pages to print (.html, .svg). To put a picture on a page, use a change of action picture.")
 	}
-	// pages taken, or PDFs put together
-	some := len(in.From) > 1 || slices.ContainsFunc(in.From, func(f pdfFrom) bool { return f.Pages != "" })
+	some := in.some()
 	if !some && len(in.Changes) == 0 {
 		return agent.ToolError(ErrInput, "That would be the same PDF: give the changes, or the pages to take, or more PDFs.")
 	}
@@ -168,6 +184,11 @@ func (in editPDFIn) check() error {
 		return agent.ToolError(ErrInput, "Blanks are numbered in one whole PDF: fill it in first, and take its pages or put it with others in another call.")
 	}
 	return nil
+}
+
+// some: pages are taken or printed, or PDFs put together.
+func (in editPDFIn) some() bool {
+	return len(in.From) > 1 || slices.ContainsFunc(in.From, func(f pdfFrom) bool { return f.Pages != "" || isPage(f.Path) })
 }
 
 func isPDF(path string) bool { return document.Kind(path) == document.PDF }
@@ -179,10 +200,12 @@ func (in editPDFIn) numbered() bool {
 	})
 }
 
-// source is a PDF to start from.
+// source is a PDF to start from, or a page: once printed, its Data is the PDF.
 type source struct {
 	Content
-	pages string
+	pages   string
+	printed bool
+	said    string // of how it was printed
 }
 
 // pdfThere is the PDF at t, nil for none, and whether it is of an earlier
@@ -247,11 +270,19 @@ func (w *workspace) pdfSources(ctx context.Context, from []pdfFrom) ([]source, e
 			return nil, err
 		}
 		if total += len(c.Data); total > maxSave {
-			return nil, agent.ToolError(ErrCannot, "Together the PDFs are larger than 256 MiB.")
+			return nil, tooLarge()
 		}
-		out[i] = source{c, f.Pages}
+		out[i] = source{Content: c, pages: f.Pages}
 	}
 	return out, nil
+}
+
+// ready prints the pages among from, and makes the changes ready.
+func (w *workspace) ready(ctx context.Context, in editPDFIn, from []source) error {
+	if err := w.printAll(ctx, from); err != nil {
+		return err
+	}
+	return w.readyPDF(ctx, in, from)
 }
 
 // readyPDF makes the changes ready: the blanks they name are those of the
@@ -265,7 +296,11 @@ func (w *workspace) readyPDF(ctx context.Context, in editPDFIn, from []source) e
 	text := ""
 	if w.revealed != nil {
 		for _, s := range from {
-			text += sheetFileText(s.Path, s.Data)
+			name := s.Path
+			if s.printed {
+				name = "printed.pdf"
+			}
+			text += sheetFileText(name, s.Data)
 		}
 	}
 	for i := range in.Changes {
@@ -299,23 +334,11 @@ func (w *workspace) readyChange(ctx context.Context, text string, c *pdf.Change)
 // makePDF is the PDF asked for, made of sources.
 func makePDF(ctx context.Context, sources []source, in editPDFIn) (pdf.Result, error) {
 	o := pdf.Options{Unsign: in.Unsign}
-	first := sources[0]
-	data := first.Data
-	var r pdf.Result
-	var err error
-	switch {
-	case len(sources) > 1:
-		all := make([]pdf.Source, len(sources))
-		for i, s := range sources {
-			all[i] = pdf.Source{Name: filepath.Base(s.Path), R: bytes.NewReader(s.Data), Size: int64(len(s.Data)), Pages: s.pages}
-		}
-		r, err = pdf.Merge(ctx, all, o)
-	case first.pages != "":
-		r, err = pdf.Edit(ctx, bytes.NewReader(data), int64(len(data)), []pdf.Change{{Action: "keep", Pages: first.pages}}, o)
-	}
+	r, err := startPDF(ctx, sources, o)
 	if err != nil || len(in.Changes) == 0 {
 		return r, err
 	}
+	data := sources[0].Data
 	if r.Data != nil {
 		data, o.Made = r.Data, true
 	}
@@ -325,7 +348,35 @@ func makePDF(ctx context.Context, sources []source, in editPDFIn) (pdf.Result, e
 			out.Notes = append(out.Notes, n)
 		}
 	}
+	if slices.ContainsFunc(sources, func(s source) bool { return s.printed }) {
+		out.Pages = fresh(r.Pages, out.Pages, in)
+	}
 	return out, err
+}
+
+// startPDF is the PDF the changes are made to: of many put together, of the
+// pages taken, of a page printed; none when it is the one there is.
+func startPDF(ctx context.Context, sources []source, o pdf.Options) (r pdf.Result, err error) {
+	first := sources[0]
+	r.Data = first.Data
+	switch {
+	case len(sources) > 1:
+		all := make([]pdf.Source, len(sources))
+		for i, s := range sources {
+			all[i] = pdf.Source{Name: filepath.Base(s.Path), R: bytes.NewReader(s.Data), Size: int64(len(s.Data)), Pages: s.pages, New: s.printed}
+		}
+		return pdf.Merge(ctx, all, o)
+	case first.pages != "":
+		r, err = pdf.Edit(ctx, bytes.NewReader(first.Data), int64(len(first.Data)), []pdf.Change{{Action: "keep", Pages: first.pages}}, o)
+	case first.printed:
+		r.Count, err = document.PDFPageCount(bytes.NewReader(first.Data), int64(len(first.Data)), document.Limits{})
+	default:
+		return pdf.Result{}, nil
+	}
+	if first.printed {
+		r.Pages = upTo(r.Count)
+	}
+	return r, err
 }
 
 // replacePDF writes data, unless what was there changed while the work, that
@@ -349,7 +400,7 @@ func (w *workspace) replacePDF(ctx context.Context, t *target, path string, was,
 // it made without having to remember to. It says which are shown. One or two
 // are given in parts, large enough to be read: a model given them small went
 // looking for them again (31/12).
-func (w *workspace) withPages(out agent.ToolOutput, data []byte, pages []int) (agent.ToolOutput, []int) {
+func (w *workspace) withPages(out agent.ToolOutput, data []byte, pages []int, printed bool) (agent.ToolOutput, []int) {
 	if len(pages) == 0 {
 		return out, nil
 	}
@@ -372,7 +423,11 @@ func (w *workspace) withPages(out agent.ToolOutput, data []byte, pages []int) (a
 		out.Content += "\n[The pages changed, " + listed(pages) + ", could not be drawn: tell the user to look at them.]"
 		return out, nil
 	}
-	out.Content += "\n[Attached, as they are now: " + pagesSaid(shown) + parted + ". Look at each once: every text in its place, whole, over nothing else. If something is wrong, make all the changes again from the PDF the user gave, not from this one, that keeps what was put on it; if not, it is done, answer the user. No other look will show more.]"
+	again := "make all the changes again from the PDF the user gave, not from this one, that keeps what was put on it"
+	if printed {
+		again = "correct the page it was printed from, and make this PDF again from that, with the same path"
+	}
+	out.Content += "\n[Attached, as they are now: " + pagesSaid(shown) + parted + ". Look at each once: every text in its place, whole, over nothing else. If something is wrong, " + again + "; if not, it is done, answer the user. No other look will show more.]"
 	if left := pages[len(shown):]; len(left) > 0 {
 		out.Content += "\n[Changed too, not attached: " + pagesSaid(left[:min(40, len(left))]) + ".]"
 	}
@@ -438,9 +493,10 @@ func (w *workspace) sawPDF(ctx context.Context, o *opened, doc *document.Doc, fo
 		}
 		now.blank = blanks
 	}
-	doc.Text = notesText(ctx, o) + chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
+	doc.Text = w.originText(ctx, o.real) + notesText(ctx, o) + chapters(ctx, o) + hasForm(ctx, o, form) + doc.Text
 	doc.Scans = scansIn(doc.Text, doc.Scans)
 	w.remember(o.real, now)
+	w.toldNotes(agent.RunID(ctx), o.real, now.sum)
 	return nil
 }
 

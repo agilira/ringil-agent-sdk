@@ -121,9 +121,11 @@
     const b = boxes[0], there = at((b.left + b.right) / 2, (b.top + b.bottom) / 2), from = there.indexOf(e);
     if (from < 0 || s.webkitTextFillColor !== s.color || s.backgroundClip === "text" || e.matches(":disabled,:disabled *,[aria-disabled=true]")) return 0;
     const layers = [];
-    for (const x of there.slice(from)) {
+    // a cell has its row and its head behind it, which no point tells of
+    const rows = (x) => (x.matches("td,th") ? [x.closest("tr"), x.closest("thead,tbody,tfoot")].filter((r) => r && !there.includes(r)) : []);
+    for (const x of there.slice(from).flatMap((x) => [x, ...rows(x)])) {
       const l = style(x);
-      if (painted.test(x.tagName) || l.backgroundImage !== "none" || l.filter !== "none" || l.mixBlendMode !== "normal" || (l.backdropFilter && l.backdropFilter !== "none")) return 0;
+      if (painted.test(x.tagName) || l.backgroundImage !== "none" || l.filter !== "none" || l.willChange === "filter" || l.mixBlendMode !== "normal" || (l.backdropFilter && l.backdropFilter !== "none")) return 0;
       const c = colour(l.backgroundColor);
       if (c[3]) layers.push([c[0], c[1], c[2], c[3] * faded(x)]);
       if (layers.at(-1)?.[3] > 0.99) break;

@@ -139,6 +139,13 @@ func (l *Local) MoveWork(ctx context.Context, from, to string) (map[string]strin
 		if len(ids) == 0 {
 			return false, errors.New(ErrNotFound, "no such work").WithUserMessage("The artifact is no longer there.")
 		}
+		idx.movePages(func(path string) string {
+			p, ok := under(path, from, to)
+			if !ok {
+				return path
+			}
+			return p
+		})
 		idx.Works = moveWorkTitles(idx.Works, from, to)
 		idx.Begun = moveWorkTitles(idx.Begun, from, to)
 		idx.moveSetPaths(from, to)

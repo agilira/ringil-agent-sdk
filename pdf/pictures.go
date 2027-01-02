@@ -181,7 +181,7 @@ func ofPages(o types.Object) bool {
 	var kind *string
 	switch o := o.(type) {
 	case types.StreamDict:
-		kind = o.Dict.Subtype()
+		kind = o.Subtype()
 		return kind != nil && (*kind == "Image" || *kind == "Form")
 	case types.Dict:
 		kind = o.Type()

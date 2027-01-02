@@ -322,7 +322,7 @@ func (s *sentCopies) madeFrom(ctx context.Context, from json.RawMessage, path st
 		Path  string `json:"path"`
 		Pages string `json:"pages"`
 	}
-	if json.Unmarshal(from, &all) != nil || len(all) != 1 || all[0].Pages != "" {
+	if json.Unmarshal(from, &all) != nil || len(all) != 1 || all[0].Pages != "" || !strings.EqualFold(filepath.Ext(all[0].Path), ".pdf") { // a page printed is not its copy
 		return
 	}
 	if sent := pathsec.Real(s.c.absPath(all[0].Path)); s.itemOf(sent) == sent {

@@ -1,6 +1,6 @@
 //go:build desktop && linux && cgo && !gtk3 && !purego
 
-// browser_linux.go: a page's picture by WebKitGTK, never shown
+// browser_linux.go: a page's picture and its print by WebKitGTK, never shown
 //
 // Copyright (c) 2026 AGILira - A. Giordano
 // SPDX-License-Identifier: MPL-2.0
@@ -9,14 +9,23 @@ package camera
 
 /*
 #cgo CFLAGS: -D_GNU_SOURCE
-#cgo pkg-config: gtk4 webkitgtk-6.0
+#cgo pkg-config: gtk4 gtk4-unix-print webkitgtk-6.0
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <gtk/gtk.h>
+#include <gtk/gtkunixprint.h>
 #include <webkit/webkit.h>
 
 extern void ringilShot(uint64_t id, char *title, void *pixels, int width, int height, char *failed);
+extern void ringilPrinted(uint64_t id, char *said, char *links);
+
+// the paper, in millimetres, and where the print goes
+typedef struct {
+	double wide, high, top, right, bottom, left;
+	gchar *plain, *marked; // files, as addresses; none: a picture is taken
+	gchar *mark;           // what is run between the two, and says the links
+} ringil_sheet;
 
 // the page being drawn (one at a time: camera.go)
 typedef struct {
@@ -24,6 +33,9 @@ typedef struct {
 	WebKitWebView *view;
 	gchar *link, *ready, *said;
 	gboolean asked; // its picture is on its way
+	ringil_sheet sheet;
+	gchar *links; // found: it is being printed again, marked
+	gboolean bad; // the print failed, and says it is finished too
 } ringil_shot;
 static ringil_shot *ringil_now;
 
@@ -73,13 +85,88 @@ static void ringil_shot_taken(GObject *v, GAsyncResult *res, gpointer id) {
 	g_clear_error(&err);
 }
 
+static gboolean ringil_print_to_file(GtkPrinter *p, gpointer name) {
+	if (!gtk_printer_is_virtual(p) || !gtk_printer_accepts_pdf(p)) return FALSE;
+	*(gchar **)name = g_strdup(gtk_printer_get_name(p));
+	return TRUE;
+}
+
+static void ringil_print(void);
+
+static void ringil_print_marked(GObject *v, GAsyncResult *res, gpointer id) {
+	GError *err = NULL;
+	JSCValue *links = webkit_web_view_evaluate_javascript_finish(WEBKIT_WEB_VIEW(v), res, &err);
+	if (ringil_now && ringil_now->id == GPOINTER_TO_UINT(id)) {
+		gchar *s = links ? jsc_value_to_string(links) : NULL;
+		ringil_now->links = s ? s : g_strdup("[]");
+		if (strcmp(ringil_now->links, "[]") == 0) ringilPrinted(ringil_now->id, ringil_now->said, ringil_now->links);
+		else ringil_print();
+	}
+	g_clear_object(&links);
+	g_clear_error(&err);
+}
+
+static void ringil_print_done(WebKitPrintOperation *o, gpointer id) {
+	if (ringil_now && ringil_now->id == GPOINTER_TO_UINT(id) && !ringil_now->bad) {
+		if (ringil_now->links) ringilPrinted(ringil_now->id, ringil_now->said, ringil_now->links);
+		else webkit_web_view_evaluate_javascript(ringil_now->view, ringil_now->sheet.mark, -1, NULL, NULL, NULL, ringil_print_marked, id);
+	}
+	g_object_unref(o);
+}
+
+static void ringil_print_failed(WebKitPrintOperation *o, GError *err, gpointer id) {
+	if (!ringil_now || ringil_now->id != GPOINTER_TO_UINT(id)) return;
+	ringil_now->bad = TRUE;
+	ringil_shot_failed(err->message);
+}
+
+// ringil_print prints the page, no dialog shown. The printer that writes files
+// has a name in the user's language: it is looked for by what it does.
+static void ringil_print(void) {
+	gchar *name = NULL;
+	guint64 current = ringil_now->id;
+	gtk_enumerate_printers(ringil_print_to_file, &name, NULL, TRUE);
+	if (!ringil_now || ringil_now->id != current) {
+		g_free(name);
+		return;
+	}
+	if (!name) {
+		ringil_shot_failed("this computer has no way to print to a file");
+		return;
+	}
+	ringil_sheet *s = &ringil_now->sheet;
+	gpointer id = GUINT_TO_POINTER((guint)ringil_now->id);
+	WebKitPrintOperation *o = webkit_print_operation_new(ringil_now->view);
+	GtkPrintSettings *how = gtk_print_settings_new();
+	gtk_print_settings_set_printer(how, name);
+	gtk_print_settings_set(how, GTK_PRINT_SETTINGS_OUTPUT_FILE_FORMAT, "pdf");
+	gtk_print_settings_set(how, GTK_PRINT_SETTINGS_OUTPUT_URI, ringil_now->links ? s->marked : s->plain);
+	GtkPaperSize *paper = gtk_paper_size_new_custom("ringil", "ringil", s->wide, s->high, GTK_UNIT_MM);
+	GtkPageSetup *page = gtk_page_setup_new();
+	gtk_page_setup_set_paper_size(page, paper);
+	gtk_page_setup_set_top_margin(page, s->top, GTK_UNIT_MM);
+	gtk_page_setup_set_right_margin(page, s->right, GTK_UNIT_MM);
+	gtk_page_setup_set_bottom_margin(page, s->bottom, GTK_UNIT_MM);
+	gtk_page_setup_set_left_margin(page, s->left, GTK_UNIT_MM);
+	webkit_print_operation_set_print_settings(o, how);
+	webkit_print_operation_set_page_setup(o, page);
+	g_signal_connect(o, "finished", G_CALLBACK(ringil_print_done), id);
+	g_signal_connect(o, "failed", G_CALLBACK(ringil_print_failed), id);
+	webkit_print_operation_print(o);
+	g_object_unref(page);
+	gtk_paper_size_free(paper);
+	g_object_unref(how);
+	g_free(name);
+}
+
 static void ringil_shot_said(WebKitUserContentManager *m, JSCValue *value, gpointer d) {
 	if (!ringil_now || ringil_now->asked || webkit_web_view_get_user_content_manager(ringil_now->view) != m) return;
 	gchar *said = jsc_value_to_string(value);
 	if (said && g_str_has_prefix(said, ringil_now->ready)) {
 		ringil_now->asked = TRUE;
 		ringil_now->said = g_strdup(said + strlen(ringil_now->ready));
-		webkit_web_view_get_snapshot(ringil_now->view, WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT, WEBKIT_SNAPSHOT_OPTIONS_NONE, NULL,
+		if (ringil_now->sheet.plain) ringil_print();
+		else webkit_web_view_get_snapshot(ringil_now->view, WEBKIT_SNAPSHOT_REGION_FULL_DOCUMENT, WEBKIT_SNAPSHOT_OPTIONS_NONE, NULL,
 			ringil_shot_taken, GUINT_TO_POINTER((guint)ringil_now->id));
 	}
 	g_free(said);
@@ -121,7 +208,7 @@ static gboolean ringil_shot_not_loaded(WebKitWebView *v, WebKitLoadEvent e, char
 
 static void ringil_shot_end(guint64 id);
 
-static void ringil_shot_start(guint64 id, char *link, char *ready, int width, int height) {
+static void ringil_shot_start(guint64 id, char *link, char *ready, int width, int height, const ringil_sheet *sheet) {
 	if (ringil_now) ringil_shot_end(ringil_now->id);
 	WebKitNetworkSession *none = webkit_network_session_new_ephemeral(); // nothing kept, nothing of the app's
 	// all but the page's own address goes to a proxy that is not there: a
@@ -139,6 +226,12 @@ static void ringil_shot_start(guint64 id, char *link, char *ready, int width, in
 	g_object_unref(none);
 	ringil_now = g_new0(ringil_shot, 1);
 	*ringil_now = (ringil_shot){.id = id, .view = v, .link = g_strdup(link), .ready = g_strdup(ready)};
+	if (sheet) {
+		ringil_now->sheet = *sheet;
+		ringil_now->sheet.plain = g_filename_to_uri(sheet->plain, NULL, NULL);
+		ringil_now->sheet.marked = g_filename_to_uri(sheet->marked, NULL, NULL);
+		ringil_now->sheet.mark = g_strdup(sheet->mark);
+	}
 	webkit_web_view_set_is_muted(v, TRUE);
 	g_signal_connect(v, "decide-policy", G_CALLBACK(ringil_shot_policy), ringil_now);
 	g_signal_connect(v, "permission-request", G_CALLBACK(ringil_shot_denied), ringil_now);
@@ -167,6 +260,10 @@ static void ringil_shot_end(guint64 id) {
 	g_free(s->link);
 	g_free(s->ready);
 	g_free(s->said);
+	g_free(s->links);
+	g_free(s->sheet.plain);
+	g_free(s->sheet.marked);
+	g_free(s->sheet.mark);
 	g_free(s);
 }
 */
@@ -183,21 +280,52 @@ import (
 // Browser takes pages' pictures with the window's browser.
 func Browser() Shooter { return windowShot }
 
-// windowShot takes a page's picture (shooter).
-func windowShot(ctx context.Context, s Shot) (image.Image, string, error) {
-	img, said, err := awaitShot(ctx, func(id uint64) {
+// Press prints pages with the window's browser.
+func Press() Printer { return windowPrint }
+
+// windowPrint prints a page (Printer).
+func windowPrint(ctx context.Context, s Sheet) (Printout, error) {
+	t := inWindow(ctx, s.Shot, &s)
+	return Printout{Said: t.said, Links: t.links}, t.err
+}
+
+// inWindow opens the page in a window never shown, and takes its picture, or
+// prints it on sheet.
+func inWindow(ctx context.Context, s Shot, sheet *Sheet) taken {
+	return awaitShot(ctx, func(id uint64) {
 		application.InvokeAsync(func() {
-			link, ready := C.CString(s.Link), C.CString(s.Ready)
-			defer C.free(unsafe.Pointer(link))
-			defer C.free(unsafe.Pointer(ready))
-			C.ringil_shot_start(C.guint64(id), link, ready, C.int(s.Width), C.int(s.Height))
+			var all []*C.char
+			text := func(s string) *C.char {
+				all = append(all, C.CString(s))
+				return all[len(all)-1]
+			}
+			var on *C.ringil_sheet
+			if sheet != nil {
+				p := sheet.Paper
+				on = (*C.ringil_sheet)(C.calloc(1, C.sizeof_ringil_sheet))
+				defer C.free(unsafe.Pointer(on))
+				*on = C.ringil_sheet{
+					wide: C.double(p.Wide), high: C.double(p.rounded()), top: C.double(p.Top), right: C.double(p.Right), bottom: C.double(p.Bottom), left: C.double(p.Left),
+					plain: text(sheet.Plain), marked: text(sheet.Marked), mark: text(sheet.Mark),
+				}
+			}
+			C.ringil_shot_start(C.guint64(id), text(s.Link), text(s.Ready), C.int(s.Width), C.int(s.Height), on)
+			for _, one := range all {
+				C.free(unsafe.Pointer(one))
+			}
 		})
 	}, func(id uint64) {
 		application.InvokeAsync(func() { C.ringil_shot_end(C.guint64(id)) })
 	})
-	if err != nil {
-		return nil, "", err
+}
+
+// windowShot takes a page's picture (Shooter).
+func windowShot(ctx context.Context, s Shot) (image.Image, string, error) {
+	t := inWindow(ctx, s, nil)
+	if t.err != nil {
+		return nil, "", t.err
 	}
+	img, said := t.img, t.said
 	// WebKit gives what is past the window's side too
 	page := readPage(said)
 	b, all := img.Bounds(), max(page.wide, s.Width)

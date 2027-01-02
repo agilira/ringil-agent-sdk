@@ -52,7 +52,7 @@ func TestQuietFonts(t *testing.T) {
 // Windows took all of it, and the page was blamed).
 func TestTheBrowsersOpeningIsNotThePagesTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		ctx, asked, stop := shotClock(t.Context(), time.Minute, 20*time.Second)
+		ctx, asked, stop := shotClock(t.Context(), time.Minute, 20*time.Second, errPageSlow)
 		defer stop()
 		time.Sleep(50 * time.Second)
 		asked()
@@ -64,7 +64,7 @@ func TestTheBrowsersOpeningIsNotThePagesTime(t *testing.T) {
 		if context.Cause(ctx) != error(errPageSlow) {
 			t.Error(context.Cause(ctx))
 		}
-		never, _, end := shotClock(t.Context(), time.Minute, 20*time.Second)
+		never, _, end := shotClock(t.Context(), time.Minute, 20*time.Second, errPageSlow)
 		defer end()
 		time.Sleep(61 * time.Second)
 		if context.Cause(never) != error(errBrowserSlow) {

@@ -131,6 +131,7 @@ func (l *Local) put(idx *index, a *Artifact, titled bool) {
 		a.Sent = idx.Artifacts[at].Sent // the person's own file never enters the library
 		a.Created, a.Opened, a.Before = idx.Artifacts[at].Created, idx.Artifacts[at].Opened, idx.Artifacts[at].Before
 		a.CopyOf = cmp.Or(a.CopyOf, idx.Artifacts[at].CopyOf)
+		a.PrintedFrom, a.Reworked = idx.Artifacts[at].PrintedFrom, idx.Artifacts[at].Reworked
 		// its chat shows it where it was made (audit 14/12: an
 		// add_artifact after took its card away)
 		a.Call = cmp.Or(idx.Artifacts[at].Call, a.Call)

@@ -26,6 +26,15 @@ type Step struct {
 type pageFound struct {
 	Errors, Asked, Seems []string
 	Did                  []stepDid
+	// Pages is how many a page printed has, 0 when not known.
+	Pages int
+	// Softened are the things whose filter (blur, shadow) is not in the print.
+	Softened int
+	// Columns are the texts in columns (CSS columns) printed in one.
+	Columns int
+	// Cut is what a page printed has past its paper, in a part that scrolls, or
+	// closed.
+	Cut []string
 }
 
 type stepDid struct {

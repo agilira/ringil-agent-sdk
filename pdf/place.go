@@ -194,7 +194,7 @@ func (p *pen) look(at spot) error {
 	}
 	p.view.put = slices.Clone(p.s.put[at.page])
 	for _, f := range p.s.fields[at.page] {
-		p.view.put = append(p.view.put, f.box.through(p.view.up))
+		p.view.put = append(p.view.put, f.through(p.view.up))
 	}
 	m, err := p.s.drawnAt(p.page, int(p.view.wide), int(p.view.high))
 	if err != nil {

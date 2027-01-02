@@ -30,8 +30,10 @@ func (c *cli) showMade(tools []agent.Tool, dir string) []agent.Tool {
 	out := make([]agent.Tool, len(tools))
 	for i, t := range tools {
 		switch t.Spec().Name {
-		case "write_file", "write_sheet", "edit_pdf":
+		case "write_file", "write_sheet":
 			t = showing{Tool: t, c: c}
+		case "edit_pdf":
+			t = showingPDF{showing{Tool: t, c: c}}
 		case "edit_file", "edit_sheet":
 			t = following{Tool: t, c: c}
 		case editImagesTool:
@@ -85,6 +87,27 @@ func (s showing) Call(ctx context.Context, input json.RawMessage) (agent.ToolOut
 		out.Content += " Shown to the user (" + s.c.shownName(a.Path) + ")."
 	}
 	return out, nil
+}
+
+// showingPDF is showing of edit_pdf: a PDF remembers the page it was printed
+// from, and one that is only a step is not shown.
+type showingPDF struct{ showing }
+
+func (s showingPDF) Call(ctx context.Context, input json.RawMessage) (agent.ToolOutput, error) {
+	var in struct {
+		Path string `json:"path"`
+	}
+	_ = json.Unmarshal(input, &in)
+	if in.Path != "" && s.c.forWork(s.c.absPath(in.Path)) {
+		plain, _ := withoutTitle(input)
+		return s.Tool.Call(ctx, plain)
+	}
+	was := s.c.originOf(ctx, input) // before: a PDF that was a step to this one is gone after
+	out, err := s.showing.Call(ctx, input)
+	if err == nil { // a worker that shows nothing may still change what is shown
+		s.c.keepOrigin(ctx, input, s.c.absPath(in.Path), was)
+	}
+	return out, err
 }
 
 // showingAll shows each new file of a call that makes many.

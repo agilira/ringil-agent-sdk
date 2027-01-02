@@ -247,7 +247,7 @@ func (t *tokens) image() {
 	end, sure := pictureEnd(t.left)
 	t.lost = t.lost || !sure
 	t.left = t.left[end:]
-	if next, _ := pictureEnd(t.left); next < len(t.left) && !(bytes.Contains(t.left[:next], []byte("BI")) && bytes.Contains(t.left[:next], []byte("ID"))) {
+	if next, _ := pictureEnd(t.left); next < len(t.left) && (!bytes.Contains(t.left[:next], []byte("BI")) || !bytes.Contains(t.left[:next], []byte("ID"))) {
 		t.lost = true
 	}
 }
