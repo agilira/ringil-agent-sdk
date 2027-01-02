@@ -201,6 +201,39 @@ func TestPrintedPaper(t *testing.T) {
 	}
 }
 
+// Each page of an Office file has its own size, what is at the top left of its
+// paper.
+func TestPrintedSizes(t *testing.T) {
+	const square = "1 0 0 rg 0 742 100 100 re f" // at the top left of 842 by 842
+	data, _, err := Printed{Plain: browserPDF(t, 842, 842, square, square, square), Wide: 842, High: 842, Pages: 3, Sizes: [][2]float64{{595, 842}, {842, 595}}}.Finish(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := read(t, data)
+	for i, want := range [][2]float64{{595, 842}, {842, 595}, {842, 842}} {
+		_, _, up, err := f.PageDict(t.Context(), i+1, false)
+		if err != nil || up.MediaBox.Width() != want[0] || up.MediaBox.Height() != want[1] || up.MediaBox.LL.Y != 0 {
+			t.Errorf("page %d: %v, not %v, %v", i+1, up.MediaBox, want, err)
+		}
+	}
+	redAtTheTop(t, data)
+}
+
+// redAtTheTop: the first two pages begin with the red there is at their top left.
+func redAtTheTop(t *testing.T, data []byte) {
+	t.Helper()
+	shown, err := Numbered(t.Context(), bytes.NewReader(data), int64(len(data)), []int{1, 2}, 400, 400)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range shown {
+		at := p.Bounds().Min
+		if r, g, _, _ := p.At(at.X+10, at.Y+10).RGBA(); r>>8 < 200 || g>>8 > 60 {
+			t.Errorf("page %d does not begin at its top left", i+1)
+		}
+	}
+}
+
 // Of the links that a browser wrote, those to what is on the computer, and the
 // page's own, are not left: they would say the user's folders.
 func TestPrintedFileLinks(t *testing.T) {
@@ -331,6 +364,12 @@ func TestPrintedInvalidPaperSize(t *testing.T) {
 		if _, _, err := (Printed{Plain: plain, Wide: s[0], High: s[1]}).Finish(t.Context()); err == nil {
 			t.Errorf("expected error for paper size %v", s)
 		}
+		if _, _, err := (Printed{Plain: plain, Wide: 200, High: 300, Sizes: [][2]float64{s}}).Finish(t.Context()); err == nil {
+			t.Errorf("expected error for page size %v", s)
+		}
+	}
+	if _, _, err := (Printed{Plain: plain, Wide: 200, High: 300, Sizes: [][2]float64{{-10, 300}}}).Finish(t.Context()); err == nil {
+		t.Errorf("expected error for negative page size")
 	}
 }
 

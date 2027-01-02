@@ -35,6 +35,9 @@ type pageFound struct {
 	// Cut is what a page printed has past its paper, in a part that scrolls, or
 	// closed.
 	Cut []string
+	// Sizes are those of an Office file's pages, in points, each at the top
+	// left of its sheet.
+	Sizes [][2]float64
 }
 
 type stepDid struct {

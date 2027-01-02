@@ -82,7 +82,7 @@ func (w *workspace) toldNotes(run, real string, sum [sha256.Size]byte) {
 // that in makes, printed from a page; none of a PDF as this run made it. lost is
 // true as well when they cannot be read.
 func (w *workspace) notesLost(ctx context.Context, in editPDFIn, real string, was []byte) (all []pdf.Note, lost bool) {
-	if len(was) == 0 || !slices.ContainsFunc(in.From, func(f pdfFrom) bool { return isPage(f.Path) }) ||
+	if len(was) == 0 || !slices.ContainsFunc(in.From, func(f pdfFrom) bool { return Prints(f.Path) }) ||
 		w.lookedOf(agent.RunID(ctx), real).sum == sha256.Sum256(was) {
 		return nil, false
 	}

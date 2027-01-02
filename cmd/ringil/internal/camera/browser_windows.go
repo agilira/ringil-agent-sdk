@@ -22,7 +22,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -374,6 +373,14 @@ func (w *webShot) confine() error {
 	return err
 }
 
+// own: the page is given what is at the address url: itself, its typefaces
+// (serve.PageFonts), and the library that draws Office files, which asks for
+// its parts in many ways. It goes to none of them.
+func (w *webShot) own(url, kind string) bool {
+	rest, ok := strings.CutPrefix(url, w.shot.Link)
+	return ok && (rest == "" || strings.HasPrefix(rest, "/") && (kind == "Stylesheet" || kind == "Font") || strings.HasPrefix(rest, "/office/") && kind != "Document")
+}
+
 // requested answers a request, held until then.
 func (w *webShot) requested(said string) {
 	var asked struct {
@@ -388,7 +395,7 @@ func (w *webShot) requested(said string) {
 		return
 	}
 	method, answer := "Fetch.fulfillRequest", map[string]any{"requestId": asked.ID, "responseCode": 204}
-	if asked.Request.URL == w.shot.Link || strings.HasPrefix(asked.Request.URL, w.shot.Link+"/") && slices.Contains([]string{"Stylesheet", "Font"}, asked.Kind) { // its typefaces: serve.PageFonts
+	if w.own(asked.Request.URL, asked.Kind) {
 		method, answer = "Fetch.continueRequest", map[string]any{"requestId": asked.ID}
 	}
 	w.left = w.left || method == "Fetch.fulfillRequest" && asked.Kind == "Document"

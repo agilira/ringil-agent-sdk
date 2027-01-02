@@ -36,6 +36,14 @@ var officeJS string
 // officeScript is this package's own script among the library's files.
 const officeScript = "ringil.js"
 
+// officePrintJS draws all the pages of a file for a PDF.
+//
+//go:embed office_print.js
+var officePrintJS string
+
+// ownScripts are this package's own among the library's files.
+var ownScripts = map[string]string{officeScript: officeJS, "ringil-print.js": officePrintJS}
+
 // MaxOffice bounds a file shown: it is in the page whole.
 const MaxOffice = 64 << 20
 
@@ -80,8 +88,8 @@ func (o *OfficeFiles) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Set("Content-Type", kind)
-	if name == officeScript {
-		_, _ = w.Write([]byte(officeJS))
+	if own := ownScripts[name]; own != "" {
+		_, _ = w.Write([]byte(own))
 		return
 	}
 	o.file(w, r, name)
@@ -147,16 +155,25 @@ func officeFormat(name string) string {
 const officeStyle = `:root{--ooxml-xlsx-chrome-surface:#f8f8f8;--ooxml-xlsx-chrome-surface-muted:#cfe0f7;--ooxml-xlsx-chrome-selection-background:#cfe0f7;--ooxml-xlsx-chrome-border:#d5d5d5;--ooxml-xlsx-chrome-text:#5f6368}` +
 	`html,body{margin:0;height:100%;overflow:hidden;background:transparent}` +
 	`#ringil-office{height:100%}.room{position:relative;width:100%;height:100%}.still .room{height:720px}.sheet{display:block;width:100%;height:100%}` +
-	`body:has(.still),html:has(.still){height:auto;overflow:visible}#ringil-office.still{height:auto}.still>canvas{display:block;width:100%;height:auto}`
+	`body:has(.still),html:has(.still){height:auto;overflow:visible}#ringil-office.still{height:auto}body:has(.print),html:has(.print),#ringil-office.print{height:auto;overflow:visible}.ringil-sheet{position:relative;overflow:hidden;break-after:page}.ringil-sheet:last-child{break-after:auto}.ringil-sheet>svg{display:block}.still>canvas{display:block;width:100%;height:auto}`
 
 // officePage is the file name, of bytes data, in a page that draws it with
 // the library at that address, own first in it. pages, for a picture, is
 // how many of its pages to draw one under the other; 0, it is read.
 func officePage(name string, data, own []byte, at, fontsAt string, pages int) []byte {
-	return officePageWith(context.Background(), name, data, own, at, fontsAt, pages)
+	return officePageWith(context.Background(), name, data, own, at, fontsAt, shownPages(pages))
 }
 
-func officePageWith(ctx context.Context, name string, data, own []byte, at, fontsAt string, pages int) []byte {
+// shownPages says in the page that pages of the file are drawn, 0 none.
+func shownPages(pages int) string {
+	if pages == 0 {
+		return ""
+	}
+	return ` data-pages="` + strconv.Itoa(pages) + `"`
+}
+
+// officePageWith is officePage, how being what the page is told of itself.
+func officePageWith(ctx context.Context, name string, data, own []byte, at, fontsAt, how string) []byte {
 	if at == "" || len(data) > MaxOffice {
 		why := "missing"
 		if at != "" {
@@ -165,15 +182,11 @@ func officePageWith(ctx context.Context, name string, data, own []byte, at, font
 		return officeSays(why)
 	}
 	data = withResults(ctx, name, data)
-	shown := ""
-	if pages > 0 {
-		shown = ` data-pages="` + strconv.Itoa(pages) + `"`
-	}
 	var b strings.Builder
 	b.Grow(base64.StdEncoding.EncodedLen(len(data)) + len(own) + 2048)
 	b.WriteString(`<!doctype html><html><head><meta charset="utf-8">`)
 	b.Write(own)
-	b.WriteString(`<style>` + officeStyle + `</style></head><body><div id="ringil-office" data-kind="` + officeFormat(name) + `" data-fonts="` + html.EscapeString(fontsAt) + `"` + shown + `></div>` +
+	b.WriteString(`<style>` + officeStyle + `</style></head><body><div id="ringil-office" data-kind="` + officeFormat(name) + `" data-fonts="` + html.EscapeString(fontsAt) + `"` + how + `></div>` +
 		`<i id="ringil-hold" hidden></i><script type="text/plain" id="ringil-file">`)
 	b.WriteString(base64.StdEncoding.EncodeToString(data))
 	b.WriteString(`</script><script type="module" crossorigin src="` + html.EscapeString(at+officeScript) + `"></script></body></html>`)
@@ -233,5 +246,5 @@ func (s *Server) officeView(h http.Header, r *http.Request, name string, data []
 		policyAt = "" // officeSays("large") runs an inline script
 	}
 	h.Set("Content-Security-Policy", officePolicy(policyAt, typefaces, ""))
-	return officePageWith(r.Context(), name, data, nil, library, typefaces, 0)
+	return officePageWith(r.Context(), name, data, nil, library, typefaces, "")
 }

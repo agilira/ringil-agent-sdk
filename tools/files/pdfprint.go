@@ -16,6 +16,7 @@ import (
 	agent "github.com/agilira/ringil-agent-sdk"
 	"github.com/agilira/ringil-agent-sdk/artifact"
 	"github.com/agilira/ringil-agent-sdk/pathsec"
+	"github.com/agilira/ringil-agent-sdk/sheet"
 )
 
 // Printed is a page as a PDF, and what the model is told of it: above all what
@@ -28,12 +29,19 @@ type Printed struct {
 // printTold is what edit_pdf says of pages, where they can be printed.
 const printTold = "To make a PDF of something new, or of a page there already, write it as one HTML page and give that in from: the PDF is that design as it is on a screen, with the pictures, styles and typefaces of its folder, its text real text and its links live. What @media print says counts for nothing, but for its paper. " +
 	"The page says its paper: @page { size: A4; margin: 15mm }, and each part that begins a sheet has break-before: page; slides are @page { size: 1280px 720px; margin: 0 }, each as large as that. An SVG has paper of its own size. " +
+	"A Word or PowerPoint file (.docx, .pptx) in from becomes a PDF as it is, all its pages, with no program to look for; an Excel file does not. " +
 	"To correct what it says or how it looks, change the page and call this again with the same path. "
 
-// isPage: path is of a page or a drawing, which is printed.
-func isPage(path string) bool {
-	kind, _ := artifact.KindOf(path, "")
-	return kind == artifact.HTML || kind == artifact.SVG
+// Prints: edit_pdf makes a PDF of what is at path, a page, a drawing, or a file
+// of Word or PowerPoint. Of Excel it does not: a sheet has no pages.
+func Prints(path string) bool {
+	switch kind, _ := artifact.KindOf(path, ""); kind {
+	case artifact.HTML, artifact.SVG:
+		return true
+	case artifact.Office:
+		return !sheet.Is(path)
+	}
+	return false
 }
 
 // printAll makes PDFs of those of sources that are pages. Its errors are not
@@ -42,7 +50,7 @@ func (w *workspace) printAll(ctx context.Context, sources []source) error {
 	total := 0
 	for i := range sources {
 		s := &sources[i]
-		if isPage(s.Path) {
+		if Prints(s.Path) {
 			if w.print == nil {
 				return agent.ToolError(ErrInput, filepath.Base(s.Path)+" cannot be printed here: only the Ringil app, with its window, makes a PDF of a page. Tell the user, and do not look for a program that does it.")
 			}
@@ -118,7 +126,7 @@ func (w *workspace) goesOver(ctx context.Context, sources []source, real string,
 // printsAgain: sources are the page that the PDF at real was printed from, and
 // nothing that was done to the PDF since would be lost.
 func (w *workspace) printsAgain(ctx context.Context, sources []source, real string) bool {
-	if !whole(sources) || !isPage(sources[0].Path) {
+	if !whole(sources) || !Prints(sources[0].Path) {
 		return false
 	}
 	page, reworked := w.origin(ctx, real)

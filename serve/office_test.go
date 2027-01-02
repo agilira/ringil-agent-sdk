@@ -4,9 +4,13 @@
 package serve
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"html"
 	"image"
 	"net/http"
 	"net/http/httptest"
@@ -419,6 +423,97 @@ func TestOfficeJSAwaitsInNoModuleTop(t *testing.T) {
 	}
 	if at := regexp.MustCompile(`(?m)^(try|for|if|while|await|\w+ \w+ = await)\b.*`).FindString(officeJS); at != "" {
 		t.Errorf("office.js may await at its top: %q", at)
+	}
+}
+
+// For a PDF the page says so, and has the script that draws all of it, which
+// awaits nothing at its top either.
+func TestOfficePageIsPrinted(t *testing.T) {
+	d := ToDraw{Kind: artifact.Office, Path: "/x/a.docx", Data: []byte("x"), OfficeAt: "http://127.0.0.1:1/o/", Script: "run()", Nonce: "n"}
+	if page := string(d.Draw().Page); !strings.Contains(page, `data-pages="1"`) || strings.Contains(page, "data-print") {
+		t.Error("a page to look at is not one")
+	}
+	d.Print = true
+	if page := string(d.Draw().Page); !strings.Contains(page, " data-print>") || strings.Contains(page, "data-pages") {
+		t.Error("the page does not know it is printed")
+	}
+	if at := regexp.MustCompile(`(?m)^(await|\w+ \w+ = await)\b.*`).FindString(officePrintJS); at != "" || !strings.Contains(officePrintJS, "export const print = async") {
+		t.Errorf("office_print.js awaits at its top: %q", at)
+	}
+}
+
+// The links of a whole shape are told to the page, those of its words are not:
+// the library says them.
+func TestPrintedPageSaysTheLinksOfShapes(t *testing.T) {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	for name, text := range map[string]string{
+		"ppt/slides/slide1.xml": `<p:sld xmlns:p="p" xmlns:a="a" xmlns:r="r"><p:sp><p:nvSpPr><p:cNvPr id="4" name="x"><a:hlinkClick r:id="rId2"/></p:cNvPr></p:nvSpPr><p:txBody><a:hlinkClick r:id="rId3"/></p:txBody></p:sp>` +
+			`<p:pic><p:nvPicPr><p:cNvPr id="5"><a:hlinkClick r:id="" action="ppaction://hlinkshowjump?jump=nextslide"/></p:cNvPr></p:nvPicPr></p:pic><p:sp><p:cNvPr id="6"/></p:sp></p:sld>`,
+		"ppt/slides/_rels/slide1.xml.rels": `<R><Relationship Id="rId2" Target="https://e.com/?a=1&amp;b=2"/><Relationship Id="rId3" Target="https://no.com"/></R>`,
+		"ppt/slides/slide2.xml":            `<p:sld><p:cNvPr id="4"/></p:sld>`,
+	} {
+		w, err := z.Create(name)
+		if err == nil {
+			_, err = w.Write([]byte(text))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"ppt/slides/slide1.xml":{"4":"https://e.com/?a=1\u0026b=2","5":"ppaction://hlinkshowjump?jump=nextslide"}}`
+	if got := printedPage("a.pptx", b.Bytes()); got != ` data-print data-links="`+html.EscapeString(want)+`"` {
+		t.Error(got)
+	}
+	for name, data := range map[string][]byte{"a.docx": b.Bytes(), "b.pptx": []byte("no zip")} {
+		if got := printedPage(name, data); got != " data-print" {
+			t.Errorf("%s: %s", name, got)
+		}
+	}
+}
+
+func TestPrintedPageCapsLinks(t *testing.T) {
+	var b bytes.Buffer
+	z := zip.NewWriter(&b)
+	var slide, rels strings.Builder
+	slide.WriteString(`<p:sld>`)
+	rels.WriteString(`<R>`)
+	for i := range maxOfficeLinks + 10 {
+		fmt.Fprintf(&slide, `<p:sp><p:cNvPr id="%d"><a:hlinkClick r:id="r%d"/></p:cNvPr></p:sp>`, i+1, i+1)
+		fmt.Fprintf(&rels, `<Relationship Id="r%d" Target="https://example.com/%d"/>`, i+1, i+1)
+	}
+	slide.WriteString(`</p:sld>`)
+	rels.WriteString(`</R>`)
+	for name, text := range map[string]string{
+		"ppt/slides/slide1.xml":            slide.String(),
+		"ppt/slides/_rels/slide1.xml.rels": rels.String(),
+	} {
+		w, err := z.Create(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte(text)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	got := printedPage("a.pptx", b.Bytes())
+	rest, ok := strings.CutPrefix(got, ` data-print data-links="`)
+	if !ok {
+		t.Fatalf("unexpected printedPage output prefix")
+	}
+	raw := html.UnescapeString(strings.TrimSuffix(rest, `"`))
+	var parsed map[string]map[string]string
+	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
+		t.Fatalf("invalid data-links JSON: %v", err)
+	}
+	if total := len(parsed["ppt/slides/slide1.xml"]); total != maxOfficeLinks {
+		t.Fatalf("expected %d capped links, got %d", maxOfficeLinks, total)
 	}
 }
 

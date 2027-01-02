@@ -109,11 +109,11 @@ func TestEditPDFPrintsAndChanges(t *testing.T) {
 }
 
 func TestEditPDFPrintRefused(t *testing.T) {
-	dir, r, _ := printing(t, map[string]string{"rotta.html": "rotta", "mio.pdf": onePDF("(Mio) Tj"), "p.html": "Uno", "p.docx": "x", "vuota.html": " \n"})
+	dir, r, _ := printing(t, map[string]string{"rotta.html": "rotta", "mio.pdf": onePDF("(Mio) Tj"), "p.html": "Uno", "p.xlsx": "x", "vuota.html": " \n"})
 	failCall(t, r, "edit_pdf", args{"path": "a.pdf", "from": from("rotta.html")}, ErrInput)
 	failCall(t, r, "edit_pdf", args{"path": "a.pdf", "from": from("vuota.html")}, ErrInput)
 	failCall(t, r, "edit_pdf", args{"path": "p.html", "from": from("p.html")}, ErrInput)
-	failCall(t, r, "edit_pdf", args{"path": "a.pdf", "from": from("p.docx")}, ErrInput)
+	failCall(t, r, "edit_pdf", args{"path": "a.pdf", "from": from("p.xlsx")}, ErrInput)
 	failCall(t, r, "edit_pdf", args{"path": "a.pdf", "from": from("../fuori.html")}, ErrOutside)
 	failCall(t, r, "edit_pdf", args{"path": "mio.pdf", "from": from("p.html")}, ErrInput) // the user's
 	if _, err := os.Stat(filepath.Join(dir, "a.pdf")); !os.IsNotExist(err) {
@@ -209,5 +209,19 @@ func TestEditPDFTrashOfNotes(t *testing.T) {
 	}
 	if left, _ := filepath.Glob(filepath.Join(dir, "*note*")); len(left) != 0 {
 		t.Error(left)
+	}
+}
+
+// A Word or PowerPoint file is printed as a page is; one of Excel is not.
+func TestEditPDFPrintsOfficeFiles(t *testing.T) {
+	_, r, asked := printing(t, map[string]string{"a.docx": "uno\ndue", "b.PPTX": "tre", "c.xlsx": "1"})
+	for _, name := range []string{"a.docx", "b.PPTX"} {
+		if out := callPDF(t, r, args{"path": name + ".pdf", "from": []args{{"path": name}}}); !strings.Contains(out.Content, "Created") {
+			t.Errorf("%s: %s", name, out.Content)
+		}
+	}
+	failCall(t, r, "edit_pdf", args{"path": "c.pdf", "from": []args{{"path": "c.xlsx"}}}, ErrInput)
+	if len(*asked) != 2 {
+		t.Error(*asked)
 	}
 }

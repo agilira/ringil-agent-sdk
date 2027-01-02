@@ -355,7 +355,7 @@
   // held: a page of Ringil's own that draws by what goes on elsewhere (a
   // worker) says it is done by taking this away; its clock goes meanwhile
   const held = async () => {
-    const until = realNow() + 15000;
+    const until = realNow() + (printing ? 150000 : 15000); // all of a long file
     while (document.getElementById("ringil-hold") && realNow() < until) {
       deadline = realNow() + 1000;
       look();
@@ -496,7 +496,7 @@
       await lived();
       if (steps.length) did = await used();
     } catch { /* drawn as it is */ }
-    let pages, softened, columns, cut;
+    let pages, softened, columns, cut, sizes;
     if (printing) { // on paper: no window to see it through
       scroll({ top: 0, behavior: "instant" });
       const paper = printing({ every, roots, style, realNow, realWait, CSSStyleSheet, screened, stringify });
@@ -506,6 +506,7 @@
       softened = paper.softened();
       columns = paper.columns();
       cut = quietly(paper.cut);
+      sizes = paper.sizes?.();
       Object.defineProperty(window, ready + "mark", { value: (n) => quietly(() => paper.mark(n)) ?? "[]" });
     }
     const past = page.scrollWidth > innerWidth && sideways(page) ? page.scrollWidth : 0;
@@ -522,7 +523,7 @@
       void page.scrollWidth; // laid out again before its picture
       await turn();
     }
-    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did, pages, softened, columns, cut })].join(" ");
+    const said = [height, wide, valid ? missing : -1, more, every("iframe").length, past, short, stringify({ ...tried.found(), seems, did, pages, softened, columns, cut, sizes })].join(" ");
     Object.defineProperty(window, ready, { value: said });
     messages?.postMessage(ready + " " + said);
   };

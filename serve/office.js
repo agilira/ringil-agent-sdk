@@ -7,6 +7,7 @@
 const box = document.getElementById("ringil-office");
 const { kind, fonts } = box.dataset;
 const pages = Number(box.dataset.pages) || 0;
+const printed = "print" in box.dataset; // all of it, for a PDF
 const said = document.getElementById("ringil-file");
 const say = (what) => parent !== window && parent.postMessage({ ringilOffice: what }, "*");
 const bytes = () => {
@@ -208,8 +209,10 @@ const waited = setTimeout(() => say({ failed: true }), longest);
 // its module's own await is waiting (2/1).
 const show = async () => {
   try {
+    const printer = printed && (await import("./ringil-print.js")); // before the library: it is to draw with its pens
     const library = await import(`./${kind}.mjs`);
-    await { docx: word, pptx: slides, xlsx: sheets }[kind](library, await options(library));
+    if (printer) await printer.print(box, kind, library, await options(library), bytes());
+    else await { docx: word, pptx: slides, xlsx: sheets }[kind](library, await options(library));
     clearTimeout(waited);
     say({ ready: true });
   } catch (e) {

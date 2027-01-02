@@ -9,6 +9,7 @@
 package main
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -54,6 +55,107 @@ func livePrint(t *testing.T) func(ctx context.Context, name, page string) (camer
 			err = os.WriteFile(filepath.Join(dir, name+".pdf"), out.PDF, 0o600)
 		}
 		return out, err
+	}
+}
+
+// liveOffice is the folder of the library Office files are drawn with: the
+// one RINGIL_LIVE_OFFICE names.
+func liveOffice(t *testing.T) func() string {
+	t.Helper()
+	dir := os.Getenv("RINGIL_LIVE_OFFICE")
+	if dir == "" {
+		t.Skip("RINGIL_LIVE_OFFICE is not set")
+	}
+	return func() string { return dir }
+}
+
+// zipped is a file of Office with these parts.
+func zipped(t *testing.T, parts map[string]string) []byte {
+	t.Helper()
+	var out bytes.Buffer
+	z := zip.NewWriter(&out)
+	for name, text := range parts {
+		w, err := z.Create(name)
+		if err == nil {
+			_, err = w.Write([]byte(text))
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return out.Bytes()
+}
+
+// One that is no Word file says so, and is not waited for.
+func TestLivePrintBrokenWord(t *testing.T) {
+	office := liveOffice(t)
+	c, work, _ := liveCamera(t)
+	data, began := zipped(t, map[string]string{"a.txt": "x"}), time.Now()
+	_, err := camera.Print(t.Context(), camera.Press(), office, c.toDraw(t.Context(), written(t, work, "rotto.docx", data), artifact.Office, data))
+	if err == nil || !strings.Contains(err.Error(), "damaged") || time.Since(began) > 30*time.Second {
+		t.Error(time.Since(began), err)
+	}
+}
+
+// wordOfTwo is a Word file of a page upright, with a link, and one on its side.
+func wordOfTwo(t *testing.T) []byte {
+	t.Helper()
+	const rel = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">`
+	return zipped(t, map[string]string{
+		"[Content_Types].xml":          `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>`,
+		"_rels/.rels":                  rel + `<Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`,
+		"word/_rels/document.xml.rels": rel + `<Relationship Id="r2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.com/a" TargetMode="External"/></Relationships>`,
+		"word/document.xml": `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>` +
+			`<w:p><w:r><w:t>Perché è così, prima pagina</w:t></w:r></w:p><w:p><w:hyperlink r:id="r2"><w:r><w:t>il collegamento</w:t></w:r></w:hyperlink></w:p>` +
+			`<w:p><w:pPr><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:pPr></w:p>` +
+			`<w:p><w:r><w:t>Seconda, coricata</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/></w:sectPr></w:body></w:document>`,
+	})
+}
+
+// A Word file is a PDF of its own pages, each of its size, with its text and
+// its links.
+func TestLivePrintWord(t *testing.T) {
+	office := liveOffice(t)
+	c, work, dir := liveCamera(t)
+	word := wordOfTwo(t)
+	at := written(t, work, "due.docx", word)
+	out, err := camera.Print(t.Context(), camera.Press(), office, c.toDraw(t.Context(), at, artifact.Office, word))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.WriteFile(filepath.Join(dir, "due.pdf"), out.PDF, 0o600) // to be looked at
+	words, sheets := readBack(t, out.PDF)
+	if len(sheets) != 2 || len(words) != 2 || !strings.Contains(words[0], "Perché è così, prima pagina") || !strings.Contains(words[1], "Seconda, coricata") {
+		t.Fatalf("%d sheets, %q", len(sheets), words)
+	}
+	if a, b := sheets[0].Bounds(), sheets[1].Bounds(); a.Dx() >= a.Dy() || b.Dx() <= b.Dy() {
+		t.Errorf("pages of %v and %v", a, b)
+	}
+	if out.Lost != 0 {
+		t.Errorf("%d links lost", out.Lost)
+	}
+	goesOut(t, out.PDF)
+}
+
+// goesOut: each link of the first page of two goes to its address.
+func goesOut(t *testing.T, data []byte) {
+	t.Helper()
+	f := pagesOf(t, data, 2)
+	page, _, _, err := f.PageDict(t.Context(), 1, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	links, err := f.DereferenceArray(page["Annots"])
+	if err != nil || len(links) == 0 {
+		t.Fatal(links, err)
+	}
+	for _, l := range links { // one for each word
+		if to := goes(t, f, l); to != "https://example.com/a" {
+			t.Errorf("a link goes to %s", to)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@ package serve
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"path/filepath"
 	"regexp"
@@ -53,6 +54,8 @@ type ToDraw struct {
 	// (OfficeFiles), Pages how many of its pages: the first when 0.
 	OfficeAt string
 	Pages    int
+	// Print has all the pages of an Office file, for a PDF.
+	Print bool
 	// Script is run first; Nonce is its own, where the page may run none.
 	Script, Nonce string
 }
@@ -90,7 +93,11 @@ func (d ToDraw) Draw() Drawn {
 		if d.Fonts == nil {
 			at = ""
 		}
-		return Drawn{Page: officePage(d.Path, d.Data, own, d.OfficeAt, at, max(1, d.Pages)), Policy: officePolicy(d.OfficeAt, at, nonce)}
+		how := shownPages(max(1, d.Pages))
+		if d.Print {
+			how = printedPage(d.Path, d.Data)
+		}
+		return Drawn{Page: officePageWith(context.Background(), d.Path, d.Data, own, d.OfficeAt, at, how), Policy: officePolicy(d.OfficeAt, at, nonce)}
 	}
 	// put in the page by the script (camera.js), as the XML it has to be
 	return Drawn{Policy: withOwn(svgCSP), Page: []byte("<!doctype html>" + string(own) +

@@ -53,12 +53,18 @@ type Printer func(ctx context.Context, s Sheet) (Printout, error)
 const (
 	// printTime bounds a print, from when the page is asked for.
 	printTime = time.Minute
+	// officeTime is for an Office file, whose pages are laid out first: 300
+	// take most of a minute.
+	officeTime = 3 * time.Minute
 	// maxPrinted bounds the PDF a browser writes.
 	maxPrinted = 200 << 20
 )
 
 //go:embed camera_print.js
 var cameraPrintJS string
+
+//go:embed camera_sheets.js
+var cameraSheetsJS string
 
 //go:embed camera_filter.js
 var cameraFilterJS string
@@ -85,7 +91,9 @@ func (p PrintedPage) Said() string {
 		}
 	}
 	on := fmt.Sprintf("Printed on paper of %g x %g mm", math.Round(p.Paper.Wide*10)/10, math.Round(p.Paper.High*10)/10)
-	if !p.Paper.Asked {
+	if p.Page.Sizes != nil {
+		on = fmt.Sprintf("All %d pages, as they are in the file. What is wrong in the file too is told to the user, and the file changed only if they ask", p.Page.Pages)
+	} else if !p.Paper.Asked {
 		on += ", for the page asks for none (@page { size: ...; margin: ... })"
 	}
 	add(true, on+".")
@@ -107,19 +115,20 @@ func Print(ctx context.Context, press Printer, office func() string, file serve.
 	}
 	defer func() { _ = os.RemoveAll(folder) }()
 	s := Sheet{Plain: filepath.Join(folder, "plain.pdf"), Marked: filepath.Join(folder, "marked.pdf")}
-	if file.Kind == artifact.SVG {
-		s.Paper = drawingPaper(file.Data)
-	} else {
-		s.Paper = PaperOf(file.Draw().Page)
-	}
+	file.Print = true
+	s.Paper = paperFor(file)
 	s.Ready = rand.Text()
 	s.Mark = fmt.Sprintf("window[%q](%d)", s.Ready+"mark", pdf.MaxMarks)
 	wide, high := s.Paper.inside()
 	s.Width, s.Height = int(math.Round(wide*96/perInch)), int(math.Ceil(high*96/perInch))
-	file.Script, file.Nonce = script(s.Ready, nil, fmt.Sprintf("%s(%.3f, %.3f, %s, %t)", strings.TrimSpace(cameraPrintJS), wide*96/perInch, high*96/perInch, strings.TrimSpace(cameraFilterJS), file.Kind == artifact.SVG)), rand.Text()
+	limit, does := printTime, fmt.Sprintf("%s(%.3f, %.3f, %s, %t)", strings.TrimSpace(cameraPrintJS), wide*96/perInch, high*96/perInch, strings.TrimSpace(cameraFilterJS), file.Kind == artifact.SVG)
+	if file.Kind == artifact.Office {
+		limit, does = officeTime, strings.TrimSpace(cameraSheetsJS)
+	}
+	file.Script, file.Nonce = script(s.Ready, nil, does), rand.Text()
 	var did Printout
 	out.Paper = s.Paper
-	out.Page, err = given(ctx, office, s.Shot, file, printTime, errPrintSlow, func(ctx context.Context, shot Shot) (string, error) {
+	out.Page, err = given(ctx, office, s.Shot, file, limit, errPrintSlow, func(ctx context.Context, shot Shot) (string, error) {
 		s.Shot = shot
 		did, err = press(ctx, s)
 		return did.Said, err
@@ -130,8 +139,24 @@ func Print(ctx context.Context, press Printer, office func() string, file serve.
 	if out.Page.Broken < 0 {
 		return out, errors.New(clierr.Usage, "it is not a valid SVG. Check its XML (every element closed, quotes, & written &amp;, the xmlns)")
 	}
-	out.PDF, out.Lost, err = s.finished(ctx, did.Links, out.Page.Pages)
+	if file.Kind == artifact.Office {
+		if err := s.Paper.holds(out.Page.Sizes); err != nil {
+			return out, err
+		}
+	}
+	out.PDF, out.Lost, err = s.finished(ctx, did.Links, out.Page)
 	return out, err
+}
+
+// paperFor is the paper that the file is printed on.
+func paperFor(file serve.ToDraw) Paper {
+	switch file.Kind {
+	case artifact.SVG:
+		return drawingPaper(file.Data)
+	case artifact.Office:
+		return officePaper(file.Path, file.Data)
+	}
+	return PaperOf(file.Draw().Page)
 }
 
 // inside is what the margins leave.
@@ -150,9 +175,9 @@ func (p Paper) rounded() float64 {
 }
 
 // finished is the PDF of the page, from the files it was printed in.
-func (s Sheet) finished(ctx context.Context, links string, pages int) (data []byte, lost int, err error) {
+func (s Sheet) finished(ctx context.Context, links string, page Page) (data []byte, lost int, err error) {
 	const pt = 72 / perInch
-	p := pdf.Printed{Wide: s.Paper.Wide * pt, High: s.Paper.High * pt, Pages: pages,
+	p := pdf.Printed{Wide: s.Paper.Wide * pt, High: s.Paper.High * pt, Pages: page.Pages, Sizes: page.Sizes,
 		Margins: [4]float64{s.Paper.Top * pt, s.Paper.Right * pt, s.Paper.Bottom * pt, s.Paper.Left * pt}, Own: s.Link[:strings.LastIndex(s.Link, "/")]}
 	if p.Plain, err = printedIn(s.Plain); err != nil {
 		return nil, 0, err

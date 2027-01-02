@@ -173,8 +173,8 @@ func (in editPDFIn) check() error {
 	if !isPDF(in.Path) {
 		return agent.ToolError(ErrInput, "edit_pdf writes .pdf files.")
 	}
-	if slices.ContainsFunc(in.From, func(f pdfFrom) bool { return !isPDF(f.Path) && !isPage(f.Path) }) {
-		return agent.ToolError(ErrInput, "from takes .pdf files, and pages to print (.html, .svg). To put a picture on a page, use a change of action picture.")
+	if slices.ContainsFunc(in.From, func(f pdfFrom) bool { return !isPDF(f.Path) && !Prints(f.Path) }) {
+		return agent.ToolError(ErrInput, "from takes .pdf files, and what is printed (.html, .svg, .docx, .pptx). To put a picture on a page, use a change of action picture.")
 	}
 	some := in.some()
 	if !some && len(in.Changes) == 0 {
@@ -188,7 +188,7 @@ func (in editPDFIn) check() error {
 
 // some: pages are taken or printed, or PDFs put together.
 func (in editPDFIn) some() bool {
-	return len(in.From) > 1 || slices.ContainsFunc(in.From, func(f pdfFrom) bool { return f.Pages != "" || isPage(f.Path) })
+	return len(in.From) > 1 || slices.ContainsFunc(in.From, func(f pdfFrom) bool { return f.Pages != "" || Prints(f.Path) })
 }
 
 func isPDF(path string) bool { return document.Kind(path) == document.PDF }

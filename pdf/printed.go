@@ -16,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/klippa-app/go-pdfium/enums"
 	"github.com/klippa-app/go-pdfium/references"
@@ -38,6 +39,10 @@ type Printed struct {
 	Wide, High float64
 	// Margins are those of the paper, in points: top, right, bottom, left.
 	Margins [4]float64
+	// Sizes are those of the pages, in points, each at the top left of its
+	// paper, which is as large as the largest; none when they are all of it.
+	// What is left out of each is taken away.
+	Sizes [][2]float64
 	// Pages is how many have something in them, 0 when not known: the room
 	// under the last words may make one more, of nothing.
 	Pages int
@@ -76,18 +81,11 @@ type markedAt struct {
 // Finish is what was printed on the paper asked for, to the point, its links
 // live. It says how many of them are not in it, their place not found.
 func (p Printed) Finish(ctx context.Context) (data []byte, lost int, err error) {
-	if side := min(p.Wide, p.High); !(side > 0) || math.IsInf(max(p.Wide, p.High), 0) { // min is NaN when one is
-		return nil, 0, fmt.Errorf("invalid paper size")
-	}
-	f, err := counted(ctx, p.Plain)
+	f, err := p.onPaper(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	on, err := p.fit(ctx, f)
-	if err != nil {
-		return nil, 0, err
-	}
-	if lost, err = p.linked(ctx, f, on); err != nil {
+	if lost, err = p.linked(ctx, f); err != nil {
 		return nil, 0, err
 	}
 	if p.Pages > 0 && f.PageCount == p.Pages+1 {
@@ -97,11 +95,60 @@ func (p Printed) Finish(ctx context.Context) (data []byte, lost int, err error) 
 	}
 	var out bytes.Buffer
 	err = api.WriteContext(ctx, f, &out)
-	return out.Bytes(), lost, err
+	data = out.Bytes()
+	if err == nil && p.Sizes != nil {
+		data = slimmed(ctx, data)
+	}
+	return data, lost, err
 }
 
-// linked gives f its links, and takes out the title that is only its address.
-func (p Printed) linked(ctx context.Context, f *model.Context, on []matrix) (lost int, err error) {
+// slimmed is data with its pictures as fine as a printer needs: WebKit keeps
+// every dot of a photo, and a typeface once for each page that has it. As it
+// was, when that is not less, or a page would look another.
+func slimmed(ctx context.Context, data []byte) []byte {
+	l, err := opened(ctx, data, func(s *session) (l lighter, err error) {
+		l.data, err = s.ground(lights[0])
+		l.count, l.crowded, l.stuck, l.notes = s.count, s.crowded, s.stuck, s.notes
+		return l, err
+	})
+	if err != nil || len(l.data) == 0 || len(l.data)*100 > len(data)*worth || !looksSame(ctx, data, l) {
+		return data
+	}
+	return l.data
+}
+
+// glance is how long what was just printed is compared with what it is made
+// lighter: it is of a browser that is known, not of anyone.
+const glance = time.Second
+
+func looksSame(ctx context.Context, data []byte, l lighter) bool {
+	same, err := opened(ctx, data, func(s *session) (bool, error) {
+		_, err := s.alike(data, l.data, l.crowded, glance)
+		return err == nil, err
+	})
+	return same && err == nil
+}
+
+// onPaper is what was printed, when its paper is one.
+func (p Printed) onPaper(ctx context.Context) (*model.Context, error) {
+	if side := min(p.Wide, p.High); !(side > 0) || math.IsInf(max(p.Wide, p.High), 0) { // min is NaN when one is
+		return nil, fmt.Errorf("invalid paper size")
+	}
+	for _, s := range p.Sizes {
+		if side := min(s[0], s[1]); !(side > 0) || math.IsInf(max(s[0], s[1]), 0) {
+			return nil, fmt.Errorf("invalid paper size")
+		}
+	}
+	return counted(ctx, p.Plain)
+}
+
+// linked gives f its paper and its links, and takes out the title that is only
+// its address.
+func (p Printed) linked(ctx context.Context, f *model.Context) (lost int, err error) {
+	on, err := p.fit(ctx, f)
+	if err != nil {
+		return 0, err
+	}
 	if p.Marked != nil && len(p.Links) > 0 {
 		lost, err = p.link(ctx, f, on)
 	} else {
@@ -139,8 +186,10 @@ func (p Printed) fit(ctx context.Context, f *model.Context) (on []matrix, err er
 			return nil, fmt.Errorf("page %d is not on the paper asked for", n)
 		}
 		m := p.whole(f, page, *is)
+		wide, high := p.sizeOf(n)
+		m.F -= float32(p.High - high)
 		on = append(on, m)
-		page["MediaBox"] = types.NewNumberArray(0, 0, p.Wide, p.High)
+		page["MediaBox"] = types.NewNumberArray(0, 0, wide, high)
 		delete(page, "CropBox")
 		if err := within(f, page, fmt.Sprintf("q %.6f 0 0 %.6f %.4f %.4f cm\n", m.A, m.D, m.E, m.F)); err != nil {
 			return nil, err
@@ -150,6 +199,14 @@ func (p Printed) fit(ctx context.Context, f *model.Context) (on []matrix, err er
 		}
 	}
 	return on, nil
+}
+
+// sizeOf is how large page n is to be.
+func (p Printed) sizeOf(n int) (wide, high float64) {
+	if n > len(p.Sizes) {
+		return p.Wide, p.High
+	}
+	return min(p.Sizes[n-1][0], p.Wide), min(p.Sizes[n-1][1], p.High)
 }
 
 // whole is how a page of size is moved to fill the paper. The Mac draws in
